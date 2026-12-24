@@ -2506,6 +2506,35 @@ const scenarios = [
     },
   },
   {
+    // GLSHHTwOUCcuz7VshLUF, 24 Dec 2026: 13 hours of builds that never started, and nothing said so.
+    name: "Needs attention: sessions that cannot start, one row per Routine with the cause, and Open goes to the project",
+    hash: "",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      const fails = [{ itemId: "b1", projectId: PID, model: "standard", n: 14 }, { itemId: "gone", projectId: PID, model: "standard", n: 6 }];
+      s.docs.systemStatus = { ...s.docs.systemStatus, routineStarts: { routines: {
+        build_console: { kind: "build", account: "console", label: "The console's Routine", openedAt: "2026-12-24T06:00:00Z", since: "2026-12-24T05:43:00Z", tries: 20, cause: "Possible cause: Usage limit reached for Fable 5.2 until Mon 28 Dec, 8:00 pm Sydney time.", action: "Next: if the Routine is set to Fable 5.2, set it to another model.", fails, starts: {} },
+        deploy_console: { kind: "deploy", account: "console", label: "The console's Routine", openedAt: null, since: "2026-12-24T05:43:00Z", tries: 1, fails: fails.slice(0, 1), starts: {} },
+      } } };
+      return s;
+    },
+    async run(c) {
+      const row = '#needs-attention .needs-attention-row[data-kind="routine"]';
+      await c.visible(row, "the Routine is listed");
+      assert.strictEqual(await c.page.locator(row).count(), 1, "one row for two tickets, and none for a single failed try");
+      const text = (await c.text(row)).replace(/\s+/g, " ").trim();
+      assert.match(text, /The console's Routine Builds are not starting · since Thu 24 Dec, 4:43 pm Sydney time · 20 tries\. Possible cause: Usage limit reached for Fable 5\.2 until Mon 28 Dec, 8:00 pm Sydney time\. Next: if the Routine is set to Fable 5\.2, set it to another model\./);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/not-starting-${c.width}.png` });
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      await c.click("#needs-attention .needs-attention-mine", "Waiting on me");
+      await c.visible(row, "an admin can put it right");
+      await c.click(`${row} .needs-attention-action`, "Open");
+      await c.visible(`.project[data-project-id="${PID}"]`, "the project it failed for");
+    },
+  },
+  {
     // kBJU2GCKW9S6XGWTwK8T: Needs attention lives on the Dashboard only. Test
     // takes you to the Agent Board with the card in view; no other page has it.
     name: "Needs attention: on the Dashboard only; Test opens the Agent Board with the card in view",

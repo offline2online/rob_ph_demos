@@ -15,9 +15,9 @@ const logger = require("firebase-functions/logger");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { applyIntake, isIntakeFlag, INTAKE_SETTER } = require("./intake");
-const { isTrainRelevantItem, trainLockShouldClear, trainHandover, consumedClickStamp, deployClickFailed, isWaitingForSessionNote, SESSION_FAILED_NOTE } = require("./train-lock");
+const { isTrainRelevantItem, trainLockShouldClear, trainHandover, consumedClickStamp, deployClickFailed, isWaitingForSessionNote, SESSION_FAILED_NOTE, deployFireWillRetry, lateDeployReport } = require("./train-lock");
 const { withReleaseGroup, trainProjectIdsOf } = require("./release-groups");
-const { shouldStampReportedAt, inFlightItemIds } = require("./notify-routine");
+const { shouldStampReportedAt, inFlightItemIds, heartbeatMs, reportTimeMs } = require("./notify-routine");
 const { auditLogEntry, buildAuditRequestText, zeroResultQueries } = require("./release-audit");
 const { createHelpApi } = require("./help-search");
 const { offloadPatchFiles, hasPatchFiles } = require("./patch-offload");
@@ -30,6 +30,7 @@ const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseM
 // picked here, before the session starts, and recorded on the card.
 const buildPreflight = require("./build-preflight");
 const usageLimits = require("./usage-limits");
+const { safeFireText } = require("./routine-starts");
 const scheduleTime = require("./schedule-time");
 const weeklyVisibility = require("./weekly-visibility");
 const weeklyBlog = require("./weekly-blog");
@@ -418,6 +419,11 @@ function perItemFireText({ item, siblings, projectId, projectName, prefix = "", 
 // as in ROUTINE_INSTRUCTIONS.md, which is long enough for it to be missed.
 const PRE_HANDBACK_TESTS = `\n\nBefore setting patchReady, run the tests for what you changed, as ROUTINE_INSTRUCTIONS.md → "Sessions run the affected tests; the train runs everything" lists them — the suites covering the paths in your patch plus that project's fast offline checks (backlog-tracker/: cd backlog-tracker/test && npm run test:fast, plus npm run test:fast-ui when the patch touches backlog-tracker/public/; dsp-integration/: the e2e-quick chain listed there; Retail-media-insights/: cd Retail-media-insights && npm run test:ci) — and make them pass, updating the tests your change affects (UI tests included) in the same patch. The train runs every suite when the ticket lands, so leave the long suites named there as train-only (the ph-website tour, the Staff Kanban tablet matrix) to it unless your patch touches them, and list in your build note what you ran and what you left to the train. Run anything long in the background and keep sending heartbeats while it runs. This sandbox has Chromium at /opt/pw-browsers/chromium and npm registry access, so "tests could not run here" is never a reason to hand a patch back: if one really can't run, comment the exact error on the card and do not set patchReady.`;
 
+function limitHeaders(res) {
+  const headers = {};
+  for (const h of ["retry-after", "anthropic-ratelimit-unified-reset"]) { const v = res.headers && res.headers.get && res.headers.get(h); if (v) headers[h] = v; }
+  return headers;
+}
 async function fireRoutine(fireUrl, token, text, fetchImpl = fetch) {
   const res = await fetchImpl(fireUrl, {
     method: "POST",
@@ -433,17 +439,17 @@ async function fireRoutine(fireUrl, token, text, fetchImpl = fetch) {
     body: JSON.stringify({ text }),
   });
   if (!res.ok) {
-    const body = await res.text().catch(() => "<unreadable>");
+    // Kept on the card (lastFire.detail) and logged, so never with the token or address in it.
+    const body = safeFireText(await res.text().catch(() => "<unreadable>"), { fireUrl, token });
     // Read by usage-limits.js: when a usage limit lifts, if Claude says.
-    const headers = {};
-    for (const h of ["retry-after", "anthropic-ratelimit-unified-reset"]) { const v = res.headers && res.headers.get && res.headers.get(h); if (v) headers[h] = v; }
+    const headers = limitHeaders(res);
     return { error: `Routine fire endpoint responded with status ${res.status}`, body, status: res.status, headers };
   }
   // `claude_code_session_id` is the field name confirmed by a live curl
   // test against the real fire endpoint (see README.md).
   const json = await res.json().catch(() => null);
   const sessionId = json?.claude_code_session_id || null;
-  return { sessionId, sessionUrl: sessionId ? `https://claude.ai/code/${sessionId}` : null };
+  return { sessionId, sessionUrl: sessionId ? `https://claude.ai/code/${sessionId}` : null, status: res.status ?? null };
 }
 
 // A few at a time rather than all at once: a click can carry a whole
@@ -476,7 +482,10 @@ function fireRetryPlan({ status = null, attempts = 1, deferred = false, deferral
 // Pure: the record stamped on a card for one fire, so the outcome survives the
 // next request overwriting projects/{id}.notifyRoutine.
 function lastFireRecord({ result, prior, requestedAt, requestedByEmail, now = Date.now() }) {
-  const base = { at: new Date(now), requestedAt: requestedAt || null, requestedByEmail: requestedByEmail || null };
+  // httpStatus and detail: what the endpoint answered (never a token), so the
+  // cause of a start that fails can be shown (functions/routine-starts.js). All
+  // written every time: this record is merged over the one before.
+  const base = { at: new Date(now), requestedAt: requestedAt || null, requestedByEmail: requestedByEmail || null, httpStatus: result.deferred ? null : result.status ?? null, deferred: !!result.deferred, detail: result.detail || null };
   if (result.sessionId) {
     return {
       ...base, status: "started", sessionId: result.sessionId, sessionUrl: result.sessionUrl || null, error: null, attempts: (prior.attempts || 0) + 1, deferrals: prior.deferrals || 0, nextAttemptAt: null,
@@ -500,10 +509,20 @@ function lastFireRecord({ result, prior, requestedAt, requestedByEmail, now = Da
   return {
     ...base, status: plan.retry ? "retrying" : "failed", sessionId: null, sessionUrl: null,
     error: result.error || "the Routine fire did not start a session",
-    // What the endpoint said, so an unreadable refusal can be recognised later.
-    ...(result.detail ? { detail: result.detail } : {}),
+    // Which Routine and model did not start.
+    ...(result.firedVia ? { firedVia: result.firedVia } : {}), ...(result.account ? { account: result.account } : {}), ...(result.model ? { model: result.model } : {}),
     attempts, deferrals, nextAttemptAt: plan.retry ? plan.nextAttemptAt : null,
   };
+}
+
+// Which models this ticket's "[pre-flight] Model for this build" note has named
+// since a session last started for it, while it stays in Backlog. Pure.
+function preflightNoted(item, model) {
+  const entered = stampMs(item.statusEnteredAt);
+  const prior = (item.preflight && item.preflight.noted) || {};
+  const started = heartbeatMs(item) > 0 || (reportTimeMs(item.buildSession) > 0 && reportTimeMs(item.buildSession) >= stampMs(item.lastFire && item.lastFire.at));
+  const models = !started && prior.entered === entered && Array.isArray(prior.models) ? prior.models : [];
+  return { repeat: models.includes(model), record: { entered, models: [...new Set([...models, model])] } };
 }
 
 // The usage limits in force (systemStatus/usageLimits), as the fan-out asks
@@ -572,16 +591,17 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
         // An owner-tagged ticket fires through its owner's own binding
         // (functions/owner-firing.js); everything else through fireUrl/token.
         const creds = (credentialsFor && credentialsFor(item, plan.model)) || { fireUrl, token };
+        const firedOn = { firedVia: creds.via || null, model: normaliseModelRequirement(plan.model), ...(usageGate ? { account: usageGate.accountFor(item, plan.model) } : {}) };
         try {
           const r = await fireRoutine(creds.fireUrl, creds.token, text, fetchImpl);
           if (r.error) logger.error("Routine fire failed for one ticket", { projectId, itemId: item.id, error: r.error, body: r.body });
           if (r.error && usageGate && usageGate.refused(item, plan.model, r)) continue;
           if (r.status === 429) throttled = true;
-          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...(r.sessionId ? { buildAttemptId, startedAt, skills: skills.map((x) => x.slug), firedVia: creds.via || null, model: normaliseModelRequirement(plan.model), ...(usageGate ? { account: usageGate.accountFor(item, plan.model) } : {}), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
+          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...firedOn, ...(r.sessionId ? { buildAttemptId, startedAt, skills: skills.map((x) => x.slug), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
         } catch (err) {
-          const error = err instanceof Error ? err.message : String(err);
+          const error = safeFireText(err instanceof Error ? err.message : String(err), creds);
           logger.error("Routine fire threw for one ticket", { projectId, itemId: item.id, error });
-          results[idx] = { itemId: item.id, sessionId: null, sessionUrl: null, error, status: null };
+          results[idx] = { itemId: item.id, sessionId: null, sessionUrl: null, error, status: null, ...firedOn };
         }
         break;
       }
@@ -904,9 +924,13 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           // whose patch may land.
           // The pre-flight's pick goes on the card with the fire: the model
           // chosen and why (backlogItems.preflight, and one note).
+          // One note per model while no session starts: ten tries of a build that
+          // does not start used to leave ten of them (24 Dec 2026).
+          const noted = f.preflight ? preflightNoted(item || {}, f.preflight.model) : null;
+          if (noted) f.preflight.noted = noted.record;
           const preflight = f.sessionId && f.preflight ? {
             preflight: f.preflight,
-            notes: FieldValue.arrayUnion({ author: "backlog-automation", text: buildPreflight.preflightNote(f.preflight), at: new Date() }),
+            ...(noted.repeat ? {} : { notes: FieldValue.arrayUnion({ author: "backlog-automation", text: buildPreflight.preflightNote(f.preflight), at: new Date() }) }),
           } : {};
           // The tag goes when a build starts. For a test build, one fired while
           // the limit still stands, that is its first heartbeat (sweepUsageLimits).
@@ -1042,6 +1066,15 @@ function deployItemLine(i, idx, { compact = false } = {}) {
   return `${idx + 1}. [id: ${i.id}] [${i.type === "bug" ? "Bug" : "Feature"}]${title}${commit}`;
 }
 
+// The Deploy session's first action, in the fire text as well as in
+// ROUTINE_INSTRUCTIONS.md. On 24 Dec 2026 a session worked for 26 minutes before
+// its first heartbeat (it was only sent at step 3d) and was flagged as gone. The
+// click's own time is there because a click no session answered is made again: a
+// session that starts late must find out that the release is another one's now.
+function deployHeartbeatLine(projectId, clickedAtIso) {
+  return `HEARTBEAT, your first action, before any check: read projects/${projectId}.deployNotifyRequestedAt. This session was started for the Deploy to Main click of ${clickedAtIso}. If the field holds a later time, another Deploy session has this release: write nothing at all (not to the website, not to deployRoutine, not to a card) and stop. Otherwise PATCH projects/${projectId} with deployRoutine.heartbeatAt (timestampValue from \`date -u +%Y-%m-%dT%H:%M:%SZ\`, updateMask.fieldPaths=deployRoutine.heartbeatAt and no other field), then again at least every 10 minutes through every step, also while a long command runs. Read deployNotifyRequestedAt again before your first write to the website and before each ticket you apply, and stop the same way if it has changed. ROUTINE_INSTRUCTIONS.md, the Deploy flow, "First action".\n`;
+}
+
 // Returns {text} or {error} (an error names the size instead of letting the
 // endpoint answer a bare 400). `build(itemLines)` assembles the full text.
 function buildDeployFireText(items, build) {
@@ -1054,6 +1087,24 @@ function buildDeployFireText(items, build) {
     return { error: `Deploy request is ${bytes} bytes for ${items.length} items, over the ${FIRE_TEXT_MAX_BYTES}-byte limit for the Routine fire endpoint (64 KiB) — the project's routinePromptMd or the train itself is too large` };
   }
   return { text };
+}
+
+// A Deploy fire refused for a usage limit: kept as one (systemStatus/usageLimits),
+// so builds on the same Claude account stop with the tag too, and said first in
+// the project's error. "" when it is not a usage limit.
+async function recordDeployLimit(db, { status, body, headers, account, now = Date.now() }) {
+  const limit = usageLimits.limitFromFire({ status, body, headers, now });
+  if (!limit) return "";
+  try {
+    const ref = db.collection("systemStatus").doc("usageLimits");
+    const snap = await ref.get();
+    for (const [id, cap] of Object.entries(usageLimits.capsFrom(limit, { account, source: "fire", prior: (snap.exists && snap.data().caps) || {}, now }))) {
+      await ref.set({ caps: { [id]: cap } }, { mergeFields: [`caps.${id}`] });
+    }
+  } catch (err) {
+    logger.error("Couldn't record a usage limit", { error: err instanceof Error ? err.message : String(err) });
+  }
+  return `Usage limit reached${limit.resetsAt ? `, lifts ${scheduleTime.formatSydney(limit.resetsAt)} Sydney time` : ""}. `;
 }
 
 exports.notifyOnProjectReadyToDeploy = onDocumentUpdated(
@@ -1127,6 +1178,11 @@ exports.notifyOnProjectReadyToDeploy = onDocumentUpdated(
     let sessionId = null;
     let sessionUrl = null;
     let fireError = null;
+    let httpStatus = null;
+    // The release as it was when this click was made: a click that no session
+    // answers is made again only for exactly this one (train-lock.js, deployRetryPlan).
+    const deployClickTrain = { clickAt: after.deployNotifyRequestedAt, key: cardState.deployTrainKey(items) };
+    const account = usageLimits.accountKeyOf({ via: routineCredVia, email: ownerDeployCreds ? deployOwner.owner : after.deployNotifyRequestedByEmail, projectId: event.params.projectId });
 
     if (fireUrl && token) {
       // Deliberately data-only, same philosophy as notifyOnProjectReadyForReview
@@ -1178,7 +1234,7 @@ exports.notifyOnProjectReadyToDeploy = onDocumentUpdated(
 
       const built = buildDeployFireText(items, (itemLines) =>
         `${projectPromptBlock}${skillsBlock}=== DEPLOY REQUEST for "${projectName}" (projectId: ${event.params.projectId}) on the Backlog Tracker & FAQs board ===\n` +
-        trainLine + restoreLine +
+        trainLine + restoreLine + deployHeartbeatLine(event.params.projectId, new Date(afterMs).toISOString()) +
         `These ${items.length} item${items.length === 1 ? "" : "s"} are already implemented, tested, and confirmed "Approved for Deployment" (ready-to-publish). Do NOT investigate, re-implement, or re-test them — follow ROUTINE_INSTRUCTIONS.md's "Notify Claude — Deploy" flow section for exactly what to do with each one. The deploy no longer touches the help centre (that is audited once per release, when it goes live on AWS Marketplace). Item descriptions are not included; read any card from Firestore (backlogItems/<id>) if you need it.\n\n` +
         `Items:\n${itemLines}${ticketContext.SESSION_CONTEXT_LINE}${selfReportHint}${boardAccessBlock()}`);
       const text = built.text;
@@ -1199,9 +1255,10 @@ exports.notifyOnProjectReadyToDeploy = onDocumentUpdated(
           },
           body: JSON.stringify({ text }),
         });
+        httpStatus = res.status ?? null;
         if (!res.ok) {
-          const resBody = await res.text().catch(() => "<unreadable>");
-          fireError = `Routine fire endpoint responded with status ${res.status} (request ${Buffer.byteLength(text)} bytes): ${clip(resBody, 300)}`;
+          const resBody = safeFireText(await res.text().catch(() => "<unreadable>"), { fireUrl, token });
+          fireError = `${await recordDeployLimit(db, { status: res.status, body: resBody, headers: limitHeaders(res), account })}Routine fire endpoint responded with status ${res.status} (request ${Buffer.byteLength(text)} bytes): ${clip(resBody, 300)}`;
           logger.error("Routine fire endpoint responded with a non-2xx status for deploy request", {
             projectId: event.params.projectId,
             status: res.status,
@@ -1222,7 +1279,7 @@ exports.notifyOnProjectReadyToDeploy = onDocumentUpdated(
           });
         }
       } catch (err) {
-        fireError = err instanceof Error ? err.message : String(err);
+        fireError = safeFireText(err instanceof Error ? err.message : String(err), { fireUrl, token });
         logger.error("Failed to call Routine fire endpoint for deploy notify request", {
           projectId: event.params.projectId,
           error: fireError,
@@ -1242,14 +1299,18 @@ exports.notifyOnProjectReadyToDeploy = onDocumentUpdated(
           itemCount: items.length,
           errorMessage: fireError,
           retry: null, // the last session's word on its own error, not this one's
+          lastAppliedItemId: null, // nor is the last ticket an earlier session applied
           firedVia: routineCredVia,
+          account, httpStatus,
         },
+        deployClickTrain,
       }, { merge: true });
     } else {
       logger.warn(
         "No Routine fire credentials available (no member binding and CLAUDE_ROUTINE_FIRE_URL/CLAUDE_ROUTINE_TOKEN not set) — skipping Routine fire for deploy notify request",
         { projectId: event.params.projectId }
       );
+      await db.collection("projects").doc(event.params.projectId).set({ deployClickTrain }, { merge: true });
     }
 
     // Slack (or whatever NOTIFY_WEBHOOK_URL points at) is independent of the
@@ -2751,10 +2812,13 @@ exports.onProjectReadyForAutomation = onDocumentWritten(
     // rest (sweepDeployRefusals), now rather than on its next scheduled run.
     const stopped = after.deployRoutine?.status === "error" && !!after.deployRoutine.sessionId && before?.deployRoutine?.status !== "error";
     const ready = after.trainReady === true && before?.trainReady !== true;
-    if (!ready && !stopped) {
+    // A session flagged as silent has reported after all: its reason replaces that
+    // flag on the project and the cards (replaceSilenceWithReport).
+    const late = !!lateDeployReport(after) && JSON.stringify(before?.deployRoutine ?? null) !== JSON.stringify(after.deployRoutine ?? null);
+    if (!ready && !stopped && !late) {
       return;
     }
-    await dispatchBacklogAutomation({ projectId: event.params.projectId, reasons: [ready ? "trainReady" : "deployStopped"], title: typeof after.name === "string" ? after.name : null });
+    await dispatchBacklogAutomation({ projectId: event.params.projectId, reasons: [ready ? "trainReady" : stopped ? "deployStopped" : "deployReportedLate"], title: typeof after.name === "string" ? after.name : null });
   }
 );
 
@@ -2765,7 +2829,9 @@ exports.onProjectReadyForAutomation = onDocumentWritten(
 // refusal the automation wrote and recorded itself in the same write.
 async function recordDeployRefusal(projectId, before, after, db = getFirestore()) {
   const r = after.deployRoutine || {};
-  if (r.status !== "error" || !r.sessionId || before?.deployRoutine?.status === "error") return;
+  // (The "error" the automation writes itself for a session that went silent does
+  // not hide that session's own report when it comes: lateDeployReport.)
+  if (r.status !== "error" || !r.sessionId || (before?.deployRoutine?.status === "error" && !lateDeployReport(after))) return;
   if (JSON.stringify(before?.deployRefused ?? null) !== JSON.stringify(after.deployRefused ?? null)) return;
   let project = { id: projectId, ...after };
   if (after.releaseGroupId) {
@@ -2819,6 +2885,8 @@ exports.onDeployRoutineSettled = onDocumentWritten(
     if (routineBefore === routineAfter) return; // only the Routine's own reports (and the fire's write) are events here
     // First, so the refusal is on record whichever way the report goes on.
     await recordDeployRefusal(event.params.projectId, before, after);
+    // A fire that started no session is made again by the pipeline: no click to ask for yet.
+    if (deployFireWillRetry(after)) return;
     if (deployClickFailed(after)) {
       const db = getFirestore();
       // Read again: a new click, or the pipeline, may have come since.

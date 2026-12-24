@@ -1637,10 +1637,36 @@ project doc as `projects/{projectId}.deployBranch`. Your job is to verify
 the train, then hand it to the automation. All of it works over the plain
 git protocol, so none of it depends on `api.github.com` (see step 0).
 
+**First action: check the click, then send a heartbeat (24 Dec 2026).** Do
+this before anything else, on every project. A session that worked for 26
+minutes before its first heartbeat was taken for one that never started, and a
+click no session answers is now made again by itself.
+
+1. Read the project's `deployNotifyRequestedAt`. The DEPLOY REQUEST's
+   `HEARTBEAT` line says which click this session was started for. If the field
+   holds a later time, another Deploy session has this release: write nothing
+   at all (not to the website, not to `deployRoutine`, not to a card) and stop.
+2. Otherwise send the first heartbeat, with the time from
+   `date -u +%Y-%m-%dT%H:%M:%SZ` and exactly this one field path (step 3d's
+   heartbeats also carry `lastAppliedItemId`; an early one never does):
+   ```
+   curl -sS -X PATCH -H "$AUTH" "$BOARD/projects/<PROJECT_ID>?updateMask.fieldPaths=deployRoutine.heartbeatAt" \
+     -H "Content-Type: application/json" \
+     -d '{"fields":{"deployRoutine":{"mapValue":{"fields":{"heartbeatAt":{"timestampValue":"<now>"}}}}}}'
+   ```
+3. Send it again at least every 10 minutes through every step below, not only
+   step 3d. Run anything long in the background and beat while you wait.
+4. Read `deployNotifyRequestedAt` again just before your first write to the
+   website and before each ticket you apply. If it has changed, stop as in 1.
+
+What silence means has not changed: 25 minutes without a heartbeat (or 25
+minutes from the fire when none came), or 2 hours in all. No heartbeat within 6
+minutes only counts as a failed start under Needs attention.
+
 **Before step 0, show the person what is about to ship.** If this session
 has the board's MCP tools (see "Board tools over MCP" below), call
-`get_approved_for_deployment_board` with this project's `projectId` as your
-first action: a host that renders MCP Apps shows the Approved for
+`get_approved_for_deployment_board` with this project's `projectId`,
+right after that first heartbeat: a host that renders MCP Apps shows the Approved for
 Deployment column inline as cards (with each ticket's train context and
 whether the whole train is ready), and every host gets the same as text. If
 the tools aren't available, list the DEPLOY REQUEST's items in your reply
@@ -1835,7 +1861,8 @@ own `readyToDeploy` is information, not permission.
      `blocked` with `kind: "wordpress-step"` from an earlier refusal, PATCH
      `blocked: null` in the same write. A ticket is marked Deployed (Live)
      only when the train merges, and the train merges only on these records.
-   - **Send a heartbeat while you apply (14 Dec 2026)**: when you start this
+   - **Send a heartbeat while you apply (14 Dec 2026)**: you have been beating
+     since your first action. When you start this
      step, and again after each ticket you apply, PATCH only these sub-fields
      of the project's `deployRoutine` (the same masked write as step 4, so
      `firedAt` survives), with the time from `date -u +%Y-%m-%dT%H:%M:%SZ`:
@@ -1853,11 +1880,13 @@ own `readyToDeploy` is information, not permission.
      2026): each ticket with a WordPress side is flagged waiting-on-input
      ("WordPress step may be incomplete", naming the last ticket you
      applied), the tickets stay Approved for Deployment and nothing merges.
-     If no Deploy session runs at all for a PH Website click, after 5
-     minutes the same happens with "WordPress side NOT applied: no Deploy
-     session ran…". A PH Website train on which no ticket has a WordPress
-     side is handed over as usual. Other projects' trains never send a
-     heartbeat and are handed over as before.
+     If no Deploy session gives any sign of life for a PH Website click (none
+     after 5 minutes, or no heartbeat 25 minutes after the fire), the pipeline
+     makes the same click again, at most twice, 10 minutes apart, and only for
+     the same train head; then the same happens with "WordPress side NOT
+     applied: no Deploy session ran…". A session that did send a heartbeat is
+     never followed by a second one. A PH Website train on which no ticket has a WordPress
+     side is handed over as usual, and so are other projects' trains.
    - **Put back what a refused ticket left live, before anything else** (24 Dec 2026).
      A ticket refused after its WordPress side was applied is off the release, but the
      website still shows it. The DEPLOY REQUEST names it ("Still on the website from a
@@ -1983,6 +2012,8 @@ own `readyToDeploy` is information, not permission.
    **If step 1 or 2 actually failed**, report `"error"` with the reason in
    `deployRoutine.errorMessage` and leave item notes that explain it. An
    `"error"` report is never handed over — it is how you refuse a deploy.
+   Report it even if the release was flagged as silent meanwhile: your reason
+   then replaces that flag on the project and on every flagged card.
    Wherever this file says "don't set `trainReady`" (a missing commit, a
    ticket still in testing, a blocking review finding), that now means:
    report `"error"`, not `"done"`.

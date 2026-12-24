@@ -1563,6 +1563,18 @@ async function rpc(token, method, params, id = 1) {
     assert.deepStrictEqual(await owed(tok.body.access_token), [], "not a member's own work");
     assert.match((await owed(await accessTokenFor("healthadmin@ph.example", "admin")))[0].line, /^83 answers are waiting .*no account is marked as the account owner/);
     env.store.col("consoleConfig").delete("siteQuestionsReview");
+    // Sessions that cannot start (GLSHHTwOUCcuz7VshLUF): one entry per Routine, all of them for an admin, a member's own for a member.
+    const routine = (account, label, projectId) => ({ kind: "build", account, label, openedAt: new Date(Date.now() - H), since: new Date(Date.now() - 2 * H), tries: 3, cause: "The board cannot read why.", action: "Next: check.", fails: [{ itemId: "x", projectId, model: "standard", n: 3 }], starts: {} });
+    env.store.col("systemStatus").set("routineStarts", { routines: { build_console: routine("console", "The console's Routine", "proj1"), build_mine: routine(`member:${VIEWER4}`, "Yours", "proj1") } });
+    const notStarting = async (token, args) => JSON.parse((await rpc(token, "tools/call", { name: "get_pipeline_health", arguments: args })).body.result.content[0].text).needsAttention.filter((e) => e.kind === "routine");
+    const healthAdmin = await accessTokenFor("healthadmin@ph.example", "admin");
+    const seen = await notStarting(healthAdmin, { projectId: "proj1" });
+    assert.deepStrictEqual(seen.map((e) => e.id).sort(), ["build_console", "build_mine"]);
+    assert.match(seen[0].line, /^Builds are not starting · since .* Sydney time · 3 tries\. The board cannot read why\. Next: check\.$/);
+    assert.deepStrictEqual([seen[0].waitingOn, seen[0].projectId, seen[0].ageHours], ["decision", "proj1", 2]);
+    assert.deepStrictEqual(await notStarting(healthAdmin, { projectId: "another" }), [], "not in a project it never failed for");
+    assert.deepStrictEqual((await notStarting(tok.body.access_token, {})).map((e) => e.id), ["build_mine"]);
+    env.store.col("systemStatus").delete("routineStarts");
     assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "get_pipeline_health").scope, "board.read");
     // list_backlog_items summaries carry the same state.
     const listed = JSON.parse((await rpc(tok.body.access_token, "tools/call", { name: "list_backlog_items", arguments: { projectId: "proj1", status: "ready-for-testing" } })).body.result.content[0].text);

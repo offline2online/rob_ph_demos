@@ -32,7 +32,7 @@ import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js"
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING } from "./card-state.js";
+import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
@@ -492,6 +492,7 @@ let dashboardUiLoading = null;
 // (scheduleSeries). Declared up here because renderNow() draws from both.
 let schedulePanel = null;
 let scheduleSeries = [];
+let routineStartsStatus = null; // systemStatus/routineStarts: Routines whose sessions do not start, for Needs attention
 let questionsReviewMarker = null; // consoleConfig/siteQuestionsReview: noOwner, for Needs attention
 let projects = [];
 let projectsLoaded = false;
@@ -3595,7 +3596,9 @@ function needsAttentionEntries(now = Date.now()) {
   // A focus group further from its leader than at the check before (Search & AI visibility).
   const gaps = sectionAllowed("conversion-funnel") ? gapAttention(scheduleSeries.find((s) => s.id === "weekly-visibility"), now) : [];
   // Answers held for the account owner while no account is marked as one (Support › Answer Engine).
-  const more = gaps.concat(sectionAllowed("question-bank") ? ownerAttention(questionsReviewMarker, now) : []);
+  const more = gaps.concat(sectionAllowed("question-bank") ? ownerAttention(questionsReviewMarker, now) : [])
+    // Sessions that cannot start, one row per Routine: an admin sees every Routine's, a member their own.
+    .concat(startAttention(routineStartsStatus, now, { seeAll: currentConsoleRole() === "admin", email: (auth.currentUser && auth.currentUser.email) || "" }));
   return more.length ? needsAttention(items, projects, now).concat(more).sort((a, b) => b.ageMs - a.ageMs) : needsAttention(items, projects, now);
 }
 function renderNeedsAttention() {
@@ -4517,6 +4520,13 @@ onSnapshot(doc(db, "consoleConfig", "siteQuestionsReview"), (snap) => {
   questionsReviewMarker = snap.exists() ? snap.data() : null;
   if (projectsLoaded && JSON.stringify((questionsReviewMarker || {}).noOwner || null) !== before) render();
 }, (err) => { console.warn("backlog-tracker: siteQuestionsReview listener", err && err.code); });
+
+// Routines whose sessions do not start (functions/routine-starts.js), written by the automation. A failed
+// read only leaves them out of Needs attention.
+onSnapshot(doc(db, "systemStatus", "routineStarts"), (snap) => {
+  routineStartsStatus = snap.exists() ? snap.data() : null;
+  if (projectsLoaded) render();
+}, (err) => { console.warn("backlog-tracker: routineStarts listener", err && err.code); });
 
 // Latest signed-off artifact snapshot per project (written by the MCP server,
 // read-only here). One collection-group listener; a failure only hides the

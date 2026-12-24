@@ -121,7 +121,7 @@ Cloud Functions, own Hosting site, own IAM/billing; see
   deployRoutine?: {                // same shape as notifyRoutine (including firedVia), set by notifyOnProjectReadyToDeploy — see README.md
     status: "in-progress" | "done" | "error",
     firedAt: timestamp,
-    heartbeatAt?: timestamp,       // PH Website: written by the Deploy session when it starts step 3d and after each ticket it applies; the hand-over waits 25 min from the latest one, capped at 2 h from firedAt (trainHandover, functions/train-lock.js)
+    heartbeatAt?: timestamp,       // written by every Deploy session as its first action and at least every 10 minutes through every step (24 Dec 2026; until then only from step 3d on PH Website); the hand-over waits 25 min from the latest one, capped at 2 h from firedAt (trainHandover, functions/train-lock.js)
     lastAppliedItemId?: string,    // PH Website: the last ticket whose WordPress side the session applied, named in the cap note
     // PH Website (JGOn4JkrP6FRwx8L93Q5, 14 Dec 2026): the cap, a stale heartbeat, no fire or no report never hands the train over; the WordPress-side tickets are flagged waiting-on-input and status is set "error" with the reason
     sessionId?: string,
@@ -130,7 +130,11 @@ Cloud Functions, own Hosting site, own IAM/billing; see
     finishedAt?: timestamp,
     errorMessage?: string,
     firedVia?: "member" | "shared" | "owner" | "refused", // "owner"/"refused": a train carrying agent tickets (xFzQgynkoMdV33iWJFZq)
+    account?: string, httpStatus?: number | null, // whose Claude account it fired on, and what the fire call answered (24 Dec 2026)
   },
+  deployClickTrain?: { clickAt: timestamp, key: string }, // the train (card-state.js deployTrainKey) as it was when this click was fired, written with the fire. Pipeline only
+  deployRetry?: { firstClickAt: timestamp, trainKey: string, n: 1 | 2, lastAt: timestamp }, // 24 Dec 2026 (GLSHHTwOUCcuz7VshLUF): a click no session answered, made again by itself. Counts only while lastAt is the current deployNotifyRequestedAt. Pipeline only
+  deploySilence?: { clickAt: timestamp, at: timestamp, message: string } | null, // the refusal written when a Deploy session went silent, until that session's own report replaces it. Pipeline only
   // groomRoutine has the same shape (including firedVia) again, set by
   // notifyOnProjectReadyForGrooming — omitted here only because it predates
   // this schema block; see that function in functions/index.js directly.
@@ -294,7 +298,7 @@ copy `public/js/release-groups.js`).
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
   foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns (projects.ownedPaths). A warning, never a refusal. Automation-only.
   rebuildAfterRevert?: boolean,        // sent back to be put right: the advisor is asked first (see "The advisor takes every send-back first"), and without a quicker route a rebuild is queued once this card's commits are off the train: automatic send-backs, the board's Failed testing (not "Blocking a release, not a rebuild") and the MCP fail_testing tool
-  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable" }, // 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
+  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable", account?: string, httpStatus?: number | null, detail?: string | null, deferred?: boolean }, // `httpStatus` and `detail` are what the fire call answered (24 Dec 2026), never a token or the fire address (safeFireText); `deferred` is a fire not attempted because an earlier one of the click got a 429. 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
   buildAttemptId?: string,      // 14 Nov 2026 — the id of the build attempt this card is waiting on: notifyOnProjectReadyForReview writes a fresh one (16 hex chars, also on lastFire.buildAttemptId) each time a fire starts a session, and the fire text carries it. A failed fire leaves the earlier one current. Automation/function only — see "Heartbeats and build attempts"
   patchAttemptId?: string | null, // 14 Nov 2026 — the attempt id a build session hands its patch back under (same PATCH as patchFiles). processApplyPatch refuses the patch when it differs from buildAttemptId, and clears it when a patch lands. Automation only
   kanbanBlocks?: string[],      // 13 Dec 2026 (yrjTyVBTfy09asCsoxqN) — Staff Kanban tickets (PH-n) that are blocked by this one ("is blocked by" links); server-written by functions/kanban-deps.js. Each is locked until this ticket is Merged to Main (Live). See kanban-staff-board/REQUIREMENTS.md → KB-TASK-5b
@@ -473,6 +477,13 @@ applies only to a project with no `repoFolder` at all.
 `CATEGORIES` (fixed set, `backlog-tracker/public/js/app.js`): `Pricing &
 Offers`, `Product Assets`, `HQ Admin`, `Retail Admin`, `PH Website`,
 `Backend / Infrastructure`, `Uncategorised`.
+
+`systemStatus/routineStarts` `{routines: {<id>: {kind: "build" | "deploy", account, label,
+openedAt, since, lastTryAt, tries, cause, action, fails: [{itemId, projectId, model, n,
+firstAt, lastAt, status, message}], starts: {<model>: timestamp}}}}` — which Routines are
+not starting sessions (24 Dec 2026). Written only by `sweepRoutineStarts`
+(`run-backlog-automation.js`), read by the board and `get_pipeline_health`. See "Sessions
+that cannot start".
 
 `systemStatus/docsSync` — state of the board docs sweep that syncs every
 project's repo documents whenever `main` moves (members can read it; only
@@ -1052,6 +1063,11 @@ entry lasts one check unless the gap widens again; it also goes when none of the
 AI answers showed in the next check. The gap over the last four checks is the target to
 beat, and never decides this. Rules: "The weekly fixes ticket". Shown to whoever may open the
 Conversion Funnel; over MCP to an admin.
+
+It also lists each **Routine whose sessions do not start** (24 Dec 2026; `startAttention`
+in `card-state.js`, from `systemStatus/routineStarts`, which has a small listener of its
+own), one row per Routine with the likely cause. Open goes to a project it failed for.
+Rules: "Sessions that cannot start".
 
 It also says when **answers wait for the account owner and no account is marked as one**
 (24 Dec 2026; `ownerAttention` in `card-state.js`, from `noOwner {since, count}` on
@@ -2150,6 +2166,41 @@ project, locked or not) — and
 testing) before merging. A consumed click is stamped
 `deployRequestHandledAt` so it can never re-arm the train.
 
+**A PH Website click nobody served is made again by itself** (24 Dec 2026,
+GLSHHTwOUCcuz7VshLUF: the click of 11:02 got no session and the release waited
+eight hours for another click). It repeats a click a person made; no gate is
+removed.
+
+- **When**: no Deploy session ran 5 minutes after the click, its fire failed
+  with no session, or a session sent no heartbeat 25 minutes after the fire.
+  Nothing was written to the site in any of these. A session that did send a
+  heartbeat and then went silent is flagged as before ("WordPress step may be
+  incomplete"), and a second session is never started beside it.
+- **How often**: at most twice, 10 minutes apart (`deployRetryPlan()` in
+  `functions/train-lock.js`; `retryUnservedClick` in
+  `run-backlog-automation.js`). Then the tickets are flagged with the same words
+  as before, and "Deploy sessions are not starting" is under Needs attention.
+- **Only for the same train head**: the tickets, commits, approvals and flags
+  recorded with the click (`deployClickTrain`). If any has changed, nothing is
+  fired and the tickets are flagged.
+- **Never two sessions on one site**: the new click is written only if the
+  project is exactly as it was read, so a heartbeat, a report or a person's
+  click that lands meanwhile wins. Every Deploy session is told which click it
+  was started for, and stops without writing when it is no longer the current
+  one.
+- `deployNotifyRequestedByEmail` is kept, so an agent ticket still deploys only
+  under its owner's account; a click refused for that reason is not repeated.
+  `deployRefused` is not touched. A person's new click starts the count again.
+- `trainNote` says the click was made again and that nobody has to click.
+
+**One reason at a time** (24 Dec 2026). When a Deploy session reports after its
+release was flagged for silence, its report replaces `trainNote`,
+`deployRefused` and the flags the pipeline put on the tickets, so the header and
+the cards say the same thing (`deploySilence`, `lateDeployReport()`,
+`replaceSilenceWithReport`). A flag the session or a person set is left alone.
+Assumed: a late "done" does not merge by itself, because its click was used up;
+the header and the cards ask for a new click.
+
 **A Deploy to Main click never strands a release that is already going**
 (23 Dec 2026: a click four seconds after the pipeline had resumed the same
 release was used up by the resumed run, and the release waited for ever).
@@ -3219,6 +3270,10 @@ REST API is reachable with a plain `curl`, no service account needed.
     is asked to look (whoever approves the project's Deploy to Main).
   - `build-silent:<buildAttemptId>` — the 75-minute "hasn't reported back"
     and the "never reported back. Starting it again" of one build attempt.
+  - `build-not-starting:<when it entered Backlog>` — every try of a build
+    whose session never sends a heartbeat, or whose rebuild request never
+    starts: one note per stay in Backlog, updated in place (24 Dec 2026; it
+    was one per attempt, about 20 on a ticket in a night).
   - `revert:<oldest deployCommit>` — one revert request: taken off, blocked
     (a changed blocker updates the note), no longer needed. A re-patch that
     lands identical to the train while that revert is pending clears
@@ -5509,7 +5564,8 @@ board code that fires the Routines, before a session starts
 - **On the card**: `backlogItems.preflight` `{model, source, reason, video,
   fallbackFrom, buildAttemptId, at}` (`source`: `video-rule`, `fallback`,
   `person`, `pre-flight`) and one note per fire, "[pre-flight] Model for this
-  build: … Why: …". `lastFire.model` is the picked model.
+  build: … Why: …" (while no session starts, one per model and no more:
+  `preflight.noted`, 24 Dec 2026). `lastFire.model` is the picked model.
 - **Review and refine, the session's first step**: every build fire carries
   `=== ADVISOR PRE-FLIGHT ===` (`preflightBlock`). The session asks the Fable
   advisor (or reviews itself when Fable is unavailable) for a short review
@@ -5545,11 +5601,60 @@ board code that fires the Routines, before a session starts
 - **The notice** shows as the card's line ("Waiting for a Fable 5.2 run ·
   tried again by itself" or "Build not started · tried again by itself",
   `cardState` state `start-notice`) until a session for the ticket sends a
-  heartbeat. It waits on the automation, not on a person, and is listed in
-  Needs attention only after a day (22 Dec 2026).
+  heartbeat. It waits on the automation, not on a person. A ticket waiting
+  for Fable is listed in Needs attention only after a day (22 Dec 2026). A
+  build that does not start is never listed there per ticket: its Routine is,
+  once and within the hour (24 Dec 2026, "Sessions that cannot start" below).
 - **Old flags**: a Backlog card still flagged `model-unavailable` is cleared
   and queued by `sweepModelWaits`, with a note.
 - Tests: `test/build-preflight.test.js`.
+
+### Sessions that cannot start (24 Dec 2026)
+
+Ticket GLSHHTwOUCcuz7VshLUF. On 24 Dec two tickets were fired about 20 times
+each over 13 hours. Every fire was accepted and gave a session id; no session
+ever sent a heartbeat, because the Routines were set to Claude Fable and its
+usage limit was used up. Each try left its own notes and nothing was listed
+under Needs attention. Rules: `functions/routine-starts.js` (pure). Applied by
+`sweepRoutineStarts` (`scripts/run-backlog-automation.js`), just before
+`sweepSilentBuildSessions`.
+
+- **A failed start** is a fire that made no session (an error, or no id), or an
+  accepted fire with no first heartbeat within 6 minutes. A session id alone is
+  not a start. A usage-limit stop, a scheduled time, a closing release, a flagged
+  ticket, an owner-only refusal and a fire put off after a 429 are waits, not
+  failed starts.
+- **One entry per Routine under Needs attention**, on the Dashboard and in
+  `get_pipeline_health` (`kind: "routine"`), after 3 failed starts in a row on
+  one ticket or failed starts on 2 tickets within an hour: "Builds are not
+  starting · since <time> · <n> tries" (or "Deploy sessions are not
+  starting"), waiting on a decision, with the cause and the next thing to do.
+  It is updated in place. The console's shared Routine and its Advanced (Opus)
+  Routine are one entry with two models, because the pre-flight moves a ticket
+  between them; a project's own Routine and a member's own are one each. An
+  admin sees every entry; anyone else sees their own Routine's.
+- **It clears** with the first session that starts (its first heartbeat, or a
+  report). If another model has failed often enough by itself, the entry stays
+  and names it: "Advanced (Opus) does not start; Standard does." It also goes
+  when its tickets have left Backlog, or after a day with no try.
+- **The cause**: what the fire call answered (401 or 403 the token, 404 the
+  Routine, 429 the limit on starts, anything else as it came), then a Claude
+  usage limit in force on the same account, whatever model it names, then the
+  model that does not start. Otherwise the board says it cannot read why and
+  lists the checks: the model and its usage limit, the token, the environment.
+- **A plain 429** counts towards the three in a row, not towards the two
+  tickets: it hits a whole click at once and clears in minutes.
+- **On the card**: one retry note, updated in place ("One note per event"), and
+  one "[pre-flight]" note per model, however many tries.
+- **Never a token or fire address** in a note, a log or a stored answer
+  (`safeFireText`).
+- Assumed: a Deploy session that sends no heartbeat within 6 minutes counts as
+  a failed start straight away, so three tries of one click are listed inside
+  the hour. Handing the release over, trying again and flagging still wait the
+  25 minutes.
+- Tests: `test/routine-starts.test.js`, `test/notify-fanout.test.js`,
+  `test/card-state.test.mjs`, `test/mcp-server.test.js`, and the "Sessions that
+  cannot start" scenario in `test/ui/console-click.test.mjs`.
 
 ### Claude usage limits (22 Dec 2026)
 
@@ -5572,7 +5677,10 @@ restart by itself once the limit lifts. Rules: `functions/usage-limits.js`
     and the reason shows only on claude.ai. That is silence: the card says
     "Build not started", never "Usage limit reached". The exact wording of a
     refusal under a usage limit is not documented, so the start of any refusal
-    is kept in `lastFire.detail`.
+    is kept in `lastFire.detail`, with its status in `lastFire.httpStatus`.
+  - a refused **Deploy** fire is read the same way (24 Dec 2026): the limit is
+    recorded for that Claude account, so its builds stop with the tag, and the
+    project's Deploy to Main error starts "Usage limit reached".
 - **One cap per Claude account and model**, in `systemStatus/usageLimits`
   (`caps.{id}`: `{account, model, resetsAt, detectedAt, source, text, probes,
   nextProbeAt, probe, liftedAt}`). A limit that names no model holds every model of that

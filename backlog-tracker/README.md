@@ -300,6 +300,14 @@ safe and moving:
   that is accepted and then dies cannot be read, so it says "Build not
   started" and is tried again less and less often. See `REQUIREMENTS.md` →
   "Claude usage limits". Tests: `test/usage-limits.test.js`.
+- **Sessions that cannot start** (24 Dec 2026): `functions/routine-starts.js`
+  holds the rules and `sweepRoutineStarts` counts failed starts per ticket and
+  per Routine in `systemStatus/routineStarts`. Three in a row on one ticket, or
+  two tickets within an hour, make one Needs attention entry for that Routine
+  ("Builds are not starting · since <time> · <n> tries") with the likely cause;
+  its first heartbeat clears it. A ticket keeps one retry note however many
+  tries. See `REQUIREMENTS.md` → "Sessions that cannot start". Tests:
+  `test/routine-starts.test.js`.
 - **Questions that reach a person** (22 Dec 2026) — only one the senior model
   wrote, with two or three answers to click. See `REQUIREMENTS.md` →
   "A question that does reach a person".
@@ -599,7 +607,8 @@ What the train changes:
   PR #412) it was only ejected once Deploy to Main had been parked red on it.
   **One note per event** (15 Nov 2026, Flow 6/9): an automation note can carry
   a `key` (`train-test:<sha>:<workflow>`, `train-red:<branch>:<spell start>`,
-  `build-silent:<attempt>`, `revert:<sha>`, `triage:<id>`), and `appendNote` with a key the
+  `build-silent:<attempt>`, `build-not-starting:<entered Backlog>`,
+  `revert:<sha>`, `triage:<id>`), and `appendNote` with a key the
   card already holds replaces that note (text and time, `firstAt` kept) in
   the same `:commit` (`removeAllFromArray` then `appendMissingElements`). A
   train-test failure is one note that moves from "failed, re-running" to
@@ -958,14 +967,23 @@ nothing handed the release over and it waited for another click. Now:
 
 `test/wordpress-handover.test.js` replays the timeline.
 
+**A PH Website click that no session served is made again by itself** (24 Dec
+2026), at most twice, 10 minutes apart, for the same train head only, before any
+ticket is flagged: `deployRetryPlan()` in `functions/train-lock.js` decides and
+`retryUnservedClick` in `run-backlog-automation.js` writes the click. Never after a
+heartbeat. A session that reports after its release was flagged for silence has
+its reason put on the project and the cards (`replaceSilenceWithReport`). See
+`REQUIREMENTS.md` → "The deployment train". Tests: `test/deploy-retry.test.js`.
+
 **A PH Website train waits for the WordPress step** (14 Dec 2026). Its
 Deploy session applies the site changes before it reports (Deploy flow step
-3d) and writes `deployRoutine.heartbeatAt` / `lastAppliedItemId` when it
+3d). It writes `deployRoutine.heartbeatAt` as its first action and at least every
+10 minutes, with `lastAppliedItemId` when step 3d
 starts and after each ticket. `trainHandover()` (which
 `trainHandoverReason()` wraps) then measures the 25 minutes from the latest
 heartbeat instead of the fire, with a hard cap of 2 hours from the fire.
 At the cap, after the heartbeats stop, a PH Website click with no Deploy
-session (5 minutes) and one whose session never started step 3d (25
+session (5 minutes) and one whose session never sent a heartbeat (25
 minutes), `trainHandover()` returns `refuse: true` and
 `reconcileDeployRequests` does NOT hand the train over (JGOn4JkrP6FRwx8L93Q5,
 14 Dec 2026): it flags each train ticket with a WordPress side

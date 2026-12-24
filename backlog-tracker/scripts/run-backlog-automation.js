@@ -53,7 +53,7 @@ const { buildIndexFromArticleFiles, validateIndexAgainstArticleFiles, serializeI
 // (test/train-lock.test.js) without requiring this whole script, which
 // runs main() for real the moment it's required (see the bottom of this
 // file).
-const { trainLockShouldClear, trainHandover, IN_FLIGHT_TRAIN_STATUSES, DEPLOY_ROUTINE_ABANDONED_MS, wordpressHandoverNoteText, hasWordPressSide, wordpressStepGate, wordpressGateNoteText, consumedClickStamp, deployClickWillHandOver, deployClickFailed, isWaitingForSessionNote, WAITING_FOR_SESSION_NOTE, SESSION_FAILED_NOTE, toMillis: clickMillis } = require("../functions/train-lock");
+const { trainLockShouldClear, trainHandover, IN_FLIGHT_TRAIN_STATUSES, DEPLOY_ROUTINE_ABANDONED_MS, wordpressHandoverNoteText, hasWordPressSide, wordpressStepGate, wordpressGateNoteText, consumedClickStamp, deployClickWillHandOver, deployClickFailed, isWaitingForSessionNote, WAITING_FOR_SESSION_NOTE, SESSION_FAILED_NOTE, toMillis: clickMillis, unservedDeployFire, deployRetryPlan, lateDeployReport, deployFireWillRetry, deployRetryNote, DEPLOY_RETRY_MAX } = require("../functions/train-lock");
 // Release groups (Flow 9/9): projects that ship in one deployable share one
 // train — the group's deployBranch, lock, tests, PR and version bump.
 const releaseGroups = require("../functions/release-groups");
@@ -79,6 +79,7 @@ const factCheck = require("../functions/fact-check");
 const sourcePages = require("../functions/source-pages");
 const ticketContext = require("../functions/ticket-context");
 const usageLimits = require("../functions/usage-limits");
+const routineStarts = require("../functions/routine-starts");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk).
 const contractReview = require("../functions/contract-review");
 // Late arrivals, the deploy queue, shared files between trains (wPoSOXfp8Em06Vzp3Cz7).
@@ -101,7 +102,7 @@ const kanbanHeal = require("./kanban-e2e-heal");
 const flakyLedger = require("./flaky-ledger");
 const { notifyRoutineOutcome, stalledNoteText, cardSettled, unbuiltReportAction } = require("../functions/notify-routine");
 // Heartbeats and build attempts (14 Nov 2026) — the rules are in that module.
-const { silentBuildSession, silentBuildNote, staleAttemptPatch, LEGACY_SILENT_MS } = require("../functions/notify-routine");
+const { silentBuildSession, silentBuildNote, staleAttemptPatch, LEGACY_SILENT_MS, currentAttemptId, heartbeatMs } = require("../functions/notify-routine");
 const { loadDocsImpactRules, docsImpactCheck, refusalNote: docsImpactRefusalNote, waiverNote: docsImpactWaiverNote } = require("./docs-impact");
 
 const PROJECT_ID = "backlog-tracker-e4ed2";
@@ -226,6 +227,8 @@ const noteKeys = {
   trainTest: (sha, workflow, runId = null) => `train-test:${sha}:${String(workflow || "").replace(/\.ya?ml$/, "")}${runId != null && runId !== "" ? `:${runId}` : ""}`,
   trainRed: (branch, spell) => `train-red:${branch}:${spell}`,
   buildSilent: (attempt) => `build-silent:${attempt}`,
+  // Every try of a build that does not start, while the ticket stays in Backlog.
+  notStarting: (entered) => `build-not-starting:${entered}`,
   revert: (sha) => `revert:${sha}`,
   triage: (id) => `triage:${id}`,
   factCheck: (attempt) => `fact-check:${attempt || "patch"}`,
@@ -1677,7 +1680,7 @@ async function sweepRebuildRequests() {
         const project = await getProject(item.projectId).catch(() => null);
         if (!project || waitsForTrain(item, project)) continue; // asked again once the release has merged
         const n = (Number(item.rebuildStartRetries) || 0) + 1;
-        const notes = await appendNote(item, `The automatic rebuild requested at ${new Date(timeMs(item.rebuildRequestedAt)).toISOString()} never started. Requesting it again (attempt ${n} of ${REBUILD_START_RETRIES}).`);
+        const notes = await appendNote(item, `The automatic rebuild requested at ${new Date(timeMs(item.rebuildRequestedAt)).toISOString()} never started. Requesting it again (attempt ${n} of ${REBUILD_START_RETRIES}).`, { key: notStartingNoteKey(item) });
         await patchItem(item.id, { rebuildStartRetries: n, notes, updatedAt: new Date().toISOString() });
         queueBuildRequest(project, item.id); // fresh: restarts the card's clock
         console.log(`[rebuild] ${item.id}: requested rebuild never started — asking again (${n}/${REBUILD_START_RETRIES})`);
@@ -1693,7 +1696,7 @@ async function sweepRebuildRequests() {
         if (!project || waitsForTrain(item, project)) continue;
         const plan = buildPreflight.silenceReroute(item, { kind: "legacy", atOnce: true });
         const text = `${rebuildNeverStartedNote(item).replace(" It is tried again by itself; nothing to answer.", "")} ${plan.note}`;
-        const notes = await appendNote(item, text);
+        const notes = await appendNote(item, text, { key: notStartingNoteKey(item) });
         await patchItem(item.id, { ...plan.fields, rebuildStartRetries: 0, notes, updatedAt: new Date().toISOString() });
         queueBuildRequest(project, item.id); // fresh: restarts the card's clock
         console.log(`[rebuild] ${item.id}: requested rebuild never started — ${plan.action} on ${plan.model}`);
@@ -1803,9 +1806,17 @@ async function sweepUnbuiltReports(now = Date.now()) {
 
 // One note per silent build attempt (Flow 6/9): the 75-minute "hasn't
 // reported back" (closeNotifyRoutines) and the sweep's "never reported back.
-// Starting it again" are one event, so they share this key. Pure.
+// Starting it again" are one event, so they share this key. An attempt that
+// never sent a heartbeat is one more try of the same thing (24 Dec 2026: about
+// 20 notes on each of two tickets), so all of those share the ticket's one
+// "not starting" note, updated in place. Pure.
+function notStartingNoteKey(card) {
+  const entered = timeMs(card && card.statusEnteredAt);
+  return noteKeys.notStarting(Number.isFinite(entered) ? new Date(entered).toISOString() : "backlog");
+}
 function silentBuildNoteKey(card) {
   const fire = (card && card.lastFire) || {};
+  if (fire.sessionId && currentAttemptId(card) && !heartbeatMs(card)) return notStartingNoteKey(card);
   const attempt = (card && card.buildAttemptId) || (fire.at ? String(fire.at && fire.at.seconds != null ? fire.at.seconds : fire.at) : "") || "unknown";
   return noteKeys.buildSilent(attempt);
 }
@@ -1884,6 +1895,64 @@ async function sweepSilentBuildSessions(now = Date.now()) {
       console.error(`[silent-build] ${item.id}: ${err.message}`);
     }
   }
+}
+
+// ── Sessions that cannot start (GLSHHTwOUCcuz7VshLUF, 24 Dec 2026) ─────────
+// Counts failed starts per ticket and per Routine and keeps one record per
+// Routine in systemStatus/routineStarts, which the board and
+// get_pipeline_health show as one Needs attention entry
+// (functions/routine-starts.js has the rules). It reads the fires of the last 3
+// hours; a fire is counted once however often it is read. It runs just before
+// sweepSilentBuildSessions, at the same instant, so a silent session is counted
+// before it is started again. The only writer of that document.
+const ROUTINE_STARTS_DOC = "systemStatus/routineStarts";
+// Deploy clicks decided earlier in this run: the retry moves the click on, so
+// what it replaces is counted here or not at all.
+const deployStartEvents = [];
+async function sweepRoutineStarts(now = Date.now()) {
+  const res = await fetch(`${FIRESTORE_BASE}/${ROUTINE_STARTS_DOC}`, { headers: await firestoreHeaders() });
+  if (!res.ok && res.status !== 404) throw new Error(`GET ${ROUTINE_STARTS_DOC} failed: ${res.status}`);
+  const before = routineStarts.load(res.ok ? fdoc((await res.json()).fields) : null);
+  const firedSince = (collectionId, fieldPath, fields) => runQuery({
+    from: [{ collectionId }], ...(fields ? { select: selectFields(fields) } : {}),
+    where: { fieldFilter: { field: { fieldPath }, op: "GREATER_THAN", value: { timestampValue: new Date(now - routineStarts.LOOK_BACK_MS).toISOString() } } },
+  });
+  const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt"]);
+  const projects = await firedSince("projects", "deployRoutine.firedAt", ["name", "deployRoutine", "deploySilence", "deployNotifyRequestedByEmail"]);
+  const events = [
+    ...cards.filter((i) => !i.scheduledBuildAt).map((i) => routineStarts.buildStartEvent(i, now)),
+    ...projects.map((p) => routineStarts.deployStartEvent(p, now)),
+    ...deployStartEvents.splice(0),
+  ];
+  let records = routineStarts.applyEvents(before, events, now);
+  const open = Object.values(records).filter(routineStarts.isOpen);
+  let caps = {};
+  const projectNames = {};
+  if (open.length) {
+    // A ticket built, archived or deleted since is not waiting for this Routine.
+    const read = new Map(cards.map((i) => [i.id, i]));
+    const gone = new Set();
+    for (const id of new Set(open.filter((r) => r.kind === "build").flatMap((r) => r.fails.map((f) => f.itemId)))) {
+      const card = read.get(id) || await getItem(id).catch(() => undefined); // undefined: could not be read, so kept
+      if (card === null || (card && (card.status || "backlog") !== "backlog")) gone.add(id);
+    }
+    if (gone.size) records = routineStarts.forget(records, (id) => gone.has(id), now);
+    caps = await getUsageCaps().catch(() => ({}));
+    for (const r of Object.values(records)) {
+      const id = String(r.account).startsWith("project:") ? r.account.slice(8) : null;
+      if (id) projectNames[id] = ((await getProject(id).catch(() => null)) || {}).name || "";
+    }
+  }
+  records = routineStarts.describe(records, { caps, projectNames, now });
+  if (routineStarts.sameRecords(records, before)) return records;
+  const put = await fetch(`${FIRESTORE_BASE}/${ROUTINE_STARTS_DOC}?updateMask.fieldPaths=routines`, {
+    method: "PATCH", headers: await firestoreHeaders(),
+    body: JSON.stringify({ fields: { routines: tv(routineStarts.store(records)) } }),
+  });
+  if (!put.ok) throw new Error(`PATCH ${ROUTINE_STARTS_DOC} failed: ${put.status} ${await put.text()}`);
+  for (const [id, r] of Object.entries(records)) if (routineStarts.isOpen(r) && !routineStarts.isOpen(before[id])) console.log(`[routine-starts] ${id}: sessions are not starting (${r.tries} tries)`);
+  for (const id of Object.keys(before)) if (routineStarts.isOpen(before[id]) && !routineStarts.isOpen(records[id])) console.log(`[routine-starts] ${id}: cleared`);
+  return records;
 }
 
 // A Fable ticket whose build found no Fable reports "fable-unavailable"
@@ -10434,7 +10503,8 @@ async function reconcileDeployRequests(opts = {}) {
   try {
     projects = await runQuery({
       from: [{ collectionId: "projects" }],
-      select: { fields: ["trainReady", "trainStatus", "deployNotifyRequestedAt", "deployRequestHandledAt", "deployRoutine", "repoFolder", "deployBranch", "releaseGroupId", "trainNote"].map((fieldPath) => ({ fieldPath })) },
+      select: { fields: ["trainReady", "trainStatus", "deployNotifyRequestedAt", "deployRequestHandledAt", "deployRoutine", "repoFolder", "deployBranch", "releaseGroupId", "trainNote",
+        "name", "deployRetry", "deployClickTrain", "deploySilence", "deployNotifyRequestedByEmail"].map((fieldPath) => ({ fieldPath })) },
     });
   } catch (err) {
     console.log(`[deploy-train] couldn't list projects for the hand-over sweep (${err.message}) — skipping this run`);
@@ -10443,6 +10513,19 @@ async function reconcileDeployRequests(opts = {}) {
   const now = typeof opts.now === "number" ? opts.now : Date.now();
   const changedPathsOf = typeof opts.changedPathsOf === "function" ? opts.changedPathsOf : ticketChangedPaths;
   for (const project of projects) {
+    // A session flagged as silent has reported after all: its reason replaces ours.
+    const late = lateDeployReport(project);
+    if (late) {
+      await replaceSilenceWithReport(project, late, now);
+      continue;
+    }
+    // A PH Website fire that started no session is retried like "no session ran".
+    const unserved = unservedDeployFire(project, now);
+    if (unserved) {
+      await refuseWordPressHandover(project, unserved, changedPathsOf, now);
+      continue;
+    }
+    if (deployFireWillRetry(project)) continue; // inside its first 5 minutes
     if (deployClickFailed(project)) {
       if (project.releaseGroupId || isWaitingForSessionNote(project.trainNote)) await replaceWaitingNote(project, SESSION_FAILED_NOTE);
       continue;
@@ -10467,6 +10550,83 @@ async function replaceWaitingNote(project, note) {
     if (member && isWaitingForSessionNote(member.trainNote)) await patchProject(id, { trainNote: note, updatedAt: new Date().toISOString() });
   }
 }
+
+// No Deploy session gave any sign of life for this click, so nothing was written
+// to the site: the same click is made again for the same release, at most twice,
+// 10 minutes apart (train-lock.js, deployRetryPlan). True when the tickets are
+// not to be flagged now. The write goes through only if the project is as it was
+// read: a heartbeat, a report or a person's click landing meanwhile wins, so a
+// second session is never started beside a live one.
+async function retryUnservedClick(project, handover, now) {
+  if (!["no-fire", "abandoned"].includes(handover.kind)) return false;
+  const click = clickMillis(project.deployNotifyRequestedAt);
+  deployStartEvents.push(clickMillis((project.deployRoutine || {}).firedAt) >= click ? routineStarts.deployStartEvent(project, now)
+    : { kind: "deploy", itemId: project.id, projectId: project.id, model: "deploy", outcome: "failed", at: click, account: null, status: null, message: "" });
+  const res = await fetch(`${FIRESTORE_BASE}/projects/${project.id}`, { headers: await firestoreHeaders() });
+  if (!res.ok) throw new Error(`GET projects/${project.id} failed: ${res.status} ${await res.text()}`);
+  const { fields, updateTime } = await res.json();
+  const latest = await withGroup({ id: project.id, ...fdoc(fields) });
+  const still = unservedDeployFire(latest, now) || trainHandover(latest, now);
+  if (clickMillis(latest.deployNotifyRequestedAt) !== click || !still || still.kind !== handover.kind) return true; // it has moved on since: the next run looks again
+  const members = Object.values(await trainProjectsById(latest));
+  if (members.some((p) => p.id !== project.id && clickMillis(p.deployNotifyRequestedAt) > click)) return false; // a later click on this train
+  const plan = deployRetryPlan(latest, handover, await itemsForTrain(latest), now);
+  if (plan.action === "wait") {
+    followUpReasons.push(`${project.id}: Deploy to Main is tried again at ${new Date(plan.dueAt).toISOString()}`);
+    return true;
+  }
+  if (plan.action !== "retry") {
+    console.log(`[deploy-retry] ${project.id}: not tried again (${plan.why})`);
+    return false;
+  }
+  const trainNote = deployRetryNote(plan.retry.n);
+  // deployNotifyRequestedByEmail is left as it is: it still says who clicked, and
+  // whose Routine an agent ticket may use.
+  const change = { deployNotifyRequestedAt: plan.retry.lastAt, deployNotifyRequestedVia: "pipeline", deployRetry: plan.retry, trainNote, updatedAt: new Date(now).toISOString() };
+  const mask = Object.keys(change).map((k) => `updateMask.fieldPaths=${k}`).join("&");
+  const put = await fetch(`${FIRESTORE_BASE}/projects/${project.id}?${mask}${updateTime ? `&currentDocument.updateTime=${encodeURIComponent(updateTime)}` : ""}`, {
+    method: "PATCH", headers: await firestoreHeaders(),
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(change).map(([k, v]) => [k, tv(v)])) }),
+  });
+  if (!put.ok) {
+    // Changed since it was read (400 or 409): looked at again on the next run.
+    console.log(`[deploy-retry] ${project.id}: the project changed while this was being decided (${put.status}); left for the next run`);
+    return true;
+  }
+  for (const p of members) if (p.id !== project.id) await patchProject(p.id, { trainNote, updatedAt: change.updatedAt });
+  console.log(`[deploy-retry] ${project.id}: ${handover.reason}; Deploy to Main made again (${plan.retry.n} of ${DEPLOY_RETRY_MAX})`);
+  return true;
+}
+
+// The Deploy session reported after its release had been flagged for silence:
+// the header, the record of the refusal and the flags this pipeline put on the
+// cards all take the session's reason. A flag the session wrote itself, or one a
+// person set, is left as it is.
+async function replaceSilenceWithReport(project, late, now = Date.now()) {
+  const latest = await getProject(project.id).catch(() => null);
+  if (!latest || !lateDeployReport(latest)) return;
+  const stamp = new Date(now).toISOString();
+  const done = late.status === "done";
+  const reason = done ? "The Deploy session finished after this release had been flagged as silent. Click Deploy to Main again: it compares the live site with the release and applies only what is missing." : late.reason;
+  const items = onTrainItems(await itemsForTrain(latest));
+  const key = wordpressHandoverKey(project);
+  for (const item of items) {
+    const ours = !!item.blocked && item.blocked.kind === WORDPRESS_BLOCK_KIND && item.blocked.setBy === "board-automation";
+    if (!ours && !keyedNote(item, key)) continue;
+    try {
+      const notes = await appendNote(item, done ? reason : `Deploy refused: ${reason}`, { key });
+      await patchItem(item.id, { notes, ...(ours ? { blocked: wordpressBlock(reason, stamp) } : {}), updatedAt: stamp });
+    } catch (err) {
+      console.log(`[deploy-train] ${item.id}: couldn't replace the silence flag (${scrubSecrets(err.message)})`);
+    }
+  }
+  await patchTrainProjects(latest, {
+    trainNote: done ? reason : `Not merged: ${reason}`, deploySilence: null, updatedAt: stamp,
+    ...(done ? {} : { deployRefused: refusedAs(items, reason, cardState.deployRefusedAction(items), { retry: latest.deployRoutine.retry === true }) }),
+  });
+  console.log(`[deploy-train] ${project.id}: the Deploy session reported "${late.status}" after it was flagged as silent; its report replaces the flag`);
+}
+const wordpressHandoverKey = (project) => `wordpress-handover:${String(project.deployNotifyRequestedAt || "")}`;
 
 // The ordinary hand-over: the pipeline sets trainReady itself and
 // processDeployTrain re-checks the train before it merges.
@@ -10495,7 +10655,7 @@ async function refuseWordPressHandover(project, handover, changedPathsOf, now = 
   const stamp = new Date(now).toISOString();
   const items = onTrainItems(await itemsForProject(project.id));
   const text = wordpressHandoverNoteText(handover, items);
-  const key = `wordpress-handover:${String(project.deployNotifyRequestedAt || "")}`;
+  const key = wordpressHandoverKey(project);
   const wordpressItems = items.filter((item) => {
     let paths = null;
     try { paths = changedPathsOf(item, project); } catch { paths = null; }
@@ -10507,9 +10667,12 @@ async function refuseWordPressHandover(project, handover, changedPathsOf, now = 
   // "0 PH Website tickets are flagged" note). The reason drops the
   // WordPress clause, which does not apply.
   if (!wordpressItems.length) {
+    // The fire's own error is on the project, and a person clicks again, as before.
+    if (handover.fireFailed) { await replaceWaitingNote(project, SESSION_FAILED_NOTE); return; }
     await handTrainOver(project, `${handover.reason.replace(/, so the WordPress step may be incomplete$/, "")} (no ticket on this PH Website train has a WordPress side)`);
     return;
   }
+  if (await retryUnservedClick(project, handover, now)) return;
   // Reading the tickets and their commits takes a while. A click made meanwhile
   // has its own Deploy session: this decision is about the earlier one, so it
   // is dropped rather than written over the new session's record.
@@ -10538,6 +10701,9 @@ async function refuseWordPressHandover(project, handover, changedPathsOf, now = 
   const mask = Object.keys(fields);
   // Stop the Deploy to Main spinner with the reason, keeping firedAt and
   // sessionUrl; a click that never fired a session has no record to update.
+  // What a later report from that session replaces (lateDeployReport).
+  fields.deploySilence = { clickAt: new Date(clickMillis(project.deployNotifyRequestedAt)), at: new Date(now), message: errorMessage };
+  mask.push("deploySilence");
   if (handover.kind !== "no-fire") {
     fields.deployRoutine = { status: "error", errorMessage, finishedAt: new Date(now) };
     mask.push("deployRoutine.status", "deployRoutine.errorMessage", "deployRoutine.finishedAt");
@@ -10887,7 +11053,13 @@ async function main() {
     console.error(`[tools] sweep failed: ${err.message}`);
   }
   try {
-    await sweepSilentBuildSessions();
+    const at = Date.now();
+    try {
+      await sweepRoutineStarts(at);
+    } catch (err) {
+      console.error(`[routine-starts] sweep failed: ${err.message}`);
+    }
+    await sweepSilentBuildSessions(at);
     await sweepModelWaits();
   } catch (err) {
     console.error(`[silent-build] sweep failed: ${err.message}`);
@@ -11144,7 +11316,7 @@ module.exports = {
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
   autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
   // test/usage-limits.test.js
-  sweepUsageLimits, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
+  sweepUsageLimits, sweepRoutineStarts, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
   resolveRevertDocConflict, tryAutoResolveRevertConflict, processRevertFromTrain, staleRevertRequest, sameProjectIds, blockerLabels,
   // test/release-groups.test.js — projects in one deployable share one train
   // test/wordpress-handover.test.js — PH Website hand-over waits on the WordPress step

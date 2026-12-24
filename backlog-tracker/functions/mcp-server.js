@@ -2965,7 +2965,7 @@ const TOOLS = [
   },
   {
     name: "get_pipeline_health",
-    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included.",
+    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, and any Routine whose sessions do not start (kind routine, with the likely cause and what to check), oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -3013,6 +3013,9 @@ const TOOLS = [
         // And the answers held for the account owner while no account is marked as one.
         gaps = [...cardState.gapAttention(series.exists ? series.data() : null, now), ...cardState.ownerAttention(review.exists ? review.data() : null, now)];
       }
+      // Sessions that cannot start, one entry per Routine: an admin sees every Routine's, a member their own.
+      const starts = await db().collection("systemStatus").doc("routineStarts").get();
+      gaps = gaps.concat(cardState.startAttention(starts.exists ? starts.data() : null, now, { seeAll, email: (session && session.email) || "", projectId: a.projectId || null }));
       const needsAttention = [...cardState.needsAttention(items, projectList, now), ...gaps].sort((x, y) => y.ageMs - x.ageMs).map((e) => ({
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,
         waitingOn: e.waitingOn, since: e.since, ageHours: hours(e.ageMs), overdue: e.warn, nextAction: e.action,

@@ -3,7 +3,8 @@
 // reconcileDeployRequests over an in-memory Firestore:
 //   - a PH Website click with no Deploy session flags each train ticket with
 //     a WordPress side waiting-on-input ("WordPress side NOT applied: no
-//     Deploy session ran…") and does NOT hand the train over
+//     Deploy session ran…") and does NOT hand the train over, once the
+//     automatic retries are used up (test/deploy-retry.test.js)
 //     (JGOn4JkrP6FRwx8L93Q5, 14 Dec 2026: no desktop-prompt fallback);
 //   - a session still beating in step 3d holds the train; at the 2-hour cap it
 //     is refused and the note names the last ticket applied;
@@ -126,7 +127,8 @@ async function test(name, fn) {
     assert.notStrictEqual(project().trainReady, true, "still inside the 5-minute grace");
     assert.deepStrictEqual(notesOf("snip"), []);
 
-    reset({ repoFolder: "ph-website", deployNotifyRequestedAt: iso(NOW - 6 * MIN) }, CARDS);
+    // Both automatic retries used (GLSHHTwOUCcuz7VshLUF; test/deploy-retry.test.js has the retries themselves).
+    reset({ repoFolder: "ph-website", deployNotifyRequestedAt: iso(NOW - 6 * MIN), deployRetry: { n: 2, lastAt: iso(NOW - 6 * MIN) } }, CARDS);
     await auto.reconcileDeployRequests({ now: NOW, changedPathsOf });
     const note = "WordPress side NOT applied: no Deploy session ran for this Deploy to Main click, so the train was not merged. Click Deploy to Main again to apply it.";
     assert.deepStrictEqual(notesOf("snip"), [note]);
@@ -386,8 +388,9 @@ async function test(name, fn) {
     set({ trainNote: "Merge conflict in style.css" });
     await auto.reconcileDeployRequests({ now: Z("21:19:00"), changedPathsOf });
     assert.strictEqual(project().trainNote, "Merge conflict in style.css");
-    // Never reports: the 25-minute rule refuses it and flags the tickets, as before.
+    // Never reports, and the two automatic retries are used: the 25-minute rule refuses it and flags the tickets, as before.
     docs.clear(); for (const [k, v] of JSON.parse(refusedState)) docs.set(k, v);
+    set({ deployRetry: { n: 2, lastAt: SECOND } });
     await auto.reconcileDeployRequests({ now: Z("21:28:00"), changedPathsOf });
     assert.strictEqual(project().trainReady, false);
     assert.strictEqual(card("snip").blocked.kind, "wordpress-step");

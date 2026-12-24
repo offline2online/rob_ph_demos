@@ -233,7 +233,9 @@ service cloud.firestore {
         // The automation's request to the advisor about sent-back tickets.
         "triageRequestedAt", "triageScope",
         // Its request for a fact check, and what a refused Deploy to Main held.
-        "factCheckRequestedAt", "factCheckScope", "deployRefused"])
+        "factCheckRequestedAt", "factCheckScope", "deployRefused",
+        // A Deploy to Main click made again by itself, and a session that went silent.
+        "deployRetry", "deployClickTrain", "deploySilence"])
         // The project's own Routine (Flow 8/9): only an admin says one is set.
         && (!changed.hasAny(["routineBoundAt"]) || isAdmin())
         && (!changed.hasAny(["trainLocked"]) || incoming().trainLocked == true)

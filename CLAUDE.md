@@ -106,12 +106,12 @@ is public.**
   merges; a failed apply is restored from its snapshot and refuses the
   deploy.
 - **The board waits for it** (14 Dec 2026): the Deploy session writes
-  `deployRoutine.heartbeatAt` (and `deployRoutine.lastAppliedItemId`) when
-  it starts step 3d and after each ticket it applies. While it beats, the
+  `deployRoutine.heartbeatAt` as its first action and at least every 10
+  minutes (and `deployRoutine.lastAppliedItemId` after each ticket). While it beats, the
   train is not handed over: the 25-minute "never reported back" window runs
   from the latest heartbeat, not from the fire. A hard cap of 2 hours from
   the fire (or 25 minutes without a heartbeat), or no Deploy session at all
-  after 5 minutes, does NOT hand a PH Website train over: each ticket with a
+  after 5 minutes and two automatic retries, does NOT hand a PH Website train over: each ticket with a
   WordPress side is flagged waiting-on-input with the reason (naming the last
   ticket applied, if any) and stays Approved for Deployment until Deploy to
   Main is clicked again. A PH Website train on which no ticket has a

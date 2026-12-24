@@ -431,6 +431,21 @@ test("ownerAttention: answers waiting with no account owner, only while the serv
   assert.deepStrictEqual([e.ageMs, e.warn, esm.WAITING_ON.includes(e.waitingOn)], [5 * H, true, true]);
 });
 
+test("startAttention: one entry per Routine that is not starting, never one per ticket (GLSHHTwOUCcuz7VshLUF)", () => {
+  const r = (over = {}) => ({ kind: "build", account: "console", label: "The console's Routine", openedAt: iso(H), since: iso(2 * H), tries: 4, cause: "C.", action: "Next: A.", fails: [{ itemId: "t1", projectId: "p1", n: 3 }, { itemId: "t2", projectId: "p2", n: 1 }], ...over });
+  for (const m of [null, {}, { routines: {} }, { routines: { a: null, b: r({ openedAt: null }), c: r({ fails: [] }) } }]) assert.deepStrictEqual(esm.startAttention(m, NOW), []);
+  const [e, ...none] = esm.startAttention({ routines: { build_console: r() } }, NOW);
+  assert.strictEqual(none.length, 0);
+  assert.strictEqual(e.line, `Builds are not starting · since ${esm.sydneyTime(NOW - 2 * H)} Sydney time · 4 tries. C. Next: A.`);
+  assert.deepStrictEqual([e.kind, e.ageMs, e.warn, e.waitingOn, e.projectId], ["routine", 2 * H, true, "decision", "p1"]);
+  assert.match(esm.startAttention({ routines: { x: r({ kind: "deploy" }) } }, NOW)[0].line, /^Deploy sessions are not starting/);
+  assert.deepStrictEqual(cjs.startAttention({ routines: { build_console: r() } }, NOW), [e]);
+  // The tickets themselves are not listed as well, however long they wait; a Fable ticket still is after a day.
+  const t1 = (kind) => ({ id: "t1", projectId: "p1", title: "T", status: "backlog", startNotice: { kind, text: "x", at: iso(30 * H) } });
+  assert.deepStrictEqual(esm.needsAttention([t1("no-model")], [], NOW), []);
+  assert.strictEqual(esm.needsAttention([t1("fable-wait")], [], NOW).length, 1);
+});
+
 test("tools-unavailable (Flow 8/9): names the missing tool, waits on a decision, and shows on Needs attention", () => {
   const card = { id: "t1", projectId: "p", status: "backlog", title: "Hero copy", blocked: { reason: "tools-unavailable", missing: ["wordpress-mcp"], setAt: iso(30 * H) } };
   const st = esm.cardState(card, {}, NOW);

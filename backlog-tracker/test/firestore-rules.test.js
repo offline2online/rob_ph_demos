@@ -1040,7 +1040,7 @@ async function main() {
     setDoc(doc(as(BOT), "backlogItems/i1"), { factCheckResult: { checkId: "x", model: "claude-opus-5-6", runId: "s" } }, { merge: true }));
   await check("The automation user keeps the pages' words beside the ticket", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1/factSources/0"), { url: "https://kevel.com/", text: "x" }));
   await check("A human editor CANNOT write a source's words", "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1/factSources/0"), { text: "forged" }));
-  for (const [field, value] of [["factCheckRequestedAt", new Date()], ["factCheckScope", { itemIds: ["i1"] }], ["deployRefused", null]]) {
+  for (const [field, value] of [["factCheckRequestedAt", new Date()], ["factCheckScope", { itemIds: ["i1"] }], ["deployRefused", null], ["deployRetry", { n: 0 }], ["deployClickTrain", { key: "k" }], ["deploySilence", { message: "x" }]]) {
     await check(`A human editor CANNOT write projects.${field}`, "deny", () => setDoc(doc(as(MEMBER), "projects/p1"), { [field]: value === null ? { key: "k" } : value }, { merge: true }));
   }
   await check("The automation user can ask for a source page", "allow", () => setDoc(doc(as(BOT), "sourceReads/s1"), { url: "https://kevel.com/" }));

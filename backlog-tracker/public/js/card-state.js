@@ -469,8 +469,9 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
   // One plain-language notice (n32FIBVwZb5OyPXxHDdp, 21 Dec 2026): a video
   // ticket waiting for a Fable run, or a build that has not started on any
   // model. Not a flag and nothing to answer: it is retried by itself and waits
-  // on nobody. Only one that has not started for a day is listed under Needs
-  // attention (22 Dec 2026).
+  // on nobody. A video ticket that has waited a day is listed under Needs
+  // attention (22 Dec 2026). A build that does not start is listed there within
+  // the hour, once for its Routine rather than per ticket (startAttention).
   const notice = it.startNotice && it.startNotice.text ? it.startNotice : null;
   if (notice && !it.patchReady) {
     const at = toMillis(notice.at);
@@ -478,7 +479,7 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
     if (at && !(toMillis(bs.heartbeatAt) > at) && !(toMillis(bs.reportedAt) > at)) {
       if (notice.kind === "weekly-missed") return result("start-notice", "Last weekly check was missed · reason in the comments", "decision", at, now);
       const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself" : "Build not started · tried again by itself";
-      return result("start-notice", line, "automation", at, now, { threshold: "backlog-blocked" });
+      return result("start-notice", line, "automation", at, now, notice.kind === "fable-wait" ? { threshold: "backlog-blocked" } : {});
     }
   }
   // Its statements about other companies are being checked by another run (functions/fact-check.js).
@@ -720,6 +721,26 @@ export function ownerAttention(marker, now = Date.now()) {
   }];
 }
 
+// Sessions that cannot start (GLSHHTwOUCcuz7VshLUF, 24 Dec 2026), as entries for the same list: one per
+// Routine, never one per ticket. status: systemStatus/routineStarts, whose records the automation writes
+// (functions/routine-starts.js). `seeAll` is an admin; anyone else sees their own Routine's entry only.
+// `projectId` keeps the Routines that failed for that project.
+export function startAttention(status, now = Date.now(), { seeAll = true, email = "", projectId = null } = {}) {
+  const me = `member:${String(email || "").toLowerCase()}`;
+  return Object.entries((status && status.routines) || {}).filter(([, r]) => r && toMillis(r.openedAt) && Array.isArray(r.fails) && r.fails.length
+    && (seeAll || (!!email && r.account === me)) && (!projectId || r.fails.some((f) => f && f.projectId === projectId))).map(([id, r]) => {
+    const since = toMillis(r.since) || toMillis(r.openedAt);
+    const pid = projectId || (r.fails.find((f) => f && f.projectId) || {}).projectId || null;
+    const owner = /^member:(.+)$/.exec(String(r.account || ""));
+    return {
+      kind: "routine", id, projectId: pid, projectName: "", title: String(r.label || "A Routine"),
+      line: `${r.kind === "deploy" ? "Deploy sessions" : "Builds"} are not starting · since ${sydneyTime(since)} Sydney time · ${Number(r.tries) || r.fails.length} tries. ${[r.cause, r.action].filter(Boolean).join(" ")}`.trim(),
+      waitingOn: "decision", since: new Date(since).toISOString(), ageMs: Math.max(0, now - since), warn: true, action: "open",
+      createdByEmail: owner ? owner[1] : null, state: "not-starting", escalated: true, routedApproverEmail: null, routedDeployOwnerEmail: null,
+    };
+  });
+}
+
 // "Waiting on me": the signed-in member created the card, was asked about it
 // (it waits on a decision and they filed it), or can approve (tester and
 // approver waits, for a member who may approve). Approval routing
@@ -734,6 +755,7 @@ export function waitingOnMe(entry, viewer) {
   if (email && entry.waitingOn === "approver" && String(entry.routedDeployOwnerEmail || "").toLowerCase() === email) return true;
   if (viewer.canApprove && (entry.waitingOn === "tester" || entry.waitingOn === "approver")) return true;
   if (viewer.canApprove && entry.kind === "train" && PERSON.has(entry.waitingOn)) return true;
+  if (viewer.canApprove && entry.kind === "routine") return true; // an admin can put the Routine right
   return false;
 }
 

@@ -356,7 +356,7 @@ to pick. Example:
 train's state line (what it waits for, on whom), `stuckReason`,
 `trainStuckSince`, `ageHours`, `overdue` and `escalated`; and `needsAttention`:
 every ticket or train waiting on a person (`waitingOn` tester, approver or
-decision) or stuck past its threshold, oldest first, each with `id`, `line`,
+decision) or past its threshold, and Routines not starting (`kind: "routine"`), oldest first, each with `id`, `line`,
 `waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy); and
 `reworkLast7Days` (send-backs, rework by cause). Every
 `list_backlog_items` summary also carries `state`, `stateLine`, `waitingOn`
