@@ -15,6 +15,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import * as releaseGroups from "../public/js/release-groups.js";
+import { deployWithheld, deployTrainKey } from "../public/js/card-state.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(here, "..", "public", "js", "app.js"), "utf8");
@@ -65,6 +66,7 @@ function board(project, cards) {
     deployOwnerBlock: () => null,
     viewerFireState: () => ({ email: "", hasBinding: null }),
     ownerFireInfoHTML: () => "",
+    deployWithheld,
     // Approval routing (5IrenAlxufZqgRYWz2Dn): the viewer here may deploy
     // (an admin) unless a case says otherwise.
     canDeployHere: () => true,
@@ -213,6 +215,17 @@ test("a conflicted deploy the pipeline is retrying shows Deploying…, not the b
   const project = { id: P, trainLocked: true, trainStatus: "deploying", trainReady: true };
   const html = board(project, cards).deploy();
   assert.match(html, /Deploying/);
+});
+
+// a1url1yfUzDeQ2TIRPyZ: the same train is not offered for the same refusal again.
+test("after a refusal Deploy to Main is not offered until something on the train changes; one that only needs another click still is", () => {
+  const cards = [{ id: "a", projectId: P, status: "ready-to-publish", deployCommit: "abc" }, { id: "b", projectId: P, status: "ready-to-publish", deployCommit: "def" }];
+  const refused = (more) => ({ id: P, trainLocked: true, deployRefused: { key: deployTrainKey(cards), reason: "Ticket a: the hero check failed", action: "Send it back.", at: new Date(now).toISOString(), ...more } });
+  assert.strictEqual(board(refused(), cards).deploy(), "", "no button at all");
+  assert.match(board(refused({ retry: true }), cards).deploy(), /Deploy to Main/);
+  for (const changed of [[cards[0]], [cards[0], { ...cards[1], deployCommit: "999" }], [cards[0], { ...cards[1], approvedAt: new Date(now).toISOString() }]]) {
+    assert.match(board(refused(), changed).deploy(), /class="notify-claude-btn deploy-notify-btn"/);
+  }
 });
 
 // Build order (ZE8h8cfaezOb0eTsRjSH): what the last click held or queued is

@@ -53,7 +53,7 @@ const { buildIndexFromArticleFiles, validateIndexAgainstArticleFiles, serializeI
 // (test/train-lock.test.js) without requiring this whole script, which
 // runs main() for real the moment it's required (see the bottom of this
 // file).
-const { trainLockShouldClear, trainHandover, wordpressHandoverNoteText, hasWordPressSide, wordpressStepGate, wordpressGateNoteText } = require("../functions/train-lock");
+const { trainLockShouldClear, trainHandover, IN_FLIGHT_TRAIN_STATUSES, DEPLOY_ROUTINE_ABANDONED_MS, wordpressHandoverNoteText, hasWordPressSide, wordpressStepGate, wordpressGateNoteText } = require("../functions/train-lock");
 // Release groups (Flow 9/9): projects that ship in one deployable share one
 // train — the group's deployBranch, lock, tests, PR and version bump.
 const releaseGroups = require("../functions/release-groups");
@@ -70,9 +70,13 @@ const { modelGuardRefusal, modelEscalation, requiresFableModel, advancedFallback
 const buildPreflight = require("../functions/build-preflight");
 const modelSuggest = require("../functions/model-suggest");
 const testRounds = require("../functions/test-rounds");
+const reworkLog = require("../functions/rework-log");
 // The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn).
 const triage = require("../functions/triage");
 const triageGit = require("./triage-git");
+// Statements about other companies: checked before testing (a1url1yfUzDeQ2TIRPyZ).
+const factCheck = require("../functions/fact-check");
+const sourcePages = require("../functions/source-pages");
 const ticketContext = require("../functions/ticket-context");
 const usageLimits = require("../functions/usage-limits");
 // Contract-change review flags (ZmEWDC40NYOiojehfPjk).
@@ -224,6 +228,8 @@ const noteKeys = {
   buildSilent: (attempt) => `build-silent:${attempt}`,
   revert: (sha) => `revert:${sha}`,
   triage: (id) => `triage:${id}`,
+  factCheck: (attempt) => `fact-check:${attempt || "patch"}`,
+  deployRefused: (at) => `deploy-refused:${at}`,
 };
 
 const updateFields = (fields) => {
@@ -6708,6 +6714,136 @@ function isSamePatchAsReverted(item, sha) {
   } catch { return false; } // the reverted commit is gone (the train was reset): treated as a new patch
 }
 
+// ── The fact check before testing (functions/fact-check.js) ───────────────
+// A patch that lists statements about other companies (factClaims) waits here,
+// still patchReady, until a session that did not build it has passed each one.
+// The automation reads every source itself first, so an address that does not
+// exist is refused at once, before a session is started for it.
+const factChecksAsked = new Map(); // projectId -> ids
+const readSource = { page: sourcePages.readSourcePage }; // tests replace it
+
+// The words of each page go beside the card, where the checking session reads
+// them. → [{url, outcome, reason, doc}]
+async function readClaimSources(item) {
+  const urls = factCheck.sourcesOf(factCheck.pendingClaims(item));
+  const pages = new Array(urls.length);
+  const next = { n: 0 };
+  const worker = async () => {
+    while (next.n < urls.length) {
+      const n = next.n++;
+      const { text, title, ...p } = await readSource.page(urls[n]);
+      pages[n] = { url: urls[n], outcome: p.outcome, reason: p.reason || "", doc: String(n) };
+      await writeFactSource(item.id, String(n), { url: urls[n], finalUrl: p.finalUrl || "", outcome: p.outcome, reason: p.reason || "", title, text, readAt: new Date() });
+    }
+  };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  return pages;
+}
+async function writeFactSource(itemId, doc, fields) {
+  const res = await fetch(`${FIRESTORE_BASE}/backlogItems/${itemId}/factSources/${doc}`, {
+    method: "PATCH", headers: await firestoreHeaders(),
+    body: JSON.stringify({ fields: Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, tv(v)])) }),
+  });
+  if (!res.ok) throw new Error(`PATCH factSources of ${itemId} failed: ${res.status} ${await res.text()}`);
+}
+async function dropFactSources(item) {
+  for (const p of (item.factCheck && item.factCheck.pages) || []) {
+    try { await fetch(`${FIRESTORE_BASE}/backlogItems/${item.id}/factSources/${p.doc}`, { method: "DELETE", headers: await firestoreHeaders() }); } catch { /* read again and overwritten next time */ }
+  }
+}
+
+// Not landed, and rebuilt with the reason, like any patch that cannot land.
+async function refuseFacts(item, project, why, line, fields = {}) {
+  const plan = selfHealPlan(item, project, why);
+  const notes = await appendNote(item, `${why} ${plan.sentence}`);
+  await dropFactSources(item);
+  await patchItem(item.id, {
+    patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...fields,
+    // What the rebuild is told to put right, in its own fire text (triage.js → fixNoteBlock).
+    fixNote: { ...(item.fixNote || {}), at: new Date(), problem: "the fact check refused it before it landed", evidence: why },
+    ...testRounds.refusedBuild(item, { cause: "code-wrong", line }), ...plan.fields,
+  });
+  if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+}
+
+// true when the patch may land. false: it waits for its check, or was refused.
+// The same change put back on the train (`reland`) was built, and listed or not, before.
+// Its list is the one it came with (withOwnList): an earlier build's does not count.
+async function factCheckAllowsLanding(item, project, { reland = null, now = Date.now() } = {}) {
+  const patch = reland ? "" : item.patchKey || "";
+  Object.assign(item, factCheck.withOwnList(item, { patch, reland: !!reland }));
+  const problem = reland ? "" : factCheck.listProblem(item);
+  if (problem) {
+    console.log(`[fact-check] ${item.id}: refusing — ${problem}`);
+    await refuseFacts(item, project, factCheck.listRefusal(problem), "Its statements about other companies came without a usable list of sources");
+    return false;
+  }
+  let step = factCheck.step(item, now, patch);
+  if (step === "none") return true;
+  if (step === "wait") return false;
+  const key = noteKeys.factCheck(item.patchAttemptId || item.buildAttemptId);
+  if (step === "answered") {
+    const verdict = factCheck.judge(item);
+    if (!verdict.problem) {
+      const fields = factCheck.settledFields(item, verdict);
+      if (verdict.failures.length) {
+        console.log(`[fact-check] ${item.id}: ${verdict.failures.length} statement(s) did not pass — not landed`);
+        await refuseFacts(item, project, factCheck.failedRefusal(verdict.failures), `The fact check did not pass: ${verdict.failures[0].why}`, fields);
+        return false;
+      }
+      const { model, runId } = item.factCheckResult;
+      const what = verdict.passed.length ? `read every source and passed ${verdict.passed.length} statement(s) about other companies` : "found no statement about another company that is off its list";
+      const notes = await appendNote(item, `Fact check passed: a separate run (${model}, ${runId}) ${what}. A deploy checks one again only if its words or its sources change.`, { key });
+      await dropFactSources(item);
+      await setItem(item, { ...fields, notes });
+      console.log(`[fact-check] ${item.id}: passed — landing it`);
+      return true;
+    }
+    console.log(`[fact-check] ${item.id}: the answer can't be used (${verdict.problem}) — asking again`);
+    step = "again";
+  }
+  const pages = await readClaimSources(item);
+  const missing = pages.filter((p) => p.outcome === "missing");
+  if (missing.length) {
+    console.log(`[fact-check] ${item.id}: ${missing.length} source address(es) do not exist — not landed`);
+    item.factCheck = { ...(item.factCheck || {}), pages };
+    await refuseFacts(item, project, factCheck.missingRefusal(missing), `A source address does not exist: ${missing[0].url}`, { factCheck: { ...item.factCheck, status: "failed", patch: patch || item.factCheck.patch || null, pages: [], pending: [] }, factCheckResult: null });
+    return false;
+  }
+  const unread = pages.filter((p) => p.outcome !== "read");
+  const asked = factCheck.requestFields(item, { again: step === "again", pages, now, patch });
+  const { pending, unlisted } = asked.factCheck;
+  const notes = await appendNote(item, `Fact check asked for: a run that did not build this ticket ` +
+    (pending.length ? `checks ${pending.length} statement(s) about other companies against ${pages.length} source page(s)` : "reads this patch for statements about other companies that are not on its list; the listed ones have passed and are not checked again,") +
+    ` before it goes to testing.` +
+    (unlisted.length ? ` It also says what became of ${unlisted.length} statement(s) an earlier check found missing from the list.` : "") +
+    (unread.length ? ` Not read by the automation: ${unread.map((p) => `${p.url} (${p.reason})`).join("; ")}. A source nobody reads does not pass.` : "") +
+    (asked.factCheck.tries > 1 ? ` Asked ${asked.factCheck.tries} times.` : ""), { key });
+  await setItem(item, { ...asked, notes });
+  factChecksAsked.set(project.id, [...new Set([...(factChecksAsked.get(project.id) || []), item.id])]);
+  console.log(`[fact-check] ${item.id}: waiting for its check, ${pending.length} statement(s) and what is off the list (try ${asked.factCheck.tries})`);
+  return false;
+}
+// A patch that was dealt with without landing (refused, or superseded) leaves no
+// list behind for the next one. On the card's record it stays with that patch; a
+// ticket still on the train keeps the list of what is on the train.
+async function spendFactList(item) {
+  if (!item.factClaims && !item.factCheckNotApplicable) return;
+  const now = await getItem(item.id);
+  if (!now || now.patchReady) return;
+  const fields = factCheck.spentFields(now, item.patchKey || null);
+  if (!Object.keys(fields).length) return;
+  await patchItem(now.id, now.deployCommit ? { factClaims: null, factCheckNotApplicable: null } : fields);
+}
+// One project write per run starts the sessions (notifyOnProjectFactCheck).
+async function flushFactChecks(at = new Date()) {
+  for (const [projectId, itemIds] of factChecksAsked) {
+    try { await patchProject(projectId, { factCheckRequestedAt: at, factCheckScope: { itemIds, requestedAt: at } }); }
+    catch (err) { console.error(`[fact-check] ${projectId}: couldn't start the check (${err.message}) — asked again when the time is up`); }
+  }
+  factChecksAsked.clear();
+}
+
 async function processApplyPatch(item) {
   console.log(`[apply-patch] ${item.id}: ${item.title || item.desc}`);
   // A weekly check run changes data, never code: nothing it hands over lands.
@@ -6718,7 +6854,9 @@ async function processApplyPatch(item) {
   }
   // The advisor's "put the same change back" (putChangeBack, below).
   const reland = triage.relandOf(item);
+  const card = item;
   item = { ...item, ...(reland ? { patchFiles: await relandFilesFor(item, reland), patchBaseSha: reland.base } : { patchFiles: await patchFilesFor(item) }) };
+  if (!reland) item.patchKey = card.patchKey = factCheck.patchKey(item.patchFiles); // in memory only: which patch its list of statements came with
   if (!Array.isArray(item.patchFiles) || item.patchFiles.length === 0) {
     console.log(`[apply-patch] ${item.id}: no patchFiles present, leaving patchReady set for a human to check`);
     return;
@@ -6901,6 +7039,12 @@ async function processApplyPatch(item) {
     await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "The patch's file paths are not relative to the repo root" }) });
     return;
   }
+
+  // Its statements about other companies pass a check by another run before it
+  // lands, so a fault in the words or the sources is found before anyone tests
+  // or approves it (a1url1yfUzDeQ2TIRPyZ, 23 Dec 2026). Before the hold below: a
+  // patch that waits for the next train is checked meanwhile.
+  if (!(await factCheckAllowsLanding(item, project, { reland }))) return;
 
   // Late arrivals wait for the next train (wPoSOXfp8Em06Vzp3Cz7). Once the
   // first ticket on a train is approved it is closing: a patch that becomes
@@ -7138,6 +7282,7 @@ async function processApplyPatch(item) {
       if (contractReview.needsContractReview(item)) text += " The upstream contract change this ticket was flagged for was reviewed by this build, which needed no change, so the flag was cleared.";
       const notes = await appendNote(item, text, revertKey ? { key: revertKey } : {});
       await patchItem(item.id, {
+        ...factCheck.spentFields(item, item.patchKey),
         ...outcome.fields, ...(outcome.fields.status === "ready-for-testing" ? testRounds.arrivalFields(item, { action: "carried-on" }) : {}),
         ...(answersRevert ? { revertRequested: false, revertBlockedBy: [], rebuildAfterRevert: false } : {}),
         // A no-diff patch is still the review an upstream contract change asked for.
@@ -7224,6 +7369,8 @@ async function processApplyPatch(item) {
     ...testRounds.arrivalFields(item, { action: reland ? "resubmitted" : reworkAction(item, isSamePatchAsReverted(item, sha)), built: !reland }),
     // The advisor's note has been answered.
     fixNote: null,
+    // Its list of statements is this patch's alone (functions/fact-check.js).
+    ...factCheck.spentFields(item, item.patchKey),
     ...(reland ? { "triage.reland": null } : {}),
     patchReady: false,
     patchAttempts: 0,
@@ -7407,6 +7554,23 @@ function revertNoteKey(item) {
   return sha ? noteKeys.revert(sha) : null;
 }
 
+// Reverts one commit on the checked-out train. Throws on a conflict it cannot
+// settle, leaving the revert in progress.
+function revertCommitHere(sha, itemId) {
+  const mainline = parentCount(sha) >= 2 ? ["-m", "1"] : [];
+  try {
+    run("git", ["-c", "user.name=backlog-automation", "-c", "user.email=backlog-automation@users.noreply.github.com",
+      "revert", "--no-edit", ...mainline, sha]);
+  } catch (err) {
+    // Only a dated list in a document collided: finish the revert.
+    const docs = tryAutoResolveRevertConflict(conflictedPaths(), sha);
+    if (!docs.resolved) throw err;
+    run("git", ["-c", "user.name=backlog-automation", "-c", "user.email=backlog-automation@users.noreply.github.com",
+      "-c", "core.editor=true", "revert", "--continue"]);
+    console.log(`[train-revert] ${itemId}: revert of ${sha.slice(0, 7)} collided only in ${docs.paths.join(", ")} — kept the later tickets' lines, dropped this one's`);
+  }
+}
+
 async function processRevertFromTrain(item) {
   console.log(`[train-revert] ${item.id}: ${item.title || item.desc}`);
   const revertKey = revertNoteKey(item);
@@ -7419,6 +7583,10 @@ async function processRevertFromTrain(item) {
     console.log(`[train-revert] ${item.id}: revert request is stale (card is ${item.status}) — cleared`);
     return;
   }
+  // Its next patch brings its own list of statements; one written since it landed
+  // (a Deploy session's) goes with what is on the train.
+  const spent = item.patchReady ? {} : factCheck.spentFields(item);
+  if (Object.keys(spent).length) await setItem(item, spent);
   // Testing rounds (hm84opFjizq3vekk0fC1): record the send-back unless its
   // writer or the triage request already did.
   const loopPlan = testRounds.revertLoopPlan(item);
@@ -7517,19 +7685,8 @@ async function processRevertFromTrain(item) {
       console.log(`[train-revert] ${item.id}: ${sha.slice(0, 7)} was already reverted on ${deployBranch} by ${byHand.slice(0, 7)}`);
       continue;
     }
-    const mainline = parentCount(sha) >= 2 ? ["-m", "1"] : [];
     try {
-      try {
-        run("git", ["-c", "user.name=backlog-automation", "-c", "user.email=backlog-automation@users.noreply.github.com",
-          "revert", "--no-edit", ...mainline, sha]);
-      } catch (err) {
-        // Only a dated list in a document collided: finish the revert.
-        const docs = tryAutoResolveRevertConflict(conflictedPaths(), sha);
-        if (!docs.resolved) throw err;
-        run("git", ["-c", "user.name=backlog-automation", "-c", "user.email=backlog-automation@users.noreply.github.com",
-          "-c", "core.editor=true", "revert", "--continue"]);
-        console.log(`[train-revert] ${item.id}: revert of ${sha.slice(0, 7)} collided only in ${docs.paths.join(", ")} — kept the later tickets' lines, dropped this one's`);
-      }
+      revertCommitHere(sha, item.id);
       reverted.push(headSha());
       revertedOriginals.push(sha);
     } catch (err) {
@@ -8797,6 +8954,194 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
 // projects/{id}.trainReady once it has verified every ticket in the DEPLOY
 // REQUEST really is on the branch and nothing on the branch is still in
 // testing; this merges the whole branch to main as ONE PR.
+// ── One refused ticket never holds the release (a1url1yfUzDeQ2TIRPyZ, 23 Dec 2026) ─
+// On 23 Dec 2026 one PH Website ticket failed its fact check at deploy and the
+// other approved tickets waited behind it all day. A ticket refused for its own
+// content now comes off the train by itself, goes back with the reason for a
+// rebuild, and the rest is deployed: a Deploy session writes
+//   backlogItems/{id}.deployRefusal {status: "open", reason, cause, at}
+// before it changes anything, and reports the deploy as "error". This pipeline
+// writes the same when a statement changed after its fact check passed.
+// Nothing comes off when another ticket is built on it or its revert conflicts:
+// the deploy stops, `deployRefusal.stopped` and the project say so by name, and
+// it carries on by itself once that ticket is off too.
+
+// projects/{id}.deployRefused: what was refused, so the same train is not offered
+// for the same refusal again (card-state.js → deployWithheld).
+const refusedAs = (items, reason, action, { retry = false } = {}) => ({ key: cardState.deployTrainKey(items), reason, action, retry, at: new Date() });
+const refusedForItself = (i) => !!(i.deployRefusal && i.deployRefusal.status === "open");
+const DEPLOY_REFUSED_CATEGORY = "Refused at deploy";
+
+// The approved tickets built on a refused one: they name it as a dependency, or
+// their change rode in on its commit. Pure.
+function builtOnRefused(refused, onTrain) {
+  const ids = new Set(refused.map((i) => i.id));
+  return onTrain.filter((i) => !ids.has(i.id) && ((Array.isArray(i.dependsOnItemIds) && i.dependsOnItemIds.some((d) => ids.has(d))) || ids.has(i.carriedByItem)));
+}
+// Would their commits all come off the branch? Tried, never pushed.
+// → null, or { item, blockedBy: [ids] }.
+function refusedRevertProblem(refused, deployBranch) {
+  checkoutTrain(deployBranch);
+  try {
+    const order = run("git", ["rev-list", "HEAD", "^origin/main"], { maxBuffer: 64 * 1024 * 1024 }).split("\n");
+    const commits = refused.flatMap((item) => (Array.isArray(item.deployCommits) ? item.deployCommits : [item.deployCommit]).filter((sha) => order.includes(sha)).map((sha) => ({ item, sha })))
+      .sort((a, b) => order.indexOf(a.sha) - order.indexOf(b.sha));
+    for (const { item, sha } of commits) {
+      if (revertCommitFor(sha)) continue;
+      try { revertCommitHere(sha, item.id); } catch {
+        try { run("git", ["revert", "--abort"]); } catch { /* nothing in progress */ }
+        const mine = new Set(refused.map((i) => i.id));
+        return { item, blockedBy: itemIdsInRange(`${sha}..origin/${deployBranch}`).filter((id) => !mine.has(id)) };
+      }
+    }
+    return null;
+  } finally {
+    checkoutTrain(deployBranch); // back to the branch as it is on origin
+    run("git", ["checkout", "main", "--quiet"]);
+  }
+}
+
+// The deploy's own look at every ticket's statements: one whose words or sources
+// changed since they passed, or one the Deploy session's own check failed or found
+// off the list (deployCheckFields refuses it with those as the reason). True when no ticket on the
+// train is refused; otherwise they are dealt with and nothing is merged now.
+async function noTicketRefused(project, onTrain) {
+  for (const item of onTrain) {
+    const settled = factCheck.deployCheckFields(item);
+    if (settled) await setItem(item, settled);
+    const problem = refusedForItself(item) ? "" : factCheck.deployProblem(item);
+    if (problem) await setItem(item, { deployRefusal: factCheck.deployRefusalFor(problem) });
+  }
+  const refused = onTrain.filter(refusedForItself);
+  if (!refused.length) return true;
+  await takeRefusedOff(project, onTrain, refused);
+  return false;
+}
+
+// Its WordPress side is on the site already (a Deploy session writes "applied" only
+// after the live check, and takes it back when it restores the page itself). For
+// the change that is refused now, so of a click since it was approved: a card that
+// was live in an earlier release keeps that release's record. "restore" is one an
+// earlier refusal left there, not put back yet.
+function liveOnSite(item, project) {
+  const step = item.wordpressStep;
+  if (!step || step.status !== "applied") return !!step && step.status === "restore";
+  const click = timeMs(step.deployClickAt);
+  return !!click && (click === timeMs(project.deployNotifyRequestedAt) || click >= timeMs(item.approvedAt));
+}
+
+async function takeRefusedOff(project, onTrain, refused) {
+  const deployBranch = project.deployBranch || deployBranchForName(project.name);
+  // What the Deploy session's check found, kept for the rebuild (it refused the ticket itself).
+  for (const item of refused) {
+    const settled = factCheck.deployCheckFields(item);
+    if (settled) await setItem(item, settled);
+  }
+  // A ticket already on its way off comes first: what is built on what is clear once it is gone.
+  const leaving = (await itemsForTrain(project)).filter((i) => i.revertRequested === true && i.deployCommit);
+  if (leaving.length) { console.log(`[deploy-refused] ${project.id}: waiting for ${leaving.map((i) => i.id).join(", ")} to come off first`); return; }
+  const names = (list) => list.map((i) => `"${i.title || i.id}"`).join(", ");
+  const why = refused.map((i) => `${i.title || i.id}: ${i.deployRefusal.reason}`).join("; ");
+  const live = refused.filter((i) => liveOnSite(i, project));
+  const built = builtOnRefused(refused, onTrain);
+  const riding = refused.find((i) => i.carriedByItem && !refused.some((r) => r.id === i.carriedByItem));
+  let stop = null, blockers = built;
+  if (built.length) stop = `${names(built)} ${built.length === 1 ? "is" : "are"} built on it`;
+  else if (riding) {
+    blockers = onTrain.filter((i) => i.id === riding.carriedByItem);
+    stop = `its change is inside ${names(blockers) || "another ticket"}'s commit`;
+  } else {
+    const conflict = refusedRevertProblem(refused, deployBranch);
+    if (conflict) {
+      blockers = onTrain.filter((i) => conflict.blockedBy.includes(i.id));
+      stop = blockers.length ? `later work in ${names(blockers)} changes the same lines` : `later work on ${deployBranch} changes the same lines`;
+    }
+  }
+  if (stop) {
+    const action = blockers.length ? `Send ${names(blockers)} back too. The rest then deploys by itself.` : `Someone takes it off ${deployBranch} by hand. The rest then deploys by itself.`;
+    const note = `Not merged: ${names(refused)} ${refused.length === 1 ? "was" : "were"} refused at deploy (${why}), and could not be taken off this release because ${stop}. ${live.length ? `Nothing was merged, but the website already shows the change of ${names(live)}.` : "Nothing was deployed."} Next: ${action}`;
+    if (project.trainNote === note && !project.trainReady) return; // said already, and nothing has changed
+    console.log(`[deploy-refused] ${project.id}: ${stop} — the deploy stops`);
+    for (const item of refused) {
+      const stopped = `${item.deployRefusal.reason} It stays on the release because ${stop}. ${action}`;
+      const notes = await appendNote(item, `Refused at deploy, and it could not be taken off this release: ${stop}. Reason for the refusal: ${item.deployRefusal.reason}\nWhat to do: ${action}`, { key: noteKeys.deployRefused(new Date(timeMs(item.deployRefusal.at)).toISOString()) });
+      await setItem(item, { deployRefusal: { ...item.deployRefusal, stopped }, notes });
+    }
+    await patchTrainProjects(project, { trainReady: false, trainStatus: "idle", trainNote: note, deployRefused: refusedAs(onTrain, `${why} It could not be taken off: ${stop}`, action), updatedAt: new Date().toISOString() });
+    return;
+  }
+  console.log(`[deploy-refused] ${project.id}: taking ${refused.map((i) => i.id).join(", ")} off and deploying the rest`);
+  const stillLive = live.length ? ` The website still shows the change of ${names(live)}: the next Deploy session puts the page back from its snapshot first.` : "";
+  for (const item of refused) {
+    const { reason } = item.deployRefusal;
+    const at = new Date();
+    const cause = reworkLog.causeKey(item.deployRefusal.cause) || "code-wrong";
+    const loop = testRounds.recordSendBack(item, { at, by: "automation", who: "deploy", category: DEPLOY_REFUSED_CATEGORY, text: reason, cause }) || {};
+    const notes = await appendNote(item, `Refused at deploy for its own content, so it is taken off this release and rebuilt. The other tickets deploy without it.${live.includes(item) ? " Its change is still on the website: its WordPress side was applied before the refusal. The next Deploy session puts the page back from its snapshot first." : ""} Reason: ${reason}`, { key: noteKeys.deployRefused(at.toISOString()) });
+    // The advisor is not asked first (triage.js): that would hold the release for
+    // up to 10 minutes, and the reason already says what to put right.
+    await setItem(item, {
+      status: "backlog", revertRequested: true, rebuildAfterRevert: true, ejectedFromTrain: true, deployRefusal: null, blocked: null,
+      // "restore": the next Deploy session puts the page back before anything else
+      // (ROUTINE_INSTRUCTIONS.md, the Deploy flow, step 3d) and clears it.
+      wordpressStep: live.includes(item) ? { ...item.wordpressStep, status: "restore" } : null,
+      lastFailureReason: { category: DEPLOY_REFUSED_CATEGORY, cause, text: reason, action: "refused-at-deploy", at, who: "deploy" },
+      fixNote: { at, problem: "it was refused at deploy, so it came off the release at once", evidence: reason },
+      ...loop, notes,
+    });
+    if (testRounds.takesOver(item) && !item.advisorOwned) await setItem(item, { advisorOwned: { since: at, sendBacks: item.countedSendBacks } });
+    await processRevertFromTrain(item);
+  }
+  const now = await itemsForTrain(project);
+  const rest = onTrainItems(now);
+  const left = now.filter((i) => i.revertRequested === true && i.deployCommit);
+  if (left.length || !rest.length || rest.some((i) => i.status !== "ready-to-publish")) {
+    const next = left.length ? "It could not be taken off the branch; its note says why." : rest.length ? "The other tickets are not all approved yet." : "It was the only ticket on this release.";
+    await patchTrainProjects(project, { trainReady: false, trainStatus: "idle", deployRefused: null, trainNote: `${names(refused)} ${refused.length === 1 ? "was" : "were"} refused at deploy and sent back (${why}). ${next}${stillLive}`, updatedAt: new Date().toISOString() });
+    return;
+  }
+  // The same click, for what is left: a Deploy session checks the new head and,
+  // on a PH Website train, applies it.
+  const members = Object.values(await trainProjectsById(project)).sort((a, b) => (timeMs(b.deployNotifyRequestedAt) || 0) - (timeMs(a.deployNotifyRequestedAt) || 0));
+  await patchTrainProjects(project, {
+    trainReady: false, trainStatus: "idle", deployRefused: null,
+    trainNote: `${names(refused)} ${refused.length === 1 ? "was" : "were"} refused at deploy and taken off this release (${why}). The other ${rest.length} ticket${rest.length === 1 ? " is" : "s are"} deploying without ${refused.length === 1 ? "it" : "them"}.${stillLive}`,
+    updatedAt: new Date().toISOString(),
+  });
+  await patchProject(members[0].id, { deployNotifyRequestedAt: new Date(), deployNotifyRequestedVia: "pipeline" });
+}
+
+// Refusals a Deploy session left behind, once it has stopped: while it is still
+// working it may refuse another ticket, and its last report would land on the
+// next session's record. A ticket no longer approved has been dealt with.
+async function sweepDeployRefusals(now = Date.now()) {
+  const open = await runQuery({ from: [{ collectionId: "backlogItems" }], where: { fieldFilter: { field: { fieldPath: "deployRefusal.status" }, op: "EQUAL", value: { stringValue: "open" } } } });
+  const done = new Set();
+  for (const found of open) {
+    try {
+      if (found.status !== "ready-to-publish" || !found.deployCommit) { await patchItem(found.id, { deployRefusal: null }); continue; }
+      const project = await withGroup(await getProject(found.projectId));
+      const key = releaseGroups.trainKeyOf(project);
+      if (done.has(key)) continue;
+      done.add(key);
+      const members = Object.values(await trainProjectsById(project));
+      if (members.some((p) => p.trainReady === true || IN_FLIGHT_TRAIN_STATUSES.has(p.trainStatus))) continue; // processDeployTrain asks noTicketRefused itself
+      if (members.some((p) => deployHandoverPending(p, now))) { followUpReasons.push(`${found.id}: refused at deploy, waiting for the Deploy session to stop`); continue; }
+      const onTrain = onTrainItems(await itemsForTrain(project));
+      await takeRefusedOff(project, onTrain, onTrain.filter(refusedForItself));
+    } catch (err) {
+      console.error(`[deploy-refused] ${found.id}: ${err.stack || err.message}`);
+    }
+  }
+}
+// Is a Deploy session still working (its latest sign of life under 25 minutes ago)?
+function deployHandoverPending(project, now) {
+  const r = project.deployRoutine;
+  if (!r || r.status !== "in-progress") return false;
+  const last = Math.max(timeMs(r.firedAt) || 0, timeMs(r.heartbeatAt) || 0);
+  return now - last < DEPLOY_ROUTINE_ABANDONED_MS;
+}
+
 async function processDeployTrain(project, opts = {}) {
   project = await withGroup(project);
   console.log(`[deploy-train] ${project.id}: ${project.name}${project.releaseGroup ? ` (release group ${project.releaseGroup.name}: ${project.trainProjectIds.join(", ")})` : ""}`);
@@ -8842,6 +9187,9 @@ async function processDeployTrain(project, opts = {}) {
     });
     return;
   }
+  // One ticket refused for its own content never holds the others: it comes off
+  // and the rest deploys (a1url1yfUzDeQ2TIRPyZ). Before anything is merged.
+  if (!(await noTicketRefused(project, onTrain))) return;
   // A ticket sent back since the click is still on the branch while the advisor
   // decides about it. Held, not refused: trainReady stays set, and the deploy
   // goes on by itself once the ticket is off, or back on and approved.
@@ -8856,6 +9204,7 @@ async function processDeployTrain(project, opts = {}) {
   if (!remoteBranchExists(deployBranch)) {
     await patchTrainProjects(project, {
       trainReady: false, trainStatus: "idle",
+      deployRefused: refusedAs(onTrain, `The release's branch, ${deployBranch}, does not exist on GitHub`, "Send its tickets back, so they are built onto a new release."),
       trainNote: `Not merged: the integration branch ${deployBranch} doesn't exist on origin.`,
       updatedAt: new Date().toISOString(),
     });
@@ -8883,7 +9232,7 @@ async function processDeployTrain(project, opts = {}) {
   }
   if (queued.passedOver.length) console.log(`[deploy-train] ${project.id}: passed over ${queued.passedOver.map((e) => e.projectName || e.projectId).join(", ")} in the deploy queue (no progress for 60 minutes)`);
 
-  await patchTrainProjects(project, { trainStatus: "deploying", trainNote: null, ...(project.trainHold === "queued" ? { trainHold: null } : {}), updatedAt: new Date().toISOString() });
+  await patchTrainProjects(project, { trainStatus: "deploying", trainNote: null, deployRefused: null, ...(project.trainHold === "queued" ? { trainHold: null } : {}), updatedAt: new Date().toISOString() });
   if (project.trainHold === "queued") project.trainHold = null;
 
   // 0. The Deploy Routine's step 1, done here as well so the pipeline can
@@ -8901,6 +9250,7 @@ async function processDeployTrain(project, opts = {}) {
     console.log(`[deploy-train] ${project.id}: ${offBranch.length} ticket(s) claim a commit that is not on ${deployBranch} — refusing to merge the train`);
     await patchTrainProjects(project, {
       trainReady: false, trainStatus: "idle",
+      deployRefused: refusedAs(onTrain, `${offBranch.map((i) => i.title || i.id).join(", ")}: the change is not on this release's branch`, "Send that ticket back, so it is built onto this release again."),
       trainNote: `Not merged: ${offBranch.map((i) => `${i.id} (${String(i.deployCommit).slice(0, 7)})`).join(", ")} ${offBranch.length === 1 ? "claims a commit that is" : "claim commits that are"} not on ${deployBranch}. ` +
         `Either it was reverted off the train or never pushed — check the card's notes, send it back or re-stamp it, then click Deploy to Main again.`,
       updatedAt: new Date().toISOString(),
@@ -8933,8 +9283,10 @@ async function processDeployTrain(project, opts = {}) {
         trainReady: false,
         trainStatus: "conflict",
         trainConflictAt: trainConflictKey(deployBranch),
+        // resumeConflictedTrain tries again by itself when either branch moves.
+        deployRefused: refusedAs(onTrain, `Merging main into this release conflicts (${conflicted.slice(0, 5).join(", ")})`, `Someone merges main into ${deployBranch}. The deploy then carries on by itself.`),
         trainNote: `Merging main into ${deployBranch} ${resolution.detail}, so nothing was merged and no card was moved. ` +
-          `Resolve it by merging main into ${deployBranch} by hand, then click Deploy to Main again.\n\n${scrubSecrets(err.message)}`,
+          `Resolve it by merging main into ${deployBranch} by hand. The deploy then carries on by itself.\n\n${scrubSecrets(err.message)}`,
         updatedAt: new Date().toISOString(),
       });
       return;
@@ -9121,6 +9473,7 @@ async function processDeployTrain(project, opts = {}) {
         // approval already given stands; nobody has to click again.
         trainCiRedPr: Number(prNumber),
         trainCiRedSha: pr.headRefOid || "",
+        deployRefused: refusedAs(onTrain, `The tests failed on the release's pull request, #${prNumber}`, "Fix them, or send the ticket that broke them back. The deploy then carries on by itself."),
         trainNote: `Not merged: CI is red on the train PR #${prNumber}${red.length ? ` (${red.map((c) => `${c.name || c.context}${c.detailsUrl || c.targetUrl ? ` ${c.detailsUrl || c.targetUrl}` : ""}`).join(", ")})` : ""}. Fix it (or send the ticket that broke it back with Failed testing) — the deploy resumes by itself once the PR is green.`,
         updatedAt: new Date().toISOString(),
       });
@@ -9158,7 +9511,8 @@ async function processDeployTrain(project, opts = {}) {
         trainCiRedPr: null, trainCiRedSha: null, // a merge conflict needs a person, not a green check
         trainMainMovedRetries: null,
         trainConflictAt: trainConflictKey(deployBranch),
-        trainNote: `Not merged: GitHub reports PR #${prNumber} as conflicting with main. Merge main into ${deployBranch} by hand, resolve it, then click Deploy to Main again.`,
+        deployRefused: refusedAs(onTrain, `The release's pull request, #${prNumber}, conflicts with main`, `Someone merges main into ${deployBranch}. The deploy then carries on by itself.`),
+        trainNote: `Not merged: GitHub reports PR #${prNumber} as conflicting with main. Merge main into ${deployBranch} by hand and resolve it. The deploy then carries on by itself.`,
         updatedAt: new Date().toISOString(),
       });
       console.log(`[deploy-train] ${project.id}: PR #${prNumber} is CONFLICTING — not merging`);
@@ -9395,9 +9749,9 @@ function trainSweepPlan(items, liveCommits) {
 // train with an unapproved ticket) — which makes onTrainStuckEscalated post
 // one message — and clears all three when it ends. card-state.js →
 // trainStuckPatch decides; this only reads and writes.
-const TRAIN_STUCK_PROJECT_FIELDS = ["name", "releaseGroupId", "trainStatus", "trainHold", "trainLocked", "trainReady", "trainTestsRed", "trainStuckSince", "trainStuckReason", "trainStuckEscalatedAt", "deployRoutine", "deployNotifyRequestedAt"];
+const TRAIN_STUCK_PROJECT_FIELDS = ["name", "releaseGroupId", "trainStatus", "trainHold", "trainLocked", "trainReady", "trainTestsRed", "trainStuckSince", "trainStuckReason", "trainStuckEscalatedAt", "deployRoutine", "deployNotifyRequestedAt", "deployRefused"];
 // blocked / approvedAt / statusEnteredAt: a refused Deploy to Main (card-state.js deployRefusal, 17 Dec 2026).
-const TRAIN_STUCK_ITEM_FIELDS = ["status", "deployCommit", "revertRequested", "revertBlockedBy", "trainTest", "title", "projectId", "blocked", "approvedAt", "statusEnteredAt"];
+const TRAIN_STUCK_ITEM_FIELDS = ["status", "deployCommit", "revertRequested", "revertBlockedBy", "trainTest", "title", "projectId", "blocked", "approvedAt", "statusEnteredAt", "deployRefusal"];
 async function sweepStuckTrains(now = Date.now()) {
   const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(TRAIN_STUCK_PROJECT_FIELDS) });
   for (const project of projects) {
@@ -10089,7 +10443,8 @@ async function refuseWordPressHandover(project, handover, changedPathsOf, now = 
   }
   const errorMessage = `Not merged: ${handover.reason}. ${flagged} PH Website ticket${flagged === 1 ? "" : "s"} with a WordPress side ${flagged === 1 ? "is" : "are"} flagged and stay${flagged === 1 ? "s" : ""} Approved for Deployment. Click Deploy to Main again to apply the WordPress side and merge.`;
   console.log(`[deploy-train] ${project.id}: NOT handing the PH Website train over — ${handover.reason}`);
-  const fields = { trainReady: false, deployRequestHandledAt: stamp, trainNote: errorMessage, updatedAt: stamp };
+  // Nothing was found wrong with the train: clicking again is what clears it.
+  const fields = { trainReady: false, deployRequestHandledAt: stamp, trainNote: errorMessage, deployRefused: refusedAs(items, errorMessage, "Click Deploy to Main again.", { retry: true }), updatedAt: stamp };
   const mask = Object.keys(fields);
   // Stop the Deploy to Main spinner with the reason, keeping firedAt and
   // sessionUrl; a click that never fired a session has no record to update.
@@ -10130,10 +10485,16 @@ async function wordpressGateAllowsMerge(project, onTrain, changedPathsOf = ticke
     }
   }
   console.log(`[deploy-train] ${project.id}: ${blocking.length} ticket(s) have no applied WordPress step for this click — refusing to merge the PH Website train`);
+  // No record for this click only means another Deploy session has to run. A step
+  // that failed or could not run fails the same way until its cause is put right.
+  const stuck = blocking.filter((b) => ["failed", "unavailable"].includes((onTrain.find((i) => i.id === b.id).wordpressStep || {}).status) && !/earlier Deploy to Main click/.test(b.problem));
+  const first = onTrain.find((i) => i.id === (stuck[0] || blocking[0]).id);
   await patchTrainProjects(project, {
     trainReady: false, trainStatus: "idle",
     trainNote: `Not merged: the WordPress side is not recorded as applied with its live checks passed for ${blocking.map((b) => `"${b.title.replace(/\s+/g, " ").trim().slice(0, 80) || b.id}" (${b.problem})`).join("; ")}. ` +
       "A PH Website ticket goes live only after its WordPress step. Click Deploy to Main again once a Deploy session can reach the personalisationhub.com WordPress MCP.",
+    deployRefused: refusedAs(onTrain.map((i) => (blocking.some((b) => b.id === i.id) ? { ...i, blocked: { reason: "waiting-on-input" } } : i)), `${first.title || first.id}: ${(stuck[0] || blocking[0]).problem}`,
+      stuck.length ? `Put that right, then clear the flag on ${first.title || first.id}. Deploy to Main then returns.` : "Click Deploy to Main again.", { retry: !stuck.length }),
     updatedAt: stamp,
   });
   return false;
@@ -10308,6 +10669,7 @@ async function landPatch(item) {
       console.error(`[apply-patch] ${item.id}: couldn't record the failure on the item either: ${noteErr.message}`);
     }
   }
+  try { await spendFactList(item); } catch (err) { console.error(`[fact-check] ${item.id}: couldn't clear the list of the patch just dealt with: ${err.message}`); }
   if (triage.relandOf(item)) await settleReland(item);
 }
 
@@ -10317,6 +10679,7 @@ async function main() {
   await reconcileMergedTrains();
   await reconcileLockedTrains();
   await reconcileDeployRequests();
+  await sweepDeployRefusals();
   const humanMerged = await reconcileHumanMergedPrs();
 
   const patchReadyItems = await runQuery({
@@ -10353,6 +10716,7 @@ async function main() {
   console.log(`Found ${patchReadyItems.length} patch-ready item(s), ${trainRevertItems.length} train-revert item(s), ${trainReadyProjects.length} ready train(s), ${mergeReadyItems.length} legacy merge-ready item(s), and ${revertReadyItems.length} revert-ready item(s)`);
 
   for (const item of patchReadyItems) await landPatch(item);
+  await flushFactChecks();
   // Whatever just landed in Ready for Testing gets presented to a person —
   // one fire per project for this run (see noteReadyForTesting).
   // Tickets waiting on what just landed start now (see "Parallel builds").
@@ -10661,7 +11025,10 @@ module.exports = {
   // test/rework-log.test.mjs, test/rework-landing.test.js — what was done about a send-back
   reworkAction, isSamePatchAsReverted, processApplyPatch,
   // test/triage-flow.test.js — the advisor takes every send-back first
-  handleSendBack, landPatch, sweepHeldLandings, flushTriageRequests, requestAutoReviews,
+  handleSendBack, landPatch, sweepHeldLandings,
+  // test/fact-check-flow.test.js — statements checked before testing; one refused ticket never holds the release
+  readSource, flushFactChecks, sweepDeployRefusals, builtOnRefused,
+  flushTriageRequests, requestAutoReviews,
   patchRefProblem,
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
   autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
