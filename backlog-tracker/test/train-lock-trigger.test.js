@@ -21,7 +21,7 @@ const Module = require("module");
 // trigger actually calls: collection().doc().get()/.set(merge), and
 // collection().where(field,"==",value).get() returning {docs:[{data()}]}.
 function makeFakeDb(seed) {
-  const state = { projects: {}, backlogItems: {} };
+  const state = { projects: {}, backlogItems: {}, releaseGroups: {} };
   for (const [col, docs] of Object.entries(seed || {})) {
     for (const [id, data] of Object.entries(docs)) state[col][id] = data;
   }
@@ -33,7 +33,7 @@ function makeFakeDb(seed) {
     return {
       async get() {
         const raw = state[collection][id];
-        return { exists: raw !== undefined, data: () => raw };
+        return { id, exists: raw !== undefined, data: () => raw };
       },
       async set(data, opts) {
         const existing = state[collection][id];
@@ -288,6 +288,78 @@ function fakeEvent({ itemId, before, after }) {
     const mod = loadIndexFresh(db);
     await mod.onDeployRoutineSettled(projectEvent({ ...clicked }, running));
     assert.strictEqual(db.__state.projects.p1.trainReady, false);
+  });
+
+  await test("23 Dec 2026, through the real trigger: the second click's report hands the release over although a resumed run was refused meanwhile", async () => {
+    const second = { ...clicked, repoFolder: "ph-website", deployNotifyRequestedAt: "2026-12-23T21:02:52.123Z", deployRequestHandledAt: "2026-12-23T20:10:00.250Z",
+      trainNote: "Not merged yet: …", deployRoutine: { status: "in-progress", firedAt: "2026-12-23T21:02:55Z" } };
+    const settled = { ...second, deployRoutine: { status: "done", firedAt: "2026-12-23T21:02:55Z", finishedAt: "2026-12-23T21:16:47Z" } };
+    const db = makeFakeDb({ projects: { p1: settled } });
+    const mod = loadIndexFresh(db);
+    await mod.onDeployRoutineSettled(projectEvent(second, settled));
+    assert.strictEqual(db.__state.projects.p1.trainReady, true);
+    // Consumed at its own time, the same report again changes nothing.
+    const used = { ...settled, deployRequestHandledAt: settled.deployNotifyRequestedAt };
+    const db2 = makeFakeDb({ projects: { p1: used } });
+    const mod2 = loadIndexFresh(db2);
+    await mod2.onDeployRoutineSettled(projectEvent({ ...used, deployRoutine: second.deployRoutine }, used));
+    assert.strictEqual(db2.__state.projects.p1.trainReady, false);
+  });
+
+  await test("an open click is used up when its train is emptied outside a deploy run, on every member of a release group: the old session's report never arms the next ticket", async () => {
+    const { trainHandover } = require("../functions/train-lock");
+    const CLICK = "2026-12-23T21:02:52.123Z", FIRED = "2026-12-23T21:02:55Z";
+    const open = { ...clicked, repoFolder: "backlog-tracker", releaseGroupId: "G", deployNotifyRequestedAt: CLICK, deployRequestHandledAt: "2026-12-23T20:10:00.250Z",
+      deployRoutine: { status: "in-progress", firedAt: FIRED } };
+    const G = { name: "Group", deployBranch: "deploy/group", projectIds: ["p1", "p2"] };
+    const lastTicket = { projectId: "p1", status: "ready-to-publish", deployCommit: "sha1" };
+    // Emptied by p1's last ticket: once with the open click on p1, once on p2.
+    for (const [clickedOn, other] of [["p1", "p2"], ["p2", "p1"]]) {
+      const db = makeFakeDb({ projects: { [clickedOn]: open, [other]: { name: "Other", releaseGroupId: "G", trainLocked: true, trainStatus: "idle", trainReady: false } }, releaseGroups: { G }, backlogItems: {} });
+      const mod = loadIndexFresh(db);
+      const p = () => db.__state.projects[clickedOn];
+      await mod.onBacklogItemTrainLockRecompute(fakeEvent({ itemId: "t1", before: lastTicket, after: undefined }));
+      for (const id of ["p1", "p2"]) assert.strictEqual(db.__state.projects[id].trainLocked, false, id);
+      assert.strictEqual(p().deployRequestHandledAt, CLICK, `${clickedOn}: used up at the click's own time`);
+      assert.strictEqual(db.__state.projects[other].deployRequestHandledAt, undefined, "no click, no stamp");
+      // A new ticket is approved. The old click's session stays silent, then reports.
+      Object.assign(db.__state.projects.p1, { trainLocked: true });
+      db.__state.backlogItems.t2 = { ...lastTicket, deployCommit: "sha2" };
+      assert.strictEqual(trainHandover(p(), Date.parse(FIRED) + 26 * 60 * 1000), null, "25 minutes pass");
+      const before = p();
+      const after = { ...before, deployRoutine: { status: "done", firedAt: FIRED, finishedAt: "2026-12-23T21:16:47Z" } };
+      db.__state.projects[clickedOn] = after;
+      await mod.onDeployRoutineSettled({ params: { projectId: clickedOn }, data: { before: { data: () => before }, after: { data: () => after } } });
+      assert.strictEqual(p().trainReady, false, "nobody clicked for the new ticket");
+    }
+  });
+
+  await test("an error report replaces the \"No need to click\" note it was waited for with one asking for a new click, and no other note", async () => {
+    const { WAITING_FOR_SESSION_NOTE } = require("../functions/train-lock");
+    const { deployInFlight } = require("../functions/card-state");
+    const waiting = { ...clicked, repoFolder: "ph-website", releaseGroupId: "G", deployNotifyRequestedAt: "2026-12-23T21:02:52.123Z",
+      trainNote: WAITING_FOR_SESSION_NOTE, deployRoutine: { status: "in-progress", firedAt: "2026-12-23T21:02:55Z" } };
+    const settled = { ...waiting, deployRoutine: { status: "error", firedAt: "2026-12-23T21:02:55Z", finishedAt: "2026-12-23T21:16:47Z", errorMessage: "a live check failed" } };
+    const run = async (now, other = { trainNote: WAITING_FOR_SESSION_NOTE }) => {
+      const db = makeFakeDb({ projects: { p1: now, p2: { releaseGroupId: "G", ...other } }, releaseGroups: { G: { deployBranch: "deploy/ph-website", projectIds: ["p1", "p2"] } } });
+      await loadIndexFresh(db).onDeployRoutineSettled(projectEvent(waiting, settled));
+      return db.__state.projects;
+    };
+    let after = await run(settled);
+    for (const id of ["p1", "p2"]) {
+      assert.doesNotMatch(after[id].trainNote, /No need to click/, id);
+      assert.match(after[id].trainNote, /^Not merged: .*Click Deploy to Main again\.$/, id);
+    }
+    assert.strictEqual(after.p1.trainReady, false);
+    assert.strictEqual(deployInFlight(after.p1, Date.parse("2026-12-23T21:17:00Z")), false, "the board takes a new click");
+    const conflict = "Merge conflict in style.css";
+    after = await run({ ...settled, trainNote: conflict }, { trainNote: conflict });
+    assert.deepStrictEqual([after.p1.trainNote, after.p2.trainNote], [conflict, conflict]);
+    // Clicked again, or taken by the pipeline, before this ran: left alone.
+    for (const change of [{ deployNotifyRequestedAt: "2026-12-23T21:16:48Z" }, { trainStatus: "deploying" }]) {
+      after = await run({ ...settled, ...change });
+      assert.strictEqual(after.p1.trainNote, WAITING_FOR_SESSION_NOTE);
+    }
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed\n`);

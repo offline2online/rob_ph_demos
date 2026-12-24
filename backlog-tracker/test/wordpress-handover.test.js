@@ -10,7 +10,10 @@
 //   - processDeployTrain merges a PH Website train only when every ticket
 //     with a WordPress side has a wordpressStep record for this click;
 //   - a PH Website train with no WordPress-side ticket hands over as usual;
-//   - another project's train hands over exactly as before, with no note.
+//   - another project's train hands over exactly as before, with no note;
+//   - a click made while the pipeline is resuming the same release stays open
+//     until its own Deploy session reports, and that report hands the release
+//     over (23 Dec 2026).
 // The ticket diffs come from a stubbed changedPathsOf. No network or credentials.
 //
 // Run with:  node test/wordpress-handover.test.js
@@ -247,6 +250,176 @@ async function test(name, fn) {
     reset({ name: "Backlog Tracker & FAQs", repoFolder: "backlog-tracker", trainReady: true, deployNotifyRequestedAt: CLICK }, CARDS);
     const onTrain = CARDS.map((c) => ({ ...card(c.id), id: c.id }));
     assert.strictEqual(await auto.wordpressGateAllowsMerge({ id: "P1", ...project() }, onTrain, changedPathsOf), true);
+    assert.strictEqual(card("snip").blocked, undefined);
+  });
+
+  // ── 23 Dec 2026: a click made while the release is resuming ─────────────
+  // The real resume (resumeRedTrains → resumeConflictedTrain) needs a branch
+  // that moved since the conflict, so it runs in a small repo of its own.
+  const { execFileSync } = require("child_process");
+  const git = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  const origin = path.join(dir, "origin.git"), work = path.join(dir, "work");
+  fs.mkdirSync(origin); fs.mkdirSync(work);
+  git(origin, "init", "--bare", "--quiet");
+  git(work, "init", "--quiet", "-b", "main");
+  git(work, "commit", "--allow-empty", "--quiet", "-m", "base");
+  git(work, "remote", "add", "origin", origin);
+  git(work, "push", "--quiet", "origin", "main", "main:refs/heads/deploy/ph-website");
+
+  const Z = (hms) => Date.parse(`2026-12-23T${hms}Z`);
+  const FIRST = iso(Z("20:10:00.250"));
+  // Firestore keeps microseconds, and the record copies the click exactly.
+  const SECOND = "2026-12-23T21:02:52.123456Z";
+  const set = (fields) => Object.assign(docs.get(`${DOCS}/projects/P1`), Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, enc(v)])));
+  const stamped = () => Date.parse(project().deployRequestHandledAt);
+  const recordFor = (click, ids) => { for (const id of ids) docs.get(`${DOCS}/backlogItems/${id}`).wordpressStep = enc({ status: "applied", liveCheck: "passed", deployClickAt: click, at: iso(Z("21:15:00")), summary: "ok" }); };
+  const WP = ["snip", "elem", "unknown"];
+  const read = () => ({ id: "P1", ...project() });
+  // 21:02:48: the first click's deploy stopped on a conflict, now fixed.
+  async function resumed() {
+    reset({ repoFolder: "ph-website", trainStatus: "conflict", trainConflictAt: "old:old", deployNotifyRequestedAt: FIRST, deployRequestHandledAt: iso(Z("20:31:00")),
+      deployRoutine: { status: "done", firedAt: iso(Z("20:10:03")), finishedAt: iso(Z("20:30:00")) } }, CARDS);
+    recordFor(FIRST, WP);
+    const cwd = process.cwd();
+    process.chdir(work);
+    try { await auto.resumeRedTrains(); } finally { process.chdir(cwd); }
+    assert.strictEqual(project().trainReady, true, "resumed with no click");
+    assert.strictEqual(project().trainStatus, "deploying");
+  }
+  const click = () => set({ deployNotifyRequestedAt: SECOND });
+  const fired = () => set({ deployRoutine: { status: "in-progress", firedAt: iso(Z("21:02:55")), sessionUrl: "https://claude.ai/code/s2" } });
+  // 21:16:47: the second click's session has applied everything and reports.
+  async function sessionReportsAndReleaseGoesOn(sweepAt) {
+    recordFor(SECOND, WP);
+    set({ deployRoutine: { status: "done", firedAt: iso(Z("21:02:55")), finishedAt: iso(Z("21:16:47")), sessionUrl: "https://claude.ai/code/s2" } });
+    assert.ok(require("../functions/train-lock").trainHandover(project(), Z("21:16:47")), "the report alone hands it over (onDeployRoutineSettled)");
+    await auto.reconcileDeployRequests({ now: sweepAt, changedPathsOf });
+    assert.strictEqual(project().trainReady, true, "handed over with no further click");
+    assert.match(project().trainNote, /reported "done"/);
+    // The next run finds this click's records and may merge, and uses it up.
+    const onTrain = CARDS.map((c) => ({ ...card(c.id), id: c.id }));
+    assert.strictEqual(await auto.wordpressGateAllowsMerge(read(), onTrain, changedPathsOf, sweepAt), true);
+    assert.strictEqual(require("../functions/train-lock").consumedClickStamp(project(), sweepAt), iso(Date.parse(SECOND)));
+  }
+  function refusedQuietly() {
+    assert.strictEqual(project().trainReady, false);
+    assert.strictEqual(project().trainStatus, "idle");
+    assert.match(project().trainNote, /^Not merged yet: .*No need to click\.$/);
+    for (const id of WP) {
+      assert.ok(!card(id).blocked, `${id} is not flagged: nobody has to do anything`);
+      assert.deepStrictEqual(notesOf(id).filter((t) => /Not deployed/.test(t)), [], id);
+    }
+  }
+
+  await test("23 Dec 2026 replayed, click before the run reads the project: the gate refusal leaves it open and its session's report hands the release over", async () => {
+    await resumed();
+    click(); fired();
+    await auto.processDeployTrain(read(), { changedPathsOf, now: Z("21:02:56") });
+    refusedQuietly();
+    assert.strictEqual(project().deployRequestHandledAt, iso(Z("20:31:00")), "the click still with its own session is not consumed");
+    // Every sweep until the report leaves it alone.
+    await auto.reconcileDeployRequests({ now: Z("21:10:00"), changedPathsOf });
+    assert.strictEqual(project().trainReady, false);
+    await sessionReportsAndReleaseGoesOn(Z("21:17:00"));
+  });
+
+  await test("23 Dec 2026 replayed, the session not fired yet when the run starts: the click still stays open", async () => {
+    await resumed();
+    click();
+    await auto.processDeployTrain(read(), { changedPathsOf, now: Z("21:02:54") });
+    refusedQuietly();
+    fired();
+    await sessionReportsAndReleaseGoesOn(Z("21:17:00"));
+  });
+
+  await test("23 Dec 2026 replayed, click after the run read the project: only the earlier click is consumed", async () => {
+    await resumed();
+    set({ deployRequestHandledAt: null });
+    const asRead = read();
+    click(); fired();
+    // Records from some other deploy, so the gate refuses for the first click.
+    recordFor(iso(Z("09:00:00")), WP);
+    await auto.processDeployTrain(asRead, { changedPathsOf, now: Z("21:02:56") });
+    refusedQuietly();
+    assert.strictEqual(project().deployRequestHandledAt, FIRST, "the click it read, stamped with its own time, not the clock");
+    assert.strictEqual(project().deployNotifyRequestedAt, SECOND);
+    await sessionReportsAndReleaseGoesOn(Z("21:17:00"));
+  });
+
+  await test("23 Dec 2026, the session reports while the resumed run still holds the train: the refusal leaves the click open and the next sweep hands over", async () => {
+    await resumed();
+    const asRead = read();
+    click();
+    const report = { status: "done", firedAt: iso(Z("21:02:55")), finishedAt: iso(Z("21:04:30")) };
+    set({ deployRoutine: report });
+    assert.strictEqual(require("../functions/train-lock").trainHandover(project(), Z("21:04:30")), null, "in flight: the report itself hands nothing over");
+    recordFor(iso(Z("09:00:00")), WP); // what this run read of the tickets
+    await auto.processDeployTrain(asRead, { changedPathsOf, now: Z("21:04:34") });
+    refusedQuietly();
+    await auto.reconcileDeployRequests({ now: Z("21:05:00"), changedPathsOf });
+    assert.strictEqual(project().trainReady, true);
+  });
+
+  await test("that session reports an error, or dies: nothing merges and nothing waits for ever", async () => {
+    await resumed();
+    click(); fired();
+    await auto.processDeployTrain(read(), { changedPathsOf, now: Z("21:02:56") });
+    const refusedState = JSON.stringify([...docs]);
+    set({ deployRoutine: { status: "error", firedAt: iso(Z("21:02:55")), finishedAt: iso(Z("21:16:47")), errorMessage: "a live check failed" } });
+    await auto.reconcileDeployRequests({ now: Z("21:17:00"), changedPathsOf });
+    assert.strictEqual(project().trainReady, false, "an error is never handed over");
+    const asksForAClick = () => {
+      assert.doesNotMatch(project().trainNote, /No need to click/);
+      assert.match(project().trainNote, /^Not merged: .*Click Deploy to Main again/);
+      assert.strictEqual(require("../functions/card-state").deployInFlight(project(), Z("21:28:00")), false, "the board takes a new click");
+    };
+    asksForAClick();
+    // Only the waiting note is replaced.
+    set({ trainNote: "Merge conflict in style.css" });
+    await auto.reconcileDeployRequests({ now: Z("21:19:00"), changedPathsOf });
+    assert.strictEqual(project().trainNote, "Merge conflict in style.css");
+    // Never reports: the 25-minute rule refuses it and flags the tickets, as before.
+    docs.clear(); for (const [k, v] of JSON.parse(refusedState)) docs.set(k, v);
+    await auto.reconcileDeployRequests({ now: Z("21:28:00"), changedPathsOf });
+    assert.strictEqual(project().trainReady, false);
+    assert.strictEqual(card("snip").blocked.kind, "wordpress-step");
+    assert.strictEqual(stamped(), Date.parse(SECOND), "refused, so the click is consumed at its own time");
+    asksForAClick();
+  });
+
+  await test("a click whose own session has reported is consumed by the run it armed: refused by the gate, it is never handed over again; a new click is", async () => {
+    reset({ repoFolder: "ph-website", trainReady: true, deployNotifyRequestedAt: FIRST,
+      deployRoutine: { status: "done", firedAt: iso(Z("20:10:03")), finishedAt: iso(Z("20:30:00")) } }, CARDS);
+    await auto.processDeployTrain(read(), { changedPathsOf, now: Z("20:31:00") });
+    assert.strictEqual(stamped(), Date.parse(FIRST));
+    assert.strictEqual(card("snip").blocked.kind, "wordpress-step", "a real refusal flags the tickets");
+    assert.match(project().trainNote, /Click Deploy to Main again/);
+    const before = JSON.stringify([...docs]);
+    await auto.reconcileDeployRequests({ now: Z("20:40:00"), changedPathsOf });
+    await auto.reconcileDeployRequests({ now: Z("23:40:00"), changedPathsOf });
+    assert.strictEqual(JSON.stringify([...docs]), before, "never handed over twice");
+    // A new click after that refusal works.
+    click(); fired();
+    await sessionReportsAndReleaseGoesOn(Z("21:17:00"));
+  });
+
+  await test("a click made during the run is used up when the release ships, so its session's report cannot arm the next one", async () => {
+    reset({ name: "Backlog Tracker & FAQs", repoFolder: "backlog-tracker", trainReady: true, deployNotifyRequestedAt: SECOND, deployRequestHandledAt: FIRST,
+      deployRoutine: { status: "in-progress", firedAt: iso(Z("21:02:55")) } }, []); // everything on the train has shipped or gone
+    await auto.processDeployTrain(read(), { now: Z("21:05:00") });
+    assert.strictEqual(stamped(), Date.parse(SECOND));
+    assert.strictEqual(project().trainReady, false);
+    // A ticket is approved onto the next train; the old click's session reports.
+    set({ trainLocked: true, deployRoutine: { status: "done", firedAt: iso(Z("21:02:55")), finishedAt: iso(Z("21:16:47")) } });
+    await auto.reconcileDeployRequests({ now: Z("21:17:00"), changedPathsOf });
+    assert.strictEqual(project().trainReady, false, "nobody clicked for that ticket");
+  });
+
+  await test("a click made while a silent session is being refused is not refused with it", async () => {
+    reset({ repoFolder: "ph-website", deployNotifyRequestedAt: FIRST }, CARDS);
+    // The click lands while the tickets' commits are being read.
+    await auto.reconcileDeployRequests({ now: Z("20:16:00"), changedPathsOf: (item) => { click(); return PATHS[item.id]; } });
+    assert.ok(!project().deployRequestHandledAt);
     assert.strictEqual(card("snip").blocked, undefined);
   });
 

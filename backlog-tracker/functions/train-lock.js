@@ -88,9 +88,12 @@ function trainLockShouldClear(project, items) {
 // run-backlog-automation.js's reconcileDeployRequests (the safety net for a
 // Routine that never reports, or was never fired). `deployRequestHandledAt`
 // is stamped by processDeployTrain the moment it consumes a request, so a
-// click that was already merged or refused is never handed over again.
-const DEPLOY_ROUTINE_ABANDONED_MS = 25 * 60 * 1000; // the board treats the Routine as stale after 20
-const DEPLOY_FIRE_GRACE_MS = 5 * 60 * 1000;
+// click that was already merged or refused is never handed over again. It
+// holds the time of the click that was consumed, never the clock
+// (consumedClickStamp below), so a later click stays open.
+// The limits live in card-state.js, which the board reads too (it treats the
+// Routine as stale after 20 minutes, unless the click is still pending).
+const { DEPLOY_ROUTINE_ABANDONED_MS, DEPLOY_FIRE_GRACE_MS, DEPLOY_ROUTINE_HARD_CAP_MS, deployClickPending, deployClickWillHandOver } = require("./card-state");
 
 function toMillis(v) {
   if (!v) return 0;
@@ -128,7 +131,6 @@ function toMillis(v) {
 // merge). There is no desktop-prompt fallback any more.
 // Other projects' trains behave exactly as before: they never write a
 // heartbeat, and their hand-overs carry no card note.
-const DEPLOY_ROUTINE_HARD_CAP_MS = 2 * 60 * 60 * 1000;
 const PH_WEBSITE_FOLDER = "ph-website";
 const WORDPRESS_NOT_APPLIED_NO_FIRE = "WordPress side NOT applied: no Deploy session ran for this Deploy to Main click, so the train was not merged. Click Deploy to Main again to apply it.";
 const WORDPRESS_NOT_APPLIED_NO_REPORT = "WordPress side NOT applied: the Deploy session stopped reporting before it started the WordPress step, so the train was not merged. Click Deploy to Main again to apply it.";
@@ -154,6 +156,14 @@ function deployHeartbeatMs(routine) {
 // A ticket id as the board writes them; anything else from the session is
 // not trusted onto a card.
 const ITEM_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+// Is this Deploy session record this click's own? Fired after it, or finished
+// after it (a report can drop firedAt, see trainHandover).
+function routineIsForClick(routine, requestedAt) {
+  if (!routine) return false;
+  const finished = routine.status === "done" || routine.status === "error";
+  return toMillis(routine.firedAt) >= requestedAt || (finished && toMillis(routine.finishedAt) >= requestedAt);
+}
 
 // The full decision, plain data in: null, or
 // { reason, kind, wordpressNote, lastAppliedItemId, refuse }.
@@ -192,10 +202,7 @@ function trainHandover(project, nowMs) {
   // for the next scheduled sweep — while the board, seeing "done", offered
   // Deploy to Main again; a second click restarted the clock (4 Oct 2026,
   // Display Types, twice in one night).
-  const finished = routine && (routine.status === "done" || routine.status === "error");
-  const routineForThisClick = routine && (toMillis(routine.firedAt) >= requestedAt ||
-    (finished && toMillis(routine.finishedAt) >= requestedAt));
-  if (!routineForThisClick) {
+  if (!routineIsForClick(routine, requestedAt)) {
     // Nothing was fired for this click yet (no credentials, or the fire is
     // still being set up): give it a few minutes, then deploy anyway. On a
     // PH Website train nobody applied the WordPress side, so its tickets are
@@ -260,6 +267,52 @@ function trainHandover(project, nowMs) {
     };
   }
   return null;
+}
+
+// What a run of processDeployTrain writes to deployRequestHandledAt: the time
+// of the click it consumes (ISO), or null when it consumes none.
+//
+// 23 Dec 2026, PH Website: the pipeline resumed a release at 21:02:48, Deploy
+// to Main was clicked at 21:02:52, and the resumed run started at 21:02:56
+// and stamped the current time. The new click counted as handled, so when its
+// own Deploy session had applied the site and reported "done", nothing handed
+// the release over and it waited for another click. So:
+//   - the stamp is the click's own time, so a click made after the run read
+//     the project stays open;
+//   - a click whose own Deploy session has still to report is not consumed at
+//     all: something older armed this run, and that session's report hands
+//     the release over (trainHandover) if this run does not merge it;
+//   - `merged`: the release has shipped, or there is nothing on the train to
+//     ship, so the latest click has nothing left to do and is consumed even
+//     then. Left open, its session's report would re-arm the next release and
+//     could merge a ticket nobody clicked for.
+function consumedClickStamp(project, nowMs, { merged = false } = {}) {
+  const requestedAt = toMillis(project && project.deployNotifyRequestedAt);
+  if (!requestedAt || toMillis(project.deployRequestHandledAt) >= requestedAt) return null;
+  if (!merged && deployClickPending(project, typeof nowMs === "number" ? nowMs : Date.now())) return null;
+  return new Date(requestedAt).toISOString();
+}
+
+// The trainNote while a refused merge waits for the latest click's own Deploy
+// session (wordpressGateAllowsMerge). It is true only until that session ends:
+// its "done" report hands the release over, but after an error, or a session
+// that went silent, a new click IS needed and the note has to say so.
+const WAITING_FOR_SESSION_NOTE = "Not merged yet: the Deploy session for the latest Deploy to Main click is still applying the WordPress side. The release goes ahead by itself when that session reports it is done. No need to click.";
+const SESSION_FAILED_NOTE = "Not merged: the Deploy session for the latest Deploy to Main click stopped with an error, so the WordPress side may not be applied. Click Deploy to Main again.";
+
+// Only that waiting note may be replaced: any other trainNote (a merge
+// conflict, failing tests, the queue) has its own writer.
+function isWaitingForSessionNote(note) {
+  return note === WAITING_FOR_SESSION_NOTE;
+}
+
+// True when the latest click's own Deploy session ended in an error and no
+// run has the train, so nothing happens until somebody clicks again.
+function deployClickFailed(project) {
+  if (!project || project.trainReady === true || IN_FLIGHT_TRAIN_STATUSES.has(project.trainStatus)) return false;
+  const requestedAt = toMillis(project.deployNotifyRequestedAt);
+  const routine = project.deployRoutine;
+  return !!requestedAt && !!routine && routine.status === "error" && routineIsForClick(routine, requestedAt);
 }
 
 function trainHandoverReason(project, nowMs) {
@@ -373,6 +426,13 @@ module.exports = {
   isPhWebsiteTrain,
   deployHeartbeatMs,
   trainHandover,
+  consumedClickStamp,
+  WAITING_FOR_SESSION_NOTE,
+  SESSION_FAILED_NOTE,
+  isWaitingForSessionNote,
+  deployClickFailed,
+  deployClickPending,
+  deployClickWillHandOver,
   wordpressHandoverNoteText,
   hasWordPressSide,
   wordpressStepProblem,

@@ -53,7 +53,7 @@ const { buildIndexFromArticleFiles, validateIndexAgainstArticleFiles, serializeI
 // (test/train-lock.test.js) without requiring this whole script, which
 // runs main() for real the moment it's required (see the bottom of this
 // file).
-const { trainLockShouldClear, trainHandover, wordpressHandoverNoteText, hasWordPressSide, wordpressStepGate, wordpressGateNoteText } = require("../functions/train-lock");
+const { trainLockShouldClear, trainHandover, wordpressHandoverNoteText, hasWordPressSide, wordpressStepGate, wordpressGateNoteText, consumedClickStamp, deployClickWillHandOver, deployClickFailed, isWaitingForSessionNote, WAITING_FOR_SESSION_NOTE, SESSION_FAILED_NOTE, toMillis: clickMillis } = require("../functions/train-lock");
 // Release groups (Flow 9/9): projects that ship in one deployable share one
 // train — the group's deployBranch, lock, tests, PR and version bump.
 const releaseGroups = require("../functions/release-groups");
@@ -8761,6 +8761,10 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
     if (member) await syncDocsAfterMerge(member, mergeCommit);
   }
 
+  // The release has shipped, so a Deploy to Main click made while it was going
+  // has nothing left to do. Before trainReady clears, or that click's session
+  // reporting now would hand over a train nobody clicked for.
+  await consumeDeployClicks(project, { merged: true });
   await patchTrainProjects(project, {
     trainReady: false,
     trainLocked: false,
@@ -8793,6 +8797,20 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
   if (queueAfter && queueAfter.entries.length) followUpReasons.push(`${project.id}: merged — the deploy queue moves on`);
 }
 
+// Uses up the Deploy to Main click(s) this run acts on: each member project's
+// own latest click, stamped with that click's own time (consumedClickStamp in
+// train-lock.js says which clicks are left open, and why). `merged` reads
+// every project afresh, for a click made while the run was going; without it
+// the run's own project is taken as the run read it.
+async function consumeDeployClicks(project, { now = Date.now(), merged = false } = {}) {
+  for (const id of releaseGroups.trainProjectIdsOf(project)) {
+    const member = !merged && id === project.id ? project : await getProject(id).catch(() => (id === project.id ? project : null));
+    const stamp = consumedClickStamp(member, now, { merged });
+    if (stamp) await patchProject(id, { deployRequestHandledAt: stamp, updatedAt: new Date().toISOString() });
+    else if (consumedClickStamp(member, now, { merged: true })) console.log(`[deploy-train] ${id}: the latest Deploy to Main click's own session has not reported yet — leaving that click open`);
+  }
+}
+
 // The single Deploy CTA's automation half. The Routine sets
 // projects/{id}.trainReady once it has verified every ticket in the DEPLOY
 // REQUEST really is on the branch and nothing on the branch is still in
@@ -8800,12 +8818,14 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
 async function processDeployTrain(project, opts = {}) {
   project = await withGroup(project);
   console.log(`[deploy-train] ${project.id}: ${project.name}${project.releaseGroup ? ` (release group ${project.releaseGroup.name}: ${project.trainProjectIds.join(", ")})` : ""}`);
-  // This Deploy to Main click is consumed here, whatever the outcome. The
-  // stamp is what stops trainHandoverReason (train-lock.js) handing the
-  // same request over again after it was merged or refused — without it,
-  // an old click would keep re-arming the train and a newly approved
-  // ticket could merge with nobody having clicked for it.
-  await patchTrainProjects(project, { deployRequestHandledAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  // The Deploy to Main click this run acts on is consumed here, whatever the
+  // outcome. The stamp is what stops trainHandoverReason (train-lock.js)
+  // handing the same request over again after it was merged or refused —
+  // without it, an old click would keep re-arming the train and a newly
+  // approved ticket could merge with nobody having clicked for it. Only that
+  // click: one made later, or one whose own Deploy session is still running
+  // (this run was armed by something older), stays open (23 Dec 2026).
+  await consumeDeployClicks(project, { now: opts.now });
   const deployBranch = project.deployBranch || deployBranchForName(project.name);
   const allItems = await itemsForTrain(project);
   const onTrain = onTrainItems(allItems);
@@ -8813,6 +8833,7 @@ async function processDeployTrain(project, opts = {}) {
 
   if (!onTrain.length) {
     console.log(`[deploy-train] ${project.id}: nothing on the train — clearing trainReady`);
+    await consumeDeployClicks(project, { merged: true });
     await patchTrainProjects(project, {
       trainReady: false, trainStatus: "idle",
       // Nothing left on the branch means nothing left to gate Backlog on
@@ -8852,7 +8873,7 @@ async function processDeployTrain(project, opts = {}) {
   }
   // PH Website: no merge before every ticket's WordPress side is live
   // (JGOn4JkrP6FRwx8L93Q5). Before the queue, the version bump and main.
-  if (!(await wordpressGateAllowsMerge(project, onTrain, opts.changedPathsOf || ticketChangedPaths))) return;
+  if (!(await wordpressGateAllowsMerge(project, onTrain, opts.changedPathsOf || ticketChangedPaths, opts.now))) return;
   if (!remoteBranchExists(deployBranch)) {
     await patchTrainProjects(project, {
       trainReady: false, trainStatus: "idle",
@@ -9256,6 +9277,7 @@ async function reconcileMergedTrains() {
     const deployBranch = project.deployBranch || deployBranchForName(project.name);
     const onTrain = onTrainItems(await itemsForTrain(project));
     if (!onTrain.length) {
+      await consumeDeployClicks(project, { merged: true });
       await patchTrainProjects(project, { trainStatus: "idle", trainReady: false, trainLocked: false, trainPrNumber: null, trainTestsRed: null, trainHold: null, trainMainMovedRetries: null, updatedAt: new Date().toISOString() });
       continue;
     }
@@ -9432,7 +9454,7 @@ async function sweepStuckTrains(now = Date.now()) {
 async function reconcileLockedTrains() {
   const locked = await runQuery({
     from: [{ collectionId: "projects" }],
-    select: selectFields(["trainLocked", "trainStatus", "deployBranch", "name", "releaseGroupId"]),
+    select: selectFields(["trainLocked", "trainStatus", "deployBranch", "name", "releaseGroupId", "deployNotifyRequestedAt", "deployRequestHandledAt"]),
     where: { fieldFilter: { field: { fieldPath: "trainLocked" }, op: "EQUAL", value: { booleanValue: true } } },
   });
   const sweptTrains = new Set();
@@ -9471,6 +9493,11 @@ async function reconcileLockedTrains() {
       console.log(`[deploy-train] ${project.id}: adopted ${plan.adopt.length} hand-pushed card(s) on ${deployBranch} — train left as is`);
       continue;
     }
+
+    // Nothing is left to deploy, so every member's open Deploy to Main click is
+    // used up. Before the unlock: once a new ticket can be approved, that
+    // click's session reporting would hand over a train nobody clicked for.
+    await consumeDeployClicks(project, { merged: true });
 
     let archiveResult;
     try {
@@ -10014,7 +10041,7 @@ async function reconcileDeployRequests(opts = {}) {
   try {
     projects = await runQuery({
       from: [{ collectionId: "projects" }],
-      select: { fields: ["trainReady", "trainStatus", "deployNotifyRequestedAt", "deployRequestHandledAt", "deployRoutine", "repoFolder", "deployBranch"].map((fieldPath) => ({ fieldPath })) },
+      select: { fields: ["trainReady", "trainStatus", "deployNotifyRequestedAt", "deployRequestHandledAt", "deployRoutine", "repoFolder", "deployBranch", "releaseGroupId", "trainNote"].map((fieldPath) => ({ fieldPath })) },
     });
   } catch (err) {
     console.log(`[deploy-train] couldn't list projects for the hand-over sweep (${err.message}) — skipping this run`);
@@ -10023,6 +10050,10 @@ async function reconcileDeployRequests(opts = {}) {
   const now = typeof opts.now === "number" ? opts.now : Date.now();
   const changedPathsOf = typeof opts.changedPathsOf === "function" ? opts.changedPathsOf : ticketChangedPaths;
   for (const project of projects) {
+    if (deployClickFailed(project)) {
+      if (project.releaseGroupId || isWaitingForSessionNote(project.trainNote)) await replaceWaitingNote(project, SESSION_FAILED_NOTE);
+      continue;
+    }
     const handover = trainHandover(project, now);
     if (!handover) continue;
     const reason = handover.reason;
@@ -10031,6 +10062,16 @@ async function reconcileDeployRequests(opts = {}) {
       continue;
     }
     await handTrainOver(project, reason);
+  }
+}
+
+// The latest click's session will not hand the release over after all: replaces
+// the "No need to click" note a refused merge left on every member of the
+// train (wordpressGateAllowsMerge), and no other note.
+async function replaceWaitingNote(project, note) {
+  for (const id of releaseGroups.trainProjectIdsOf(await withGroup(project))) {
+    const member = await getProject(id).catch(() => null);
+    if (member && isWaitingForSessionNote(member.trainNote)) await patchProject(id, { trainNote: note, updatedAt: new Date().toISOString() });
   }
 }
 
@@ -10076,6 +10117,14 @@ async function refuseWordPressHandover(project, handover, changedPathsOf, now = 
     await handTrainOver(project, `${handover.reason.replace(/, so the WordPress step may be incomplete$/, "")} (no ticket on this PH Website train has a WordPress side)`);
     return;
   }
+  // Reading the tickets and their commits takes a while. A click made meanwhile
+  // has its own Deploy session: this decision is about the earlier one, so it
+  // is dropped rather than written over the new session's record.
+  const latest = await getProject(project.id).catch(() => project);
+  if (clickMillis(latest.deployNotifyRequestedAt) > clickMillis(project.deployNotifyRequestedAt)) {
+    console.log(`[deploy-train] ${project.id}: Deploy to Main was clicked again while this was being decided — leaving it to that click's session`);
+    return;
+  }
   let flagged = 0;
   for (const item of wordpressItems) {
     try {
@@ -10089,7 +10138,9 @@ async function refuseWordPressHandover(project, handover, changedPathsOf, now = 
   }
   const errorMessage = `Not merged: ${handover.reason}. ${flagged} PH Website ticket${flagged === 1 ? "" : "s"} with a WordPress side ${flagged === 1 ? "is" : "are"} flagged and stay${flagged === 1 ? "s" : ""} Approved for Deployment. Click Deploy to Main again to apply the WordPress side and merge.`;
   console.log(`[deploy-train] ${project.id}: NOT handing the PH Website train over — ${handover.reason}`);
-  const fields = { trainReady: false, deployRequestHandledAt: stamp, trainNote: errorMessage, updatedAt: stamp };
+  // The click's own time, never the clock: a later click stays open.
+  const handledAt = new Date(clickMillis(project.deployNotifyRequestedAt)).toISOString();
+  const fields = { trainReady: false, deployRequestHandledAt: handledAt, trainNote: errorMessage, updatedAt: stamp };
   const mask = Object.keys(fields);
   // Stop the Deploy to Main spinner with the reason, keeping firedAt and
   // sessionUrl; a click that never fired a session has no record to update.
@@ -10098,6 +10149,7 @@ async function refuseWordPressHandover(project, handover, changedPathsOf, now = 
     mask.push("deployRoutine.status", "deployRoutine.errorMessage", "deployRoutine.finishedAt");
   }
   await patchProject(project.id, fields, { mask });
+  await replaceWaitingNote(project, errorMessage); // the other members of a release group
 }
 
 // processDeployTrain's WordPress gate (JGOn4JkrP6FRwx8L93Q5): a PH Website
@@ -10107,7 +10159,13 @@ async function refuseWordPressHandover(project, handover, changedPathsOf, now = 
 // Returns true when the merge may go ahead; otherwise flags the tickets,
 // records the refusal on the project and returns false. A passing gate
 // clears the flags it set earlier.
-async function wordpressGateAllowsMerge(project, onTrain, changedPathsOf = ticketChangedPaths) {
+//
+// 23 Dec 2026: a run the pipeline had resumed by itself was refused here
+// because the records belonged to an earlier click, while the latest click's
+// own session was still applying the site. That refusal needs nobody: the
+// session's report hands the release over (trainHandover). So the tickets are
+// not flagged waiting-on-input and the note does not ask for another click.
+async function wordpressGateAllowsMerge(project, onTrain, changedPathsOf = ticketChangedPaths, now = Date.now()) {
   const blocking = wordpressStepGate(project, onTrain, changedPathsOf);
   const stamp = new Date().toISOString();
   if (!blocking.length) {
@@ -10117,6 +10175,20 @@ async function wordpressGateAllowsMerge(project, onTrain, changedPathsOf = ticke
       }
     }
     return true;
+  }
+  // Read again: the click may have come after this run read the project.
+  const latest = await getProject(project.id).catch(() => null);
+  if (deployClickWillHandOver(latest, now)) {
+    console.log(`[deploy-train] ${project.id}: ${blocking.length} ticket(s) have no applied WordPress step for this click yet and the latest click's Deploy session is on it — not merging, waiting for its report`);
+    await patchTrainProjects(project, {
+      trainReady: false, trainStatus: "idle",
+      trainNote: WAITING_FOR_SESSION_NOTE,
+      updatedAt: stamp,
+    });
+    // Already reported while this run held the train: its hand-over found the
+    // train in flight, so the next sweep makes it. Ask for that run now.
+    if (latest.deployRoutine && latest.deployRoutine.status === "done") followUpReasons.push(`${project.id}: the latest click's Deploy session has reported`);
+    return false;
   }
   const key = `wordpress-gate:${String(project.deployNotifyRequestedAt || "")}`;
   for (const b of blocking) {
