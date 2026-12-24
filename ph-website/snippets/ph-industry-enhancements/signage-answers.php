@@ -217,7 +217,8 @@ function sa_content() {
 			'vs_show'  => array( 0 ), // rows whose vendor sources are visible links in the cell
 			'vs_site'  => 'https://fusionsignage.com.au',
 			'note'     => 'Fusion Signage facts checked 16 December 2026 on fusionsignage.com.au.',
-			'links'    => array( 'Personalisation Hub vs Fusion Signage in full' => '/fusion-signage-alternative/' ),
+			// The guide only: this page cites security incidents, so it never names the vendors of the signage alternatives pages (ticket e2bjXjHtFzeMNnhZG7Rd).
+			'links'    => array( 'Personalisation Hub vs Fusion Signage in full' => '/fusion-signage-alternative/', 'Best digital signage software for retail' => '/best-digital-signage-software-for-retail/' ),
 		),
 	);
 }

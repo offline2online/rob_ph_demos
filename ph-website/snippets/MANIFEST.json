@@ -148,8 +148,8 @@
       },
       {
         "name": "alternatives.php",
-        "bytes": 29616,
-        "sha256": "e4b0fadc24ac6ad3d1a29910eac84f8dd7122130e7623eb40b405df24263b26a"
+        "bytes": 29744,
+        "sha256": "dbaf70fb54d2a9013fd9e5053176e13a08ba1eb6f7ecc48b935dfbf2fdb99ea0"
       },
       {
         "name": "calc-webmcp.js",
@@ -288,8 +288,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 9277,
-        "sha256": "d9ecfdab5796b77c6fe297054c815b92cc2cd358ea1f6527476068b4d90e4191"
+        "bytes": 9326,
+        "sha256": "8c911ab4abda0d2ecaa4cfbd3e64ec6e9c53ff9e829c28942c992b0002612717"
       },
       {
         "name": "md.php",
@@ -363,8 +363,13 @@
       },
       {
         "name": "signage-answers.php",
-        "bytes": 22226,
-        "sha256": "5c6ca22649f86ad8099a481064d2edcb562952bb48b952ab7bbc47c8584be4e7"
+        "bytes": 22471,
+        "sha256": "a97ace0c7f9842e66a2f5bd998e03e1bb7a0e41ecadbcfc303cc759dddb4449b"
+      },
+      {
+        "name": "signage-platforms.php",
+        "bytes": 34318,
+        "sha256": "9842c936707db59a13208419b21d34d0850fd70d8ce0d1cb6099346b8d87755c"
       },
       {
         "name": "simple-lead.php",
