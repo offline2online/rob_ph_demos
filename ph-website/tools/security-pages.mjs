@@ -84,7 +84,7 @@ export function editComparison(t, slug, data, updated) {
 export function editOmni(t, slug, data, updated) {
   const out = clone(data);
   const c = t.omni[slug];
-  const els = (out[0] || {}).elements || [];
+  const els = out.flatMap((box) => box.elements || []); // the date has its own container at the end (ticket hMjTper8n7tl2AeG84Zq)
   const tables = els.filter((e) => /class="ph-cmp-t ph-omni-t"/.test((e.settings || {}).html || ''));
   const date = els.find((e) => /class="ph-cmp-updated"/.test((e.settings || {}).editor || ''));
   if (tables.length !== c.tables.length || !date) return { data: null, problems: [`${slug}: expected ${c.tables.length} tables and a Last updated line`] };

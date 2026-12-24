@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { content, buildPage, editPersonalisation, bankWrites, questionsOf, previewQuestions, main, HOWTO, QUESTIONS, TEMPLATE_PAGE } from '../tools/omni-platform-pages.mjs';
+import { content, buildPage, editPersonalisation, bankWrites, questionsOf, previewQuestions, heroFirst, main, HOWTO, LIVE, QUESTIONS, TEMPLATE_PAGE } from '../tools/omni-platform-pages.mjs';
 import { SPEC } from '../tools/omnichannel-page.mjs';
 import { visibleText } from '../tools/onq-comparison-pages.mjs';
 import { questionKey, nearDuplicate, cleanSources } from '../../backlog-tracker/public/js/site-questions-core.js';
@@ -17,15 +17,31 @@ const { pages } = content();
 const ids = new Set();
 const walk = (els, fn) => (els || []).forEach((e) => { fn(e); walk(e.elements, fn); });
 
+/** The order the five pages went live in on 23 Dec 2026: one container, Last updated after the answer, the first button after the tables. */
+function oldOrder(data) {
+  const [box, end] = JSON.parse(JSON.stringify(data));
+  const [h1, answer, button, ...rest] = box.elements;
+  const at = rest.findIndex((e) => ['Keep it or replace it?', 'How this list works'].includes(e.settings.title));
+  box.settings.padding.bottom = '80';
+  box.elements = [h1, answer, end.elements[0], ...rest.slice(0, at), button, ...rest.slice(at)];
+  return [box];
+}
+
 Object.values(pages).forEach((c, i) => {
   const live = buildPage(template, c, i, { updated: '24 December 2026', faq: { sectionId: 11614 } });
   const prev = buildPage(template, c, i, { updated: '24 December 2026', faq: { preview: true } });
   ok(!live.problems.length && !prev.problems.length, `${c.slug}: builds`);
   const els = live.data[0].elements;
+  const end = live.data[1];
   walk(live.data, (e) => { ok(!ids.has(e.id) && /^[0-9a-f]{7}$/.test(e.id), `${c.slug}: element id ${e.id} is its own`); ids.add(e.id); });
   ok(els.filter((e) => e.settings.header_size === 'h1').length === 1 && els[0].settings.title === c.h1, `${c.slug}: one H1, first`);
   ok(els[1].settings.editor.replace(/&apos;/g, "'") === `<p>${c.answer}</p>`, `${c.slug}: the direct answer straight after the H1`);
-  ok(els[3].settings.title === c.tables[0].h2, `${c.slug}: the first table follows the answer, nothing in between but Last updated`);
+  // The one hero pattern (ticket hMjTper8n7tl2AeG84Zq): nothing between the answer and the button, no date in the H1's container
+  ok(els[2].widgetType === 'button' && els[2].settings.text === 'Try Free with AWS', `${c.slug}: Try Free with AWS straight after the answer`);
+  ok(els[3].settings.title === c.tables[0].h2, `${c.slug}: the first table follows the button`);
+  ok(!/last updated/i.test(visibleText([live.data[0]])), `${c.slug}: no Last updated in the container that holds the H1`);
+  ok(live.data.length === 2 && end.elements.length === 1 && end.elements[0].settings.editor === '<p class="ph-cmp-updated">Last updated 24 December 2026</p>', `${c.slug}: Last updated ends the page, in a container of its own`);
+  ok(els[els.length - 1].widgetType === 'button' && live.data[0].settings.padding.bottom === '20' && end.settings.padding.top === '0' && end.settings.padding.bottom === '80', `${c.slug}: it sits as close to the closing button as the elements above it do to each other`);
   const html = els.filter((e) => e.widgetType === 'html').map((e) => e.settings.html).join('');
   const rows = c.tables.flatMap((t) => t.rows);
   ok(html.split('<tr><th scope="row">').length - 1 === rows.length, `${c.slug}: one table row per vendor`);
@@ -45,10 +61,22 @@ Object.values(pages).forEach((c, i) => {
   const shown = visibleText(prev.data);
   ok(questionsOf(c.path).length >= 2 && questionsOf(c.path).every((q) => shown.includes(q.question)), `${c.slug}: the preview shows its proposed questions`);
   ok(els.filter((e) => e.widgetType === 'button').length === 2, `${c.slug}: Try Free with AWS twice`);
+  // The live page of 23 Dec 2026, moved into the new order: the same elements with the same ids, and equal to a rebuilt page
+  const old = oldOrder(live.data);
+  const moved = heroFirst(old);
+  const byId = (d) => d.flatMap((b) => b.elements).sort((a, b) => (a.id < b.id ? -1 : 1));
+  ok(!moved.problems.length && JSON.stringify(moved.data) === JSON.stringify(live.data), `${c.slug}: the live page in the new order is the page a rebuild makes`);
+  ok(JSON.stringify(byId(moved.data)) === JSON.stringify(byId(old)), `${c.slug}: every element is kept as it was, only moved`);
+  ok(JSON.stringify(heroFirst(moved.data).data) === JSON.stringify(moved.data), `${c.slug}: a second run changes nothing`);
+  ok(heroFirst(old, '1 January 2027').data[1].elements[0].settings.editor.includes('Last updated 1 January 2027<'), `${c.slug}: a new date when one is given`);
   ok(c.links.every(([l, u]) => html.includes(`href="${u}"`) && html.includes(l)), `${c.slug}: its links to the other pages`);
 });
 ok(buildPage([], pages['emarsys-alternatives'], 0, { updated: 'x', faq: { preview: true } }).problems.length > 0, 'a changed template page stops the build');
 ok(buildPage(template, pages['emarsys-alternatives'], 0, { updated: 'x', faq: { sectionId: 0 } }).problems.length === 1, 'no FAQ template: stops');
+
+const sample = oldOrder(buildPage(template, pages['emarsys-alternatives'], 1, { updated: 'x', faq: { sectionId: 1 } }).data);
+const without = (test) => [{ ...sample[0], elements: sample[0].elements.filter((e) => !test(e)) }];
+ok([[], without((e) => e.settings.header_size === 'h1'), without((e) => e.widgetType === 'button'), without((e) => /ph-cmp-updated/.test(e.settings.editor || '')), [...sample, ...sample]].every((d) => { const x = heroFirst(d); return x.data === null && x.problems.length > 0; }), 'the new order: a page without its H1, buttons or date, or with another container, is refused');
 
 // Another ticket (HcHIMgZgTx5jDSk62EVT) moves the template page's bottom space to a second container: the same five pages come out either way
 const edited = JSON.parse(JSON.stringify(template));
@@ -82,12 +110,13 @@ ok(previewQuestions(page, eleven).problems.length === 1, 'no FAQ loop on the pag
 
 // The commands, against a stand-in site: a run that cannot finish must write nothing
 const drafts = Object.keys(pages).map((slug, i) => ({ id: 9001 + i, slug, status: 'draft' }));
-async function run(argv, { faqTemplate = true, noDraft = '', band = true, spoil = 0 } = {}) {
-  const site = { writes: [], store: {} };
+async function run(argv, { faqTemplate = true, noDraft = '', band = true, spoil = 0, live = null } = {}) {
+  const site = { writes: [], bodies: [], store: {} };
   const put = (id, o) => (site.store[id] = { title: { raw: '' }, template: 'elementor_header_footer', comment_status: 'closed', ping_status: 'closed', modified_gmt: '', ...o, id });
   put(TEMPLATE_PAGE, { slug: 'broadsign-alternative', status: 'publish', meta: { _elementor_data: JSON.stringify(template), _elementor_edit_mode: 'builder' } });
   put(HOWTO.page, { slug: 'personalisation', status: 'publish', title: { raw: 'Personalisation' }, meta: { _elementor_data: JSON.stringify(band ? loop : loop.filter((e) => !(e.settings._cssid && e.settings._cssid.value === HOWTO.after))) } });
-  for (const d of drafts) if (d.slug !== noDraft) put(d.id, { ...d, meta: { _elementor_data: '[]' } });
+  if (live) for (const [slug, id] of Object.entries(LIVE)) put(id, { slug, status: 'publish', title: { raw: pages[slug].title }, meta: { _elementor_data: JSON.stringify(live[slug]), _seopress_titles_title: pages[slug].seo_title } });
+  else for (const d of drafts) if (d.slug !== noDraft) put(d.id, { ...d, meta: { _elementor_data: '[]' } });
   let next = 9500;
   const answer = (method, url, body) => {
     const u = new URL(url);
@@ -95,6 +124,7 @@ async function run(argv, { faqTemplate = true, noDraft = '', band = true, spoil 
     if (method !== 'GET') site.writes.push(`${method} ${one ? one[1] : 'new'}`);
     if (method === 'DELETE') return delete site.store[one[1]] && {};
     if (method === 'POST') {
+      site.bodies.push(body);
       const old = one ? site.store[one[1]] : { meta: {} };
       const id = one ? Number(one[1]) : next++;
       const meta = { ...old.meta, ...body.meta };
@@ -120,6 +150,33 @@ async function run(argv, { faqTemplate = true, noDraft = '', band = true, spoil 
   site.out = out.join('\n');
   return site;
 }
+// layout: the live pages in the new order, in place by id
+const liveIds = Object.values(LIVE);
+const olds = () => Object.fromEntries(Object.keys(pages).map((slug, i) => [slug, oldOrder(buildPage(template, pages[slug], i, { updated: '23 December 2026', faq: { sectionId: 11614 } }).data)]));
+const ldir = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-layout-'));
+const put5 = liveIds.map((id) => 'POST ' + id).join();
+const lay = await run(['layout', '--snapshots', ldir], { live: olds() });
+ok(lay.rc === 0 && lay.writes.join() === put5 && lay.bodies.every((b) => Object.keys(b).join() === 'meta' && Object.keys(b.meta).join() === '_elementor_data'), 'layout: the five pages by their ids, sending their Elementor data and nothing else');
+const now = Object.fromEntries(Object.entries(LIVE).map(([slug, id]) => [slug, JSON.parse(lay.store[id].meta._elementor_data)]));
+ok(Object.values(LIVE).every((id) => lay.store[id].status === 'publish') && Object.values(now).every((d) => d[0].elements[2].widgetType === 'button' && d[1].elements[0].settings.editor.includes('Last updated 23 December 2026<')), 'layout: still published, the button after the answer, the date at the end and kept');
+ok(liveIds.every((id, i) => JSON.parse(fs.readFileSync(`${ldir}/page-${id}.json`, 'utf8'))._elementor_data === JSON.stringify(Object.values(olds())[i])), 'layout: each page is snapshotted as it was');
+const again = await run(['layout', '--snapshots', ldir], { live: now });
+ok(again.rc === 0 && again.writes.length === 0 && again.out.split('already in order').length === 6, 'layout: a second run writes nothing');
+await run(['layout', '--snapshots', ldir, '--date', '25 December 2026'], { live: now });
+const back = await run(['layout', '--restore', ldir], { live: now });
+ok(back.rc === 0 && back.writes.join() === put5 && Object.entries(LIVE).every(([slug, id]) => back.store[id].meta._elementor_data === JSON.stringify(olds()[slug])), 'layout --restore: the pages as they were before the first run, even after a second one');
+const bad = await run(['layout', '--snapshots', ldir], { live: { ...olds(), 'moengage-alternatives': [] } });
+ok(bad.rc === 1 && bad.writes.length === 0 && bad.out.includes('nothing was written'), 'layout: one page not as expected, nothing is written');
+const stop = await run(['layout', '--snapshots', ldir], { live: olds(), spoil: liveIds[1] });
+ok(stop.rc === 1 && stop.writes.length === 2, 'layout: a page that does not read back as written stops the run');
+const lp = await run(['layout', '--preview', 'T2'], { live: olds() });
+const copies = Object.values(lp.store).filter((p) => p.title.raw.endsWith('(preview T2)'));
+ok(lp.rc === 0 && lp.writes.join() === 'POST new,POST new,POST new,POST new,POST new' && copies.length === 5 && copies.every((p) => p.status === 'draft' && !p.slug && JSON.parse(p.meta._elementor_data)[0].elements[2].widgetType === 'button'), 'layout --preview: five new drafts in the new order, no live page written');
+const rebuilt = async (live) => (await run(['check'], { live })).out;
+ok((await rebuilt(now)).split('OK   published with the snippet text').length === 6 && (await rebuilt(olds())).split('MISSING or different').length === 6, 'check: passes on the new order, fails on the old one');
+ok(await run(['layout']).then(() => false, () => true) && await run(['layout', '--preview', 'T2', '--snapshots', ldir]).then(() => false, () => true), 'layout: needs exactly one of its three options');
+fs.rmSync(ldir, { recursive: true, force: true });
+
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-apply-'));
 const applyArgs = ['apply', '--snapshots', dir, '--date', '24 December 2026'];
 const refused = await run(applyArgs, { faqTemplate: false });
