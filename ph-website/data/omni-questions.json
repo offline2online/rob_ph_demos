@@ -1,5 +1,5 @@
 {
- "about": "The questions ticket 3P41p97Ib8sk3PFBzyfH adds to the PH Agent Console's question bank (Support > Question bank), one owner page each. The bank holds the master copy: once created there, change a question in the console, never here. `node ph-website/tools/omni-platform-pages.mjs questions` prints them as upsert_site_question calls. A new question is always proposed; it is published, and carries FAQ schema, only after its fact check and, where it names another vendor, Rob's approval.",
+ "about": "The questions ticket 3P41p97Ib8sk3PFBzyfH adds to the PH Agent Console's question bank (Support > Question bank), one owner page each. The bank holds the master copy: once created there, change a question in the console, never here. `node ph-website/tools/omni-platform-pages.mjs questions` prints them as upsert_site_question calls. A new question is always proposed; it is published, and carries FAQ schema, only after its fact check and, where it names another vendor, Rob's approval. The six on /bloomreach-alternatives/, /braze-alternatives/ and /dynamic-yield-vs-salesforce-personalization/ were added by ticket answer-engine-fixes-2026-12-24, each with its own why.",
  "ticket": "3P41p97Ib8sk3PFBzyfH",
  "why": "Search & AI: omnichannel personalisation alternatives and how-to answers (ticket 3P41p97Ib8sk3PFBzyfH).",
  "questions": [
@@ -500,6 +500,264 @@
     "omnichannel-personalisation"
    ],
    "industry": "all-industries"
+  },
+  {
+   "ownerPath": "/bloomreach-alternatives/",
+   "order": 1,
+   "question": "What are the alternatives to Bloomreach for a retailer?",
+   "answer": "It depends on which part of Bloomreach you want to change. Nosto and Dynamic Yield cover on-site search, merchandising and product recommendations. Klaviyo and Braze cover email, SMS and app messages. Insider One combines a customer data platform with a journey builder. For the physical store, Personalisation Hub runs the screens, queues and staff tablets.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-15"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.nosto.com/commerce-experience-platform/product-experience-cloud/",
+     "title": "Product Experience Cloud",
+     "publisher": "Nosto"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.mastercard.com/global/en/business/consumer-acquisition-and-engagement/personalization/how-it-works.html",
+     "title": "Personalize with Experience OS from Dynamic Yield by Mastercard",
+     "publisher": "Mastercard"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.klaviyo.com/platform",
+     "title": "B2C CRM Platform: Customer Interaction Management at Scale",
+     "publisher": "Klaviyo"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.braze.com/product/journey-orchestration",
+     "title": "Customer Journey Orchestration Platform",
+     "publisher": "Braze"
+    },
+    {
+     "kind": "external",
+     "url": "https://insiderone.com/enterprise-cdp-comparison-insider-one-vs-competitors/",
+     "title": "Enterprise CDP Comparison: Insider One vs Competitors",
+     "publisher": "Insider One"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries",
+   "why": "Answer Engine fixes, week of 24 Dec 2026 (ticket answer-engine-fixes-2026-12-24): omnichannel-personalisation-15."
+  },
+  {
+   "ownerPath": "/bloomreach-alternatives/",
+   "order": 2,
+   "question": "Does Bloomreach reach the physical store?",
+   "answer": "It can. Bloomreach's Pathways framework can be used to build an in-store kiosk or an app for store associates. If you also want the store's screens, virtual queues and staff tablets to respond when a customer checks in, keep Bloomreach for the website and messages and run Personalisation Hub in the store. Your own systems send it what they know about the visitor through the Visitor API.",
+   "source": {
+    "kind": "existing-page",
+    "ref": "/bloomreach-alternatives/"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://documentation.bloomreach.com/discovery/docs/pathways-and-recommendations",
+     "title": "Pathways and Recommendations",
+     "publisher": "Bloomreach"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/connect-your-mobile-app-or-third-party-system-to-the-visitor-api/",
+     "title": "Connect your mobile app or third-party system to the Visitor API",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries",
+   "why": "Answer Engine fixes, week of 24 Dec 2026 (ticket answer-engine-fixes-2026-12-24): the second question on /bloomreach-alternatives/."
+  },
+  {
+   "ownerPath": "/braze-alternatives/",
+   "order": 1,
+   "question": "Which platforms can replace Braze for a retailer?",
+   "answer": "Klaviyo covers email and SMS for ecommerce brands, MoEngage and CleverTap cover app-led messaging, Insider One combines a customer data platform with a journey builder, and Salesforce Marketing Cloud (now sold as Agentforce Marketing) suits teams already on Salesforce. For the physical store, Personalisation Hub runs the screens, virtual queues and staff tablets.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-16"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.klaviyo.com/platform",
+     "title": "B2C CRM Platform: Customer Interaction Management at Scale",
+     "publisher": "Klaviyo"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.moengage.com/customer-engagement-platform/",
+     "title": "Customer Engagement Platform",
+     "publisher": "MoEngage"
+    },
+    {
+     "kind": "external",
+     "url": "https://docs.clevertap.com/docs/intro-to-campaigns",
+     "title": "Intro to Campaigns",
+     "publisher": "CleverTap"
+    },
+    {
+     "kind": "external",
+     "url": "https://insiderone.com/enterprise-cdp-comparison-insider-one-vs-competitors/",
+     "title": "Enterprise CDP Comparison: Insider One vs Competitors",
+     "publisher": "Insider One"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.salesforce.com/marketing/agentforce-marketing-explained/",
+     "title": "Agentforce Marketing Explained: A Complete Guide",
+     "publisher": "Salesforce"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries",
+   "why": "Answer Engine fixes, week of 24 Dec 2026 (ticket answer-engine-fixes-2026-12-24): omnichannel-personalisation-16."
+  },
+  {
+   "ownerPath": "/braze-alternatives/",
+   "order": 2,
+   "question": "What does Braze do for physical stores?",
+   "answer": "Braze turns events from a retailer's point of sale system into messages, such as an email or a push after a purchase. To have displays, virtual queues and staff tablets respond while the customer is still in the store, add Personalisation Hub and keep Braze for the messages.",
+   "source": {
+    "kind": "existing-page",
+    "ref": "/braze-alternatives/"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.braze.com/resources/articles/omnichannel-commerce",
+     "title": "Omnichannel commerce",
+     "publisher": "Braze"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.braze.com/product/journey-orchestration",
+     "title": "Customer Journey Orchestration Platform",
+     "publisher": "Braze"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries",
+   "why": "Answer Engine fixes, week of 24 Dec 2026 (ticket answer-engine-fixes-2026-12-24): the second question on /braze-alternatives/."
+  },
+  {
+   "ownerPath": "/dynamic-yield-vs-salesforce-personalization/",
+   "order": 1,
+   "question": "Is Dynamic Yield or Salesforce Personalization better for a retailer?",
+   "answer": "Neither is better for every retailer. Dynamic Yield suits a team that wants website personalisation, recommendations, messaging and testing in one system. Salesforce Personalization suits a team whose customer data is already in Salesforce, because it works from Data 360 profiles. For the physical store, add Personalisation Hub to either one: it runs the screens, virtual queues and staff tablets.",
+   "source": {
+    "kind": "visibility",
+    "ref": "omnichannel-personalisation-13"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.mastercard.com/global/en/business/consumer-acquisition-and-engagement/personalization/how-it-works.html",
+     "title": "Personalize with Experience OS from Dynamic Yield by Mastercard",
+     "publisher": "Mastercard"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.salesforce.com/marketing/personalization/",
+     "title": "Salesforce Personalization",
+     "publisher": "Salesforce"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.salesforce.com/marketing/personalization/pricing/",
+     "title": "Marketing Cloud Personalization Pricing (features and editions)",
+     "publisher": "Salesforce"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries",
+   "why": "Answer Engine fixes, week of 24 Dec 2026 (ticket answer-engine-fixes-2026-12-24): omnichannel-personalisation-13."
+  },
+  {
+   "ownerPath": "/dynamic-yield-vs-salesforce-personalization/",
+   "order": 2,
+   "question": "Do Dynamic Yield and Salesforce Personalization work in physical stores?",
+   "answer": "Dynamic Yield's Experience APIs can bring its personalisation to in-store kiosks. The Salesforce Personalization pages we checked do not say what it does in a store; Salesforce offers point of sale and clienteling separately, in Retail Cloud. Personalisation Hub is made for the store: when a customer checks in, the screens and the staff tablet respond using the customer data you already hold.",
+   "source": {
+    "kind": "existing-page",
+    "ref": "/dynamic-yield-vs-salesforce-personalization/"
+   },
+   "sources": [
+    {
+     "kind": "external",
+     "url": "https://www.mastercard.com/us/en/business/consumer-acquisition-and-engagement/personalization/dynamic-yield/solutions/experience-apis.html",
+     "title": "Experience APIs for Server-Side Personalization",
+     "publisher": "Mastercard"
+    },
+    {
+     "kind": "external",
+     "url": "https://www.salesforce.com/marketing/personalization/",
+     "title": "Salesforce Personalization",
+     "publisher": "Salesforce"
+    },
+    {
+     "kind": "external",
+     "url": "https://investor.salesforce.com/news/news-details/2025/Salesforce-Unveils-Agentforce-for-Retail-to-Boost-Productivity-with-Digital-Labor-and-Retail-Cloud-to-Unite-In-Store-and-Digital-Shopping/default.aspx",
+     "title": "Salesforce Unveils Agentforce for Retail and Retail Cloud",
+     "publisher": "Salesforce"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "omnichannel-personalisation"
+   ],
+   "industry": "all-industries",
+   "why": "Answer Engine fixes, week of 24 Dec 2026 (ticket answer-engine-fixes-2026-12-24): the second question on /dynamic-yield-vs-salesforce-personalization/."
   }
  ]
 }

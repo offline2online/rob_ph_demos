@@ -8,6 +8,9 @@
  *   /moengage-alternatives/                    MoEngage alternatives for retail
  *   /salesforce-marketing-cloud-alternatives/  Salesforce Marketing Cloud alternatives for retail (now Agentforce Marketing)
  *   /best-omnichannel-personalisation-platforms/  the category by use: messaging, on-site merchandising, in-store
+ *   /bloomreach-alternatives/                  Bloomreach alternatives for retail (24 Dec 2026, ticket answer-engine-fixes-2026-12-24)
+ *   /braze-alternatives/                       Braze alternatives for retail (same ticket)
+ *   /dynamic-yield-vs-salesforce-personalization/  the two side by side, Personalisation Hub as the third option for the store (same ticket)
  *
  * The pages are ELEMENTOR pages built from this text by tools/omni-platform-pages.mjs, the comparison pages' way (comparison.php). This
  * file never writes a post and prints nothing visible: once a page is published (cmp_page(): public, top-level, not noindex) it adds the
@@ -21,9 +24,10 @@
  * it; the pages only pick rows. An alternatives page's own vendor is not in its table, so its row is the "About <vendor>" line straight under
  * that table, with the same source links ('own' in omni_get()). What could not be verified is left out or says "Not stated on the pages we
  * checked". "Best at" is our own summary of what those pages lead on; the note under every table says so and gives the date checked. The build session could not open the vendors' sites: each fact was
- * read on OMNI_CHECKED from web search results limited to the vendor's own domain, and the page it came from is the one listed. The question
+ * read on OMNI_CHECKED (or the page's own 'checked' date) from web search results limited to the vendor's own domain, and the page it came from is the one listed. The question
  * bank's fact check and the product owner's look confirm them before anything is published. Rules (tests/omni-platforms.test.php): no disparaging
- * wording, no rank, no figure, never "the only platform"; it says plainly which vendors also reach the store; "personalisation" with an S;
+ * wording, no rank, no figure, never "the only platform"; it says plainly which vendors also reach the store; "personalisation" with an S
+ * (the one exception is a product's own name, Salesforce Personalization);
  * Personalisation Hub's own lines come from the Help Centre ('ph_src').
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
@@ -89,6 +93,18 @@ function omni_vendors() {
 				'Agentforce Marketing' => 'https://www.salesforce.com/marketing/agentforce-marketing-explained/',
 				'Channels'             => 'https://www.salesforce.com/ap/marketing/engagement/',
 				'Retail Cloud'         => 'https://investor.salesforce.com/news/news-details/2025/Salesforce-Unveils-Agentforce-for-Retail-to-Boost-Productivity-with-Digital-Labor-and-Retail-Cloud-to-Unite-In-Store-and-Digital-Shopping/default.aspx',
+			),
+		),
+		'sfpersonalization' => array( // the product's own name keeps its Z
+			'name'   => 'Salesforce Personalization',
+			'full'   => 'Salesforce Personalization',
+			'best'   => 'Real-time content and recommendations for teams whose customer data is in Salesforce.',
+			'covers' => 'Personalised content, product recommendations and experiments across web, email and mobile app, using customer profiles from Salesforce Data 360, which it needs. A separate product from the older Marketing Cloud Personalization.',
+			'store'  => 'Not stated on the Personalization pages we checked. Salesforce offers point of sale and clienteling in Retail Cloud.',
+			'src'    => array(
+				'Personalization' => 'https://www.salesforce.com/marketing/personalization/',
+				'Features'        => 'https://www.salesforce.com/marketing/personalization/pricing/',
+				'Retail Cloud'    => 'https://investor.salesforce.com/news/news-details/2025/Salesforce-Unveils-Agentforce-for-Retail-to-Boost-Productivity-with-Digital-Labor-and-Retail-Cloud-to-Unite-In-Store-and-Digital-Shopping/default.aspx',
 			),
 		),
 		'bloomreach'   => array(
@@ -204,7 +220,7 @@ function omni_adds() {
 	);
 }
 
-/** The five pages, keyed by slug: title, SEO fields, direct answer (40 to 60 words), tables of vendor keys and, per vendor, keep or replace. */
+/** The pages, keyed by slug: title, SEO fields, direct answer (40 to 60 words), tables of vendor keys and, per vendor, keep or replace. New pages go last: a page's place is part of its element ids (buildPage()). */
 function omni_pages() {
 	$cta  = array( 'Try Free with AWS', CMP_TRIAL );
 	$data = 'Your customer data platform or decisioning system sends what it knows about the visitor to Personalisation Hub\'s Visitor API, so the store works from the same customer data.';
@@ -294,9 +310,54 @@ function omni_pages() {
 			'adds_label' => 'What Personalisation Hub adds in the store:',
 			'adds'       => array_column( omni_adds(), 'text' ),
 			'data'       => $data,
-			'also_label' => 'Replacing one vendor? See',
+			'also_label' => 'Replacing one vendor, or choosing between two? See',
 			'cta'        => $cta,
 			'visibility' => array( 'omnichannel-personalisation-05', 'omnichannel-personalisation-08' ),
+		),
+		'bloomreach-alternatives' => $alt(
+			'bloomreach',
+			'Bloomreach alternatives for retail',
+			'Bloomreach Alternatives for Retail | Personalisation Hub',
+			'Bloomreach alternatives for retail compared by what each is best at, with sources, and when to keep it and add Personalisation Hub for the store.',
+			'Bloomreach alternatives for retail include Nosto and Dynamic Yield for on-site search, merchandising and recommendations, Klaviyo and Braze for email, SMS and app messages, and Insider One for journeys across channels. If Bloomreach already works online and the gap is the store, keep it and add Personalisation Hub for screens, queues and staff tablets.',
+			array( 'nosto', 'dynamicyield', 'klaviyo', 'braze', 'insider' ),
+			'Keep Bloomreach if its site search, merchandising, email and SMS already work well for you. Its Pathways framework can also be used to build a kiosk or a store associate app, so check that first. Add Personalisation Hub when you also want store screens, queues and staff tablets to respond to the customer.',
+			'Replace Bloomreach if the website or the messages are the problem. It joins the two jobs, so decide which one matters most: choose an on-site platform for search and merchandising, or a messaging platform for email and SMS, from the table above.',
+			array( 'omnichannel-personalisation-15' )
+		),
+		'braze-alternatives' => $alt(
+			'braze',
+			'Braze alternatives for retail',
+			'Braze Alternatives for Retail | Personalisation Hub',
+			'Braze alternatives for retail compared by what each is best at, with sources, and when to keep it and add Personalisation Hub for the physical store.',
+			'Braze alternatives for retail include Klaviyo for ecommerce email and SMS, MoEngage and CleverTap for app-led messaging, Insider One for journeys on a customer data platform, and Salesforce Marketing Cloud for teams already on Salesforce. If Braze already works for you, keep it and add Personalisation Hub for the store: screens, queues and staff tablets.',
+			array( 'klaviyo', 'moengage', 'clevertap', 'insider', 'salesforce' ),
+			'Keep Braze if your email, SMS, push and in-app messages already run well on it, and add Personalisation Hub for the physical store. Personalisation Hub does not replace a messaging platform.',
+			'Replace Braze if the messages are the problem: a missing channel, a missing integration or a price that no longer fits. If the agreed sale to Salesforce is why you are looking, ask both companies what it means for your contract before you move.',
+			array( 'omnichannel-personalisation-16' )
+		),
+		'dynamic-yield-vs-salesforce-personalization' => array(
+			'kind'       => 'vs',
+			'title'      => 'Dynamic Yield vs Salesforce Personalization for retail',
+			'h1'         => 'Dynamic Yield vs Salesforce Personalization for retail',
+			'seo_title'  => 'Dynamic Yield vs Salesforce Personalization | Personalisation Hub',
+			'meta'       => 'Dynamic Yield vs Salesforce Personalization for retail, side by side with sources: what each covers, what each does in store, and how to choose.',
+			'answer'     => 'Choose Dynamic Yield for website personalisation, product recommendations and testing in one system. Choose Salesforce Personalization if your customer data is already in Salesforce, because it works from Salesforce Data 360 profiles. The third option is for the physical store: add Personalisation Hub to either one for screens, virtual queues and staff tablets.',
+			'checked'    => '24 December 2026',
+			'tables'     => array( array( 'h2' => 'Side by side', 'rows' => array( 'dynamicyield', 'sfpersonalization', 'ph' ) ) ),
+			'keep_h2'    => 'Which one suits you?',
+			'keep'       => array(
+				'Choose Dynamic Yield if you want personalisation, recommendations, messaging and testing in one system. Its Experience APIs can also reach in-store kiosks.',
+				'Choose Salesforce Personalization if your teams already work on Salesforce and use Data 360, or plan to. It needs Data 360, so count that in when you compare the two.',
+				'Add Personalisation Hub, whichever you choose, when the gap is the physical store. It does not replace website personalisation, recommendations or testing.',
+			),
+			'adds_label' => 'What Personalisation Hub adds in the store:',
+			'adds'       => array_column( omni_adds(), 'text' ),
+			'data'       => $data,
+			'also_label' => 'See also',
+			'also'       => array( 'dynamic-yield-alternatives', 'salesforce-marketing-cloud-alternatives', OMNI_GUIDE ),
+			'cta'        => $cta,
+			'visibility' => array( 'omnichannel-personalisation-13' ),
 		),
 	);
 }
@@ -318,7 +379,8 @@ function omni_get( $slug ) {
 			return array( 'key' => $k ) + $v[ $k ];
 		}, $t['rows'] );
 	}
-	$p['note']  = '"Best at" is our own summary. Vendor details are from each vendor\'s own website, checked ' . OMNI_CHECKED . '.';
+	$checked    = $p['checked'] ?? OMNI_CHECKED;
+	$p['note']  = '"Best at" is our own summary. Vendor details are from each vendor\'s own website, checked ' . $checked . '.';
 	$p['own']   = null;
 	if ( isset( $p['vendor'] ) ) {
 		$o        = $v[ $p['vendor'] ];
@@ -326,15 +388,16 @@ function omni_get( $slug ) {
 			'label' => 'About ' . $o['name'] . ':',
 			'text'  => $o['covers'] . ' In the store: ' . $o['store'],
 			'src'   => $o['src'],
-			'date'  => 'Checked ' . OMNI_CHECKED . '.',
+			'date'  => 'Checked ' . $checked . '.',
 		);
 	}
 	$p['links'] = array();
-	if ( 'guide' === $p['kind'] ) {
-		foreach ( $pages as $s => $o ) {
-			if ( 'alternatives' === $o['kind'] ) {
-				$p['links'][] = array( $o['h1'], '/' . $s . '/' );
-			}
+	if ( 'guide' === $p['kind'] ) { // the guide links every other page
+		$p['also'] = array_values( array_diff( array_keys( $pages ), array( $slug ) ) );
+	}
+	if ( isset( $p['also'] ) ) {
+		foreach ( $p['also'] as $s ) {
+			$p['links'][] = array( $pages[ $s ]['h1'], '/' . $s . '/' );
 		}
 	} else {
 		$p['links'][] = array( $p['more'][0] . ': ' . lcfirst( $pages[ $p['more'][1] ]['h1'] ), '/' . $p['more'][1] . '/' );
@@ -351,8 +414,9 @@ function omni_md_src( $src ) {
 	return implode( ', ', $out );
 }
 
-/** The markdown twin (?format=md), in page order. $faq: [[question, answer markdown], ...], the approved entries; $updated "j F Y". */
-function omni_twin( $slug, $updated = '', $faq = array() ) {
+/** The markdown twin (?format=md), in page order. $faq: [[question, answer markdown], ...], the approved entries; $updated "j F Y"; $live: the
+ *  live slugs, so a twin never links a page that is not published yet (null: every link, for the tools and tests). */
+function omni_twin( $slug, $updated = '', $faq = array(), $live = null ) {
 	$c   = omni_get( $slug );
 	$md  = '# ' . $c['h1'] . "\n\n> " . $c['meta'] . "\n\nSource: " . $c['url'] . "\n\n" . $c['answer'] . "\n\n";
 	$md .= '' !== trim( (string) $updated ) ? 'Last updated: ' . trim( (string) $updated ) . "\n\n" : '';
@@ -374,9 +438,14 @@ function omni_twin( $slug, $updated = '', $faq = array() ) {
 	$md   .= "\n" . $c['data'] . "\n\n";
 	$links = array();
 	foreach ( $c['links'] as $l ) {
+		if ( null !== $live && ! in_array( trim( $l[1], '/' ), $live, true ) ) {
+			continue;
+		}
 		$links[] = '[' . $l[0] . '](' . OMNI_SITE . $l[1] . ')';
 	}
-	$md .= ( isset( $c['also_label'] ) ? $c['also_label'] . ' ' . cmp_join_and( $links ) . '.' : implode( '', $links ) ) . "\n\n";
+	if ( $links ) {
+		$md .= ( isset( $c['also_label'] ) ? $c['also_label'] . ' ' . cmp_join_and( $links ) . '.' : implode( '', $links ) ) . "\n\n";
+	}
 	if ( $faq ) {
 		$md .= "## Questions\n\n";
 		foreach ( $faq as $qa ) {
@@ -424,7 +493,7 @@ function omni_live_slugs() {
 function omni_live_twin( $slug ) {
 	$p   = cmp_page( $slug );
 	$faq = $p && function_exists( __NAMESPACE__ . '\\faq_entries_page_moved' ) && faq_entries_page_moved( (int) $p->ID ) ? faq_entries_qa_md( (int) $p->ID ) : array();
-	return omni_twin( $slug, cmp_updated( $slug ), $faq );
+	return omni_twin( $slug, cmp_updated( $slug ), $faq, omni_live_slugs() );
 }
 
 /** The page being viewed, or null. */

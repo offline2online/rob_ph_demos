@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { content, buildPage, editPersonalisation, bankWrites, questionsOf, previewQuestions, heroFirst, main, HOWTO, LIVE, QUESTIONS, TEMPLATE_PAGE } from '../tools/omni-platform-pages.mjs';
+import { content, buildPage, editPersonalisation, bankWrites, questionsOf, previewQuestions, heroFirst, editLinks, main, GUIDE, HOWTO, LIVE, NEW_PAGES, QUESTIONS, TEMPLATE_PAGE } from '../tools/omni-platform-pages.mjs';
 import { SPEC } from '../tools/omnichannel-page.mjs';
 import { visibleText } from '../tools/onq-comparison-pages.mjs';
 import { questionKey, nearDuplicate, cleanSources } from '../../backlog-tracker/public/js/site-questions-core.js';
@@ -14,6 +14,8 @@ let n = 0, fails = 0;
 const ok = (c, m) => { n++; if (!c) { fails++; console.error('FAIL: ' + m); } };
 const template = JSON.parse(fs.readFileSync(path.join(here, 'fixtures/guide/page-10927-elementor.json'), 'utf8'));
 const { pages } = content();
+const five = Object.fromEntries(Object.keys(LIVE).map((s) => [s, pages[s]])); // the pages that are live
+ok(Object.keys(pages).join() === [...Object.keys(LIVE), ...NEW_PAGES].join(), 'the live pages keep their place (and element ids), the new ones come after them');
 const ids = new Set();
 const walk = (els, fn) => (els || []).forEach((e) => { fn(e); walk(e.elements, fn); });
 
@@ -21,7 +23,7 @@ const walk = (els, fn) => (els || []).forEach((e) => { fn(e); walk(e.elements, f
 function oldOrder(data) {
   const [box, end] = JSON.parse(JSON.stringify(data));
   const [h1, answer, button, ...rest] = box.elements;
-  const at = rest.findIndex((e) => ['Keep it or replace it?', 'How this list works'].includes(e.settings.title));
+  const at = rest.findIndex((e) => ['Keep it or replace it?', 'How this list works', 'Which one suits you?'].includes(e.settings.title));
   box.settings.padding.bottom = '80';
   box.elements = [h1, answer, end.elements[0], ...rest.slice(0, at), button, ...rest.slice(at)];
   return [box];
@@ -47,7 +49,7 @@ Object.values(pages).forEach((c, i) => {
   ok(html.split('<tr><th scope="row">').length - 1 === rows.length, `${c.slug}: one table row per vendor`);
   ok(rows.every((r) => Object.values(r.src).every((u) => html.includes(`<a href="${u}" target="_blank" rel="noopener">`))), `${c.slug}: every row links its sources`);
   const tables = els.filter((e) => /<table /.test(e.settings.html || ''));
-  ok(tables.length === c.tables.length && tables.every((e) => /<\/table><\/div><p class="ph-cmp-note">[^<]*<\/p>$/.test(e.settings.html) && visibleText([e]).includes(c.note)) && c.note.includes('checked 22 December 2026'), `${c.slug}: the date checked is under every table`);
+  ok(tables.length === c.tables.length && tables.every((e) => /<\/table><\/div><p class="ph-cmp-note">[^<]*<\/p>$/.test(e.settings.html) && visibleText([e]).includes(c.note)) && c.note.includes(`checked ${c.kind === 'vs' ? 24 : 22} December 2026`), `${c.slug}: the date checked is under every table`);
   // The page's own vendor is not in its table, so its facts and sources stand in the line straight after it.
   const own = els.filter((e) => (e.settings.editor || '').includes('ph-omni-own'));
   ok(own.length === (c.vendor ? 1 : 0), `${c.slug}: ${c.vendor ? 'one line about its own vendor' : 'no own vendor'}`);
@@ -110,13 +112,15 @@ ok(previewQuestions(page, eleven).problems.length === 1, 'no FAQ loop on the pag
 
 // The commands, against a stand-in site: a run that cannot finish must write nothing
 const drafts = Object.keys(pages).map((slug, i) => ({ id: 9001 + i, slug, status: 'draft' }));
-async function run(argv, { faqTemplate = true, noDraft = '', band = true, spoil = 0, live = null } = {}) {
+const FIVE = ['--only', Object.keys(five).join()];
+async function run(argv, { faqTemplate = true, noDraft = '', band = true, spoil = 0, live = null, published = [] } = {}) {
   const site = { writes: [], bodies: [], store: {} };
   const put = (id, o) => (site.store[id] = { title: { raw: '' }, template: 'elementor_header_footer', comment_status: 'closed', ping_status: 'closed', modified_gmt: '', ...o, id });
   put(TEMPLATE_PAGE, { slug: 'broadsign-alternative', status: 'publish', meta: { _elementor_data: JSON.stringify(template), _elementor_edit_mode: 'builder' } });
   put(HOWTO.page, { slug: 'personalisation', status: 'publish', title: { raw: 'Personalisation' }, meta: { _elementor_data: JSON.stringify(band ? loop : loop.filter((e) => !(e.settings._cssid && e.settings._cssid.value === HOWTO.after))) } });
   if (live) for (const [slug, id] of Object.entries(LIVE)) put(id, { slug, status: 'publish', title: { raw: pages[slug].title }, meta: { _elementor_data: JSON.stringify(live[slug]), _seopress_titles_title: pages[slug].seo_title } });
   else for (const d of drafts) if (d.slug !== noDraft) put(d.id, { ...d, meta: { _elementor_data: '[]' } });
+  published.forEach((slug, i) => put(9101 + i, { slug, status: 'publish', meta: { _elementor_data: '[]' } }));
   let next = 9500;
   const answer = (method, url, body) => {
     const u = new URL(url);
@@ -152,7 +156,7 @@ async function run(argv, { faqTemplate = true, noDraft = '', band = true, spoil 
 }
 // layout: the live pages in the new order, in place by id
 const liveIds = Object.values(LIVE);
-const olds = () => Object.fromEntries(Object.keys(pages).map((slug, i) => [slug, oldOrder(buildPage(template, pages[slug], i, { updated: '23 December 2026', faq: { sectionId: 11614 } }).data)]));
+const olds = () => Object.fromEntries(Object.keys(five).map((slug, i) => [slug, oldOrder(buildPage(template, pages[slug], i, { updated: '23 December 2026', faq: { sectionId: 11614 } }).data)]));
 const ldir = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-layout-'));
 const put5 = liveIds.map((id) => 'POST ' + id).join();
 const lay = await run(['layout', '--snapshots', ldir], { live: olds() });
@@ -172,7 +176,7 @@ ok(stop.rc === 1 && stop.writes.length === 2, 'layout: a page that does not read
 const lp = await run(['layout', '--preview', 'T2'], { live: olds() });
 const copies = Object.values(lp.store).filter((p) => p.title.raw.endsWith('(preview T2)'));
 ok(lp.rc === 0 && lp.writes.join() === 'POST new,POST new,POST new,POST new,POST new' && copies.length === 5 && copies.every((p) => p.status === 'draft' && !p.slug && JSON.parse(p.meta._elementor_data)[0].elements[2].widgetType === 'button'), 'layout --preview: five new drafts in the new order, no live page written');
-const rebuilt = async (live) => (await run(['check'], { live })).out;
+const rebuilt = async (live) => (await run(['check', ...FIVE], { live })).out;
 ok((await rebuilt(now)).split('OK   published with the snippet text').length === 6 && (await rebuilt(olds())).split('MISSING or different').length === 6, 'check: passes on the new order, fails on the old one');
 ok(await run(['layout']).then(() => false, () => true) && await run(['layout', '--preview', 'T2', '--snapshots', ldir]).then(() => false, () => true), 'layout: needs exactly one of its three options');
 fs.rmSync(ldir, { recursive: true, force: true });
@@ -180,7 +184,7 @@ fs.rmSync(ldir, { recursive: true, force: true });
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omni-apply-'));
 const applyArgs = ['apply', '--snapshots', dir, '--date', '24 December 2026'];
 const refused = await run(applyArgs, { faqTemplate: false });
-ok(refused.rc === 1 && refused.writes.length === 0 && refused.out.split('no "PH FAQ section" template').length === 6, 'apply, no "PH FAQ section" template: all five pages refused, nothing written, 3566 untouched');
+ok(refused.rc === 1 && refused.writes.length === 0 && refused.out.split('no "PH FAQ section" template').length === 9, 'apply, no "PH FAQ section" template: all eight pages refused, nothing written, 3566 untouched');
 const gap = await run(applyArgs, { noDraft: 'moengage-alternatives' });
 ok(gap.rc === 1 && gap.writes.length === 0 && gap.out.includes('no draft /moengage-alternatives/'), 'apply, one draft missing: nothing written');
 const anchor = await run(applyArgs, { band: false });
@@ -188,10 +192,34 @@ ok(anchor.rc === 1 && anchor.writes.length === 0, 'apply, no place for the band 
 const spoilt = await run(applyArgs, { spoil: 9002 });
 ok(spoilt.rc === 1 && spoilt.writes.join() === 'POST 9001,POST 9002', 'apply, a page that does not read back as built: stops there, 3566 untouched');
 const done = await run(applyArgs);
-ok(done.rc === 0 && done.writes.join() === 'POST 9001,POST 9002,POST 9003,POST 9004,POST 9005,POST 3566', 'apply: the five pages, then 3566');
+ok(done.rc === 0 && done.writes.join() === 'POST 9001,POST 9002,POST 9003,POST 9004,POST 9005,POST 9006,POST 9007,POST 9008,POST 3566', 'apply: every page, then 3566');
 ok(drafts.every((d) => done.store[d.id].status === 'publish') && done.store[3566].meta._elementor_data.includes(HOWTO.cssid) && !done.store[3566].meta._elementor_data.includes('<details'), 'apply: the pages are published and the live page gets the band, without question text');
 const shown = await run(['preview', '--ticket', 'T1']);
 ok(shown.rc === 0 && !shown.writes.includes('POST 3566') && Object.values(shown.store).filter((p) => p.id >= 9500 && p.id !== TEMPLATE_PAGE).every((p) => p.status === 'draft') && Object.values(shown.store).some((p) => p.title.raw === 'Personalisation (preview T1)' && p.meta._elementor_data.split('<details').length === 14), 'preview: drafts only, the copy of 3566 with thirteen questions, the live page untouched');
+// the three new pages on their own, as this ticket's deploy publishes them, then the best platforms page's links
+const threeOnly = ['--only', NEW_PAGES.join()];
+const three = await run([...applyArgs, ...threeOnly]);
+ok(three.rc === 0 && three.writes.join() === 'POST 9006,POST 9007,POST 9008', 'apply --only: the three new pages, no live page and not 3566');
+const p3 = await run(['preview', '--ticket', 'T3', ...threeOnly]);
+ok(p3.rc === 0 && p3.writes.join() === 'DELETE 9006,POST new,DELETE 9007,POST new,DELETE 9008,POST new', 'preview --only: the three drafts are made again, nothing else is written');
+const typo = await run(['plan', '--only', 'braze-alternative']).then(() => '', (e) => e.message);
+ok(typo.includes('braze-alternative'), 'an address that is not one of the pages is refused');
+const guideBuilt = buildPage(template, pages[GUIDE], 4, { updated: '24 December 2026', faq: { sectionId: 11614 } }).data;
+const guideOld = JSON.parse(JSON.stringify(guideBuilt));
+const alsoLine = (d) => d[0].elements.find((e) => /ph-cmp-also/.test(e.settings.html || ''));
+alsoLine(guideOld).settings.html = '<p class="ph-cmp-also">Replacing one vendor? See <a href="/emarsys-alternatives/">x</a>.</p>';
+const relinked = editLinks(guideOld, pages[GUIDE]);
+ok(relinked.changed && JSON.stringify(relinked.data) === JSON.stringify(guideBuilt) && NEW_PAGES.every((s) => alsoLine(relinked.data).settings.html.includes(`href="/${s}/"`)), 'links: the line names the three new pages and nothing else on the page changes');
+ok(!editLinks(guideBuilt, pages[GUIDE]).changed && editLinks([], pages[GUIDE]).problems.length === 1, 'links: idempotent; a page without the line is refused');
+const liveWith = { ...now, [GUIDE]: guideOld };
+const early = await run(['links', '--snapshots', dir], { live: liveWith });
+ok(early.rc === 1 && early.writes.length === 0 && early.out.includes('/braze-alternatives/ is not published yet'), 'links: nothing is written while a page it links is not published');
+const linked = await run(['links', '--snapshots', dir], { live: liveWith, published: NEW_PAGES });
+ok(linked.rc === 0 && linked.writes.join() === `POST ${LIVE[GUIDE]}` && Object.keys(linked.bodies[0].meta).join() === '_elementor_data' && JSON.stringify(JSON.parse(linked.store[LIVE[GUIDE]].meta._elementor_data)) === JSON.stringify(guideBuilt), 'links: the best platforms page only, its Elementor data and nothing else');
+const unlinked = await run(['links', '--restore', dir], { live: now });
+ok(unlinked.rc === 0 && unlinked.store[LIVE[GUIDE]].meta._elementor_data === JSON.stringify(guideOld), 'links --restore: the page as it was');
+const lkp = await run(['links', '--preview', 'T4'], { live: liveWith });
+ok(lkp.rc === 0 && lkp.writes.join() === 'POST new' && Object.values(lkp.store).some((x) => x.status === 'draft' && x.title.raw.endsWith('(preview T4)')), 'links --preview: one draft copy, the live page untouched');
 fs.rmSync(dir, { recursive: true, force: true });
 
 // The bank writes: proposed, one owner page, accepted by the console's own rules

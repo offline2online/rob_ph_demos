@@ -203,8 +203,8 @@
       },
       {
         "name": "faq-answers.php",
-        "bytes": 11396,
-        "sha256": "fb72ae4528b00efb6ea0336e5ba0508efdeac457ae6b7a1d3e93af553594328d"
+        "bytes": 11897,
+        "sha256": "96f5086f23d1b7b7c92f2f1b0e74b3c80624c981a9ba1d6c62fb69d073de1aa9"
       },
       {
         "name": "faq-entries.php",
@@ -303,8 +303,8 @@
       },
       {
         "name": "omni-platforms.php",
-        "bytes": 28826,
-        "sha256": "e62efd6d279226ccdc40bb6617a1520c2eb12ef15724f8f0ef6fb9b0b1b6ad0e"
+        "bytes": 35491,
+        "sha256": "e865728d42274a63724da3828c1f2a7c244d8f6e46f876b9d93c666ca00c87b9"
       },
       {
         "name": "operator-content.php",

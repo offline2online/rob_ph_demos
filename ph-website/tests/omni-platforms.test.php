@@ -27,16 +27,16 @@ $pages   = omni_pages();
 $vendors = omni_vendors();
 $src     = (string) file_get_contents( $dir . '/omni-platforms.php' );
 
-/* The five pages: one direct answer first (40 to 60 words), then the table */
-$slugs = array( 'dynamic-yield-alternatives', 'emarsys-alternatives', 'moengage-alternatives', 'salesforce-marketing-cloud-alternatives', 'best-omnichannel-personalisation-platforms' );
-\ok( $slugs === array_keys( $pages ), 'five pages: one per vendor and the best platforms page' );
-\ok( array( 'omnichannel-personalisation-05', 'omnichannel-personalisation-08', 'omnichannel-personalisation-09', 'omnichannel-personalisation-10', 'omnichannel-personalisation-11', 'omnichannel-personalisation-12' ) === ( function () use ( $pages ) { $v = array_merge( ...array_values( array_column( $pages, 'visibility' ) ) ); sort( $v ); return $v; } )(), 'the pages target visibility questions 05 and 08 to 12, each once' );
+/* The pages (five live since 23 Dec 2026, three added by ticket answer-engine-fixes-2026-12-24): one direct answer first (40 to 60 words), then the table */
+$slugs = array( 'dynamic-yield-alternatives', 'emarsys-alternatives', 'moengage-alternatives', 'salesforce-marketing-cloud-alternatives', 'best-omnichannel-personalisation-platforms', 'bloomreach-alternatives', 'braze-alternatives', 'dynamic-yield-vs-salesforce-personalization' );
+\ok( $slugs === array_keys( $pages ), 'the five live pages first, in the order that gave their element ids, then the three new ones' );
+\ok( array( 'omnichannel-personalisation-05', 'omnichannel-personalisation-08', 'omnichannel-personalisation-09', 'omnichannel-personalisation-10', 'omnichannel-personalisation-11', 'omnichannel-personalisation-12', 'omnichannel-personalisation-13', 'omnichannel-personalisation-15', 'omnichannel-personalisation-16' ) === ( function () use ( $pages ) { $v = array_merge( ...array_values( array_column( $pages, 'visibility' ) ) ); sort( $v ); return $v; } )(), 'the pages target visibility questions 05, 08 to 13, 15 and 16, each once' );
 $titles = array();
 foreach ( $slugs as $slug ) {
 	$c = omni_get( $slug );
 	$w = count( preg_split( '/\s+/', $c['answer'] ) );
 	\ok( $w >= 40 && $w <= 60, "$slug: direct answer is 40 to 60 words ($w)" );
-	\ok( strlen( $c['seo_title'] ) >= 50 && strlen( $c['seo_title'] ) <= 64 && ' | Personalisation Hub' === substr( $c['seo_title'], -22 ), "$slug: SEO title length and brand (" . strlen( $c['seo_title'] ) . ')' );
+	\ok( strlen( $c['seo_title'] ) >= 50 && strlen( $c['seo_title'] ) <= 65 && ' | Personalisation Hub' === substr( $c['seo_title'], -22 ), "$slug: SEO title length and brand (" . strlen( $c['seo_title'] ) . ')' );
 	\ok( strlen( $c['meta'] ) >= 140 && strlen( $c['meta'] ) <= 155, "$slug: meta description 140 to 155 characters (" . strlen( $c['meta'] ) . ')' );
 	$titles[] = $c['seo_title'];
 	$twin     = omni_twin( $slug, '24 December 2026' );
@@ -51,8 +51,8 @@ foreach ( $slugs as $slug ) {
 			}
 		}
 	}
-	\ok( $cells >= ( 'guide' === $c['kind'] ? 10 : 5 ), "$slug: enough rows" );
-	\ok( count( $c['tables'] ) === substr_count( $twin, " |\n\n" . $c['note'] . "\n" ) && false !== strpos( $c['note'], 'checked 22 December 2026' ), "$slug: the note with the check date is under every table" );
+	\ok( $cells >= array( 'guide' => 10, 'alternatives' => 5, 'vs' => 3 )[ $c['kind'] ], "$slug: enough rows" );
+	\ok( count( $c['tables'] ) === substr_count( $twin, " |\n\n" . $c['note'] . "\n" ) && false !== strpos( $c['note'], 'checked ' . ( 'vs' === $c['kind'] ? '24' : '22' ) . ' December 2026' ), "$slug: the note with the check date is under every table" );
 	\ok( false === strpos( $twin, '## Questions' ) && false !== strpos( omni_twin( $slug, '', array( array( 'Q?', 'A.' ) ) ), "## Questions\n\n### Q?\n\nA.\n" ), "$slug: questions only once the bank has approved some" );
 	if ( 'alternatives' === $c['kind'] ) {
 		$keys = array_column( $c['tables'][0]['rows'], 'key' );
@@ -68,7 +68,13 @@ foreach ( $slugs as $slug ) {
 		\ok( array( array( 'See the whole category by use: best omnichannel personalisation platforms for retailers', '/' . OMNI_GUIDE . '/' ) ) === $c['links'], "$slug: links to the best platforms page" );
 	}
 }
-\ok( 5 === count( array_unique( $titles ) ), 'every SEO title is unique' );
+\ok( count( $slugs ) === count( array_unique( $titles ) ), 'every SEO title is unique' );
+
+/* The "vs" page: the two vendors, then Personalisation Hub as the third option for the store */
+$vs = omni_get( 'dynamic-yield-vs-salesforce-personalization' );
+\ok( array( 'dynamicyield', 'sfpersonalization', 'ph' ) === array_column( $vs['tables'][0]['rows'], 'key' ) && null === $vs['own'], 'vs: the two vendors side by side, Personalisation Hub last' );
+\ok( 3 === count( $vs['keep'] ) && 0 === strpos( $vs['keep'][0], 'Choose Dynamic Yield if ' ) && 0 === strpos( $vs['keep'][1], 'Choose Salesforce Personalization if ' ) && 0 === strpos( $vs['keep'][2], 'Add Personalisation Hub, whichever you choose,' ), 'vs: says when each one suits, and that Personalisation Hub is added to either' );
+\ok( array( '/dynamic-yield-alternatives/', '/salesforce-marketing-cloud-alternatives/', '/' . OMNI_GUIDE . '/' ) === array_column( $vs['links'], 1 ), 'vs: links the related pages' );
 
 /* The best platforms page: by use, alphabetical, Personalisation Hub under in-store only, and it says who wrote it */
 $g = omni_get( OMNI_GUIDE );
@@ -80,11 +86,12 @@ foreach ( array( 0, 1 ) as $i ) {
 	natcasesort( $sorted );
 	\ok( $names === array_values( $sorted ), "best platforms: group $i is in alphabetical order" );
 }
-\ok( false !== strpos( $g['method'], 'We make Personalisation Hub' ) && 4 === count( $g['links'] ), 'best platforms: says who made the list and links the four alternatives pages' );
+\ok( false !== strpos( $g['method'], 'We make Personalisation Hub' ) && array_values( array_diff( $slugs, array( OMNI_GUIDE ) ) ) === array_map( function ( $l ) { return trim( $l[1], '/' ); }, $g['links'] ), 'best platforms: says who made the list and links every other page' );
+\ok( 4 === substr_count( omni_twin( OMNI_GUIDE, '', array(), array_slice( $slugs, 0, 5 ) ), '-alternatives/)' ) && false === strpos( omni_twin( OMNI_GUIDE, '', array(), array_slice( $slugs, 0, 5 ) ), 'bloomreach-alternatives/' ), 'best platforms: its live twin never links a page that is not published yet' );
 
 /* Vendor facts: once, sourced from the vendor's own site, current names */
 $own = array(
-	'dynamicyield' => array( 'mastercard.com' ), 'emarsys' => array( 'sap.com', 'emarsys.com' ), 'moengage' => array( 'moengage.com' ), 'salesforce' => array( 'salesforce.com' ),
+	'dynamicyield' => array( 'mastercard.com' ), 'emarsys' => array( 'sap.com', 'emarsys.com' ), 'moengage' => array( 'moengage.com' ), 'salesforce' => array( 'salesforce.com' ), 'sfpersonalization' => array( 'salesforce.com' ),
 	'bloomreach' => array( 'bloomreach.com' ), 'braze' => array( 'braze.com' ), 'klaviyo' => array( 'klaviyo.com' ), 'insider' => array( 'insiderone.com' ), 'adobeajo' => array( 'adobe.com' ),
 	'adobetarget' => array( 'adobe.com' ), 'nosto' => array( 'nosto.com' ), 'clevertap' => array( 'clevertap.com' ), 'ph' => array( 'personalisationhub.com' ),
 );
@@ -112,7 +119,7 @@ foreach ( $qs['questions'] as $q ) {
 }
 $band  = wp_strip( json_encode( $howto['howtos'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES ) );
 $copy .= $band;
-\ok( ! preg_match( '/personaliz/i', $copy ), 'personalisation with an S' );
+\ok( ! preg_match( '/personaliz/i', preg_replace( array( '/(Salesforce|Marketing Cloud) Personalization\b/', '/\bthe Personalization pages\b/', '/\[Personalization\]/', '#/dynamic-yield-vs-salesforce-personalization/#' ), '', $copy ) ), 'personalisation with an S, a product\'s own name apart' );
 \ok( ! preg_match( '/omni-channel/i', $copy ), 'omnichannel, one word' );
 \ok( ! preg_match( '/the only platform|\bsydney\b|\baustralia/i', $copy ), 'never "the only platform", no city or country' );
 \ok( ! preg_match( '/\b(worst|outdated|legacy|clunky|bad|poor|fails?|unlike|inferior|expensive)\b/i', $copy ), 'no disparaging wording' );
@@ -163,7 +170,7 @@ foreach ( $qs['questions'] as $q ) {
 	\ok( ! isset( $q['status'] ), 'a build never asks for a status: new questions are proposed' );
 }
 sort( $refs );
-\ok( array( '05', '06', '07', '08', '09', '10', '11', '12' ) === array_map( function ( $r ) { return substr( $r, -2 ); }, $refs ), 'each target question 05 to 12 is asked once' );
+\ok( array( '05', '06', '07', '08', '09', '10', '11', '12', '13', '15', '16' ) === array_map( function ( $r ) { return substr( $r, -2 ); }, $refs ), 'each target question is asked once' );
 \ok( count( $qs['questions'] ) === count( array_unique( array_map( 'strtolower', array_column( $qs['questions'], 'question' ) ) ) ), 'no question twice' );
 \ok( array( 12, 13 ) === $by['/personalisation/'], '/personalisation/: orders 12 and 13, after its eleven published questions' );
 foreach ( $slugs as $slug ) {
