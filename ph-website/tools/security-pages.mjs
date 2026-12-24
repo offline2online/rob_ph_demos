@@ -84,7 +84,7 @@ export function editComparison(t, slug, data, updated) {
 export function editOmni(t, slug, data, updated) {
   const out = clone(data);
   const c = t.omni[slug];
-  const els = (out[0] || {}).elements || [];
+  const els = out.flatMap((box) => box.elements || []); // the date has its own container at the end (ticket hMjTper8n7tl2AeG84Zq)
   const tables = els.filter((e) => /class="ph-cmp-t ph-omni-t"/.test((e.settings || {}).html || ''));
   const date = els.find((e) => /class="ph-cmp-updated"/.test((e.settings || {}).editor || ''));
   if (tables.length !== c.tables.length || !date) return { data: null, problems: [`${slug}: expected ${c.tables.length} tables and a Last updated line`] };
@@ -124,10 +124,10 @@ export function factCheckList(t) {
     t.cmp[slug].content.rows.filter((r) => r.links).map((r) => ({ vendor: `security:${slug}`, name: `"${r.topic}" on /${slug}/`, statement: r.vs || r.bs, layer: '', choose: '', lines: [], urls: r.links }))
   );
   const { sections } = JSON.parse(execFileSync('php', [path.join(path.dirname(fileURLToPath(import.meta.url)), 'signage-content.php')], { encoding: 'utf8' }));
-  const s = sections.find((x) => x.risk);
+  const s = sections.find((x) => x.risks);
   const f = sections.find((x) => x.vs_show);
   const i = f.vs_show[0];
-  more.push({ vendor: 'security:risk', name: 'The incident on /digital-signage/', statement: s.risk.text, layer: '', choose: '', lines: [], urls: [s.risk.url] });
+  s.risks.forEach((r, n) => more.push({ vendor: n ? `security:risk-${n + 1}` : 'security:risk', name: `The incident on /digital-signage/ (${r.label})`, statement: r.text, layer: '', choose: '', lines: [], urls: [r.url] }));
   more.push({ vendor: 'security:digital-signage', name: `"${f.rows[i][0]}" on /digital-signage/`, statement: f.rows[i][2], layer: '', choose: '', lines: [], urls: f.vs_src[i].map((p) => f.vs_site + p) });
   return [...t.alt.verify, ...more];
 }

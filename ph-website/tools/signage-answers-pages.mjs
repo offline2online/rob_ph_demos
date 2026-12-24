@@ -57,12 +57,12 @@ const CSS =
 const sourceLinks = (urls) =>
   ` <span class="ph-ds-src">Source: ${urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="nofollow noopener">${esc(u.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>`).join(', ')}</span>`;
 
-/** The security section's body: the answer, the short points, the risk note with its source, the link. */
+/** The security section's body: the answer, the short points, the cited incidents (one paragraph each, with its source), the link. */
 export function pointsHtml(s) {
   const a = (text, href, more = '') => `<a href="${esc(href)}"${more} style="color:#0F7A9A;text-decoration:underline;text-transform:none">${esc(text)}</a>`;
   return (
     `<p>${esc(s.answer)}</p><ul>${s.points.map(([lead, text]) => `<li><strong>${esc(lead)}</strong> ${esc(text)}</li>`).join('')}</ul>` +
-    `<p style="margin-top:16px">${esc(s.risk.text)} Source: ${a(s.risk.label, s.risk.url, ' target="_blank" rel="nofollow noopener"')}.</p>` +
+    s.risks.map((r) => `<p style="margin-top:16px">${esc(r.text)} Source: ${a(r.label, r.url, ' target="_blank" rel="nofollow noopener"')}.</p>`).join('') +
     Object.entries(s.links).map(([t, p]) => `<p>${a(t, p)}</p>`).join('')
   );
 }
