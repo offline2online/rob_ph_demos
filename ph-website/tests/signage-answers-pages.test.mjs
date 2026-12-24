@@ -54,7 +54,18 @@ const widgets = bands.flatMap((id) => band(id).elements.flatMap((c) => c.element
 ok(widgets.length === (sections.length - 1) * 3 + 2, "three widgets a section: question, answer with what to check, table; two in the security section");
 ok(widgets.filter((w) => w.widgetType === "heading").every((w, i) => w.settings.header_size === "h2" && w.settings.title.endsWith("?")), "each question is an H2");
 const sec = sections[0];
-ok(sec.band === SECURITY && sec.points.every(([lead, text]) => pointsHtml(sec).includes(`<li><strong>${lead}</strong> ${text}</li>`)) && pointsHtml(sec).includes(`href="${sec.risk.url}"`), "the security section: every point, and the incident with its source link");
+ok(sec.band === SECURITY && sec.points.every(([lead, text]) => pointsHtml(sec).includes(`<li><strong>${lead}</strong> ${text}</li>`)), "the security section: every point");
+const notes = pointsHtml(sec).match(/<p style="margin-top:16px">.*?<\/p>/g) || [];
+const bare = (h) => h.replace(/<[^>]+>/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&");
+ok(sec.risks.length === 2 && notes.length === 2 && sec.risks.every((r, i) => bare(notes[i]) === `${r.text} Source: ${r.label}.` && notes[i].includes(`<a href="${r.url}" target="_blank" rel="nofollow noopener"`)), "the two incidents, one paragraph each, one after the other, each with its source link");
+ok(notes[0].replace(sec.risks[0].text, "").replace(sec.risks[0].url, "").replace(sec.risks[0].label, "") === notes[1].replace(sec.risks[1].text, "").replace(sec.risks[1].url, "").replace(sec.risks[1].label, ""), "both incidents have the same markup");
+
+// The page as it was with April 2025 only: this edit replaces the security band's text in place and touches nothing else
+const one = JSON.parse(JSON.stringify(r.data));
+const words = one.find((e) => e.settings._element_id === SECURITY).elements[0].elements[1].settings;
+words.editor = words.editor.replace(notes[1], "");
+const r3 = applyEdits(one);
+ok(!isApplied(one) && isApplied(r3.data) && same(r3.data, r.data) && r3.problems.length === 0 && r3.changes.filter((c) => c.endsWith("replaced by the current text")).length === 1 && r3.changes.includes(`#${SECURITY} replaced by the current text`), "the live page gains the second incident, and only the security band changes");
 for (const s of sections.slice(1)) {
   const h = tableHtml(s);
   ok((h.match(/<tr>/g) || []).length === s.rows.length + 1 && (h.match(/scope="row"/g) || []).length === s.rows.length, `${s.question}: one table row per row, each with a row heading`);
