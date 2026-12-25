@@ -62,7 +62,7 @@ For the deploy session (personalisationhub.com WordPress MCP as `ph-mcp`; never 
 
 1. Publish snippet 10063 (changed `llms.php`) and snippet 10646 (changed `lib.php`; replace every `__ID__`). Byte-check both against the train head.
 2. `node ph-website/tools/omnichannel-page.mjs plan`, then `apply --snapshots <dir>`: it saves the live page's Elementor data, writes the new sections around the page's own partner, link-line and pricing bands, and reads the page back. `check` must then exit 0. Rollback: write `_elementor_data` from the snapshot back to page 3566.
-3. Clear the Elementor cache (`elementor-clear-cache`), then refresh the edge cache for /personalisation/, /personalisation/?format=md, /llms.txt and /llms-full.txt.
+3. Clear the Elementor cache (`node ph-website/tools/elementor-cache.mjs clear`, which also warms every page), then refresh the edge cache for /personalisation/, /personalisation/?format=md, /llms.txt and /llms-full.txt.
 4. Run the test steps above in a private window, play the walkthrough once (with `?ph_test=1`, and delete the test lead), and run `node ph-website/tests/hero-layout.mjs --baseline <before.json> --strict personalisation`.
 5. Delete preview draft 11108 (never the live page). Regenerate `MANIFEST.json` from the deploy snapshot.
 

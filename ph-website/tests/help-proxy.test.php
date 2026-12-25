@@ -208,4 +208,4 @@ ok( ! preg_match( $CONSOLE, (string) file_get_contents( dirname( __DIR__ ) . '/s
 $src = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-agent-endpoint/proxy.php' );
 ok( 1 === substr_count( $src, 'backlog-tracker-e4ed2' ), 'proxy.php: the console address appears once, in UPSTREAM_HELP_API (server side)' );
 $main = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-agent-endpoint/main.php' );
-ok( false !== strpos( $main, "require_once __DIR__ . '/proxy.php';" ) && false !== strpos( $main, "add_action( 'parse_request'" ) && false !== strpos( $main, 'Version 1.10.0' ), 'main.php 1.10.0 loads proxy.php and serves it at parse_request' );
+ok( false !== strpos( $main, "require_once __DIR__ . '/proxy.php';" ) && false !== strpos( $main, "add_action( 'parse_request'" ) && false !== strpos( $main, 'Version 1.10.1' ), 'main.php 1.10.1 loads proxy.php and serves it at parse_request' );

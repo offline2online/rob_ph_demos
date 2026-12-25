@@ -21,7 +21,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { wp, fetchText, freshUrl, clearElementorCache, entryHtml, loopCss, plain, faqPages, loopQuestions, answerQuestions, READS } from './faq-entries.mjs';
+import { wp, fetchText, freshUrl, entryHtml, loopCss, plain, faqPages, loopQuestions, answerQuestions, READS } from './faq-entries.mjs';
+import { clearElementorCache } from './elementor-cache.mjs';
 import { checkTwin } from './faq-migration.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -254,7 +255,7 @@ async function main(argv) {
       if (!ok) rc = 1;
     }
   }
-  if (cmd === 'apply') clearElementorCache();
+  if (cmd === 'apply') rc = (await clearElementorCache()).code || rc; // once, after the last page write; it warms every page before any twin is read
   for (const id of expect.filter((x) => !seen.includes(x))) {
     console.log(`FAIL ${id} is not a published entry of these pages`);
     rc = 1;
