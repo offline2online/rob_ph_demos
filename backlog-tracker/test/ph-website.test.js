@@ -152,6 +152,10 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // and no copy of the page (Elementor data, questions, twin, llms lines) mentions click and collect (pure functions and repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hospitality-checkin-card.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 25 Dec 2026 (EIN0hm0vTCUVQcQbHPqP): the Pubs & Hospitality page's QR Control answer says what the screen does: the new answer keeps the
+// 40 to 80 word pattern, industry-faq.php and MANIFEST.json hold it, the other industry pages keep theirs (pure functions and repo files, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hospitality-qr-answer.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (CzF19shxuN94GBbYNMQj): the rebuilt omnichannel personalisation page: its Elementor sections (one H1, heading order, copy
 // rules, the walkthrough frame, the three animated diagrams, alt text, links) and the tool that applies them (repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "omnichannel-page.test.mjs")], { encoding: "utf8" });

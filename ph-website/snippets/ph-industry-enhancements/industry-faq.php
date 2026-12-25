@@ -433,7 +433,7 @@ return [
 			],
 			[
 				'Can guests control a venue screen from their phone?',
-				'Yes. With QR Control a venue screen shows a QR code that keeps changing; the guest scans it with their phone camera and the phone becomes the remote control, with nothing to download. They browse the menu, events or offers on the phone and the screen shows their choice, while the next step, such as joining the waitlist, appears on their phone.',
+				'Yes. With QR Control a venue screen shows a QR code that keeps changing; the guest scans it with their phone to check in, with nothing to download. On their phone they browse the mobile store site\'s menu, events or offers, and the screen stays in sync, adding content made for the big screen: tap today\'s specials and the screen can play a celebrity chef talking through them. The next step, such as joining the waitlist, appears on their phone.',
 			],
 			[
 				'How do we connect bookings, our app and the venue?',

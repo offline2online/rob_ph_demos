@@ -806,5 +806,9 @@ ok( 0 === $sigaj_rc, 'signage-angle-pages.test.mjs: ' . implode( ' ', $sigaj_out
 exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-checkin-card.test.mjs' ) . ' 2>&1', $hcc_out, $hcc_rc );
 ok( 0 === $hcc_rc, 'hospitality-checkin-card.test.mjs: ' . implode( ' ', $hcc_out ) );
 
+/* Pubs & Hospitality page: the QR Control answer says what the screen does (25 Dec 2026, ticket EIN0hm0vTCUVQcQbHPqP): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-qr-answer.test.mjs' ) . ' 2>&1', $hqa_out, $hqa_rc );
+ok( 0 === $hqa_rc, 'hospitality-qr-answer.test.mjs: ' . implode( ' ', $hqa_out ) );
+
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );
