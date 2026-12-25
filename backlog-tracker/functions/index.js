@@ -2845,7 +2845,8 @@ async function recordDeployRefusal(projectId, before, after, db = getFirestore()
     items.push(...snap.docs.map((d) => ({ id: d.id, ...d.data() })));
   }
   const deployRefused = {
-    key: cardState.deployTrainKey(items), reason: String(r.errorMessage || "The Deploy session stopped and gave no reason.").slice(0, 1000),
+    // Of the train alone, as deployWithheld compares it: a fix it waits for is not part of it.
+    key: cardState.deployTrainKey(items.filter(cardState.onTrain)), reason: String(r.errorMessage || "The Deploy session stopped and gave no reason.").slice(0, 1000),
     action: cardState.deployRefusedAction(items), retry: r.retry === true, at: new Date(),
   };
   for (const id of ids) await db.collection("projects").doc(id).set({ deployRefused }, { merge: true });

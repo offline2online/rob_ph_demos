@@ -230,6 +230,16 @@ test("after a refusal Deploy to Main is not offered until something on the train
   }
 });
 
+// PglMzjEGriViQfHEnC4k: held on the fix itself, with no refusal on record.
+test("Deploy to Main is not offered while a fix for this release is still in Backlog, and is once it is on the train and approved", () => {
+  const cards = [{ id: "a", projectId: P, status: "ready-to-publish", deployCommit: "abc" }];
+  const project = { id: P, trainLocked: true };
+  const fix = { id: "f", projectId: P, title: "Correct a", status: "backlog", releaseFix: { itemIds: ["a"] } };
+  assert.strictEqual(board(project, [...cards, fix]).deploy(), "");
+  assert.match(board(project, [...cards, { ...fix, releaseFix: null }]).deploy(), /Deploy to Main/);
+  assert.match(board(project, [...cards, { ...fix, status: "ready-to-publish", deployCommit: "def", releaseFix: null, releaseFixLanded: { itemIds: ["a"] } }]).deploy(), /Deploy to Main/);
+});
+
 // Build order (ZE8h8cfaezOb0eTsRjSH): what the last click held or queued is
 // said beside Ready for Dev, for two hours, and never in the deploy phase.
 test("a click that held tickets says so beside Ready for Dev", () => {

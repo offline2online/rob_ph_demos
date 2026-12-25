@@ -80,7 +80,9 @@ If the project's train is already closing when your patch is ready (a
 ticket on it approved, or its deploy running), the automation does not land
 it: the card reads "Built — joins the next release" and the patch lands by
 itself right after that train merges (`buildAfterTrain`, 15 Nov 2026). That
-is expected too; do not re-patch or set anything to hurry it.
+is expected too; do not re-patch or set anything to hurry it. (A ticket with
+`releaseFix` corrects that very release and lands on it, 25 Dec 2026. Never set
+that field from a build.)
 
 **First, check which flow this fire actually is — `text` starts differently
 for each.** This file covers three differently-shaped fires from the same
@@ -1756,7 +1758,9 @@ own `readyToDeploy` is information, not permission.
    Check flow" says, reading each page with `scripts/source-read.js`, and PATCH
    the ticket's `factClaims` (the current list) and `factCheckResult` with
    `checkId: "deploy"`. A ticket with neither list nor `factCheck` (built before 23 Dec
-   2026) follows its own README step. A statement that fails, or one you found that is
+   2026) follows its own README step. `factCheck.corrected` lists statements a fix for the
+   release replaced (25 Dec 2026): look that the train head no longer publishes them, and
+   treat one that is still there as a statement that fails. A statement that fails, or one you found that is
    not on the list (`unlisted`), is step 2d. The automation refuses that ticket by
    itself from your `factCheckResult`, even if you report `done`.
 2d. **One ticket refused for its own content never holds the others (23 Dec
@@ -1776,6 +1780,25 @@ own `readyToDeploy` is information, not permission.
      again for the rest. If another ticket is built on it, it stops and says which.
    Something that is no ticket's fault (no WordPress MCP, a login, a page that does
    not load) is never a `deployRefusal`: follow the step it happened in.
+2e. **File the correction when taking the ticket off is not the way out (25 Dec 2026,
+   PglMzjEGriViQfHEnC4k).** Do this when another ticket on the release is built on the
+   refused one, or when a small correction would save throwing a long build away.
+   Otherwise leave it to 2d. File it BEFORE you report `"error"`, as one Backlog ticket
+   (look first for an open one that already covers it):
+   - POST to `backlogItems` with this `projectId`, `status: "backlog"`, `type: "bug"`,
+     `title`, `category`, `createdAt`, `updatedAt`, and a `desc` with all four sections
+     filled in (Outcome, Test steps, Dependencies, Spec reference). The Outcome names the
+     words, the page and the file, and what right looks like.
+   - In the same write set `releaseFix: {itemIds: [<the ids of the tickets on this
+     release it corrects>], setBy: "claude", setAt: <now, as a timestamp>}` and
+     `buildAfterTrain: true`. Its build then starts by itself, with no click, and it lands
+     on this release although the release is locked. Set `releaseFix` on every correction
+     you file for a release you refuse, never on anything else, and name only tickets on
+     this release: any other id lets nothing through.
+   - Still refuse the ticket as in 2d (or flag it as the step it failed in says), and name
+     the new ticket in your `errorMessage`. The refused ticket then stays on the release,
+     and its refusal is cleared when the fix lands. A person tests and approves the fix and
+     clicks Deploy to Main; the other approvals stand.
 3b. *(Removed 2 Nov 2026.)* A deploy no longer reviews the help centre: customers
    only get a feature when its release is live on AWS Marketplace, so the Help
    Centre is audited once per release instead — see **"The 'Release Audit'
@@ -2025,7 +2048,9 @@ own `readyToDeploy` is information, not permission.
    the button back. When the cause was outside the tickets and another click is the
    answer (a site that did not load, a service that was down), also set
    `deployRoutine.retry: true` in the same PATCH (and its mask entry), and the button
-   stays.
+   stays. When the answer is a correction, file it as a fix for this release first (step
+   2e): a correction filed without `releaseFix` waits for the release, and the release for
+   it. A refusal that nothing fixes within an hour is listed under Needs attention.
 
    **You do not check CI here.** The automation does it right before
    merging, which is the only moment the answer is meaningful anyway — a

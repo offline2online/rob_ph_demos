@@ -309,6 +309,25 @@ Two read tools return the AWS ACE opportunities on Promote › Leads from the co
 
 A call answers from the copy (synced hourly, on a Leads page load after 15 minutes, and by Sync now); `refresh: true` syncs from AWS first, and a copy missing or over two hours old syncs by itself. If the latest sync failed, `syncError` says why and the entries are the last good sync's. `collaborationChannel.status` is `unknown` unless AWS reports one: the Partner Central API does not expose it. No tool creates or edits an opportunity. See REQUIREMENTS.md → "ACE opportunities: the synced copy".
 
+### A fix for the release that is closing (25 Dec 2026)
+
+`update_backlog_item` takes `releaseFix` (admin only, ticket
+`PglMzjEGriViQfHEnC4k`): the ids of the tickets on the closing release that this
+Backlog ticket corrects; `[]` takes the mark off. Refused, writing nothing, for
+anyone who is not an admin, and unless every id is on the project's train now (in
+a release group, the group's).
+
+While a release is closing, `send_to_build` refuses every ticket except these: the
+call goes through when every ticket it names is a fix for a ticket on that release
+and its merge is not running. Marking starts nothing by itself. The ticket then
+lands on that release and is tested and approved like any other, and the refusal
+of the tickets it names is cleared. `get_backlog_item` returns `releaseFix`.
+
+`get_pipeline_health` lists a refused release that nothing has fixed for an hour as
+"Deploy refused · nothing is fixing it", with the way out: file a fix for this
+release, or send the refused ticket back. See `REQUIREMENTS.md` → "A fix for the
+closing release".
+
 ### Staff Kanban: criteria, attachments, bulk upload, API contracts
 
 **Acceptance criteria — `acceptanceCriteria` and `kanban_check_criteria`.** A ticket has a checklist of up to 50 items of at most 500 characters. `kanban_create_task` and `kanban_update_task` take `acceptanceCriteria` as an array of strings or `{text, done}` (an update replaces the list, and an item whose text is unchanged keeps its id and its tick unless you give `done`; `[]` clears it). `kanban_get_task` returns `acceptanceCriteria: [{id, text, done}]` and the list and get results carry `criteriaTotal` / `criteriaDone`. `kanban_check_criteria` (`key`, `ids`, `done`) ticks or unticks items by id without resending the list, in one transaction, and returns the new counts; an unknown id is refused and nothing is written. Each add, edit, removal, tick and untick writes an activity line. More than 50 items, an empty item or one over 500 characters is refused. The board shows the checklist in the ticket's modal and "AC n/m" on the card; the card (`kanbanCards`) carries the counts only. Storage detail: the checklist is saved as strings `<id>\t<0|1>\t<text>` so `firestore.rules` can check it whole (KB-TASK-12).
@@ -741,8 +760,8 @@ logged to `mcpAuditLog` under the caller's email.**
   `notifyItemIds` (plus `notifyRequestedByEmail`, so a member's own bound
   Routine fires, and `notifyRequestedVia: "mcp"`). The existing Cloud Function
   then starts one build session per ticket; the tool moves no card. It
-  refuses when the project's train is locked (a release is closing — the
-  board hides Ready for Dev for the same reason), or a ticket is not in this
+  refuses when the project's train is locked (a release is closing;
+  a `releaseFix` ticket still passes), or a ticket is not in this
   project's Backlog, is blocked (e.g. waiting on an answer), is already
   packaged (`patchReady`), or is already being built.
 - **`approve_for_deployment`** (`projectId`, `itemIds`, optional

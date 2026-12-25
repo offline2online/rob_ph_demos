@@ -372,10 +372,17 @@ function builtOnBlock(landed) {
 
 // ── 5. A queued ticket: has its lane-mate settled? ──────────────────────────
 
+// A title short enough for a comment of two short lines.
+const clipped = (t, max = 40) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+
 // queued: the waiting card (with queuedAfter: {itemId, title, at})
 // pred:   the card it is queued after (null = deleted)
+// releaseFix: `queued` fixes the release that is closing (sweepBuildQueue asks
+//         fixesRelease). A patch ahead of it that is held for the next release
+//         waits for this release to merge, and this release waits for the fix,
+//         so the fix goes ahead however long either has waited.
 // → { release: false } or { release: true, why }
-function queueReleasePlan(queued, pred, nowMs = Date.now()) {
+function queueReleasePlan(queued, pred, nowMs = Date.now(), { releaseFix = false } = {}) {
   const q = queued && queued.queuedAfter;
   if (!q || !q.itemId) return { release: false };
   const title = (pred && pred.title) || q.title || "the ticket ahead of it";
@@ -383,6 +390,7 @@ function queueReleasePlan(queued, pred, nowMs = Date.now()) {
   const st = pred.status || "backlog";
   if (st === "archived") return { release: true, why: `"${title}" was archived` };
   if (st !== "backlog") return { release: true, why: `"${title}" has landed on the train` };
+  if (pred.patchReady && pred.buildAfterTrain && releaseFix) return { release: true, why: `"${clipped(title)}" is held for the next release, so this fix goes ahead` };
   if (pred.patchReady) return { release: false };
   if (pred.blocked && pred.blocked.reason) return { release: true, why: `"${title}" is blocked (${pred.blocked.reason}), so this one goes ahead` };
   const fire = pred.lastFire || {};
