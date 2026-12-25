@@ -489,6 +489,18 @@ files another project owns (`foreignPaths`, `projects.ownedPaths`, chip
 (`test/train-overlap-view.test.mjs`). REQUIREMENTS.md → "Late arrivals",
 "Deploy queue", "Shared files between trains".
 
+**A fix for the closing release (25 Dec 2026, PglMzjEGriViQfHEnC4k).** A
+Backlog ticket marked with the tickets it corrects on the closing release
+(`releaseFix`) is not a late arrival: it can be built while the release is
+locked, lands on it, clears the refusal of the tickets it names, and is tested
+and approved like any other. Set by the Deploy session on a correction it
+files, or by an admin (**Fixes this release** on the card, or
+`update_backlog_item`). Rules: `isReleaseFix` / `passesTrainLock` in
+`public/js/card-state.js`; `fixesRelease`, `releaseFixHasLanded` and
+`waitForFix` in `scripts/run-backlog-automation.js`; `correctedFields` in
+`functions/fact-check.js`. Tests: `test/fact-check-flow.test.js`,
+`test/card-state.test.mjs`. REQUIREMENTS.md → "A fix for the closing release".
+
 **Release groups: one deployable, one train (16 Nov 2026).** Projects that
 ship in one deployable share one train: `releaseGroups/{id}` `{name,
 deployBranch, projectIds}` plus `projects/{id}.releaseGroupId`. The group's
@@ -715,7 +727,8 @@ What the train changes:
     `a1url1yfUzDeQ2TIRPyZ`): `sweepDeployRefusals` / `takeRefusedOff` in
     `run-backlog-automation.js` revert it, send it back with the reason and
     make the same deploy request again for the rest; when another ticket is
-    built on it, the deploy stops and names that one. The sweep also finds a
+    built on it, the deploy stops and names that one, and offers a fix for the
+    release instead. One that such a fix names stays on (25 Dec 2026). The sweep also finds a
     Deploy session's own failed check (`factCheckResult.checkId: "deploy"`)
     when that session reported "error" and wrote no refusal. Statements about other
     companies are checked before a ticket lands (`functions/fact-check.js`,

@@ -289,6 +289,8 @@ copy `public/js/release-groups.js`).
   factCheck?: { id: string, status: "requested" | "passed" | "failed", requestedAt: timestamp, tries: number, pending: string[], pages: [{ url, outcome, reason, doc }], passed: [{ hash, at, model, runId }], unlisted?: string[] /* statements a check found published and not listed, open until a run clears each */, patch?: string /* hash of the files the check was of */, list?: { claims: factClaims, notApplicable: string | null, patch: string | null } /* the list of the last patch dealt with; a deploy reads it */, fire?: { sessionId?, sessionUrl?, error?, at } }, // the automation's record; `passed` stays through rebuilds. Pipeline only
   factCheckResult?: { checkId: string, model: string, runId: string, at: timestamp, results: [{ hash, result: "pass" | "fail", reason, sources: [{ url, read, supports }] }], unlisted: string[], earlier?: [{ hash, now: "gone" | "listed" | "open", as?: string }] /* one per factCheck.unlisted */ } | null, // the checking run's answer; cleared when it is settled. Pipeline only
   deployRefusal?: { status: "open", reason: string, cause: string, at: timestamp, stopped?: string } | null, // a ticket refused at deploy for its own content; `stopped` says why it could not be taken off. Pipeline only
+  releaseFix?: { itemIds: string[], setBy: string, setAt: timestamp } | null, // 25 Dec 2026 (PglMzjEGriViQfHEnC4k) — this Backlog ticket corrects these tickets on the release that is closing, so it may be built while the release is locked and lands on it. Counts only while one of them is on that train; cleared when it lands and when the release merges. Written by the automation user (the Deploy session) or an admin (the card, update_backlog_item). See "A fix for the closing release"
+  releaseFixLanded?: { itemIds: string[], at: timestamp } | null, // what a landed fix named, so one that is sent back is that release's fix again; cleared on merge. Automation only
   previewNotApplicable?: string | null, // 14 Dec 2026 — why a PH Website ticket has nothing to preview (a snippet-only change); without it or a working previewLinks entry its patch does not land. Pipeline only
   previewState?: "rebuilding" | "ready" | "stale" | null, // lmdwsP5ElY5Oh12N9Fex — whether a link that opens a checked-in build (GENERATED_BUILDS) already shows this ticket; null = no generated build, the card behaves as before. Written by run-backlog-automation.js only — see "Test/preview link"
   rebuildRequestedAt?: timestamp | null, // 19 Oct 2026 — when the automation last requested an automatic rebuild of this card; cleared once the request is answered (session started, card moved on) or reported as never started. Automation only
@@ -942,6 +944,10 @@ for Testing") until a person sent the newcomer back.
   deploy is under way.
 - Rules: `functions/deploy-queue.js` → `lateArrivalAction`;
   `deferredBuildOutcome` leaves a held patch alone.
+- **A fix for this release lands on it** (25 Dec 2026, `PglMzjEGriViQfHEnC4k`):
+  a ticket whose `releaseFix` names a ticket on the train is not a late arrival.
+  It is held, with the same note, only while the merge is under way or a Deploy
+  session is still checking the train. See "A fix for the closing release".
 
 ### Deploy queue (wPoSOXfp8Em06Vzp3Cz7, 15 Nov 2026)
 
@@ -2017,6 +2023,44 @@ no new ticket can join this release. Finish what's left in Ready for
 Testing (approve it, or reject it, which takes it off the branch), and
 Deploy to Main appears. On merge the branch is reset to `main`,
 `trainLocked` clears, and Ready for Dev returns.
+
+### A fix for the closing release (25 Dec 2026, ticket `PglMzjEGriViQfHEnC4k`)
+
+On 24 Dec 2026 a PH Website release was refused over three sentences. The
+correction was filed as a ticket, but a locked release holds every build and
+every finished patch, so the correction waited for the release and the release
+for the correction. A Backlog ticket can now be marked as a fix for the release:
+`releaseFix {itemIds, setBy, setAt}` names the tickets on it that it corrects.
+
+- **Who sets it.** The Deploy session, on a correction it files when it refuses a
+  deploy (ROUTINE_INSTRUCTIONS.md → the Deploy flow, step 2e); an admin, from
+  **Fixes this release** on the card; an admin's agent, with
+  `update_backlog_item`. Nobody else can (`firestore.rules`).
+- **When it counts.** Only while at least one ticket it names is on that train
+  (in a release group, the group's), checked each time it is used, and never
+  while the merge is running (`card-state.js` → `isReleaseFix`,
+  `passesTrainLock`). Every other ticket is held exactly as before.
+- **It can be built.** `send_to_build`, scheduled starts and automatic rebuilds
+  let it through. The card gets its own **Ready for Dev**; the project header's
+  stays hidden. One filed by the Deploy session carries `buildAfterTrain` and
+  starts by itself (`sweepDeferredBuilds`).
+- **It joins the release.** Its patch lands on the closing train and the card
+  goes to Ready for Testing with its tests and review, like any ticket. While
+  the merge is under way, or a Deploy session is still checking, it is held.
+- **The refused ticket stays on.** A ticket with a fix is not taken off by
+  itself, and the rest does not deploy without the fix; the release says what
+  it waits for.
+- **When it lands,** each ticket it names loses its refusal (`deployRefusal`, or
+  a `blocked` flag of kind `wordpress-step`), with one comment. Other tickets
+  keep theirs. Statements that failed the fact check leave that ticket's list
+  (kept in `factCheck.corrected`): the fix's own words were checked with the fix,
+  and the Deploy session looks that the old ones are gone. `trainNote` says the
+  release waits for the fix, and the train reads "Release locked · <fix> not
+  approved yet".
+- **Then Deploy to Main is offered again,** once the fix is approved. Tickets
+  approved earlier stay approved.
+- **Sent back,** it is that release's fix again (`releaseFixLanded`), so its
+  rebuild is not held either. Both marks are cleared when the release merges.
 
 Without this the train never closes: an agent finishes ticket 11 while the
 first 10 are being tested, its card appears in Ready for Testing, and the
@@ -5327,6 +5371,9 @@ stopped, the automation (`sweepDeployRefusals` → `takeRefusedOff`) takes over:
   first, never pushed). Nothing is reverted or deployed. The card, the header and
   `trainNote` name that ticket and say to send it back too; once it is off, the rest carries
   on by itself.
+- **Or it is fixed forward** (25 Dec 2026, `PglMzjEGriViQfHEnC4k`): the card, the header and
+  `trainNote` also say "file a fix for this release". A refused ticket that a fix names stays
+  on the release until the fix lands. See "A fix for the closing release".
 - **When its WordPress side was live already** (24 Dec 2026): a revert changes the branch, not
   the website. The card and `trainNote` say the website still shows the change, and its
   `wordpressStep` becomes `status: "restore"`. The next deploy request names the ticket and
@@ -5343,7 +5390,14 @@ is the train as it was: its tickets, commits, approvals and flags. While the tra
 matches it, the board does not draw Deploy to Main and `approve_deploy_to_main` refuses;
 the header line, the card and the tool say why and what clears it
 (`card-state.js` → `deployWithheld`). A ticket sent back, rebuilt or approved again, or a flag
-cleared, brings the button back.
+cleared, brings the button back. So does a fix for the release, once it has landed and is
+approved (25 Dec 2026).
+
+**Nothing is fixing it** (25 Dec 2026): a refused release with no fix under way and no ticket
+sent back reads "Deploy refused · nothing is fixing it" after one hour, on the board, under
+Needs attention and in `get_pipeline_health`, with the way out: file a fix for this release, or
+send the refused ticket back. A fix that is marked but was never sent to build does not count;
+the line then says to send it (`trainStuckReason` → `deploy-refused`).
 
 `retry: true` is a refusal that says nothing about the train: no Deploy session ran, it
 stopped reporting, or its records belong to an earlier click. Clicking again is what clears

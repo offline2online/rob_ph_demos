@@ -1946,6 +1946,8 @@ function itemSummary(id, d, projects) {
     // signs it off, and who it is routed to while in Ready for Testing.
     needsProductOwnerTest: d.needsProductOwnerTest === true,
     routedApproverEmail: d.routedApproverEmail || null,
+    // The tickets on the closing release this one corrects (null when it is no fix).
+    releaseFix: d.releaseFix && Array.isArray(d.releaseFix.itemIds) && d.releaseFix.itemIds.length ? { itemIds: d.releaseFix.itemIds, setBy: d.releaseFix.setBy || null, setAt: isoOf(d.releaseFix.setAt) } : null,
     contractReview: d.contractReview && d.contractReview.status
       ? {
           status: d.contractReview.status,
@@ -2344,6 +2346,25 @@ async function deployInFlightReason(read, pid, trainIds) {
     return `${cardState.ALREADY_DEPLOYING}${held}`;
   }
   return null;
+}
+
+// Every ticket of this project's release: its own, and in a release group every
+// member project's, which share the one train. `project` carries the train's own
+// state when any member has it (the lock and a running merge are the group's).
+async function releaseTicketsOf(pid, projectData) {
+  let ids = [pid];
+  const states = [projectData];
+  if (projectData.releaseGroupId) {
+    const g = await db().collection("releaseGroups").doc(String(projectData.releaseGroupId)).get();
+    if (g.exists) ids = releaseGroups.trainProjectIdsOf(releaseGroups.withReleaseGroup({ id: pid, ...projectData }, [{ id: g.id, ...g.data() }]));
+  }
+  const items = [];
+  for (const id of ids) {
+    if (id !== pid) { const p = await db().collection("projects").doc(id).get(); if (p.exists) states.push(p.data() || {}); }
+    const snap = await db().collection("backlogItems").where("projectId", "==", id).get();
+    snap.forEach((d) => items.push({ id: d.id, ...d.data() }));
+  }
+  return { items, merging: states.some((p) => cardState.trainInFlight(p)) };
 }
 
 async function deployGuardForProject(pid) {
@@ -2998,7 +3019,7 @@ const TOOLS = [
       const hours = (ms) => Math.round((ms / 3600000) * 10) / 10;
       const trains = projectList.map((p) => {
         const mine = items.filter((i) => i.projectId === p.id);
-        const t = cardState.trainState(p, mine, now, { itemsById });
+        const t = cardState.trainState(p, mine, now, { itemsById, ...(p.releaseGroupId ? cardState.releaseContext(p, items, Object.fromEntries(projects)) : {}) });
         return {
           projectId: p.id, project: p.name || "", state: t.state, line: t.line, waitingOn: t.waitingOn,
           stuckReason: t.stuckReason || null, trainStuckSince: tsToISO(p.trainStuckSince), ageHours: hours(t.ageMs), overdue: t.warn, escalated: t.escalated,
@@ -3175,7 +3196,7 @@ const TOOLS = [
   },
   {
     name: "update_backlog_item",
-    description: "Correct a ticket's title, description, type, area, model requirement (standard, advanced for Claude Opus, or fable for Claude Fable 5.2) or the tickets it builds after (dependsOnItemIds; a loop is refused). Another member's agent ticket (ownerEmail set to someone else) is refused, naming its owner: you can read it and comment on it, not change it. Pipeline status, approval and deployment fields are deliberately not writable here — moving a ticket through testing and deployment stays on the board.",
+    description: "Correct a ticket's title, description, type, area, model requirement (standard, advanced for Claude Opus, or fable for Claude Fable 5.2) or the tickets it builds after (dependsOnItemIds; a loop is refused). An admin can also mark a Backlog ticket as a fix for tickets on the release that is closing (releaseFix), so it can be built and join that release. Another member's agent ticket (ownerEmail set to someone else) is refused, naming its owner: you can read it and comment on it, not change it. Pipeline status, approval and deployment fields are deliberately not writable here — moving a ticket through testing and deployment stays on the board.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3192,6 +3213,7 @@ const TOOLS = [
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
         scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note). \"\" clears the schedule." },
+        releaseFix: { type: "array", items: { type: "string" }, maxItems: 20, description: "ADMIN ONLY. Mark this Backlog ticket as a fix for the release that is closing: the ids of the tickets on that release it corrects ([] clears the mark). Refused unless every one is on this project's deployment train now (for a release group, the group's). It can then be sent to build while the release is locked, and lands on that release." },
       },
       required: ["itemId"], additionalProperties: false,
     },
@@ -3202,7 +3224,7 @@ const TOOLS = [
       // Owner scoping: another member's agent ticket is read-only to this
       // agent. The one exception is an admin releasing it (ownedByMe false
       // alone), which the ownedByMe block below already governs.
-      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt"].every((k) => args[k] == null);
+      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt", "releaseFix"].every((k) => args[k] == null);
       const ownerRefusal = onlyRelease ? null : ownerFiring.ownerEditRefusal(snap.data() || {}, session.email, "edit");
       if (ownerRefusal) {
         await audit(session, "update_backlog_item_refused", { itemId: ref.id, owner: ownerFiring.ticketOwner(snap.data() || {}) });
@@ -3271,6 +3293,24 @@ const TOOLS = [
           fields.ownerEmail = null;
         }
       }
+      if (args.releaseFix != null) {
+        // A fix for the release that is closing (PglMzjEGriViQfHEnC4k): it lets a
+        // build through the train lock, so it is an admin's, as firestore.rules says.
+        const cur = snap.data() || {};
+        if (!atLeast(session.role, "admin")) return toolError("Only an admin can mark a ticket as a fix for a release (releaseFix). Nothing changed.");
+        if (!Array.isArray(args.releaseFix)) return toolError("releaseFix must be a list of ticket ids ([] clears it).");
+        const named = [...new Set(args.releaseFix.map((x) => String(x || "").trim()).filter(Boolean))];
+        if (named.length > 20) return toolError("releaseFix names at most 20 tickets.");
+        if (named.length) {
+          if ((cur.status || "backlog") !== "backlog") return toolError("Only a Backlog ticket can be marked as a fix for a release.");
+          const pSnap = await db().collection("projects").doc(String(cur.projectId || "none")).get();
+          const { items } = await releaseTicketsOf(String(cur.projectId || "none"), pSnap.exists ? pSnap.data() || {} : {});
+          const on = cardState.releaseFixTargets({ id: ref.id, status: "backlog", releaseFix: { itemIds: named } }, items).map((i) => i.id);
+          const off = named.filter((id) => !on.includes(id));
+          if (off.length) return toolError(`Not on this project's release: ${off.join(", ")}. releaseFix names tickets in Ready for Testing or Approved for Deployment on the project's train (get_approved_for_deployment_board shows them). Nothing changed.`);
+        }
+        fields.releaseFix = named.length ? { itemIds: named, setBy: session.email, setAt: new Date() } : null;
+      }
       let sched = null;
       if (args.scheduledBuildAt !== undefined) {
         const cur = snap.data() || {};
@@ -3287,7 +3327,7 @@ const TOOLS = [
           fields.scheduledBuildBy = null;
         }
       }
-      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt.");
+      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt, releaseFix.");
       fields.updatedAt = FieldValue.serverTimestamp();
       fields.updatedByEmail = session.email;
       await ref.update(fields);
@@ -3902,7 +3942,7 @@ const TOOLS = [
   {
     name: "send_to_build",
     role: "admin",
-    description: "ADMIN ONLY. Send named Backlog tickets to be built — exactly the same action as ticking them and clicking the board's 'Ready for Dev'. It writes the project's notifyRequestedAt and notifyItemIds; the existing Cloud Function then starts one build session per ticket and the pipeline moves the cards. Takes explicit ticket ids (never 'everything in Backlog'). Returns which tickets fire now, which are queued behind a same-area ticket and which are held for a dependency (and whether that dependency was sent). Refuses the whole call if the project's train is locked (a release is closing), or a ticket is not in this project's Backlog, is blocked waiting on an answer, is already packaged, or is already being built. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Backlog tickets to be built — exactly the same action as ticking them and clicking the board's 'Ready for Dev'. It writes the project's notifyRequestedAt and notifyItemIds; the existing Cloud Function then starts one build session per ticket and the pipeline moves the cards. Takes explicit ticket ids (never 'everything in Backlog'). Returns which tickets fire now, which are queued behind a same-area ticket and which are held for a dependency (and whether that dependency was sent). Refuses the whole call if the project's train is locked (a release is closing), unless every ticket named is a fix for a ticket on that release (releaseFix, set with update_backlog_item) and its merge is not running; or if a ticket is not in this project's Backlog, is blocked waiting on an answer, is already packaged, or is already being built. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3925,9 +3965,12 @@ const TOOLS = [
       const frozen = finalisedRefusal(project, "no builds can be sent");
       if (frozen) return toolError(frozen);
 
-      // The board hides Ready for Dev while the train is closing.
-      if (project.trainLocked) {
-        return toolError(`${project.name || projectId}'s deployment train is locked: a release is closing (the first ticket has been approved). Finish Ready for Testing and Deploy to Main first — the board hides Ready for Dev for the same reason.`);
+      // The board hides Ready for Dev while the train is closing, except on a
+      // ticket that fixes one on that very train (PglMzjEGriViQfHEnC4k).
+      const release = project.trainLocked ? await releaseTicketsOf(projectId, project) : null;
+      const fixes = (id) => !release.merging && cardState.isReleaseFix(release.items.find((i) => i.id === id), release.items);
+      if (release && !ids.every(fixes)) {
+        return toolError(`${project.name || projectId}'s deployment train is locked: a release is closing (the first ticket has been approved). Finish Ready for Testing and Deploy to Main first — the board hides Ready for Dev for the same reason.${release.merging ? "" : ` Only a ticket marked as a fix for one on this release can be built now: ${cardState.FIX_ROUTE} with update_backlog_item (releaseFix).`}`);
       }
 
       const snap = await db().collection("backlogItems").where("projectId", "==", projectId).get();

@@ -32,7 +32,7 @@ import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js"
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING } from "./card-state.js";
+import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
@@ -310,6 +310,7 @@ function closeDialogWith(result) {
 
 // Low-level opener all four wrappers below funnel through.
 // fields: [{ id, label, value, multiline, rows, placeholder, type, options }]
+// type: "checkbox" is a tick with its label beside it; it resolves to true or false.
 // type: "select" renders a <select> from `options` (array of plain strings,
 // or {value,label} pairs) instead of an input/textarea — added for the
 // structured Failed testing / Eject from train reason (see failTesting).
@@ -323,7 +324,8 @@ function openDialog({ title, message, fields, okLabel, cancelLabel, danger, show
     dialogTitleEl.textContent = title || "";
     dialogMessageEl.textContent = message || "";
     dialogMessageEl.hidden = !message;
-    dialogFieldsEl.innerHTML = (fields || []).map((f, i) => `
+    dialogFieldsEl.innerHTML = (fields || []).map((f, i) => f.type === "checkbox" ? `
+      <label class="dialog-check"><input id="dialog-field-${i}" class="dialog-field-input" type="checkbox"><span>${escapeHTML(f.label || "")}</span></label>` : `
       <div>
         ${f.label ? `<label class="dialog-field-label" for="dialog-field-${i}">${escapeHTML(f.label)}</label>` : ""}
         ${f.type === "select"
@@ -338,7 +340,8 @@ function openDialog({ title, message, fields, okLabel, cancelLabel, danger, show
       </div>`).join("");
     (fields || []).forEach((f, i) => {
       const el = document.getElementById(`dialog-field-${i}`);
-      el.value = f.value || (f.type === "select" && f.options && f.options.length ? (typeof f.options[0] === "string" ? f.options[0] : f.options[0].value) : "");
+      if (f.type === "checkbox") el.checked = f.value === true;
+      else el.value = f.value || (f.type === "select" && f.options && f.options.length ? (typeof f.options[0] === "string" ? f.options[0] : f.options[0].value) : "");
       el.dataset.fieldId = f.id;
     });
     dialogCancelBtn.hidden = showCancel === false;
@@ -361,7 +364,7 @@ function submitDialog() {
   const fieldEls = Array.from(dialogFieldsEl.querySelectorAll(".dialog-field-input"));
   if (!fieldEls.length) { closeDialogWith(true); return; }
   const result = {};
-  fieldEls.forEach((el) => { result[el.dataset.fieldId] = el.value; });
+  fieldEls.forEach((el) => { result[el.dataset.fieldId] = el.type === "checkbox" ? el.checked : el.value; });
   closeDialogWith(result);
 }
 dialogOkBtn.addEventListener("click", submitDialog);
@@ -947,7 +950,8 @@ const CARD_STATE_ICONS = {
 };
 function cardStateContext(projectId) {
   const itemsById = Object.fromEntries(allItems.map((i) => [i.id, i]));
-  return { itemsById, projectItems: items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === projectId), trainItems: trainItemsForProject(projectId) };
+  const release = new Set(trainProjectIdsFor(projectId));
+  return { itemsById, projectItems: items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === projectId), trainItems: trainItemsForProject(projectId), releaseItems: items.filter((i) => release.has(i.projectId || GENERAL_PROJECT_ID)) };
 }
 function cardStateFor(item, now = Date.now()) {
   const pid = item.projectId || GENERAL_PROJECT_ID;
@@ -1189,7 +1193,10 @@ function cardHTML(item) {
   // A built patch held for the next release (wPoSOXfp8Em06Vzp3Cz7): the
   // project's train was already closing when it became ready, so it lands by
   // itself right after that train merges.
-  const inDevelopmentHint = isInDevelopment && item.buildAfterTrain
+  const landsHere = isInDevelopment && item.buildAfterTrain && passesTrainLock(item, projectDocFor(pid), trainItemsForProject(pid));
+  const inDevelopmentHint = landsHere
+    ? `<span class="in-development-hint held-patch-hint" title="It corrects a ticket on the release that is closing, so it lands on that release by itself, once no Deploy session is checking it">Built — lands on this release</span>`
+    : isInDevelopment && item.buildAfterTrain
     ? `<span class="in-development-hint held-patch-hint" title="This project's train was already closing when this build finished, so it was not landed on it. It lands by itself right after that train merges.">Built — joins the next release</span>`
     : isInDevelopment
     ? `<span class="in-development-hint" title="Claude has already packaged a fix for this — it's locked until backlog-automation.yml opens the PR and moves it to Ready for Testing">In development — locked</span>`
@@ -1290,6 +1297,11 @@ function cardHTML(item) {
   const cr = item.contractReview;
   const contractReviewChip = cr && cr.status === "needs-review" && item.status !== "published-live" && item.status !== "archived"
     ? `<span class="review-flag contract-review-flag" title="${escapeHTML(`Upstream contract changed: "${cr.upstreamTitle || cr.upstreamItemId || "a ticket this builds after"}" changed ${cr.summary || "an interface contract"}. This ticket's own next build reviews it; the flag clears when that build lands.`)}"><span class="material-symbols-outlined">sync_problem</span>Needs review: upstream contract changed</span>`
+    : "";
+  // A fix for the release that is closing (PglMzjEGriViQfHEnC4k): which tickets on it.
+  const fixTargets = isBacklog ? releaseFixTargets(item, trainItemsForProject(pid)) : [];
+  const releaseFixChip = fixTargets.length
+    ? `<span class="review-flag release-fix-flag" title="${escapeHTML(`Corrects ${fixTargets.map((i) => i.title || i.id).join(", ")} on the release that is closing. It can be built while that release is locked, and lands on it.`)}"><span class="material-symbols-outlined">build</span>Fixes this release</span>`
     : "";
   // "Advanced · Opus (auto: touches security rules)" when the classifier
   // chose it, "(raised after 2 failed rounds)" after an escalation (Flow 8/9).
@@ -1437,7 +1449,7 @@ function cardHTML(item) {
       ${previewLinksBlock}
       ${cardSt.state === "usage-limit" ? usageLimitTagHTML(usageLimitTag(item)) : cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
-      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
+      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${releaseFixChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
         <div class="card-footer-left">
           <span class="card-cat">${escapeHTML(item.category || "Uncategorised")}</span>
@@ -1446,7 +1458,7 @@ function cardHTML(item) {
         <div class="card-move">${quickCommentBtn}${revertBtn}${archiveBtn}${deleteBtn}</div>
       </div>
       ${testLinkHTML}
-      ${approveBtn}${failBtn}${ejectBtn}${inDevelopmentHint}
+      ${approveBtn}${failBtn}${ejectBtn}${inDevelopmentHint}${releaseFixButtonsHTML(item, fixTargets)}
     </article>`;
 }
 
@@ -2316,7 +2328,9 @@ function deployGateHintHTML(project) {
   const stuck = train.stuckReason && train.since;
   let line = "";
   let age = "";
-  if (gate && gate.line && gate.kind !== "queued") { line = gate.line; if (stuck) age = ` · stuck ${ageLabel(train.ageMs)}`; }
+  // Refused for an hour with nothing fixing it: say that, and the way out.
+  if (train.stuckReason === "deploy-refused" && train.warn) line = train.line;
+  else if (gate && gate.line && gate.kind !== "queued") { line = gate.line; if (stuck) age = ` · stuck ${ageLabel(train.ageMs)}`; }
   else if (stuck) line = train.line; // already carries its age
   if (!line) return "";
   return `<div class="deploy-gate-hint${train.warn ? " deploy-gate-hint-warn" : ""}" data-project-id="${escapeHTML(pid)}" data-gate="${escapeHTML(gate ? gate.kind : train.state)}">
@@ -4101,6 +4115,8 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   "revertRequested", "revertBlockedBy", "revertedCommits", "ejectedFromTrain",
   // Held for the advisor: the status line says so (card-state.js).
   "triage",
+  // A ticket refused at deploy, and the one that fixes the release.
+  "deployRefusal", "releaseFix", "releaseFixLanded",
   "lastFailureReason",
   "prUrl", "prNumber", "mergedAt",
   // Provenance for a card that's actually landed — which commit it merged
@@ -4891,6 +4907,53 @@ async function fileFollowUp(item, text) {
     return;
   }
   await showAlert(`Filed "${plan.newItem.title}" in Backlog. This ticket stays in Ready for Testing: tick it to approve when it's right.`);
+}
+
+// "Fixes this release" (PglMzjEGriViQfHEnC4k): while a release is closing, Ready
+// for Dev is hidden for the project, so a correction the release waits for could
+// not be built. An admin says on the card which of its tickets it corrects; that
+// card alone then has its own Ready for Dev. A built patch already held for the
+// next release can be marked too, and lands on this one.
+function releaseFixButtonsHTML(item, targets) {
+  const pid = item.projectId || GENERAL_PROJECT_ID;
+  const project = projects.find((p) => p.id === pid);
+  if (item.status !== "backlog" || item.revertRequested || !isConsoleAdmin() || !project || !isTrainLocked(project) || isProjectFinalised(project)) return "";
+  if (item.patchReady && !item.buildAfterTrain) return "";
+  if (!trainItemsForProject(pid).length) return "";
+  const canBuild = targets.length && !item.buildAfterTrain && isBuildableBacklogItem(item) && !trainInFlight(project)
+    && !ticketsStillBuilding(project).includes(item.id) && !(notifyOptimisticClicks[pid] && Date.now() - notifyOptimisticClicks[pid] < NOTIFY_OPTIMISTIC_STALE_MS);
+  return (canBuild ? `<button type="button" class="approve-btn release-fix-build-btn" data-id="${item.id}" title="Build this ticket now, for the release that is closing">Ready for Dev</button>` : "")
+    + `<button type="button" class="approve-btn release-fix-btn" data-id="${item.id}" title="Say which tickets on the closing release this one corrects, so it can be built and join that release">${targets.length ? "Change what it fixes" : "Fixes this release"}</button>`;
+}
+async function markReleaseFix(id) {
+  const item = items.find((i) => i.id === id);
+  if (!item || !isConsoleAdmin()) return;
+  const train = trainItemsForProject(item.projectId || GENERAL_PROJECT_ID).filter((i) => i.id !== id);
+  if (!train.length) { await showAlert("This project has no ticket on a release now."); return; }
+  const named = releaseFixTargets(item, train).map((i) => i.id);
+  // Not marked yet: the refused tickets are the likely ones.
+  const refused = (i) => (i.deployRefusal && i.deployRefusal.status === "open") || (i.blocked && i.blocked.reason);
+  const picked = await showFieldDialog({
+    title: "Fixes this release",
+    message: `Which tickets on this release does "${item.title}" correct? It can then be built now and joins this release, to be tested and approved like any ticket. With none picked, the mark comes off.`,
+    fields: train.map((i) => ({ id: i.id, type: "checkbox", label: i.title || i.id, value: named.length ? named.includes(i.id) : !!refused(i) })),
+    okLabel: "Save",
+  });
+  if (!picked) return;
+  const itemIds = train.map((i) => i.id).filter((x) => picked[x] === true);
+  if (!itemIds.length && !item.releaseFix) return;
+  return withWriteLock(id, () => updateDoc(doc(db, "backlogItems", id), {
+    releaseFix: itemIds.length ? { itemIds, setBy: ((auth.currentUser && auth.currentUser.email) || "").toLowerCase(), setAt: serverTimestamp() } : null,
+    updatedAt: serverTimestamp(),
+  }));
+}
+async function buildReleaseFix(id) {
+  const item = items.find((i) => i.id === id);
+  const pid = item && (item.projectId || GENERAL_PROJECT_ID);
+  if (!item || !isBuildableBacklogItem(item) || !isReleaseFix(item, trainItemsForProject(pid))) return;
+  notifyOptimisticClicks[pid] = Date.now();
+  render();
+  await writeNotifyRequest(pid, [id]);
 }
 
 // The eject half of "pull a stuck ticket off the train from Approved for
@@ -5936,6 +5999,10 @@ projectsRoot.addEventListener("click", async (e) => {
   // that class for shared styling, so it must win the closest() match first.
   const ejectTrainBtn = e.target.closest(".eject-train-btn");
   if (ejectTrainBtn) { ejectFromTrain(ejectTrainBtn.dataset.id); return; }
+  const releaseFixBtn = e.target.closest(".release-fix-btn");
+  if (releaseFixBtn) { markReleaseFix(releaseFixBtn.dataset.id); return; }
+  const releaseFixBuildBtn = e.target.closest(".release-fix-build-btn");
+  if (releaseFixBuildBtn) { buildReleaseFix(releaseFixBuildBtn.dataset.id); return; }
   const failTestingBtn = e.target.closest(".fail-testing-btn");
   if (failTestingBtn) { failTesting(failTestingBtn.dataset.id); return; }
   const confirmNoDeployBtn = e.target.closest(".confirm-no-deploy-btn");
