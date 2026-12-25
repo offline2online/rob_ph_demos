@@ -23,6 +23,7 @@ async function test(name, fn) {
 const MIN = 60e3, HOUR = 3600e3, DAY = 24 * HOUR;
 const NOW = Date.parse("2026-12-22T22:00:00Z"); // Wed 23 Dec 2026, 9:00 am in Sydney
 const MONDAY = Date.parse("2026-12-27T23:00:00Z"); // Mon 28 Dec 2026, 10:00 am AEDT
+const DAY_BEFORE = MONDAY - DAY; // when a run gets its ticket
 const TUESDAY = Date.parse("2026-12-28T20:00:00Z"); // Tue 29 Dec 2026, 7:00 am AEDT
 const P = b.PROJECT_ID;
 
@@ -118,7 +119,7 @@ const pass = async (now) => { await auto.sweepScheduledBuilds(now); return auto.
 async function drafted() {
   docs.clear();
   put(`projects/${P}`, { name: "PH Website" });
-  const id = await auto.sweepWeeklyBlog(NOW);
+  const id = await auto.sweepWeeklyBlog(DAY_BEFORE);
   await pass(MONDAY + MIN);
   // (The scheduler's own start request is answered by the session's first heartbeat.)
   patch(id, { ...fired(MONDAY + 2 * MIN), rebuildRequestedAt: null });
@@ -181,23 +182,23 @@ async function drafted() {
     assert.doesNotMatch(text, /ph-blog\/update-post/, "the draft step is never told how to publish");
   });
 
-  await test("the first sweep makes the series and one ticket, and a second sweep makes nothing more", async () => {
+  await test("24 hours before the run the first sweep makes the series and one ticket, and a second sweep makes nothing more", async () => {
     docs.clear();
-    const id = await auto.sweepWeeklyBlog(NOW);
+    const id = await auto.sweepWeeklyBlog(DAY_BEFORE);
     assert.strictEqual(id, "weekly-blog-2026-12-28");
     assert.strictEqual(series().projectId, P);
     assert.strictEqual(series().nextItemId, id);
     assert.strictEqual(Date.parse(series().nextRunAt), MONDAY);
     assert.strictEqual(Date.parse(card(id).scheduledBuildAt), MONDAY);
     assert.strictEqual(card(id).projectId, P);
-    assert.strictEqual(await auto.sweepWeeklyBlog(NOW + MIN), null);
+    assert.strictEqual(await auto.sweepWeeklyBlog(DAY_BEFORE + MIN), null);
     assert.deepStrictEqual(ids(), [id]);
   });
 
-  await test("Monday: it starts on schedule even while a release is closing, and next week's ticket is made once it has started", async () => {
+  await test("Monday: it starts on schedule even while a release is closing, and next week's run is planned, its ticket made a day before it", async () => {
     docs.clear();
     put(`projects/${P}`, { name: "PH Website", trainLocked: true });
-    const id = await auto.sweepWeeklyBlog(NOW);
+    const id = await auto.sweepWeeklyBlog(DAY_BEFORE);
     await pass(MONDAY - MIN);
     assert.ok(card(id).scheduledBuildAt, "not before its time");
     await pass(MONDAY + MIN);
@@ -205,10 +206,16 @@ async function drafted() {
     assert.match(lastNote(id), /^Started on schedule/);
     assert.strictEqual(Date.parse(card(id).weeklyCheck.dueAt), MONDAY);
     patch(id, fired(MONDAY + 2 * MIN));
-    assert.strictEqual(await pass(MONDAY + 3 * MIN), "weekly-blog-2027-01-04");
+    assert.strictEqual(await pass(MONDAY + 3 * MIN), null);
+    assert.deepStrictEqual(upcoming(), []);
+    assert.strictEqual(series().nextItemId, null);
+    assert.strictEqual(Date.parse(series().nextRunAt), MONDAY + 7 * DAY);
+    assert.strictEqual(series().runs[0].state, "running");
+    // (This week's run has ended by then, without a report.)
+    assert.strictEqual(await pass(DAY_BEFORE + 7 * DAY - MIN), null);
+    assert.strictEqual(await pass(DAY_BEFORE + 7 * DAY), "weekly-blog-2027-01-04");
     assert.deepStrictEqual(upcoming(), ["weekly-blog-2027-01-04"]);
     assert.strictEqual(Date.parse(card("weekly-blog-2027-01-04").scheduledBuildAt), MONDAY + 7 * DAY);
-    assert.strictEqual(series().runs[0].state, "running");
   });
 
   await test("the draft is in: the ticket waits for approval, says so, and nothing is started", async () => {
@@ -256,7 +263,10 @@ async function drafted() {
     const run = series().runs.find((r) => r.itemId === id);
     assert.strictEqual(run.state, "missed");
     assert.match(run.reason, /not approved/);
-    // Next week's ticket says so.
+    // Next week's ticket, made a day before its run, says so.
+    assert.deepStrictEqual(upcoming(), []);
+    await pass(DAY_BEFORE + 7 * DAY);
+    assert.match(card("weekly-blog-2027-01-04").startNotice.text, /not approved before Tue 29 Dec 2026/);
     assert.deepStrictEqual(upcoming(), ["weekly-blog-2027-01-04"]);
   });
 
@@ -349,7 +359,7 @@ async function drafted() {
     ]) {
       docs.clear();
       put(`projects/${P}`, { name: "PH Website" });
-      const id = await auto.sweepWeeklyBlog(NOW);
+      const id = await auto.sweepWeeklyBlog(DAY_BEFORE);
       await pass(MONDAY + MIN);
       patch(id, fired(MONDAY + 2 * MIN));
       patch(id, report);
@@ -361,7 +371,7 @@ async function drafted() {
     // Held (flagged) past its own go-live time: missed, never started late.
     docs.clear();
     put(`projects/${P}`, { name: "PH Website" });
-    const id = await auto.sweepWeeklyBlog(NOW);
+    const id = await auto.sweepWeeklyBlog(DAY_BEFORE);
     patch(id, { blocked: { reason: "waiting-on-input" } });
     await pass(MONDAY + MIN);
     await pass(TUESDAY + MIN);
@@ -381,26 +391,36 @@ async function drafted() {
   await test("paused, resumed, moved and switched off", async () => {
     docs.clear();
     put(`projects/${P}`, { name: "PH Website" });
-    const id = await auto.sweepWeeklyBlog(NOW);
+    const id = await auto.sweepWeeklyBlog(DAY_BEFORE);
     // Paused: its time passes and nothing starts.
-    change({ paused: true, pausedAt: new Date(NOW + HOUR) });
+    change({ paused: true, pausedAt: new Date(DAY_BEFORE + HOUR) }, DAY_BEFORE + HOUR);
     await pass(MONDAY + HOUR);
     assert.strictEqual(Date.parse(card(id).scheduledBuildAt), MONDAY);
     assert.strictEqual(series().nextRunAt, null);
-    // Resumed after its time: moved a week, not started late and not missed.
+    // Resumed after its time: withdrawn until a day before next week's, not started late and not missed.
     change({ paused: false, resumedAt: new Date(MONDAY + 2 * HOUR) }, MONDAY + 2 * HOUR);
-    await pass(MONDAY + 2 * HOUR + MIN);
-    assert.strictEqual(Date.parse(card(id).scheduledBuildAt), MONDAY + 7 * DAY);
-    assert.strictEqual(card(id).title, "Weekly blog post: for 5 Jan 2027");
-    assert.match(lastNote(id), /was resumed after this run's time had passed/);
-    // A new day and time is followed.
+    assert.strictEqual(await pass(MONDAY + 2 * HOUR + MIN), null);
+    assert.deepStrictEqual([card(id).status, card(id).weeklyCheck.state, card(id).scheduledBuildAt], ["archived", "cancelled", null]);
+    assert.strictEqual(Date.parse(series().nextRunAt), MONDAY + 7 * DAY);
+    assert.deepStrictEqual(series().runs, []);
+    // A new day and time is followed, by the plan and then by the same ticket.
     change({ frequency: { every: 1, weekday: "friday", time: "09:00" } }, MONDAY + 3 * HOUR);
     await pass(MONDAY + 3 * HOUR + MIN);
+    assert.strictEqual(st.formatSydney(Date.parse(series().nextRunAt)), "Fri 1 Jan 2027, 9:00 am AEDT");
+    const friday = Date.parse(series().nextRunAt);
+    assert.strictEqual(await pass(friday - DAY), id);
+    assert.strictEqual(card(id).title, "Weekly blog post: for 5 Jan 2027");
     assert.strictEqual(st.formatSydney(Date.parse(card(id).scheduledBuildAt)), "Fri 1 Jan 2027, 9:00 am AEDT");
     assert.strictEqual(st.formatSydney(b.publishAtOf(asDates(card(id)))), "Tue 5 Jan 2027, 7:00 am AEDT");
+    // Still within a day: the ticket is moved.
+    change({ frequency: { every: 1, weekday: "friday", time: "08:00" } }, friday - DAY + HOUR);
+    await pass(friday - DAY + HOUR + MIN);
+    assert.strictEqual(Date.parse(card(id).scheduledBuildAt), friday - HOUR);
+    assert.match(lastNote(id), /time was changed: this run now starts Fri 1 Jan 2027, 8:00 am AEDT/);
     // Switched off: the upcoming ticket is cancelled and none is made.
-    change({ enabled: false }, MONDAY + 4 * HOUR);
-    assert.strictEqual(await pass(MONDAY + 4 * HOUR + MIN), null);
+    change({ enabled: false }, friday - DAY + 2 * HOUR);
+    assert.strictEqual(await pass(friday - DAY + 2 * HOUR + MIN), null);
+    assert.strictEqual(series().nextRunAt, null);
     assert.strictEqual(card(id).weeklyCheck.state, "cancelled");
     assert.deepStrictEqual(upcoming(), []);
   });
@@ -417,23 +437,23 @@ async function drafted() {
   await test("Run now makes one extra run, and none while a run is under way", async () => {
     docs.clear();
     put(`projects/${P}`, { name: "PH Website" });
-    const id = await auto.sweepWeeklyBlog(NOW);
-    change({ runNowRequestedAt: new Date(NOW + HOUR) }, NOW + HOUR);
-    await auto.sweepWeeklyBlog(NOW + HOUR + MIN);
+    const id = await auto.sweepWeeklyBlog(DAY_BEFORE);
+    change({ runNowRequestedAt: new Date(DAY_BEFORE + HOUR) }, DAY_BEFORE + HOUR);
+    await auto.sweepWeeklyBlog(DAY_BEFORE + HOUR + MIN);
     const extra = ids().find((x) => x.startsWith("weekly-blog-now-"));
     assert.ok(extra);
     assert.strictEqual(card(extra).weeklyCheck.extra, true);
     assert.match(card(extra).title, /extra run, for 29 Dec 2026/);
     assert.strictEqual(Date.parse(card(id).scheduledBuildAt), MONDAY, "the regular run keeps its time");
-    change({ runNowRequestedAt: new Date(NOW + 2 * HOUR) }, NOW + 2 * HOUR);
-    await auto.sweepWeeklyBlog(NOW + 2 * HOUR + MIN);
+    change({ runNowRequestedAt: new Date(DAY_BEFORE + 2 * HOUR) }, DAY_BEFORE + 2 * HOUR);
+    await auto.sweepWeeklyBlog(DAY_BEFORE + 2 * HOUR + MIN);
     assert.strictEqual(ids().filter((x) => x.startsWith("weekly-blog-now-")).length, 1, "an extra run is already waiting");
   });
 
   await test("a patch handed over on a blog run is not used", async () => {
     docs.clear();
     put(`projects/${P}`, { name: "PH Website" });
-    const id = await auto.sweepWeeklyBlog(NOW);
+    const id = await auto.sweepWeeklyBlog(DAY_BEFORE);
     patch(id, { patchReady: true });
     await auto.processApplyPatch({ id, ...card(id) });
     assert.strictEqual(card(id).patchReady, false);
@@ -453,6 +473,134 @@ async function drafted() {
     assert.doesNotMatch(run, /SKILLS BOUND|Before setting patchReady|ADVISOR/);
     assert.match(build, /SKILLS BOUND/, "an ordinary ticket of the same click still gets the build text");
     assert.doesNotMatch(build, /WEEKLY BLOG RUN/);
+  });
+
+  // ── The ticket exists only from 24 hours before its run (xiu0ADsPwCrGYTjnLMb3) ──
+  const panel = (now) => st.scheduleRows(P, ids().map((id) => ({ id, ...card(id) })), [{ id: "weekly-blog", ...series() }], now);
+  const snapshot = () => JSON.stringify([...docs]);
+  // The ticket as the earlier rule left it: made days early, with a person's comments and a handover.
+  const HANDOVER = "The post for this run is WordPress draft 11842: use it.";
+  const early = (over = {}, settings = {}) => {
+    docs.clear();
+    put(`projects/${P}`, { name: "PH Website" });
+    const t = b.ticketFor({ at: MONDAY, taken: new Set(), now: NOW - HOUR });
+    put(`backlogItems/${t.id}`, { ...t.fields, notes: [{ author: "rob", text: HANDOVER, at: "2026-12-22T21:30:00.000Z" }], ...over });
+    put(`backlogItems/${t.id}/context/state`, { current: HANDOVER });
+    put("scheduleSeries/weekly-blog", { ...b.seriesFrom(NOW - HOUR), nextItemId: t.id, nextRunAt: new Date(MONDAY), ...settings });
+    return t.id;
+  };
+
+  await test("four days before the run there is no ticket: the series holds the time and the panel shows it; 24 hours before, exactly one is made", async () => {
+    docs.clear();
+    for (const at of [NOW, NOW, DAY_BEFORE - MIN]) assert.strictEqual(await auto.sweepWeeklyBlog(at), null);
+    assert.deepStrictEqual(ids(), []);
+    assert.strictEqual(series().nextItemId, null);
+    assert.strictEqual(Date.parse(series().nextRunAt), MONDAY);
+    const [row, ...more] = panel(NOW);
+    assert.strictEqual(more.length, 0);
+    assert.strictEqual(row.title, "Weekly blog post");
+    assert.strictEqual(st.nextRunText(row, NOW), "Mon 28 Dec 2026, 10:00 am AEDT");
+    assert.strictEqual(await auto.sweepWeeklyBlog(DAY_BEFORE), "weekly-blog-2026-12-28");
+    const after = snapshot();
+    assert.strictEqual(await auto.sweepWeeklyBlog(DAY_BEFORE), null);
+    assert.strictEqual(snapshot(), after);
+    assert.deepStrictEqual(ids(), ["weekly-blog-2026-12-28"]);
+    assert.strictEqual(series().nextItemId, "weekly-blog-2026-12-28");
+  });
+
+  await test("a ticket waiting four days ahead is withdrawn, is no run and no miss, and the same ticket is back 24 hours before with its comments and context", async () => {
+    const id = early();
+    assert.strictEqual(await auto.sweepWeeklyBlog(NOW), null);
+    const c = card(id);
+    assert.deepStrictEqual([c.status, c.weeklyCheck.state, c.scheduledBuildAt], ["archived", "cancelled", null]);
+    assert.ok(c.weeklyCheck.withdrawnAt);
+    assert.match(lastNote(id), /^Withdrawn until 24 hours before the run \(Mon 28 Dec 2026, 10:00 am AEDT\).*not a missed week\.$/);
+    assert.strictEqual(series().nextItemId, null);
+    assert.strictEqual(Date.parse(series().nextRunAt), MONDAY);
+    assert.deepStrictEqual(series().runs, []);
+    assert.strictEqual(b.missedInARow([{ id, ...c }]), 0);
+    assert.strictEqual(st.nextRunText(panel(NOW)[0], NOW), "Mon 28 Dec 2026, 10:00 am AEDT");
+    const after = snapshot();
+    for (const at of [NOW, NOW + MIN, DAY_BEFORE - MIN]) assert.strictEqual(await pass(at), null);
+    assert.strictEqual(snapshot(), after, "nothing more is written until the run is a day away");
+
+    assert.strictEqual(await pass(DAY_BEFORE), id);
+    const back = card(id);
+    assert.deepStrictEqual(ids().filter((x) => !x.includes("/")), [id], "one ticket for one run");
+    assert.deepStrictEqual([back.status, back.archivedAt, back.weeklyCheck.state, back.weeklyCheck.withdrawnAt], ["backlog", null, "open", null]);
+    assert.strictEqual(Date.parse(back.scheduledBuildAt), MONDAY);
+    assert.strictEqual(back.notes[0].text, HANDOVER);
+    assert.match(lastNote(id), /is back for its start \(Mon 28 Dec 2026, 10:00 am AEDT\)/);
+    assert.ok(!back.startNotice, "no week was missed");
+    assert.strictEqual(card(`${id}/context/state`).current, HANDOVER);
+    assert.strictEqual(series().nextItemId, id);
+    const settled = snapshot();
+    assert.strictEqual(await auto.sweepWeeklyBlog(DAY_BEFORE), null);
+    assert.strictEqual(snapshot(), settled);
+    await pass(MONDAY + MIN);
+    assert.match(lastNote(id), /^Started on schedule/);
+    // The session is sent to what was prepared, and told to make no second post.
+    const text = b.fireText({ item: { id, ...asDates(card(id)) }, projectId: P, projectName: "PH Website", buildAttemptId: "x", now: MONDAY });
+    assert.ok(text.includes(`backlogItems/${id}/context/state`));
+    assert.match(text, /create no second post and no second approval ticket/);
+    for (const n of back.notes) assert.ok(n.text.length <= 160, `short enough for a comment: ${n.text}`);
+  });
+
+  await test("a flagged ticket, a paused task's and one moved by hand are left alone", async () => {
+    for (const [over, settings] of [
+      [{ blocked: { reason: "waiting-on-input" } }, {}],
+      [{}, { paused: true }],
+      [{ scheduledBuildAt: new Date(MONDAY + 2 * HOUR) }, {}],
+    ]) {
+      const id = early(over, settings);
+      const before = JSON.stringify(docs.get(`backlogItems/${id}`));
+      assert.strictEqual(await auto.sweepWeeklyBlog(NOW), null);
+      assert.strictEqual(JSON.stringify(docs.get(`backlogItems/${id}`)), before);
+      assert.strictEqual(ids().filter((x) => !x.includes("/")).length, 1);
+    }
+  });
+
+  await test("a withdrawn ticket stays away while the task is off or paused, and comes back for the next run after it", async () => {
+    const id = early();
+    await auto.sweepWeeklyBlog(NOW);
+    change({ enabled: false }, NOW + HOUR);
+    assert.strictEqual(await auto.sweepWeeklyBlog(DAY_BEFORE), null);
+    change({ enabled: true, paused: true }, DAY_BEFORE + HOUR);
+    assert.strictEqual(await auto.sweepWeeklyBlog(DAY_BEFORE + 2 * HOUR), null);
+    assert.strictEqual(card(id).status, "archived");
+    change({ paused: false, resumedAt: new Date(MONDAY + HOUR) }, MONDAY + HOUR);
+    assert.strictEqual(await auto.sweepWeeklyBlog(MONDAY + 2 * HOUR), null);
+    assert.strictEqual(await auto.sweepWeeklyBlog(DAY_BEFORE + 7 * DAY), id);
+    assert.strictEqual(card(id).title, "Weekly blog post: for 5 Jan 2027");
+    assert.strictEqual(Date.parse(card(id).scheduledBuildAt), MONDAY + 7 * DAY);
+  });
+
+  await test("withdrawn while another week's run was missed: it comes back saying so", async () => {
+    const id = early();
+    put("backlogItems/weekly-blog-2026-12-21", { projectId: P, status: "archived", weeklyCheck: { kind: "blog", state: "missed", at: new Date(MONDAY - 7 * DAY), settledAt: new Date(MONDAY - 6 * DAY), missedReason: "no web search" } });
+    await auto.sweepWeeklyBlog(NOW);
+    await auto.sweepWeeklyBlog(DAY_BEFORE);
+    assert.match(card(id).startNotice.text, /not published\. Latest reason: no web search/);
+    assert.strictEqual(card(id).notes[0].text, HANDOVER);
+  });
+
+  await test("the automation was away for the day before the run: late but in time it still runs, after the go-live time it is missed", async () => {
+    docs.clear();
+    put(`projects/${P}`, { name: "PH Website" });
+    await auto.sweepWeeklyBlog(NOW);
+    const planned = [...docs].map(([k, v]) => [k, JSON.parse(JSON.stringify(v))]);
+    const id = await auto.sweepWeeklyBlog(MONDAY + 3 * HOUR);
+    assert.strictEqual(id, "weekly-blog-2026-12-28");
+    await auto.sweepScheduledBuilds(MONDAY + 3 * HOUR);
+    assert.match(lastNote(id), /^Started/);
+    docs.clear();
+    for (const [k, v] of planned) docs.set(k, v);
+    assert.strictEqual(await auto.sweepWeeklyBlog(TUESDAY + HOUR), id);
+    assert.strictEqual(card(id).weeklyCheck.state, "missed");
+    await auto.sweepScheduledBuilds(TUESDAY + HOUR);
+    assert.ok(!card(id).rebuildRequestedAt, "no draft is started that nobody could approve in time");
+    assert.strictEqual(series().runs[0].state, "missed");
+    assert.strictEqual(Date.parse(series().nextRunAt), MONDAY + 7 * DAY);
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed`);

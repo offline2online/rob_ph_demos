@@ -5,11 +5,15 @@
 //
 // NO ADDRESS IS EVER WRITTEN INTO THIS FILE OR ANY OTHER IN THE REPO, AND
 // NONE IS NEEDED. An admin is an ordinary consoleUsers row with role
-// "admin" (Settings → User Management); the owner claim is an OPTIONAL
-// break-glass on top, for an account that must stay an admin even if its
-// row is deleted. Addresses, when given at all, come from the environment:
+// "admin" (Settings → User Management). The owner claim is not needed to
+// administer the console, but two things depend on it and on nothing else:
+//   - the Answer Engine's review ticket is assigned to the enabled admin who
+//     carries it (functions/site-questions-review.js); with none, no ticket;
+//   - only that account can approve or send back an answer held for the owner.
+// It also keeps that account an admin even if its row is deleted.
+// Addresses, when given at all, come from the environment:
 //
-//   CONSOLE_OWNER_EMAIL     optional: an address to give the owner claim
+//   CONSOLE_OWNER_EMAIL     the account owner's address, given the owner claim
 //   CONSOLE_OWNER_ALIASES   optional, comma-separated: other addresses the
 //                           same person signs in with. Each gets the owner
 //                           claim plus `aliasOf: <canonical>`, and the map is
@@ -19,9 +23,10 @@
 // Run it:
 //   - on a runner (normal): deploy-backlog-tracker.yml runs it before any
 //     rules deploy. With no secrets set it changes nothing and only checks
-//     that someone can still administer the console (below). The optional
+//     that someone can still administer the console (below). The
 //     repository secrets CONSOLE_OWNER_EMAIL / CONSOLE_OWNER_ALIASES apply
-//     the claim if anyone ever wants the break-glass;
+//     the claim. A run that finds no owner claim on any account says so in
+//     its log (it is not a failure);
 //   - by hand (one-off), with a service account that may manage Auth users:
 //       GOOGLE_APPLICATION_CREDENTIALS=<sa.json> \
 //       CONSOLE_OWNER_EMAIL=<owner address> node set-owner-claim.js [--dry]
@@ -73,11 +78,12 @@ function sameClaims(a, b) {
 
 // Can anyone administer the console? An owner claim, or an enabled admin row
 // whose person can actually sign in (an Auth user exists for it).
+const OWNER_FOUND = "an owner claim";
 async function anyAdmin(auth, db) {
   let token;
   do {
     const page = await auth.listUsers(1000, token);
-    if (page.users.some((u) => u.customClaims && u.customClaims.owner === true)) return "an owner claim";
+    if (page.users.some((u) => u.customClaims && u.customClaims.owner === true)) return OWNER_FOUND;
     token = page.pageToken;
   } while (token);
   const rows = await db.collection("consoleUsers").where("role", "==", "admin").get();
@@ -130,6 +136,9 @@ async function run({ env = process.env, argv = process.argv, auth, db, log = con
       if (!row.exists) {
         log(`set-owner-claim: ${DRY ? "would create" : "creating"} the owner's consoleUsers row (role admin)`);
         if (!DRY) await rowRef.set({ email: owner, role: "admin", mcpEnabled: true, createdAt: serverTime(), createdBy: "set-owner-claim" });
+      } else if ((row.data() || {}).role !== "admin" || row.data().disabled === true) {
+        // Someone's own choice in User Management, so it is reported, never changed.
+        log("set-owner-claim: the owner's User Management row is not an enabled admin, so the Answer Engine's review ticket cannot be assigned to them — make it an enabled admin");
       }
 
       // The alias map. Replaces the whole map: the secret is the source of truth.
@@ -151,6 +160,8 @@ async function run({ env = process.env, argv = process.argv, auth, db, log = con
       return 1;
     }
     log(`set-owner-claim: the console has an administrator (${who})`);
+    // anyAdmin looks for an owner claim first, so any other answer means no account carries one.
+    if (who !== OWNER_FOUND) log("set-owner-claim: NO ACCOUNT IS MARKED AS THE ACCOUNT OWNER — answers held for the owner cannot be approved and their review ticket cannot be raised. Set the CONSOLE_OWNER_EMAIL secret and re-run the deploy with force ticked.");
   }
   return 0;
 }

@@ -13,6 +13,7 @@ import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
 import * as siteQuestions from "../../public/js/site-questions-core.js";
+import { deployTrainKey } from "../../public/js/card-state.js";
 import { startHarness, until, outDir, SDK_MODULES } from "./harness.mjs";
 import * as stub from "./firebase-stub.mjs";
 import { publicDir } from "./harness.mjs";
@@ -2373,6 +2374,82 @@ const scenarios = [
     },
   },
   {
+    // a1url1yfUzDeQ2TIRPyZ (23 Dec 2026): after a refusal the same train is not
+    // offered again; the header says why and what clears it. A train that
+    // changed since is offered, and a built ticket says its facts are checked.
+    name: "Deploy to Main refused: no button while nothing changed, the reason and what clears it instead",
+    seed: () => {
+      const s = only("b1", "d1");
+      const now = Date.now();
+      const key = deployTrainKey([{ id: "d1", ...s.docs.backlogItems.d1 }]);
+      const refused = (k) => ({ key: k, reason: "Hero spacing: the live check failed on 4 pages.", action: "Put that right, then clear the flag on Hero spacing. Deploy to Main then returns.", at: new Date(now - 600_000).toISOString() });
+      Object.assign(s.docs.projects[PID], { trainLocked: true, deployRefused: refused(key) });
+      Object.assign(s.docs.backlogItems.b1, { patchReady: true, factCheck: { status: "requested", requestedAt: new Date(now - 60_000).toISOString() } });
+      s.docs.projects.p2 = { name: "Changed since", createdAt: t(T0), deployBranch: "deploy/changed", repoFolder: "changed", trainLocked: true, deployRefused: refused("x1:older:ready-to-publish:0:") };
+      s.docs.backlogItems.x1 = { projectId: "p2", title: "Rebuilt since", desc: "x", type: "bug", category: "HQ Admin", status: "ready-to-publish", deployCommit: "fff", createdAt: t(T0), updatedAt: t(now) };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible('.deploy-gate-hint[data-project-id="p1"][data-gate="refused"]', "the header says the deploy was refused");
+      const hint = await c.text('.deploy-gate-hint[data-project-id="p1"]');
+      assert.match(hint, /Deploy to Main was refused: Hero spacing: the live check failed on 4 pages\. Next: Put that right, then clear the flag on Hero spacing\. Deploy to Main then returns\./);
+      assert.strictEqual(await c.page.locator('.project[data-project-id="p1"] .deploy-notify-btn').count(), 0, "Deploy to Main is not offered for the same train");
+      assert.match(await c.page.locator('.card[data-id="d1"] .card-state-line').first().innerText(), /Approved · Deploy to Main was refused/);
+      assert.match(await c.page.locator('.card[data-id="b1"] .card-state-line').first().innerText(), /Built · its facts are being checked/);
+      await c.visible('.project[data-project-id="p2"] .deploy-notify-btn[data-project-id="p2"]', "a train that changed since is offered again");
+      assert.strictEqual(await c.page.locator('.deploy-gate-hint[data-project-id="p2"]').count(), 0);
+      const fits = await c.page.evaluate(() => { const el = document.querySelector('.deploy-gate-hint[data-project-id="p1"]'); return el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });
+      assert.ok(fits, "the reason wraps inside the header at every width");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/deploy-refused-${c.width}.png` });
+    },
+  },
+  {
+    // PglMzjEGriViQfHEnC4k (25 Dec 2026): while a release is closing Ready for
+    // Dev is hidden; an admin marks one card as a fix for a ticket on it, and that
+    // card alone can then be built.
+    name: "Fixes this release: an admin marks a card on a locked project, and only that card gets Ready for Dev",
+    seed: () => {
+      const s = only("b1", "d1");
+      const now = Date.now();
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.projects[PID].trainLocked = true;
+      Object.assign(s.docs.projects[PID], { trainStuckReason: "deploy-refused", trainStuckSince: new Date(now - 2 * 3600_000).toISOString() });
+      Object.assign(s.docs.backlogItems.d1, { deployRefusal: { status: "open", reason: "Three statements failed the fact check.", stopped: "Three statements failed the fact check. It stays on the release because \"Guide\" is built on it.", at: new Date(now - 2 * 3600_000).toISOString() } });
+      s.docs.backlogItems.d2 = { ...s.docs.backlogItems.d1, title: "Guide", deployCommit: "fff111", deployRefusal: null };
+      s.docs.backlogItems.b2 = { ...s.docs.backlogItems.b1, title: "Something else" };
+      s.docs.projects.p2 = { name: "Open Project", createdAt: t(T0), deployBranch: "deploy/open", repoFolder: "open" };
+      s.docs.backlogItems.o1 = { ...s.docs.backlogItems.b1, projectId: "p2", title: "Ordinary" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const card = (id) => `.card[data-id="${id}"]`;
+      await c.waitText('.deploy-gate-hint[data-project-id="p1"]', "Deploy refused · nothing is fixing it", "the header says nothing is fixing it");
+      assert.match(await c.text('.deploy-gate-hint[data-project-id="p1"]'), /Next: file a fix for this release, or send the refused ticket back/);
+      assert.match(await c.text(`${card("d1")} .card-state-line`), /Next: file a fix for this release, or send the other ticket back too/);
+      assert.strictEqual(await c.page.locator(`${card("o1")} .release-fix-btn`).count(), 0, "only while the release is closing");
+      assert.strictEqual(await c.page.locator(".release-fix-build-btn").count(), 0, "no card can be built before it is marked");
+      await c.click(`${card("b1")} .release-fix-btn`, "Fixes this release");
+      await c.visible(".dialog-check", "the release's tickets to pick from");
+      const ticks = await c.page.$$eval(".dialog-check", (els) => els.map((e) => [e.innerText.trim(), e.querySelector("input").checked]));
+      assert.deepStrictEqual(ticks, [["Approved thing", true], ["Guide", false]], "the refused one is ticked already");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/release-fix-dialog-${c.width}.png` });
+      await c.click("#dialog-ok", "save");
+      const w = await c.waitWrites(1, "the mark is written");
+      const mark = w.find((x) => /backlogItems\/b1$/.test(x.path)).data;
+      assert.deepStrictEqual([mark.releaseFix.itemIds, mark.releaseFix.setBy], [["d1"], "admin@ph.example"]);
+      await c.visible(`${card("b1")} .release-fix-flag`, "the card says it fixes this release");
+      assert.strictEqual(await c.page.locator(".release-fix-build-btn").count(), 1, "that card alone can be built");
+      const fits = await c.page.evaluate(() => { const el = document.querySelector('.card[data-id="b1"]'); return el.scrollWidth <= el.clientWidth + 1; });
+      assert.ok(fits, "the actions fit the card at every width");
+      if (process.env.SHOTS) await c.page.locator(card("b1")).screenshot({ path: `${process.env.SHOTS}/release-fix-card-${c.width}.png` });
+      await c.click(`${card("b1")} .release-fix-build-btn`, "Ready for Dev on the card");
+      const sent = await until(async () => (await c.writes()).find((x) => /projects\/p1$/.test(x.path) && x.data.notifyItemIds), "the build request");
+      assert.deepStrictEqual(sent.data.notifyItemIds, ["b1"]);
+    },
+  },
+  {
     // RC6wVNJJcPjNTR5hov9W (Flow 7/9): every card's first row is one status
     // line with its time in column; the header says why Deploy to Main is
     // missing; Needs attention lists what waits on a person, oldest first.
@@ -2445,6 +2522,61 @@ const scenarios = [
       assert.strictEqual(await c.page.$eval("#needs-attention", (el) => el.children.length), 1, "one line when empty");
       const pos = await c.page.evaluate(() => getComputedStyle(document.getElementById("needs-attention")).position);
       assert.notStrictEqual(pos, "fixed", "normal flow, never position: fixed");
+    },
+  },
+  {
+    // 24 Dec 2026: answers waited for the account owner, no account was marked as one, and nothing said so.
+    name: "Needs attention: answers waiting with no account owner, how to fix it, and Open goes to Needs you",
+    hash: "",
+    seed: () => {
+      const s = only("l1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleConfig = { ...s.docs.consoleConfig, siteQuestionsReview: { key: "", busyUntil: 0, noOwner: { since: new Date(Date.now() - 2 * 3600_000).toISOString(), count: 83 } } };
+      return s;
+    },
+    async run(c) {
+      const row = '#needs-attention .needs-attention-row[data-kind="answer-engine"]';
+      await c.visible(row, "the missing owner is listed");
+      const text = (await c.text(row)).replace(/\s+/g, " ").trim();
+      assert.match(text, /no account owner to approve answers.*83 answers are waiting for a decision, and no account is marked as the account owner, so nobody can approve them\. To fix it, set the CONSOLE_OWNER_EMAIL repository secret and run the Deploy backlog-tracker workflow with force ticked, or run scripts\/set-owner-claim\.js\./);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/no-owner-${c.width}.png` });
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      await c.click("#needs-attention .needs-attention-mine", "Waiting on me");
+      await c.visible(row, "an admin can fix it, so it waits on them");
+      await c.click(`${row} .needs-attention-action`, "Open");
+      await c.visible("#question-bank-page", "the Answer Engine");
+      assert.strictEqual(new URL(c.page.url()).hash, "#question-bank?needs=you");
+      await until(async () => (await c.page.getAttribute("#qb-needs", "aria-pressed")) === "true", "Needs you is on", 8000);
+    },
+  },
+  {
+    // GLSHHTwOUCcuz7VshLUF, 24 Dec 2026: 13 hours of builds that never started, and nothing said so.
+    name: "Needs attention: sessions that cannot start, one row per Routine with the cause, and Open goes to the project",
+    hash: "",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      const fails = [{ itemId: "b1", projectId: PID, model: "standard", n: 14 }, { itemId: "gone", projectId: PID, model: "standard", n: 6 }];
+      s.docs.systemStatus = { ...s.docs.systemStatus, routineStarts: { routines: {
+        build_console: { kind: "build", account: "console", label: "The console's Routine", openedAt: "2026-12-24T06:00:00Z", since: "2026-12-24T05:43:00Z", tries: 20, cause: "Possible cause: Usage limit reached for Fable 5.2 until Mon 28 Dec, 8:00 pm Sydney time.", action: "Next: if the Routine is set to Fable 5.2, set it to another model.", fails, starts: {} },
+        deploy_console: { kind: "deploy", account: "console", label: "The console's Routine", openedAt: null, since: "2026-12-24T05:43:00Z", tries: 1, fails: fails.slice(0, 1), starts: {} },
+      } } };
+      return s;
+    },
+    async run(c) {
+      const row = '#needs-attention .needs-attention-row[data-kind="routine"]';
+      await c.visible(row, "the Routine is listed");
+      assert.strictEqual(await c.page.locator(row).count(), 1, "one row for two tickets, and none for a single failed try");
+      const text = (await c.text(row)).replace(/\s+/g, " ").trim();
+      assert.match(text, /The console's Routine Builds are not starting · since Thu 24 Dec, 4:43 pm Sydney time · 20 tries\. Possible cause: Usage limit reached for Fable 5\.2 until Mon 28 Dec, 8:00 pm Sydney time\. Next: if the Routine is set to Fable 5\.2, set it to another model\./);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/not-starting-${c.width}.png` });
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      await c.click("#needs-attention .needs-attention-mine", "Waiting on me");
+      await c.visible(row, "an admin can put it right");
+      await c.click(`${row} .needs-attention-action`, "Open");
+      await c.visible(`.project[data-project-id="${PID}"]`, "the project it failed for");
     },
   },
   {

@@ -1946,6 +1946,8 @@ function itemSummary(id, d, projects) {
     // signs it off, and who it is routed to while in Ready for Testing.
     needsProductOwnerTest: d.needsProductOwnerTest === true,
     routedApproverEmail: d.routedApproverEmail || null,
+    // The tickets on the closing release this one corrects (null when it is no fix).
+    releaseFix: d.releaseFix && Array.isArray(d.releaseFix.itemIds) && d.releaseFix.itemIds.length ? { itemIds: d.releaseFix.itemIds, setBy: d.releaseFix.setBy || null, setAt: isoOf(d.releaseFix.setAt) } : null,
     contractReview: d.contractReview && d.contractReview.status
       ? {
           status: d.contractReview.status,
@@ -2346,6 +2348,25 @@ async function deployInFlightReason(read, pid, trainIds) {
   return null;
 }
 
+// Every ticket of this project's release: its own, and in a release group every
+// member project's, which share the one train. `project` carries the train's own
+// state when any member has it (the lock and a running merge are the group's).
+async function releaseTicketsOf(pid, projectData) {
+  let ids = [pid];
+  const states = [projectData];
+  if (projectData.releaseGroupId) {
+    const g = await db().collection("releaseGroups").doc(String(projectData.releaseGroupId)).get();
+    if (g.exists) ids = releaseGroups.trainProjectIdsOf(releaseGroups.withReleaseGroup({ id: pid, ...projectData }, [{ id: g.id, ...g.data() }]));
+  }
+  const items = [];
+  for (const id of ids) {
+    if (id !== pid) { const p = await db().collection("projects").doc(id).get(); if (p.exists) states.push(p.data() || {}); }
+    const snap = await db().collection("backlogItems").where("projectId", "==", id).get();
+    snap.forEach((d) => items.push({ id: d.id, ...d.data() }));
+  }
+  return { items, merging: states.some((p) => cardState.trainInFlight(p)) };
+}
+
 async function deployGuardForProject(pid) {
   // A project in a release group (functions/release-groups.js) shares its
   // train with the group's other projects: readiness is the whole group's,
@@ -2411,7 +2432,21 @@ async function deployGuardForProject(pid) {
         reason: `The tests on ${trainWord} are failing (${red.join(" and ")}), so the board shows "Tests failing" instead of Deploy to Main. Each ticket's notes link the failing run; fix it or send the ticket that broke it back with Failed testing.`,
       };
     }
-    return readyUnlessInFlight(trainItems);
+    // Already on its way comes first: a release the pipeline is carrying on by
+    // itself still has its last refusal on record.
+    const ready = await readyUnlessInFlight(trainItems);
+    if (!ready.ok) return ready;
+    // Refused, and the train is still what was refused: the same click would get
+    // the same refusal, so the board hides the button (card-state.js).
+    // The same while a fix for this release is still to land, refused or not.
+    const held = cardState.deployWithheld(projectData, items);
+    if (held) {
+      return {
+        ok: false, deployItems: [], releaseGroup: group, blockedBy,
+        reason: held.fixes.length ? `Deploy to Main is not offered yet. Why: ${held.reason} What clears it: ${held.action}` : `Deploy to Main was refused and nothing on ${trainWord} has changed since. Why: ${held.reason} What clears it: ${held.action}`,
+      };
+    }
+    return ready;
   }
 
   const legacyItems = items.filter((i) => i.status === "ready-to-publish" && !i.deployCommit && !i.noDeploymentRequired);
@@ -2952,7 +2987,7 @@ const TOOLS = [
   },
   {
     name: "get_pipeline_health",
-    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included.",
+    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, and any Routine whose sessions do not start (kind routine, with the likely cause and what to check), oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2985,7 +3020,7 @@ const TOOLS = [
       const hours = (ms) => Math.round((ms / 3600000) * 10) / 10;
       const trains = projectList.map((p) => {
         const mine = items.filter((i) => i.projectId === p.id);
-        const t = cardState.trainState(p, mine, now, { itemsById });
+        const t = cardState.trainState(p, mine, now, { itemsById, ...(p.releaseGroupId ? cardState.releaseContext(p, items, Object.fromEntries(projects)) : {}) });
         return {
           projectId: p.id, project: p.name || "", state: t.state, line: t.line, waitingOn: t.waitingOn,
           stuckReason: t.stuckReason || null, trainStuckSince: tsToISO(p.trainStuckSince), ageHours: hours(t.ageMs), overdue: t.warn, escalated: t.escalated,
@@ -2996,8 +3031,13 @@ const TOOLS = [
       let gaps = [];
       if (seeAll && (!a.projectId || a.projectId === weeklyVisibility.PROJECT_ID)) {
         const series = await db().collection("scheduleSeries").doc(weeklyVisibility.SERIES_ID).get();
-        gaps = cardState.gapAttention(series.exists ? series.data() : null, now);
+        const review = await db().collection(questionReview.MARKER[0]).doc(questionReview.MARKER[1]).get();
+        // And the answers held for the account owner while no account is marked as one.
+        gaps = [...cardState.gapAttention(series.exists ? series.data() : null, now), ...cardState.ownerAttention(review.exists ? review.data() : null, now)];
       }
+      // Sessions that cannot start, one entry per Routine: an admin sees every Routine's, a member their own.
+      const starts = await db().collection("systemStatus").doc("routineStarts").get();
+      gaps = gaps.concat(cardState.startAttention(starts.exists ? starts.data() : null, now, { seeAll, email: (session && session.email) || "", projectId: a.projectId || null }));
       const needsAttention = [...cardState.needsAttention(items, projectList, now), ...gaps].sort((x, y) => y.ageMs - x.ageMs).map((e) => ({
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,
         waitingOn: e.waitingOn, since: e.since, ageHours: hours(e.ageMs), overdue: e.warn, nextAction: e.action,
@@ -3157,7 +3197,7 @@ const TOOLS = [
   },
   {
     name: "update_backlog_item",
-    description: "Correct a ticket's title, description, type, area, model requirement (standard, advanced for Claude Opus, or fable for Claude Fable 5.2) or the tickets it builds after (dependsOnItemIds; a loop is refused). Another member's agent ticket (ownerEmail set to someone else) is refused, naming its owner: you can read it and comment on it, not change it. Pipeline status, approval and deployment fields are deliberately not writable here — moving a ticket through testing and deployment stays on the board.",
+    description: "Correct a ticket's title, description, type, area, model requirement (standard, advanced for Claude Opus, or fable for Claude Fable 5.2) or the tickets it builds after (dependsOnItemIds; a loop is refused). An admin can also mark a Backlog ticket as a fix for tickets on the release that is closing (releaseFix), so it can be built and join that release. Another member's agent ticket (ownerEmail set to someone else) is refused, naming its owner: you can read it and comment on it, not change it. Pipeline status, approval and deployment fields are deliberately not writable here — moving a ticket through testing and deployment stays on the board.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3174,6 +3214,7 @@ const TOOLS = [
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
         scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note). \"\" clears the schedule." },
+        releaseFix: { type: "array", items: { type: "string" }, maxItems: 20, description: "ADMIN ONLY. Mark this Backlog ticket as a fix for the release that is closing: the ids of the tickets on that release it corrects ([] clears the mark). Refused unless every one is on this project's deployment train now (for a release group, the group's). It can then be sent to build while the release is locked, and lands on that release." },
       },
       required: ["itemId"], additionalProperties: false,
     },
@@ -3184,7 +3225,7 @@ const TOOLS = [
       // Owner scoping: another member's agent ticket is read-only to this
       // agent. The one exception is an admin releasing it (ownedByMe false
       // alone), which the ownedByMe block below already governs.
-      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt"].every((k) => args[k] == null);
+      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt", "releaseFix"].every((k) => args[k] == null);
       const ownerRefusal = onlyRelease ? null : ownerFiring.ownerEditRefusal(snap.data() || {}, session.email, "edit");
       if (ownerRefusal) {
         await audit(session, "update_backlog_item_refused", { itemId: ref.id, owner: ownerFiring.ticketOwner(snap.data() || {}) });
@@ -3253,6 +3294,24 @@ const TOOLS = [
           fields.ownerEmail = null;
         }
       }
+      if (args.releaseFix != null) {
+        // A fix for the release that is closing (PglMzjEGriViQfHEnC4k): it lets a
+        // build through the train lock, so it is an admin's, as firestore.rules says.
+        const cur = snap.data() || {};
+        if (!atLeast(session.role, "admin")) return toolError("Only an admin can mark a ticket as a fix for a release (releaseFix). Nothing changed.");
+        if (!Array.isArray(args.releaseFix)) return toolError("releaseFix must be a list of ticket ids ([] clears it).");
+        const named = [...new Set(args.releaseFix.map((x) => String(x || "").trim()).filter(Boolean))];
+        if (named.length > 20) return toolError("releaseFix names at most 20 tickets.");
+        if (named.length) {
+          if ((cur.status || "backlog") !== "backlog") return toolError("Only a Backlog ticket can be marked as a fix for a release.");
+          const pSnap = await db().collection("projects").doc(String(cur.projectId || "none")).get();
+          const { items } = await releaseTicketsOf(String(cur.projectId || "none"), pSnap.exists ? pSnap.data() || {} : {});
+          const on = cardState.releaseFixTargets({ id: ref.id, status: "backlog", releaseFix: { itemIds: named } }, items).map((i) => i.id);
+          const off = named.filter((id) => !on.includes(id));
+          if (off.length) return toolError(`Not on this project's release: ${off.join(", ")}. releaseFix names tickets in Ready for Testing or Approved for Deployment on the project's train (get_approved_for_deployment_board shows them). Nothing changed.`);
+        }
+        fields.releaseFix = named.length ? { itemIds: named, setBy: session.email, setAt: new Date() } : null;
+      }
       let sched = null;
       if (args.scheduledBuildAt !== undefined) {
         const cur = snap.data() || {};
@@ -3269,7 +3328,7 @@ const TOOLS = [
           fields.scheduledBuildBy = null;
         }
       }
-      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt.");
+      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt, releaseFix.");
       fields.updatedAt = FieldValue.serverTimestamp();
       fields.updatedByEmail = session.email;
       await ref.update(fields);
@@ -3884,7 +3943,7 @@ const TOOLS = [
   {
     name: "send_to_build",
     role: "admin",
-    description: "ADMIN ONLY. Send named Backlog tickets to be built — exactly the same action as ticking them and clicking the board's 'Ready for Dev'. It writes the project's notifyRequestedAt and notifyItemIds; the existing Cloud Function then starts one build session per ticket and the pipeline moves the cards. Takes explicit ticket ids (never 'everything in Backlog'). Returns which tickets fire now, which are queued behind a same-area ticket and which are held for a dependency (and whether that dependency was sent). Refuses the whole call if the project's train is locked (a release is closing), or a ticket is not in this project's Backlog, is blocked waiting on an answer, is already packaged, or is already being built. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Backlog tickets to be built — exactly the same action as ticking them and clicking the board's 'Ready for Dev'. It writes the project's notifyRequestedAt and notifyItemIds; the existing Cloud Function then starts one build session per ticket and the pipeline moves the cards. Takes explicit ticket ids (never 'everything in Backlog'). Returns which tickets fire now, which are queued behind a same-area ticket and which are held for a dependency (and whether that dependency was sent). Refuses the whole call if the project's train is locked (a release is closing), unless every ticket named is a fix for a ticket on that release (releaseFix, set with update_backlog_item) and its merge is not running; or if a ticket is not in this project's Backlog, is blocked waiting on an answer, is already packaged, or is already being built. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3907,9 +3966,12 @@ const TOOLS = [
       const frozen = finalisedRefusal(project, "no builds can be sent");
       if (frozen) return toolError(frozen);
 
-      // The board hides Ready for Dev while the train is closing.
-      if (project.trainLocked) {
-        return toolError(`${project.name || projectId}'s deployment train is locked: a release is closing (the first ticket has been approved). Finish Ready for Testing and Deploy to Main first — the board hides Ready for Dev for the same reason.`);
+      // The board hides Ready for Dev while the train is closing, except on a
+      // ticket that fixes one on that very train (PglMzjEGriViQfHEnC4k).
+      const release = project.trainLocked ? await releaseTicketsOf(projectId, project) : null;
+      const fixes = (id) => !release.merging && cardState.isReleaseFix(release.items.find((i) => i.id === id), release.items);
+      if (release && !ids.every(fixes)) {
+        return toolError(`${project.name || projectId}'s deployment train is locked: a release is closing (the first ticket has been approved). Finish Ready for Testing and Deploy to Main first — the board hides Ready for Dev for the same reason.${release.merging ? "" : ` Only a ticket marked as a fix for one on this release can be built now: ${cardState.FIX_ROUTE} with update_backlog_item (releaseFix).`}`);
       }
 
       const snap = await db().collection("backlogItems").where("projectId", "==", projectId).get();
@@ -4048,13 +4110,13 @@ const TOOLS = [
   {
     name: "fail_testing",
     role: "admin",
-    description: "ADMIN ONLY. Send named Ready for Testing tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button. Each ticket goes to Backlog with the reason recorded as its lastFailureReason and a note. The advisor then picks the quickest safe way to act on all of it, within 10 minutes: correct a document, put the same change back, or revert and rebuild. Without a decision its commits are reverted off the train and it is rebuilt. Takes explicit ticket ids (never 'everything') and works for any project. Always name the cause: a call without one is refused. Unrelated test and conflict with another ticket are recorded but never count towards the advisor taking the ticket over. Refuses the whole call if a ticket is not in this project's Ready for Testing or is already marked for revert. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Ready for Testing or Approved for Deployment tickets back — the same 'Something's wrong — send it back' action as the board's 'Failed testing' button. Each ticket goes to Backlog with the reason recorded as its lastFailureReason and a note. The advisor then picks the quickest safe way to act on all of it, within 10 minutes: correct a document, put the same change back, or revert and rebuild. Without a decision its commits are reverted off the train and it is rebuilt. Takes explicit ticket ids (never 'everything') and works for any project. Always name the cause: a call without one is refused. Unrelated test and conflict with another ticket are recorded but never count towards the advisor taking the ticket over. An Approved ticket comes off the train the same way; its release waits only until it is off, and its rebuild starts once that release has merged. Refuses the whole call if a ticket is in neither column of this project, is already marked for revert, needs no deployment, or its release is being merged. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
       properties: {
         projectId: { type: "string", description: "Which project (from list_projects)." },
-        itemIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "Ids of the Ready for Testing tickets that failed (from get_ready_for_testing_board)." },
+        itemIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50, description: "Ids of the tickets that failed (from get_ready_for_testing_board or get_approved_for_deployment_board)." },
         reason: { type: "string", maxLength: 2000, description: "What failed, recorded on each ticket. Optional but strongly recommended: the rebuild reads it." },
         cause: { type: "string", enum: rework.CAUSE_KEYS, description: "Why it goes back. Several reasons: the first of these that applies." },
         category: { type: "string", enum: FAILED_TESTING_CATEGORIES, description: "The kind of miss. Default 'Other'." },
@@ -4064,7 +4126,7 @@ const TOOLS = [
     async run(args, session) {
       const projectId = String(args.projectId || "");
       const ids = [...new Set((Array.isArray(args.itemIds) ? args.itemIds : []).map((x) => String(x || "").trim()).filter(Boolean))];
-      if (!ids.length) return toolError("itemIds must name at least one Ready for Testing ticket. This tool never fails 'everything' — get_ready_for_testing_board shows the ids.");
+      if (!ids.length) return toolError("itemIds must name at least one Ready for Testing or Approved for Deployment ticket. This tool never fails 'everything' — get_ready_for_testing_board and get_approved_for_deployment_board show the ids.");
       if (ids.length > 50) return toolError("At most 50 tickets per call.");
       const cause = rework.causeKey(args.cause);
       if (!cause) return toolError(`Nothing was sent back. cause must say why, as one of: ${rework.CAUSES.map((c) => `${c.key} (${c.label})`).join(", ")}.`);
@@ -4082,8 +4144,15 @@ const TOOLS = [
         const it = byId.get(id);
         if (!it) { problems.push(`${id}: not a ticket of this project`); continue; }
         const label = `${id} "${it.title || ""}"`;
-        if (it.status !== "ready-for-testing") problems.push(`${label}: is in ${it.status || "backlog"}, not Ready for Testing`);
+        if (!["ready-for-testing", "ready-to-publish"].includes(it.status)) problems.push(`${label}: is in ${it.status || "backlog"}, not Ready for Testing or Approved for Deployment`);
         else if (it.revertRequested === true) problems.push(`${label}: is already marked for revert`);
+        else if (it.status === "ready-to-publish") {
+          // As the board: an Approved card with nothing to deploy has nothing to
+          // take off, and one that is merging can no longer be stopped.
+          const train = projectSnap.data() || {};
+          if (it.noDeploymentRequired && !it.deployCommit) problems.push(`${label}: needs no deployment, so it is on no train`);
+          else if (it.mergeReady === true || (train.trainStatus === "deploying" && !train.trainHold) || train.trainStatus === "awaiting-human-merge") problems.push(`${label}: its release is being merged now`);
+        }
       }
       if (problems.length) return toolError(`Nothing was sent back. ${problems.join("; ")}.`);
 
@@ -4110,10 +4179,11 @@ const TOOLS = [
       });
       await batch.commit();
 
-      await audit(session, "fail_testing", { projectId, itemIds: ids, count: ids.length, cause, category, reason: reason || null });
+      const approved = ids.filter((id) => byId.get(id).status === "ready-to-publish");
+      await audit(session, "fail_testing", { projectId, itemIds: ids, count: ids.length, cause, category, reason: reason || null, ...(approved.length ? { fromApproved: approved } : {}) });
 
       return textResult({
-        sentBack: true, projectId, count: ids.length, itemIds: ids, cause, category,
+        sentBack: true, projectId, count: ids.length, itemIds: ids, cause, category, ...(approved.length ? { fromApproved: approved } : {}),
         note: "These tickets are back in Backlog. The advisor picks the quickest safe fix for each within 10 minutes; without a decision its commits are reverted off the train and it is rebuilt by itself. Deploy to Main waits meanwhile. This call returns before that — watch the board, or get_backlog_item's reworkLog.",
       });
     },

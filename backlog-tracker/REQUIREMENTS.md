@@ -66,6 +66,8 @@ Cloud Functions, own Hosting site, own IAM/billing; see
   requirementsMd?: string,        // LEGACY: Requirements text, same rule against docs/requirements
   docs?: { [kind: "readme" | "requirements"]: { chars: number, sha256: string, sourceCommit: string | null, updatedAt: timestamp } }, // pointers only; the text is in projects/{projectId}/docs/{kind} below. Writable over MCP (PROJECT_WRITABLE_FIELDS)
   description?: string,           // one or two sentences (max 300 chars) on what the project covers, surfaced by list_projects (set_project_description)
+  deployRefused?: { key: string, reason: string, action: string, retry: boolean, at: timestamp } | null, // 23 Dec 2026 (a1url1yfUzDeQ2TIRPyZ) — what the train held when Deploy to Main was last refused, why, and what clears it; automation-only. See "Fact check before testing"
+  factCheckRequestedAt?: timestamp, factCheckScope?: { itemIds: string[], requestedAt: timestamp }, // the automation asks for the tickets' fact check; starts notifyOnProjectFactCheck. Automation-only
   trainStuckSince?: string | null,       // 16 Nov 2026 (RC6wVNJJcPjNTR5hov9W) — when the train entered a stuck state; automation-only (sweepStuckTrains), cleared when it ends. See "Stuck trains"
   trainStuckReason?: "conflict" | "awaiting-human-merge" | "tests-red-no-culprit" | "locked-unapproved" | "revert-blocked" | null,
   trainStuckEscalatedAt?: string | null, // set once per spell past TRAIN_STUCK_THRESHOLDS; its write posts one notify-webhook message (onTrainStuckEscalated)
@@ -119,7 +121,7 @@ Cloud Functions, own Hosting site, own IAM/billing; see
   deployRoutine?: {                // same shape as notifyRoutine (including firedVia), set by notifyOnProjectReadyToDeploy — see README.md
     status: "in-progress" | "done" | "error",
     firedAt: timestamp,
-    heartbeatAt?: timestamp,       // PH Website: written by the Deploy session when it starts step 3d and after each ticket it applies; the hand-over waits 25 min from the latest one, capped at 2 h from firedAt (trainHandover, functions/train-lock.js)
+    heartbeatAt?: timestamp,       // written by every Deploy session as its first action and at least every 10 minutes through every step (24 Dec 2026; until then only from step 3d on PH Website); the hand-over waits 25 min from the latest one, capped at 2 h from firedAt (trainHandover, functions/train-lock.js)
     lastAppliedItemId?: string,    // PH Website: the last ticket whose WordPress side the session applied, named in the cap note
     // PH Website (JGOn4JkrP6FRwx8L93Q5, 14 Dec 2026): the cap, a stale heartbeat, no fire or no report never hands the train over; the WordPress-side tickets are flagged waiting-on-input and status is set "error" with the reason
     sessionId?: string,
@@ -128,7 +130,11 @@ Cloud Functions, own Hosting site, own IAM/billing; see
     finishedAt?: timestamp,
     errorMessage?: string,
     firedVia?: "member" | "shared" | "owner" | "refused", // "owner"/"refused": a train carrying agent tickets (xFzQgynkoMdV33iWJFZq)
+    account?: string, httpStatus?: number | null, // whose Claude account it fired on, and what the fire call answered (24 Dec 2026)
   },
+  deployClickTrain?: { clickAt: timestamp, key: string }, // the train (card-state.js deployTrainKey) as it was when this click was fired, written with the fire. Pipeline only
+  deployRetry?: { firstClickAt: timestamp, trainKey: string, n: 1 | 2, lastAt: timestamp }, // 24 Dec 2026 (GLSHHTwOUCcuz7VshLUF): a click no session answered, made again by itself. Counts only while lastAt is the current deployNotifyRequestedAt. Pipeline only
+  deploySilence?: { clickAt: timestamp, at: timestamp, message: string } | null, // the refusal written when a Deploy session went silent, until that session's own report replaces it. Pipeline only
   // groomRoutine has the same shape (including firedVia) again, set by
   // notifyOnProjectReadyForGrooming — omitted here only because it predates
   // this schema block; see that function in functions/index.js directly.
@@ -200,11 +206,16 @@ blog post".
 
 `nextRunAt` with no `nextItemId` is the usual state: a run has no ticket until 24
 hours before its start ("The Scheduled panel" → "A recurring run's ticket").
+`scheduleSeries/weekly-blog` may also carry `preparation: string | null`: what a
+session prepared for a coming run that has no ticket yet. The run's draft step reads
+it and sets it back to null; the automation never touches it.
 
 Every member may read it. Only an admin may change it from a browser, and only
 the first group's `frequency`, `enabled`, `paused` and the request times, stamped
-with their own address and the server's time (`firestore.rules`). Nobody creates
-or deletes one from a browser.
+with their own address and the server's time (`firestore.rules`). The board
+automation user, which sessions sign in as, may also write `preparation` (text of
+at most 20,000 characters, or null) and nothing else; no person may write it, an
+admin included. Nobody creates or deletes one from a browser.
 
 **A task made over MCP** (23 Dec 2026, ticket 6BjqQaeN0XKqfcRPYq4w) has `kind:
 "task"` and the same fields, plus `instructions: string` (what each run does),
@@ -272,7 +283,14 @@ copy `public/js/release-groups.js`).
   previewPath?: string,         // 4 Dec 2026 (CymrwmmCMCRjgkQ1adWb) — the card's own test page, repo-relative with any ?query/#fragment ("ph-website/review/index.html?ind=banking"). Handed back by a build session with its patch, or written by the automation when it finds a link set by hand; every landing pins it to the commit instead of guessing. See "Test/preview link"
   previewLinkedPath?: string | null, // 4 Dec 2026 — the page (path and query after the sha) the automation last wrote into this card's githack link, guessed or from previewPath; a link whose page differs from it was changed since (Set test link, dsp-board.yml) and wins over previewPath. Automation only
   previewLinks?: [{ label: string, url: string, kind: "post" | "page", httpStatus: number, verifiedVia?: string, checkedAt?: string, sourceId?: number }], // 14 Dec 2026 (73agiaIxnNmO4OGchNw4) — a PH Website ticket's WordPress drafts, one per post or page changed, checked by its build session; drawn as Preview buttons. Pipeline only. See "Preview links on PH Website tickets"
-  wordpressStep?: { status: "applied" | "not-needed" | "unavailable" | "failed", liveCheck?: "passed" | "failed", deployClickAt: timestamp, at: timestamp, summary?: string, reason?: string, error?: string }, // 14 Dec 2026 (JGOn4JkrP6FRwx8L93Q5) — a PH Website ticket's WordPress step, written by the Deploy session for one Deploy to Main click (deployClickAt = the project's deployNotifyRequestedAt). processDeployTrain merges a PH Website train only when every ticket with a WordPress side has one for this click saying applied with liveCheck "passed", or not-needed with a reason (wordpressStepGate, functions/train-lock.js); otherwise the tickets stay Approved for Deployment, blocked waiting-on-input (blocked.kind "wordpress-step") with the reason. Pipeline only. See ph-website/README.md → "How a deploy works"
+  wordpressStep?: { status: "applied" | "not-needed" | "unavailable" | "failed" | "restore" /* 24 Dec 2026: refused at deploy after it was applied, so the site still shows it; the next Deploy session puts the page back and clears it */, liveCheck?: "passed" | "failed", deployClickAt: timestamp, at: timestamp, summary?: string, reason?: string, error?: string }, // 14 Dec 2026 (JGOn4JkrP6FRwx8L93Q5) — a PH Website ticket's WordPress step, written by the Deploy session for one Deploy to Main click (deployClickAt = the project's deployNotifyRequestedAt). processDeployTrain merges a PH Website train only when every ticket with a WordPress side has one for this click saying applied with liveCheck "passed", or not-needed with a reason (wordpressStepGate, functions/train-lock.js); otherwise the tickets stay Approved for Deployment, blocked waiting-on-input (blocked.kind "wordpress-step") with the reason. Pipeline only. See ph-website/README.md → "How a deploy works"
+  factClaims?: [{ statement: string, urls: string[] }], // 23 Dec 2026 (a1url1yfUzDeQ2TIRPyZ) — every statement about another company the ticket publishes, with its source pages; handed over with the patch, and emptied into factCheck.list once that patch is dealt with. See "Fact check before testing". Pipeline only
+  factCheckNotApplicable?: string | null, // why a PH Website ticket makes none (four words or more); it needs this or factClaims to land. Emptied with factClaims. Pipeline only
+  factCheck?: { id: string, status: "requested" | "passed" | "failed", requestedAt: timestamp, tries: number, pending: string[], pages: [{ url, outcome, reason, doc }], passed: [{ hash, at, model, runId }], unlisted?: string[] /* statements a check found published and not listed, open until a run clears each */, patch?: string /* hash of the files the check was of */, list?: { claims: factClaims, notApplicable: string | null, patch: string | null } /* the list of the last patch dealt with; a deploy reads it */, fire?: { sessionId?, sessionUrl?, error?, at } }, // the automation's record; `passed` stays through rebuilds. Pipeline only
+  factCheckResult?: { checkId: string, model: string, runId: string, at: timestamp, results: [{ hash, result: "pass" | "fail", reason, sources: [{ url, read, supports }] }], unlisted: string[], earlier?: [{ hash, now: "gone" | "listed" | "open", as?: string }] /* one per factCheck.unlisted */ } | null, // the checking run's answer; cleared when it is settled. Pipeline only
+  deployRefusal?: { status: "open", reason: string, cause: string, at: timestamp, stopped?: string } | null, // a ticket refused at deploy for its own content; `stopped` says why it could not be taken off. Pipeline only
+  releaseFix?: { itemIds: string[], setBy: string, setAt: timestamp } | null, // 25 Dec 2026 (PglMzjEGriViQfHEnC4k) — this Backlog ticket corrects these tickets on the release that is closing, so it may be built while the release is locked and lands on it. Counts only while one of them is on that train; cleared when it lands and when the release merges. Written by the automation user (the Deploy session) or an admin (the card, update_backlog_item). See "A fix for the closing release"
+  releaseFixLanded?: { itemIds: string[], at: timestamp, clearing?: boolean } | null, // what a landed fix named, so one that is sent back is that release's fix again; cleared on merge. `clearing` while the refusals it fixes are still to be cleared, tried again every run. Automation only
   previewNotApplicable?: string | null, // 14 Dec 2026 — why a PH Website ticket has nothing to preview (a snippet-only change); without it or a working previewLinks entry its patch does not land. Pipeline only
   previewState?: "rebuilding" | "ready" | "stale" | null, // lmdwsP5ElY5Oh12N9Fex — whether a link that opens a checked-in build (GENERATED_BUILDS) already shows this ticket; null = no generated build, the card behaves as before. Written by run-backlog-automation.js only — see "Test/preview link"
   rebuildRequestedAt?: timestamp | null, // 19 Oct 2026 — when the automation last requested an automatic rebuild of this card; cleared once the request is answered (session started, card moved on) or reported as never started. Automation only
@@ -282,7 +300,7 @@ copy `public/js/release-groups.js`).
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
   foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns (projects.ownedPaths). A warning, never a refusal. Automation-only.
   rebuildAfterRevert?: boolean,        // sent back to be put right: the advisor is asked first (see "The advisor takes every send-back first"), and without a quicker route a rebuild is queued once this card's commits are off the train: automatic send-backs, the board's Failed testing (not "Blocking a release, not a rebuild") and the MCP fail_testing tool
-  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable" }, // 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
+  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable", account?: string, httpStatus?: number | null, detail?: string | null, deferred?: boolean }, // `httpStatus` and `detail` are what the fire call answered (24 Dec 2026), never a token or the fire address (safeFireText); `deferred` is a fire not attempted because an earlier one of the click got a 429. 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
   buildAttemptId?: string,      // 14 Nov 2026 — the id of the build attempt this card is waiting on: notifyOnProjectReadyForReview writes a fresh one (16 hex chars, also on lastFire.buildAttemptId) each time a fire starts a session, and the fire text carries it. A failed fire leaves the earlier one current. Automation/function only — see "Heartbeats and build attempts"
   patchAttemptId?: string | null, // 14 Nov 2026 — the attempt id a build session hands its patch back under (same PATCH as patchFiles). processApplyPatch refuses the patch when it differs from buildAttemptId, and clears it when a patch lands. Automation only
   kanbanBlocks?: string[],      // 13 Dec 2026 (yrjTyVBTfy09asCsoxqN) — Staff Kanban tickets (PH-n) that are blocked by this one ("is blocked by" links); server-written by functions/kanban-deps.js. Each is locked until this ticket is Merged to Main (Live). See kanban-staff-board/REQUIREMENTS.md → KB-TASK-5b
@@ -346,7 +364,7 @@ copy `public/js/release-groups.js`).
   triageDecision?: { triageId: string, route: string, cause: string, reason: string, model: string, decidedAt: timestamp, docs?: [{ path, find, replace }], baseSha?, commit?, test?: { file, name }, evidenceRunId?, fix?: { file, wrong, right, test }, plan? }, // the advisor's, written by its session. Pipeline field
   fixNote?: { file?, wrong?, right?, test?, plan?, problem?, evidence?, at } | null, // what the next build is told; cleared when it lands. Pipeline field
   advisorOwned?: { since: timestamp, sendBacks: number }, // from the 2nd counted send-back. Pipeline field
-  lastFailureReason?: { category: string, cause?: string, causes?: string[] /* a review, one per finding */, summary?: string, text: string, action: "failed-testing" | "ejected-from-train" | "review-kickback", at: timestamp, who?: string, run?: { id, workflow, url, sha, attempt } /* the failing train test */, wasApproved?: boolean }, // XJoASicLGefL5c9fronl — structured reason from the most recent Failed testing/Eject from train; see "The deployment train" below. Never cleared automatically — only meaningful while status is "backlog"
+  lastFailureReason?: { category: string, cause?: string, causes?: string[] /* a review, one per finding */, summary?: string, text: string, action: "failed-testing" | "ejected-from-train" | "review-kickback" | "refused-at-deploy", at: timestamp, who?: string, run?: { id, workflow, url, sha, attempt } /* the failing train test */, wasApproved?: boolean }, // XJoASicLGefL5c9fronl — structured reason from the most recent Failed testing/Eject from train; see "The deployment train" below. Never cleared automatically — only meaningful while status is "backlog"
   followUpOf?: string,          // id of the Ready for Testing ticket whose tester asked for "something more" (Failed testing → "It works, but I want something more"); the original stays on its train, this new ticket waits in Backlog. Not a pipeline field
   ejectedFromTrain?: boolean,   // FVrOIVAAp46NdcgGovMW — set by ejectFromTrain(), distinguishing an explicit release-unblocking eject from an ordinary Failed testing reject in the card's history; see "The deployment train" below
 
@@ -462,6 +480,13 @@ applies only to a project with no `repoFolder` at all.
 Offers`, `Product Assets`, `HQ Admin`, `Retail Admin`, `PH Website`,
 `Backend / Infrastructure`, `Uncategorised`.
 
+`systemStatus/routineStarts` `{routines: {<id>: {kind: "build" | "deploy", account, label,
+openedAt, since, lastTryAt, tries, cause, action, fails: [{itemId, projectId, model, n,
+firstAt, lastAt, status, message}], starts: {<model>: timestamp}}}}` — which Routines are
+not starting sessions (24 Dec 2026). Written only by `sweepRoutineStarts`
+(`run-backlog-automation.js`), read by the board and `get_pipeline_health`. See "Sessions
+that cannot start".
+
 `systemStatus/docsSync` — state of the board docs sweep that syncs every
 project's repo documents whenever `main` moves (members can read it; only
 the automation writes it): `{ lastSyncedMain: string | null, attemptedMain:
@@ -512,8 +537,10 @@ in three files to add anyone.
 - The account owner is an admin by the `owner: true` custom claim on their
   Firebase Auth user (`isOwnerAccount()` in the rules, `isOwnerEmail()` in
   `functions/mcp-server.js`, `isOwnerUser()` in `auth-gate.js`), so an empty
-  or mis-edited collection can never lock everyone out. The claim is
-  optional — admins are ordinary `role: "admin"` rows — and is set only if
+  or mis-edited collection can never lock everyone out. Administering the
+  console does not need the claim — admins are ordinary `role: "admin"` rows —
+  but the Answer Engine's review ticket and the owner's decision on a held
+  answer do (24 Dec 2026; "The one review ticket"). It is set only if
   the `CONSOLE_OWNER_EMAIL` / `CONSOLE_OWNER_ALIASES` repository secrets are
   (`scripts/set-owner-claim.js`). Before every rules deploy that script
   checks someone can still administer the console (an owner claim or an
@@ -917,6 +944,10 @@ for Testing") until a person sent the newcomer back.
   deploy is under way.
 - Rules: `functions/deploy-queue.js` → `lateArrivalAction`;
   `deferredBuildOutcome` leaves a held patch alone.
+- **A fix for this release lands on it** (25 Dec 2026, `PglMzjEGriViQfHEnC4k`):
+  a ticket whose `releaseFix` names a ticket on the train is not a late arrival.
+  It is held, with the same note, only while the merge is under way or a Deploy
+  session is still checking the train. See "A fix for the closing release".
 
 ### Deploy queue (wPoSOXfp8Em06Vzp3Cz7, 15 Nov 2026)
 
@@ -1038,6 +1069,19 @@ entry lasts one check unless the gap widens again; it also goes when none of the
 AI answers showed in the next check. The gap over the last four checks is the target to
 beat, and never decides this. Rules: "The weekly fixes ticket". Shown to whoever may open the
 Conversion Funnel; over MCP to an admin.
+
+It also lists each **Routine whose sessions do not start** (24 Dec 2026; `startAttention`
+in `card-state.js`, from `systemStatus/routineStarts`, which has a small listener of its
+own), one row per Routine with the likely cause. Open goes to a project it failed for.
+Rules: "Sessions that cannot start".
+
+It also says when **answers wait for the account owner and no account is marked as one**
+(24 Dec 2026; `ownerAttention` in `card-state.js`, from `noOwner {since, count}` on
+`consoleConfig/siteQuestionsReview`, which has a small listener of its own): how many wait,
+that nobody can approve them, and how to fix it (the `CONSOLE_OWNER_EMAIL` repository secret
+and the Deploy backlog-tracker workflow with `force`, or `scripts/set-owner-claim.js`). Open goes to the Answer Engine filtered to
+Needs you. It waits on an approver, so "Waiting on me" shows it to admins. Shown to whoever may
+open the Answer Engine; over MCP to an admin. Rules: "The one review ticket".
 
 ### Stuck trains (RC6wVNJJcPjNTR5hov9W, 16 Nov 2026)
 
@@ -1824,8 +1868,9 @@ the repository: `handleSendBack` and below it in `run-backlog-automation.js`, an
   (`revertRequested` with `rebuildAfterRevert`): a review kick-back, a train test,
   a person's Failed testing, MCP `fail_testing`. And a patch that clashes with
   another ticket as it lands (`from: "landing"`). Not: "Blocking a release, not a
-  rebuild", Eject from train, a card riding on another ticket's commit, and the
-  other landing refusals (a migration number clash, an unfilled section, a missing
+  rebuild", Eject from train, a ticket refused at deploy for its own content (it
+  comes off at once, so the release does not wait: "Fact check before testing"),
+  a card riding on another ticket's commit, and the other landing refusals (a migration number clash, an unfilled section, a missing
   document), which are rebuilt at once as before.
 - **Asked once, held meanwhile.** Whoever sends the ticket back writes what they
   always did. The automation records the request (`triage`), leaves the commits on
@@ -1965,6 +2010,10 @@ screen names the 2 as the blocker. Those 2 cards are sitting visibly in
 Ready for Testing with their own CTAs, which is the board telling the story
 without new copy. Revisit only if people actually get stuck.
 
+**After a refusal it is not shown again until something on the train changed**
+(23 Dec 2026): the line under the header gives the reason and what clears it
+instead. See "Fact check before testing" → "Not offered again".
+
 **The Backlog locks at first approval, not at first test** (`trainLocked`).
 While tickets sit only in Ready for Testing nothing has been committed to,
 so builds continue and new tickets may join the branch — everything on it
@@ -1974,6 +2023,48 @@ no new ticket can join this release. Finish what's left in Ready for
 Testing (approve it, or reject it, which takes it off the branch), and
 Deploy to Main appears. On merge the branch is reset to `main`,
 `trainLocked` clears, and Ready for Dev returns.
+
+### A fix for the closing release (25 Dec 2026, ticket `PglMzjEGriViQfHEnC4k`)
+
+On 24 Dec 2026 a PH Website release was refused over three sentences. The
+correction was filed as a ticket, but a locked release holds every build and
+every finished patch, so the correction waited for the release and the release
+for the correction. A Backlog ticket can now be marked as a fix for the release:
+`releaseFix {itemIds, setBy, setAt}` names the tickets on it that it corrects.
+
+- **Who sets it.** The Deploy session, on a correction it files when it refuses a
+  deploy (ROUTINE_INSTRUCTIONS.md → the Deploy flow, step 2e); an admin, from
+  **Fixes this release** on the card; an admin's agent, with
+  `update_backlog_item`. Nobody else can (`firestore.rules`).
+- **When it counts.** Only while at least one ticket it names is on that train
+  (in a release group, the group's), checked each time it is used, and never
+  while the merge is running (`card-state.js` → `isReleaseFix`,
+  `passesTrainLock`). Every other ticket is held exactly as before.
+- **It can be built.** `send_to_build`, scheduled starts and automatic rebuilds
+  let it through. The card gets its own **Ready for Dev**; the project header's
+  stays hidden. One filed by the Deploy session carries `buildAfterTrain` and
+  starts by itself (`sweepDeferredBuilds`). It does not queue behind a built patch
+  that is held for the next release: that patch waits for this release, and this
+  release for the fix (`queueReleasePlan`).
+- **It joins the release.** Its patch lands on the closing train and the card
+  goes to Ready for Testing with its tests and review, like any ticket. While
+  the merge is under way, or a Deploy session is still checking, it is held.
+- **The refused ticket stays on.** A ticket with a fix is not taken off by
+  itself, and the rest does not deploy without the fix; the release says what
+  it waits for.
+- **When it lands,** each ticket it names loses its refusal (`deployRefusal`, or
+  a `blocked` flag of kind `wordpress-step`), with one comment. Other tickets
+  keep theirs. Statements that failed the fact check leave that ticket's list
+  (kept in `factCheck.corrected`): the fix's own words were checked with the fix,
+  and the Deploy session looks that the old ones are gone. `trainNote` says the
+  release waits for the fix, and the train reads "Release locked · <fix> not
+  approved yet". This is so with or without a commit of its own: a fix carried by
+  another ticket's commit counts as landed too. If what it corrects is already on
+  main, the refusal is cleared the same way and Deploy to Main is offered at once.
+- **Then Deploy to Main is offered again,** once the fix is approved. Tickets
+  approved earlier stay approved.
+- **Sent back,** it is that release's fix again (`releaseFixLanded`), so its
+  rebuild is not held either. Both marks are cleared when the release merges.
 
 Without this the train never closes: an agent finishes ticket 11 while the
 first 10 are being tested, its card appears in Ready for Testing, and the
@@ -2122,6 +2213,41 @@ project, locked or not) — and
 `deployCommit` is an ancestor of the branch) and step 2 (nothing still in
 testing) before merging. A consumed click is stamped
 `deployRequestHandledAt` so it can never re-arm the train.
+
+**A PH Website click nobody served is made again by itself** (24 Dec 2026,
+GLSHHTwOUCcuz7VshLUF: the click of 11:02 got no session and the release waited
+eight hours for another click). It repeats a click a person made; no gate is
+removed.
+
+- **When**: no Deploy session ran 5 minutes after the click, its fire failed
+  with no session, or a session sent no heartbeat 25 minutes after the fire.
+  Nothing was written to the site in any of these. A session that did send a
+  heartbeat and then went silent is flagged as before ("WordPress step may be
+  incomplete"), and a second session is never started beside it.
+- **How often**: at most twice, 10 minutes apart (`deployRetryPlan()` in
+  `functions/train-lock.js`; `retryUnservedClick` in
+  `run-backlog-automation.js`). Then the tickets are flagged with the same words
+  as before, and "Deploy sessions are not starting" is under Needs attention.
+- **Only for the same train head**: the tickets, commits, approvals and flags
+  recorded with the click (`deployClickTrain`). If any has changed, nothing is
+  fired and the tickets are flagged.
+- **Never two sessions on one site**: the new click is written only if the
+  project is exactly as it was read, so a heartbeat, a report or a person's
+  click that lands meanwhile wins. Every Deploy session is told which click it
+  was started for, and stops without writing when it is no longer the current
+  one.
+- `deployNotifyRequestedByEmail` is kept, so an agent ticket still deploys only
+  under its owner's account; a click refused for that reason is not repeated.
+  `deployRefused` is not touched. A person's new click starts the count again.
+- `trainNote` says the click was made again and that nobody has to click.
+
+**One reason at a time** (24 Dec 2026). When a Deploy session reports after its
+release was flagged for silence, its report replaces `trainNote`,
+`deployRefused` and the flags the pipeline put on the tickets, so the header and
+the cards say the same thing (`deploySilence`, `lateDeployReport()`,
+`replaceSilenceWithReport`). A flag the session or a person set is left alone.
+Assumed: a late "done" does not merge by itself, because its click was used up;
+the header and the cards ask for a new click.
 
 **A Deploy to Main click never strands a release that is already going**
 (23 Dec 2026: a click four seconds after the pipeline had resumed the same
@@ -3192,6 +3318,10 @@ REST API is reachable with a plain `curl`, no service account needed.
     is asked to look (whoever approves the project's Deploy to Main).
   - `build-silent:<buildAttemptId>` — the 75-minute "hasn't reported back"
     and the "never reported back. Starting it again" of one build attempt.
+  - `build-not-starting:<when it entered Backlog>` — every try of a build
+    whose session never sends a heartbeat, or whose rebuild request never
+    starts: one note per stay in Backlog, updated in place (24 Dec 2026; it
+    was one per attempt, about 20 on a ticket in a night).
   - `revert:<oldest deployCommit>` — one revert request: taken off, blocked
     (a changed blocker updates the note), no longer needed. A re-patch that
     lands identical to the train while that revert is pending clears
@@ -4892,11 +5022,14 @@ train and blocked, packaged, already-building or non-Backlog tickets);
 Deployment with the approver stamped and `trainLocked` set (refuses tickets
 not in Ready for Testing or marked for revert, and tickets whose train tests
 are not green unless `acknowledgeTests` is true). **`fail_testing`** (25 Oct 2026)
-is the board's Failed testing → send back for named Ready for Testing tickets,
+is the board's Failed testing → send back for named Ready for Testing tickets
+and, since 23 Dec 2026, Approved for Deployment ones,
 admin only, with a required `cause` (23 Dec 2026): status `backlog`, `revertRequested`, `lastFailureReason`, a note
 and `rebuildAfterRevert` (the advisor picks the quickest safe fix; without one, reverted and rebuilt by itself); it
-refuses any ticket not in Ready for Testing or already reverting, writing
-nothing, and logs the reason to `mcpAuditLog`. These refuse the whole call
+refuses any ticket in another column, already reverting, with nothing to deploy
+or whose release is being merged, writing
+nothing, and logs the reason to `mcpAuditLog` (`fromApproved` names the ones that
+were approved). These refuse the whole call
 on any failing ticket and log to `mcpAuditLog`; no MCP tool moves a card any
 other way. `approve_deploy_to_main`
 (`board.write` **and the `admin` role**, since 27 Sep 2026) fires the exact same trigger the
@@ -5165,6 +5298,149 @@ Tests: `test/preview-links.test.mjs` (both readers agree, the guard), console-cl
 "a PH Website ticket shows one Preview button per draft…" and "…a snippet-only ticket
 says why".
 
+## Fact check before testing (23 Dec 2026, ticket `a1url1yfUzDeQ2TIRPyZ`)
+
+On 23 Dec 2026 a PH Website ticket failed its fact check at the second and third
+Deploy to Main click, after testing and approval. Every other approved ticket on the
+train waited behind it, the session that checked could not open a single vendor site, and
+the same button came back each time. Four rules now hold.
+
+### Statements are checked before Ready for Testing
+
+- **What.** Every statement about another company that a ticket publishes, with the
+  pages it rests on: `factClaims [{statement, urls}]`, handed over with the patch. A PH
+  Website patch needs that list, or `factCheckNotApplicable` with a reason of four words or
+  more; any other project may give one. Rules: `functions/fact-check.js`.
+- **When.** `processApplyPatch` → `factCheckAllowsLanding`, before the ticket is put on
+  the train. The patch stays ready and the card reads "Built · its facts are being
+  checked". A patch that waits for the next release is checked meanwhile.
+- **Every source address exists.** The automation opens each page first. One that does not
+  exist (404, 410, no such site, a page that says it was not found) refuses the patch at
+  once, before a session is started. The build session checks them too, before packaging.
+- **By another run.** `notifyOnProjectFactCheck` starts one session per ticket
+  (ROUTINE_INSTRUCTIONS.md → "The Fact Check flow"). It writes only `factCheckResult`,
+  which starts the automation at once. An answer is not used when it comes from the
+  building run or a model below Claude Opus, names no run, or skips a statement.
+- **What a pass takes.** The run says pass, it read every page the statement names, and
+  each one supports it. **A source nobody read does not pass**, and search results never
+  stand in for one. A statement the ticket publishes but leaves off the list fails too.
+- **A failed check stays open** (24 Dec 2026). A statement found missing from the list is
+  kept on `factCheck.unlisted`. Handing over the same list again does not land it: another
+  run has to say, for each one, that the patch no longer publishes it, or which listed
+  statement it now is, and that one has to have passed. Nothing lands while the last check
+  failed.
+- **A list belongs to its patch** (24 Dec 2026). `factClaims` and `factCheckNotApplicable`
+  are emptied into `factCheck.list` when the patch lands, is refused or is sent back, with
+  a hash of the patch's files. A later patch sends its own or is refused; only the very same
+  files again may use the earlier one.
+- **Other content is read again** (24 Dec 2026). When a patch is not the one last checked, a
+  separate run looks for statements off the list, even if every listed one has passed. The
+  ones that passed are not judged again. The same change the advisor puts back
+  (`triage.reland`) is not compared: it was built and checked before.
+- **A fail** refuses the patch and rebuilds it with the statements and reasons in its fire
+  text. Those that passed stay passed: a pass is kept (by hash) for the exact words and
+  pages, through rebuilds.
+- **No answer** in 30 minutes, or a session that could not start: asked again, and after
+  three tries every 6 hours. It never lands unchecked, and it never asks a person.
+- **A deploy checks again only what changed.** The Deploy session looks for statements
+  with no pass for the words they have now (`scripts/fact-check.js pending`);
+  `processDeployTrain` looks again before it merges (`noTicketRefused`). When the Deploy
+  session's own check has a failure or a statement off the list, the automation writes
+  `deployRefusal` with exactly those as the reason, whatever the session reported, so the
+  ticket comes off and the rest deploys (24 Dec 2026). After an "error" report nothing is
+  handed over to `processDeployTrain`, so `sweepDeployRefusals` finds that check itself
+  (`factCheckResult.checkId: "deploy"`) once the session has stopped. A check that found
+  nothing is only settled.
+- **A deploy judges what is on the release** (24 Dec 2026). While a new patch waits to land
+  (`patchReady`), `factClaims` is that patch's list; the deploy reads `factCheck.list`.
+- The Answer Engine's questions keep their own gate (MCP.md → "The fact check gate").
+
+### One refused ticket never holds the release
+
+A Deploy session that refuses a ticket **for its own content** (a statement that fails, a
+live check that fails because of the ticket) writes `deployRefusal {status: "open", reason,
+cause, at}` on that ticket alone, and reports the deploy as "error". Once the session has
+stopped, the automation (`sweepDeployRefusals` → `takeRefusedOff`) takes over:
+
+- **It comes off by itself.** Its commits are reverted, it goes to Backlog with the reason
+  (`lastFailureReason.action: "refused-at-deploy"`, one counted send-back) and is rebuilt
+  with that reason as its brief, once the release has merged. The advisor is not asked
+  first: that would hold the release.
+- **The rest is deployed** with no new click: the same request is made again
+  (`deployNotifyRequestedVia: "pipeline"`, for the person who clicked), so a Deploy session
+  checks the new head and applies a PH Website train from it. Only when every ticket left
+  is approved.
+- **It stops when another ticket is built on it**: one that names it under "Builds after",
+  one whose change rode in on its commit, or one whose lines make the revert conflict (tried
+  first, never pushed). Nothing is reverted or deployed. The card, the header and
+  `trainNote` name that ticket and say to send it back too; once it is off, the rest carries
+  on by itself.
+- **Or it is fixed forward** (25 Dec 2026, `PglMzjEGriViQfHEnC4k`): the card, the header and
+  `trainNote` also say "file a fix for this release". A refused ticket that a fix names stays
+  on the release until the fix lands. See "A fix for the closing release".
+- **When its WordPress side was live already** (24 Dec 2026): a revert changes the branch, not
+  the website. The card and `trainNote` say the website still shows the change, and its
+  `wordpressStep` becomes `status: "restore"`. The next deploy request names the ticket and
+  that Deploy session puts the page back from its snapshot before it applies anything
+  (ROUTINE_INSTRUCTIONS.md → the Deploy flow, step 3d). This covers a record of a click since
+  the ticket was approved; one from an earlier release is left alone.
+
+### Not offered again after a refusal
+
+Each refusal of a train whose tickets are all approved writes `projects/{id}.deployRefused
+{key, reason, action, retry, at}`, a missing branch on GitHub included. (With a ticket still
+in testing, or none left, the button is not there to begin with.) `key`
+is the train as it was: its tickets, commits, approvals and flags. While the train still
+matches it, the board does not draw Deploy to Main and `approve_deploy_to_main` refuses;
+the header line, the card and the tool say why and what clears it
+(`card-state.js` → `deployWithheld`). A ticket sent back, rebuilt or approved again, or a flag
+cleared, brings the button back. So does a fix for the release, once it has landed and is
+approved (25 Dec 2026).
+
+**Nothing is fixing it** (25 Dec 2026): a refused release with no fix under way and no ticket
+sent back for it reads "Deploy refused · nothing is fixing it" after one hour, on the board, under
+Needs attention and in `get_pipeline_health`, with the way out: file a fix for this release, or
+send the refused ticket back. A fix that is marked but was never sent to build does not count;
+the line then says to send it (`trainStuckReason` → `deploy-refused`).
+
+`retry: true` is a refusal that says nothing about the train: no Deploy session ran, it
+stopped reporting, or its records belong to an earlier click. Clicking again is what clears
+it, so the button stays. A Deploy session sets `deployRoutine.retry: true` itself when what
+stopped it was outside the tickets. A deploy parked on a merge conflict is not offered
+either: it carries on by itself when `main` or the branch moves, and its `trainNote` says so
+instead of asking for another click.
+
+### Reading a vendor page
+
+`functions/source-pages.js` reads one public page and returns its words. No setting in any
+cloud environment has to change: the automation calls it directly, and a session asks
+through Firestore, which it already reaches (`scripts/source-read.js` writes
+`sourceReads/{id} {url}`; `onSourceReadRequested` answers on the same document).
+
+- **Only listed sites**, `functions/source-hosts.json` and their subdomains. The list is a
+  repository file, so a change to it is reviewed and approved like any other. No session can
+  widen it.
+- **https GET only**, nothing of the caller's sent, each redirect checked again, only public
+  addresses (the connection goes to the address that was checked), at most 3 MB, 20 seconds and
+  4 redirects, text only.
+- **Only the board's automation user** may ask (`firestore.rules`), and only the server
+  writes an answer. Each read is logged.
+- Outcomes: `read`, `missing`, `unread` (a bot wall, an error, not a page), `refused`.
+  Only `read` can support a statement.
+
+Assumed: a read service, not vendor domains allowed in the PH Website cloud environment (that
+would need a person for each new vendor, and would open them to a session holding the WordPress
+login). Asked through Firestore, not a web address of its own, so nothing new is public. The
+check sits before the ticket lands, not in the review after it. A ticket that lists no
+statements is not held at deploy, so tickets built before this are unaffected. The list is
+emptied by the automation rather than stamped by the build session, so a session that sends
+nothing is caught without having to say so.
+
+Tests: `test/fact-check-flow.test.js` (the ticket's Test steps 1, 2, 3 and 6, on the real
+automation, and "rebuild (a)" to "rebuild (e)" for the rules of 24 Dec 2026), `test/fact-check.test.js`, `test/source-pages.test.js`,
+`test/card-state.test.mjs`, `test/mcp-server.test.js`, `test/notify-fanout.test.js`,
+`test/train-lock-trigger.test.js`, console-click "Deploy to Main refused: no button…".
+
 ## Non-GitHub deployment targets (Elementor / WordPress)
 
 A project's `deployTarget` is `github` (default; every existing project) or
@@ -5346,7 +5622,8 @@ board code that fires the Routines, before a session starts
 - **On the card**: `backlogItems.preflight` `{model, source, reason, video,
   fallbackFrom, buildAttemptId, at}` (`source`: `video-rule`, `fallback`,
   `person`, `pre-flight`) and one note per fire, "[pre-flight] Model for this
-  build: … Why: …". `lastFire.model` is the picked model.
+  build: … Why: …" (while no session starts, one per model and no more:
+  `preflight.noted`, 24 Dec 2026). `lastFire.model` is the picked model.
 - **Review and refine, the session's first step**: every build fire carries
   `=== ADVISOR PRE-FLIGHT ===` (`preflightBlock`). The session asks the Fable
   advisor (or reviews itself when Fable is unavailable) for a short review
@@ -5382,11 +5659,60 @@ board code that fires the Routines, before a session starts
 - **The notice** shows as the card's line ("Waiting for a Fable 5.2 run ·
   tried again by itself" or "Build not started · tried again by itself",
   `cardState` state `start-notice`) until a session for the ticket sends a
-  heartbeat. It waits on the automation, not on a person, and is listed in
-  Needs attention only after a day (22 Dec 2026).
+  heartbeat. It waits on the automation, not on a person. A ticket waiting
+  for Fable is listed in Needs attention only after a day (22 Dec 2026). A
+  build that does not start is never listed there per ticket: its Routine is,
+  once and within the hour (24 Dec 2026, "Sessions that cannot start" below).
 - **Old flags**: a Backlog card still flagged `model-unavailable` is cleared
   and queued by `sweepModelWaits`, with a note.
 - Tests: `test/build-preflight.test.js`.
+
+### Sessions that cannot start (24 Dec 2026)
+
+Ticket GLSHHTwOUCcuz7VshLUF. On 24 Dec two tickets were fired about 20 times
+each over 13 hours. Every fire was accepted and gave a session id; no session
+ever sent a heartbeat, because the Routines were set to Claude Fable and its
+usage limit was used up. Each try left its own notes and nothing was listed
+under Needs attention. Rules: `functions/routine-starts.js` (pure). Applied by
+`sweepRoutineStarts` (`scripts/run-backlog-automation.js`), just before
+`sweepSilentBuildSessions`.
+
+- **A failed start** is a fire that made no session (an error, or no id), or an
+  accepted fire with no first heartbeat within 6 minutes. A session id alone is
+  not a start. A usage-limit stop, a scheduled time, a closing release, a flagged
+  ticket, an owner-only refusal and a fire put off after a 429 are waits, not
+  failed starts.
+- **One entry per Routine under Needs attention**, on the Dashboard and in
+  `get_pipeline_health` (`kind: "routine"`), after 3 failed starts in a row on
+  one ticket or failed starts on 2 tickets within an hour: "Builds are not
+  starting · since <time> · <n> tries" (or "Deploy sessions are not
+  starting"), waiting on a decision, with the cause and the next thing to do.
+  It is updated in place. The console's shared Routine and its Advanced (Opus)
+  Routine are one entry with two models, because the pre-flight moves a ticket
+  between them; a project's own Routine and a member's own are one each. An
+  admin sees every entry; anyone else sees their own Routine's.
+- **It clears** with the first session that starts (its first heartbeat, or a
+  report). If another model has failed often enough by itself, the entry stays
+  and names it: "Advanced (Opus) does not start; Standard does." It also goes
+  when its tickets have left Backlog, or after a day with no try.
+- **The cause**: what the fire call answered (401 or 403 the token, 404 the
+  Routine, 429 the limit on starts, anything else as it came), then a Claude
+  usage limit in force on the same account, whatever model it names, then the
+  model that does not start. Otherwise the board says it cannot read why and
+  lists the checks: the model and its usage limit, the token, the environment.
+- **A plain 429** counts towards the three in a row, not towards the two
+  tickets: it hits a whole click at once and clears in minutes.
+- **On the card**: one retry note, updated in place ("One note per event"), and
+  one "[pre-flight]" note per model, however many tries.
+- **Never a token or fire address** in a note, a log or a stored answer
+  (`safeFireText`).
+- Assumed: a Deploy session that sends no heartbeat within 6 minutes counts as
+  a failed start straight away, so three tries of one click are listed inside
+  the hour. Handing the release over, trying again and flagging still wait the
+  25 minutes.
+- Tests: `test/routine-starts.test.js`, `test/notify-fanout.test.js`,
+  `test/card-state.test.mjs`, `test/mcp-server.test.js`, and the "Sessions that
+  cannot start" scenario in `test/ui/console-click.test.mjs`.
 
 ### Claude usage limits (22 Dec 2026)
 
@@ -5409,7 +5735,10 @@ restart by itself once the limit lifts. Rules: `functions/usage-limits.js`
     and the reason shows only on claude.ai. That is silence: the card says
     "Build not started", never "Usage limit reached". The exact wording of a
     refusal under a usage limit is not documented, so the start of any refusal
-    is kept in `lastFire.detail`.
+    is kept in `lastFire.detail`, with its status in `lastFire.httpStatus`.
+  - a refused **Deploy** fire is read the same way (24 Dec 2026): the limit is
+    recorded for that Claude account, so its builds stop with the tag, and the
+    project's Deploy to Main error starts "Usage limit reached".
 - **One cap per Claude account and model**, in `systemStatus/usageLimits`
   (`caps.{id}`: `{account, model, resetsAt, detectedAt, source, text, probes,
   nextProbeAt, probe, liftedAt}`). A limit that names no model holds every model of that
@@ -5828,8 +6157,9 @@ generated copy), the page in `public/js/schedule-panel.js`.
   task. A run's ticket found waiting more than 24 hours ahead (made under the
   earlier rule, or left behind by a change of day or a resume) is withdrawn:
   archived with a comment, counted neither as a run nor as a missed one, and made
-  again a day before the start. A ticket a person gave another time by hand, a
-  flagged one and a paused task's are left alone. A one-off ticket is the
+  again a day before the start (the weekly blog post's is the same ticket brought
+  back: "The weekly blog post" → "The next run's ticket"). A ticket a person gave
+  another time by hand, a flagged one and a paused task's are left alone. A one-off ticket is the
   person's own ticket and is not affected: it waits in the panel as before.
 - **On the board or in the panel, never neither.** `scheduleWaiting` is the one
   test: in Backlog, with a start time, not building and not built. The column,
@@ -6220,11 +6550,29 @@ run".
   archived), `not-approved`, `missed` (the draft step reported no post or no
   approval ticket, broke, or did not start before its go-live time; or the publish
   step did not schedule the post) or `cancelled` (the series was switched off
-  before it started). In the Scheduled panel a `not-approved` run shows as Missed
+  before it started, or the ticket was only withdrawn: `withdrawnAt`). In the Scheduled panel a `not-approved` run shows as Missed
   with that reason, and the next ticket carries `startNotice {kind:
   "weekly-missed"}`.
-- **Next week's ticket** is created as soon as this week's run has started, so the
-  panel always shows a next time. Pausing or removing the series holds or cancels
+- **The next run's ticket** is made 24 hours before its start, never earlier (24 Dec
+  2026, ticket xiu0ADsPwCrGYTjnLMb3; the rule of "The Scheduled panel" → "A
+  recurring run's ticket"). Until then the run is `nextRunAt` on the series record,
+  with `nextItemId` null, which the panel shows (`nextPlanned`, `nextDue`). If the
+  automation was away for that whole day the ticket is still made, late; past its
+  post's go-live time it is recorded as missed at once and no draft is started.
+- **A ticket found waiting more than 24 hours ahead is withdrawn**: archived with a
+  comment, `weeklyCheck.state: "cancelled"` and `withdrawnAt`, neither a run nor a
+  missed one. A day before the next run the **same ticket** comes back (`reviveFor`):
+  in Backlog, open, with that run's time and title. So its comments, agent context
+  and history are never copied and cannot be lost, and one run never has two
+  tickets. It stays away while the series is off or paused. Left alone: a flagged
+  ticket, a paused task's, one a person gave another time and one whose build has
+  been asked for.
+- **What was prepared for a run is used by it.** The draft step reads its ticket's
+  comments and agent context first. A WordPress draft named there is that week's
+  post: no second post, no second approval ticket. Preparation goes on the run's
+  ticket or the series (`preparation`), never on a build ticket that holds the PH Website release
+  until the run (`ROUTINE_INSTRUCTIONS.md` → "The weekly blog run").
+- Pausing or removing the series holds or cancels
   a run that has not started; it never stops a draft that is already waiting for
   approval from being published when approved in time.
 - **Run now** makes one extra run (`weeklyCheck.extra`), refused while a run is
@@ -11476,6 +11824,8 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
     a comment back to the agent. The decision is made with a console sign-in as the
     account owner (`POST /mcp/site-questions/decide`), never over MCP; an approval
     publishes in the same write. How he is asked: "The one review ticket" below.
+    The account owner is the `owner: true` claim, never just an admin row: with no such
+    account a held answer cannot be approved by anyone, and Needs attention says so.
   - **The one review ticket (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz).** Rob, 22 Dec
     2026: it must be very easy to check and confirm.
     - **What is on it** (`ownerQueue`): every question that is held, fact checked and could be
@@ -11491,6 +11841,15 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
       ticket and is written in the transaction that raises it, so two are never open. It is
       worked out again on every write to the bank, after the backfill, after his decisions and
       hourly. Closed or deleted by hand while questions are held, it is raised again.
+    - **No account owner (24 Dec 2026).** When something is on the list and no enabled admin's
+      sign-in carries the `owner` claim, no ticket is raised and none is given to anyone else.
+      The server writes `noOwner {since, count}` on `consoleConfig/siteQuestionsReview` and
+      Needs attention shows it until it is put right, also while an earlier ticket is still
+      open. The first run that finds an owner (the next write to the bank, or the hourly one)
+      raises the one ticket, with its deadline, and drops `noOwner`; it goes too when nothing is
+      on the list. A question not fact checked yet waits for its check, not for the owner, so
+      it does not count. A sign-in lookup that breaks is not a missing owner: it is logged and
+      tried again.
     - **On the ticket** (`public/js/question-review.js`, in place of the description, live from the
       bank): each question with its proposed answer, what changed and the text until now, why it is
       held, what the fact check said, sources, page, and a link that opens it in Support › Answer

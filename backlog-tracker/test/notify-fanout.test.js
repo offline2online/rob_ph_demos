@@ -603,6 +603,110 @@ async function click(db, mod, extra = {}) {
     }
   });
 
+  // A ticket refused at deploy after its WordPress side went live (a1url1yfUzDeQ2TIRPyZ).
+  await test("a deploy request names the pages a refused ticket left on the website, and says nothing when there are none", async () => {
+    for (const left of [true, false]) {
+      const s = seed();
+      s.backlogItems.shipping = { projectId: PID, status: "ready-to-publish", type: "feature", title: "Ships", deployCommit: "c1" };
+      s.backlogItems.gone = { projectId: PID, status: "backlog", title: "Taken off", ...(left ? { "wordpressStep.status": "restore" } : {}) };
+      s.backlogItems.elsewhere = { projectId: "other", status: "backlog", title: "Another project's", "wordpressStep.status": "restore" };
+      const mod = loadIndex(makeFakeDb(s), secrets);
+      const realFetch = global.fetch; const bodies = [];
+      global.fetch = async (url, opts) => { bodies.push(JSON.parse(opts.body).text || ""); return { ok: true, json: async () => ({ claude_code_session_id: "s1" }) }; };
+      try { await mod.notifyOnProjectReadyToDeploy({ params: { projectId: PID }, data: { before: { data: () => ({}) }, after: { data: () => ({ name: "PH Website", deployBranch: "deploy/x", deployNotifyRequestedAt: ts(Date.now()) }) } } }); } finally { global.fetch = realFetch; }
+      const text = bodies.find((t) => t.includes("=== DEPLOY REQUEST"));
+      assert.strictEqual(text.includes('Still on the website from a ticket that was refused at deploy: gone ("Taken off")'), left);
+      assert.ok(!text.includes("elsewhere"));
+    }
+  });
+
+  // ── Sessions that cannot start (GLSHHTwOUCcuz7VshLUF, 24 Dec 2026) ──────
+  const REAL = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/claude_code/routines/trig_0secret/fire", CLAUDE_ROUTINE_TOKEN: "sk-ant-oat01-secret" };
+  const noSecret = (v, where) => { for (const s of ["trig_0secret", "sk-ant-oat01-secret"]) assert.ok(!JSON.stringify(v).includes(s), `${s} in ${where}`); };
+  const echo = `overloaded: ${REAL.CLAUDE_ROUTINE_FIRE_URL} with Bearer ${REAL.CLAUDE_ROUTINE_TOKEN}`;
+  const withStub = async (stub, fn) => { const real = global.fetch; global.fetch = stub; try { await fn(); } finally { global.fetch = real; } };
+  const deploy = (mod, after) => mod.notifyOnProjectReadyToDeploy({ params: { projectId: PID }, data: { before: { data: () => ({}) }, after: { data: () => ({ name: "PH Website", deployBranch: "deploy/x", deployNotifyRequestedAt: ts(Date.parse("2026-12-24T11:02:00.123Z")), ...after }) } } });
+
+  await test("what the fire call answered is kept on lastFire (status, message, Routine, model), never the token or the fire address", async () => {
+    const db = makeFakeDb(seed());
+    const mod = loadIndex(db, REAL);
+    await withStub(async () => ({ ok: false, status: 503, text: async () => echo }), () => click(db, mod, { notifyItemIds: ["a"] }));
+    const f = db.__state.backlogItems.a.lastFire;
+    assert.deepStrictEqual([f.httpStatus, f.status, f.firedVia, f.account, f.model, f.deferred], [503, "retrying", "shared", "shared", "standard", false]);
+    assert.match(f.detail, /^overloaded: /);
+    noSecret(db.__state.backlogItems, "the card"); noSecret(db.__state.projects, "the project");
+    await withStub(async () => { throw new Error(`Failed to parse URL from ${REAL.CLAUDE_ROUTINE_FIRE_URL}`); }, () => click(db, mod, { notifyItemIds: ["a"] }));
+    noSecret(db.__state.backlogItems, "the card after a network error");
+    assert.strictEqual(db.__state.backlogItems.a.lastFire.detail, null, "the answer before is not left behind");
+  });
+
+  await test("ten fires of a build that never starts leave one [pre-flight] note per model, and a session that starts makes the next one news again", async () => {
+    const db = makeFakeDb(seed());
+    const mod = loadIndex(db, secrets);
+    const said = [];
+    const fire = async (model) => {
+      db.__writes.length = 0;
+      db.__state.backlogItems.a.modelFallback = { from: "standard", to: model, at: new Date(), reason: "x", tried: [] };
+      await withStub(fireStub(), () => click(db, mod, { notifyItemIds: ["a"] }));
+      said.push(...db.__writes.filter((w) => w.id === "a" && w.data.notes).flatMap((w) => w.data.notes.items).filter((n) => /^\[pre-flight\] Model/.test(n.text)));
+    };
+    for (let n = 0; n < 10; n++) await fire(n % 2 ? "advanced" : "standard");
+    assert.deepStrictEqual(said.map((n) => n.text.match(/build: ([^.]+)\./)[1]), ["Standard", "Advanced (Opus)"]);
+    assert.strictEqual(db.__state.backlogItems.a.preflight.model, "advanced", "the card still says which model it is on");
+    db.__state.backlogItems.a.buildSession = { attemptId: db.__state.backlogItems.a.buildAttemptId, heartbeatAt: new Date() };
+    await fire("standard");
+    assert.strictEqual(said.length, 3);
+  });
+
+  await test("the Deploy fire asks for a heartbeat first, names its click, and records the train, the Routine and a clean lastAppliedItemId", async () => {
+    const s = seed();
+    s.backlogItems.x = { projectId: PID, status: "ready-to-publish", type: "feature", title: "X", deployCommit: "c1" };
+    s.projects[PID].deployRoutine = { lastAppliedItemId: "older", heartbeatAt: "2026-12-20T00:00:00Z" };
+    const db = makeFakeDb(s); const mod = loadIndex(db, REAL); let text = "";
+    await withStub(async (u, o) => { text = JSON.parse(o.body).text || text; return { ok: true, status: 200, json: async () => ({ claude_code_session_id: "s1" }) }; }, () => deploy(mod));
+    const line = text.split("\n").find((l) => l.startsWith("HEARTBEAT, your first action"));
+    assert.ok(text.indexOf(line) < text.indexOf("Items:"));
+    assert.ok(line.includes("click of 2026-12-24T11:02:00.123Z") && line.includes("every 10 minutes through every step") && line.includes("updateMask.fieldPaths=deployRoutine.heartbeatAt and no other field"));
+    const p = db.__state.projects[PID];
+    assert.deepStrictEqual([p.deployRoutine.status, p.deployRoutine.account, p.deployRoutine.httpStatus, p.deployRoutine.lastAppliedItemId], ["in-progress", "shared", 200, null]);
+    const { deployTrainKey } = require("../functions/card-state");
+    assert.strictEqual(p.deployClickTrain.key, deployTrainKey([{ id: "x", ...s.backlogItems.x }]));
+    assert.strictEqual(p.deployClickTrain.clickAt.toMillis(), Date.parse("2026-12-24T11:02:00.123Z"));
+  });
+
+  await test("a Deploy fire refused for a usage limit is recorded as one and said first; the token and address are kept out", async () => {
+    const s = seed();
+    s.backlogItems.x = { projectId: PID, status: "ready-to-publish", title: "X", deployCommit: "c1" };
+    const db = makeFakeDb(s); const mod = loadIndex(db, REAL);
+    const resets = new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 19) + "Z";
+    await withStub(async () => ({ ok: false, status: 429, text: async () => `You've hit your weekly limit, resets ${resets}. ${echo}` }), () => deploy(mod));
+    const r = db.__state.projects[PID].deployRoutine;
+    assert.match(r.errorMessage, /^Usage limit reached, lifts .* Sydney time\. Routine fire endpoint responded with status 429/);
+    const [cap] = Object.values(db.__state.systemStatus.usageLimits.caps);
+    assert.deepStrictEqual([cap.account, cap.model, cap.resetsAt.getTime()], ["shared", "all", Date.parse(resets)]);
+    noSecret(db.__state, "anything stored");
+  });
+
+  await test("a Deploy session that reports after its release was flagged as silent starts the automation, and its reason is the refusal on record", async () => {
+    const s = seed();
+    s.backlogItems.x = { projectId: PID, status: "ready-to-publish", title: "X", deployCommit: "c1", blocked: { reason: "waiting-on-input", kind: "wordpress-step" } };
+    const at = Date.parse("2026-12-24T19:29:00Z");
+    const silent = { ...s.projects[PID], repoFolder: "ph-website", deployNotifyRequestedAt: "2026-12-24T19:03:00Z", deployRequestHandledAt: "2026-12-24T19:03:00Z", deploySilence: { clickAt: "2026-12-24T19:03:00Z", at: new Date(at).toISOString(), message: "Not merged: silent" },
+      deployRoutine: { status: "error", sessionId: "s1", firedAt: "2026-12-24T19:03:05Z", finishedAt: new Date(at).toISOString(), errorMessage: "Not merged: silent" }, deployRefused: { reason: "Not merged: silent", retry: true } };
+    const report = { ...silent, deployRoutine: { ...silent.deployRoutine, finishedAt: "2026-12-24T19:42:00Z", errorMessage: "A fact check failed" } };
+    s.projects[PID] = JSON.parse(JSON.stringify(report));
+    const db = makeFakeDb(s); const mod = loadIndex(db, { ...REAL, GH_DISPATCH_TOKEN: "gh" }); let n = 0;
+    const event = (b, a) => ({ params: { projectId: PID }, data: { before: { data: () => b }, after: { data: () => a } } });
+    await withStub(async (url) => { if (/dispatches/.test(url)) n++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; }, async () => {
+      await mod.onProjectReadyForAutomation(event(silent, report));
+      await mod.onDeployRoutineSettled(event(silent, report));
+      assert.strictEqual(n, 1);
+      await mod.onProjectReadyForAutomation(event(report, { ...report, name: "Renamed" }));
+      assert.strictEqual(n, 1, "once");
+    });
+    assert.deepStrictEqual([db.__state.projects[PID].deployRefused.reason, db.__state.projects[PID].deployRefused.retry], ["A fact check failed", false]);
+  });
+
   // Per-ticket model requirement (t1CU2q6LlxGd5pFB9vwG): the requirement rides
   // in each ticket's own fire, and the automation refuses an Advanced patch
   // that wasn't built on Opus.
@@ -667,6 +771,52 @@ async function click(db, mod, extra = {}) {
     assert.strictEqual(db.__state.backlogItems.a.triage.status, "requested", "the rest of the record is kept");
     assert.match(db.__state.backlogItems.b.triage.fire.error, /nobody@example\.com/, "never on someone else's account");
     assert.ok(!db.__state.backlogItems.c.triage.fire);
+  });
+
+  // The fact check before testing (a1url1yfUzDeQ2TIRPyZ).
+  await test("a fact check starts a session of its own per ticket, recorded on the card, and its answer starts the automation at once", async () => {
+    const sd = seed();
+    const fc = require("../functions/fact-check");
+    const claims = [{ statement: "Kevel lets you build your own platform.", urls: ["https://www.kevel.com/a"] }];
+    const open = { factClaims: claims, factCheck: { id: "2026-12-23T01:00:00.000Z", status: "requested", tries: 1, pending: fc.claimsOf({ factClaims: claims }).map((c) => c.hash), pages: [{ url: "https://www.kevel.com/a", outcome: "read", reason: "", doc: "0" }] } };
+    Object.assign(sd.backlogItems.a, open);
+    Object.assign(sd.backlogItems.b, open, { factCheckResult: { checkId: open.factCheck.id } });
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, { ...secrets, GH_DISPATCH_TOKEN: "gh" });
+    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+    const after = { name: "PH Website", factCheckRequestedAt: ts(5), factCheckScope: { itemIds: ["a", "b"], requestedAt: ts(5) } };
+    const ask = (b) => mod.notifyOnProjectFactCheck({ params: { projectId: PID }, data: { before: { data: () => b }, after: { data: () => after } } });
+    try { await ask(after); assert.strictEqual(stub.calls.length, 0); await ask({}); } finally { global.fetch = realFetch; }
+    assert.strictEqual(stub.calls.length, 1, "the one with no answer yet");
+    for (const w of ["=== FACT CHECK REQUEST for", claims[0].statement, "https://www.kevel.com/a (read: factSources/0)", "BOARD ACCESS"]) assert.ok(stub.calls[0].includes(w), w);
+    assert.deepStrictEqual([db.__state.backlogItems.a.factCheck.fire.sessionId, db.__state.backlogItems.a.factCheck.status], ["session_1", "requested"]);
+    let dispatched = 0;
+    global.fetch = async (url) => { if (/api\.github\.com.*dispatches/.test(url)) dispatched++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; };
+    const write = (b, a) => mod.onBacklogItemReadyForAutomation({ params: { itemId: "a" }, data: { before: { data: () => b }, after: { data: () => a } } });
+    const answered = { ...open, factCheckResult: { checkId: open.factCheck.id } };
+    try { await write(open, answered); await write(answered, { ...answered, title: "t" }); await write(open, { ...open, factCheckResult: { checkId: "older" } }); } finally { global.fetch = realFetch; }
+    assert.strictEqual(dispatched, 1);
+  });
+
+  await test("a Deploy session that stops with an error starts the automation, which takes a refused ticket off", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), { ...secrets, GH_DISPATCH_TOKEN: "gh" });
+    let dispatched = 0;
+    const realFetch = global.fetch;
+    global.fetch = async (url) => { if (/api\.github\.com.*dispatches/.test(url)) dispatched++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; };
+    const write = (b, a) => mod.onProjectReadyForAutomation({ params: { projectId: PID }, data: { before: { data: () => b }, after: { data: () => a } } });
+    const at = (status, more) => ({ deployRoutine: { status, sessionId: "s", ...more } });
+    try { await write(at("in-progress"), at("error")); await write(at("error"), at("error", { x: 1 })); await write(at("in-progress"), at("done")); await write(at("in-progress"), at("error", { sessionId: null })); } finally { global.fetch = realFetch; }
+    assert.strictEqual(dispatched, 1);
+  });
+
+  await test("a source page request is answered once, on its own document", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), secrets);
+    const sets = [];
+    const event = (data) => ({ params: { readId: "r1" }, data: { after: { data: () => data, ref: { set: async (d, o) => sets.push([d, o]) } } } });
+    await mod.onSourceReadRequested(event({ url: "https://evil.example/" }));
+    assert.deepStrictEqual([sets.length, sets[0][0].result.outcome, sets[0][1]], [1, "refused", { merge: true }]);
+    await mod.onSourceReadRequested(event({ url: "https://evil.example/", result: { outcome: "refused" } }));
+    assert.strictEqual(sets.length, 1);
   });
 
   await test("the advisor's decision, and a session that could not start, each start the automation at once", async () => {

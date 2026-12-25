@@ -1557,6 +1557,24 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(Array.isArray(out.trains));
     assert.strictEqual(out.thresholdsHours["ready-for-testing"], 24);
     assert.strictEqual(snapshot(), before, "it changes nothing");
+    // Answers held for the account owner while no account is marked as one: for whoever sees every ticket.
+    env.store.col("consoleConfig").set("siteQuestionsReview", { key: "", noOwner: { since: new Date(Date.now() - 3 * H).toISOString(), count: 83 } });
+    const owed = async (token) => JSON.parse((await rpc(token, "tools/call", { name: "get_pipeline_health", arguments: {} })).body.result.content[0].text).needsAttention.filter((e) => e.kind === "answer-engine");
+    assert.deepStrictEqual(await owed(tok.body.access_token), [], "not a member's own work");
+    assert.match((await owed(await accessTokenFor("healthadmin@ph.example", "admin")))[0].line, /^83 answers are waiting .*no account is marked as the account owner/);
+    env.store.col("consoleConfig").delete("siteQuestionsReview");
+    // Sessions that cannot start (GLSHHTwOUCcuz7VshLUF): one entry per Routine, all of them for an admin, a member's own for a member.
+    const routine = (account, label, projectId) => ({ kind: "build", account, label, openedAt: new Date(Date.now() - H), since: new Date(Date.now() - 2 * H), tries: 3, cause: "The board cannot read why.", action: "Next: check.", fails: [{ itemId: "x", projectId, model: "standard", n: 3 }], starts: {} });
+    env.store.col("systemStatus").set("routineStarts", { routines: { build_console: routine("console", "The console's Routine", "proj1"), build_mine: routine(`member:${VIEWER4}`, "Yours", "proj1") } });
+    const notStarting = async (token, args) => JSON.parse((await rpc(token, "tools/call", { name: "get_pipeline_health", arguments: args })).body.result.content[0].text).needsAttention.filter((e) => e.kind === "routine");
+    const healthAdmin = await accessTokenFor("healthadmin@ph.example", "admin");
+    const seen = await notStarting(healthAdmin, { projectId: "proj1" });
+    assert.deepStrictEqual(seen.map((e) => e.id).sort(), ["build_console", "build_mine"]);
+    assert.match(seen[0].line, /^Builds are not starting · since .* Sydney time · 3 tries\. The board cannot read why\. Next: check\.$/);
+    assert.deepStrictEqual([seen[0].waitingOn, seen[0].projectId, seen[0].ageHours], ["decision", "proj1", 2]);
+    assert.deepStrictEqual(await notStarting(healthAdmin, { projectId: "another" }), [], "not in a project it never failed for");
+    assert.deepStrictEqual((await notStarting(tok.body.access_token, {})).map((e) => e.id), ["build_mine"]);
+    env.store.col("systemStatus").delete("routineStarts");
     assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "get_pipeline_health").scope, "board.read");
     // list_backlog_items summaries carry the same state.
     const listed = JSON.parse((await rpc(tok.body.access_token, "tools/call", { name: "list_backlog_items", arguments: { projectId: "proj1", status: "ready-for-testing" } })).body.result.content[0].text);
@@ -3053,6 +3071,24 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(!("deployNotifyRequestedAt" in env.store.col("projects").get("revertproj")));
   });
 
+  await test("approve_deploy_to_main refuses the same train again after a refusal, with the reason and what clears it; a changed train is offered again", async () => {
+    const { deployTrainKey } = require("../functions/card-state");
+    const items = env.store.col("backlogItems"), projects = env.store.col("projects");
+    const ticket = { id: "ref1", projectId: "refproj", title: "Alternatives", desc: "x", type: "bug", category: "PH Website", status: "ready-to-publish", deployCommit: "sha-ref1", blocked: { reason: "waiting-on-input", note: "x" } };
+    items.set("ref1", ticket);
+    projects.set("refproj", { name: "Refused Playground", deployBranch: "deploy/refproj", deployRefused: { key: deployTrainKey([ticket]), reason: "The hero check failed.", action: "Clear the flag on Alternatives.", at: new Date().toISOString() } });
+    const fire = () => asAdmin(() => rpc(tokens.access_token, "tools/call", { name: "approve_deploy_to_main", arguments: { projectId: "refproj" } }));
+    let res = await fire();
+    assert.strictEqual(res.body.result.isError, true);
+    assert.match(res.body.result.content[0].text, /nothing on this project's deployment train has changed since\. Why: The hero check failed\. What clears it: Clear the flag on Alternatives\./);
+    assert.ok(!("deployNotifyRequestedAt" in projects.get("refproj")));
+    const board = await rpc(tokens.access_token, "tools/call", { name: "get_approved_for_deployment_board", arguments: { projectId: "refproj" } });
+    assert.strictEqual(board.body.result.structuredContent.readyToDeploy, false);
+    items.set("ref1", { ...ticket, blocked: null });
+    res = await fire();
+    assert.strictEqual(res.body.result.isError, undefined);
+  });
+
   // Release groups (Flow 9/9): two projects, one deployable, one train.
   await test("release group: list_projects returns the group and the shared branch", async () => {
     env.store.col("releaseGroups").set("rgA", { name: "Console Group", deployBranch: "deploy/console-group", projectIds: ["rgOne", "rgTwo"] });
@@ -3264,6 +3300,102 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(!("notifyRequestedAt" in env.store.col("projects").get("voiceproj")), "a refused call must not write the trigger");
   });
 
+  // PglMzjEGriViQfHEnC4k (25 Dec 2026), Test steps 1, 4 and 6: a fix for the closing release.
+  await test("releaseFix: an admin marks a fix for a ticket on that release, send_to_build then accepts it while locked, and a non-admin or a ticket not on the release is refused", async () => {
+    const projects = env.store.col("projects"), items = env.store.col("backlogItems");
+    const text = (res) => res.body.result.content[0].text;
+    const refused = async (res, re) => { const r = await res; assert.strictEqual(r.body.result.isError, true, text(r)); assert.match(text(r), re); };
+    const lockedProject = (more = {}) => projects.set("fixproj", { name: "Fix Project", deployBranch: "deploy/fixproj", trainLocked: true, ...more });
+    const seedFix = (id, over) => seedItem(id, { projectId: "fixproj", ...over });
+    lockedProject();
+    seedFix("fx-a", { status: "ready-to-publish", deployCommit: "c1", approvedAt: "2026-12-24T08:00:00Z", deployRefusal: { status: "open", reason: "x" } });
+    seedFix("fx-b", { status: "ready-to-publish", deployCommit: "c2", approvedAt: "2026-12-24T08:00:00Z" });
+    seedFix("fx-fix"); seedFix("fx-plain"); seedFix("fx-old", { deployCommit: null });
+    seedItem("fx-other", { status: "ready-to-publish", deployCommit: "c3" });
+    const build = (...ids) => adminCall("send_to_build", { projectId: "fixproj", itemIds: ids });
+    await refused(build("fx-fix"), /train is locked[\s\S]*file a fix for this release/);
+    // Who may set it, and what it may name.
+    const asEditor = await rpc(tokens.access_token, "tools/call", { name: "update_backlog_item", arguments: { itemId: "fx-fix", releaseFix: ["fx-a"] } });
+    assert.strictEqual(asEditor.body.result.isError, true); assert.match(text(asEditor), /Only an admin/);
+    for (const [ids, re] of [[["fx-old"], /Not on this project's release: fx-old/], [["fx-a", "fx-other"], /Not on this project's release: fx-other/], [["fx-fix"], /Not on this project's release/], ["fx-a", /list of ticket ids/]]) await refused(adminCall("update_backlog_item", { itemId: "fx-fix", releaseFix: ids }), re);
+    await refused(adminCall("update_backlog_item", { itemId: "fx-b", releaseFix: ["fx-a"] }), /Only a Backlog ticket/);
+    assert.ok(!items.get("fx-fix").releaseFix, "a refused call writes nothing");
+    const ok = await adminCall("update_backlog_item", { itemId: "fx-fix", releaseFix: ["fx-a"] });
+    assert.ok(!ok.body.result.isError, text(ok));
+    assert.deepStrictEqual([items.get("fx-fix").releaseFix.itemIds, items.get("fx-fix").releaseFix.setBy, !!items.get("fx-fix").releaseFix.setAt], [["fx-a"], TEAMMATE, true]);
+    assert.deepStrictEqual(JSON.parse(text(await adminCall("get_backlog_item", { itemId: "fx-fix" }))).releaseFix.itemIds, ["fx-a"]);
+    // Only that one gets through, and never while the merge runs.
+    await refused(build("fx-plain"), /train is locked/);
+    await refused(build("fx-fix", "fx-plain"), /train is locked/);
+    lockedProject({ trainStatus: "deploying" });
+    await refused(build("fx-fix"), /train is locked/);
+    lockedProject();
+    const sent = await build("fx-fix");
+    assert.ok(!sent.body.result.isError, text(sent));
+    assert.deepStrictEqual(projects.get("fixproj").notifyItemIds, ["fx-fix"]);
+    // What it names has left the release: the mark lets nothing through.
+    items.get("fx-a").status = "backlog";
+    lockedProject();
+    await refused(build("fx-fix"), /train is locked/);
+    // In a release group the release is the group's: a fix here may correct the other project's ticket.
+    env.store.col("releaseGroups").set("fxg", { name: "Pair", deployBranch: "deploy/pair", projectIds: ["fixproj", "fixmate"] });
+    projects.set("fixmate", { name: "Mate", releaseGroupId: "fxg", trainLocked: true });
+    lockedProject({ releaseGroupId: "fxg" });
+    seedItem("fx-mate", { projectId: "fixmate", status: "ready-to-publish", deployCommit: "c4" });
+    assert.ok(!(await adminCall("update_backlog_item", { itemId: "fx-fix", releaseFix: ["fx-mate"] })).body.result.isError);
+    assert.ok(!(await build("fx-fix")).body.result.isError);
+    assert.ok(!(await adminCall("update_backlog_item", { itemId: "fx-fix", releaseFix: [] })).body.result.isError);
+    assert.strictEqual(items.get("fx-fix").releaseFix, null, "[] takes the mark off");
+    // The fix has landed and is approved: Deploy to Main is accepted, with no second approval of the others.
+    const { deployTrainKey } = require("../functions/card-state");
+    const was = [{ id: "fx-b", ...items.get("fx-b") }];
+    env.store.col("releaseGroups").delete("fxg"); projects.delete("fixmate"); items.delete("fx-mate");
+    lockedProject({ deployRefused: { key: deployTrainKey(was), reason: "Three statements failed.", action: "x", at: new Date().toISOString() } });
+    await refused(adminCall("approve_deploy_to_main", { projectId: "fixproj" }), /refused and nothing on/);
+    seedFix("fx-fix", { status: "ready-for-testing", deployCommit: "c9", releaseFixLanded: { itemIds: ["fx-b"], at: new Date() } });
+    await refused(adminCall("approve_deploy_to_main", { projectId: "fixproj" }), /still in Ready for Testing/);
+    Object.assign(items.get("fx-fix"), { status: "ready-to-publish", approvedAt: new Date().toISOString() });
+    const deployed = await adminCall("approve_deploy_to_main", { projectId: "fixproj" });
+    assert.ok(!deployed.body.result.isError, text(deployed));
+    assert.strictEqual(items.get("fx-b").approvedAt, "2026-12-24T08:00:00Z");
+    // Test step 7: a refused release nothing is fixing, for over an hour.
+    const long = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    Object.assign(items.get("fx-fix"), { status: "backlog", deployCommit: null, releaseFixLanded: null });
+    lockedProject({ trainStuckReason: "deploy-refused", trainStuckSince: long, deployRefused: { key: deployTrainKey(was), reason: "Three statements failed.", action: "x", at: long } });
+    const health = async () => JSON.parse(text(await adminCall("get_pipeline_health", { projectId: "fixproj" }))).needsAttention.find((e) => e.kind === "train");
+    assert.match((await health()).line, /^Deploy refused · nothing is fixing it · .*Next: file a fix for this release, or send the refused ticket back/);
+    Object.assign(items.get("fx-fix"), { releaseFix: { itemIds: ["fx-b"] }, buildAfterTrain: true });
+    assert.strictEqual(await health(), undefined, "a fix is on its way");
+    for (const id of [...items.keys()].filter((k) => String(k).startsWith("fx-"))) items.delete(id);
+    projects.delete("fixproj");
+  });
+
+  await test("approve_deploy_to_main refuses while a fix for the release is still to land, with no refusal on record, and accepts once it has landed and is approved", async () => {
+    const items = env.store.col("backlogItems"), projects = env.store.col("projects");
+    const seed = (id, more) => items.set(id, { projectId: "holdproj", title: id, desc: "x", type: "bug", category: "PH Website", status: "ready-to-publish", approvedAt: "2026-12-24T08:00:00Z", ...more });
+    const deploy = () => adminCall("approve_deploy_to_main", { projectId: "holdproj" });
+    seed("hd-a", { deployCommit: "c1" }); seed("hd-b", { deployCommit: "c2" }); // b's wordpress-step flag went when its fix landed
+    for (const deployRefused of [null, undefined]) {
+      projects.set("holdproj", { name: "Held", deployBranch: "deploy/holdproj", trainLocked: true, deployRefused });
+      // Sent back since; or a second fix still being built while the first is approved.
+      for (const first of [false, true]) {
+        if (first) seed("hd-g", { deployCommit: "c3", releaseFixLanded: { itemIds: ["hd-a"], at: new Date() } }); else items.delete("hd-g");
+        seed("hd-f", { title: "Correct b", status: "backlog", approvedAt: null, releaseFix: { itemIds: ["hd-b"], setBy: "backlog-automation", setAt: new Date() } });
+        const res = await deploy();
+        assert.strictEqual(res.body.result.isError, true);
+        assert.match(res.body.result.content[0].text, /This release waits for "Correct b" to be built and approved\. What clears it: When "Correct b" has landed, approve it and click Deploy to Main\./);
+        assert.ok(!projects.get("holdproj").deployNotifyRequestedAt);
+      }
+    }
+    const board = await adminCall("get_approved_for_deployment_board", { projectId: "holdproj" });
+    assert.strictEqual(board.body.result.structuredContent.readyToDeploy, false);
+    seed("hd-f", { title: "Correct b", deployCommit: "c4", releaseFix: null, releaseFixLanded: { itemIds: ["hd-b"], at: new Date() } });
+    const res = await deploy();
+    assert.ok(!res.body.result.isError, res.body.result.content[0].text);
+    for (const id of ["hd-a", "hd-b", "hd-f", "hd-g"]) items.delete(id);
+    projects.delete("holdproj");
+  });
+
   await test("send_to_build refuses while the train is locked and while a ticket is already being built", async () => {
     env.store.col("projects").set("voiceproj", { name: "Voice Project", trainLocked: true });
     let res = await adminCall("send_to_build", { projectId: "voiceproj", itemIds: ["v1"] });
@@ -3452,6 +3584,32 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(f1.lastFailureReason.who, TEAMMATE);
     assert.strictEqual(f1.sendBacks[0].cause, "code-wrong");
     assert.strictEqual(f1.lastFailureReason.cause, "code-wrong");
+  });
+
+  await test("fail_testing takes an Approved for Deployment ticket off the train the same way, and the audit log says it was approved (a1url1yfUzDeQ2TIRPyZ)", async () => {
+    seedItem("ap1", { status: "ready-to-publish", deployCommit: "sha-ap1", approvedByEmail: TEAMMATE });
+    seedItem("ap2", { status: "ready-to-publish", deployCommit: "sha-ap2" });
+    const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["ap1"], reason: "Two sources do not say it", cause: "code-wrong" });
+    assert.strictEqual(res.body.result.isError, undefined);
+    assert.deepStrictEqual(JSON.parse(res.body.result.content[0].text).fromApproved, ["ap1"]);
+    const t = env.store.col("backlogItems").get("ap1");
+    assert.deepStrictEqual([t.status, t.revertRequested, t.rebuildAfterRevert, t.lastFailureReason.text, t.lastFailureReason.action, t.sendBackCount], ["backlog", true, true, "Two sources do not say it", "failed-testing", 1]);
+    assert.strictEqual(env.store.col("backlogItems").get("ap2").status, "ready-to-publish", "the rest of the release stays approved");
+    const row = [...env.store.col("mcpAuditLog").values()].find((r) => r.tool === "fail_testing" && r.itemIds.join() === "ap1");
+    assert.deepStrictEqual([row.email, row.cause, row.fromApproved], [TEAMMATE, "code-wrong", ["ap1"]]);
+  });
+
+  await test("fail_testing refuses an approved ticket that is merging, or that has nothing to deploy", async () => {
+    seedItem("mg1", { status: "ready-to-publish", deployCommit: "sha-mg1" });
+    seedItem("mg2", { status: "ready-to-publish", noDeploymentRequired: true });
+    const projects = env.store.col("projects"), was = projects.get("voiceproj");
+    const call = async (id) => (await adminCall("fail_testing", { projectId: "voiceproj", itemIds: [id], cause: "code-wrong" })).body.result;
+    try {
+      projects.set("voiceproj", { ...was, trainStatus: "deploying", trainHold: null });
+      assert.match((await call("mg1")).content[0].text, /being merged now/);
+    } finally { projects.set("voiceproj", was); }
+    assert.match((await call("mg2")).content[0].text, /needs no deployment/);
+    for (const id of ["mg1", "mg2"]) assert.strictEqual(env.store.col("backlogItems").get(id).status, "ready-to-publish");
   });
 
   await test("fail_testing without a cause is refused, listing the five, and writes nothing", async () => {

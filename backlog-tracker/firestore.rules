@@ -231,7 +231,11 @@ service cloud.firestore {
       // reviewScope (Flow 8/9) is the automation's automatic-review request.
       return !changed.hasAny(["deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope",
         // The automation's request to the advisor about sent-back tickets.
-        "triageRequestedAt", "triageScope"])
+        "triageRequestedAt", "triageScope",
+        // Its request for a fact check, and what a refused Deploy to Main held.
+        "factCheckRequestedAt", "factCheckScope", "deployRefused",
+        // A Deploy to Main click made again by itself, and a session that went silent.
+        "deployRetry", "deployClickTrain", "deploySilence"])
         // The project's own Routine (Flow 8/9): only an admin says one is set.
         && (!changed.hasAny(["routineBoundAt"]) || isAdmin())
         && (!changed.hasAny(["trainLocked"]) || incoming().trainLocked == true)
@@ -559,6 +563,15 @@ service cloud.firestore {
         // build is told, and that the advisor owns the ticket. The automation
         // acts on them, so a browser never writes them.
         "triage", "triageDecision", "fixNote", "advisorOwned",
+        // The fact check before testing (23 Dec 2026, functions/fact-check.js):
+        // the statements, the checking run's answer and what has passed. And a
+        // ticket refused at deploy for its own content. A browser never writes
+        // them: a pass is what lets a ticket land.
+        "factClaims", "factCheckNotApplicable", "factCheck", "factCheckResult", "deployRefusal",
+        // A fix for the release that is closing (PglMzjEGriViQfHEnC4k): it lets a
+        // build and a patch through the train lock. The automation's, and an
+        // admin's on a ticket in Backlog (releaseFixByAdminOk).
+        "releaseFix", "releaseFixLanded",
 
         // Build order (14 Nov 2026): who set a ticket's dependency list
         // (intake / build / manual — the intake trigger decides) and the
@@ -596,6 +609,18 @@ service cloud.firestore {
     // update rule: the item rules sit close to the 1,000-expression limit.
     function itemPipelineFieldsUnchanged(changed) {
       return !changed.hasAny(itemPipelineFields());
+    }
+    // "Fixes this release" on a card: an admin names the tickets it corrects, as
+    // themselves, or clears the mark. The write changes no other pipeline field.
+    // (That they are on that release is checked by whoever acts on it.) A rule of its
+    // own, tried first: inside the general one the write is over the expression limit.
+    function releaseFixByAdminOk(changed) {
+      return changed.hasAny(["releaseFix"]) && changed.hasOnly(["releaseFix", "updatedAt", "updatedByEmail"]) && isAdmin()
+        && resource.data.status == "backlog"
+        && (incoming().releaseFix == null
+          || (incoming().releaseFix.keys().hasOnly(["itemIds", "setBy", "setAt"])
+            && incoming().releaseFix.itemIds is list && incoming().releaseFix.itemIds.size() > 0 && incoming().releaseFix.itemIds.size() <= 20
+            && incoming().releaseFix.setBy == callerEmail()));
     }
     function itemPipelineFieldsAbsent() {
       return !incoming().keys().hasAny(itemPipelineFields());
@@ -742,6 +767,7 @@ service cloud.firestore {
           && boardOwnerCreateOk() && incoming().get("scheduledRun", null) == null
           && (isAdmin() || (incoming().get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(incoming().projectId)))
           && projectNotFinalised(incoming().projectId)));
+      allow update: if releaseFixByAdminOk(incoming().diff(resource.data).affectedKeys());
       allow update: if isEditor() && isValidItemCommon()
         && (isBoardAutomation() ? reviewCauseOk() : itemHumanUpdateOk(incoming().diff(resource.data).affectedKeys()));
 
@@ -758,6 +784,12 @@ service cloud.firestore {
       // branch, so — like patchFiles on the card — never a browser's to
       // write; nobody's tab needs to read them either.
       match /patchParts/{partId} {
+        allow read, write: if isAutomationAccount();
+      }
+
+      // The words of the pages a ticket's statements rest on, for the session that
+      // checks them (functions/fact-check.js). Gone once the check is settled.
+      match /factSources/{docId} {
         allow read, write: if isAutomationAccount();
       }
 
@@ -823,6 +855,14 @@ service cloud.firestore {
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "pausedAt")
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "resumedAt")
         && seriesTimeOk(incoming().diff(resource.data).affectedKeys(), "runNowRequestedAt");
+      // What a session prepared for a coming run that has no ticket yet (xiu0ADsPwCrGYTjnLMb3).
+      // Sessions sign in as the board automation user, so it alone may write this one field, or
+      // set it back to null. It is not a change to the schedule, so updatedAt and updatedByEmail,
+      // which make the automation take a change up, stay as they are.
+      allow update: if isAutomationAccount()
+        && incoming().diff(resource.data).affectedKeys().hasOnly(["preparation"])
+        && (incoming().get("preparation", null) == null
+          || (incoming().preparation is string && incoming().preparation.size() <= 20000));
     }
 
     // An interface is a maintained contract document shared between exactly
@@ -2122,6 +2162,17 @@ service cloud.firestore {
     // this copy (no roles) — no client writes it.
     match /memberDirectory/{memberEmail} {
       allow read: if isBoardReader();
+    }
+
+    // A vendor page a session asks the server to read (functions/source-pages.js,
+    // onSourceReadRequested). The request is the automation user's alone, holds an
+    // address and nothing else, and only the server writes the answer.
+    match /sourceReads/{readId} {
+      allow read, delete: if isBoardAutomation();
+      allow create: if isBoardAutomation()
+        && incoming().keys().hasOnly(["url"])
+        && incoming().url is string && incoming().url.size() <= 500;
+      allow update: if false;
     }
 
     // Also holds settings/phaseSkillBindings (l5mjAANU0dfveGhxmDjm) — which
