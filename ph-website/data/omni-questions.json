@@ -1,5 +1,5 @@
 {
- "about": "The questions ticket 3P41p97Ib8sk3PFBzyfH adds to the PH Agent Console's question bank (Support > Question bank), one owner page each. The bank holds the master copy: once created there, change a question in the console, never here. `node ph-website/tools/omni-platform-pages.mjs questions` prints them as upsert_site_question calls. A new question is always proposed; it is published, and carries FAQ schema, only after its fact check and, where it names another vendor, Rob's approval. The six on /bloomreach-alternatives/, /braze-alternatives/ and /dynamic-yield-vs-salesforce-personalization/ were added by ticket answer-engine-fixes-2026-12-24, each with its own why.",
+ "about": "The questions ticket 3P41p97Ib8sk3PFBzyfH adds to the PH Agent Console's question bank (Support > Question bank), one owner page each. The bank holds the master copy: once created there, change a question in the console, never here. `node ph-website/tools/omni-platform-pages.mjs questions` prints them as upsert_site_question calls. A new question is always proposed; it is published, and carries FAQ schema, only after its fact check and, where it names another vendor, Rob's approval. The six on /bloomreach-alternatives/, /braze-alternatives/ and /dynamic-yield-vs-salesforce-personalization/ were added by ticket answer-engine-fixes-2026-12-24, each with its own why. The question \"Is Salesforce Marketing Cloud now Agentforce Marketing?\" was retired on 25 Dec 2026 (ticket NFSar7IDdMD2hp99WZdE): Salesforce's own pages no longer use that name, and no page says it was dropped.",
  "ticket": "3P41p97Ib8sk3PFBzyfH",
  "why": "Search & AI: omnichannel personalisation alternatives and how-to answers (ticket 3P41p97Ib8sk3PFBzyfH).",
  "questions": [
@@ -364,34 +364,6 @@
    "industry": "all-industries"
   },
   {
-   "ownerPath": "/salesforce-marketing-cloud-alternatives/",
-   "order": 2,
-   "question": "Is Salesforce Marketing Cloud now Agentforce Marketing?",
-   "answer": "Yes. Salesforce describes Agentforce Marketing as its marketing platform and the successor to Marketing Cloud. Salesforce describes Marketing Cloud Engagement+ as an enhanced version of its earlier Marketing Cloud Engagement product that includes access to Marketing Cloud Next.",
-   "source": {
-    "kind": "existing-page",
-    "ref": "/salesforce-marketing-cloud-alternatives/"
-   },
-   "sources": [
-    {
-     "kind": "external",
-     "url": "https://www.salesforce.com/marketing/agentforce-marketing-explained/",
-     "title": "Agentforce Marketing Explained: A Complete Guide",
-     "publisher": "Salesforce"
-    },
-    {
-     "kind": "external",
-     "url": "https://help.salesforce.com/s/articleView?language=en_US&id=mktg.mke_access_features.htm&type=5",
-     "title": "Access the Features of Marketing Cloud Engagement+",
-     "publisher": "Salesforce"
-    }
-   ],
-   "slugs": [
-    "omnichannel-personalisation"
-   ],
-   "industry": "all-industries"
-  },
-  {
    "ownerPath": "/best-omnichannel-personalisation-platforms/",
    "order": 1,
    "question": "What is the best omnichannel personalisation platform for retailers?",
@@ -427,8 +399,8 @@
     },
     {
      "kind": "external",
-     "url": "https://www.salesforce.com/marketing/agentforce-marketing-explained/",
-     "title": "Agentforce Marketing Explained: A Complete Guide",
+     "url": "https://www.salesforce.com/marketing/cloud/",
+     "title": "What is Marketing Cloud? A Comprehensive Guide",
      "publisher": "Salesforce"
     },
     {

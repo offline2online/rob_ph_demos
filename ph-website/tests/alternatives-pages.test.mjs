@@ -89,7 +89,7 @@ for (const slug of Object.keys(alt.pages)) {
 ok(factCheckProblems(alt.verify, { ...pass, runId: BUILD_RUN + '-175fcd21ff26d3e3' }).length === 1, 'fact check: not by a rebuild either');
 for (const [slug, id] of Object.entries(EXISTING)) {
   const t = JSON.stringify(editTop(alt, slug, live[id], 'x').data);
-  for (const u of ['https://www.onqdigitalgroup.com.au/services/retail-media-cms', 'https://broadsign.com/security-statement/', 'https://engagis.com/products-services/content-services/content-creation/']) ok(t.includes(`href=\\"${u}\\"`), `${slug}: shows the link ${u}`);
+  for (const u of ['https://www.onqdigitalgroup.com.au/services/retail-media-cms', 'https://broadsign.com/security-statement/', 'https://engagis.com/signage-as-a-service/']) ok(t.includes(`href=\\"${u}\\"`), `${slug}: shows the link ${u}`);
 }
 ok(factCheckProblems(alt.verify, { ...pass, checks: pass.checks.map((c, i) => (i ? c : { ...c, urls: [] })) }).length > 0, 'fact check: every source read');
 console.log(`alternatives-pages: all ${n} checks passed`);

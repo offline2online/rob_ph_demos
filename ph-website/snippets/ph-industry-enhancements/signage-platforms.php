@@ -209,7 +209,7 @@ function sigp_pages() {
 				'Scheduling content'            => array( 'Playlists, promotions and seasonal updates play automatically by time, day or location.', array( 'Retail' => 'https://www.yodeck.com/solutions/retail-digital-signage/' ) ),
 				'Personalisation at the screen' => array( 'Media tags filter what each screen plays, and its API can change content from outside systems such as inventory, CRM or weather services. Offers for a known loyalty member: ' . SIGP_NS, array( 'Media filtering' => 'https://www.yodeck.com/docs/user-manual/media-filtering/', 'API' => 'https://www.yodeck.com/use-cases/digital-signage-api/' ) ),
 				'Selling ad slots to brands'    => array( 'You can run out-of-home advertising campaigns on it from one dashboard, by location, moment or condition. Brands booking slots themselves: ' . SIGP_NS, array( 'DOOH advertising' => 'https://www.yodeck.com/solutions/dooh-advertising/' ) ),
-				'Hardware'                      => array( 'Its own player is a Raspberry Pi set up in advance. An annual subscription includes a player for each screen.', array( 'Players' => 'https://www.yodeck.com/yodeck-digital-signage-player/', 'Pricing and plans' => 'https://www.yodeck.com/pricing/' ) ),
+				'Hardware'                      => array( 'Its own player is a Raspberry Pi set up in advance. An annual subscription includes a player for each screen.', array( 'Players' => 'https://www.yodeck.com/digital-signage-players/', 'Pricing and plans' => 'https://www.yodeck.com/pricing/' ) ),
 			),
 			array( array( 'You want the player supplied: an annual Yodeck subscription includes one for each screen.', array( 'Pricing and plans' => 'https://www.yodeck.com/pricing/' ) ) ),
 			array( 'retail-digital-signage-09' )

@@ -219,14 +219,8 @@
         },
         {
           "kind": "external",
-          "url": "https://engagis.com/products-services/content-services/media-management/",
-          "title": "Media Management",
-          "publisher": "Engagis"
-        },
-        {
-          "kind": "external",
-          "url": "https://engagis.com/products-services/content-services/content-creation/",
-          "title": "Content Creation Services Australia",
+          "url": "https://engagis.com/media-management-and-content-services/",
+          "title": "Media Management & Content Services",
           "publisher": "Engagis"
         }
       ]

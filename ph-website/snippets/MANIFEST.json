@@ -148,8 +148,8 @@
       },
       {
         "name": "alternatives.php",
-        "bytes": 29744,
-        "sha256": "dbaf70fb54d2a9013fd9e5053176e13a08ba1eb6f7ecc48b935dfbf2fdb99ea0"
+        "bytes": 29645,
+        "sha256": "1e12e5f3331915ad050b6c09f556f671f0acd51a4025ec19e4bd26dd9436e65e"
       },
       {
         "name": "calc-webmcp.js",
@@ -373,8 +373,8 @@
       },
       {
         "name": "signage-platforms.php",
-        "bytes": 34202,
-        "sha256": "80d1b5f7dfbd1dd403d9bb64ee16329b39b2f68343d55ec5eb8f7824b4ed2b16"
+        "bytes": 34196,
+        "sha256": "d9863aa5d224054b31686c80d3640665b2d4612b165a5687fa77e45eff01e81b"
       },
       {
         "name": "simple-lead.php",
