@@ -25,6 +25,8 @@ namespace {
 	$GLOBALS['hooks']  = array();
 	function add_action( $h, $f, $p = 10 ) { $GLOBALS['hooks'][ $h ][] = $f; }
 	function add_filter( $h, $f, $p = 10 ) {}
+	function is_feed() { return true; } // the trial pointer's hooks (trial-pointer.test.php covers them) stay out of the way
+	function is_404() { return true; }
 	function get_option( $k, $d = false ) { return $d; }
 	function get_transient() { return false; }
 	function set_transient() {}

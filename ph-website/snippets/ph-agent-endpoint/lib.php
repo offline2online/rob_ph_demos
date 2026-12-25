@@ -17,8 +17,9 @@ const HELP_API_URL   = \PH_AE_SITE . '/help-api/';
 
 /**
  * The page allow-list: page id => [path, kind]. The ONLY pages this snippet
- * gives a twin, JSON-LD or an llms.txt line. Never "every page": demo and
- * campaign pages name clients and brands. Industries, the blog and the
+ * gives page JSON-LD, an llms.txt line or a place in the tools. Never "every
+ * page": demo and campaign pages name clients and brands (they are noindex, so
+ * main.php's twin for a public page no snippet knows leaves them out too). Industries, the blog and the
  * Support Centre are owned by their own snippets and are not listed here.
  */
 function allow_list() {

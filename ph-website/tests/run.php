@@ -776,6 +776,10 @@ ok( 0 === $sec_rc, 'security-claim.test.php: ' . implode( ' ', $sec_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/security-pages.test.mjs' ) . ' 2>&1', $secp_out, $secp_rc );
 ok( 0 === $secp_rc, 'security-pages.test.mjs: ' . implode( ' ', $secp_out ) );
 
+/* Every page points an agent to the AWS free trial and its runbook (25 Dec 2026, aoVCZTfBKScpZCnDz9Cr): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/trial-pointer.test.php' ) . ' 2>&1', $tpt_out, $tpt_rc );
+ok( 0 === $tpt_rc, 'trial-pointer.test.php: ' . implode( ' ', $tpt_out ) );
+
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );

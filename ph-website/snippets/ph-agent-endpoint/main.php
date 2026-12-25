@@ -1,11 +1,12 @@
 <?php
 /**
- * PH Agent Endpoint (Angie snippet). Version 1.9.0
+ * PH Agent Endpoint (Angie snippet). Version 1.10.0
  *
  * Markdown twins (?format=md), one shared JSON-LD graph and llms.txt sections
  * for the allow-listed pages in lib.php. Industries, Blog and Support Centre
  * keep their own twins and graphs; they reference the shared nodes by @id.
- * The agent runbook for the AWS free trial (runbook.php) is served at /agents/aws-free-trial.md.
+ * The agent runbook for the AWS free trial (runbook.php) is served at /agents/aws-free-trial.md, and every page of the site, whichever
+ * snippet printed it, points agents to it (trial-pointer.php; the last section of this file).
  *
  * Performance (design guide s.7): inline JSON-LD only, no assets, no remote
  * calls; twins are cached in a transient (5 min) plus max-age=300.
@@ -19,6 +20,7 @@ require_once __DIR__ . '/lib.php';
 require_once __DIR__ . '/tools.php';
 require_once __DIR__ . '/faq.php';
 require_once __DIR__ . '/proxy.php';
+require_once __DIR__ . '/trial-pointer.php';
 
 /** Plain-array view of a post for is_exposable(). No extra queries beyond meta. */
 function post_view( $post ) {
@@ -56,6 +58,12 @@ function page_title( $post ) {
 	return trim( wp_strip_all_tags( get_the_title( $post ) ) );
 }
 
+/** A page's public address: from the allow-list, else its permalink (a public page no snippet gives a twin; last section). */
+function page_address( $post ) {
+	$u = page_url( $post->ID );
+	return '' !== $u ? $u : (string) get_permalink( $post );
+}
+
 /** The markdown twin of an exposable page, cached 5 minutes in a transient. */
 function twin_for( $post ) {
 	$key = 'ph_ae_md_' . $post->ID . '_' . md5( $post->post_modified_gmt );
@@ -67,7 +75,7 @@ function twin_for( $post ) {
 		if ( trim( (string) $html ) === '' ) {
 			$html = apply_filters( 'the_content', $post->post_content );
 		}
-		$md = markdown_twin( page_title( $post ), page_summary( $post ), page_url( $post->ID ), $html . faq_html( $post->ID ), function_exists( 'get_the_modified_date' ) ? (string) get_the_modified_date( 'j F Y', $post ) : '' );
+		$md = markdown_twin( page_title( $post ), page_summary( $post ), page_address( $post ), $html . faq_html( $post->ID ), function_exists( 'get_the_modified_date' ) ? (string) get_the_modified_date( 'j F Y', $post ) : '' );
 		set_transient( $key, $md, 300 );
 	}
 	return $md;
@@ -632,6 +640,85 @@ add_action( 'parse_request', function () {
 	echo $out['body']; // phpcs:ignore WordPress.Security.EscapeOutput -- JSON or markdown from the help service, console addresses rewritten.
 	exit;
 }, 0 );
+
+/* ------------------------------------------------------------------ the trial pointer (1.10.0) */
+/* Every page points agents to the AWS free trial and its runbook (trial-pointer.php), whichever snippet or Elementor page printed it. */
+
+/** Published, open to everyone and not noindex: what may have a twin and be linked. */
+function is_public_post( $post ) {
+	$p = post_view( $post );
+	return $p && 'publish' === $p['status'] && empty( $p['password'] ) && empty( $p['noindex'] );
+}
+
+/** Did this response get a noindex header (Support Centre search, another release)? */
+function is_noindex_response() {
+	return (bool) preg_grep( '/^x-robots-tag:.*noindex/i', headers_list() );
+}
+
+/**
+ * The address of the twin of the page being asked for, '' when it has none. Every public page, post, help article and Support Centre
+ * category has one: its own snippet's, or (a page no snippet knows) the one served below. Only at the page's own address: a search
+ * or a page of results is not it.
+ */
+function request_twin() {
+	if ( is_404() || is_noindex_response() ) {
+		return '';
+	}
+	if ( is_singular( array( 'page', 'post', SC_PT ) ) ) {
+		$post = get_post( get_queried_object_id() );
+		$url  = $post && is_public_post( $post ) ? get_permalink( $post ) : '';
+	} else {
+		$url = is_tax( 'ph_help_category' ) ? get_term_link( get_queried_object() ) : '';
+	}
+	if ( ! is_string( $url ) || '' === $url ) {
+		return '';
+	}
+	$asked = (string) wp_parse_url( isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '/', PHP_URL_PATH ); // phpcs:ignore WordPress.Security
+	return rtrim( $asked, '/' ) === rtrim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' ) ? $url . '?format=md' : '';
+}
+
+function is_twin_request() {
+	return isset( $_GET['format'] ) && is_string( $_GET['format'] ) && 'md' === strtolower( $_GET['format'] ); // phpcs:ignore WordPress.Security.NonceVerification
+}
+
+/* The finished response, before any snippet's own twin or page is printed (they answer from priority -1 on). */
+add_action( 'template_redirect', function () {
+	if ( is_feed() || isset( $_GET['elementor-preview'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+		return;
+	}
+	ob_start( function ( $body ) {
+		return complete_response( $body, http_response_code(), headers_list(), is_twin_request(), $GLOBALS['ph_ae_twin'] ?? '' );
+	} );
+}, -5 );
+
+/* A public page that no snippet gives a twin (a new Elementor page): served here once every snippet had its turn. In no llms.txt line or tool. */
+add_action( 'template_redirect', function () {
+	if ( ! is_twin_request() || ! is_singular( 'page' ) ) {
+		return;
+	}
+	$post = get_post( get_queried_object_id() );
+	if ( ! $post || ! is_public_post( $post ) || '' === request_twin() ) {
+		return;
+	}
+	$md = twin_for( $post );
+	status_header( 200 );
+	header( 'Content-Type: text/markdown; charset=utf-8' );
+	header( 'Link: <' . page_address( $post ) . '>; rel="canonical"' );
+	header( 'X-Robots-Tag: noindex' );
+	header( 'Cache-Control: public, max-age=300' );
+	header( 'X-Content-Type-Options: nosniff' );
+	echo $md; // phpcs:ignore WordPress.Security.EscapeOutput -- markdown, served as text/markdown.
+	exit;
+}, 9 );
+
+/* The Link header, beside WordPress's own (false: added, not replaced), after redirects and the Support Centre's routing. */
+add_action( 'template_redirect', function () {
+	if ( is_feed() || is_404() || is_twin_request() || headers_sent() ) {
+		return;
+	}
+	$GLOBALS['ph_ae_twin'] = request_twin();
+	header( 'Link: ' . link_header( $GLOBALS['ph_ae_twin'] ), false );
+}, 11 );
 
 /*
  * Organization on every page (13 Dec 2026): a page none of the snippets gave a graph (this one, Industries, Run Your Own RMN, Blog,

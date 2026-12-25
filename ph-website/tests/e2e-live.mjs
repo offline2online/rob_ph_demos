@@ -327,6 +327,27 @@ add("runbook", "start_free_trial, get_installation_spec, llms.txt and the server
   ok((await get(`${SITE}/.well-known/mcp.json`)).json().links.awsFreeTrialRunbook === RUNBOOK, "the server card does not link the runbook");
   const m = await get(`${SITE}/page-sitemap.xml`); ok(m.status === 200 && !m.text.includes("/agents/"), "the runbook is in the page sitemap, or the sitemap did not load");
 });
+/* ---- the trial pointer (25 Dec 2026, aoVCZTfBKScpZCnDz9Cr): one page of each kind. Every page of the sitemap: php ph-website/tools/trial-pointer-audit.php ---- */
+for (const path of ["/", "/industries/grocery/", "/digital-signage/", "/white-label-retail-media-platform/", "/broadsign-alternative/", "/amazon-signage/", "/own-or-outsource-in-store-media/"]) add("trial pointer", `${path}: button, one #software with the trial and the runbook, links, twin line`, async () => {
+  const r = await get(SITE + path); ok(r.status === 200, `${path} answered ${r.status}`);
+  const button = [...r.text.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].find((m) => m[1].includes(TRIAL) && /try free with aws/i.test(m[2]));
+  ok(button, `${path} has no "Try Free with AWS" button to the listing`);
+  const soft = [];
+  const walk = (n) => { if (!n || typeof n !== "object") return; if ([].concat(n["@type"] || []).includes("SoftwareApplication") && n.name === "Personalisation Hub") soft.push(n); Object.values(n).forEach(walk); };
+  walk(ldBlocks(r.text));
+  ok(soft.length === 1 && soft[0]["@id"] === `${SITE}/#software`, `${path} writes out ${soft.length} SoftwareApplication entities`);
+  ok([].concat(soft[0].offers || []).filter((o) => o.url === TRIAL && o.price === "0").length === 1, `${path}: no free trial offer on the Marketplace listing`);
+  ok([].concat(soft[0].softwareHelp || []).some((h) => h.url === RUNBOOK), `${path}: softwareHelp does not name the runbook`);
+  const twin = `${SITE}${path}?format=md`; const llms = `${SITE}/llms.txt`;
+  for (const [rel, url] of [["alternate", twin], ["describedby", llms]]) {
+    ok((r.text.split(/<\/head>/i)[0].match(/<link\b[^>]*>/gi) || []).some((l) => l.includes(`rel="${rel}"`) && l.includes(`href="${url}"`)), `${path}: no <link rel="${rel}"> to ${url} (an old copy in the edge cache? purge it)`);
+    ok((r.headers.get("link") || "").includes(`<${url}>; rel="${rel}"`), `${path}: no Link header to ${url}`);
+  }
+  ok(/api\.w\.org/.test(r.headers.get("link") || ""), `${path}: WordPress's own Link header is gone`);
+  ok(!/<a\b[^>]*aws-free-trial/i.test(r.text), `${path}: a visible link to the runbook`);
+  const md = (await get(twin)).text.trim().split("\n").pop();
+  ok(md.includes(`[30-day free trial on AWS Marketplace](${TRIAL})`) && md.includes("AWS infrastructure is billed separately") && md.includes(`(${RUNBOOK})`), `${path}?format=md does not end with the trial line`);
+});
 add("tools", "bad input is a plain isError", async () => {
   for (const [n, a] of [["get_industry", { slug: "../../etc/passwd" }], ["search_help", { query: "" }], ["start_free_trial", { x: 1 }], ["nope", {}]]) {
     const r = await callTool(n, a); ok(r.isError === true, `${n} ${JSON.stringify(a)} was not an error`);

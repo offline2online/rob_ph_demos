@@ -530,7 +530,7 @@
   {
     "id": 10646,
     "title": "PH Agent Endpoint",
-    "version": "1.9.0",
+    "version": "1.10.0",
     "folder": "ph-agent-endpoint",
     "placeholder": {
       "token": "__ID__",
@@ -540,7 +540,7 @@
     "live": {
       "matchesRepo": false,
       "liveVersion": "1.8.2",
-      "note": "Deployed 14 Dec 2026 (Deploy to Main of the PH Website train): every live file equals the repo file with __ID__ replaced by 10646 (lib.php, main.php, tools.php, faq.php, install-spec.php and proxy.php are each 1 byte shorter live; liveBytes/liveSha256 are the repo file with __ID__ replaced). One file has changed since: the Deploy to Main clicked 04:45 UTC on 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, applied 05:20-05:30 UTC from train head 6efdc37e) published faq-data.php, live at 51,379 bytes where it was 42,321 (sha256 80f851d94f30..., byte-identical to the train head; the file carries no __ID__, so live and repo are the same bytes): /digital-signage/ and /personalisation/ each open with five sourced buyer questions. The other seven live files are unchanged and the snippet version stays 1.8.2. One more file has changed since: the Deploy to Main clicked 19:25 UTC on 15 Dec 2026 (ticket CzF19shxuN94GBbYNMQj, applied 19:34 to 19:40 UTC from train head 046afd71, the snippet published at about 19:37 UTC) published lib.php, live at 20,129 bytes where it was 18,781 (sha256 1cc26f3232ed..., byte-identical to the train head's 20,130-byte file with __ID__ replaced by 10646): html_to_markdown() keeps the address of a link that is a block of its own (a button, a linked card) on every markdown twin. The other seven live files are unchanged, the 8-file set was validated before the publish and the snippet version stays 1.8.2. Two more files have changed since: the Deploy to Main clicked 01:49 UTC on 17 Dec 2026 (ticket he4yefXIPcFldnVaUng7, FAQ migration; published at about 02:02 UTC from train head f0a36bfc), deployed 17 Dec 2026, published faq.php, live at 5,085 bytes where it was 4,542, and lib.php, live at 20,428 bytes where it was 20,129, both read back byte-identical to the train head's files (5,086 and 20,429 bytes) with __ID__ replaced by 10646: a feature page whose FAQ has moved to the FAQ loop gets no FAQ block, FAQPage or styles from faq.php, and its markdown twin reads the loop's questions (lib.php). The other six live files are unchanged (main.php 23,561), the 8-file set was validated before the publish and the snippet version stays 1.8.2. Repo ahead since 24 Dec 2026 (ticket 7B2HSlnKNgL800sC7Wk2, the AWS free trial runbook, not yet deployed): install-spec.php, lib.php, main.php, runbook.php, tools.php (runbook.php is new); liveBytes/liveSha256 are the files as they are live.",
+      "note": "Deployed 14 Dec 2026 (Deploy to Main of the PH Website train): every live file equals the repo file with __ID__ replaced by 10646 (lib.php, main.php, tools.php, faq.php, install-spec.php and proxy.php are each 1 byte shorter live; liveBytes/liveSha256 are the repo file with __ID__ replaced). One file has changed since: the Deploy to Main clicked 04:45 UTC on 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, applied 05:20-05:30 UTC from train head 6efdc37e) published faq-data.php, live at 51,379 bytes where it was 42,321 (sha256 80f851d94f30..., byte-identical to the train head; the file carries no __ID__, so live and repo are the same bytes): /digital-signage/ and /personalisation/ each open with five sourced buyer questions. The other seven live files are unchanged and the snippet version stays 1.8.2. One more file has changed since: the Deploy to Main clicked 19:25 UTC on 15 Dec 2026 (ticket CzF19shxuN94GBbYNMQj, applied 19:34 to 19:40 UTC from train head 046afd71, the snippet published at about 19:37 UTC) published lib.php, live at 20,129 bytes where it was 18,781 (sha256 1cc26f3232ed..., byte-identical to the train head's 20,130-byte file with __ID__ replaced by 10646): html_to_markdown() keeps the address of a link that is a block of its own (a button, a linked card) on every markdown twin. The other seven live files are unchanged, the 8-file set was validated before the publish and the snippet version stays 1.8.2. Two more files have changed since: the Deploy to Main clicked 01:49 UTC on 17 Dec 2026 (ticket he4yefXIPcFldnVaUng7, FAQ migration; published at about 02:02 UTC from train head f0a36bfc), deployed 17 Dec 2026, published faq.php, live at 5,085 bytes where it was 4,542, and lib.php, live at 20,428 bytes where it was 20,129, both read back byte-identical to the train head's files (5,086 and 20,429 bytes) with __ID__ replaced by 10646: a feature page whose FAQ has moved to the FAQ loop gets no FAQ block, FAQPage or styles from faq.php, and its markdown twin reads the loop's questions (lib.php). The other six live files are unchanged (main.php 23,561), the 8-file set was validated before the publish and the snippet version stays 1.8.2. Repo ahead since 24 Dec 2026 (ticket 7B2HSlnKNgL800sC7Wk2, the AWS free trial runbook, not yet deployed): install-spec.php, lib.php, main.php, runbook.php, tools.php (runbook.php is new); and since 25 Dec 2026 (ticket aoVCZTfBKScpZCnDz9Cr, every page points agents to the trial, not yet deployed): lib.php (a comment), main.php, trial-pointer.php (new); liveBytes/liveSha256 are the files as they are live.",
       "checked": "2026-12-17",
       "how": "sizes from angie-list-snippet-files as ph-mcp, by the Deploy sessions at about 05:30 UTC on 15 Dec 2026 (faq-data.php also read back and compared by sha256 with train head 6efdc37e) and at about 19:37 UTC the same day (lib.php read back and compared by sha256 with train head 046afd71, __ID__ replaced), read again at about 10:30 UTC the same day for the 04:45 record, and read again at about 20:15 UTC the same day for this record, with the 8 sizes below (lib.php also read back with angie-get-snippet-file and compared by sha256 with the repo file with __ID__ replaced: equal) (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/ (every one matched the repo sha256 on 14 Dec 2026); for the 17 Dec 2026 record: by the Deploy session at about 02:02 UTC on 17 Dec 2026 (8 files; faq.php and lib.php read back with content and compared byte for byte with train head f0a36bfc, __ID__ replaced: equal), and read again at about 06:00 UTC the same day, with the 8 sizes below",
       "liveSizes": {
@@ -586,15 +586,15 @@
       },
       {
         "name": "lib.php",
-        "bytes": 20503,
-        "sha256": "bd905da58c0506df4b46f1489be246e3f9fd0bf14e159ef5af541561834602ba",
+        "bytes": 20619,
+        "sha256": "5c6cb511775903cfd366f4c2a0bc9f73adbee8fc2ac7d7085d7a1521fe75b708",
         "liveBytes": 20428,
         "liveSha256": "d3fc39131fd57f68be689be1a3c3996094e2e7d44d8848fde41be228c8953abc"
       },
       {
         "name": "main.php",
-        "bytes": 25775,
-        "sha256": "10ce72412a85c119bfc330e26234dde2b2bc886774ee922c5d9a4b1da58da90e",
+        "bytes": 29745,
+        "sha256": "12580cf0ec9709713d6827037651ff9315f9b324b0591dfb706bde06381bebf1",
         "liveBytes": 23561,
         "liveSha256": "6ed08503859c693123c1174abd0006cf785fd7f8d9c721b36e19021782cff6e5"
       },
@@ -616,6 +616,11 @@
         "sha256": "74a9fe72c2ee26f5e6b7fd6c534d22d42f03a77f8c318aacf8b7b9c74292868e",
         "liveBytes": 26238,
         "liveSha256": "568ef80d2de554f45e80fd260d607820a26f3c4f4df27618fe245f0ffa9b198d"
+      },
+      {
+        "name": "trial-pointer.php",
+        "bytes": 13261,
+        "sha256": "f3c9aafa00a11f2c19341bd19135adabca816d5a4b31c1d6e551f675cb6132b8"
       },
       {
         "name": "webmcp.js",

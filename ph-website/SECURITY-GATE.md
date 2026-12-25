@@ -9,7 +9,7 @@ The go-live gate for the site-wide agent endpoint release (seven tickets, one re
 | Endpoint | Code |
 | --- | --- |
 | `GET /wp-json/ph-agent/v1/tools`, `/tools/{name}?args=` | `snippets/ph-agent-endpoint/main.php`, `tools.php` |
-| Markdown twins `?format=md` (allow-listed pages, industries, blog, Support Centre) | `ph-agent-endpoint`, `ph-industry-enhancements/md.php`, `ph-blog`, `ph-support-centre` |
+| Markdown twins `?format=md` (allow-listed pages, industries, blog, Support Centre; since 10646 1.10.0 every other published page that is neither password-protected nor noindex) | `ph-agent-endpoint`, `ph-industry-enhancements/md.php`, `ph-blog`, `ph-support-centre` |
 | `/llms-full.txt`, `/.well-known/mcp.json` and the `robots_txt` filter (9 Nov 2026: public, read-only, cached, no input) | `ph-agent-endpoint/main.php`, `tools.php`, `ph-industry-enhancements/ai-surface.php` |
 | `/llms.txt` and the `ph_llms_txt` filter | `ph-industry-enhancements/llms.php` plus each snippet's section |
 | `GET /help-api/search`, `GET /help-api/article` | `backlog-tracker/functions/help-search.js`, reached through `https://personalisationhub.com/help-api/*` (`ph-agent-endpoint/proxy.php`, 1.8.0) |
@@ -156,6 +156,10 @@ Residual: the first visitor from a company waits for one fetch (5 s at most; the
 ### 3.10 AWS free trial runbook (24 Dec 2026, snippet 10646 1.9.0)
 
 `GET /agents/aws-free-trial.md` is a new public, read-only address. It takes no input: the path must match exactly and the query is ignored, including `?release=`. It reads published articles of the live release only, by fixed ids. It is built at most once per cache generation (5 minutes, or 1 minute when a part was not found), so a loop of requests does no repeated work (with the install articles missing it is not kept: 17 lookups, then a 503). It sends `nosniff` and `X-Robots-Tag: noindex`, and names no console address or internal article id. It holds no customer data, and the set-up pack has no field for a value. Tests: `tests/runbook.test.php` and `tests/leak.php` (an article outside the live release is never read).
+
+### 3.11 The trial pointer (25 Dec 2026, snippet 10646 1.10.0)
+
+One output buffer completes finished pages and twins (`ph-agent-endpoint/trial-pointer.php`). It takes no input: what it adds is fixed text and the page's own permalink, escaped. JSON-LD it rewrites is encoded with `JSON_HEX_TAG`, so content cannot close the script tag, and JSON that does not parse is left as it is. Only 200 HTML pages and `?format=md` answers are touched. The twin it adds for a page no snippet knows is limited to published pages with no password and no noindex, holds the page's own public text, is cached 5 minutes and is itself noindex. Tests: `tests/trial-pointer.test.php` (noindex, password and draft pages get no twin and no link to one).
 
 ## 4. Other tickets' gates
 

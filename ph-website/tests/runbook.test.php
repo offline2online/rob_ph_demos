@@ -201,7 +201,7 @@ foreach ( new RecursiveIteratorIterator( new RecursiveDirectoryIterator( dirname
 	}
 }
 sort( $files );
-ok( array( 'ph-agent-endpoint/install-spec.php', 'ph-agent-endpoint/main.php', 'ph-agent-endpoint/runbook.php', 'ph-agent-endpoint/tools.php' ) === $files, 'only the agent endpoint names the address: ' . implode( ', ', $files ) );
+ok( array( 'ph-agent-endpoint/install-spec.php', 'ph-agent-endpoint/main.php', 'ph-agent-endpoint/runbook.php', 'ph-agent-endpoint/tools.php', 'ph-agent-endpoint/trial-pointer.php' ) === $files, 'only the agent endpoint names the address: ' . implode( ', ', $files ) );
 ok( 0 === preg_match( '#Disallow: /agents#', file_get_contents( dirname( $dir ) . '/ph-industry-enhancements/ai-surface.php' ) ), 'robots.txt does not block it' );
 
 /* ---- 11. MANIFEST.json ---- */
