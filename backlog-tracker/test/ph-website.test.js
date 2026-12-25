@@ -77,11 +77,6 @@ process.stdout.write(lg.stdout || "");
 process.stderr.write(lg.stderr || "");
 // A failure here fails the whole run (an added line, so parallel tickets editing the exit line below do not conflict).
 if (lg.status !== 0) process.on("exit", () => { process.exitCode = 1; });
-// 25 Dec 2026: PH Login Lock (password sign-in and XML-RPC closed; the Elementor sign-in and ph-mcp untouched).
-const loginLock = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "login-lock.test.php")], { encoding: "utf8" });
-process.stdout.write(loginLock.stdout || "");
-process.stderr.write(loginLock.stderr || "");
-if (loginLock.status !== 0) process.on("exit", () => { process.exitCode = 1; });
 // 14 Dec 2026: PH Performance (lazy-loaded offscreen images, the home hero's phone crop).
 const pf = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "performance.test.php")], { encoding: "utf8" });
 process.stdout.write(pf.stdout || "");
