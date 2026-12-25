@@ -156,6 +156,10 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // 40 to 80 word pattern, industry-faq.php and MANIFEST.json hold it, the other industry pages keep theirs (pure functions and repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hospitality-qr-answer.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 25 Dec 2026 (PxgoOzIQBmniZYthvrew): no features page asks or answers a question about one industry: every question the repo holds for a
+// features page against a word list per industry, and the rule itself (pure functions and repo files, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "features-industry-questions.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (CzF19shxuN94GBbYNMQj): the rebuilt omnichannel personalisation page: its Elementor sections (one H1, heading order, copy
 // rules, the walkthrough frame, the three animated diagrams, alt text, links) and the tool that applies them (repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "omnichannel-page.test.mjs")], { encoding: "utf8" });

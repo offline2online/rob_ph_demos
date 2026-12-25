@@ -97,7 +97,7 @@ ok( ! preg_match( '/yodeck/i', $dec['text'] . $dec['label'] ), 'digital-signage:
 ok( ! preg_match( '/\d|hundreds|thousands|percent|every customer|all customers/i', str_replace( 'December 2026', '', $dec['text'] ) ), 'digital-signage: no count of devices or customers' );
 ok( ! preg_match( '/self-host|Personalisation Hub|own (AWS|cloud|account)|safer|unhackable|most secure/i', $dec['text'] ), 'digital-signage: December 2026 is not used as proof for self-hosting' );
 $rows = sa_content()[1]['rows'];
-ok( SEC_ROW === $rows[0][0] && SEC_ROW === sa_content()[6]['rows'][0][0], 'digital-signage: the row in "What should retailers look for" and in "When is a plain CMS enough"' );
+ok( SEC_ROW === $rows[0][0] && SEC_ROW === array_values( array_filter( sa_content(), function ( $s ) { return 'ph-ds-compare' === $s['band']; } ) )[0]['rows'][0][0], 'digital-signage: the row in "What should retailers look for" and in "When is a plain CMS enough"' );
 
 /* What the Help Centre articles must keep saying for the claims to stand */
 $help = '';

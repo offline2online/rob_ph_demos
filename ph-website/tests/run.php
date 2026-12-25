@@ -810,5 +810,9 @@ ok( 0 === $hcc_rc, 'hospitality-checkin-card.test.mjs: ' . implode( ' ', $hcc_ou
 exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-qr-answer.test.mjs' ) . ' 2>&1', $hqa_out, $hqa_rc );
 ok( 0 === $hqa_rc, 'hospitality-qr-answer.test.mjs: ' . implode( ' ', $hqa_out ) );
 
+/* No features page asks or answers a question about one industry (25 Dec 2026, ticket PxgoOzIQBmniZYthvrew): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/features-industry-questions.test.mjs' ) . ' 2>&1', $fiq_out, $fiq_rc );
+ok( 0 === $fiq_rc, 'features-industry-questions.test.mjs: ' . implode( ' ', $fiq_out ) );
+
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );

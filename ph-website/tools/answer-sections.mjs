@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Answer-first sections from the question bank (22 Dec 2026, ticket LfaRMA7R22tpixAwyTDK): the empty Elementor container with CSS ID
-// ph-answers on /industries/retail-media/ (9971), /white-label-retail-media-platform/ (3266), /industries/pharmacy/ (9893) and the 2027
-// guide /best-retail-media-platforms/ (11270, scheduled for 1 January 2027), straight before the page's FAQ.
+// ph-answers on /industries/retail-media/ (9971), /white-label-retail-media-platform/ (3266), /industries/pharmacy/ (9893), the 2027
+// guide /best-retail-media-platforms/ (11270, scheduled for 1 January 2027), /industries/grocery/ (9986) and /industries/convenience/ (9845),
+// straight before the page's FAQ.
 // snippets/ph-industry-enhancements/faq-answers.php fills it from the page's published question bank entries that are written as a direct
 // answer plus steps. ph-website/README.md -> "Answer-first sections from the question bank: retail media capability answers".
 //
@@ -40,6 +41,8 @@ export const PAGES = [
   { pageId: 3266, path: '/white-label-retail-media-platform/', name: 'White Label Retail Media Platform', embed: 'f0b213266', mount: 'a1f0c002' },
   { pageId: 9893, path: '/industries/pharmacy/', name: 'Pharmacy', embed: 'f0b219893', mount: 'a1f0c003' },
   { pageId: 11270, path: '/best-retail-media-platforms/', name: 'Best retail media platforms (2027 guide)', embed: 'f0b2111270', before: 'b7d0a17', inside: true, mount: 'a1f0c004' },
+  { pageId: 9986, path: '/industries/grocery/', name: 'Grocery & Supermarkets', embed: 'f0b219986', mount: 'a1f0c005' },
+  { pageId: 9845, path: '/industries/convenience/', name: 'Fuel & Convenience', embed: 'f0b219845', mount: 'a1f0c006' },
 ];
 
 export const clone = (x) => JSON.parse(JSON.stringify(x));

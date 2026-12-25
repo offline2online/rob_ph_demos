@@ -21,7 +21,14 @@ require_once __DIR__ . '/security-claim.php'; // the one wording of the security
 const SA_PAGE_ID = 7020;
 const SA_URL     = 'https://personalisationhub.com/digital-signage/';
 /** The CSS ids of the bands, in page order. */
-const SA_BANDS = array( 'ph-ds-security', 'ph-ds-answers', 'ph-ds-ai', 'ph-ds-formats', 'ph-ds-compare' );
+const SA_BANDS = array( 'ph-ds-security', 'ph-ds-answers', 'ph-ds-ai', 'ph-ds-compare' );
+/**
+ * A band the page no longer has, by CSS id, with the headings it had (ticket PxgoOzIQBmniZYthvrew): a question about one industry belongs on that
+ * industry's page. The two are Answer Engine entries of /industries/grocery/ and /industries/convenience/ and print there (faq-answers.php).
+ * Never add a question that names one industry here: tests/features-industry-questions.test.mjs fails. The band ph-ds-industries links to every
+ * industry page.
+ */
+const SA_GONE = array( 'ph-ds-formats' => array( 'Which digital signage software suits supermarkets?', 'How do convenience stores use digital signage?' ) );
 
 /** Help Centre articles the statements rest on, read on 22 December 2026: key => [ url, title ]. */
 function sa_help() {
@@ -151,48 +158,8 @@ function sa_content() {
 			'links'    => array( 'AI agents for retail personalisation' => '/ai-agents/' ),
 		),
 		array(
-			'band'     => 'ph-ds-formats',
-			'targets'  => array( 'retail-digital-signage-03' ),
-			'question' => 'Which digital signage software suits supermarkets?',
-			'answer'   => 'Software that lets each department run its own campaigns. Entrance, aisle, fridge and deli screens need different content that follows local stock and temperature. Personalisation Hub targets screens by display type and tag, lets shoppers join a counter queue from their phone, and compares what played with sales when you feed in transaction data.',
-			'check'    => array(
-				'Can you target one category bay without touching the rest of the store?',
-				'Does it handle unusual screen shapes, such as the strip above a fridge?',
-				'Can suppliers book screen time themselves?',
-			),
-			'cols'     => array( 'Supermarket screen', 'What it is for' ),
-			'rows'     => array(
-				array( 'Entrance', 'The day\'s offers for that store, before the shop begins.' ),
-				array( 'Aisle and shelf edge', 'Category campaigns next to the product, targeted with display tags.' ),
-				array( 'Above the fridge', 'Wide-format cold drinks campaigns that follow the store\'s temperature.' ),
-				array( 'Deli counter', 'A QR code to join the queue, then offers that match what people are waiting for.' ),
-			),
-			'src'      => array( 'industry', 'tags', 'insights' ),
-			'row_src'  => array( array( 'page:/industries/grocery/' ), array( 'industry', 'tags', 'page:/industries/grocery/' ), array( 'industry' ), array( 'page:/industries/grocery/' ) ),
-			'links'    => array( 'Digital signage and retail media for grocery and supermarkets' => '/industries/grocery/' ),
-		),
-		array(
-			'band'     => 'ph-ds-formats',
-			'targets'  => array( 'retail-digital-signage-04' ),
-			'question' => 'How do convenience stores use digital signage?',
-			'answer'   => 'Convenience stores use screens at the pump, the shopfront and the counter to turn a short stop into a bigger basket. The offer should change with the time of day, the temperature and what is in stock at that site. Personalisation Hub manages those campaigns centrally for every site, on the screens you already have.',
-			'check'    => array(
-				'Can the same campaign change by site and time of day without rebuilding it?',
-				'Will it run on your pump, window and counter screens?',
-				'Can head office see which screens are offline at every site?',
-			),
-			'cols'     => array( 'Convenience screen', 'What it is for' ),
-			'rows'     => array(
-				array( 'Fuel pump', 'A reason to walk in while the tank fills, such as a coffee in the morning.' ),
-				array( 'Shopfront', 'Offers for people passing by, with a QR code they can scan.' ),
-				array( 'Counter', 'One more item at the till that suits the time of day and is in stock.' ),
-			),
-			'src'      => array( 'segments', 'schedule', 'about' ),
-			'row_src'  => array( array( 'page:/industries/convenience/' ), array( 'uses', 'page:/industries/convenience/' ), array( 'page:/industries/convenience/', 'segments' ) ),
-			'links'    => array( 'Digital signage and retail media for fuel and convenience' => '/industries/convenience/' ),
-		),
-		array(
 			'band'     => 'ph-ds-compare',
+			'n'        => 5, // its number when the page went live with it: part of its element ids, so it stays when a section above it goes
 			'targets'  => array( 'retail-digital-signage-01' ),
 			'question' => 'When is a plain digital signage CMS enough?',
 			'answer'   => 'A plain digital signage CMS is enough when you only need to schedule your own content across screens and have no advertising to sell. Choose a personalisation and retail media platform when screens should respond to live store and shopper data, when suppliers will book screen time, or when you want to compare playback with sales.',

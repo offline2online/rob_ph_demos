@@ -1,5 +1,6 @@
 // node ph-website/tests/signage-answers-pages.test.mjs : the Elementor edit that adds the answer sections to /digital-signage/
 // (ph-website/tools/signage-answers-pages.mjs; ticket T39NSNVCakiai4z6cL8I). Pure functions only, no network.
+import { createHash } from "node:crypto";
 import { ANCHOR, SECURITY, applyEdits, band, content, isApplied, pointsHtml, summaryHtml, tableHtml } from "../tools/signage-answers-pages.mjs";
 
 let fails = 0;
@@ -85,5 +86,18 @@ for (const s of sections.slice(1)) {
   ok((h.match(/<!-- Source: https:\/\/fusionsignage\.com\.au\//g) || []).length === (s.vs_src ? s.rows.length : 0), `${s.question}: every vendor cell carries its source`);
   ok((h.match(/data-label=/g) || []).length === s.rows.length * (s.cols.length - 1), `${s.question}: every cell is labelled for the phone cards`);
 }
+// The band whose two questions moved to their industry pages (ticket PxgoOzIQBmniZYthvrew)
+const gone = Object.entries(content().gone);
+const [goneId, goneTitles] = gone[0];
+const formats = { ...box("d5f0001", goneId), elements: goneTitles.map((title, i) => ({ ...box("d5f001" + i), elements: [w("d5f002" + i, "heading", { title }), w("d5f003" + i, "text-editor", { editor: "<p>old</p>" })] })) };
+const live5 = JSON.parse(JSON.stringify(r.data));
+live5.splice(live5.findIndex((e) => e.settings._element_id === "ph-ds-compare"), 0, formats);
+const r5 = applyEdits(live5);
+ok(gone.length === 1 && !isApplied(live5) && isApplied(r5.data) && same(r5.data, r.data) && r5.problems.length === 0 && r5.changes.filter((c) => !c.endsWith("already there")).length === 1, "the page loses the band with the two industry questions, and nothing else changes");
+const edited = JSON.parse(JSON.stringify(live5));
+edited.find((e) => e.settings._element_id === goneId).elements[1].elements[0].settings.title = "Another question?";
+ok(applyEdits(edited).problems.length === 1, "a band someone has edited is reported, not removed");
+ok(band("ph-ds-compare").elements[0].id === "d5" + createHash("sha1").update("7020:signage-answers:5:c").digest("hex").slice(0, 5), "the comparison band keeps the element ids it went live with");
+
 console.log(fails ? `signage-answers-pages: ${fails} of ${count} FAILED` : `signage-answers-pages: all ${count} checks passed`);
 process.exit(fails ? 1 : 0);

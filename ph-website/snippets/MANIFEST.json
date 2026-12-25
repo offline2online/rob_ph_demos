@@ -209,8 +209,8 @@
       },
       {
         "name": "faq-answers.php",
-        "bytes": 11897,
-        "sha256": "96f5086f23d1b7b7c92f2f1b0e74b3c80624c981a9ba1d6c62fb69d073de1aa9"
+        "bytes": 12075,
+        "sha256": "f2fa74d60f09983f222dcdf3df6432e8b22afaa6e7db9dcfc49ce3b2a9ada331"
       },
       {
         "name": "faq-entries.php",
@@ -314,8 +314,8 @@
       },
       {
         "name": "operator-content.php",
-        "bytes": 43081,
-        "sha256": "617b81db9c7642d25777c94c2304be75a9d438d2e2d7ea3932dfb1d59deb852d"
+        "bytes": 43112,
+        "sha256": "f4d13f720ff6ebbbdd051114f047cb53e2e6e43cfa96cc42a9ceb4fa28423c61"
       },
       {
         "name": "operator.css",
@@ -374,8 +374,8 @@
       },
       {
         "name": "signage-answers.php",
-        "bytes": 25371,
-        "sha256": "d33fa83bd47709973719608e2993fa52dfe0f265005b007fa302b440a245c87d"
+        "bytes": 22973,
+        "sha256": "84d63d2a33ad351c67bb8f34cbcf5f12be95491fa94d139b27500ae3dcdf01b4"
       },
       {
         "name": "signage-platforms.php",
