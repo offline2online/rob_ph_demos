@@ -300,6 +300,14 @@ safe and moving:
   that is accepted and then dies cannot be read, so it says "Build not
   started" and is tried again less and less often. See `REQUIREMENTS.md` →
   "Claude usage limits". Tests: `test/usage-limits.test.js`.
+- **Sessions that cannot start** (24 Dec 2026): `functions/routine-starts.js`
+  holds the rules and `sweepRoutineStarts` counts failed starts per ticket and
+  per Routine in `systemStatus/routineStarts`. Three in a row on one ticket, or
+  two tickets within an hour, make one Needs attention entry for that Routine
+  ("Builds are not starting · since <time> · <n> tries") with the likely cause;
+  its first heartbeat clears it. A ticket keeps one retry note however many
+  tries. See `REQUIREMENTS.md` → "Sessions that cannot start". Tests:
+  `test/routine-starts.test.js`.
 - **Questions that reach a person** (22 Dec 2026) — only one the senior model
   wrote, with two or three answers to click. See `REQUIREMENTS.md` →
   "A question that does reach a person".
@@ -455,7 +463,10 @@ post and its LinkedIn copy and raises one approval on Staff Kanban. The automati
 before 7:00 am Tuesday, a second short session schedules the post for 7:00 am.
 Not approved by then, the post stays a draft and nothing is published. Its Routine
 needs the personalisationhub.com WordPress MCP, the PH Agent Console connector and
-web search. Full rules: `REQUIREMENTS.md` → "The weekly blog post".
+web search. As for every recurring task, a run's ticket exists only from 24 hours
+before its start; one found waiting earlier is withdrawn, and the same ticket comes
+back a day before the run with its comments and agent context. Full rules:
+`REQUIREMENTS.md` → "The weekly blog post".
 
 ### The deployment train — one branch and one PR per project
 
@@ -477,6 +488,18 @@ files another project owns (`foreignPaths`, `projects.ownedPaths`, chip
 (`test/deploy-queue.test.js`); view: `public/js/train-overlap.js`
 (`test/train-overlap-view.test.mjs`). REQUIREMENTS.md → "Late arrivals",
 "Deploy queue", "Shared files between trains".
+
+**A fix for the closing release (25 Dec 2026, PglMzjEGriViQfHEnC4k).** A
+Backlog ticket marked with the tickets it corrects on the closing release
+(`releaseFix`) is not a late arrival: it can be built while the release is
+locked, lands on it, clears the refusal of the tickets it names, and is tested
+and approved like any other. Set by the Deploy session on a correction it
+files, or by an admin (**Fixes this release** on the card, or
+`update_backlog_item`). Rules: `isReleaseFix` / `passesTrainLock` in
+`public/js/card-state.js`; `fixesRelease`, `releaseFixHasLanded` and
+`waitForFix` in `scripts/run-backlog-automation.js`; `correctedFields` in
+`functions/fact-check.js`. Tests: `test/fact-check-flow.test.js`,
+`test/card-state.test.mjs`. REQUIREMENTS.md → "A fix for the closing release".
 
 **Release groups: one deployable, one train (16 Nov 2026).** Projects that
 ship in one deployable share one train: `releaseGroups/{id}` `{name,
@@ -596,7 +619,8 @@ What the train changes:
   PR #412) it was only ejected once Deploy to Main had been parked red on it.
   **One note per event** (15 Nov 2026, Flow 6/9): an automation note can carry
   a `key` (`train-test:<sha>:<workflow>`, `train-red:<branch>:<spell start>`,
-  `build-silent:<attempt>`, `revert:<sha>`, `triage:<id>`), and `appendNote` with a key the
+  `build-silent:<attempt>`, `build-not-starting:<entered Backlog>`,
+  `revert:<sha>`, `triage:<id>`), and `appendNote` with a key the
   card already holds replaces that note (text and time, `firstAt` kept) in
   the same `:commit` (`removeAllFromArray` then `appendMissingElements`). A
   train-test failure is one note that moves from "failed, re-running" to
@@ -699,6 +723,23 @@ What the train changes:
     project's lock once every train-relevant item is gone, so ejecting one
     stuck ticket can never itself reopen Backlog to new work while others
     are still mid-build.
+  - **A ticket refused at deploy comes off by itself** (23 Dec 2026,
+    `a1url1yfUzDeQ2TIRPyZ`): `sweepDeployRefusals` / `takeRefusedOff` in
+    `run-backlog-automation.js` revert it, send it back with the reason and
+    make the same deploy request again for the rest; when another ticket is
+    built on it, the deploy stops and names that one, and offers a fix for the
+    release instead. One that such a fix names stays on (25 Dec 2026). The sweep also finds a
+    Deploy session's own failed check (`factCheckResult.checkId: "deploy"`)
+    when that session reported "error" and wrote no refusal. Statements about other
+    companies are checked before a ticket lands (`functions/fact-check.js`,
+    `factCheckAllowsLanding`), on pages read by `functions/source-pages.js`.
+    A list of statements counts only for the patch it came with, and a
+    failed check stays open until another run clears it. One whose WordPress
+    side was live already is marked `wordpressStep.status: "restore"`: the
+    next Deploy session puts the page back first.
+    REQUIREMENTS.md → "Fact check before testing". Tests:
+    `test/fact-check-flow.test.js`, `test/fact-check.test.js`,
+    `test/source-pages.test.js`.
 - **Deploy** (`processDeployTrain`, triggered by `projects/{id}.trainReady`)
   — merge `main` in, bump `APP_VERSION` once, open ONE PR
   (`Deploy <project> — N tickets`, body listing every `Backlog item:`
@@ -760,7 +801,11 @@ What the train changes:
   ordinary **Deploy to Main** button, so each click looked unheard and hit
   the same conflict, and the tickets never moved. Now:
   - The project header shows **Deploy blocked — retry** with a warning
-    icon and the pipeline's reason on hover. A click still retries.
+    icon and the pipeline's reason on hover. A click still retries. Since 23
+    Dec 2026 a merge conflict or a red pull request shows no button, only the
+    reason, until the train changes (`deployRefused`); the retry button is
+    left for a deploy run that failed for another reason, and for a conflict
+    found while landing a ticket.
   - The conflict records the branch and `main` tips it was found against
     (`trainConflictAt`). `resumeConflictedTrain`, called from
     `resumeRedTrains`, re-arms `trainReady` once either has moved, for
@@ -935,14 +980,23 @@ nothing handed the release over and it waited for another click. Now:
 
 `test/wordpress-handover.test.js` replays the timeline.
 
+**A PH Website click that no session served is made again by itself** (24 Dec
+2026), at most twice, 10 minutes apart, for the same train head only, before any
+ticket is flagged: `deployRetryPlan()` in `functions/train-lock.js` decides and
+`retryUnservedClick` in `run-backlog-automation.js` writes the click. Never after a
+heartbeat. A session that reports after its release was flagged for silence has
+its reason put on the project and the cards (`replaceSilenceWithReport`). See
+`REQUIREMENTS.md` → "The deployment train". Tests: `test/deploy-retry.test.js`.
+
 **A PH Website train waits for the WordPress step** (14 Dec 2026). Its
 Deploy session applies the site changes before it reports (Deploy flow step
-3d) and writes `deployRoutine.heartbeatAt` / `lastAppliedItemId` when it
+3d). It writes `deployRoutine.heartbeatAt` as its first action and at least every
+10 minutes, with `lastAppliedItemId` when step 3d
 starts and after each ticket. `trainHandover()` (which
 `trainHandoverReason()` wraps) then measures the 25 minutes from the latest
 heartbeat instead of the fire, with a hard cap of 2 hours from the fire.
 At the cap, after the heartbeats stop, a PH Website click with no Deploy
-session (5 minutes) and one whose session never started step 3d (25
+session (5 minutes) and one whose session never sent a heartbeat (25
 minutes), `trainHandover()` returns `refuse: true` and
 `reconcileDeployRequests` does NOT hand the train over (JGOn4JkrP6FRwx8L93Q5,
 14 Dec 2026): it flags each train ticket with a WordPress side
@@ -1552,7 +1606,7 @@ change to a mirror replaces.
 **No tool merges or moves a card's status by its own route — with three
 deliberate, narrowly-scoped, admin-only exceptions, each the board's own
 button for tickets named by id (20 Oct 2026):** `send_to_build` (Ready for
-Dev) and `fail_testing` (Failed testing: Ready for Testing tickets back to Backlog with a reason; the advisor picks the quickest safe fix, else reverted and rebuilt), `approve_for_deployment` (Ready for Testing → Approved for
+Dev) and `fail_testing` (Failed testing: Ready for Testing or Approved for Deployment tickets back to Backlog with a reason; the advisor picks the quickest safe fix, else reverted and rebuilt), `approve_for_deployment` (Ready for Testing → Approved for
 Deployment; non-green tests need `acknowledgeTests`), then
 `approve_deploy_to_main` (admin only, since 27 Sep 2026) fires the exact same trigger
 the console's own **Deploy to Main** button writes; it never merges
@@ -1613,18 +1667,40 @@ tickets sat blocked. Now:
   (read by `functions/identity.js` and the Kanban store, applied through
   `kanban-core.setPersonAliases()`). Clients can read it, nobody can write
   it but the admin SDK.
-- **No address is needed.** An admin is an ordinary row in Settings → User
-  Management with role `admin` — the owner has one like everyone else. The
-  claim is an optional break-glass for an account that must stay an admin
-  even if its row is deleted. Before any rules deploy,
+- **No address is needed to administer the console.** An admin is an ordinary
+  row in Settings → User Management with role `admin` — the owner has one like
+  everyone else. The claim also keeps that account an admin if its row is
+  deleted.
+- **The Answer Engine needs the claim** (24 Dec 2026). An admin row alone is
+  not enough for these, whoever's row it is:
+  - the **review ticket**: `functions/site-questions-review.js` assigns it to
+    the enabled admin whose sign-in carries `owner: true` (both the row and
+    the claim). With none, no ticket is raised;
+  - the owner's **Approve** and **Send back** on a held answer, on the page
+    and on the ticket (`POST /mcp/site-questions/decide` and `/approve`).
+    Another admin gets "It is held for the account owner."
+
+  Until 24 Dec 2026 a missing owner was only logged, so answers waited and
+  nobody was told. Now, while at least one answer on the "Needs you" list
+  waits and no owner is found, the server keeps `noOwner {since, count}` on
+  `consoleConfig/siteQuestionsReview`, and the Dashboard's Needs attention
+  (and `get_pipeline_health`, for an admin) says so and how to fix it. The
+  next write to the Answer Engine, or the hourly run, after the claim is set
+  raises the ticket and clears the notice. The owner signs out and in again,
+  or waits up to an hour, for their own sign-in to carry the claim.
+- **The deploy check.** Before any rules deploy,
   `deploy-backlog-tracker.yml` runs `scripts/set-owner-claim.js`, which
   checks that someone can administer the console (an owner claim, or an
   enabled admin row whose person can sign in) and stops the deploy if
-  nobody can. It never prints an address (this repo's run logs are public).
-- **Optional**: to give an account the claim, set the `CONSOLE_OWNER_EMAIL`
+  nobody can. When no account carries the claim, it says so in its log and
+  the deploy goes on. It never prints an address (this repo's run logs are
+  public).
+- **To mark the account owner**: set the `CONSOLE_OWNER_EMAIL`
   (and, for a second sign-in address of the same person,
   `CONSOLE_OWNER_ALIASES`) repository secret — `gh secret set` prompts for
-  the value — or run the script once by hand:
+  the value — then run the **Deploy backlog-tracker** workflow with `force`
+  ticked (without it, a run whose content is already live skips this step; any
+  deploy that changes the console applies it too). Or run the script once by hand:
 
 ```bash
 cd backlog-tracker/scripts
@@ -3475,7 +3551,7 @@ The code is here:
 | `functions/kanban-deps.js` | Cross-board dependencies (`kanban-staff-board/REQUIREMENTS.md` → KB-TASK-5b): the `kanbanDepsTask` (kanbanTasks) and `kanbanDepsAgent` (backlogItems) triggers mirror a blocks / is blocked by link between a Staff Kanban ticket and an Agent Board ticket onto the other ticket (`kanbanBlocks`, `dependsOnItemIds`, `links`), and rebuild `kanbanLocks/{PH-n}` (what it waits on and blocks, with each one's board, title and column, and whether it is locked) as either side moves; when the last blocker is delivered the lock lifts and the assignee is notified (`kind: "unlocked"`). `lockFor` is what `kanban_move_task` checks |
 | `functions/kanban-agent.js` | Send to Agent (`kanban-staff-board/REQUIREMENTS.md` → KB-AGENT-1): `/mcp/kanban/send-to-agent` (`propose`: Claude's split of a ticket into agent tickets, or the ticket itself without a key; `confirm`: files them in an Agent Board project's Backlog with `ownerEmail` and `kanbanKey`, and lists them on the ticket), assignee only; and the `kanbanAgentRollup` trigger on `backlogItems`, which recounts a ticket's built agent tickets and moves it to Ready for Testing through `kanban_move_task` when all are built. Send to my agents (1 Dec 2026): the agent tickets also get `boardOwnerEmail`, `epicKey`, the parent's description and attachments (`kanbanAttachments`) and the classifier's model; `agentTools` is the MCP tool `kanban_send_to_my_agents` (dry run by default) |
 | `functions/kanban-notify.js` | The notification fan-out: triggers on `kanbanTasks` and its comments write one `kanbanNotifications` doc per recipient (assigned, testing, returned, commented, mention, closed; never to the actor), and a daily job deletes ones read more than 30 days ago |
-| `scripts/set-owner-claim.js` | Run on every deploy, before any rules deploy: fails the deploy if nobody can administer the console (no owner claim and no enabled admin row). Only if the optional `CONSOLE_OWNER_EMAIL` / `CONSOLE_OWNER_ALIASES` secrets are set does it apply the `owner: true` claim (+ `aliasOf`), an owner row and `consoleConfig/identity.personAliases`. Never prints an address. See "The account owner" |
+| `scripts/set-owner-claim.js` | Run on every deploy, before any rules deploy: fails the deploy if nobody can administer the console (no owner claim and no enabled admin row), and says in its log when no account carries the owner claim, which the Answer Engine's review ticket and the owner's Approve depend on. Only if the `CONSOLE_OWNER_EMAIL` / `CONSOLE_OWNER_ALIASES` secrets are set does it apply the `owner: true` claim (+ `aliasOf`), an owner row and `consoleConfig/identity.personAliases`. Never prints an address. See "The account owner" |
 | `scripts/apply-person-aliases.js` | Run on every deploy: removes an alias's `consoleUsers` / `memberDirectory` rows and moves tickets, comments, mentions and Kanban settings that name it onto its owner (idempotent; `--dry` reports only) |
 | `functions/kanban-core.js` | Generated CommonJS copy of `kanban-core.js`: `node test/kanban-core-copy.mjs --write` after changing the source (`kanban-mcp.test.js` fails until you do) |
 
@@ -3612,8 +3688,9 @@ management" scenario in `test/ui/console-click.test.mjs`.
 - `functions/agent-traffic-ingest.js` — AI agent and crawler requests from personalisationhub.com (HTTP function `agentTrafficIngest`, `POST /agentTrafficIngest/v1/submit` with the `LEAD_INGEST_KEY` as `X-Lead-Key`, 11 Dec 2026): each day's aggregates replace that day's `funnelDaily` `ai-agents` rows; status in `consoleConfig/funnelIngest.sources["ai-agents"]`. Feeds the Conversion Funnel's AI agent requests card and Human vs AI section, never the funnel. See REQUIREMENTS.md → "Human vs AI traffic".
 - `functions/pc-export.js` — the Partner Central S3 data export importer (24 Nov 2026): the funnel ingest's `pc-export` source reads the newest export run from the PH-owned bucket set in `consoleConfig/funnelIngest.pcExportBucket` (+ `pcExportPrefix`, `pcExportRegion`), with the Partner Central role's own short-lived credentials (no key; `s3:ListBucket`/`s3:GetObject` on that bucket only, `deploy/aws/partner-central-role.yaml` → `ExportBucketName`). Columns are read by header aliases (`HEADER_ALIASES`); each opportunity's attributed revenue, Marketplace revenue and funding used become `pc-export` rows in `funnelDaily`, joined on the ACE opportunity id and then the company to Prospects (TAM) and Leads, with any Demand Center campaign. They feed the funnel's Revenue stage. Until a bucket is set the Revenue row reads "Not set up yet". Set-up steps: `deploy/aws/README.md` → "Partner Central data export". Test: `node test/funnel-ingest.test.js`.
 - **Support › Answer Engine** (`#question-bank`; `#answer-engine` and `#support/answer-engine` open it too; 22 Dec 2026, ticket YXo5CdmxpcsFtLGyk5gn; `public/js/question-bank-section.js`, `question-bank-core.js`, `question-bank-route.js`): every question the website answers in one AG Grid, moved out of the Conversion Funnel (old links redirect), with header-row filters kept in the URL (`public/js/grid-filters.js`, shared with Prospects), Needs you, the Help Centre articles each answer links to (missing or unpublished ones flagged), AI performance where a question is tied to a visibility question, the duplicate report and the sync log. One line under the heading says what it is for. "The bank" here and in the code is its stored set of questions; ids, collections, files and MCP tool names were not renamed (23 Dec 2026). Editors edit, approve or retire from the "⋯" menu: `POST /mcp/site-questions/{save,approve,retire}` runs the same functions as the MCP tools, so a person's change goes through the same fact check and sync; only the account owner can approve a held question. Spec: `REQUIREMENTS.md` → "Support: Answer Engine".
+- `functions/fact-check.js`, `functions/source-pages.js` (+ `source-hosts.json`): a ticket's statements about other companies are checked before it lands (23 Dec 2026, ticket a1url1yfUzDeQ2TIRPyZ); the second reads one public vendor page safely. Asked by `notifyOnProjectFactCheck` and `onSourceReadRequested`; `scripts/source-read.js` and `scripts/fact-check.js` are the sessions' side. REQUIREMENTS.md → "Fact check before testing".
 - `functions/site-questions.js` — the Answer Engine's MCP tools and its **fact check gate** (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT; rules in `public/js/site-questions-core.js`). Agents add, reword and retire questions on their own, but a change waits beside the live version until the top Claude model (Opus or above), in a run other than the writer's, passes that exact text against its `sources` (`record_site_question_review`; queue: `list_site_questions {check: "needs-review"}`). A change that names a competitor (`VENDORS` in `visibility-core.js`) or has no source is held for the account owner, who decides signed in to the console (`POST /mcp/site-questions/decide`), never over MCP. The strictest result for an exact text stands (`verdicts`, by hash): a later pass never lifts a fail, a hold or a rejection. Moving a live question off its page waits like a retirement. The sync refuses text with no approval for its hash and leaves the website as it is. Every step is in `siteQuestionHistory`, listed newest first by its number (`seq`, counted per question in `historySeq`), not its time. A one-off backfill keeps what was live, tags each question's `industry` and applies `site-questions-factcheck.json` (in functions/), the first fact check of the 215 published questions. See REQUIREMENTS.md → Support: Answer Engine → Fact check gate.
-- `functions/site-questions-review.js` — the Answer Engine's **one review ticket** (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz): a single Staff Kanban ticket for the account owner listing every question held for their decision (`ownerQueue` in `site-questions-core.js`, the same list as the "Needs you" filter), raised, updated and closed by itself. `public/js/question-review.js` is the panel on that ticket: one approve for the lot, take one out, or send one back with a comment (`POST /mcp/site-questions/decide` with `items`). `REQUIREMENTS.md` → "Support: Answer Engine" → "The one review ticket".
+- `functions/site-questions-review.js` — the Answer Engine's **one review ticket** (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz): a single Staff Kanban ticket for the account owner listing every question held for their decision (`ownerQueue` in `site-questions-core.js`, the same list as the "Needs you" filter), raised, updated and closed by itself. With no account owner (the `owner: true` claim) it cannot be raised: the marker `consoleConfig/siteQuestionsReview` then carries `noOwner` and Needs attention says so (24 Dec 2026). `public/js/question-review.js` is the panel on that ticket: one approve for the lot, take one out, or send one back with a comment (`POST /mcp/site-questions/decide` with `items`). `REQUIREMENTS.md` → "Support: Answer Engine" → "The one review ticket".
 - `functions/site-questions-sync.js` — the Answer Engine's one-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS), started by three Firestore triggers in `functions/index.js` (no scheduler job): `onSiteQuestionWritten` on `siteQuestions/{questionId}` (a write that changes the question, answer, owner page, order, status or parent of an entry on a synced page, or one already pushed, pushes that entry); `onSiteQuestionPageWritten` on `siteQuestionPages/{pageId}` (turning a page's `synced` on or off runs the sync for that page); and `retrySiteQuestionSyncOnPipelineRun` on `systemStatus/pipeline` (each backlog automation run, the same document `syncDocMirrorsOnPipelineRun` listens on: the retry sweep `retryIfDue`, at most every 2 minutes, `consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check (`driftIfDue`) runs on the hourly `aceToGa4` call. See REQUIREMENTS.md → Support: Answer Engine → One-way sync to WordPress.
 
 ## PH Agent Context (19 Nov 2026)

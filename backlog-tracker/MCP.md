@@ -309,6 +309,25 @@ Two read tools return the AWS ACE opportunities on Promote › Leads from the co
 
 A call answers from the copy (synced hourly, on a Leads page load after 15 minutes, and by Sync now); `refresh: true` syncs from AWS first, and a copy missing or over two hours old syncs by itself. If the latest sync failed, `syncError` says why and the entries are the last good sync's. `collaborationChannel.status` is `unknown` unless AWS reports one: the Partner Central API does not expose it. No tool creates or edits an opportunity. See REQUIREMENTS.md → "ACE opportunities: the synced copy".
 
+### A fix for the release that is closing (25 Dec 2026)
+
+`update_backlog_item` takes `releaseFix` (admin only, ticket
+`PglMzjEGriViQfHEnC4k`): the ids of the tickets on the closing release that this
+Backlog ticket corrects; `[]` takes the mark off. Refused, writing nothing, for
+anyone who is not an admin, and unless every id is on the project's train now (in
+a release group, the group's).
+
+While a release is closing, `send_to_build` refuses every ticket except these: the
+call goes through when every ticket it names is a fix for a ticket on that release
+and its merge is not running. Marking starts nothing by itself. The ticket then
+lands on that release and is tested and approved like any other, and the refusal
+of the tickets it names is cleared. `get_backlog_item` returns `releaseFix`.
+
+`get_pipeline_health` lists a refused release that nothing has fixed for an hour as
+"Deploy refused · nothing is fixing it", with the way out: file a fix for this
+release, or send the refused ticket back. See `REQUIREMENTS.md` → "A fix for the
+closing release".
+
 ### Staff Kanban: criteria, attachments, bulk upload, API contracts
 
 **Acceptance criteria — `acceptanceCriteria` and `kanban_check_criteria`.** A ticket has a checklist of up to 50 items of at most 500 characters. `kanban_create_task` and `kanban_update_task` take `acceptanceCriteria` as an array of strings or `{text, done}` (an update replaces the list, and an item whose text is unchanged keeps its id and its tick unless you give `done`; `[]` clears it). `kanban_get_task` returns `acceptanceCriteria: [{id, text, done}]` and the list and get results carry `criteriaTotal` / `criteriaDone`. `kanban_check_criteria` (`key`, `ids`, `done`) ticks or unticks items by id without resending the list, in one transaction, and returns the new counts; an unknown id is refused and nothing is written. Each add, edit, removal, tick and untick writes an activity line. More than 50 items, an empty item or one over 500 characters is refused. The board shows the checklist in the ticket's modal and "AC n/m" on the card; the card (`kanbanCards`) carries the counts only. Storage detail: the checklist is saved as strings `<id>\t<0|1>\t<text>` so `firestore.rules` can check it whole (KB-TASK-12).
@@ -356,7 +375,7 @@ to pick. Example:
 train's state line (what it waits for, on whom), `stuckReason`,
 `trainStuckSince`, `ageHours`, `overdue` and `escalated`; and `needsAttention`:
 every ticket or train waiting on a person (`waitingOn` tester, approver or
-decision) or stuck past its threshold, oldest first, each with `id`, `line`,
+decision) or past its threshold, and Routines not starting (`kind: "routine"`), oldest first, each with `id`, `line`,
 `waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy); and
 `reworkLast7Days` (send-backs, rework by cause). Every
 `list_backlog_items` summary also carries `state`, `stateLine`, `waitingOn`
@@ -741,8 +760,8 @@ logged to `mcpAuditLog` under the caller's email.**
   `notifyItemIds` (plus `notifyRequestedByEmail`, so a member's own bound
   Routine fires, and `notifyRequestedVia: "mcp"`). The existing Cloud Function
   then starts one build session per ticket; the tool moves no card. It
-  refuses when the project's train is locked (a release is closing — the
-  board hides Ready for Dev for the same reason), or a ticket is not in this
+  refuses when the project's train is locked (a release is closing;
+  a `releaseFix` ticket still passes), or a ticket is not in this
   project's Backlog, is blocked (e.g. waiting on an answer), is already
   packaged (`patchReady`), or is already being built.
 - **`approve_for_deployment`** (`projectId`, `itemIds`, optional
@@ -760,12 +779,12 @@ logged to `mcpAuditLog` under the caller's email.**
 
 - **`fail_testing`** (25 Oct 2026; `projectId`, `itemIds`, `cause`, optional
   `reason` and `category`) is the board's **Failed testing → "Something's wrong — send
-  it back"**, admin only like the two above. Each named Ready for Testing
-  ticket goes to Backlog with `revertRequested: true`, `lastFailureReason`
+  it back"**, admin only. Each named Ready for Testing or
+  Approved for Deployment ticket goes to Backlog with `revertRequested: true`, `lastFailureReason`
   `{category, cause, text, action: "failed-testing", at, who}`, a note and
-  `rebuildAfterRevert: true`. The advisor picks the quickest safe fix within 10
-  minutes; without one the automation reverts its commits off the train and
-  rebuilds it (REQUIREMENTS.md → "The advisor takes every send-back first").
+  `rebuildAfterRevert: true`. The advisor picks the quickest safe fix, or its commits
+  come off and it is rebuilt (REQUIREMENTS.md → "The advisor takes every send-back
+  first").
   `category` is one of the board's
   failure categories, default `Other`. **`cause` is required** (23 Dec 2026):
   `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-conflict` or
@@ -773,8 +792,8 @@ logged to `mcpAuditLog` under the caller's email.**
   two are recorded uncounted. `get_pipeline_health` returns the last 7 days'
   send-backs and rework by cause as `reworkLast7Days` (REQUIREMENTS.md →
   "Send-back causes and the rework log"). It refuses the whole call if a ticket
-  is not in this project's Ready for Testing or is already marked for revert,
-  and logs to `mcpAuditLog` with the reason. It records the send-back on the
+  is in neither column, already marked for revert, needs no deployment, or its
+  release is merging, and logs to `mcpAuditLog` (`fromApproved`: the approved ones). It records the send-back on the
   card at once (`recordSendBack` in `functions/test-rounds.js`: a `sendBacks`
   entry by `"person"`, `who` the caller's email; category "Blocking a release,
   not a rebuild" uncounted). From the 2nd counted send-back the advisor owns the
@@ -1090,7 +1109,9 @@ ticket".
   `fixesEnabled`, for the ticket each check leaves in PH Website, and returns both.
 - `get_pipeline_health` (admin) lists a group whose gap to its leader widened, `kind:
   "visibility"`: this check's gap against the check before, over the questions answered in
-  both. `targetToBeat` is over the last four checks and does not decide it.
+  both. `targetToBeat` is over the last four checks and does not decide it. It also lists
+  `kind: "answer-engine"` while answers wait for the account owner and no account is marked
+  as one (24 Dec 2026): nobody can approve them until an admin sets the owner.
 
 ### Answer Engine over MCP
 
@@ -1202,7 +1223,8 @@ has passed its exact text in a run other than the one that wrote it.
 - **How Rob is asked**: one Staff Kanban ticket assigned to him (label `question-bank`), raised
   and kept up to date by the server, lists every question that is held, fact checked and could
   be published, live ones included. Never raise one yourself or per question; to get a held
-  question on it, record its fact check. Editing, moving or closing that ticket approves nothing.
+  question on it, record its fact check. With no account owner none can be raised, and
+  `get_pipeline_health` says so. Editing, moving or closing that ticket approves nothing.
   One he sent back is under `check: "failed"`, with his comment in `decision` (`waiting.decision`
   for a change): change the text.
 - **After any edit** to the question, answer or sources, a new check is needed. Order,
@@ -1225,6 +1247,12 @@ has passed its exact text in a run other than the one that wrote it.
   live before the gate stays live (`approval.kind: "legacy"`), every entry gets an
   industry, and the first fact check (`site-questions-factcheck.json` in functions/)
   gives each text it checked its sources and result.
+
+**Reading a source page.** A session whose network refuses a vendor's site reads it
+through the board: `BOARD_TOKEN="$IDTOKEN" node backlog-tracker/scripts/source-read.js
+"<url>"` (sites in `source-hosts.json`). A page nobody read supports nothing.
+Statements a ticket publishes on a page are checked before testing: REQUIREMENTS.md → "Fact
+check before testing".
 
 #### The one-way sync to WordPress
 

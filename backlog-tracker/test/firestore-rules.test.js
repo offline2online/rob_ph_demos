@@ -903,6 +903,18 @@ async function main() {
   await check("An admin CANNOT set a time the clocks skip", "deny", series(TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "sunday", time: "02:30" } }));
   await check("An admin CANNOT change it in someone else's name", "deny", series(TEAM_ADMIN, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
   await check("Nobody creates or deletes one from a browser", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "scheduleSeries/s1")));
+  // What a session prepared for a coming run (xiu0ADsPwCrGYTjnLMb3): the automation user writes `preparation`, and only that.
+  await check("The automation user can set preparation to null when there is none", "allow", series(BOT, { preparation: null }));
+  await check("The automation user can write what was prepared for a coming run", "allow", series(BOT, { preparation: "Run of 28 Dec: write about shelf-edge screens." }));
+  await check("The automation user can write a preparation at the size limit", "allow", series(BOT, { preparation: "x".repeat(20000) }));
+  await check("The automation user CANNOT write a preparation over the size limit", "deny", series(BOT, { preparation: "x".repeat(20001) }));
+  await check("The automation user CANNOT write a preparation that is a number", "deny", series(BOT, { preparation: 7 }));
+  await check("The automation user CANNOT write a preparation that is a map", "deny", series(BOT, { preparation: { topic: "Screens" } }));
+  await check("The automation user CANNOT change preparation together with another field", "deny", series(BOT, { preparation: "Screens", enabled: false }));
+  await check("The automation user can clear a preparation once a run has used it", "allow", series(BOT, { preparation: null }));
+  await check("A member CANNOT write a preparation", "deny", series(MEMBER, { preparation: "Mine" }));
+  await check("An admin CANNOT write a preparation", "deny", series(TEAM_ADMIN, { preparation: "Mine" }));
+  await check("An admin CANNOT add a preparation to a change they may make", "deny", series(TEAM_ADMIN, { ...byAda, paused: false, preparation: "Mine" }));
   // Tasks made over MCP (6BjqQaeN0XKqfcRPYq4w): daily and monthly, the unit always named, an owner's task its owner's.
   await env.withSecurityRulesDisabled(async (c) => {
     const task = { projectId: "p1", kind: "task", name: "Weekly blog post", frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "week" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null };
@@ -1014,7 +1026,8 @@ async function main() {
   // (lastFailureReason, now with the tester's email as `who`), which
   // processRevertFromTrain turns into a sendBacks entry.
   for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0], ["buildCount", 2], ["reworkMinutes", 40],
-    ["triage", { status: "done" }], ["triageDecision", { route: "docs-fix" }], ["fixNote", { file: "x" }], ["advisorOwned", { sendBacks: 2 }]]) {
+    ["triage", { status: "done" }], ["triageDecision", { route: "docs-fix" }], ["fixNote", { file: "x" }], ["advisorOwned", { sendBacks: 2 }],
+    ["factClaims", []], ["factCheckNotApplicable", "It names no other company."], ["factCheck", { status: "passed" }], ["factCheckResult", { checkId: "x" }], ["deployRefusal", { status: "open" }]]) {
     await check(`A human editor CANNOT write ${field}`, "deny", () =>
       setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
   }
@@ -1022,6 +1035,42 @@ async function main() {
     setDoc(doc(as(BOT), "backlogItems/i1"), { triageDecision: { triageId: "x", route: "rebuild" } }, { merge: true }));
   await check("A human editor CANNOT ask for a triage session (triageRequestedAt)", "deny", () =>
     setDoc(doc(as(MEMBER), "projects/p1"), { triageRequestedAt: new Date(), triageScope: { itemIds: ["i1"] } }, { merge: true }));
+  // The fact check before testing, and reading its sources (23 Dec 2026).
+  await check("The checking session (automation user) can write its answer", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { factCheckResult: { checkId: "x", model: "claude-opus-5-6", runId: "s" } }, { merge: true }));
+  await check("The automation user keeps the pages' words beside the ticket", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1/factSources/0"), { url: "https://kevel.com/", text: "x" }));
+  await check("A human editor CANNOT write a source's words", "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1/factSources/0"), { text: "forged" }));
+  for (const [field, value] of [["factCheckRequestedAt", new Date()], ["factCheckScope", { itemIds: ["i1"] }], ["deployRefused", null], ["deployRetry", { n: 0 }], ["deployClickTrain", { key: "k" }], ["deploySilence", { message: "x" }]]) {
+    await check(`A human editor CANNOT write projects.${field}`, "deny", () => setDoc(doc(as(MEMBER), "projects/p1"), { [field]: value === null ? { key: "k" } : value }, { merge: true }));
+  }
+  // A fix for the release that is closing (PglMzjEGriViQfHEnC4k, 25 Dec 2026).
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const base = { projectId: "p1", title: "Correct it", desc: "x", type: "bug", category: "HQ Admin", boardOwnerEmail: MEMBER.claims.email, createdAt: new Date(), updatedAt: new Date() };
+    await setDoc(doc(ctx.firestore(), "backlogItems/fix1"), { ...base, status: "backlog" });
+    await setDoc(doc(ctx.firestore(), "backlogItems/fix2"), { ...base, status: "ready-for-testing" });
+  });
+  const fixBy = (email, more = {}) => ({ releaseFix: { itemIds: ["i1"], setBy: email, setAt: new Date(), ...more }, updatedAt: new Date() });
+  const setFix = (who, id, value) => () => setDoc(doc(as(who), `backlogItems/${id}`), value, { merge: true });
+  await check("A human editor CANNOT mark a ticket as a fix for a release (releaseFix)", "deny", setFix(MEMBER, "fix1", fixBy(MEMBER.claims.email)));
+  await check("An admin can mark a Backlog ticket as a fix for a release", "allow", setFix(TEAM_ADMIN, "fix1", fixBy(TEAM_ADMIN.claims.email)));
+  await check("...but not as someone else", "deny", setFix(TEAM_ADMIN, "fix1", fixBy(MEMBER.claims.email)));
+  await check("...nor naming nothing", "deny", setFix(TEAM_ADMIN, "fix1", fixBy(TEAM_ADMIN.claims.email, { itemIds: [] })));
+  await check("...nor with another pipeline field in the same write", "deny", setFix(TEAM_ADMIN, "fix1", { ...fixBy(TEAM_ADMIN.claims.email), deployCommit: "abc" }));
+  await check("...nor on a ticket past Backlog", "deny", setFix(TEAM_ADMIN, "fix2", fixBy(TEAM_ADMIN.claims.email)));
+  await check("A human editor CANNOT take the mark off", "deny", setFix(MEMBER, "fix1", { releaseFix: null }));
+  await check("A human editor can still edit a ticket that carries the mark", "allow", setFix(MEMBER, "fix1", { title: "Correct it all" }));
+  await check("An admin can take the mark off", "allow", setFix(TEAM_ADMIN, "fix1", { releaseFix: null, updatedAt: new Date() }));
+  await check("The Deploy session (automation user) can file a fix for the release", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/fix3"), { projectId: "p1", title: "Correct it", desc: "x", type: "bug", category: "HQ Admin", status: "backlog", createdAt: new Date(), updatedAt: new Date(), buildAfterTrain: true, releaseFix: { itemIds: ["i1"], setBy: "claude", setAt: new Date() } }));
+  await check("A human editor CANNOT file a ticket already marked", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/fix4"), { projectId: "p1", title: "Correct it", desc: "x", type: "bug", category: "HQ Admin", status: "backlog", createdAt: new Date(), updatedAt: new Date(), releaseFix: { itemIds: ["i1"], setBy: TEAM_ADMIN.claims.email, setAt: new Date() } }));
+  await check("Nobody in a browser writes what a landed fix named (releaseFixLanded)", "deny", setFix(TEAM_ADMIN, "fix1", { releaseFixLanded: { itemIds: ["i1"] } }));
+  await check("The automation user can ask for a source page", "allow", () => setDoc(doc(as(BOT), "sourceReads/s1"), { url: "https://kevel.com/" }));
+  await check("...but never write its answer", "deny", () => setDoc(doc(as(BOT), "sourceReads/s1"), { result: { outcome: "read" } }, { merge: true }));
+  await check("...nor create one with an answer in it", "deny", () => setDoc(doc(as(BOT), "sourceReads/s2"), { url: "https://kevel.com/", result: { outcome: "read" } }));
+  await check("A human editor CANNOT ask for a source page", "deny", () => setDoc(doc(as(MEMBER), "sourceReads/s3"), { url: "https://kevel.com/" }));
+  await check("A human editor CANNOT read a source page's answer", "deny", () => getDoc(doc(as(MEMBER), "sourceReads/s1")));
+  await check("The automation user clears its request away", "allow", () => deleteDoc(doc(as(BOT), "sourceReads/s1")));
   await check("The automation user can record a send-back and a testing round", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { testRound: 2, sendBacks: [{ at: new Date().toISOString(), by: "tests", who: "automation", category: "tests", line: "x", counted: true }], sendBackCount: 1, countedSendBacks: 1 }, { merge: true }));
   // Send-back causes (23 Dec 2026): a review kick-back always names one.

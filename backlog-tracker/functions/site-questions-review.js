@@ -18,6 +18,9 @@
 //     in that transaction, so of two runs at once the later one sees everything the earlier one did.
 //   A ticket closed or deleted by hand while questions are still held is raised again as a new one.
 //   Deadline: DUE_DAYS working days (Sydney) after the oldest question still on it was added.
+//   No account owner while something is on the list: nobody can approve it and no ticket can be assigned, so
+//     the marker carries noOwner {since, count} and the Dashboard's Needs attention says so (ownerAttention in
+//     card-state.js). The next run that finds an owner raises the ticket and drops it.
 //   kanbanTasks/{PH-n}.questionReview {since: {questionId: "yyyy-mm-dd"}, raisedAt} marks the ticket.
 const { FieldValue } = require("firebase-admin/firestore");
 const crypto = require("crypto");
@@ -54,7 +57,9 @@ function describe(queue) {
   }).join("")}</ol>`;
 }
 
-// The account owner: the admin whose sign-in carries the `owner` claim. Kept a few minutes. "" when none.
+// The account owner: the enabled admin whose sign-in carries the `owner` claim. Kept a few minutes; "" when
+// none, which is never kept. A lookup that broke is not "none": it throws, unless another account is found.
+const NO_SIGN_IN = ["auth/user-not-found", "auth/invalid-email"];
 let owner = { email: "", at: 0 };
 async function ownerEmail() {
   if (owner.email && Date.now() - owner.at < 5 * 60 * 1000) return owner.email;
@@ -62,10 +67,12 @@ async function ownerEmail() {
   const auth = require("firebase-admin/auth").getAuth();
   const rows = await db().collection("consoleUsers").where("role", "==", "admin").get();
   const found = [];
+  let broke = null;
   for (const d of rows.docs) {
     if ((d.data() || {}).disabled === true) continue;
-    try { const u = await auth.getUserByEmail(d.id); if (u && u.customClaims && u.customClaims.owner === true) found.push(kanbanCore.canonicalEmail(d.id)); } catch { /* never signed in */ }
+    try { const u = await auth.getUserByEmail(d.id); if (u && u.customClaims && u.customClaims.owner === true) found.push(kanbanCore.canonicalEmail(d.id)); } catch (err) { if (!NO_SIGN_IN.includes(err && err.code)) broke = err; }
   }
+  if (!found.length && broke) throw broke;
   owner = { email: found.sort()[0] || "", at: Date.now() };
   return owner.email;
 }
@@ -102,8 +109,21 @@ async function keepTicket({ mine = false } = {}) {
   if (busy(seen)) return { action: "none" };
   const seenTask = seen.key ? await taskRef(seen.key).get() : null;
   const first = planTicket(await siteQuestions.loadAll(store), seenTask && seenTask.exists ? seenTask.data() : null, Date.now());
-  if (first.action === "none" && !mine) return { action: "none", key: seen.key || "" };
-  const to = first.action === "raise" ? await ownerEmail() : "";
+  // Who decides them: "" for no owner, null for not known (nothing waits, or the lookup broke).
+  let to = null;
+  if (first.queue.length) {
+    try { to = await ownerEmail(); } catch (err) {
+      if (first.action === "raise") throw err;
+      logger.warn("question bank review ticket: the account owner could not be looked up", { error: String((err && err.message) || err) });
+    }
+  }
+  // What the marker should say about a missing owner: null when there is one, or nothing waits.
+  const noOwnerOf = (m, plan) => {
+    if (!plan.queue.length || to) return null;
+    return to === null ? m.noOwner || null : { since: (m.noOwner || {}).since || new Date().toISOString(), count: plan.queue.length };
+  };
+  const said = (m, v) => (v ? Boolean(m.noOwner) && m.noOwner.since === v.since && m.noOwner.count === v.count : !m.noOwner);
+  if (first.action === "none" && !mine && said(seen, noOwnerOf(seen, first))) return { action: "none", key: seen.key || "" };
   const rank = first.action === "raise" ? await kanban.firstRank("backlog") : 0;
   return store.runTransaction(async (tx) => {
     const marker = (await tx.get(markerRef)).data() || {};
@@ -111,14 +131,16 @@ async function keepTicket({ mine = false } = {}) {
     const snap = marker.key ? await tx.get(taskRef(marker.key)) : null;
     const task = snap && snap.exists ? snap.data() : null;
     const plan = planTicket(await siteQuestions.loadAll(store), task, Date.now());
-    const mark = (key) => tx.set(markerRef, { key, busyUntil: 0, updatedAt: FieldValue.serverTimestamp() });
-    if (plan.action === "none") { if (marker.busyUntil) mark(marker.key || ""); return { action: "none", key: marker.key || "" }; }
+    if (plan.action === "raise" && to === null) to = await ownerEmail(); // held since the first look
+    const noOwner = noOwnerOf(marker, plan), stale = Boolean(marker.busyUntil) || !said(marker, noOwner);
+    const mark = (key) => tx.set(markerRef, { key, busyUntil: 0, ...(noOwner ? { noOwner } : {}), updatedAt: FieldValue.serverTimestamp() });
+    if (plan.action === "none") { if (stale) mark(marker.key || ""); return { action: "none", key: marker.key || "" }; }
     const stamp = { updatedAt: FieldValue.serverTimestamp(), updatedBy: ACTOR };
     const say = (key, text) => tx.set(taskRef(key).collection("activity").doc(crypto.randomBytes(10).toString("hex")), { who: ACTOR, text, at: FieldValue.serverTimestamp() });
     const card = (key, t) => tx.set(store.collection("kanbanCards").doc(key), kanban.cardData({ ...t, key }, ACTOR));
     if (plan.action === "raise") {
-      const assignee = to || await ownerEmail();
-      if (!assignee) throw new Error("no account owner to assign the review ticket to (scripts/set-owner-claim.js)");
+      if (!to) { if (stale) mark(marker.key || ""); return { action: "no-owner", count: plan.queue.length }; }
+      const assignee = to;
       const counterRef = store.collection("kanbanCounters").doc("main"), c = await tx.get(counterRef);
       const n = c.exists && typeof c.data().nextNumber === "number" ? c.data().nextNumber : 1, key = kanbanCore.keyOf(n);
       const t = {
@@ -159,7 +181,8 @@ async function keepTicket({ mine = false } = {}) {
 async function keepQuietly(by) {
   try {
     const out = await keepTicket();
-    if (out.action !== "none") logger.info("question bank review ticket", { by, ...out });
+    if (out.action === "no-owner") logger.warn("question bank review ticket not raised: no enabled admin carries the owner claim (scripts/set-owner-claim.js)", { by, ...out });
+    else if (out.action !== "none") logger.info("question bank review ticket", { by, ...out });
     return out;
   } catch (err) { logger.error("question bank review ticket failed", { by, error: String((err && err.stack) || err) }); return { action: "failed" }; }
 }

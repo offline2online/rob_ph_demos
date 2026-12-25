@@ -3,7 +3,8 @@
 // reconcileDeployRequests over an in-memory Firestore:
 //   - a PH Website click with no Deploy session flags each train ticket with
 //     a WordPress side waiting-on-input ("WordPress side NOT applied: no
-//     Deploy session ran…") and does NOT hand the train over
+//     Deploy session ran…") and does NOT hand the train over, once the
+//     automatic retries are used up (test/deploy-retry.test.js)
 //     (JGOn4JkrP6FRwx8L93Q5, 14 Dec 2026: no desktop-prompt fallback);
 //   - a session still beating in step 3d holds the train; at the 2-hour cap it
 //     is refused and the note names the last ticket applied;
@@ -126,7 +127,8 @@ async function test(name, fn) {
     assert.notStrictEqual(project().trainReady, true, "still inside the 5-minute grace");
     assert.deepStrictEqual(notesOf("snip"), []);
 
-    reset({ repoFolder: "ph-website", deployNotifyRequestedAt: iso(NOW - 6 * MIN) }, CARDS);
+    // Both automatic retries used (GLSHHTwOUCcuz7VshLUF; test/deploy-retry.test.js has the retries themselves).
+    reset({ repoFolder: "ph-website", deployNotifyRequestedAt: iso(NOW - 6 * MIN), deployRetry: { n: 2, lastAt: iso(NOW - 6 * MIN) } }, CARDS);
     await auto.reconcileDeployRequests({ now: NOW, changedPathsOf });
     const note = "WordPress side NOT applied: no Deploy session ran for this Deploy to Main click, so the train was not merged. Click Deploy to Main again to apply it.";
     assert.deepStrictEqual(notesOf("snip"), [note]);
@@ -142,6 +144,7 @@ async function test(name, fn) {
     assert.strictEqual(card("test").blocked, undefined);
     assert.notStrictEqual(project().trainReady, true, "nothing merges without the WordPress side");
     assert.match(project().trainNote, /^Not merged: no Deploy Routine run was recorded/);
+    assert.strictEqual(project().deployRefused.retry, true, "another click is what clears it, so it is still offered");
     assert.ok(project().deployRequestHandledAt, "the click is consumed, so the sweep does not repeat it");
     assert.ok(!/desktop prompt/i.test(JSON.stringify(docs.get(`${DOCS}/backlogItems/snip`))), "no desktop prompt anywhere on the card");
     // The next sweep leaves it alone.
@@ -223,6 +226,7 @@ async function test(name, fn) {
       assert.match(card(id).blocked.note, /^Not deployed: no WordPress step was recorded for this deploy/);
     }
     assert.strictEqual(card("test").blocked, undefined, "a test-only ticket is not gated");
+    assert.strictEqual(project().deployRefused.retry, true, "no record for this click: clicking again is what clears it");
   });
 
   await test("an applied record from an EARLIER click does not let this one merge, and an unavailable MCP shows its exact error", async () => {
@@ -234,6 +238,12 @@ async function test(name, fn) {
     assert.strictEqual(project().trainReady, false);
     assert.match(card("snip").blocked.note, /earlier Deploy to Main click/);
     assert.match(card("elem").blocked.note, /could not run: ph-wp-mcp: PH_WP_MCP_AUTH is not set/);
+    // The same click would fail the same way: not offered until its flag is cleared (a1url1yfUzDeQ2TIRPyZ).
+    const { deployWithheld } = require("../functions/card-state");
+    const now = () => CARDS.map((c) => ({ ...card(c.id), id: c.id }));
+    assert.match(deployWithheld(project(), now()).reason, /^Hero spacing: its WordPress step could not run/);
+    assert.match(deployWithheld(project(), now()).action, /clear the flag on Hero spacing/);
+    assert.strictEqual(deployWithheld(project(), now().map((c) => (c.id === "elem" ? { ...c, blocked: null } : c))), null);
   });
 
   await test("every WordPress-side ticket applied with live checks passed for this click: the gate passes and clears its earlier flags", async () => {
@@ -378,8 +388,9 @@ async function test(name, fn) {
     set({ trainNote: "Merge conflict in style.css" });
     await auto.reconcileDeployRequests({ now: Z("21:19:00"), changedPathsOf });
     assert.strictEqual(project().trainNote, "Merge conflict in style.css");
-    // Never reports: the 25-minute rule refuses it and flags the tickets, as before.
+    // Never reports, and the two automatic retries are used: the 25-minute rule refuses it and flags the tickets, as before.
     docs.clear(); for (const [k, v] of JSON.parse(refusedState)) docs.set(k, v);
+    set({ deployRetry: { n: 2, lastAt: SECOND } });
     await auto.reconcileDeployRequests({ now: Z("21:28:00"), changedPathsOf });
     assert.strictEqual(project().trainReady, false);
     assert.strictEqual(card("snip").blocked.kind, "wordpress-step");

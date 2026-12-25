@@ -26,16 +26,25 @@
 // chain: it settles each run, creates the next ticket and never relies on the session
 // to do so. This run changes content on the site, not code: no patch, no train.
 //
+// A run's ticket exists only from 24 hours before its start (st.seriesTicketDue, the rule of
+// every recurring task; ticket xiu0ADsPwCrGYTjnLMb3, 24 Dec 2026). Until then the run is a time
+// on the series record (nextRunAt, no nextItemId), which the Scheduled panel shows. A ticket
+// found waiting further ahead is withdrawn: archived as "cancelled" with withdrawnAt, neither a
+// run nor a missed one. The SAME ticket comes back a day before the next run (reviveFor), so
+// its comments and agent context (a prepared draft, say) never move and cannot be lost.
+//
 // backlogItems.weeklyCheck (a pipeline field) on these tickets:
 //   { kind: "blog", extra (a "Run now" run), at (the planned start), dueAt, startedAt,
 //     state: "open" | "awaiting-approval" | "approved" | "completed" | "not-approved" | "missed" | "cancelled",
 //     report:  { postId, postTitle, previewUrl, kanbanKey, linkedinUrl, topic }   ← the draft session
 //     publish: { postStatus: "future" | "publish" | "draft", link, reason }       ← the publish session
-//     publishAt, approvedAt, missedReason, settledAt }                             ← the automation
+//     publishAt, approvedAt, missedReason, settledAt,                              ← the automation
+//     withdrawnAt }  set while a "cancelled" ticket is only withdrawn, null once it is back
 //
 // Pure: no Firebase, no clock of its own. Tests: test/weekly-blog.test.js.
 const st = require("./schedule-time");
 const usageLimits = require("./usage-limits");
+const { statePath } = require("./ticket-context");
 const { BUILD_CEILING_MS } = require("./notify-routine");
 
 const KIND = "blog";
@@ -57,6 +66,9 @@ const isRegular = (c) => !c.weeklyCheck.extra;
 const lastStartAt = (c) => st.toMs(c.lastFire && c.lastFire.sessionId ? c.lastFire.at : null);
 const firstStartAt = (c) => st.toMs(c.weeklyCheck.startedAt) || lastStartAt(c);
 const hasStarted = (c) => !!firstStartAt(c);
+// Archived only because its run was over 24 hours away: it comes back for the next run.
+const isWithdrawn = (c) => isBlog(c) && isRegular(c) && stateOf(c) === "cancelled" && !!st.toMs(c.weeklyCheck.withdrawnAt) && !hasStarted(c);
+const isFlagged = (c) => !!(c.blocked && c.blocked.reason);
 const dueAt = (c) => Math.max(...[c.weeklyCheck.at, c.weeklyCheck.dueAt, c.scheduledBuildAt].map((t) => st.toMs(t) || 0));
 // The go-live time of this run's post: fixed once the automation has stored it.
 const publishAtOf = (c) => st.toMs(c.weeklyCheck.publishAt) || st.nextStart(PUBLISH, dueAt(c));
@@ -144,7 +156,7 @@ function runOutcome(c, now, approval = null) {
   // A draft not begun by its own publish time has nothing to approve.
   const deadline = started ? Math.max(dueAt(c) + RUN_DEADLINE_MS, (st.toMs(c.weeklyCheck.startedAt) || 0) + BUILD_CEILING_MS) : Math.min(dueAt(c) + RUN_DEADLINE_MS, publishAt);
   if (now <= deadline) return null;
-  if (c.blocked && c.blocked.reason) return { action: "missed", reason: `the ticket was flagged (${c.blocked.reason}) past its time` };
+  if (isFlagged(c)) return { action: "missed", reason: `the ticket was flagged (${c.blocked.reason}) past its time` };
   if (c.usageLimit || usageLimits.limitFromReport(c)) return { action: "missed", reason: "a Claude usage limit stopped it past its time" };
   return { action: "missed", reason: started ? "the run started but did not finish within 24 hours" : `the run did not start before ${when}` };
 }
@@ -162,13 +174,13 @@ function idFor(at, taken = new Set()) {
 // No file paths or code names in the Outcome: the build order would queue other tickets behind it.
 function descFor() {
   return `## Outcome
-This week's blog post for personalisationhub.com is drafted from the latest industry news and goes live at 7:00 am Tuesday, Sydney time, only if it is approved before then. The run first scans the news in retail media, digital signage, omnichannel personalisation and the wider retail and technology industry, uses the latest weekly search and AI visibility check, and records the shortlist and why the chosen topic won as a comment here. It writes the post in Rob's voice under the blog's rules as a WordPress draft, with its LinkedIn copy, and raises one approval ticket on Staff Kanban with every item as a link. This ticket changes content, not code: it has no patch and no deployment, and it closes itself. Next week's ticket is created automatically.
+This week's blog post for personalisationhub.com is drafted from the latest industry news and goes live at 7:00 am Tuesday, Sydney time, only if it is approved before then. The run first scans the news in retail media, digital signage, omnichannel personalisation and the wider retail and technology industry, uses the latest weekly search and AI visibility check, and records the shortlist and why the chosen topic won as a comment here. It writes the post in Rob's voice under the blog's rules as a WordPress draft, with its LinkedIn copy, and raises one approval ticket on Staff Kanban with every item as a link. This ticket changes content, not code: it has no patch and no deployment, and it closes itself. The next run's ticket is created automatically, 24 hours before its start.
 
 ## Test steps
 1. After the run, this ticket has a comment with the news shortlist and the chosen topic, and a comment with the LinkedIn copy.
 2. Staff Kanban has one approval ticket for the account owner with links to the post preview (opens signed out) and the LinkedIn copy, due before 7:00 am Tuesday. The post is a draft dated 7:00 am Tuesday, comments closed.
 3. Approved before 7:00 am Tuesday: the post is scheduled and goes live at 7:00 am. Not approved: it stays a draft and this ticket says so.
-4. Exactly one upcoming weekly blog ticket exists.
+4. The Scheduled panel shows the next run's time; its ticket appears 24 hours before that, and never more than one is upcoming.
 
 ## Dependencies
 None
@@ -177,9 +189,10 @@ None
 The routine instructions, "The weekly blog run".`;
 }
 
+const missedTextFor = (missed) => (missed ? `The last ${missed.count > 1 ? `${missed.count} weekly blog posts were` : "weekly blog post was"} not published. Latest reason: ${missed.reason.replace(/\.$/, "")}.` : null);
 function ticketFor({ at, extraFor = null, missed = null, taken, now }) {
   const stamp = new Date(now);
-  const missedText = missed ? `The last ${missed.count > 1 ? `${missed.count} weekly blog posts were` : "weekly blog post was"} not published. Latest reason: ${missed.reason.replace(/\.$/, "")}.` : null;
+  const missedText = missedTextFor(missed);
   return {
     id: extraFor ? `weekly-blog-now-${extraFor}` : idFor(at, taken),
     fields: {
@@ -195,6 +208,24 @@ function ticketFor({ at, extraFor = null, missed = null, taken, now }) {
   };
 }
 
+// A withdrawn ticket brought back for the run at `at`: the fields to write (weeklyCheck's
+// apart, each on its own path) and the comments that say so.
+function reviveFor({ card, at, missed = null, now }) {
+  const stamp = new Date(now);
+  const text = missedTextFor(missed);
+  const had = card.startNotice && card.startNotice.kind === "weekly-missed" ? card.startNotice : null;
+  return {
+    card,
+    weeklyCheck: { at: new Date(at), state: "open", withdrawnAt: null, settledAt: null, dueAt: null },
+    fields: {
+      status: "backlog", archivedAt: null, title: titleFor(at), scheduledBuildAt: new Date(at), scheduledBuildBy: null,
+      ...(text ? { startNotice: { kind: "weekly-missed", text, at: stamp } } : had ? { startNotice: null } : {}),
+    },
+    notes: [`This run's ticket is back for its start (${st.formatSydney(at)}), with its earlier comments and context.`, ...(text && !(had && had.text === text) ? [text] : [])],
+  };
+}
+const withdrawComment = (at) => `Withdrawn until 24 hours before the run (${st.formatSydney(at)}). It comes back then with its comments and context. This is not a missed week.`;
+
 const lastPlanned = (cards) => Math.max(0, ...cards.filter((c) => isBlog(c) && isRegular(c) && stateOf(c) !== "cancelled").map((c) => st.toMs(c.weeklyCheck.at) || 0));
 
 // Everything one sweep does. `cards`: every ticket of this kind, archived ones
@@ -203,12 +234,16 @@ const lastPlanned = (cards) => Math.max(0, ...cards.filter((c) => isBlog(c) && i
 //   await:   [{card}]  the draft is in and its approval ticket is up
 //   publish: [{card}]  approved in time: start the step that schedules the post
 //   cancel / hold / move: as in weekly-visibility.js, for a run that has not started
-//   needsNext: true when no regular run is waiting for its start
+//   withdraw: [{card, at}]  waits more than 24 hours ahead of its start `at`; it comes back
+//             a day before (nextTicket). Never a flagged ticket, a paused task's or one a
+//             person gave another time.
+//   needsNext: true when no regular run is waiting for its start. Its ticket is made, or
+//             brought back, once nextDue() says that start is within 24 hours.
 // Pausing or removing the series never stops a run that has started: a draft that is
 // approved in time is still published.
 function sweepPlan(cards, settings, now, approvals = new Map()) {
   const open = (cards || []).filter((c) => isBlog(c) && isOpen(c));
-  const out = { settle: [], await: [], publish: [], cancel: [], hold: [], move: [], needsNext: false };
+  const out = { settle: [], await: [], publish: [], cancel: [], withdraw: [], hold: [], move: [], needsNext: false };
   const next = (card) => { const last = lastPlanned(cards.filter((c) => c !== card)); return st.nextStart(settings, Math.max(now, last), last); };
   let waiting = 0;
   for (const card of open) {
@@ -223,7 +258,11 @@ function sweepPlan(cards, settings, now, approvals = new Map()) {
         continue;
       }
       const due = dueAt(card);
-      if ((card.status || "backlog") === "backlog" && due <= now && st.toMs(settings.resumedAt) > due) { waiting++; out.move.push({ card, at: next(card), resumed: true }); continue; }
+      if ((card.status || "backlog") === "backlog" && due <= now && st.toMs(settings.resumedAt) > due) {
+        const at = next(card);
+        if (st.seriesTicketDue(at, now) || isFlagged(card)) { waiting++; out.move.push({ card, at, resumed: true }); } else out.withdraw.push({ card, at });
+        continue;
+      }
     }
     if (!settings.enabled && !started) { out.cancel.push({ card, reason: "The weekly blog post was switched off, so this run was cancelled." }); continue; }
     const o = runOutcome(card, now, approvals.get(card.id) || null);
@@ -236,19 +275,36 @@ function sweepPlan(cards, settings, now, approvals = new Map()) {
     // Follow the frequency, unless a person moved this ticket's time by hand.
     if (planned > now && st.toMs(card.scheduledBuildAt) === planned) {
       const want = next(card);
-      if (want !== planned) out.move.push({ card, at: want, resumed: false });
+      // A build already asked for is a start under way: not withdrawn from under it.
+      if (!st.seriesTicketDue(want, now) && !isFlagged(card) && !card.rebuildRequestedAt) { waiting--; out.withdraw.push({ card, at: want }); }
+      else if (want !== planned) out.move.push({ card, at: want, resumed: false });
     }
   }
-  // The next ticket is made as soon as this week's run has started, so the panel always shows a next time.
   out.needsNext = settings.enabled && !settings.paused && waiting === 0;
   return out;
 }
 
-function nextTicket(cards, settings, now, missed = null) {
+// When the next regular run starts, with no ticket for it yet. `series`: the record as read. If
+// the time it holds for a run with no ticket has passed (the automation was away for the whole
+// day before it), that run still gets its ticket, late, so a week is never skipped without a
+// trace. Not after a pause: a run is never started late on resume.
+function nextPlanned(cards, settings, now, series = null) {
+  const last = lastPlanned((cards || []).filter(isBlog));
+  const stored = series && !series.nextItemId ? st.toMs(series.nextRunAt) : NaN;
+  if (stored > last && stored <= now && !(st.toMs(settings.resumedAt) > stored)) return stored;
+  return st.nextStart(settings, Math.max(now, last), last);
+}
+// True once that run is 24 hours away or less: only then does it get its ticket.
+const nextDue = (cards, settings, now, series = null) => st.seriesTicketDue(nextPlanned(cards, settings, now, series), now);
+// The ticket for the next run, when needsNext and nextDue: {revive: reviveFor()} when one was
+// withdrawn (the latest; creating beside it would leave its context behind, or be refused, as
+// its id is the run's), else {id, fields} to create.
+function nextTicket(cards, settings, now, missed = null, series = null) {
   const mine = (cards || []).filter(isBlog);
-  const taken = new Set(mine.map((c) => c.id));
-  const last = lastPlanned(mine);
-  return ticketFor({ at: st.nextStart(settings, Math.max(now, last), last), missed, taken, now });
+  const at = nextPlanned(mine, settings, now, series);
+  const back = mine.filter(isWithdrawn).sort((a, b) => st.toMs(b.weeklyCheck.withdrawnAt) - st.toMs(a.weeklyCheck.withdrawnAt))[0];
+  if (back) return { id: back.id, revive: reviveFor({ card: back, at, missed, now }) };
+  return ticketFor({ at, missed, taken: new Set(mine.map((c) => c.id)), now });
 }
 
 // "Run now": one extra ticket, due at once, beside the upcoming one. Its post takes
@@ -270,8 +326,9 @@ function missedInARow(cards) {
 }
 
 // The automation's half of the series record. The panel knows four run states, so a
-// post that was not approved shows as missed, with that as its reason.
-function seriesState(cards, series, settings) {
+// post that was not approved shows as missed, with that as its reason. With `now`, a next
+// run that has no ticket yet (it is over 24 hours away) is still given its time.
+function seriesState(cards, series, settings, now = null) {
   const mine = (cards || []).filter(isBlog);
   const upcoming = mine.filter((c) => isOpen(c) && isRegular(c) && !hasStarted(c) && (c.status || "backlog") === "backlog" && c.scheduledBuildAt)
     .sort((a, b) => st.toMs(a.scheduledBuildAt) - st.toMs(b.scheduledBuildAt))[0];
@@ -289,7 +346,9 @@ function seriesState(cards, series, settings) {
   const have = new Set(mine.map((c) => c.id));
   const kept = (Array.isArray(series.runs) ? series.runs : []).filter((r) => r && r.itemId && r.state !== "running" && !have.has(r.itemId)).map((r) => ({ ...r, at: new Date(st.toMs(r.at)) }));
   const runs = [...fromCards, ...kept].sort((a, b) => b.at - a.at).slice(0, RUNS_KEPT);
-  const nextAt = upcoming && settings.enabled && !settings.paused ? new Date(st.toMs(upcoming.scheduledBuildAt)) : null;
+  const on = settings.enabled && !settings.paused;
+  const planned = !upcoming && on && now != null ? nextPlanned(mine, settings, now, series) : NaN;
+  const nextAt = upcoming && on ? new Date(st.toMs(upcoming.scheduledBuildAt)) : Number.isFinite(planned) ? new Date(planned) : null;
   return { nextItemId: upcoming ? upcoming.id : null, nextRunAt: nextAt, runs };
 }
 
@@ -323,12 +382,14 @@ function fireText({ item, projectId, projectName, buildAttemptId, now, suffix = 
 Project: "${projectName}" (projectId: ${projectId}), ticket ${id}: ${item.title}
 Step: ${step}. The post's go-live time: ${st.formatSydney(publishAt)} (date_gmt ${gmt(publishAt)}).
 
-This is a content run, not a build. Follow ROUTINE_INSTRUCTIONS.md → "The weekly blog run" and only that section. Write no code, set no patchFiles or patchReady, move no card, create no Agent Board ticket: the board's automation reads the approval, settles this ticket and creates next week's.`;
+This is a content run, not a build. Follow ROUTINE_INSTRUCTIONS.md → "The weekly blog run" and only that section. Write no code, set no patchFiles or patchReady, move no card, create no Agent Board ticket: the board's automation reads the approval, settles this ticket and creates the next run's.`;
   if (step === "wait") {
     return `${head}\n\nThis run is not waiting for a session: its draft is done and it is waiting for its approval on Staff Kanban${r.kanbanKey ? ` ticket ${String(r.kanbanKey).toUpperCase()}` : ""} (or it has already ended). Do nothing on the site, on Staff Kanban or on this ticket's weeklyCheck: write no post, no ticket and no comment.\n\n${common}\n\nThen PATCH backlogItems/${id} once with buildSession.status "done" and buildSession.finishedAt, naming exactly those two field paths in the updateMask. ${end}\n=== END WEEKLY BLOG RUN ===${suffix}`;
   }
   const body = step === "draft"
-    ? `In short: (1) scan this week's news with a live web search in retail media, digital signage, omnichannel personalisation and the wider retail and technology industry, before any topic decision; (2) read the latest weekly search and AI visibility check (get_visibility_summary); (3) pick the most timely topic that ties back to those three areas, and append one note on this ticket starting "[news-shortlist]" with the dated, linked shortlist and why the topic won; (4) write the post in Rob's voice under the blog rules and create it through the personalisationhub.com WordPress MCP as a DRAFT (ph-blog/create-post, status "draft", date_gmt ${gmt(publishAt)}, comments closed, a generic hero image); never status "publish" in this step; (5) append one note starting "[linkedin-copy]" with the LinkedIn text; (6) make the no-login preview link and check it signed out; (7) raise ONE Staff Kanban approval ticket for the account owner, label approval, due before the go-live time, every item a link that opens in a new tab.
+    ? `Before anything else read this ticket's comments and its agent context (${statePath(id)}), and the preparation field of scheduleSeries/${SERIES_ID}: what was prepared for this run is there. If they name a WordPress draft prepared for it, that draft is this week's post: update it in place, still status "draft", with the date_gmt above, report its postId, and create no second post and no second approval ticket.
+
+In short: (1) scan this week's news with a live web search in retail media, digital signage, omnichannel personalisation and the wider retail and technology industry, before any topic decision; (2) read the latest weekly search and AI visibility check (get_visibility_summary); (3) pick the most timely topic that ties back to those three areas, and append one note on this ticket starting "[news-shortlist]" with the dated, linked shortlist and why the topic won; (4) write the post in Rob's voice under the blog rules and create it through the personalisationhub.com WordPress MCP as a DRAFT (ph-blog/create-post, status "draft", date_gmt ${gmt(publishAt)}, comments closed, a generic hero image); never status "publish" in this step; (5) append one note starting "[linkedin-copy]" with the LinkedIn text; (6) make the no-login preview link and check it signed out; (7) raise ONE Staff Kanban approval ticket for the account owner, label approval, due before the go-live time, every item a link that opens in a new tab.
 
 ${common}
 
@@ -347,5 +408,5 @@ const firstStart = (item, fired) => (isBlog(item) && fired.sessionId && !item.we
 module.exports = {
   KIND, PROJECT_ID, SERIES_ID, SERIES_NAME, DEFAULT_FREQUENCY, PUBLISH, RUN_DEADLINE_MS,
   isBlog, isOpen, isRegular, hasStarted, stateOf, stepOf, dueAt, publishAtOf, gmt, settingsFrom, seriesFrom, reportProblem, approvalOf, runOutcome,
-  titleFor, ticketFor, sweepPlan, nextTicket, runNowPlan, missedInARow, seriesState, awaitComment, approvedComment, settleComment, fireText, firstStart,
+  titleFor, ticketFor, isWithdrawn, withdrawComment, sweepPlan, nextPlanned, nextDue, nextTicket, runNowPlan, missedInARow, seriesState, awaitComment, approvedComment, settleComment, fireText, firstStart,
 };

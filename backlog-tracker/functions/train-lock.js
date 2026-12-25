@@ -93,7 +93,7 @@ function trainLockShouldClear(project, items) {
 // (consumedClickStamp below), so a later click stays open.
 // The limits live in card-state.js, which the board reads too (it treats the
 // Routine as stale after 20 minutes, unless the click is still pending).
-const { DEPLOY_ROUTINE_ABANDONED_MS, DEPLOY_FIRE_GRACE_MS, DEPLOY_ROUTINE_HARD_CAP_MS, deployClickPending, deployClickWillHandOver } = require("./card-state");
+const { DEPLOY_ROUTINE_ABANDONED_MS, DEPLOY_FIRE_GRACE_MS, DEPLOY_ROUTINE_HARD_CAP_MS, deployClickPending, deployClickWillHandOver, deployTrainKey, onTrain, statusEnteredMs } = require("./card-state");
 
 function toMillis(v) {
   if (!v) return 0;
@@ -129,8 +129,10 @@ function toMillis(v) {
 // and nothing merges until a Deploy session records each ticket's WordPress
 // step (wordpressStepGate below, re-checked by processDeployTrain before any
 // merge). There is no desktop-prompt fallback any more.
-// Other projects' trains behave exactly as before: they never write a
-// heartbeat, and their hand-overs carry no card note.
+// Other projects' trains are handed over as before, with no card note.
+// Since 24 Dec 2026 (GLSHHTwOUCcuz7VshLUF) every Deploy session, whatever the
+// project, sends its first heartbeat as its first action and one at least every
+// 10 minutes through every step, so silence no longer looks like work.
 const PH_WEBSITE_FOLDER = "ph-website";
 const WORDPRESS_NOT_APPLIED_NO_FIRE = "WordPress side NOT applied: no Deploy session ran for this Deploy to Main click, so the train was not merged. Click Deploy to Main again to apply it.";
 const WORDPRESS_NOT_APPLIED_NO_REPORT = "WordPress side NOT applied: the Deploy session stopped reporting before it started the WordPress step, so the train was not merged. Click Deploy to Main again to apply it.";
@@ -230,7 +232,7 @@ function trainHandover(project, nowMs) {
   const lastAppliedItemId = typeof routine.lastAppliedItemId === "string" && ITEM_ID_RE.test(routine.lastAppliedItemId)
     ? routine.lastAppliedItemId : null;
   if (beat) {
-    // The session is (or was) in the WordPress step: hand over only when it
+    // The session is (or was) working: hand over only when it
     // has gone quiet, or at the hard cap whatever it says.
     if (firedAt && now - firedAt >= DEPLOY_ROUTINE_HARD_CAP_MS) {
       return {
@@ -301,10 +303,12 @@ const WAITING_FOR_SESSION_NOTE = "Not merged yet: the Deploy session for the lat
 const SESSION_FAILED_NOTE = "Not merged: the Deploy session for the latest Deploy to Main click stopped with an error, so the WordPress side may not be applied. Click Deploy to Main again.";
 
 // Only that waiting note may be replaced: any other trainNote (a merge
-// conflict, failing tests, the queue) has its own writer.
+// conflict, failing tests, the queue) has its own writer. The note of a click the
+// pipeline made again (deployRetryPlan) is one too: it also says "No need to click".
 function isWaitingForSessionNote(note) {
-  return note === WAITING_FOR_SESSION_NOTE;
+  return note === WAITING_FOR_SESSION_NOTE || (typeof note === "string" && note.startsWith(RETRY_NOTE));
 }
+const RETRY_NOTE = "No Deploy session started for the last Deploy to Main click, so it was made again by itself";
 
 // True when the latest click's own Deploy session ended in an error and no
 // run has the train, so nothing happens until somebody clicks again.
@@ -313,6 +317,100 @@ function deployClickFailed(project) {
   const requestedAt = toMillis(project.deployNotifyRequestedAt);
   const routine = project.deployRoutine;
   return !!requestedAt && !!routine && routine.status === "error" && routineIsForClick(routine, requestedAt);
+}
+
+// ── A click nobody served is made again (GLSHHTwOUCcuz7VshLUF, 24 Dec 2026) ─
+// PH Website, 24 Dec: the click of 11:02 got no Deploy session, so its tickets
+// were flagged and the release waited eight hours for somebody to click again.
+// Where no session gave any sign of life, nothing was written to the site and a
+// second fire only repeats what the person asked for, for the same release:
+//   - at most DEPLOY_RETRY_MAX times, DEPLOY_RETRY_GAP_MS apart, then the
+//     tickets are flagged with the same words as before;
+//   - never after a heartbeat (that session may have changed the site), and
+//     never when the release has changed since the click;
+//   - projects/{id}.deployRetry {firstClickAt, trainKey, n, lastAt} belongs to
+//     the click it made (lastAt is that click's own time), so a person's new
+//     click starts from nothing and this can never run on for ever.
+const DEPLOY_RETRY_MAX = 2;
+const DEPLOY_RETRY_GAP_MS = 10 * 60 * 1000;
+const NO_SESSION_KINDS = new Set(["no-fire", "abandoned"]);
+
+// A PH Website click whose fire failed outright: an "error" with no session.
+// trainHandover leaves every "error" to a person, which is right for a session
+// that refused the deploy and wrong for one that never existed. An owner-only
+// refusal ("refused") is a person's to put right and is left alone. A session's
+// own report can drop firedAt and sessionId, so firedAt must be this click's.
+function unservedDeployFire(project, nowMs) {
+  if (!project || !isPhWebsiteTrain(project) || project.trainReady === true || IN_FLIGHT_TRAIN_STATUSES.has(project.trainStatus)) return null;
+  const requestedAt = toMillis(project.deployNotifyRequestedAt);
+  const r = project.deployRoutine;
+  if (!requestedAt || toMillis(project.deployRequestHandledAt) >= requestedAt) return null;
+  if (!r || r.status !== "error" || r.sessionId || r.firedVia === "refused") return null;
+  const firedAt = toMillis(r.firedAt);
+  if (!firedAt || firedAt < requestedAt || toMillis(r.finishedAt) >= firedAt || deployHeartbeatMs(r)) return null;
+  if ((typeof nowMs === "number" ? nowMs : Date.now()) - requestedAt < DEPLOY_FIRE_GRACE_MS) return null;
+  return {
+    reason: "no Deploy session could be started for this Deploy to Main click",
+    kind: "no-fire", fireFailed: true, wordpressNote: "not-applied-no-fire", lastAppliedItemId: null, refuse: true,
+  };
+}
+
+// The same, before the 5 minutes are up: this failed fire is tried again, so
+// nothing should ask a person to click yet.
+function deployFireWillRetry(project) {
+  return !!unservedDeployFire(project, Infinity);
+}
+function deployRetryNote(n) {
+  return `${RETRY_NOTE} (try ${n + 1} of ${DEPLOY_RETRY_MAX + 1}). Nothing was changed on the website. No need to click.`;
+}
+
+// Has anything joined or left this release since the click? Only asked when the
+// click's own record of the release (deployClickTrain) is missing.
+function trainChangedSince(items, clickMs) {
+  return (Array.isArray(items) ? items : []).some((i) => i && (onTrain(i) || i.revertRequested || i.ejectedFromTrain)
+    && Math.max(statusEnteredMs(i), toMillis(i.approvedAt)) > clickMs);
+}
+
+// → { action: "retry", retry } | { action: "wait", dueAt } | { action: "flag", why }
+// `items`: every ticket of the train's projects (not only those on the train).
+function deployRetryPlan(project, handover, items, nowMs) {
+  const now = typeof nowMs === "number" ? nowMs : Date.now();
+  if (!handover || !NO_SESSION_KINDS.has(handover.kind)) return { action: "flag", why: "a session was working on it" };
+  const click = toMillis(project.deployNotifyRequestedAt);
+  // A sign of life for this click, whatever the decision above was made on.
+  const r = project.deployRoutine;
+  if (r && deployHeartbeatMs(r) >= click) return { action: "flag", why: "a session was working on it" };
+  const prior = project.deployRetry && toMillis(project.deployRetry.lastAt) === click ? project.deployRetry : null;
+  const n = prior ? Number(prior.n) || 0 : 0;
+  if (n >= DEPLOY_RETRY_MAX) return { action: "flag", why: `tried again ${n} times` };
+  const key = deployTrainKey(items);
+  const clicked = project.deployClickTrain && toMillis(project.deployClickTrain.clickAt) === click ? project.deployClickTrain.key : null;
+  const want = prior ? prior.trainKey : clicked;
+  const train = (items || []).filter((i) => i && onTrain(i));
+  if (!train.length || train.some((i) => i.status !== "ready-to-publish" || (i.deployRefusal && i.deployRefusal.status === "open"))
+    || (want ? want !== key : trainChangedSince(items, click))) return { action: "flag", why: "the release has changed since the click" };
+  if (prior && now - click < DEPLOY_RETRY_GAP_MS) return { action: "wait", dueAt: click + DEPLOY_RETRY_GAP_MS };
+  return { action: "retry", retry: { firstClickAt: new Date(prior ? toMillis(prior.firstClickAt) || click : click), trainKey: key, n: n + 1, lastAt: new Date(now) } };
+}
+
+// ── One reason at a time (GLSHHTwOUCcuz7VshLUF, 24 Dec 2026) ───────────────
+// A release flagged for silence whose Deploy session reports after all: the
+// header kept the first reason and the cards got the second. The refusal leaves
+// projects/{id}.deploySilence {clickAt, at, message}; a report of the same
+// click that came later, and is not that message, replaces both.
+// → { status: "error" | "done", reason } or null.
+function lateDeployReport(project) {
+  const s = project && project.deploySilence;
+  const r = project && project.deployRoutine;
+  const click = toMillis(project && project.deployNotifyRequestedAt);
+  if (!s || !r || !click || toMillis(s.clickAt) !== click || !routineIsForClick(r, click)) return null;
+  const text = String(r.errorMessage || "").replace(/\s+/g, " ").trim();
+  const own = !!text && text !== String(s.message || "").replace(/\s+/g, " ").trim();
+  const finished = toMillis(r.finishedAt);
+  const reported = !!finished && finished !== toMillis(s.at) && finished >= Math.max(click, toMillis(r.firedAt));
+  if (r.status === "done") return reported ? { status: "done", reason: "" } : null;
+  if (r.status !== "error" || !(reported || (own && r.sessionId))) return null;
+  return { status: "error", reason: own ? text.slice(0, 1000) : "The Deploy session stopped and gave no reason." };
 }
 
 function trainHandoverReason(project, nowMs) {
@@ -442,4 +540,11 @@ module.exports = {
   trainLockShouldClear,
   trainHandoverReason,
   toMillis,
+  DEPLOY_RETRY_MAX,
+  DEPLOY_RETRY_GAP_MS,
+  unservedDeployFire,
+  deployFireWillRetry,
+  deployRetryNote,
+  deployRetryPlan,
+  lateDeployReport,
 };

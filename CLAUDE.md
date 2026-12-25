@@ -106,12 +106,12 @@ is public.**
   merges; a failed apply is restored from its snapshot and refuses the
   deploy.
 - **The board waits for it** (14 Dec 2026): the Deploy session writes
-  `deployRoutine.heartbeatAt` (and `deployRoutine.lastAppliedItemId`) when
-  it starts step 3d and after each ticket it applies. While it beats, the
+  `deployRoutine.heartbeatAt` as its first action and at least every 10
+  minutes (and `deployRoutine.lastAppliedItemId` after each ticket). While it beats, the
   train is not handed over: the 25-minute "never reported back" window runs
   from the latest heartbeat, not from the fire. A hard cap of 2 hours from
   the fire (or 25 minutes without a heartbeat), or no Deploy session at all
-  after 5 minutes, does NOT hand a PH Website train over: each ticket with a
+  after 5 minutes and two automatic retries, does NOT hand a PH Website train over: each ticket with a
   WordPress side is flagged waiting-on-input with the reason (naming the last
   ticket applied, if any) and stays Approved for Deployment until Deploy to
   Main is clicked again. A PH Website train on which no ticket has a
@@ -322,7 +322,8 @@ Routine's `patchFiles` hand-back: that blocked six tickets at once on
 - **A value that truly has to name someone is configuration**: a User
   Management row, a Firestore config doc (`consoleConfig/identity`), a
   repository secret or Secret Manager — never the repo. (The owner claim's
-  `CONSOLE_OWNER_EMAIL` secret is optional: admins are User Management rows.)
+  `CONSOLE_OWNER_EMAIL` secret is not needed for admins, who are User Management
+  rows; the Answer Engine's review ticket and the owner's Approve do need it.)
   Scripts that use one must not print it (Actions logs here are public).
 - **Tests use fixture identities** on reserved domains: `owner@example.com`
   (with `owner: true` on its token), `owner.alias@example.com`,
@@ -561,7 +562,9 @@ board:
   `fail_testing` and an automatic send-back rebuild the ticket once its
   commits are off the train, with the failure as its brief (not for "Blocking
   a release, not a rebuild"; while a release is closing the rebuild follows
-  the merge, `buildAfterTrain`). After 3 automatic rebuilds, the same words
+  the merge, `buildAfterTrain`). A ticket refused at deploy for its own
+  content comes off the same way by itself and the rest deploys
+  (`deployRefusal`). After 3 automatic rebuilds, the same words
   sent back three times, or a build over the 3-hour limit, the ticket goes to
   the senior model, not to a person. A build that can't be started or goes
   silent is started again by itself ("Build not started"), and one stopped by a
@@ -626,8 +629,11 @@ board:
   each added a test to adjacent lines of `backlog-tracker/test/package.json`,
   and Deploy to Main stopped at every click until this existed. A conflict
   the merge genuinely can't resolve is reported on the card and the project.
-  The header then shows **Deploy blocked — retry**, and the approved deploy
-  retries by itself once a person merges main into the branch. Before
+  One found at Deploy to Main shows the reason and no button, and the approved
+  deploy carries on by itself once a person merges main into the branch
+  (`deployRefused`, 23 Dec 2026). **Deploy blocked — retry** is left for a
+  deploy run that failed for another reason, and for a conflict found while
+  landing a ticket. Before
   merging straight to `main`, check open `deploy/*` branches for the same
   files anyway.
 - **A push straight to `main` is not done until main's tests are green.**
