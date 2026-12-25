@@ -840,6 +840,24 @@
   },
   {
     "id": null,
+    "title": "PH Login Lock",
+    "version": "1.0.0",
+    "folder": "ph-login-lock",
+    "files": [
+      {
+        "name": "main.php",
+        "bytes": 12573,
+        "sha256": "b3015ebf122a01af76c00325dc5b3ebafa1d3d068981b54ea741cc0b2a141ee0"
+      }
+    ],
+    "live": {
+      "matchesRepo": false,
+      "checked": "2026-12-25",
+      "note": "Not created on the site (no snippet in angie-list-snippets)."
+    }
+  },
+  {
+    "id": null,
     "title": "PH Performance",
     "version": "1.0.0",
     "folder": "ph-performance",
