@@ -22,7 +22,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { wp, fetchText, freshUrl, clearElementorCache, entryHtml, loopCss, plain, faqPages, loopQuestions, answerQuestions, READS } from './faq-entries.mjs';
+import { wp, fetchText, freshUrl, entryHtml, loopCss, plain, faqPages, loopQuestions, answerQuestions, READS } from './faq-entries.mjs';
+import { clearElementorCache, worstCode } from './elementor-cache.mjs';
 import { checkTwin } from './faq-migration.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -219,7 +220,7 @@ async function main(argv) {
       let problems = [];
       for (let k = 1; k <= READS && !problems.length; k++) {
         const r = await fetchText(freshUrl(SITE + pg.path));
-        if (r.status !== 200) return console.log(`COULD NOT CHECK ${pg.path}: HTTP ${r.status}`), 2;
+        if (r.status !== 200) return console.log(`COULD NOT CHECK ${pg.path}: HTTP ${r.status}`), worstCode(rc, 2);
         problems = checkPage(r.text, entries, mine).map((p) => (k > 1 ? `read ${k}: ${p}` : p));
       }
       const md = await fetchText(freshUrl(SITE + pg.path) + '&format=md');
@@ -257,7 +258,7 @@ async function main(argv) {
       if (!ok) rc = 1;
     }
   }
-  if (cmd === 'apply') clearElementorCache();
+  if (cmd === 'apply') rc = worstCode(rc, (await clearElementorCache()).code); // once, after the last page write; it warms the site before any twin is read
   for (const id of expect.filter((x) => !seen.includes(x))) {
     console.log(`FAIL ${id} is not a published entry of these pages`);
     rc = 1;
