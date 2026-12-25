@@ -456,4 +456,121 @@ test("tools-unavailable (Flow 8/9): names the missing tool, waits on a decision,
   assert.match(esm.cardState({ ...card, blocked: { reason: "tools-unavailable", setAt: iso(H) } }, {}, NOW).line, /^Not built: a tool this project needs is missing/);
 });
 
+// ── A fix for the release that is closing (PglMzjEGriViQfHEnC4k, 25 Dec 2026) ─
+const fixOf = (ids, more = {}) => ({ id: "f", projectId: "p1", title: "Correct the three statements", status: "backlog", statusEnteredAt: iso(H), releaseFix: { itemIds: ids, setBy: "claude", setAt: iso(H) }, ...more });
+test("releaseFix counts only while a ticket it names is on the train, and never while the merge runs", () => {
+  const items = [train("ready-to-publish", { id: "a" }), { id: "b", projectId: "p1", status: "backlog" }];
+  for (const m of [esm, cjs]) {
+    assert.strictEqual(m.isReleaseFix(fixOf(["a"]), items), true);
+    for (const none of [fixOf(["b"]), fixOf(["zz"]), fixOf([]), fixOf(["f"]), fixOf(["a"], { status: "ready-for-testing" }), { ...fixOf(["a"]), releaseFix: null }, { ...fixOf(["a"]), releaseFix: { itemIds: "a" } }, null]) assert.strictEqual(m.isReleaseFix(none, items), false, JSON.stringify(none));
+    assert.strictEqual(m.passesTrainLock(fixOf(["a"]), { trainLocked: true }, items), true);
+    for (const p of [{ trainReady: true }, { trainStatus: "deploying" }, { trainStatus: "awaiting-human-merge" }]) assert.strictEqual(m.passesTrainLock(fixOf(["a"]), p, items), false, JSON.stringify(p));
+    // A release group is one release: a fix in one project may correct the other's.
+    const projects = { p1: { id: "p1", releaseGroupId: "g" }, p2: { id: "p2", releaseGroupId: "g" }, p3: { id: "p3" } };
+    const all = [...items, fixOf(["a"], { projectId: "p2" }), { id: "x", projectId: "p3" }];
+    assert.deepStrictEqual(m.releaseContext(projects.p2, all, projects).releaseItems.map((i) => i.id), ["a", "b", "f"]);
+    assert.deepStrictEqual(m.releaseContext(projects.p2, all, projects).trainItems.map((i) => i.id), ["a"]);
+  }
+});
+
+test("Test step 7: a refused release nothing is fixing says so after an hour and names the way out; a fix under way or a ticket sent back takes it off the list", () => {
+  const a = train("ready-to-publish", { id: "a", title: "Alternatives", approvedAt: iso(9 * H), blocked: { reason: "waiting-on-input", kind: "wordpress-step", note: "Three statements failed the fact check.", setBy: "claude", setAt: iso(3 * H) } });
+  const b = train("ready-to-publish", { id: "b", title: "Guide", approvedAt: iso(9 * H) });
+  const stuckFor = (h) => ({ id: "p1", name: "P", trainLocked: true, trainStuckReason: "deploy-refused", trainStuckSince: iso(h * H) });
+  const listed = (m, p, items) => m.needsAttention(items, [p], NOW).find((e) => e.kind === "train");
+  for (const m of [esm, cjs]) {
+    assert.strictEqual(m.TRAIN_STUCK_THRESHOLDS["deploy-refused"], H);
+    const e = listed(m, stuckFor(2), [a, b]);
+    assert.strictEqual(e.line, "Deploy refused · nothing is fixing it · Three statements failed the fact check · Next: file a fix for this release, or send the refused ticket back · 2 h");
+    assert.strictEqual(listed(m, stuckFor(0.5), [a, b]), undefined, "not before an hour");
+    // Marked and never sent to build: still nothing fixing it, and the way out is that.
+    assert.match(listed(m, stuckFor(2), [a, b, fixOf(["a"])]).line, /nothing is fixing it .* Next: send "Correct the three statements" to build, it fixes this release/);
+    // Under way: no entry for the release, and its cards say what it waits for.
+    for (const going of [{ buildAfterTrain: true }, { patchReady: true }, { lastFire: { status: "started", at: iso(H / 4) } }]) {
+      const items = [a, b, fixOf(["a"], going)];
+      assert.strictEqual(m.trainStuckReason(stuckFor(2), items), null, JSON.stringify(going));
+      assert.strictEqual(listed(m, stuckFor(2), items), undefined);
+      assert.deepStrictEqual(m.trainStuckPatch(stuckFor(2), items, NOW), { trainStuckSince: null, trainStuckReason: null, trainStuckEscalatedAt: null }, "the hour starts again if it stops");
+      const s = m.cardState(a, stuckFor(2), NOW, { projectItems: items });
+      assert.deepStrictEqual([s.line, s.waitingOn], ['Refused at deploy · "Correct the three statements" is being built to fix it', "automation"]);
+      assert.strictEqual(m.cardState(b, stuckFor(2), NOW, { projectItems: items }).line, 'Approved · waits for "Correct the three statements", which fixes this release');
+      assert.match(m.trainState(stuckFor(2), items, NOW).line, /^Deploy refused · "Correct the three statements" is being built to fix it$/);
+    }
+    // A mark naming a ticket that is not on this release changes nothing.
+    assert.strictEqual(m.trainStuckReason(stuckFor(2), [a, b, fixOf(["zz"], { buildAfterTrain: true })]), "deploy-refused");
+    // Sent back: coming off.
+    assert.strictEqual(m.trainStuckReason(stuckFor(2), [b, { ...a, status: "backlog", revertRequested: true }]), null);
+    // Refused by report only, and a ticket sent back since.
+    const p = { ...stuckFor(2), deployRoutine: { status: "error", finishedAt: iso(3 * H), errorMessage: "Alternatives: failed." } };
+    assert.strictEqual(m.trainStuckReason(p, [b]), "deploy-refused");
+    assert.strictEqual(m.trainStuckReason(p, [b, { id: "a", projectId: "p1", status: "backlog", revertedCommits: ["c1"], lastFailureReason: { at: iso(2 * H) } }]), null);
+    // A refusal that says to click again keeps that as the way out.
+    const again = { ...p, deployRefused: { key: m.deployTrainKey([b]), retry: true, action: "Click Deploy to Main again.", reason: "x" } };
+    assert.match(m.trainState(again, [b], NOW).line, /Next: click Deploy to Main again/);
+  }
+});
+
+test("a landed fix: the release is locked waiting for its approval, not refused; approved, Deploy to Main is offered", () => {
+  const a = train("ready-to-publish", { id: "a", title: "Alternatives", approvedAt: iso(9 * H) });
+  const landed = (status, more = {}) => train(status, { id: "f", title: "Correct the three statements", deployCommit: "c9", releaseFixLanded: { itemIds: ["a"], at: iso(H) }, ...more });
+  for (const m of [esm, cjs]) {
+    const p = { id: "p1", trainLocked: true, deployRoutine: { status: "error", finishedAt: iso(3 * H), errorMessage: "Three statements failed." }, deployRefused: { key: m.deployTrainKey([a]), reason: "Three statements failed.", at: iso(3 * H) } };
+    assert.strictEqual(m.trainStuckReason(p, [a]), "deploy-refused");
+    const testing = [a, landed("ready-for-testing")];
+    assert.strictEqual(m.trainStuckReason(p, testing), "locked-unapproved");
+    assert.match(m.trainState(p, testing, NOW).line, /^Release locked · Correct the three statements not approved yet/);
+    const approved = [a, landed("ready-to-publish", { approvedAt: iso(H / 2) })];
+    assert.strictEqual(m.deployWithheld(p, approved), null, "something changed since the refusal");
+    assert.strictEqual(m.trainStuckReason(p, approved), null);
+    assert.strictEqual(m.trainState(p, approved, NOW).state, "approved");
+  }
+});
+
+test("a refused ticket that cannot come off names the fix as a way out, and a waiting fix says where it lands", () => {
+  const stuck = train("ready-to-publish", { id: "a", deployRefusal: { status: "open", reason: "No source.", stopped: "Kevel's line has no source. It stays on the release because \"Guide\" is built on it.", at: iso(H) } });
+  assert.match(esm.cardState(stuck, { id: "p1", trainLocked: true }, NOW, { projectItems: [stuck] }).line, / · Next: file a fix for this release, or send the other ticket back too/);
+  const on = train("ready-to-publish", { id: "a" });
+  const line = (f, p = { id: "p1", trainLocked: true }) => esm.cardState(f, p, NOW, { itemsById: { a: on, f } }).line;
+  assert.strictEqual(line(fixOf(["a"], { buildAfterTrain: true })), "Fixes this release · its build starts by itself");
+  assert.strictEqual(line(fixOf(["a"], { buildAfterTrain: true, patchReady: true })), "Built · lands on this release, which it fixes");
+  assert.strictEqual(line(fixOf(["a"], { buildAfterTrain: true, patchReady: true }), { id: "p1", trainLocked: true, trainReady: true }), "Built · joins the next release");
+});
+
+test("a fix queued behind a patch held for the next release is not under way: the refused release says nothing is fixing it after an hour; behind a running build it is", () => {
+  const a = train("ready-to-publish", { id: "a", title: "Alternatives", approvedAt: iso(9 * H), blocked: { reason: "waiting-on-input", kind: "wordpress-step", note: "Three statements failed.", setBy: "claude", setAt: iso(3 * H) } });
+  const p = { id: "p1", name: "P", trainLocked: true, trainStuckReason: "deploy-refused", trainStuckSince: iso(2 * H) };
+  const f = fixOf(["a"], { queuedAfter: { itemId: "w1", title: "Ahead", at: iso(2 * H) } });
+  const w1 = { id: "w1", projectId: "p1", title: "Ahead", status: "backlog", statusEnteredAt: iso(5 * H) };
+  // In a position past the first of the list too: the item list, not an index, is what is read.
+  const with_ = (ahead) => [{ id: "z", projectId: "p1", status: "backlog" }, a, f, ...(ahead ? [ahead] : [])];
+  for (const m of [esm, cjs]) {
+    const stuck = with_({ ...w1, patchReady: true, buildAfterTrain: true });
+    for (const ctx of [{}, m.releaseContext(p, stuck, { p1: p })]) {
+      assert.strictEqual(m.trainStuckReason(p, stuck, ctx), "deploy-refused");
+      const s = m.trainState(p, stuck, NOW, ctx);
+      assert.deepStrictEqual([s.warn, s.waitingOn], [true, "decision"]);
+      assert.match(s.line, /^Deploy refused · nothing is fixing it · Three statements failed · Next: send "Correct the three statements" to build/);
+    }
+    assert.strictEqual(m.needsAttention(stuck, [p], NOW).filter((e) => e.kind === "train").length, 1);
+    assert.strictEqual(m.trainState({ ...p, trainStuckSince: iso(H / 2) }, stuck, NOW).warn, false, "not before an hour");
+    assert.match(m.cardState(a, p, NOW, { projectItems: stuck }).line, /fixes it\. Next: send that to build/);
+    // A build that is running, a patch about to land, or one this list does not hold: it is under way.
+    for (const ahead of [{ ...w1, lastFire: { status: "started", at: iso(H / 4) } }, { ...w1, patchReady: true }, null]) {
+      assert.strictEqual(m.trainStuckReason(p, with_(ahead)), null, JSON.stringify(ahead));
+      assert.strictEqual(m.needsAttention(with_(ahead), [p], NOW).filter((e) => e.kind === "train").length, 0);
+    }
+  }
+});
+
+test("a fix whose correction was on main already ends the refusal too, though it has no commit on the train", () => {
+  const a = train("ready-to-publish", { id: "a", title: "Alternatives", approvedAt: iso(9 * H) });
+  const p = { id: "p1", trainLocked: true, deployRoutine: { status: "error", finishedAt: iso(3 * H), errorMessage: "Three statements failed." } };
+  const f = (status, at) => ({ id: "f", projectId: "p1", title: "Correct", status, noDeploymentRequired: true, releaseFixLanded: { itemIds: ["a"], at } });
+  for (const m of [esm, cjs]) {
+    for (const status of ["ready-for-testing", "published-live"]) assert.strictEqual(m.trainStuckReason(p, [a, f(status, iso(H))]), null, status);
+    assert.strictEqual(m.trainStuckReason(p, [a, f("ready-for-testing", iso(4 * H))]), "deploy-refused", "refused again since");
+    assert.strictEqual(m.trainStuckReason(p, [a, f("backlog", iso(H))]), "deploy-refused", "sent back");
+  }
+});
+
 console.log(`card-state: ${passed} passed`);

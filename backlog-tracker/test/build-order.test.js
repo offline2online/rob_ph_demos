@@ -274,6 +274,21 @@ const SECRETS = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", 
     assert.strictEqual(bo.queueReleasePlan(old, building).release, true, "never waits forever");
   });
 
+  await test("a fix for the closing release goes ahead of a patch held for the next one, however long it waited; nothing else does (PglMzjEGriViQfHEnC4k)", async () => {
+    const held = { id: "B", title: "Ticket B", status: "backlog", patchReady: true, buildAfterTrain: true, lastFire: { status: "started", at: new Date(Date.now() - 50 * 3600000).toISOString() } };
+    for (const hours of [1, 4, 48]) {
+      const q = { id: "F", queuedAfter: { itemId: "B", title: "Ticket B", at: new Date(Date.now() - hours * 3600000).toISOString() } };
+      const now = Date.now();
+      assert.deepStrictEqual(bo.queueReleasePlan(q, held, now, { releaseFix: true }), { release: true, why: '"Ticket B" is held for the next release, so this fix goes ahead' }, `${hours} h`);
+      assert.deepStrictEqual(bo.queueReleasePlan(q, held, now), { release: false }, `${hours} h: not a fix, and nobody said so`);
+      assert.deepStrictEqual(bo.queueReleasePlan(q, held, now, { releaseFix: false }), { release: false }, `${hours} h: not a fix`);
+      for (const buildAfterTrain of [false, undefined]) assert.deepStrictEqual(bo.queueReleasePlan(q, { ...held, buildAfterTrain }, now, { releaseFix: true }), { release: false }, `${hours} h: that patch is landing now, so the fix waits for it`);
+    }
+    const running = { id: "B", title: "Ticket B", status: "backlog", lastFire: { status: "started", at: new Date().toISOString() } };
+    const q = { id: "F", queuedAfter: { itemId: "B", at: new Date().toISOString() } };
+    assert.deepStrictEqual(bo.queueReleasePlan(q, running, Date.now(), { releaseFix: true }), { release: false }, "a build that is running keeps its place");
+  });
+
   // ── 5. Deadlock check ────────────────────────────────────────────────────
   await test("deadlock: a dependency blocked on a person changes the waiter's flag text", async () => {
     const w = { id: "W", dependsOnItemIds: ["D"], blocked: { reason: "waiting-on-dependency", note: "Waiting for: Roles page." } };

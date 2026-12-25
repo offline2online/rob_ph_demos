@@ -77,10 +77,21 @@ test("deferredBuildOutcome leaves a held patch alone; processApplyPatch lands it
 test("processApplyPatch holds before any branch work, and clears the flag when it lands", () => {
   const src = fs.readFileSync(path.join(__dirname, "../scripts/run-backlog-automation.js"), "utf8");
   const body = src.slice(src.indexOf("async function processApplyPatch(item)"));
-  const hold = body.indexOf('deployQueue.lateArrivalAction(item, project) === "hold"');
+  const hold = body.indexOf('deployQueue.lateArrivalAction(item, project, { releaseFix: fixing.length > 0, checking }) === "hold"');
   const ensure = body.indexOf("const deployBranch = await ensureDeployBranch(project);");
   assert.ok(hold > 0 && ensure > hold, "the hold must come before ensureDeployBranch/syncTrainWithMain");
   assert.ok(/buildAfterTrain: false,\n/.test(body.slice(body.indexOf('status: "ready-for-testing",'))), "landing clears buildAfterTrain");
+});
+
+// PglMzjEGriViQfHEnC4k (25 Dec 2026), Test step 2: a fix for a ticket on the train.
+test("a fix for this release lands on the closing train, never while its merge or a Deploy session is at work", () => {
+  const item = { status: "backlog" };
+  const locked = { trainLocked: true, trainStatus: "idle" };
+  assert.strictEqual(dq.lateArrivalAction(item, locked, { releaseFix: true }), "land");
+  assert.strictEqual(dq.lateArrivalAction(item, locked, { releaseFix: false }), "hold", "without the mark it is held as before");
+  assert.strictEqual(dq.lateArrivalAction(item, locked, { releaseFix: true, checking: true }), "hold", "a Deploy session is still looking at the train");
+  for (const p of [{ trainLocked: true, trainReady: true }, { trainLocked: true, trainStatus: "deploying" }, { trainLocked: true, trainStatus: "awaiting-human-merge" }]) assert.strictEqual(dq.lateArrivalAction(item, p, { releaseFix: true }), "hold", JSON.stringify(p));
+  assert.match(dq.heldPatchNote({ name: "P", trainReady: true }), /its deploy to main is under way/, "with the note there was");
 });
 
 // ── 2. The deploy queue ──────────────────────────────────────────────────

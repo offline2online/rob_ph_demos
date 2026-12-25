@@ -568,6 +568,10 @@ service cloud.firestore {
         // ticket refused at deploy for its own content. A browser never writes
         // them: a pass is what lets a ticket land.
         "factClaims", "factCheckNotApplicable", "factCheck", "factCheckResult", "deployRefusal",
+        // A fix for the release that is closing (PglMzjEGriViQfHEnC4k): it lets a
+        // build and a patch through the train lock. The automation's, and an
+        // admin's on a ticket in Backlog (releaseFixByAdminOk).
+        "releaseFix", "releaseFixLanded",
 
         // Build order (14 Nov 2026): who set a ticket's dependency list
         // (intake / build / manual — the intake trigger decides) and the
@@ -605,6 +609,18 @@ service cloud.firestore {
     // update rule: the item rules sit close to the 1,000-expression limit.
     function itemPipelineFieldsUnchanged(changed) {
       return !changed.hasAny(itemPipelineFields());
+    }
+    // "Fixes this release" on a card: an admin names the tickets it corrects, as
+    // themselves, or clears the mark. The write changes no other pipeline field.
+    // (That they are on that release is checked by whoever acts on it.) A rule of its
+    // own, tried first: inside the general one the write is over the expression limit.
+    function releaseFixByAdminOk(changed) {
+      return changed.hasAny(["releaseFix"]) && changed.hasOnly(["releaseFix", "updatedAt", "updatedByEmail"]) && isAdmin()
+        && resource.data.status == "backlog"
+        && (incoming().releaseFix == null
+          || (incoming().releaseFix.keys().hasOnly(["itemIds", "setBy", "setAt"])
+            && incoming().releaseFix.itemIds is list && incoming().releaseFix.itemIds.size() > 0 && incoming().releaseFix.itemIds.size() <= 20
+            && incoming().releaseFix.setBy == callerEmail()));
     }
     function itemPipelineFieldsAbsent() {
       return !incoming().keys().hasAny(itemPipelineFields());
@@ -751,6 +767,7 @@ service cloud.firestore {
           && boardOwnerCreateOk() && incoming().get("scheduledRun", null) == null
           && (isAdmin() || (incoming().get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(incoming().projectId)))
           && projectNotFinalised(incoming().projectId)));
+      allow update: if releaseFixByAdminOk(incoming().diff(resource.data).affectedKeys());
       allow update: if isEditor() && isValidItemCommon()
         && (isBoardAutomation() ? reviewCauseOk() : itemHumanUpdateOk(incoming().diff(resource.data).affectedKeys()));
 

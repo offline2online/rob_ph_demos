@@ -38,8 +38,9 @@ const matches = (fields, w) => {
   if (!w) return true;
   if (w.compositeFilter) return w.compositeFilter.filters.every((f) => matches(fields, f));
   const { field, op, value } = w.fieldFilter, v = at(fields, field.fieldPath);
-  return op === "EQUAL" ? same(v, value) : op === "IN" ? value.arrayValue.values.some((x) => same(x, v)) : false;
+  return op === "EQUAL" ? same(v, value) : op === "IN" ? value.arrayValue.values.some((x) => same(x, v)) : op === "ARRAY_CONTAINS" ? !!(v && v.arrayValue && (v.arrayValue.values || []).some((x) => same(x, value))) : false;
 };
+let writesFail = () => false; // (document name) => is Firestore refusing writes to it?
 global.fetch = async (url, o = {}) => {
   const reply = (status, body = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
   if (url.includes("oauth2")) return reply(200, { access_token: "t", expires_in: 3600 });
@@ -49,6 +50,7 @@ global.fetch = async (url, o = {}) => {
     return reply(200, [...docs].filter(([n, f]) => n.split("/")[0] === c && n.split("/").length === 2 && matches(f, q.where)).map(([n, fields]) => ({ document: { name: `x/documents/${n}`, fields } })));
   }
   if (url.endsWith(":commit")) {
+    if (body.writes.some((w) => writesFail((w.update ? w.update.name : w.transform.document).split("/documents/")[1]))) return reply(503);
     for (const w of body.writes) {
       const name = (w.update ? w.update.name : w.transform.document).split("/documents/")[1];
       if (!docs.has(name)) docs.set(name, {});
@@ -63,6 +65,7 @@ global.fetch = async (url, o = {}) => {
   }
   const [name, query = ""] = url.split("/documents/")[1].split("?");
   if (o.method === "PATCH") {
+    if (writesFail(name)) return reply(503);
     if (!docs.has(name)) docs.set(name, {});
     const mask = [...new URLSearchParams(query)].filter(([k]) => k === "updateMask.fieldPaths").map(([, v]) => v);
     for (const p of mask.length ? mask : Object.keys(body.fields)) put(docs.get(name), p, at(body.fields, p));
@@ -582,6 +585,287 @@ async function test(name, fn) { try { await fn(); console.log(`  ok  ${name}`); 
     assert.match(p.trainNote, /by hand\. The deploy then carries on by itself\./);
     assert.ok(!/click Deploy to Main again/.test(p.trainNote));
     assert.match(cardState.deployWithheld(p, [card("a")]).action, /merges main into deploy\/x/);
+  });
+
+  // ── A fix for the refused release (PglMzjEGriViQfHEnC4k, 25 Dec 2026) ─────
+  // "Ticket c" is built on "Ticket b", so b cannot come off: the release of 24 Dec.
+  const FIX = "Correct the statement";
+  const stacked = () => {
+    release([["a", { [page("a")]: "a\n" }], ["b", { [page("b")]: "b\n" }], ["c", { [page("c")]: "c\n" }, { dependsOnItemIds: ["b"] }]]);
+    refuse("b");
+  };
+  // What a Deploy session files with its refusal (ROUTINE_INSTRUCTIONS.md, step 2e).
+  const fileFix = (more = {}) => docs.set("backlogItems/f", enc({ projectId: PH, type: "bug", title: FIX, status: "backlog", desc: "## Outcome\nThe line is right.\n\n## Test steps\n1. Open it.\n\n## Dependencies\nNone\n\n## Spec reference\nREADME", notes: [], buildAfterTrain: true, releaseFix: { itemIds: ["b"], setBy: "claude", setAt: new Date(T0 + 1500) }, ...more }));
+  const build = (more = {}) => write("backlogItems/f", { patchReady: true, patchFiles: [{ path: page("b"), content: "b, corrected\n" }], patchBaseSha: git("rev-parse", "origin/deploy/x"), buildAttemptId: "att", patchAttemptId: "att", lastFire: { sessionId: "cse_build", status: "started", at: new Date() }, builtByModel: "claude-opus-5-6",
+    previewNotApplicable: "A text file only, nothing to preview.", factCheckNotApplicable: "It takes the statement out and names no company.", ...more });
+  const landFix = async () => { await auto.landPatch(card("f")); await auto.flushFactChecks(); };
+  const short = (t) => assert.ok(t.length <= 160 && /\nNext: /.test(t) && t.split("\n").length === 2, `two short lines (${t.length}): ${t}`);
+
+  await test("a refused ticket another one is built on: the note, the card and the header offer a fix for this release by name, beside sending the other back", async () => {
+    stacked();
+    await auto.sweepDeployRefusals();
+    const p = project(), all = ["a", "b", "c"].map(card);
+    assert.match(p.trainNote, /Send "Ticket c" back too\..* Or file a fix for this release/);
+    assert.match(cardState.deployGate(p, all).line, /Send "Ticket c" back too\..* Or file a fix for this release/);
+    assert.match(cardState.cardState(card("b"), p, T0 + 5000, { projectItems: all }).line, /file a fix for this release, or send the other ticket back too/);
+  });
+
+  await test("Test step 5: a fix the Deploy session files with its refusal starts its build with no click, and the ticket it names is not taken off", async () => {
+    release([["a", { [page("a")]: "a\n" }], ["b", { [page("b")]: "b\n" }]]); // nothing is built on b: without a fix it would come off
+    refuse("b"); fileFix();
+    await auto.sweepDeployRefusals();
+    assert.deepStrictEqual(trainLog(), ["Ticket b", "Ticket a"], "nothing comes off");
+    assert.deepStrictEqual([card("b").status, card("b").deployRefusal.status], ["ready-to-publish", "open"]);
+    assert.match(project().trainNote, /"Ticket b" was refused at deploy\. It stays on this release because "Correct the statement" is marked as its fix/);
+    assert.strictEqual(new Date(project().deployNotifyRequestedAt).getTime(), T0, "and nothing deploys without it");
+    short(notes("b").at(-1));
+    const before = JSON.stringify([...docs]);
+    await auto.sweepDeployRefusals();
+    assert.strictEqual(JSON.stringify([...docs]), before, "said once");
+    await auto.sweepDeferredBuilds(); await auto.flushBuildRequests();
+    assert.deepStrictEqual([project().notifyItemIds, card("f").buildAfterTrain], [["f"], false]);
+    short(notes("f").at(-1));
+    // Without the mark the same ticket waits for the release, as before.
+    release([["a", { [page("a")]: "a\n" }]]); fileFix({ releaseFix: null });
+    await auto.sweepDeferredBuilds(); await auto.flushBuildRequests();
+    assert.deepStrictEqual([project().notifyItemIds, card("f").buildAfterTrain], [undefined, true]);
+  });
+
+  await test("another refused ticket no fix names still comes off, and the rest does not deploy without the fix", async () => {
+    release([["a", { [page("a")]: "a\n" }], ["b", { [page("b")]: "b\n" }], ["c", { [page("c")]: "c\n" }]]);
+    refuse("b"); refuse("c"); fileFix();
+    await auto.sweepDeployRefusals();
+    assert.deepStrictEqual([card("c").status, card("b").status], ["backlog", "ready-to-publish"]);
+    assert.strictEqual(card("c").buildAfterTrain, true, "held for the next release as before");
+    assert.strictEqual(new Date(project().deployNotifyRequestedAt).getTime(), T0);
+    assert.match(project().trainNote, /because "Correct the statement" is marked as its fix/);
+  });
+
+  await test("Test steps 2 and 3: the fix lands on the locked release, clears the refusal it names with one comment, leaves another ticket's flag, and the release waits for its approval", async () => {
+    stacked();
+    const flag = { reason: "waiting-on-input", kind: "wordpress-step", note: "Not applied.", setBy: "claude", setAt: new Date(T0 + 1000) };
+    write("backlogItems/c", { blocked: flag }); write("backlogItems/b", { blocked: flag });
+    fileFix({ buildAfterTrain: false }); build();
+    // While the merge runs, and while a Deploy session is still looking at it, it is held with the note there was.
+    for (const [busy, over] of [[{ trainReady: true }, { trainReady: false }], [{ deployRoutine: { status: "in-progress", firedAt: new Date(), heartbeatAt: new Date() } }, { deployRoutine: { status: "error", sessionId: "cse_deploy", firedAt: new Date(T0), finishedAt: new Date(T0 + 2000), errorMessage: "Ticket b: x" } }]]) {
+      write(`projects/${PH}`, busy);
+      await landFix();
+      assert.deepStrictEqual([card("f").status, card("f").buildAfterTrain, card("f").patchReady], ["backlog", true, true], JSON.stringify(busy));
+      assert.ok(notes("f").some((t) => t.startsWith("Built, and held for the next release")));
+      write(`projects/${PH}`, over);
+    }
+    const said = notes("b").length;
+    await landFix();
+    const f = card("f"), b = card("b"), c = card("c"), p = project();
+    assert.deepStrictEqual([f.status, f.releaseFix, f.releaseFixLanded.itemIds, f.buildAfterTrain], ["ready-for-testing", null, ["b"], false]);
+    assert.strictEqual(trainLog()[0], FIX);
+    assert.strictEqual(git("show", `origin/deploy/x:${page("b")}`), "b, corrected");
+    assert.deepStrictEqual([b.status, b.blocked, b.deployRefusal], ["ready-to-publish", null, null]);
+    assert.strictEqual(notes("b").length, said + 1);
+    assert.match(notes("b").at(-1), /^Refusal cleared: "Correct the statement" fixes it, on this release\./); short(notes("b").at(-1));
+    assert.strictEqual(c.blocked.note, "Not applied.", "a ticket it does not name keeps its flag");
+    assert.match(p.trainNote, /waits for "Correct the statement" to be approved: it fixes "Ticket b"/);
+    assert.strictEqual(p.trainLocked, true);
+    // The flag nobody fixed taken off by hand: the release reads as locked, waiting for the fix.
+    write("backlogItems/c", { blocked: null });
+    const all = () => ["a", "b", "c", "f"].map(card);
+    assert.strictEqual(cardState.trainStuckReason(p, all()), "locked-unapproved");
+    assert.match(cardState.trainState(p, all(), Date.now()).line, /^Release locked · Correct the statement not approved yet/);
+    // Test step 4: approve it, and Deploy to Main is offered; nothing else is approved again.
+    write("backlogItems/f", { status: "ready-to-publish", approvedAt: new Date() });
+    assert.strictEqual(cardState.deployWithheld(p, all()), null);
+    assert.strictEqual(cardState.deployGate(p, all()), null);
+    for (const id of ["a", "b", "c"]) assert.deepStrictEqual([card(id).status, new Date(card(id).approvedAt).getTime()], ["ready-to-publish", T0 - 60000]);
+    assert.strictEqual(await auto.noTicketRefused(p, all()), true, "and the deploy refuses nothing");
+  });
+
+  await test("Test step 2: a patch without the mark, or naming a ticket that has left the release, is held as before", async () => {
+    for (const releaseFix of [null, { itemIds: ["gone"], setBy: "claude", setAt: new Date() }]) {
+      stacked(); fileFix({ buildAfterTrain: false, releaseFix }); build();
+      await landFix();
+      assert.deepStrictEqual([card("f").status, card("f").buildAfterTrain], ["backlog", true]);
+      assert.deepStrictEqual(trainLog(), ["Ticket c", "Ticket b", "Ticket a"]);
+      assert.strictEqual(card("b").deployRefusal.status, "open");
+    }
+  });
+
+  await test("a statement that failed at deploy does not refuse the release again once its fix has landed; the ones that passed stay passed", async () => {
+    release([["a", { [page("a")]: "a\n" }], ["b", { [page("b")]: "b\n" }, { factCheck: { ...passedOf(claims), id: "x", patch: "p1", list: { claims, notApplicable: null, patch: "p1" } } }]]);
+    write("backlogItems/b", { factCheckResult: { checkId: "deploy", model: "claude-opus-5-6", runId: "cse_deploy", at: new Date(), unlisted: [], results: [{ hash: factCheck.claimsOf({ factClaims: claims })[0].hash, result: "fail", reason: "the page does not say it" }] } });
+    fileFix({ buildAfterTrain: false });
+    await auto.sweepDeployRefusals();
+    assert.strictEqual(card("b").deployRefusal.status, "open");
+    assert.notStrictEqual(factCheck.deployProblem(card("b")), "");
+    build(); await landFix();
+    const b = card("b");
+    assert.deepStrictEqual([b.deployRefusal, factCheck.deployProblem(b)], [null, ""]);
+    assert.deepStrictEqual(factCheck.claimsOf(b, { released: true }).map((c) => c.statement), [claims[1].statement]);
+    assert.deepStrictEqual([b.factCheck.corrected[0].statement, b.factCheck.corrected[0].by], [claims[0].statement, "f"], "kept, for the Deploy session to look for");
+  });
+
+  await test("a fix that is sent back is that release's fix again: its rebuild is not held by the release", async () => {
+    stacked(); fileFix({ buildAfterTrain: false }); build(); await landFix();
+    assert.strictEqual(card("f").status, "ready-for-testing");
+    write("backlogItems/f", { status: "backlog", revertRequested: true, rebuildAfterRevert: true });
+    await auto.processRevertFromTrain(card("f")); await auto.flushBuildRequests();
+    const f = card("f");
+    assert.deepStrictEqual([f.releaseFix.itemIds, f.releaseFixLanded, !!f.buildAfterTrain, project().notifyItemIds], [["b"], null, false, ["f"]]);
+  });
+
+  await test("once the release has merged nothing is a fix for it any more", async () => {
+    release([["a", { [page("a")]: "a\n" }], ["f", { [page("f")]: "f\n" }, { releaseFixLanded: { itemIds: ["a"], at: new Date() } }]]);
+    docs.set("backlogItems/late", enc({ projectId: PH, title: "Late", status: "backlog", notes: [], releaseFix: { itemIds: ["a"], setBy: "claude", setAt: new Date() } }));
+    await auto.finishTrain(project(), "deploy/x", 7, [card("a"), card("f")], { touchesBacklogTracker: false });
+    assert.deepStrictEqual([card("f").status, card("f").releaseFixLanded, card("late").releaseFix, project().trainLocked], ["published-live", null, null, false]);
+  });
+
+  // ── A fix that lands with no commit of its own, or behind a held patch ─────
+  // (the review of the first build of PglMzjEGriViQfHEnC4k, 25 Dec 2026)
+  const FIXC = "Correct the other statement";
+  const readyFix = (id, title, names, files) => { fileFix({ title, releaseFix: { itemIds: names, setBy: "claude", setAt: new Date() }, buildAfterTrain: false }); if (id !== "f") { docs.set(`backlogItems/${id}`, docs.get("backlogItems/f")); docs.delete("backlogItems/f"); }
+    write(`backlogItems/${id}`, { patchReady: true, patchFiles: files, patchBaseSha: git("rev-parse", "origin/deploy/x"), buildAttemptId: "att", patchAttemptId: "att", lastFire: { sessionId: "cse_build", status: "started", at: new Date() }, builtByModel: "claude-opus-5-6",
+      previewNotApplicable: "A text file only, nothing to preview.", factCheckNotApplicable: "It takes the statement out and names no company." }); };
+  const landNow = async (id) => { await auto.landPatch(card(id)); await auto.flushFactChecks(); };
+  const cards = (...ids) => ids.map(card);
+  const spent = (id, names) => { const f = card(id); assert.deepStrictEqual([f.status, f.releaseFix, f.releaseFixLanded && f.releaseFixLanded.itemIds, f.releaseFixLanded && f.releaseFixLanded.clearing, !!f.patchReady], ["ready-for-testing", null, names, undefined, false]); assert.ok(f.releaseFixLanded.at instanceof Date || Date.parse(f.releaseFixLanded.at)); };
+
+  await test("a fix carried by another fix's commit clears the refusal it names, once, and nothing comes off afterwards", async () => {
+    stacked(); refuse("c"); // c is built on b, and both are refused
+    const fixC = { path: page("c"), content: "c, corrected\n" };
+    fileFix(); docs.delete("backlogItems/f");
+    readyFix("g", FIXC, ["c"], [fixC]);
+    readyFix("f", FIX, ["b"], [{ path: page("b"), content: "b, corrected\n" }, fixC]);
+    const before = notes("c").length;
+    await landNow("f");
+    assert.match(project().trainNote, /Not landed yet: "Correct the other statement"/);
+    assert.deepStrictEqual([card("b").deployRefusal, card("c").deployRefusal.status], [null, "open"], "f does not name c");
+    await landNow("g");
+    const g = card("g");
+    assert.deepStrictEqual([g.carriedByItem, g.carriedByCommit, g.deployCommit], ["f", card("f").deployCommit, card("f").deployCommit]);
+    spent("f", ["b"]); spent("g", ["c"]);
+    assert.strictEqual(card("c").deployRefusal, null);
+    assert.deepStrictEqual(notes("c").slice(before).filter((t) => t.startsWith("Refusal cleared")), ['Refusal cleared: "Correct the other statement" fixes it, on this release.\nNext: approve that fix, then click Deploy to Main.']);
+    assert.strictEqual(notes("c").length, before + 1); short(notes("c").at(-1));
+    assert.match(project().trainNote, /^This release waits for "Correct the other statement" to be approved: it fixes "Ticket c"\./);
+    assert.ok(!/Not landed yet/.test(project().trainNote));
+    // Both approved: Deploy to Main is offered, and the next sweep takes nothing off.
+    for (const id of ["f", "g"]) write(`backlogItems/${id}`, { status: "ready-to-publish", approvedAt: new Date() });
+    assert.strictEqual(cardState.deployGate(project(), cards("a", "b", "c", "f", "g")), null);
+    const state = JSON.stringify([...docs]);
+    await auto.sweepDeployRefusals();
+    assert.strictEqual(JSON.stringify([...docs]), state);
+    assert.deepStrictEqual(trainLog(), [FIX, "Ticket c", "Ticket b", "Ticket a"]);
+    assert.strictEqual(await auto.noTicketRefused(project(), cards("a", "b", "c", "f", "g")), true);
+  });
+
+  await test("a fix already on the train lands the same way: the refusal it names is cleared with one comment", async () => {
+    // Its commit was pushed by hand and never stamped on the card.
+    release([["b", { [page("b")]: "b\n" }]]); refuse("b");
+    git("checkout", "-q", "deploy/x"); const sha = commit(FIX, "f", { [page("b")]: "b, corrected\n" }); git("push", "-q", "origin", "deploy/x"); git("checkout", "-q", "main");
+    readyFix("f", FIX, ["b"], [{ path: page("b"), content: "b, corrected\n" }]);
+    await landNow("f");
+    assert.deepStrictEqual([card("f").deployCommits, card("f").carriedByCommit], [[sha], null]);
+    spent("f", ["b"]);
+    assert.deepStrictEqual([card("b").status, card("b").deployRefusal, notes("b").length], ["ready-to-publish", null, 1]);
+    assert.match(notes("b")[0], /^Refusal cleared: "Correct the statement" fixes it/); short(notes("b")[0]);
+    assert.match(project().trainNote, /^This release waits for "Correct the statement" to be approved: it fixes "Ticket b"\./);
+    await auto.sweepDeployRefusals();
+    assert.deepStrictEqual(trainLog(), [FIX, "Ticket b"]);
+  });
+
+  await test("a fix whose correction is already on main clears the refusal, says so, and Deploy to Main is offered at once", async () => {
+    const onMain = [{ path: page("shared"), content: "one\ntwo\nthree\n" }];
+    release([["b", { [page("b")]: "b\n" }]]); refuse("b");
+    write(`projects/${PH}`, { deployRefused: { key: cardState.deployTrainKey([card("b")]), reason: "refused", action: "file a fix", at: new Date(T0 + 2000) } });
+    assert.ok(cardState.deployWithheld(project(), [card("b")]), "withheld before");
+    readyFix("f", FIX, ["b"], onMain);
+    await landNow("f");
+    assert.deepStrictEqual([card("f").noDeploymentRequired, card("f").deployCommit], [true, undefined]);
+    spent("f", ["b"]);
+    assert.deepStrictEqual([card("b").status, card("b").deployRefusal, notes("b")], ["ready-to-publish", null, ['Refusal cleared: "Correct the statement" found its correction already on main.\nNext: click Deploy to Main.']]);
+    short(notes("b")[0]);
+    assert.match(project().trainNote, /already on main, so that no longer refuses this release\. Next: click Deploy to Main\./);
+    assert.strictEqual(cardState.deployWithheld(project(), cards("b")), null);
+    assert.deepStrictEqual([cardState.deployGate(project(), cards("b", "f")), cardState.trainStuckReason(project(), cards("b", "f")), cardState.trainState(project(), cards("b", "f"), Date.now()).state], [null, null, "approved"]);
+    await auto.sweepDeployRefusals();
+    assert.deepStrictEqual(trainLog(), ["Ticket b"]);
+
+    // Another ticket still refuses the release: it says so, and Deploy to Main stays away.
+    release([["a", { [page("a")]: "a\n" }], ["b", { [page("b")]: "b\n" }]]); refuse("a"); refuse("b");
+    write(`projects/${PH}`, { deployRefused: { key: cardState.deployTrainKey(cards("a", "b")), reason: "refused", action: "file a fix", at: new Date(T0 + 2000) } });
+    readyFix("f", FIX, ["b"], onMain);
+    await landNow("f");
+    assert.deepStrictEqual([card("a").deployRefusal.status, card("b").deployRefusal], ["open", null]);
+    assert.match(project().trainNote, /Still refused: "Ticket a"\.$/);
+    assert.ok(cardState.deployWithheld(project(), cards("a", "b")));
+  });
+
+  await test("a refusal that could not be cleared when its fix landed is cleared on the next run, and the ticket is never taken off for it", async () => {
+    release([["a", { [page("a")]: "a\n" }], ["b", { [page("b")]: "b\n" }]]); refuse("b");
+    readyFix("f", FIX, ["b"], [{ path: page("b"), content: "b, corrected\n" }]);
+    // Every write to b fails, as when Firestore is unavailable for a moment.
+    writesFail = (name) => name === "backlogItems/b";
+    try {
+      await landNow("f");
+      assert.deepStrictEqual([card("f").status, card("f").releaseFixLanded.clearing, card("b").deployRefusal.status, notes("b").length], ["ready-for-testing", true, "open", 0]);
+      await auto.sweepDeployRefusals();
+      assert.deepStrictEqual([card("b").status, trainLog()], ["ready-to-publish", [FIX, "Ticket b", "Ticket a"]], "still down: it waits, and b stays on");
+    } finally { writesFail = () => false; }
+    await auto.sweepDeployRefusals();
+    spent("f", ["b"]);
+    assert.deepStrictEqual([card("b").status, card("b").deployRefusal, notes("b").length], ["ready-to-publish", null, 1]);
+    assert.match(project().trainNote, /waits for "Correct the statement" to be approved/);
+    assert.deepStrictEqual(trainLog(), [FIX, "Ticket b", "Ticket a"]);
+    // Nothing it names is on the release any more: only the mark goes, and what it named and when are kept.
+    write("backlogItems/f", { releaseFixLanded: { itemIds: ["gone"], at: new Date(T0), clearing: true } });
+    const said = project().trainNote;
+    await auto.sweepDeployRefusals();
+    spent("f", ["gone"]);
+    assert.deepStrictEqual([new Date(card("f").releaseFixLanded.at).getTime(), project().trainNote], [T0, said]);
+  });
+
+  await test("sweepBuildQueue: a fix queued behind a patch held for the next release has its build requested; another ticket, or a fix behind a patch that is landing, waits", async () => {
+    const setUp = (fix = {}, ahead = {}) => {
+      release([["b", { [page("b")]: "b\n" }]]); refuse("b");
+      docs.set("backlogItems/w1", enc({ projectId: PH, title: "Ahead", status: "backlog", notes: [], patchReady: true, buildAfterTrain: true, ...ahead }));
+      fileFix({ buildAfterTrain: false, queuedAfter: { itemId: "w1", title: "Ahead", at: new Date() }, ...fix });
+    };
+    const run = async () => { await auto.sweepBuildQueue(); await auto.sweepDeferredBuilds(); await auto.flushBuildRequests(); return [project().notifyItemIds, card("f").queuedAfter && card("f").queuedAfter.itemId, !!card("f").buildAfterTrain]; };
+    setUp();
+    assert.deepStrictEqual(await run(), [["f"], null, false]);
+    assert.deepStrictEqual(notes("f"), ['Queue: "Ahead" is held for the next release, so this fix goes ahead.\nNext: it builds now and lands on this release.']); short(notes("f")[0]);
+    assert.strictEqual(card("w1").buildAfterTrain, true, "the patch ahead is still held");
+    setUp({ releaseFix: null });
+    assert.deepStrictEqual(await run(), [undefined, "w1", false], "not a fix");
+    setUp({ releaseFix: { itemIds: ["gone"], setBy: "claude", setAt: new Date() } });
+    assert.deepStrictEqual(await run(), [undefined, "w1", false], "names nothing on this release");
+    setUp({}, { buildAfterTrain: false });
+    assert.deepStrictEqual(await run(), [undefined, "w1", false], "that patch is landing");
+    setUp(); write(`projects/${PH}`, { trainReady: true });
+    assert.deepStrictEqual(await run(), [undefined, "w1", false], "the merge is running");
+  });
+
+  await test("a fix the automation starts while its release is closing is not told to wait for the merge, and a ticket only named by a fix is not called refused", async () => {
+    const waits = /once|as soon as|has merged/;
+    release([["b", { [page("b")]: "b\n" }], ["d", { [page("d")]: "d\n" }]]); refuse("b");
+    const starts = async (more, sweep) => {
+      docs.delete("backlogItems/f"); write(`projects/${PH}`, { notifyItemIds: null });
+      fileFix({ buildAfterTrain: false, ...more });
+      await sweep(); await auto.flushBuildRequests();
+      assert.deepStrictEqual([project().notifyItemIds, !!card("f").buildAfterTrain], [["f"], false]);
+      assert.ok(notes("f").length > 0); for (const t of notes("f")) assert.ok(!waits.test(t), t);
+    };
+    const dependency = { dependsOnItemIds: ["d"], blocked: { reason: "waiting-on-dependency", note: "Waiting for: Ticket d.", setBy: "build-order", setAt: new Date() } };
+    await starts(dependency, () => auto.sweepDependencyWaits());
+    await starts(dependency, () => auto.releaseDependents(new Map([[PH, { ids: new Set(["d"]), project: project() }]])));
+    await starts({ blocked: { reason: "waiting-on-input", note: "Which?", recommendation: "The first.", setBy: "claude", setAt: new Date(T0) } }, () => auto.sweepAutoAnswers());
+    // The fix itself is refused, and names d, which never was.
+    release([["d", { [page("d")]: "d\n" }], ["e", { [page("e")]: "e\n" }, { releaseFixLanded: { itemIds: ["d"], at: new Date(T0) } }]]);
+    refuse("e");
+    await auto.sweepDeployRefusals();
+    assert.deepStrictEqual(card("e").releaseFix.itemIds, ["d"]);
+    assert.match(project().trainNote, /^Not merged: "Ticket d" still needs a correction\. It stays on this release because "Ticket e" is marked as its fix\./);
+    assert.match(notes("d").at(-1), /^This ticket stays on the release: "Ticket e" fixes it\./); short(notes("d").at(-1));
   });
 
   console.log(failed ? `\n${failed} failed` : "\nfact-check-flow: all passed");

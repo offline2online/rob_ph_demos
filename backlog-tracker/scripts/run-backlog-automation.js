@@ -1168,7 +1168,8 @@ function escalationBlock(why, used, nowIso = new Date().toISOString()) {
 // Pure, for test/self-heal.test.js.
 //   item:    { autoRebuilds }        project: { trainLocked } or null
 //   why:     what went wrong, for the flag a person sees on escalation
-//   ignoreLock: a ticket sent back off a train was part of that release
+//   ignoreLock: a ticket sent back off a train was part of that release, or
+//               one that fixes the release that is closing (fixesRelease)
 // Returns { action: "rebuild" | "defer" | "escalate", fields, sentence }:
 // the fields to write on the card and the sentence its note ends with.
 function selfHealPlan(item, project, why, { ignoreLock = false, nowIso } = {}) {
@@ -1198,6 +1199,27 @@ function selfHealPlan(item, project, why, { ignoreLock = false, nowIso } = {}) {
     sentence: `A rebuild was requested automatically; this card will say when it starts.${escSentence}`,
   };
 }
+// ── A fix for the release that is closing (PglMzjEGriViQfHEnC4k) ───────────
+// On 24 Dec 2026 a refused PH Website release waited for its corrections, and the
+// corrections for the release: a closing release holds every build and patch. A
+// ticket with releaseFix {itemIds, setBy, setAt} is let through while a ticket it
+// names is on that train (card-state.js → isReleaseFix) and the merge is not
+// running. Every hold asks fixesRelease (most through heldByRelease), the queue
+// behind a held patch included (sweepBuildQueue); the train's tickets are read only
+// for a ticket that has the mark. A release group's train is every member project's.
+const releaseFixIds = (item) => (item && item.releaseFix && Array.isArray(item.releaseFix.itemIds) ? item.releaseFix.itemIds : []);
+async function trainForFix(item, project) {
+  return project && releaseFixIds(item).length ? onTrainItems(await itemsForTrain(project, RELEASE_FIX_TRAIN_FIELDS)) : [];
+}
+const RELEASE_FIX_TRAIN_FIELDS = ["status", "deployCommit", "title", "projectId"];
+async function fixesRelease(item, project) {
+  return cardState.passesTrainLock(item, project, await trainForFix(item, project));
+}
+// Does the closing release hold this ticket's build? Not one that fixes that release.
+async function heldByRelease(item, project) {
+  return !!(project && project.trainLocked) && !(await fixesRelease(item, project));
+}
+
 // ── A question never strands a ticket (30 Oct 2026) ───────────────────────
 // A build that stops on a question flags the card waiting-on-input and waits
 // for a person. Nobody should have to be there: after AUTO_ANSWER_AFTER_MS
@@ -1310,15 +1332,16 @@ async function sweepAutoAnswers(now = Date.now()) {
       if (plan.stampOnly) { await patchItem(item.id, plan.fields); continue; }
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
+      const held = await heldByRelease(item, project);
       const notes = await appendNote(item, plan.text);
       const stamp = new Date(now).toISOString();
-      if (project.trainLocked) {
+      if (held) {
         await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, buildAfterTrain: true, notes, updatedAt: stamp });
       } else {
         await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp });
         queueBuildRequest(project, item.id);
       }
-      console.log(`[auto-answer] ${item.id}: question unanswered — senior agent's answer accepted, rebuild ${project.trainLocked ? "deferred until the train merges" : "requested"}`);
+      console.log(`[auto-answer] ${item.id}: question unanswered — senior agent's answer accepted, rebuild ${held ? "deferred until the train merges" : "requested"}`);
     } catch (err) {
       console.error(`[auto-answer] ${item.id}: ${err.message}`);
     }
@@ -1357,10 +1380,11 @@ async function sweepToolsRetries(now = Date.now()) {
       const project = await getProject(item.projectId).catch(() => null);
       const plan = toolsRetryPlan(item, project);
       if (!plan || !project) continue;
+      const held = await heldByRelease(item, project);
       const notes = await appendNote(item, plan.text);
       const stamp = new Date(now).toISOString();
-      await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(project.trainLocked ? { buildAfterTrain: true } : {}) });
-      if (!project.trainLocked) queueBuildRequest(project, item.id);
+      await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(held ? { buildAfterTrain: true } : {}) });
+      if (!held) queueBuildRequest(project, item.id);
       console.log(`[tools] ${item.id}: retried once on the project's own Routine`);
     } catch (err) {
       console.error(`[tools] ${item.id}: ${err.message}`);
@@ -1392,7 +1416,8 @@ async function putUsageCap(id, cap) {
   if (!res.ok) throw new Error(`PATCH ${USAGE_LIMITS_DOC} failed: ${res.status} ${await res.text()}`);
 }
 // A closing release holds a build's restart, but not a weekly check run: it changes data, not code.
-const waitsForTrain = (item, project) => !!project.trainLocked && !weekly.isWeekly(item) && !weeklyBlog.isBlog(item);
+// Nor one that fixes the release itself.
+const waitsForTrain = async (item, project) => !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) && await heldByRelease(item, project);
 async function sweepUsageLimits(now = Date.now()) {
   const caps = await getUsageCaps();
   const save = async (id, cap) => { if (cap) caps[id] = cap; else delete caps[id]; await putUsageCap(id, cap); };
@@ -1435,8 +1460,9 @@ async function sweepUsageLimits(now = Date.now()) {
         await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), usageLimit: item.usageLimit, updatedAt: new Date(now).toISOString() });
         continue;
       }
-      await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), ...(waitsForTrain(item, project) ? { buildAfterTrain: true } : {}), updatedAt: new Date(now).toISOString() });
-      if (!waitsForTrain(item, project)) queueBuildRequest(project, item.id);
+      const waits = await waitsForTrain(item, project);
+      await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), ...(waits ? { buildAfterTrain: true } : {}), updatedAt: new Date(now).toISOString() });
+      if (!waits) queueBuildRequest(project, item.id);
       console.log(`[usage-limit] ${item.id}: its session reported a limit (${limit.models.join(", ")})`);
     } catch (err) {
       console.error(`[usage-limit] ${item.id}: ${err.message}`);
@@ -1469,7 +1495,7 @@ async function sweepUsageLimits(now = Date.now()) {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
       const free = usageLimits.canRestart(item, caps, now);
-      if (waitsForTrain(item, project)) {
+      if (await waitsForTrain(item, project)) {
         if (free) await patchItem(item.id, { usageLimit: null, buildAfterTrain: true });
         continue;
       }
@@ -1534,8 +1560,9 @@ async function sweepOldFlags(now = Date.now()) {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
       const notes = await appendNote(item, plan.text);
-      await patchItem(item.id, { ...plan.fields, notes, updatedAt: new Date(now).toISOString(), ...(project.trainLocked ? { buildAfterTrain: true } : {}) });
-      if (!project.trainLocked) queueBuildRequest(project, item.id);
+      const held = await heldByRelease(item, project);
+      await patchItem(item.id, { ...plan.fields, notes, updatedAt: new Date(now).toISOString(), ...(held ? { buildAfterTrain: true } : {}) });
+      if (!held) queueBuildRequest(project, item.id);
       console.log(`[old-flag] ${item.id}: cleared and queued again`);
     } catch (err) {
       console.error(`[old-flag] ${item.id}: ${err.message}`);
@@ -1678,7 +1705,7 @@ async function sweepRebuildRequests() {
     try {
       if (outcome === "retry") {
         const project = await getProject(item.projectId).catch(() => null);
-        if (!project || waitsForTrain(item, project)) continue; // asked again once the release has merged
+        if (!project || await waitsForTrain(item, project)) continue; // asked again once the release has merged
         const n = (Number(item.rebuildStartRetries) || 0) + 1;
         const notes = await appendNote(item, `The automatic rebuild requested at ${new Date(timeMs(item.rebuildRequestedAt)).toISOString()} never started. Requesting it again (attempt ${n} of ${REBUILD_START_RETRIES}).`, { key: notStartingNoteKey(item) });
         await patchItem(item.id, { rebuildStartRetries: n, notes, updatedAt: new Date().toISOString() });
@@ -1693,7 +1720,7 @@ async function sweepRebuildRequests() {
         // asked for again at once, with one notice, instead of a
         // waiting-on-input flag with "nothing to answer".
         const project = await getProject(item.projectId).catch(() => null);
-        if (!project || waitsForTrain(item, project)) continue;
+        if (!project || await waitsForTrain(item, project)) continue;
         const plan = buildPreflight.silenceReroute(item, { kind: "legacy", atOnce: true });
         const text = `${rebuildNeverStartedNote(item).replace(" It is tried again by itself; nothing to answer.", "")} ${plan.note}`;
         const notes = await appendNote(item, text, { key: notStartingNoteKey(item) });
@@ -1714,7 +1741,7 @@ async function sweepRebuildRequests() {
   });
   for (const item of retrying.filter((i) => fireRetryDue(i))) {
     const project = await getProject(item.projectId).catch(() => null);
-    if (!project || waitsForTrain(item, project)) continue;
+    if (!project || await waitsForTrain(item, project)) continue;
     queueBuildRequest(project, item.id, { retry: true });
     console.log(`[rebuild] ${item.id}: retrying a build session that could not be started`);
   }
@@ -1729,14 +1756,16 @@ async function sweepRebuildRequests() {
 // train has merged starts its build. Pure, for test/self-heal.test.js:
 // "build", "wait" (still locked, or waiting on an answer) or "clear" (it no
 // longer needs one: it left Backlog, has a patch, or its project is gone).
-function deferredBuildOutcome(item, project) {
+// A ticket that fixes a ticket on the closing train (`trainItems`) builds now: that
+// is how a correction the Deploy session files starts with no click.
+function deferredBuildOutcome(item, project, trainItems = []) {
   // A built patch held for the next release (deployQueue.lateArrivalAction):
   // processApplyPatch lands it once the train has merged and clears the flag
   // itself, so the sweep leaves it alone rather than clearing the hold.
   if (item && item.status === "backlog" && item.patchReady && project) return "wait";
   if (!item || item.status !== "backlog" || item.patchReady || !project) return "clear";
   if (item.blocked && item.blocked.reason) return "wait";
-  return project.trainLocked ? "wait" : "build";
+  return project.trainLocked && !cardState.passesTrainLock(item, project, trainItems) ? "wait" : "build";
 }
 async function sweepDeferredBuilds() {
   const held = await runQuery({
@@ -1747,14 +1776,14 @@ async function sweepDeferredBuilds() {
   for (const item of held) {
     if (!projects.has(item.projectId)) projects.set(item.projectId, await getProject(item.projectId).catch(() => null));
     const project = projects.get(item.projectId);
-    const outcome = deferredBuildOutcome(item, project);
-    if (outcome === "wait") continue;
     try {
+      const outcome = deferredBuildOutcome(item, project, project && project.trainLocked ? await trainForFix(item, project) : []);
+      if (outcome === "wait") continue;
       if (outcome === "build") {
-        const notes = await appendNote(item, `The release this ticket was waiting on has merged, so its build was started automatically; this card will say when it starts.`);
+        const notes = await appendNote(item, project.trainLocked ? "This ticket fixes the release that is closing, so it is not held.\nNext: its build starts now, and it lands on that release." : `The release this ticket was waiting on has merged, so its build was started automatically; this card will say when it starts.`);
         await patchItem(item.id, { buildAfterTrain: false, notes, updatedAt: new Date().toISOString() });
         queueBuildRequest(project, item.id);
-        console.log(`[deferred-build] ${item.id}: train merged — build requested`);
+        console.log(`[deferred-build] ${item.id}: ${project.trainLocked ? "fixes the closing release" : "train merged"} — build requested`);
       } else {
         await patchItem(item.id, { buildAfterTrain: false });
       }
@@ -1781,7 +1810,7 @@ async function sweepUnbuiltReports(now = Date.now()) {
     if (!next) continue;
     try {
       const project = await getProject(item.projectId).catch(() => null);
-      if (next.action === "rebuild" && project && !project.trainLocked) {
+      if (next.action === "rebuild" && project && !(await heldByRelease(item, project))) {
         const notes = await appendNote(item, `The last build stopped without a patch, and a reply has been left on the card since ("${next.answer.slice(0, 200)}${next.answer.length > 200 ? "…" : ""}"). Taking that reply as the answer and building the ticket again.`);
         await patchItem(item.id, { notes, updatedAt: new Date().toISOString() });
         queueBuildRequest(project, item.id);
@@ -1870,7 +1899,7 @@ async function sweepSilentBuildSessions(now = Date.now()) {
       // by the gate in functions/index.js. It used to be restarted once on the same model and
       // then flagged waiting-on-input "never-ran", which is how an urgent
       // PH Website ticket sat for an hour on 20 Dec 2026.
-      if (!project || waitsForTrain(item, project)) continue;
+      if (!project || await waitsForTrain(item, project)) continue;
       const retryAt = timeMs(item.startRetryAt);
       if (retryAt > now) continue; // waiting for its next try
       if (retryAt) {
@@ -1973,7 +2002,7 @@ async function sweepModelWaits(now = Date.now()) {
     if (!plan || !plan.due) continue;
     try {
       const project = await getProject(item.projectId).catch(() => null);
-      if (!project || project.trainLocked) continue;
+      if (!project || (project.trainLocked && !(await fixesRelease(item, project)))) continue;
       const notes = await appendNote(item, plan.note);
       await patchItem(item.id, { ...plan.fields, notes, updatedAt: new Date().toISOString() });
       queueBuildRequest(project, item.id);
@@ -1992,7 +2021,7 @@ async function sweepModelWaits(now = Date.now()) {
   for (const item of flagged) {
     try {
       const project = await getProject(item.projectId).catch(() => null);
-      if (!project || project.trainLocked) continue;
+      if (!project || (project.trainLocked && !(await fixesRelease(item, project)))) continue;
       const notes = await appendNote(item, "The \"model-unavailable\" flag was cleared: a model no longer holds a ticket. The advisor pre-flight picks the model for its next build, and falls back to the next best one if that does not start (video and animation work waits for Fable).");
       await patchItem(item.id, { blocked: null, notes, updatedAt: new Date().toISOString() });
       queueBuildRequest(project, item.id);
@@ -2033,7 +2062,7 @@ async function sweepScheduledBuilds(now = Date.now()) {
       const project = projects.get(item.projectId);
       const bs = item.buildSession || {};
       const building = !!(item.lastFire && item.lastFire.status === "started" && bs.status !== "done" && bs.status !== "error");
-      const plan = scheduleTime.scheduleDuePlan(item, project, now, { building, series: series.get(seriesId) || null });
+      const plan = scheduleTime.scheduleDuePlan(item, project, now, { building, series: series.get(seriesId) || null, releaseFix: !!(project && project.trainLocked) && await fixesRelease(item, project) });
       if (!plan) continue;
       if (plan.action === "wait") {
         const prev = (Array.isArray(item.notes) ? item.notes : []).find((n) => n && n.key === "schedule-wait");
@@ -2668,9 +2697,10 @@ async function sweepDependencyWaits() {
       // release
       const project = await getProject(w.projectId).catch(() => null);
       if (!project) continue;
+      const held = await heldByRelease(w, project);
       const notes = await appendNote(w, plan.note || `Released: everything this ticket was waiting for has landed (${ids.map(titleOf).join("; ")}), so it is no longer blocked.`);
-      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(project.trainLocked ? { buildAfterTrain: true } : {}) });
-      if (!project.trainLocked) queueBuildRequest(project, w.id);
+      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(held ? { buildAfterTrain: true } : {}) });
+      if (!held) queueBuildRequest(project, w.id);
       console.log(`[dependency] ${w.id}: released by sweep`);
     } catch (err) {
       console.log(`[dependency] ${w.id}: ${err.message}`);
@@ -2782,8 +2812,8 @@ async function releaseDependents(landed) {
         const wProject = w.projectId && w.projectId !== projectId ? await projectFor(w.projectId) : project;
         if (!wProject) continue;
         const wasBlocked = !!(w.blocked && w.blocked.reason);
-        const locked = !!wProject.trainLocked;
         if (!wasBlocked) continue; // never held (it fired after its dependency landed): nothing to release
+        const locked = await heldByRelease(w, wProject);
         const notes = await appendNote(w,
           `Released: ${titles.join("; ")} ${deps.length === 1 ? "has" : "have"} reached Ready for Testing, so this ticket is no longer blocked. ` +
           (locked
@@ -2803,7 +2833,9 @@ async function releaseDependents(landed) {
 // (backlogItems.queuedAfter, written by functions/index.js). Every run, a
 // queued ticket whose lane-mate has landed, failed, been blocked, archived or
 // deleted is let go and its build requested, so it builds on the train tip
-// after the previous one. Not a blocked flag: nothing to answer.
+// after the previous one. Not a blocked flag: nothing to answer. A fix for the
+// closing release is also let go when the ticket ahead is built and held for the
+// next release: that patch waits for this release, and this release for the fix.
 async function sweepBuildQueue(nowMs = Date.now()) {
   const backlog = await runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -2815,7 +2847,9 @@ async function sweepBuildQueue(nowMs = Date.now()) {
       const predId = w.queuedAfter.itemId;
       const pred = byId.has(predId) ? byId.get(predId) : await getItem(predId).catch(() => undefined);
       if (pred === undefined) continue; // couldn't read it: try next run
-      const plan = buildOrder.queueReleasePlan(w, pred, nowMs);
+      const project = await getProject(w.projectId).catch(() => null);
+      const releaseFix = !!project && await fixesRelease(w, project);
+      const plan = buildOrder.queueReleasePlan(w, pred, nowMs, { releaseFix });
       if (!plan.release) continue;
       const stamp = new Date().toISOString();
       if (w.blocked && w.blocked.reason) {
@@ -2823,12 +2857,13 @@ async function sweepBuildQueue(nowMs = Date.now()) {
         await patchItem(w.id, { queuedAfter: null, updatedAt: stamp });
         continue;
       }
-      const project = await getProject(w.projectId).catch(() => null);
       if (!project) continue;
-      const locked = !!project.trainLocked;
+      const locked = !!project.trainLocked && !releaseFix;
       // One note for the queue, replaced each time (key): a ticket let go and
       // queued again used to add the same line every run.
-      const notes = await appendNote(w, `Queue: ${plan.why}, so this ticket ${locked ? "builds as soon as this project's closing train has merged" : "builds now, on the train as it is after that"}.`, { key: "build-queue" });
+      const notes = await appendNote(w, releaseFix && project.trainLocked
+        ? `Queue: ${plan.why}.\nNext: it builds now and lands on this release.`
+        : `Queue: ${plan.why}, so this ticket ${locked ? "builds as soon as this project's closing train has merged" : "builds now, on the train as it is after that"}.`, { key: "build-queue" });
       await patchItem(w.id, { queuedAfter: null, notes, updatedAt: stamp, ...(locked ? { buildAfterTrain: true } : {}) });
       if (!locked) queueBuildRequest(project, w.id);
       console.log(`[build-queue] ${w.id}: released (${plan.why})`);
@@ -6853,7 +6888,7 @@ async function dropFactSources(item) {
 
 // Not landed, and rebuilt with the reason, like any patch that cannot land.
 async function refuseFacts(item, project, why, line, fields = {}) {
-  const plan = selfHealPlan(item, project, why);
+  const plan = selfHealPlan(item, project, why, { ignoreLock: await fixesRelease(item, project) });
   const notes = await appendNote(item, `${why} ${plan.sentence}`);
   await dropFactSources(item);
   await patchItem(item.id, {
@@ -6987,7 +7022,7 @@ async function processApplyPatch(item) {
     const project = await getProject(item.projectId).catch(() => null);
     const why = `Not built: this ticket's description still has an unfilled intake section (Test steps, Dependencies or Spec reference). ` +
       `The build session has to complete them from the code and the spec in the same PATCH as its patch (ROUTINE_INSTRUCTIONS.md → "Complete the intake sections first").`;
-    const plan = selfHealPlan(item, project, why);
+    const plan = selfHealPlan(item, project, why, { ignoreLock: await fixesRelease(item, project) });
     const notes = await appendNote(item, `${why} ${plan.sentence}`);
     await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "The ticket's Test steps, Dependencies or Spec reference were left unfilled" }), ...plan.fields });
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
@@ -7003,7 +7038,7 @@ async function processApplyPatch(item) {
   if (previewRefusal) {
     console.log(`[apply-patch] ${item.id}: refusing — PH Website patch without a working preview link`);
     const project = await getProject(item.projectId).catch(() => null);
-    const plan = selfHealPlan(item, project, previewRefusal.why);
+    const plan = selfHealPlan(item, project, previewRefusal.why, { ignoreLock: await fixesRelease(item, project) });
     const notes = await appendNote(item, `${previewRefusal.why} ${plan.sentence}`);
     await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "No working preview link was handed over with the patch" }), ...plan.fields });
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
@@ -7028,7 +7063,7 @@ async function processApplyPatch(item) {
     const notes = await appendNote(item, modelRefusal.why);
     await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "Built on a model this ticket may not use" }) });
     const project = await getProject(item.projectId).catch(() => null);
-    if (modelRefusal.requeue && project && !project.trainLocked) queueBuildRequest(project, item.id);
+    if (modelRefusal.requeue && project && (!project.trainLocked || await fixesRelease(item, project))) queueBuildRequest(project, item.id);
     return;
   }
   const fallbackNote = advancedFallbackNote(item);
@@ -7155,8 +7190,18 @@ async function processApplyPatch(item) {
   // rebasePatchFilesOnto. The one exception, a rebuild of a ticket the
   // train's own tests sent back, lands as before unless the deploy is
   // already running (deployQueue.lateArrivalAction).
-  if (deployQueue.lateArrivalAction(item, project) === "hold") {
-    console.log(`[apply-patch] ${item.id}: ${project.name || projectId}'s train is closing — holding the patch for the next release`);
+  // A fix for a ticket on this train lands too, once no Deploy session is looking at it.
+  // (One that had landed before, put back unchanged, is still that release's fix.)
+  const fix = releaseFixIds(item).length || !item.releaseFixLanded ? item : { ...item, releaseFix: item.releaseFixLanded };
+  const fixing = cardState.releaseFixTargets(fix, await trainForFix(fix, project));
+  // Spent once it lands, with a commit of its own or without: it is on the release it
+  // fixes. What it named is kept while that release is open, so it is still its fix when
+  // its tests or a tester send it back. `clearing` until releaseFixHasLanded is done.
+  const spentFix = fix.releaseFix ? { releaseFix: null, releaseFixLanded: fixing.length ? { itemIds: fixing.map((i) => i.id), at: new Date(), clearing: true } : null } : {};
+  const checking = fixing.length > 0 && await deploySessionWorking(project);
+  if (deployQueue.lateArrivalAction(item, project, { releaseFix: fixing.length > 0, checking }) === "hold") {
+    console.log(`[apply-patch] ${item.id}: ${project.name || projectId}'s train is closing — holding the patch ${checking ? "until its Deploy session has reported" : "for the next release"}`);
+    if (checking) followUpReasons.push(`${item.id}: fixes the release its Deploy session is still checking`);
     if (!item.buildAfterTrain) {
       const notes = await appendNote(item, deployQueue.heldPatchNote(project));
       await patchItem(item.id, { buildAfterTrain: true, notes, updatedAt: new Date().toISOString() });
@@ -7281,7 +7326,7 @@ async function processApplyPatch(item) {
       console.log(`[apply-patch] ${item.id}: migration number clash — ${what}`);
       const why = `Not built: this patch adds a migration whose number another ticket on ${deployBranch} already uses — ${what}. ` +
         `Built in parallel, both picked the same "next" number, and the migration runner keys on it, so one of the two would never run.`;
-      const plan = selfHealPlan(item, project, why);
+      const plan = selfHealPlan(item, project, why, { ignoreLock: await fixesRelease(item, project) });
       const notes = await appendNote(item, `${why} ${plan.action === "rebuild" ? "A rebuild against the current branch (which will pick the next free number) was requested automatically; this card will say when it starts." : plan.sentence}`);
       await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "ticket-conflict", line: `Migration number already taken: ${what}` }), ...plan.fields });
       if (plan.action === "rebuild") queueBuildRequest(project, item.id);
@@ -7301,7 +7346,7 @@ async function processApplyPatch(item) {
       discardWorkingTree();
       console.log(`[apply-patch] ${item.id}: docsImpact — ${docsUnmet.length} unmet rule(s)`);
       const why = docsUnmet.map(docsImpactRefusalNote).join(" ");
-      const plan = selfHealPlan(item, project, why);
+      const plan = selfHealPlan(item, project, why, { ignoreLock: await fixesRelease(item, project) });
       const notes = await appendNote(item, `${why} ${plan.sentence}`);
       await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "docs-wrong", line: docsUnmet.map(docsImpactRefusalNote).join(" ") }), ...plan.fields });
       if (plan.action === "rebuild") queueBuildRequest(project, item.id);
@@ -7386,8 +7431,11 @@ async function processApplyPatch(item) {
         ...(answersRevert ? { revertRequested: false, revertBlockedBy: [], rebuildAfterRevert: false } : {}),
         // A no-diff patch is still the review an upstream contract change asked for.
         ...(item.contractReview ? { contractReview: null } : {}),
+        // Nor does it need a commit to be the release's fix: what it corrects is there.
+        ...spentFix,
         updatedAt: new Date().toISOString(), notes,
       });
+      if (fixing.length) await releaseFixHasLanded({ ...item, ...spentFix }, project, fixing, { onMain: outcome.kind === "already-on-main" });
       if (outcome.fields.status === "ready-for-testing") noteReadyForTesting(project, item.id);
       console.log(`[apply-patch] ${item.id}: no diff against ${deployBranch} — ${outcome.kind}` +
         (outcome.kind === "carried" ? ` (rides on ${outcome.sha.slice(0, 7)}${outcome.carriedByItem ? `, ${outcome.carriedByItem}` : ""})` : ""));
@@ -7501,6 +7549,7 @@ async function processApplyPatch(item) {
     sharedWith: overlap.sharedWith,
     foreignPaths: overlap.foreignPaths,
     buildAfterTrain: false,
+    ...spentFix,
     // This build was the review an upstream contract change asked for.
     ...(item.contractReview ? { contractReview: null } : {}),
     ...(testVersion ? { testVersion } : {}),
@@ -7509,6 +7558,7 @@ async function processApplyPatch(item) {
     ...autoReviewFields(item, sha),
   });
   console.log(`[apply-patch] ${item.id}: committed ${sha.slice(0, 7)} on ${deployBranch}, moved to ready-for-testing${testVersion ? ` (testVersion ${testVersion})` : ""}`);
+  if (fixing.length) await releaseFixHasLanded({ ...item, ...spentFix }, project, fixing);
   noteReadyForTesting(project, item.id);
   if (autoReviewFields(item, sha).autoReview) noteAutoReview(project, item.id);
   // An interface contract changed: flag the tickets that build after this one
@@ -7531,6 +7581,84 @@ async function processApplyPatch(item) {
   await repointTrainPreviewUrls(projectId, deployBranch, sha, item.id);
 
   run("git", ["checkout", "main", "--quiet"]);
+}
+
+// The fix is on the release: what it names is no longer refused, and the release
+// waits for the fix to be approved like any ticket. The approvals stay. A ticket it
+// does not name keeps its flag. A failed fact check goes with the refusal: the words
+// it failed are the fix's now, checked with the fix's own patch
+// (functions/fact-check.js → correctedFields).
+const quoted = (text, max = 50) => { const t = String(text || "").replace(/\s+/g, " ").trim(); return `"${t.length > max ? `${t.slice(0, max - 1)}…` : t}"`; };
+// A correction that was on main already (`onMain`) leaves nothing to approve: Deploy
+// to Main is offered again at once, unless something else still refuses the release.
+// The fix stays marked `clearing` until every write here has gone through, so one that
+// failed is made again on the next run (sweepLandedFixes) instead of leaving a ticket
+// refused with its fix spent. Doing it twice is harmless: a cleared ticket is skipped.
+async function releaseFixHasLanded(fix, project, targets, { onMain = false } = {}) {
+  const name = quoted(fix.title || fix.id);
+  let missed = 0;
+  for (const { id } of targets) {
+    try {
+      const item = await getItem(id);
+      const flagged = !!item && !!item.blocked && item.blocked.kind === WORDPRESS_BLOCK_KIND;
+      if (!item || !(flagged || item.deployRefusal)) continue;
+      const notes = await appendNote(item, onMain
+        ? `Refusal cleared: ${name} found its correction already on main.\nNext: click Deploy to Main.`
+        : `Refusal cleared: ${name} fixes it, on this release.\nNext: approve that fix, then click Deploy to Main.`, { key: `release-fix:${fix.id}` });
+      const stamp = new Date().toISOString();
+      await patchItem(id, { ...(flagged ? { blocked: null, blockedClearedAt: stamp } : {}), deployRefusal: null, ...factCheck.correctedFields(item, fix.id), notes, updatedAt: stamp });
+    } catch (err) {
+      missed++;
+      console.error(`[release-fix] ${id}: couldn't clear its refusal, trying again next run: ${err.message}`);
+    }
+  }
+  if (missed) return;
+  try {
+    const all = await itemsForTrain(project, [...RELEASE_FIX_TRAIN_FIELDS, "releaseFix", "blocked", "deployRefusal"]);
+    const more = all.filter((i) => i.id !== fix.id && cardState.isReleaseFix(i, all)).map((i) => quoted(i.title || i.id));
+    const refused = onMain ? onTrainItems(all).filter((i) => refusedForItself(i) || (i.blocked && i.blocked.reason)).map((i) => quoted(i.title || i.id)) : [];
+    const open = more.length + refused.length > 0;
+    const fixed = targets.map((i) => quoted(i.title || i.id)).join(", ");
+    await patchTrainProjects(project, {
+      trainNote: (onMain
+        ? `What ${name} corrects in ${fixed} is already on main, so that no longer refuses this release.${open ? "" : " Next: click Deploy to Main."}${refused.length ? ` Still refused: ${refused.join(", ")}.` : ""}`
+        : `This release waits for ${name} to be approved: it fixes ${fixed}. Next: test and approve it, then click Deploy to Main.`)
+        + (more.length ? ` Not landed yet: ${more.join(", ")}, which also ${more.length === 1 ? "fixes" : "fix"} this release.` : ""),
+      // Nothing joined the train, so it still matches the refusal (deployWithheld).
+      ...(onMain && !open ? { deployRefused: null } : {}),
+      updatedAt: new Date().toISOString(),
+    });
+    await patchItem(fix.id, { releaseFixLanded: { itemIds: fix.releaseFixLanded.itemIds, at: new Date(timeMs(fix.releaseFixLanded.at)) } });
+  } catch (err) {
+    console.error(`[release-fix] ${fix.id}: couldn't finish what its landing changes, trying again next run: ${err.message}`);
+  }
+}
+// A fix that landed while Firestore refused a write (releaseFixHasLanded). One sent back
+// since is that release's fix again instead (rebuildSentBack).
+async function sweepLandedFixes() {
+  const landed = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "releaseFixLanded.clearing" }, op: "EQUAL", value: { booleanValue: true } } },
+  });
+  for (const fix of landed.filter(clearsRefusals)) {
+    try {
+      const project = await getProject(fix.projectId);
+      const train = onTrainItems(await itemsForTrain(project, RELEASE_FIX_TRAIN_FIELDS));
+      const targets = train.filter((i) => fix.releaseFixLanded.itemIds.includes(i.id));
+      if (!targets.length) { // none of them is on the release any more
+        await patchItem(fix.id, { releaseFixLanded: { itemIds: fix.releaseFixLanded.itemIds, at: new Date(timeMs(fix.releaseFixLanded.at)) } });
+        continue;
+      }
+      await releaseFixHasLanded(fix, project, targets, { onMain: !fix.deployCommit });
+    } catch (err) {
+      console.error(`[release-fix] ${fix.id}: ${err.message}`);
+    }
+  }
+}
+// Has this fix landed with a refusal it names still to be cleared?
+function clearsRefusals(item) {
+  const landed = item.releaseFixLanded;
+  return !!landed && landed.clearing === true && Array.isArray(landed.itemIds) && !["backlog", "archived"].includes(item.status || "backlog");
 }
 
 // Failed testing on a Ready for Testing card sends it back to Backlog — and,
@@ -7894,9 +8022,14 @@ async function processRevertFromTrain(item) {
 // Queues the rebuild of a ticket that is off its train: now, or once a closing
 // release has merged without it.
 async function rebuildSentBack(item, project, fields = {}) {
-  const defer = !!(project && project.trainLocked);
+  // A fix sent back is that release's fix again, so the closing release still does not hold it.
+  const landed = item.releaseFixLanded;
+  if (landed && !releaseFixIds(item).length) fields = { ...fields, releaseFix: { itemIds: landed.itemIds, setBy: "backlog-automation", setAt: new Date() }, releaseFixLanded: null };
+  const defer = !!(project && project.trainLocked) && !(await fixesRelease({ ...item, ...fields, status: "backlog" }, project));
   if (project && !defer) queueBuildRequest(project, item.id);
-  const deferNotes = defer ? await appendNote(item, `This project's release is closing (a ticket on its train is approved), so it ships without this ticket, and this ticket's rebuild starts by itself as soon as that train has merged.`) : null;
+  let deferNotes = null;
+  if (defer && fields.releaseFix) deferNotes = await appendNote(item, "This ticket fixes the release that is closing.\nNext: its rebuild starts as soon as the deploy has stopped.");
+  else if (defer) deferNotes = await appendNote(item, `This project's release is closing (a ticket on its train is approved), so it ships without this ticket, and this ticket's rebuild starts by itself as soon as that train has merged.`);
   await patchItem(item.id, {
     ...fields, rebuildAfterRevert: false, updatedAt: new Date().toISOString(),
     ...(defer ? { buildAfterTrain: true, notes: deferNotes } : {}),
@@ -7986,7 +8119,7 @@ async function rebuildAsDecided(item, project, { route, cause, why = "", now }) 
   await setItem(item, { ...(await triageDone(item, { route, cause, why, now })), fixNote });
   if (!landing) return processRevertFromTrain(item);
   // Never landed, so there is nothing to revert: the rebuild it always got.
-  const plan = selfHealPlan(item, project, item.triage.why);
+  const plan = selfHealPlan(item, project, item.triage.why, { ignoreLock: await fixesRelease(item, project) });
   await setItem(item, plan.fields);
   if (plan.action === "rebuild") queueBuildRequest(project, item.id);
 }
@@ -8180,7 +8313,7 @@ async function relandRefused(item, project, why) {
     await setItem(item, { revertRequested: true, rebuildAfterRevert: true });
     await processRevertFromTrain(item);
   } else if (asked.from === "landing") {
-    const plan = selfHealPlan(item, project, asked.why);
+    const plan = selfHealPlan(item, project, asked.why, { ignoreLock: await fixesRelease(item, project) });
     await setItem(item, plan.fields);
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
   } else await rebuildSentBack(item, project);
@@ -9043,11 +9176,18 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
   // held in any member project lands on the group's fresh train.
   let queueAfter = null;
   for (const pid of releaseGroups.trainProjectIdsOf(project)) queueAfter = (await leaveDeployQueue(pid)) || queueAfter;
-  let held = [];
+  let held = [], marked = [];
   try {
-    held = (await itemsForTrain(project)).filter((i) => i.status === "backlog" && i.patchReady && i.buildAfterTrain);
+    const all = await itemsForTrain(project);
+    held = all.filter((i) => i.status === "backlog" && i.patchReady && i.buildAfterTrain);
+    const shipped = new Set(trainItems.map((i) => i.id));
+    marked = all.filter((i) => i.releaseFixLanded || releaseFixIds(i).some((id) => shipped.has(id)));
   } catch (err) {
     console.log(`[deploy-train] ${project.id}: couldn't look for held patches (${scrubSecrets(err.message)})`);
+  }
+  // The release has shipped, so nothing is a fix for it any more.
+  for (const i of marked) {
+    try { await patchItem(i.id, { ...(i.releaseFix ? { releaseFix: null } : {}), ...(i.releaseFixLanded ? { releaseFixLanded: null } : {}) }); } catch (err) { console.log(`[release-fix] ${i.id}: couldn't clear the mark (${scrubSecrets(err.message)})`); }
   }
   if (held.length) followUpReasons.push(`${project.id}: ${held.length} patch(es) held for the next release can land now`);
   if (queueAfter && queueAfter.entries.length) followUpReasons.push(`${project.id}: merged — the deploy queue moves on`);
@@ -9155,9 +9295,21 @@ async function takeRefusedOff(project, onTrain, refused) {
     if (settled) await setItem(item, settled);
   }
   // A ticket already on its way off comes first: what is built on what is clear once it is gone.
-  const leaving = (await itemsForTrain(project)).filter((i) => i.revertRequested === true && i.deployCommit);
+  const all = await itemsForTrain(project);
+  const leaving = all.filter((i) => i.revertRequested === true && i.deployCommit);
   if (leaving.length) { console.log(`[deploy-refused] ${project.id}: waiting for ${leaving.map((i) => i.id).join(", ")} to come off first`); return; }
+  // Fixed already, with its refusal still to be cleared (sweepLandedFixes): never taken off for it.
+  const clearing = all.filter((f) => clearsRefusals(f) && refused.some((r) => f.releaseFixLanded.itemIds.includes(r.id)));
+  if (clearing.length) { console.log(`[deploy-refused] ${project.id}: waiting for the refusals ${clearing.map((i) => i.id).join(", ")} fixed to be cleared`); return; }
   const names = (list) => list.map((i) => `"${i.title || i.id}"`).join(", ");
+  // One with a fix for this release stays on it: taken off, the fix would name a
+  // ticket that is gone (PglMzjEGriViQfHEnC4k). The others come off as usual.
+  const { fixes, fixed } = await keptForFix(project, refused);
+  if (fixed.length) {
+    refused = refused.filter((i) => !fixed.includes(i));
+    if (!refused.length) return waitForFix(project, onTrain, fixed, fixes);
+    console.log(`[deploy-refused] ${project.id}: ${fixed.map((i) => i.id).join(", ")} stay(s) on for ${fixes.map((f) => f.id).join(", ")}`);
+  }
   const why = refused.map((i) => `${i.title || i.id}: ${i.deployRefusal.reason}`).join("; ");
   const live = refused.filter((i) => liveOnSite(i, project));
   const built = builtOnRefused(refused, onTrain);
@@ -9175,7 +9327,7 @@ async function takeRefusedOff(project, onTrain, refused) {
     }
   }
   if (stop) {
-    const action = blockers.length ? `Send ${names(blockers)} back too. The rest then deploys by itself.` : `Someone takes it off ${deployBranch} by hand. The rest then deploys by itself.`;
+    const action = blockers.length ? `Send ${names(blockers)} back too. The rest then deploys by itself. Or ${cardState.FIX_ROUTE}: a ticket marked "Fixes this release" that corrects it.` : `Someone takes it off ${deployBranch} by hand. The rest then deploys by itself. Or ${cardState.FIX_ROUTE}: a ticket marked "Fixes this release" that corrects it.`;
     const note = `Not merged: ${names(refused)} ${refused.length === 1 ? "was" : "were"} refused at deploy (${why}), and could not be taken off this release because ${stop}. ${live.length ? `Nothing was merged, but the website already shows the change of ${names(live)}.` : "Nothing was deployed."} Next: ${action}`;
     if (project.trainNote === note && !project.trainReady) return; // said already, and nothing has changed
     console.log(`[deploy-refused] ${project.id}: ${stop} — the deploy stops`);
@@ -9217,6 +9369,10 @@ async function takeRefusedOff(project, onTrain, refused) {
     await patchTrainProjects(project, { trainReady: false, trainStatus: "idle", deployRefused: null, trainNote: `${names(refused)} ${refused.length === 1 ? "was" : "were"} refused at deploy and sent back (${why}). ${next}${stillLive}`, updatedAt: new Date().toISOString() });
     return;
   }
+  // Never without the fix it still waits for: one for a ticket that stayed on, or a
+  // fix that was itself refused just now and is being built again.
+  const waiting = now.filter((i) => cardState.isReleaseFix(i, rest));
+  if (waiting.length) return waitForFix(project, rest, fixed.length ? fixed : cardState.releaseFixTargets(waiting[0], rest), waiting);
   // The same click, for what is left: a Deploy session checks the new head and,
   // on a PH Website train, applies it.
   const members = Object.values(await trainProjectsById(project)).sort((a, b) => (timeMs(b.deployNotifyRequestedAt) || 0) - (timeMs(a.deployNotifyRequestedAt) || 0));
@@ -9228,6 +9384,31 @@ async function takeRefusedOff(project, onTrain, refused) {
   await patchProject(members[0].id, { deployNotifyRequestedAt: new Date(), deployNotifyRequestedVia: "pipeline" });
 }
 
+// The refused tickets a Backlog ticket is marked to fix, and those fixes.
+async function keptForFix(project, refused) {
+  const all = await itemsForTrain(project);
+  const fixes = all.filter((f) => cardState.releaseFixTargets(f, all).some((t) => refused.some((r) => r.id === t.id)));
+  return { fixes, fixed: refused.filter((r) => fixes.some((f) => releaseFixIds(f).includes(r.id))) };
+}
+// Nothing comes off and nothing deploys: the release waits for the fix. Said once.
+// `fixed` may hold tickets a fix names that were never refused themselves (the fix was,
+// and is being built again), so only a refused one is called refused.
+async function waitForFix(project, onTrain, fixed, fixes) {
+  const fix = fixes.map((f) => quoted(f.title || f.id)).join(", ");
+  const one = fixed.length === 1;
+  const why = `${fixed.map((i) => quoted(i.title || i.id)).join(", ")} ${fixed.some(refusedForItself) ? `${one ? "was" : "were"} refused at deploy` : `still ${one ? "needs" : "need"} a correction`}`;
+  const action = `When ${fix} has landed, approve it and click Deploy to Main.`;
+  const note = `Not merged: ${why}. ${one ? "It stays" : "They stay"} on this release because ${fix} ${fixes.length === 1 ? "is marked as its fix" : "are marked as fixes"}. Next: ${action}`;
+  if (project.trainNote === note && !project.trainReady) return;
+  console.log(`[deploy-refused] ${project.id}: waiting for ${fixes.map((f) => f.id).join(", ")}, which fix(es) ${fixed.map((i) => i.id).join(", ")}`);
+  for (const item of fixed) {
+    const mine = fixes.find((f) => releaseFixIds(f).includes(item.id)) || fixes[0];
+    const notes = await appendNote(item, `${refusedForItself(item) ? "Refused at deploy. It" : "This ticket"} stays on the release: ${quoted(mine.title || mine.id)} fixes it.\nNext: it is built, tested and approved.`, { key: `release-fix:${mine.id}` });
+    await setItem(item, { notes });
+  }
+  await patchTrainProjects(project, { trainReady: false, trainStatus: "idle", trainNote: note, deployRefused: refusedAs(onTrain, why, action), updatedAt: new Date().toISOString() });
+}
+
 // Refusals a Deploy session left behind, once it has stopped: while it is still
 // working it may refuse another ticket, and its last report would land on the
 // next session's record. A ticket no longer approved has been dealt with.
@@ -9235,6 +9416,8 @@ async function takeRefusedOff(project, onTrain, refused) {
 // "deploy") is settled here too: one that failed is reported "error", which hands nothing over,
 // so processDeployTrain never settles it and nobody may have written deployRefusal.
 async function sweepDeployRefusals(now = Date.now()) {
+  // First, so a ticket whose fix has landed is not judged on a refusal that is over.
+  try { await sweepLandedFixes(); } catch (err) { console.error(`[release-fix] sweep failed: ${err.message}`); }
   const having = (fieldPath, stringValue) => runQuery({ from: [{ collectionId: "backlogItems" }], where: { fieldFilter: { field: { fieldPath }, op: "EQUAL", value: { stringValue } } } });
   const open = new Map([...await having("deployRefusal.status", "open"), ...await having("factCheckResult.checkId", factCheck.DEPLOY_CHECK)].map((i) => [i.id, i]));
   const done = new Set();
@@ -9266,6 +9449,11 @@ function deployHandoverPending(project, now) {
   if (!r || r.status !== "in-progress") return false;
   const last = Math.max(timeMs(r.firedAt) || 0, timeMs(r.heartbeatAt) || 0);
   return now - last < DEPLOY_ROUTINE_ABANDONED_MS;
+}
+
+// The same for a project's whole train, or a click whose session is still to report.
+async function deploySessionWorking(project, now = Date.now()) {
+  return Object.values(await trainProjectsById(project)).some((p) => deployHandoverPending(p, now) || cardState.deployClickWillHandOver(p, now));
 }
 
 async function processDeployTrain(project, opts = {}) {
@@ -9881,7 +10069,9 @@ function trainSweepPlan(items, liveCommits) {
 // trainStuckPatch decides; this only reads and writes.
 const TRAIN_STUCK_PROJECT_FIELDS = ["name", "releaseGroupId", "trainStatus", "trainHold", "trainLocked", "trainReady", "trainTestsRed", "trainStuckSince", "trainStuckReason", "trainStuckEscalatedAt", "deployRoutine", "deployNotifyRequestedAt", "deployRefused"];
 // blocked / approvedAt / statusEnteredAt: a refused Deploy to Main (card-state.js deployRefusal, 17 Dec 2026).
-const TRAIN_STUCK_ITEM_FIELDS = ["status", "deployCommit", "revertRequested", "revertBlockedBy", "trainTest", "title", "projectId", "blocked", "approvedAt", "statusEnteredAt", "deployRefusal"];
+const TRAIN_STUCK_ITEM_FIELDS = ["status", "deployCommit", "revertRequested", "revertBlockedBy", "trainTest", "title", "projectId", "blocked", "approvedAt", "statusEnteredAt", "deployRefusal",
+  // Is a fix for the refused release under way, or a ticket sent back? (refusalInHand)
+  "releaseFix", "releaseFixLanded", "patchReady", "buildAfterTrain", "scheduledBuildAt", "rebuildRequestedAt", "usageLimit", "queuedAfter", "lastFire", "buildSession", "revertedCommits", "lastFailureReason"];
 async function sweepStuckTrains(now = Date.now()) {
   const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(TRAIN_STUCK_PROJECT_FIELDS) });
   for (const project of projects) {
@@ -9906,7 +10096,7 @@ async function sweepStuckTrains(now = Date.now()) {
       if (!reverting.length) continue;
       items = reverting;
     }
-    const patch = cardState.trainStuckPatch(project, items, now);
+    const patch = cardState.trainStuckPatch(project, items, now, { releaseItems: items, trainItems: items.filter(cardState.onTrain) });
     if (!patch) continue;
     console.log(`[train-stuck] ${project.id}: ${patch.trainStuckEscalatedAt ? `escalated (${project.trainStuckReason})` : patch.trainStuckReason ? `stuck: ${patch.trainStuckReason}` : "no longer stuck"}`);
     await patchProject(project.id, patch);
@@ -11310,7 +11500,7 @@ module.exports = {
   // test/triage-flow.test.js — the advisor takes every send-back first
   handleSendBack, landPatch, sweepHeldLandings,
   // test/fact-check-flow.test.js — statements checked before testing; one refused ticket never holds the release
-  readSource, flushFactChecks, sweepDeployRefusals, noTicketRefused, builtOnRefused,
+  readSource, flushFactChecks, sweepDeployRefusals, fixesRelease, waitsForTrain, rebuildSentBack, sweepDeferredBuilds, noTicketRefused, builtOnRefused,
   flushTriageRequests, requestAutoReviews,
   patchRefProblem,
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,

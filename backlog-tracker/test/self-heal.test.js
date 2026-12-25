@@ -539,6 +539,21 @@ async function test(name, fn) {
     assert.strictEqual(auto.gateRunFor([], A), null);
   });
 
+  // PglMzjEGriViQfHEnC4k (25 Dec 2026), Test step 1: a fix for the closing release is not held.
+  await test("a fix for a ticket on the closing release builds now; without the mark, or naming one that is not on it, it waits as before", async () => {
+    const onIt = [{ id: "a", status: "ready-to-publish", deployCommit: A }, { id: "gone", status: "backlog", deployCommit: null }];
+    const held = { id: "f", status: "backlog", buildAfterTrain: true };
+    const fix = (ids) => ({ ...held, releaseFix: { itemIds: ids, setBy: "claude", setAt: new Date() } });
+    const locked = { id: "p", trainLocked: true };
+    assert.strictEqual(deferredBuildOutcome(fix(["a"]), locked, onIt), "build", "what a Deploy session files starts with no click");
+    assert.strictEqual(deferredBuildOutcome(held, locked, onIt), "wait");
+    assert.strictEqual(deferredBuildOutcome(fix(["gone"]), locked, onIt), "wait", "checked when it is used");
+    assert.strictEqual(deferredBuildOutcome(fix(["a"]), { ...locked, trainReady: true }, onIt), "wait", "never while the merge runs");
+    assert.strictEqual(deferredBuildOutcome({ ...fix(["a"]), blocked: { reason: "waiting-on-input" } }, locked, onIt), "wait");
+    assert.strictEqual(selfHealPlan(fix(["a"]), locked, "why", { ignoreLock: await auto.fixesRelease({}, locked) }).action, "defer");
+    assert.strictEqual(selfHealPlan(fix(["a"]), locked, "why", { ignoreLock: true }).action, "rebuild");
+  });
+
   if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
   console.log("\nself-heal: all passed");
 })();
