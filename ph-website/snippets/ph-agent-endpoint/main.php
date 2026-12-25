@@ -1,6 +1,6 @@
 <?php
 /**
- * PH Agent Endpoint (Angie snippet). Version 1.10.1
+ * PH Agent Endpoint (Angie snippet). Version 1.10.0
  *
  * Markdown twins (?format=md), one shared JSON-LD graph and llms.txt sections
  * for the allow-listed pages in lib.php. Industries, Blog and Support Centre
@@ -64,93 +64,18 @@ function page_address( $post ) {
 	return '' !== $u ? $u : (string) get_permalink( $post );
 }
 
-/** Part of every transient key that holds a twin or text made from twins: a new value leaves the copies an earlier version stored unread. */
-const TWIN_CACHE = '1.10.1';
-
-function twin_key( $post ) {
-	return 'ph_ae_md_' . $post->ID . '_' . md5( TWIN_CACHE . '|' . $post->post_modified_gmt );
-}
-
-/**
- * Run $fn as if $post were the page being viewed, then put the request back. A page's FAQ loop, and everything else on the page that asks
- * "which page is this?", reads the queried object. In its own ?format=md request that is the page; in /llms-full.txt and in the
- * get_feature tool it is nothing, so the loop asked for page 0's questions and printed none (25 Dec 2026, ticket VRtE4SUG5a6tJcRk39rL).
- * $GLOBALS['wp_the_query'] is left alone, so nothing takes the stand-in for the main query.
- */
-function as_viewed_page( $post, $fn ) {
-	if ( ! class_exists( '\WP_Query' ) || ( is_singular( 'page' ) && (int) get_queried_object_id() === (int) $post->ID ) ) {
-		return $fn();
-	}
-	$had = array();
-	foreach ( array( 'wp_query', 'post' ) as $k ) {
-		$had[ $k ] = $GLOBALS[ $k ] ?? null;
-	}
-	$q                    = new \WP_Query();
-	$q->is_page           = true;
-	$q->is_singular       = true;
-	$q->queried_object    = $post;
-	$q->queried_object_id = (int) $post->ID;
-	$q->post              = $post;
-	$q->posts             = array( $post );
-	$q->post_count        = 1;
-	$q->found_posts       = 1;
-	$GLOBALS['wp_query']  = $q; // phpcs:ignore WordPress.WP.GlobalVariablesOverride -- restored below.
-	$GLOBALS['post']      = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride -- restored below.
-	try {
-		return $fn();
-	} finally {
-		foreach ( $had as $k => $v ) {
-			$GLOBALS[ $k ] = $v;
-		}
-	}
-}
-
-/** The questions a page's FAQ loop has to show (its published ph_faq entries, PH Industry Enhancements faq-entries.php); [] when it has none. */
-function twin_questions( $id ) {
-	$f = IND_NS . 'faq_entries_qa_md';
-	return function_exists( $f ) ? array_column( (array) $f( (int) $id ), 0 ) : array();
-}
-
-/**
- * The twins built in this request that lack a published question: page id => how many. Such a twin, and any text made from it, is served
- * but never kept: no transient, and no-store for the edge, which would otherwise hold it for a week.
- */
-function twin_gaps( $id = 0, $missing = 0 ) {
-	static $gaps = array();
-	if ( $id && $missing ) {
-		$gaps[ (int) $id ] = (int) $missing;
-	}
-	return $gaps;
-}
-
-/** The cache headers of a twin or of text made from twins. The host adds s-maxage=604800 to a public answer and leaves a no-store one alone. */
-function twin_cache_headers() {
-	if ( twin_gaps() ) {
-		nocache_headers();
-		header( 'Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0' );
-		header( 'CDN-Cache-Control: no-store' );
-		return;
-	}
-	header( 'Cache-Control: public, max-age=300' );
-}
-
-/** The markdown twin of an exposable page, cached 5 minutes in a transient (never one that lacks a published question). */
+/** The markdown twin of an exposable page, cached 5 minutes in a transient. */
 function twin_for( $post ) {
-	$key = twin_key( $post );
+	$key = 'ph_ae_md_' . $post->ID . '_' . md5( $post->post_modified_gmt );
 	$md  = get_transient( $key );
 	if ( ! is_string( $md ) || $md === '' ) {
-		$html = as_viewed_page( $post, function () use ( $post ) {
-			$html = class_exists( '\Elementor\Plugin' )
-				? \Elementor\Plugin::$instance->frontend->get_builder_content_for_display( $post->ID )
-				: '';
-			return trim( (string) $html ) === '' ? apply_filters( 'the_content', $post->post_content ) : $html;
-		} );
-		$md = markdown_twin( page_title( $post ), page_summary( $post ), page_address( $post ), $html . faq_html( $post->ID ), function_exists( 'get_the_modified_date' ) ? (string) get_the_modified_date( 'j F Y', $post ) : '' );
-		$missing = count( questions_missing( $md, twin_questions( $post->ID ) ) );
-		if ( $missing ) {
-			twin_gaps( $post->ID, $missing );
-			return $md;
+		$html = class_exists( '\Elementor\Plugin' )
+			? \Elementor\Plugin::$instance->frontend->get_builder_content_for_display( $post->ID )
+			: '';
+		if ( trim( (string) $html ) === '' ) {
+			$html = apply_filters( 'the_content', $post->post_content );
 		}
+		$md = markdown_twin( page_title( $post ), page_summary( $post ), page_address( $post ), $html . faq_html( $post->ID ), function_exists( 'get_the_modified_date' ) ? (string) get_the_modified_date( 'j F Y', $post ) : '' );
 		set_transient( $key, $md, 300 );
 	}
 	return $md;
@@ -227,7 +152,7 @@ add_action( 'template_redirect', function () {
 	status_header( 200 );
 	header( 'Content-Type: text/markdown; charset=utf-8' );
 	header( 'Link: <' . page_url( $post->ID ) . '>; rel="canonical"' );
-	twin_cache_headers();
+	header( 'Cache-Control: public, max-age=300' );
 	header( 'X-Content-Type-Options: nosniff' );
 	echo $md; // phpcs:ignore WordPress.Security.EscapeOutput -- markdown, served as text/markdown.
 	exit;
@@ -250,7 +175,7 @@ add_action( 'save_post_page', function ( $id ) {
 	if ( isset( allow_list()[ (int) $id ] ) ) {
 		$post = get_post( $id );
 		if ( $post ) {
-			delete_transient( twin_key( $post ) );
+			delete_transient( 'ph_ae_md_' . $post->ID . '_' . md5( $post->post_modified_gmt ) );
 		}
 	}
 } );
@@ -434,13 +359,13 @@ function rate_hit( $bucket, $max ) {
 
 /** Run a tool through the 5-minute cache. Only successful results are cached. */
 function call_tool_cached( $name, $args ) {
-	$key = 'ph_ae_t_' . md5( TWIN_CACHE . '|' . tools_generation() . '|' . $name . '|' . args_key( $args ) );
+	$key = 'ph_ae_t_' . md5( tools_generation() . '|' . $name . '|' . args_key( $args ) );
 	$hit = get_transient( $key );
 	if ( is_array( $hit ) ) {
 		return $hit;
 	}
 	$res = run_tool( $name, $args, tool_source() );
-	if ( empty( $res['isError'] ) && ! twin_gaps() ) {
+	if ( empty( $res['isError'] ) ) {
 		set_transient( $key, $res, 300 );
 	}
 	return $res;
@@ -475,7 +400,7 @@ add_action( 'rest_api_init', function () {
 			}
 			$res = ( is_array( $args ) ) ? call_tool_cached( (string) $req['name'], $args ) : tool_error( 'args must be a JSON object of at most 2000 characters.' );
 			$r   = rest_ensure_response( $res );
-			$r->header( 'Cache-Control', empty( $res['isError'] ) && ! twin_gaps() ? 'public, max-age=300' : 'no-store' );
+			$r->header( 'Cache-Control', empty( $res['isError'] ) ? 'public, max-age=300' : 'no-store' );
 			return $r;
 		},
 	) );
@@ -574,7 +499,7 @@ add_action( 'template_redirect', function () {
    Both are cached like the twins: a transient for 5 minutes (new generation when content changes) plus max-age=300. */
 
 function llms_full_body() {
-	$key  = 'ph_ae_full_' . md5( TWIN_CACHE . '|' . tools_generation() );
+	$key  = 'ph_ae_full_' . md5( (string) tools_generation() );
 	$body = get_transient( $key );
 	if ( is_string( $body ) && '' !== $body ) {
 		return $body;
@@ -598,9 +523,7 @@ function llms_full_body() {
 		$docs[] = array( $x['url'], $x['md'] );
 	}
 	$body = llms_full_text( $llms, $docs );
-	if ( ! twin_gaps() ) {
-		set_transient( $key, $body, 300 );
-	}
+	set_transient( $key, $body, 300 );
 	return $body;
 }
 
@@ -625,11 +548,10 @@ add_action( 'template_redirect', function () {
 	}
 	if ( '/llms-full.txt' === $path ) {
 		status_header( 200 );
-		$body = llms_full_body(); // Built first: whether it may be cached depends on the twins in it.
 		header( 'Content-Type: text/plain; charset=utf-8' );
-		twin_cache_headers();
+		header( 'Cache-Control: public, max-age=300' );
 		header( 'X-Content-Type-Options: nosniff' );
-		echo $body; // phpcs:ignore WordPress.Security.EscapeOutput -- plain text.
+		echo llms_full_body(); // phpcs:ignore WordPress.Security.EscapeOutput -- plain text.
 		exit;
 	}
 	if ( '/.well-known/mcp.json' === $path ) {
@@ -783,7 +705,7 @@ add_action( 'template_redirect', function () {
 	header( 'Content-Type: text/markdown; charset=utf-8' );
 	header( 'Link: <' . page_address( $post ) . '>; rel="canonical"' );
 	header( 'X-Robots-Tag: noindex' );
-	twin_cache_headers();
+	header( 'Cache-Control: public, max-age=300' );
 	header( 'X-Content-Type-Options: nosniff' );
 	echo $md; // phpcs:ignore WordPress.Security.EscapeOutput -- markdown, served as text/markdown.
 	exit;

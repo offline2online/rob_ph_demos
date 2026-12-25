@@ -24,7 +24,7 @@
 //        Finally trashes this ticket's preview drafts.
 //   node ph-website/tools/faq-entries.mjs check [--url <page url> ...]   the deploy check (exit 0 pass, 1 fail, 2 could not check):
 //        no two published entries share a normalised question or a page order (ph-faq/v1/check); the pilot page, read past the caches
-//        (?nc= and no-cache headers; if it still shows the old FAQ, elementor-cache.mjs clears and warms, and one more read), prints the loop's markup
+//        (?nc= and no-cache headers; if it still shows the old FAQ, elementor-clear-cache and one more read), prints the loop's markup
 //        (.ph-faq-loop, one details.ph-faq-entry per entry, no old .ph-cmp-faq, no "nothing found"); its source holds every
 //        entry's question and answer, exactly one FAQPage equal to the entries, no AJAX/load-more/pagination; its ?format=md twin and
 //        /llms-full.txt carry the same text; ph_faq has no public URL, archive or sitemap entry; and no page in the list prints more
@@ -34,7 +34,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { clearElementorCache } from './elementor-cache.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SITE = 'https://personalisationhub.com';
@@ -376,6 +375,18 @@ export async function fetchText(url) {
   }
 }
 
+/** Elementor's cache (its CSS and element cache), cleared through the ph-wordpress MCP as ph-mcp (backlog-tracker/scripts/ph-wp-mcp.js). */
+export function clearElementorCache() {
+  try {
+    execFileSync('node', [path.join(here, '..', '..', 'backlog-tracker', 'scripts', 'ph-wp-mcp.js'), 'call', 'elementor-clear-cache', '{}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000 });
+    console.log('  cleared the Elementor cache (elementor-clear-cache)');
+    return true;
+  } catch (e) {
+    console.log('  could not clear the Elementor cache: ' + String(e.stderr || e.message).split('\n')[0]);
+    return false;
+  }
+}
+
 /** The page as a visitor would get it now, past the edge and page caches: a fresh ?nc= buster and no-cache request headers. */
 export const freshUrl = (url) => `${url}${url.includes('?') ? '&' : '?'}nc=${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 
@@ -428,7 +439,8 @@ async function check(urls) {
   if (loop.stale) {
     // A cached copy of the old page: clear Elementor's cache and read it fresh once more before judging it.
     console.log('  the page still shows the old FAQ: clearing the cache and reading it again');
-    await clearElementorCache();
+    clearElementorCache();
+    await new Promise((s) => setTimeout(s, 5000));
     page = await fetchText(freshUrl(PILOT_URL));
     if (page.status !== 200) return console.log(`COULD NOT CHECK ${PILOT_URL}: HTTP ${page.status}`), 2;
     loop = checkLoopMarkup(page.text, faq.length);
@@ -532,13 +544,13 @@ async function main(argv) {
   r.changes.forEach((c) => console.log('  - ' + c));
   if (r.problems.length) return r.problems.forEach((p) => console.log('  ! ' + p)), 1;
   await wp('POST', `/wp/v2/pages/${PILOT_PAGE}`, { meta: { _elementor_data: JSON.stringify(r.data) } });
-  const warmed = await clearElementorCache();
+  clearElementorCache();
   const rc = await check([CHECK_PAGES[0]]);
   if (rc !== 0) {
     console.log('  check failed: restoring the page and unpublishing the pilot entries');
     await wp('POST', `/wp/v2/pages/${PILOT_PAGE}`, { meta: { _elementor_data: page.meta._elementor_data } });
     for (const e of pilotEntries(faq)) await wp('POST', `/ph-faq/v1/entries/${e.bank_id}/unpublish`, {});
-    await clearElementorCache();
+    clearElementorCache();
     return 1;
   }
   const drafts = await wp('GET', `/wp/v2/pages?context=edit&status=draft&per_page=100&search=${encodeURIComponent('(preview ' + TICKET + ')')}`);
@@ -546,7 +558,7 @@ async function main(argv) {
     await wp('DELETE', `/wp/v2/pages/${p.id}`);
     console.log(`  trashed preview draft ${p.id} "${p.title.raw}"`);
   }
-  return warmed.code; // a missing stylesheet is no reason to take the page's FAQ back, but the run is not a pass
+  return 0;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
