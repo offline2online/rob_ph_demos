@@ -2405,51 +2405,6 @@ const scenarios = [
     },
   },
   {
-    // PglMzjEGriViQfHEnC4k (25 Dec 2026): while a release is closing Ready for
-    // Dev is hidden; an admin marks one card as a fix for a ticket on it, and that
-    // card alone can then be built.
-    name: "Fixes this release: an admin marks a card on a locked project, and only that card gets Ready for Dev",
-    seed: () => {
-      const s = only("b1", "d1");
-      const now = Date.now();
-      s.user = { email: "admin@ph.example", role: "admin" };
-      s.docs.projects[PID].trainLocked = true;
-      Object.assign(s.docs.projects[PID], { trainStuckReason: "deploy-refused", trainStuckSince: new Date(now - 2 * 3600_000).toISOString() });
-      Object.assign(s.docs.backlogItems.d1, { deployRefusal: { status: "open", reason: "Three statements failed the fact check.", stopped: "Three statements failed the fact check. It stays on the release because \"Guide\" is built on it.", at: new Date(now - 2 * 3600_000).toISOString() } });
-      s.docs.backlogItems.d2 = { ...s.docs.backlogItems.d1, title: "Guide", deployCommit: "fff111", deployRefusal: null };
-      s.docs.backlogItems.b2 = { ...s.docs.backlogItems.b1, title: "Something else" };
-      s.docs.projects.p2 = { name: "Open Project", createdAt: t(T0), deployBranch: "deploy/open", repoFolder: "open" };
-      s.docs.backlogItems.o1 = { ...s.docs.backlogItems.b1, projectId: "p2", title: "Ordinary" };
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      const card = (id) => `.card[data-id="${id}"]`;
-      await c.waitText('.deploy-gate-hint[data-project-id="p1"]', "Deploy refused · nothing is fixing it", "the header says nothing is fixing it");
-      assert.match(await c.text('.deploy-gate-hint[data-project-id="p1"]'), /Next: file a fix for this release, or send the refused ticket back/);
-      assert.match(await c.text(`${card("d1")} .card-state-line`), /Next: file a fix for this release, or send the other ticket back too/);
-      assert.strictEqual(await c.page.locator(`${card("o1")} .release-fix-btn`).count(), 0, "only while the release is closing");
-      assert.strictEqual(await c.page.locator(".release-fix-build-btn").count(), 0, "no card can be built before it is marked");
-      await c.click(`${card("b1")} .release-fix-btn`, "Fixes this release");
-      await c.visible(".dialog-check", "the release's tickets to pick from");
-      const ticks = await c.page.$$eval(".dialog-check", (els) => els.map((e) => [e.innerText.trim(), e.querySelector("input").checked]));
-      assert.deepStrictEqual(ticks, [["Approved thing", true], ["Guide", false]], "the refused one is ticked already");
-      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/release-fix-dialog-${c.width}.png` });
-      await c.click("#dialog-ok", "save");
-      const w = await c.waitWrites(1, "the mark is written");
-      const mark = w.find((x) => /backlogItems\/b1$/.test(x.path)).data;
-      assert.deepStrictEqual([mark.releaseFix.itemIds, mark.releaseFix.setBy], [["d1"], "admin@ph.example"]);
-      await c.visible(`${card("b1")} .release-fix-flag`, "the card says it fixes this release");
-      assert.strictEqual(await c.page.locator(".release-fix-build-btn").count(), 1, "that card alone can be built");
-      const fits = await c.page.evaluate(() => { const el = document.querySelector('.card[data-id="b1"]'); return el.scrollWidth <= el.clientWidth + 1; });
-      assert.ok(fits, "the actions fit the card at every width");
-      if (process.env.SHOTS) await c.page.locator(card("b1")).screenshot({ path: `${process.env.SHOTS}/release-fix-card-${c.width}.png` });
-      await c.click(`${card("b1")} .release-fix-build-btn`, "Ready for Dev on the card");
-      const sent = await until(async () => (await c.writes()).find((x) => /projects\/p1$/.test(x.path) && x.data.notifyItemIds), "the build request");
-      assert.deepStrictEqual(sent.data.notifyItemIds, ["b1"]);
-    },
-  },
-  {
     // RC6wVNJJcPjNTR5hov9W (Flow 7/9): every card's first row is one status
     // line with its time in column; the header says why Deploy to Main is
     // missing; Needs attention lists what waits on a person, oldest first.

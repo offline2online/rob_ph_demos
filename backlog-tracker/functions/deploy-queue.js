@@ -91,16 +91,11 @@ function alreadyOnTrain(item) {
 // "land" — apply the patch now, as before; "hold" — keep the patch on the
 // card (patchReady stays set), mark it buildAfterTrain, and land it once the
 // train has merged. Never on top of a running deploy's version bump.
-// `releaseFix`: it corrects a ticket on this very train (card-state.js →
-// isReleaseFix, resolved by the caller), so the train cannot ship without it and it
-// lands (PglMzjEGriViQfHEnC4k). `checking`: a Deploy session is still looking at the
-// train as it is, so even that waits until the session has reported.
-function lateArrivalAction(item, project, { releaseFix = false, checking = false } = {}) {
+function lateArrivalAction(item, project) {
   if (!trainClosing(project)) return "land";
   if (trainDeploying(project)) return "hold";
   if (alreadyOnTrain(item)) return "land";
   if (sentBackByTrainTests(item)) return "land";
-  if (releaseFix && !checking) return "land";
   return "hold";
 }
 
