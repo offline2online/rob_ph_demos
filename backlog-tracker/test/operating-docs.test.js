@@ -147,16 +147,5 @@ test("only menu-board-demo/functions needs a manual firebase deploy", () => {
   assert.ok(!stale.test(readmeMd.replace(/\s+/g, " ")), "backlog-tracker/README.md says a functions/ change needs its own firebase deploy");
 });
 
-// PglMzjEGriViQfHEnC4k (25 Dec 2026), Test step 5.
-test("the Deploy flow tells the session to mark a correction it files as a fix for the release", () => {
-  const md = fs.readFileSync(path.join(__dirname, "../ROUTINE_INSTRUCTIONS.md"), "utf8");
-  const flow = md.slice(md.indexOf('## The "Notify Claude — Deploy" flow'), md.indexOf('## The "Release Audit" flow'));
-  const step = flow.slice(flow.indexOf("2e. **File the correction"), flow.indexOf("3b. *(Removed"));
-  assert.match(step, /releaseFix: \{itemIds: \[/);
-  assert.match(step, /`buildAfterTrain: true`/);
-  assert.match(step, /BEFORE you report `"error"`/);
-  assert.match(flow.slice(flow.indexOf('**After an `"error"`')), /file it as a fix for this release first \(step\s+2e\)/);
-});
-
 console.log(`\n${passed} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);

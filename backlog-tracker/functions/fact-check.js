@@ -24,8 +24,6 @@
 //                          list of the last patch dealt with; factClaims and
 //                          factCheckNotApplicable are emptied into it, so they only
 //                          ever speak for the patch they came with.
-//                          `corrected`: [{statement, by, at}], words that failed at
-//                          deploy and that a fix for the release replaced.
 //   factCheckResult        the checking run's: {checkId, model, runId, at,
 //                          results: [{hash, result, reason, sources: [{url, read,
 //                          supports}]}], unlisted: [statements missing from the list],
@@ -302,27 +300,6 @@ function deployProblem(item) {
   return open.length ? open.slice(0, 3).map((u) => `"${u.statement.slice(0, 160)}": ${OFF_LIST}`).join("; ") : "its last fact check did not pass, and no other has passed it since";
 }
 
-// A fix for the release has landed (PglMzjEGriViQfHEnC4k) and corrects what this
-// ticket was refused for. The words that failed are the fix's now, checked with the
-// fix's own patch, so they leave this ticket's list; left on it they would refuse the
-// release again for ever. They are kept in `corrected`, and a Deploy session refuses
-// the release if it still publishes one (ROUTINE_INSTRUCTIONS.md, the Deploy flow,
-// step 2c). {} when nothing failed. Statements that passed stay passed.
-function correctedFields(item, by, now = Date.now()) {
-  if (!deployProblem(item)) return {};
-  const failed = pendingClaims(item, { released: true });
-  const gone = new Set(failed.map((c) => c.hash));
-  const rec = recordOf(item);
-  const corrected = [...failed, ...openUnlisted(item)].map((c) => ({ statement: c.statement, by, at: new Date(now) }));
-  return {
-    factCheck: {
-      ...rec, status: "passed", pending: [], unlisted: [], corrected: [...list(rec.corrected), ...corrected].slice(-MAX_CLAIMS),
-      list: { ...listOf(item), claims: claimsOf(item, { released: true }).filter((c) => !gone.has(c.hash)).map(({ statement, urls }) => ({ statement, urls })) },
-    },
-    ...(item.patchReady === true ? {} : { factClaims: null }),
-  };
-}
-
 // The text that starts a checking session for one ticket. `pages` is what the
 // automation read: [{url, outcome, reason, doc}].
 function fireText(item, { projectId, projectName, pages = [], prefix = "", suffix = "" }) {
@@ -354,5 +331,5 @@ function fireText(item, { projectId, projectName, pages = [], prefix = "", suffi
 module.exports = {
   MARKER, ANSWER_MS, MAX_TRIES, SLOW_MS, MAX_CLAIMS,
   claimHash, unlistedHash, patchKey, claimsOf, openUnlisted, withOwnList, spentFields, deployRefusalFor, sourcesOf, notApplicable, listProblem, pendingClaims, passedOf, isOpen, resultOf, step, requestFields, judge, settledFields,
-  failuresText, listRefusal, missingRefusal, failedRefusal, DEPLOY_CHECK, deployCheckFields, deployProblem, correctedFields, fireText,
+  failuresText, listRefusal, missingRefusal, failedRefusal, DEPLOY_CHECK, deployCheckFields, deployProblem, fireText,
 };

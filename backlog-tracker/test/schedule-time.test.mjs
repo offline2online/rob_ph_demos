@@ -92,7 +92,6 @@ await test("scheduleDuePlan: fires when due, never early, holds, drops, expires"
   assert.strictEqual(st.scheduleDuePlan(item({ ownerEmail: "b@ph.example" }), {}, NOW).action, "drop", "someone else's agent ticket");
   assert.strictEqual(st.scheduleDuePlan(item({ blocked: { reason: "waiting-on-input" } }), {}, NOW).action, "wait");
   assert.strictEqual(st.scheduleDuePlan(item(), { trainLocked: true }, NOW).action, "wait");
-  assert.strictEqual(st.scheduleDuePlan(item(), { trainLocked: true }, NOW, { releaseFix: true }).action, "fire", "a fix for that release is not held by it (PglMzjEGriViQfHEnC4k)");
   assert.strictEqual(st.scheduleDuePlan(item({ patchReady: true }), {}, NOW).action, "drop");
   assert.strictEqual(st.scheduleDuePlan(item(), {}, NOW, { building: true }).action, "drop");
   assert.strictEqual(st.scheduleDuePlan(item({ status: "ready-for-testing" }), {}, NOW).action, "drop");

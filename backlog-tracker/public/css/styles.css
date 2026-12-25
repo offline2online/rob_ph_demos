@@ -417,10 +417,6 @@ body {
   margin-top: 6px;
 }
 .fail-testing-btn:hover { background: var(--danger-tint); }
-/* "Fixes this release" on a Backlog card while its release is closing: secondary
-   to that card's own Ready for Dev, so the same outline treatment. */
-.release-fix-btn { background: transparent; color: var(--primary); border: 1px solid var(--primary); margin-top: 6px; }
-.release-fix-btn:hover { background: var(--surface-2); }
 /* Not a button — a passive status line for a "Live on Feature Branch"
    card. There is deliberately no manual way to merge from here; only the
    project's own Notify Claude — Deploy action can move a card past this
@@ -553,9 +549,6 @@ body {
 }
 textarea.dialog-field-input { resize: vertical; min-height: 70px; }
 .dialog-fields:not(:empty) { margin-bottom: 14px; }
-.dialog-check { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13.5px; line-height: 1.4; color: var(--text); cursor: pointer; }
-.dialog-check .dialog-field-input { width: 16px; height: 16px; flex: none; margin: 0; padding: 0; }
-.dialog-check span { overflow-wrap: anywhere; }
 .field-label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 10px 0 4px; }
 #ni-desc-input {
   width: 100%; font-family: inherit; font-size: 14px; color: var(--text); background: var(--surface);
@@ -3487,7 +3480,6 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .ei-schedule-row { display: flex; gap: 8px; align-items: center; }
 .ei-schedule-row input[type="datetime-local"] { flex: 1; min-width: 0; }
 /* Contract-change review (ZmEWDC40NYOiojehfPjk): the console's warning pill. */
-.release-fix-flag { color: #0958d9; background: #e6f4ff; border-color: #91caff; }
 .contract-review-flag { color: #ad6800; background: #fffbe6; border-color: #ffe58f; }
 .owner-fire-gate { display: inline-flex; align-items: center; gap: 4px; }
 .owner-fire-info { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; min-height: 24px; color: var(--text-muted); text-decoration: none; border-radius: 9999px; }

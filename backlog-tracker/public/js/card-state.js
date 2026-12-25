@@ -116,61 +116,8 @@ export const TRAIN_STUCK_LABELS = {
   "tests-red-no-culprit": "Train tests failing and no ticket is pinned as the cause",
   "revert-blocked": "A revert off the branch is blocked by a later ticket",
   "locked-unapproved": "Release locked with a ticket still not approved",
-  "deploy-refused": "Deploy refused · nothing is fixing it",
+  "deploy-refused": "Deploy to Main was refused and nobody has acted on why",
 };
-
-// ── A fix for the release that is closing (PglMzjEGriViQfHEnC4k, 25 Dec 2026) ─
-// backlogItems.releaseFix {itemIds, setBy, setAt} names the tickets on the train a
-// Backlog ticket corrects. A closing release holds every other build and patch, so
-// without it a correction waits for the release and the release for the correction.
-// The mark counts only while a ticket it names is on that train right now, so it is
-// checked wherever it is used and an old one lets nothing through.
-export const FIX_ROUTE = "file a fix for this release";
-const REFUSED_ROUTE = `${FIX_ROUTE}, or send the refused ticket back`;
-const STACKED_ROUTE = `${FIX_ROUTE}, or send the other ticket back too`;
-// The train tickets `item` corrects. `trainItems`: the train's tickets, every member
-// project's in a release group (others among them are ignored).
-export function releaseFixTargets(item, trainItems) {
-  const ids = item && item.releaseFix && Array.isArray(item.releaseFix.itemIds) ? item.releaseFix.itemIds : [];
-  if (!ids.length || (item.status || "backlog") !== "backlog") return [];
-  return (trainItems || []).filter((i) => i && i.id !== item.id && ids.includes(i.id) && onTrain(i));
-}
-export function isReleaseFix(item, trainItems) {
-  return releaseFixTargets(item, trainItems).length > 0;
-}
-// May this ticket be built while its release is closing? Never while the merge runs.
-export function passesTrainLock(item, project, trainItems) {
-  return !trainInFlight(project) && isReleaseFix(item, trainItems);
-}
-// Sent to build, being built, or built and waiting to land. A fix nobody has sent
-// to build is fixing nothing yet; one with a flag is listed for that flag. One queued
-// behind a patch that is held for the next release is going nowhere: that patch waits
-// for this release, and this release for the fix. `all`: releaseTickets(items, ctx).
-function fixUnderWay(i, all) {
-  const ahead = i.queuedAfter && i.queuedAfter.itemId ? all.find((x) => x && x.id === i.queuedAfter.itemId) : null;
-  const queued = !!(i.queuedAfter && i.queuedAfter.itemId) && !(ahead && ahead.patchReady && ahead.buildAfterTrain);
-  return !!(i.patchReady || i.buildAfterTrain || i.scheduledBuildAt || i.rebuildRequestedAt || i.usageLimit || i.revertRequested || queued
-    || (i.blocked && i.blocked.reason) || (i.lastFire && i.lastFire.status === "retrying") || building(i));
-}
-// ctx.releaseItems is every ticket of the release's projects; without it, `items` is.
-function releaseTickets(items, ctx) {
-  return (ctx && ctx.releaseItems) || items || [];
-}
-// Every fix for this release, those under way first.
-function releaseFixes(items, ctx) {
-  const all = releaseTickets(items, ctx);
-  return all.filter((i) => i && isReleaseFix(i, all)).sort((a, b) => Number(fixUnderWay(b, all)) - Number(fixUnderWay(a, all)));
-}
-// The fix that is being made for this release, or undefined.
-function fixInHand(items, ctx) {
-  const all = releaseTickets(items, ctx);
-  return releaseFixes(items, ctx).find((f) => fixUnderWay(f, all));
-}
-// Every ticket of a project's release: its own, and its release group's.
-export function releaseItemsOf(project, items, projectsById = {}) {
-  const group = project && project.releaseGroupId;
-  return (items || []).filter((i) => i && (i.projectId === (project && project.id) || (!!group && (projectsById[i.projectId] || {}).releaseGroupId === group)));
-}
 
 // Why the last Deploy to Main of this train was refused, or null (17 Dec
 // 2026). Two marks say so: an Approved ticket on the train flagged blocked
@@ -192,9 +139,6 @@ export function deployRefusal(project, items) {
   const finished = toMillis(r.finishedAt) || toMillis(r.firedAt);
   const lastApproval = Math.max(0, ...train.map((i) => toMillis(i.approvedAt) || toMillis(i.statusEnteredAt)));
   if (!finished || finished < lastApproval) return null;
-  // Its fix has landed since: the release waits for that to be approved. (A fix whose
-  // correction was on main already has no commit on the train, so its status says it.)
-  if ((items || []).some((i) => i && !["backlog", "archived"].includes(i.status || "backlog") && i.releaseFixLanded && toMillis(i.releaseFixLanded.at) >= finished)) return null;
   return { note: String(r.errorMessage || ""), since: finished };
 }
 
@@ -228,7 +172,7 @@ export function deployWithheld(project, items) {
   if (!r || r.retry === true || !r.key || r.key !== deployTrainKey(items)) return null;
   return { reason: String(r.reason || "Deploy to Main was refused.").trim(), action: String(r.action || DEPLOY_REFUSED_ACTION).trim(), since: toMillis(r.at) };
 }
-const DEPLOY_REFUSED_ACTION = "Send the ticket it names back, or file a fix for this release. Deploy to Main then returns.";
+const DEPLOY_REFUSED_ACTION = "Send the ticket it names back, or change this release. Deploy to Main then returns.";
 // What clears a refusal nobody named an action for.
 export function deployRefusedAction(items) {
   const flagged = (items || []).filter((i) => i && onTrain(i) && i.blocked && i.blocked.reason);
@@ -354,10 +298,6 @@ export function statusEnteredMs(item) {
   return toMillis(item && item.statusEnteredAt) || toMillis(item && item.updatedAt) || toMillis(item && item.createdAt);
 }
 
-function titled(item) {
-  const t = String(item.title || "another ticket").replace(/\s+/g, " ").trim();
-  return `"${t.length > 60 ? `${t.slice(0, 59)}…` : t}"`;
-}
 function titleOf(ctx, id, fallback) {
   if (!id) return fallback || "another ticket";
   const it = ctx && ctx.itemsById ? ctx.itemsById[id] : null;
@@ -440,22 +380,11 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
     }
     if (ts === "conflict") return result("deploy-conflict", "Deploy blocked · merge conflict", "decision", toMillis(p.trainStuckSince) || entered, now, { action: "deploy" });
     const projectItems = ctx.projectItems || projectItemsFrom(ctx, p.id);
-    const fixes = releaseFixes(projectItems, ctx), inHand = fixInHand(projectItems, ctx);
-    const flagged = refusedForItself(it) || !!(it.blocked && it.blocked.reason);
-    const fix = flagged ? fixes.find((f) => f.releaseFix.itemIds.includes(it.id)) : null;
-    if (fix) {
-      const since = toMillis(refusedForItself(it) ? it.deployRefusal.at : it.blocked.setAt) || entered;
-      return fixUnderWay(fix, releaseTickets(projectItems, ctx))
-        ? result("deploy-refused", `Refused at deploy · ${titled(fix)} is being built to fix it`, "automation", since, now)
-        : result("deploy-refused", `Refused at deploy · ${titled(fix)} fixes it. Next: send that to build${age(since)}`, "decision", since, now, { threshold: "backlog-blocked" });
-    }
     if (refusedForItself(it) && !it.deployRefusal.stopped) return result("deploy-taken-off", `Refused at deploy · being taken off the release · ${refusalLine(refusedNote(it))}`, "automation", toMillis(it.deployRefusal.at) || entered, now);
     const refused = refusedForItself(it) ? { note: refusedNote(it), since: toMillis(it.deployRefusal.at) || entered } : it.blocked && it.blocked.reason ? { note: String(it.blocked.note || ""), since: toMillis(it.blocked.setAt) || entered } : deployRefusal(p, projectItems);
     if (refused) {
-      if (!flagged && inHand) return result("approved-waiting", `Approved · waits for ${titled(inHand)}, which fixes this release`, "another ticket", entered, now, { threshold: "ready-to-publish" });
       const why = refusalLine(refused.note);
-      const route = refusedForItself(it) && it.deployRefusal.stopped ? ` · Next: ${STACKED_ROUTE}` : "";
-      return result("deploy-refused", `Deploy refused${why ? ` · ${why}` : ""}${route}${age(refused.since)}`, "decision", refused.since || entered, now, { threshold: "backlog-blocked", action: "open" });
+      return result("deploy-refused", `Deploy refused${why ? ` · ${why}` : ""}${age(refused.since)}`, "decision", refused.since || entered, now, { threshold: "backlog-blocked", action: "open" });
     }
     const running = deployRunning(p, projectItems);
     if (running) return result("deploying", `Deploying · Deploy session applying the site${age(running.since)}`, "automation", running.since, now);
@@ -463,7 +392,6 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
     if (gate && gate.kind === "testing") return result("approved-waiting", `Approved · waits for ${gate.title} to be approved`, "another ticket", entered, now, { threshold: "ready-to-publish" });
     if (gate && gate.kind === "revert") return result("approved-waiting", `Approved · waits for the revert of ${gate.title}`, "another ticket", entered, now, { threshold: "ready-to-publish" });
     if (gate && gate.kind === "tests-red") return result("approved-tests-red", `Approved · train tests failing${age(entered)}`, "decision", entered, now, { threshold: "ready-to-publish" });
-    if (gate && gate.kind === "refused" && inHand) return result("approved-waiting", `Approved · waits for ${titled(inHand)}, which fixes this release`, "another ticket", entered, now, { threshold: "ready-to-publish" });
     if (gate && gate.kind === "refused") return result("deploy-refused", `Approved · Deploy to Main was refused${age(gate.since)}`, "decision", gate.since || entered, now, { threshold: "backlog-blocked" });
     return result("approved", `Approved · ready for Deploy to Main${age(entered)}`, "approver", entered, now, { threshold: "ready-to-publish", action: "deploy" });
   }
@@ -556,7 +484,6 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
   }
   // Its statements about other companies are being checked by another run (functions/fact-check.js).
   if (it.patchReady && it.factCheck && it.factCheck.status === "requested") return result("fact-check", "Built · its facts are being checked", "automation", toMillis(it.factCheck.requestedAt) || entered, now);
-  if (it.buildAfterTrain && passesTrainLock(it, p, ctx.releaseItems || Object.values(ctx.itemsById || {}))) return result("release-fix", it.patchReady ? "Built · lands on this release, which it fixes" : "Fixes this release · its build starts by itself", "automation", entered, now);
   if (it.patchReady && it.buildAfterTrain) return result("held-patch", "Built · joins the next release", "automation", entered, now);
   if (it.patchReady) return result("landing", "Built · landing on the train", "automation", toMillis(it.updatedAt) || entered, now);
   if (it.buildAfterTrain) return result("rebuild-after-train", "Rebuild waits for this release to merge", "automation", entered, now);
@@ -632,11 +559,7 @@ export function deployGate(project, items, ctx = {}) {
   }
   if (red.length) return redGate();
   const held = deployWithheld(p, ctx.trainItems || list);
-  if (held) {
-    const fix = releaseFixes(items, ctx)[0];
-    const next = fix && fix === fixInHand(items, ctx) ? `${titled(fix)} is being built to fix it.` : fix ? `Next: send ${titled(fix)} to build. It fixes this release.` : `Next: ${held.action}`;
-    return { kind: "refused", title: "", since: held.since, line: `Deploy to Main was refused: ${refusedText(held.reason)}. ${next}` };
-  }
+  if (held) return { kind: "refused", title: "", since: held.since, line: `Deploy to Main was refused: ${refusedText(held.reason)}. Next: ${held.action}` };
   return null;
 }
 // A refusal's own words, for a line that may wrap: without "Not merged:" and the like.
@@ -653,7 +576,7 @@ function redCulprit(p, items) {
 
 // Why this project's train is stuck — one of TRAIN_STUCK_THRESHOLDS' keys —
 // or null. The five states the 14 Nov review found had no clock and no alert.
-export function trainStuckReason(project, items, ctx = {}) {
+export function trainStuckReason(project, items) {
   const p = project || {};
   const list = (items || []).filter((i) => i && (!p.id || !i.projectId || i.projectId === p.id));
   if (p.trainStatus === "conflict") return "conflict";
@@ -661,7 +584,7 @@ export function trainStuckReason(project, items, ctx = {}) {
   const red = p.trainHold === "tests-red" || Object.keys(p.trainTestsRed || {}).length > 0;
   if (red && !redCulprit(p, list)) return "tests-red-no-culprit";
   if (list.some((i) => (i.status || "backlog") === "backlog" && i.revertRequested && Array.isArray(i.revertBlockedBy) && i.revertBlockedBy.length)) return "revert-blocked";
-  if ((deployRefusal(p, list) || deployWithheld(p, ctx.trainItems || list)) && !refusalInHand(p, items, list, ctx)) return "deploy-refused";
+  if (deployRefusal(p, list) || deployWithheld(p, list)) return "deploy-refused";
   if (p.trainLocked) {
     const train = list.filter(onTrain);
     if (train.some((i) => i.status === "ready-to-publish") && train.some((i) => i.status === "ready-for-testing")) return "locked-unapproved";
@@ -669,25 +592,13 @@ export function trainStuckReason(project, items, ctx = {}) {
   return null;
 }
 
-// Is something putting the refusal right already? A fix for this release under way,
-// or a ticket sent back: coming off, or off since a refusal no ticket is flagged for.
-function refusalInHand(p, items, list, ctx) {
-  const all = releaseTickets(items, ctx);
-  if (fixInHand(items, ctx)) return true;
-  const back = all.filter((i) => i && (i.status || "backlog") === "backlog");
-  if (back.some((i) => i.revertRequested && i.deployCommit)) return true;
-  if (list.some((i) => onTrain(i) && i.status === "ready-to-publish" && (refusedForItself(i) || (i.blocked && i.blocked.reason)))) return false;
-  const since = (deployRefusal(p, list) || {}).since || toMillis((p.deployRefused || {}).at);
-  return !!since && back.some((i) => i.lastFailureReason && Array.isArray(i.revertedCommits) && i.revertedCommits.length > 0 && toMillis(i.lastFailureReason.at) >= since);
-}
-
 // What projects/{id} should gain so trainStuckSince tracks the stuck state:
 // a patch of {trainStuckSince, trainStuckReason, trainStuckEscalatedAt}, or
 // null for "no change". Escalated once per spell, after the reason's
 // threshold; cleared when the state ends. Pure: the automation writes it.
-export function trainStuckPatch(project, items, now = Date.now(), ctx = {}) {
+export function trainStuckPatch(project, items, now = Date.now()) {
   const p = project || {};
-  const reason = trainStuckReason(p, items, ctx);
+  const reason = trainStuckReason(p, items);
   const since = toMillis(p.trainStuckSince);
   if (!reason) {
     if (!since && !p.trainStuckReason && !p.trainStuckEscalatedAt) return null;
@@ -707,7 +618,7 @@ export function trainState(project, items, now = Date.now(), ctx = {}) {
   const p = project || {};
   const list = (items || []).filter((i) => i && (!p.id || !i.projectId || i.projectId === p.id));
   const train = list.filter(onTrain);
-  const reason = trainStuckReason(p, items, ctx);
+  const reason = trainStuckReason(p, list);
   const stuckSince = toMillis(p.trainStuckSince);
   const since = (reason && p.trainStuckReason === reason && stuckSince) || 0;
   const threshold = reason ? TRAIN_STUCK_THRESHOLDS[reason] : 0;
@@ -733,12 +644,6 @@ export function trainState(project, items, now = Date.now(), ctx = {}) {
   if (!train.length) return out("idle", "No release on the train", "nobody", 0);
   const gate = deployGate(p, list, ctx);
   if (reason === "locked-unapproved") return out("locked-unapproved", `Release locked · ${gate && gate.title ? `${gate.title} not approved yet` : "a ticket not approved yet"}${age(since)}`, "tester", since, "test");
-  if (reason === "deploy-refused" && threshold && ((since && now - since >= threshold) || p.trainStuckEscalatedAt)) {
-    const said = deployWithheld(p, ctx.trainItems || list), why = refusalLine((deployRefusal(p, list) || {}).note || (said && said.reason));
-    const fix = releaseFixes(items, ctx)[0], r = p.deployRefused || {};
-    const next = fix ? `send ${titled(fix)} to build, it fixes this release` : r.retry === true && r.key === deployTrainKey(ctx.trainItems || list) ? "click Deploy to Main again" : REFUSED_ROUTE;
-    return out("deploy-refused", `${TRAIN_STUCK_LABELS[reason]}${why ? ` · ${why}` : ""} · Next: ${next}${age(since)}`, "decision", since);
-  }
   if (gate && gate.kind === "refused") return out("deploy-refused", `${gate.line}${age(since || gate.since)}`, "decision", since || gate.since);
   if (gate && gate.line) return out("waiting", gate.line, gate.kind === "tests-red" ? "decision" : (gate.kind === "queued" ? "another project" : "tester"), 0, gate.kind === "testing" ? "test" : "open");
   const running = deployRunning(p, list);
@@ -747,19 +652,11 @@ export function trainState(project, items, now = Date.now(), ctx = {}) {
     const why = refusalLine((deployRefusal(p, list) || {}).note);
     return out("deploy-refused", `Deploy refused${why ? ` · ${why}` : ""}${age(since)}`, "decision", since, "open");
   }
-  const fixing = deployRefusal(p, list) && fixInHand(items, ctx);
-  if (fixing) return out("deploy-refused", `Deploy refused · ${titled(fixing)} is being built to fix it`, "automation", 0);
   if (train.every((i) => i.status === "ready-to-publish")) return out("approved", `Approved · ${train.length} ticket${train.length === 1 ? "" : "s"} ready for Deploy to Main`, "approver", 0, "deploy");
   return out("testing", `${train.length} ticket${train.length === 1 ? "" : "s"} on the train · testing`, "tester", 0, "test");
 }
 
 const PERSON = new Set(["tester", "approver", "decision"]);
-
-// What the functions above need to know about a release from its projects' tickets.
-export function releaseContext(project, items, projectsById = {}) {
-  const releaseItems = releaseItemsOf(project, items, projectsById);
-  return { releaseItems, trainItems: releaseItems.filter(onTrain) };
-}
 
 // Everything waiting on a person or stuck past its threshold, across
 // projects, oldest first. Entries:
@@ -771,14 +668,11 @@ export function needsAttention(items, projects, now = Date.now()) {
   const byProject = {};
   for (const i of list) (byProject[i.projectId] = byProject[i.projectId] || []).push(i);
   const projById = Object.fromEntries((projects || []).filter(Boolean).map((p) => [p.id, p]));
-  // A release group's tickets are one release: a fix in one project may correct another's.
-  const releases = {};
-  const release = (p) => (releases[p.id] = releases[p.id] || (p.releaseGroupId ? releaseContext(p, list, projById) : {}));
   const out = [];
   for (const i of list) {
     if (!i.status || i.status === "archived") continue;
     const p = projById[i.projectId] || { id: i.projectId };
-    const s = cardState(i, p, now, { itemsById, projectItems: byProject[i.projectId] || [], ...release(p) });
+    const s = cardState(i, p, now, { itemsById, projectItems: byProject[i.projectId] || [] });
     if (!(PERSON.has(s.waitingOn) || s.warn)) continue;
     if (s.state === "live" || s.state === "backlog") continue;
     out.push({ kind: "ticket", id: i.id, projectId: i.projectId || null, projectName: p.name || "", title: i.title || "", line: s.line, waitingOn: s.waitingOn, since: s.since, ageMs: s.ageMs, warn: s.warn, action: s.action, createdByEmail: i.createdByEmail || null, state: s.state,
@@ -787,10 +681,10 @@ export function needsAttention(items, projects, now = Date.now()) {
   }
   for (const p of projects || []) {
     if (!p) continue;
-    const t = trainState(p, byProject[p.id] || [], now, { itemsById, ...release(p) });
+    const t = trainState(p, byProject[p.id] || [], now, { itemsById });
     if (!t.stuckReason) continue;
     if (!(t.warn || t.escalated)) continue;
-    out.push({ kind: "train", id: p.id, projectId: p.id, projectName: p.name || "", title: `${p.name || "Project"} train`, line: t.line.startsWith(TRAIN_STUCK_LABELS[t.stuckReason]) ? t.line : `${TRAIN_STUCK_LABELS[t.stuckReason]} · ${t.line}`, waitingOn: t.waitingOn, since: t.since, ageMs: t.ageMs, warn: true, action: t.action, createdByEmail: null, state: t.state, escalated: t.escalated,
+    out.push({ kind: "train", id: p.id, projectId: p.id, projectName: p.name || "", title: `${p.name || "Project"} train`, line: `${TRAIN_STUCK_LABELS[t.stuckReason]} · ${t.line}`, waitingOn: t.waitingOn, since: t.since, ageMs: t.ageMs, warn: true, action: t.action, createdByEmail: null, state: t.state, escalated: t.escalated,
       routedApproverEmail: null, routedDeployOwnerEmail: p.deploymentOwnerEmail ? String(p.deploymentOwnerEmail).toLowerCase() : null });
   }
   out.sort((a, b) => (b.ageMs - a.ageMs) || String(a.id).localeCompare(String(b.id)));
