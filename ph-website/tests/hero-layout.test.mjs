@@ -7,7 +7,7 @@
 //    every named container and with none, passes, so a snippet that prints into a hero turns the train red.
 // 3. The CLI (hero-layout.mjs) against a local server: exit 0 on a clean page, 1 on a broken one, 2 on a 404, a redirect or a login
 //    page (never a pass), --baseline counts only regressions, --strict pages must pass outright except a check they already failed (PRE-EXISTING), --fixes pages with no exception, --shots writes PNGs, --cookie-env sends
-//    cookies to the page's own host, --dry-run lists the 18 pages. A page whose own stylesheet answers 404 exits 1 with a "stylesheet"
+//    cookies to the page's own host, --dry-run lists the 19 pages. A page whose own stylesheet answers 404 exits 1 with a "stylesheet"
 //    line naming the file; one whose stylesheet is rate limited exits 2; another host's stylesheet never counts (oHzRO8IiTcmvP5qCjyyZ).
 // 4. Pointer line links: enhance.css followed by the kit's link style; the links keep the line's size, weight and case, underlined.
 // Skips (exit 0) when Playwright or php is not available.
@@ -189,7 +189,7 @@ try {
     r = await cli(["--url", "clean=" + base + "/clean/", "--cookie-env", "HL_TEST_EMPTY"], { HL_TEST_EMPTY: "" });
     ok(r.code === 2, "CLI: an empty --cookie-env exits 2");
     r = await cli(["--dry-run"]);
-    ok(r.code === 0 && /18 pages x 2 viewports/.test(r.out) && /run-your-own-rmn\s+https:\/\/personalisationhub\.com\/run-your-own-rmn\//.test(r.out) && /retail-media\s+https:\/\/personalisationhub\.com\/industries\/retail-media\//.test(r.out), "CLI: --dry-run lists every industry page, every feature page and /run-your-own-rmn/: " + r.out.split("\n")[0]);
+    ok(r.code === 0 && /19 pages x 2 viewports/.test(r.out) && /\n\s+home\s+https:\/\/personalisationhub\.com\/\n/.test(r.out + "\n") && /run-your-own-rmn\s+https:\/\/personalisationhub\.com\/run-your-own-rmn\//.test(r.out) && /retail-media\s+https:\/\/personalisationhub\.com\/industries\/retail-media\//.test(r.out), "CLI: --dry-run lists every industry page, every feature page, /run-your-own-rmn/ and the home page: " + r.out.split("\n")[0]);
     r = await cli(["--pages", "nope", "--dry-run"]);
     ok(r.code === 2, "CLI: an unknown page label exits 2");
   } finally {
@@ -223,7 +223,8 @@ try {
   }
   // Pure helpers
   const pages = heroPages();
-  ok(pages.length === 18 && pages.some((p) => p.path === "/white-label-retail-media-platform/") && !pages.some((p) => p.path === "/industries/industries/" || p.path === "//"), "heroPages(): 9 industry pages, 8 feature pages and /run-your-own-rmn/");
+  ok(pages.length === 19 && pages.some((p) => p.path === "/white-label-retail-media-platform/") && !pages.some((p) => p.path === "/industries/industries/" || p.path === "//"), "heroPages(): 9 industry pages, 8 feature pages, /run-your-own-rmn/ and the home page");
+  ok(pages.filter((p) => p.label === "home").length === 1 && pages.find((p) => p.label === "home").path === "/" && pages.filter((p) => p.path === "/").length === 1, "heroPages(): the home page is checked once, as \"home\" at / (ticket kfe9gLAXq4uMRp7YFzaq)");
   ok(unusable(200, "https://x/a/", "https://x/a/", "<html></html>") === "" && /302/.test(unusable(302, "a", "a", "")) && /redirected/.test(unusable(200, "https://x/?p=1&preview=true", "https://x/wp-login.php", "")), "unusable(): 200 on the same URL only");
   {
     const P = "https://personalisationhub.com/run-your-own-rmn/", C = "https://personalisationhub.com/wp-content/uploads/elementor/css/local-10785-frontend-desktop.css?ver=6b2b5fec54746";
