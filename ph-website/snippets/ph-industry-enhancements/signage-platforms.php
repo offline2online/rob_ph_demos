@@ -202,10 +202,10 @@ function sigp_pages() {
 			'yodeck',
 			'Yodeck Alternatives for Retail Stores | Personalisation Hub',
 			'Yodeck alternatives for retail by layer: signage CMS, managed service, retail media and personalised signage, with sources and when each one suits.',
-			'The best Yodeck alternative depends on the job. To schedule content, consider OptiSigns, ScreenCloud or Fusion Signage. For a managed service, consider Spectrio or Engagis. For screens personalised by store, audience and loyalty data, with ad slots sold to brands, choose Personalisation Hub. If scheduling is all you need, Yodeck may already be enough.',
+			'The best Yodeck alternative depends on the job. To schedule content, consider OptiSigns, ScreenCloud or Fusion Signage. For a managed service, consider Engagis. For screens personalised by store, audience and loyalty data, with ad slots sold to brands, choose Personalisation Hub. If scheduling is all you need, Yodeck may already be enough.',
 			array( 'ph', 'scala', 'broadsign', 'onq', 'spectrio', 'engagis', 'optisigns', 'screencloud', 'fusion' ),
 			array(
-				SEC_ROW                         => array( 'A cloud platform on Amazon Web Services. Yodeck says it is ISO 27001 certified, and that data is encrypted in transit and at rest.', array( 'Security' => 'https://www.yodeck.com/digital-signage-security/', 'How secure is Yodeck?' => 'https://www.yodeck.com/docs/user-manual/how-secure-is-yodeck/' ) ),
+				SEC_ROW                         => array( 'Hosted on AWS. Yodeck says it is ISO 27001 certified, and that data is encrypted in transit and at rest.', array( 'Security' => 'https://www.yodeck.com/digital-signage-security/', 'How secure is Yodeck?' => 'https://www.yodeck.com/docs/user-manual/how-secure-is-yodeck/' ) ),
 				'Scheduling content'            => array( 'Playlists, promotions and seasonal updates play automatically by time, day or location.', array( 'Retail' => 'https://www.yodeck.com/solutions/retail-digital-signage/' ) ),
 				'Personalisation at the screen' => array( 'Media tags filter what each screen plays, and its API can change content from outside systems such as inventory, CRM or weather services. Offers for a known loyalty member: ' . SIGP_NS, array( 'Media filtering' => 'https://www.yodeck.com/docs/user-manual/media-filtering/', 'API' => 'https://www.yodeck.com/use-cases/digital-signage-api/' ) ),
 				'Selling ad slots to brands'    => array( 'You can run out-of-home advertising campaigns on it from one dashboard, by location, moment or condition. Brands booking slots themselves: ' . SIGP_NS, array( 'DOOH advertising' => 'https://www.yodeck.com/solutions/dooh-advertising/' ) ),
@@ -236,7 +236,7 @@ function sigp_pages() {
 			'h1'        => 'Best digital signage software for retail',
 			'title'     => 'Best Digital Signage Software for Retail | Personalisation Hub',
 			'meta'      => 'The best digital signage software for retail, grouped by job: signage CMS, managed service, retail media and personalised signage, with sources.',
-			'answer'    => 'The best digital signage software for a retailer depends on the job. To schedule content, look at OptiSigns, Yodeck, ScreenCloud or Fusion Signage. For a managed service, look at Mood Media, Spectrio or Engagis. To sell screen time, look at Broadsign or onQ Digital. For personalised screens in your own AWS account, look at Personalisation Hub.',
+			'answer'    => 'The best digital signage software for a retailer depends on the job. To schedule content, look at OptiSigns, Yodeck, ScreenCloud or Fusion Signage. For a managed service, look at Mood Media or Engagis. To sell screen time, look at Broadsign or onQ Digital. For personalised screens in your own AWS account, look at Personalisation Hub.',
 			'method_h2' => 'How this list works',
 			'method'    => 'We make Personalisation Hub, so read this list with that in mind. It is grouped by the job to be done and in alphabetical order inside each group, not ranked. Every other vendor is described from its own website, and the source is beside it.',
 			'groups'    => array(
@@ -340,7 +340,9 @@ function sigp_get( $slug, $live = null ) {
 function sigp_verify() {
 	$v   = sigp_vendors();
 	$out = array();
-	$add = function ( $id, $name, $statement, $layer, $choose, $lines, $urls ) use ( &$out ) {
+	// A source that backs one detail of a vendor's row goes with an answer only when the answer says that word: the checker refuses a source that says nothing about the answer.
+	$only = array( 'https://screencloud.com/dashboards' => 'dashboards' );
+	$add  = function ( $id, $name, $statement, $layer, $choose, $lines, $urls ) use ( &$out ) {
 		$out[] = array( 'vendor' => $id, 'name' => $name, 'statement' => $statement, 'layer' => $layer, 'choose' => $choose, 'lines' => $lines, 'urls' => array_values( array_unique( $urls ) ) );
 	};
 	foreach ( $v as $k => $o ) {
@@ -361,6 +363,7 @@ function sigp_verify() {
 		foreach ( $v as $o ) {
 			$urls = false !== strpos( $p['answer'], $o['name'] ) ? array_merge( $urls, array_values( $o['src'] ) ) : $urls;
 		}
+		$urls = array_filter( $urls, function ( $u ) use ( $only, $p ) { return ! isset( $only[ $u ] ) || false !== strpos( $p['answer'], $only[ $u ] ); } );
 		$add( 'answer:' . $slug, 'The answer on /' . $slug . '/', $p['answer'], '', '', array(), $urls );
 	}
 	return $out;

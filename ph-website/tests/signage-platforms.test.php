@@ -116,6 +116,10 @@ foreach ( $pages as $slug => $p ) {
 	}
 }
 \ok( ! array_filter( $checks, function ( $c ) { return ! $c['urls']; } ) && count( $checks ) === count( array_unique( array_column( $checks, 'vendor' ) ) ), 'fact check: every entry has its sources and its own name' );
+$dash = array_values( array_filter( $checks, function ( $c ) { return in_array( 'https://screencloud.com/dashboards', $c['urls'], true ); } ) );
+\ok( array( 'screencloud', 'suits:screencloud:0', 'answer:screencloud-alternatives' ) === array_column( $dash, 'vendor' ), 'fact check: the ScreenCloud dashboards page goes only with statements about dashboards' );
+$named = array_filter( $checks, function ( $c ) { return 0 === strpos( $c['vendor'], 'answer:' ) && false !== strpos( $c['statement'], 'ScreenCloud' ); } );
+\ok( $named && ! array_filter( $named, function ( $c ) { return ! in_array( 'https://screencloud.com/studio', $c['urls'], true ); } ), 'fact check: every answer that names ScreenCloud has its Studio page' );
 
 /* Copy rules, on the pages and the questions */
 $qs = json_decode( (string) file_get_contents( $root . '/data/signage-questions.json' ), true )['questions'];
