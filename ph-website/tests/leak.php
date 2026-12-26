@@ -224,6 +224,19 @@ foreach ( array( 'store-sites', 'personalisation' ) as $s ) {
 	leak_ok( ! empty( $ok->d['isError'] ), "get_feature $s (draft or password-protected) is an error" );
 }
 
+/* The AWS free trial runbook and the set-up pack (24 Dec 2026) read articles by their Help Centre id: only a published one of the live release,
+   through the Support Centre's own visible(), and an id never shows. */
+eval( 'namespace AngieSnippets\PhSupportCentre_10156; if ( ! function_exists( __NAMESPACE__ . "\\\\art_by_cid" ) ) { function art_by_cid( $cid ) { foreach ( visible() as $a ) { if ( $a["cid"] === $cid ) { return $a; } } return null; } } if ( ! function_exists( __NAMESPACE__ . "\\\\html_to_md" ) ) { function html_to_md( $h ) { return strip_tags( $h ); } } if ( ! function_exists( __NAMESPACE__ . "\\\\body_html" ) ) { function body_html( $a ) { return "<p>" . $a["title"] . "</p>"; } }' );
+$_GET['release'] = 'r2'; // a visitor asking for an unreleased version changes nothing
+$rb_pub = \AngieSnippets\PhAgentEndpoint___ID__\help_by_id( 'pub' );
+leak_ok( is_array( $rb_pub ) && array( 'title', 'url', 'md' ) === array_keys( $rb_pub ), 'runbook: a published article is read (the seed is not just hiding everything)' );
+foreach ( array( 'future', 'gone', 'nope' ) as $cid ) {
+	leak_ok( null === \AngieSnippets\PhAgentEndpoint___ID__\help_by_id( $cid ), "runbook: an article out of the live release or unknown is never read ($cid)" );
+}
+clean( 'runbook source', $rb_pub );
+clean( '/agents/aws-free-trial.md', \AngieSnippets\PhAgentEndpoint___ID__\runbook_build( 'AngieSnippets\PhAgentEndpoint___ID__\help_by_id' )['md'] );
+leak_ok( '' === \AngieSnippets\PhAgentEndpoint___ID__\runbook_body(), 'runbook: not served when the install articles are not published' );
+
 /* ---- Visitor logo (4 Dec 2026): POST ph-site/v1/tour-brand and GET /industries/tour/brand/<id>/<slot>.<ext> (snippet 10063 tour.php) ----
  * Run in a child process (tests/tour-brand-serve.php: the route exits, and tour.php has its own namespace and stubs). A logo address must not
  * reveal the company, its email domain, the source host or its storage token; the route must not list what it holds or answer a guessed id. */

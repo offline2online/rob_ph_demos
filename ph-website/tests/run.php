@@ -776,6 +776,10 @@ ok( 0 === $sec_rc, 'security-claim.test.php: ' . implode( ' ', $sec_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/security-pages.test.mjs' ) . ' 2>&1', $secp_out, $secp_rc );
 ok( 0 === $secp_rc, 'security-pages.test.mjs: ' . implode( ' ', $secp_out ) );
 
+/* Every page points an agent to the AWS free trial and its runbook (25 Dec 2026, aoVCZTfBKScpZCnDz9Cr): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/trial-pointer.test.php' ) . ' 2>&1', $tpt_out, $tpt_rc );
+ok( 0 === $tpt_rc, 'trial-pointer.test.php: ' . implode( ' ', $tpt_out ) );
+
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );
@@ -797,6 +801,18 @@ exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-a
 ok( 0 === $siga_rc, 'signage-angles.test.php: ' . implode( ' ', $siga_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/signage-angle-pages.test.mjs' ) . ' 2>&1', $sigaj_out, $sigaj_rc );
 ok( 0 === $sigaj_rc, 'signage-angle-pages.test.mjs: ' . implode( ' ', $sigaj_out ) );
+
+/* Pubs & Hospitality page: the "Check-in" card, and no click and collect in the page's text (25 Dec 2026, ticket uFDGpcl8vUr1lWpDDqxW): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-checkin-card.test.mjs' ) . ' 2>&1', $hcc_out, $hcc_rc );
+ok( 0 === $hcc_rc, 'hospitality-checkin-card.test.mjs: ' . implode( ' ', $hcc_out ) );
+
+/* Pubs & Hospitality page: the QR Control answer says what the screen does (25 Dec 2026, ticket EIN0hm0vTCUVQcQbHPqP): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-qr-answer.test.mjs' ) . ' 2>&1', $hqa_out, $hqa_rc );
+ok( 0 === $hqa_rc, 'hospitality-qr-answer.test.mjs: ' . implode( ' ', $hqa_out ) );
+
+/* No features page asks or answers a question about one industry (25 Dec 2026, ticket PxgoOzIQBmniZYthvrew): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/features-industry-questions.test.mjs' ) . ' 2>&1', $fiq_out, $fiq_rc );
+ok( 0 === $fiq_rc, 'features-industry-questions.test.mjs: ' . implode( ' ', $fiq_out ) );
 
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );

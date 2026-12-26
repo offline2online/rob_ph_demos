@@ -14,7 +14,7 @@
  * - An entry shown as a section is left out of the FAQ loop below it, so no question is printed twice. It keeps its #faq-<order>
  *   anchor and stays in the page's one FAQPage (faq-entries.php reads every published entry for that) and in the ?format=md twin.
  * - /llms.txt lists each section's question and direct answer under the page's heading there ("## Retail media", or "## Industries" for
- *   the pharmacy page), from the same entries.
+ *   the pharmacy, grocery and convenience pages), from the same entries.
  * Pure functions first (tested by tests/faq-answers.test.php), then the WordPress glue.
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
@@ -26,9 +26,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** The Elementor mount container's CSS ID. */
 const FAQ_ANSWERS_MOUNT = 'ph-answers';
 /** The pages with the container (path => WordPress page id), for /llms.txt; the page itself is recognised by its container. */
-const FAQ_ANSWERS_PAGES = array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270 );
+const FAQ_ANSWERS_PAGES = array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270, '/industries/grocery/' => 9986, '/industries/convenience/' => 9845 );
 /** The /llms.txt heading a page's lines go under when it is not "Retail media". */
-const FAQ_ANSWERS_HEADINGS = array( '/industries/pharmacy/' => 'Industries' );
+const FAQ_ANSWERS_HEADINGS = array( '/industries/pharmacy/' => 'Industries', '/industries/grocery/' => 'Industries', '/industries/convenience/' => 'Industries' );
 
 /**
  * An entry's stored answer (<p> paragraphs, faq_answer_html()) as [ 'lead' => [html], 'blocks' => [[type, [html, ...]], ...] ]:

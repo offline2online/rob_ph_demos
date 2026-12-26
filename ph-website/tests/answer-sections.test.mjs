@@ -21,7 +21,7 @@ const band = (id, elements = [], settings = {}) => ({ id, elType: "e-flexbox", s
 const pageOf = (pg) => pg.inside ? [{ ...band("box", [band("table"), { id: pg.before, elType: "widget", widgetType: "heading", settings: { title: "Questions" }, elements: [] }, band("faqhtml"), band("cta")]) }] : [band("hero"), band("stats"), band("faqband", [band("in", [{ id: pg.embed, elType: "widget", widgetType: "template", settings: { template_id: "11615" }, elements: [] }])]), band("cta")];
 
 /* ---------- the container ---------- */
-ok(PAGES.map((p) => p.pageId).join() === "9971,3266,9893,11270" && PAGES.every((p) => p.embed === idsFor(p.pageId).embed) && new Set(PAGES.map((p) => p.mount)).size === PAGES.length, "the four owner pages, found by the FAQ list widget the migration placed");
+ok(PAGES.map((p) => p.pageId).join() === "9971,3266,9893,11270,9986,9845" && PAGES.every((p) => p.embed === idsFor(p.pageId).embed) && new Set(PAGES.map((p) => p.mount)).size === PAGES.length, "the six owner pages, found by the FAQ list widget the migration placed");
 const guide = PAGES.find((p) => p.inside);
 ok(guide.before === SCHEDULED.find((p) => p.pageId === guide.pageId).headingId, "the guide is found by its Questions heading until its FAQ moves");
 for (const pg of PAGES) {

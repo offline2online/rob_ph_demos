@@ -55,6 +55,7 @@ const noConsole = (text, where) => { const m = String(text).replace(/\\\//g, "/"
 const TOOLS = `${SITE}/wp-json/ph-agent/v1/tools`;
 const TRIAL = "https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76";
 const DEMO = "https://calendly.com/rob-offline2online";
+const RUNBOOK = `${SITE}/agents/aws-free-trial.md`;
 
 const FEATURES = ["digital-signage", "retail-queue-management", "retail-appointment-bookings", "white-label-retail-media-platform", "store-sites", "personalisation", "localisation-geo-targeting", "ai-agents"];
 const LEGAL = ["privacy-policy", "legal", "support"];
@@ -309,6 +310,43 @@ add("tools", "start_free_trial and book_demo carry the exact links", async () =>
   const t = await callTool("start_free_trial"); const d = await callTool("book_demo");
   ok(t.structuredContent.url === TRIAL && /\/go\/free-trial\/\?via=webmcp$/.test(t.structuredContent.trackedUrl), "free trial link wrong");
   ok(d.structuredContent.url === DEMO && /\/go\/demo\/\?via=webmcp$/.test(d.structuredContent.trackedUrl), "demo link wrong");
+});
+add("runbook", "the AWS free trial runbook: markdown, noindex, complete, every part found in the live articles", async () => {
+  const r = await get(RUNBOOK); ok(r.status === 200, `runbook answered ${r.status}`);
+  ok(/^text\/markdown/.test(r.headers.get("content-type") || "") && /noindex/i.test(r.headers.get("x-robots-tag") || ""), "runbook is not noindex markdown");
+  ok(!/has changed\. Follow the article itself/.test(r.text), "a part of the runbook is no longer in its Help Centre article: run php ph-website/tests/runbook.test.php on a fresh faq/data");
+  const again = await get(RUNBOOK); for (const h of ["cf-cache-status", "ec-cdn-status"]) ok(!/^hit$/i.test(again.headers.get(h) || ""), `the runbook is served from the edge cache (${h}: HIT), so requests are not counted and article changes show late: exclude it in the hosting cache settings`);
+  for (const h of ["## Who it suits", "## Collect before starting", "## 1. Subscribe", "## 4. Prepare the set-up pack", "## 10. Register", "## Cancel"]) ok(r.text.includes(h), `runbook lacks ${h}`);
+  ok(noLeak(r.text), "runbook leaks internals"); noConsole(r.text, "the runbook");
+});
+add("runbook", "start_free_trial, get_installation_spec, llms.txt and the server card name it; no sitemap does", async () => {
+  const t = await callTool("start_free_trial"); const s = await callTool("get_installation_spec");
+  ok(t.structuredContent.runbook.url === RUNBOOK && s.structuredContent.runbook.url === RUNBOOK, "a tool does not return the runbook");
+  ok(s.structuredContent.setupPack.length >= 25 && s.structuredContent.setupPack.filter((p) => p.permanent).length === 3, "the set-up pack is incomplete");
+  const l = (await get(`${SITE}/llms.txt`)).text; ok(l.includes(RUNBOOK) && l.indexOf(RUNBOOK) < l.indexOf("## Key facts"), "llms.txt does not name the runbook near the top");
+  ok((await get(`${SITE}/.well-known/mcp.json`)).json().links.awsFreeTrialRunbook === RUNBOOK, "the server card does not link the runbook");
+  const m = await get(`${SITE}/page-sitemap.xml`); ok(m.status === 200 && !m.text.includes("/agents/"), "the runbook is in the page sitemap, or the sitemap did not load");
+});
+/* ---- the trial pointer (25 Dec 2026, aoVCZTfBKScpZCnDz9Cr): one page of each kind. Every page of the sitemap: php ph-website/tools/trial-pointer-audit.php ---- */
+for (const path of ["/", "/industries/grocery/", "/digital-signage/", "/white-label-retail-media-platform/", "/broadsign-alternative/", "/amazon-signage/", "/own-or-outsource-in-store-media/"]) add("trial pointer", `${path}: button, one #software with the trial and the runbook, links, twin line`, async () => {
+  const r = await get(SITE + path); ok(r.status === 200, `${path} answered ${r.status}`);
+  const button = [...r.text.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].find((m) => m[1].includes(TRIAL) && /try free with aws/i.test(m[2]));
+  ok(button, `${path} has no "Try Free with AWS" button to the listing`);
+  const soft = [];
+  const walk = (n) => { if (!n || typeof n !== "object") return; if ([].concat(n["@type"] || []).includes("SoftwareApplication") && n.name === "Personalisation Hub") soft.push(n); Object.values(n).forEach(walk); };
+  walk(ldBlocks(r.text));
+  ok(soft.length === 1 && soft[0]["@id"] === `${SITE}/#software`, `${path} writes out ${soft.length} SoftwareApplication entities`);
+  ok([].concat(soft[0].offers || []).filter((o) => o.url === TRIAL && o.price === "0").length === 1, `${path}: no free trial offer on the Marketplace listing`);
+  ok([].concat(soft[0].softwareHelp || []).some((h) => h.url === RUNBOOK), `${path}: softwareHelp does not name the runbook`);
+  const twin = `${SITE}${path}?format=md`; const llms = `${SITE}/llms.txt`;
+  for (const [rel, url] of [["alternate", twin], ["describedby", llms]]) {
+    ok((r.text.split(/<\/head>/i)[0].match(/<link\b[^>]*>/gi) || []).some((l) => l.includes(`rel="${rel}"`) && l.includes(`href="${url}"`)), `${path}: no <link rel="${rel}"> to ${url} (an old copy in the edge cache? purge it)`);
+    ok((r.headers.get("link") || "").includes(`<${url}>; rel="${rel}"`), `${path}: no Link header to ${url}`);
+  }
+  ok(/api\.w\.org/.test(r.headers.get("link") || ""), `${path}: WordPress's own Link header is gone`);
+  ok(!/<a\b[^>]*aws-free-trial/i.test(r.text), `${path}: a visible link to the runbook`);
+  const md = (await get(twin)).text.trim().split("\n").pop();
+  ok(md.includes(`[30-day free trial on AWS Marketplace](${TRIAL})`) && md.includes("AWS infrastructure is billed separately") && md.includes(`(${RUNBOOK})`), `${path}?format=md does not end with the trial line`);
 });
 add("tools", "bad input is a plain isError", async () => {
   for (const [n, a] of [["get_industry", { slug: "../../etc/passwd" }], ["search_help", { query: "" }], ["start_free_trial", { x: 1 }], ["nope", {}]]) {

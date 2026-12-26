@@ -1,10 +1,12 @@
 <?php
 /**
- * PH Agent Endpoint (Angie snippet). Version 1.8.0
+ * PH Agent Endpoint (Angie snippet). Version 1.10.1
  *
  * Markdown twins (?format=md), one shared JSON-LD graph and llms.txt sections
  * for the allow-listed pages in lib.php. Industries, Blog and Support Centre
  * keep their own twins and graphs; they reference the shared nodes by @id.
+ * The agent runbook for the AWS free trial (runbook.php) is served at /agents/aws-free-trial.md, and every page of the site, whichever
+ * snippet printed it, points agents to it (trial-pointer.php; the last section of this file).
  *
  * Performance (design guide s.7): inline JSON-LD only, no assets, no remote
  * calls; twins are cached in a transient (5 min) plus max-age=300.
@@ -18,6 +20,7 @@ require_once __DIR__ . '/lib.php';
 require_once __DIR__ . '/tools.php';
 require_once __DIR__ . '/faq.php';
 require_once __DIR__ . '/proxy.php';
+require_once __DIR__ . '/trial-pointer.php';
 
 /** Plain-array view of a post for is_exposable(). No extra queries beyond meta. */
 function post_view( $post ) {
@@ -55,18 +58,99 @@ function page_title( $post ) {
 	return trim( wp_strip_all_tags( get_the_title( $post ) ) );
 }
 
-/** The markdown twin of an exposable page, cached 5 minutes in a transient. */
+/** A page's public address: from the allow-list, else its permalink (a public page no snippet gives a twin; last section). */
+function page_address( $post ) {
+	$u = page_url( $post->ID );
+	return '' !== $u ? $u : (string) get_permalink( $post );
+}
+
+/** Part of every transient key that holds a twin or text made from twins: a new value leaves the copies an earlier version stored unread. */
+const TWIN_CACHE = '1.10.1';
+
+function twin_key( $post ) {
+	return 'ph_ae_md_' . $post->ID . '_' . md5( TWIN_CACHE . '|' . $post->post_modified_gmt );
+}
+
+/**
+ * Run $fn as if $post were the page being viewed, then put the request back. A page's FAQ loop, and everything else on the page that asks
+ * "which page is this?", reads the queried object. In its own ?format=md request that is the page; in /llms-full.txt and in the
+ * get_feature tool it is nothing, so the loop asked for page 0's questions and printed none (25 Dec 2026, ticket VRtE4SUG5a6tJcRk39rL).
+ * $GLOBALS['wp_the_query'] is left alone, so nothing takes the stand-in for the main query.
+ */
+function as_viewed_page( $post, $fn ) {
+	if ( ! class_exists( '\WP_Query' ) || ( is_singular( 'page' ) && (int) get_queried_object_id() === (int) $post->ID ) ) {
+		return $fn();
+	}
+	$had = array();
+	foreach ( array( 'wp_query', 'post' ) as $k ) {
+		$had[ $k ] = $GLOBALS[ $k ] ?? null;
+	}
+	$q                    = new \WP_Query();
+	$q->is_page           = true;
+	$q->is_singular       = true;
+	$q->queried_object    = $post;
+	$q->queried_object_id = (int) $post->ID;
+	$q->post              = $post;
+	$q->posts             = array( $post );
+	$q->post_count        = 1;
+	$q->found_posts       = 1;
+	$GLOBALS['wp_query']  = $q; // phpcs:ignore WordPress.WP.GlobalVariablesOverride -- restored below.
+	$GLOBALS['post']      = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride -- restored below.
+	try {
+		return $fn();
+	} finally {
+		foreach ( $had as $k => $v ) {
+			$GLOBALS[ $k ] = $v;
+		}
+	}
+}
+
+/** The questions a page's FAQ loop has to show (its published ph_faq entries, PH Industry Enhancements faq-entries.php); [] when it has none. */
+function twin_questions( $id ) {
+	$f = IND_NS . 'faq_entries_qa_md';
+	return function_exists( $f ) ? array_column( (array) $f( (int) $id ), 0 ) : array();
+}
+
+/**
+ * The twins built in this request that lack a published question: page id => how many. Such a twin, and any text made from it, is served
+ * but never kept: no transient, and no-store for the edge, which would otherwise hold it for a week.
+ */
+function twin_gaps( $id = 0, $missing = 0 ) {
+	static $gaps = array();
+	if ( $id && $missing ) {
+		$gaps[ (int) $id ] = (int) $missing;
+	}
+	return $gaps;
+}
+
+/** The cache headers of a twin or of text made from twins. The host adds s-maxage=604800 to a public answer and leaves a no-store one alone. */
+function twin_cache_headers() {
+	if ( twin_gaps() ) {
+		nocache_headers();
+		header( 'Cache-Control: private, no-store, no-cache, must-revalidate, max-age=0' );
+		header( 'CDN-Cache-Control: no-store' );
+		return;
+	}
+	header( 'Cache-Control: public, max-age=300' );
+}
+
+/** The markdown twin of an exposable page, cached 5 minutes in a transient (never one that lacks a published question). */
 function twin_for( $post ) {
-	$key = 'ph_ae_md_' . $post->ID . '_' . md5( $post->post_modified_gmt );
+	$key = twin_key( $post );
 	$md  = get_transient( $key );
 	if ( ! is_string( $md ) || $md === '' ) {
-		$html = class_exists( '\Elementor\Plugin' )
-			? \Elementor\Plugin::$instance->frontend->get_builder_content_for_display( $post->ID )
-			: '';
-		if ( trim( (string) $html ) === '' ) {
-			$html = apply_filters( 'the_content', $post->post_content );
+		$html = as_viewed_page( $post, function () use ( $post ) {
+			$html = class_exists( '\Elementor\Plugin' )
+				? \Elementor\Plugin::$instance->frontend->get_builder_content_for_display( $post->ID )
+				: '';
+			return trim( (string) $html ) === '' ? apply_filters( 'the_content', $post->post_content ) : $html;
+		} );
+		$md = markdown_twin( page_title( $post ), page_summary( $post ), page_address( $post ), $html . faq_html( $post->ID ), function_exists( 'get_the_modified_date' ) ? (string) get_the_modified_date( 'j F Y', $post ) : '' );
+		$missing = count( questions_missing( $md, twin_questions( $post->ID ) ) );
+		if ( $missing ) {
+			twin_gaps( $post->ID, $missing );
+			return $md;
 		}
-		$md = markdown_twin( page_title( $post ), page_summary( $post ), page_url( $post->ID ), $html . faq_html( $post->ID ), function_exists( 'get_the_modified_date' ) ? (string) get_the_modified_date( 'j F Y', $post ) : '' );
 		set_transient( $key, $md, 300 );
 	}
 	return $md;
@@ -143,7 +227,7 @@ add_action( 'template_redirect', function () {
 	status_header( 200 );
 	header( 'Content-Type: text/markdown; charset=utf-8' );
 	header( 'Link: <' . page_url( $post->ID ) . '>; rel="canonical"' );
-	header( 'Cache-Control: public, max-age=300' );
+	twin_cache_headers();
 	header( 'X-Content-Type-Options: nosniff' );
 	echo $md; // phpcs:ignore WordPress.Security.EscapeOutput -- markdown, served as text/markdown.
 	exit;
@@ -166,7 +250,7 @@ add_action( 'save_post_page', function ( $id ) {
 	if ( isset( allow_list()[ (int) $id ] ) ) {
 		$post = get_post( $id );
 		if ( $post ) {
-			delete_transient( 'ph_ae_md_' . $post->ID . '_' . md5( $post->post_modified_gmt ) );
+			delete_transient( twin_key( $post ) );
 		}
 	}
 } );
@@ -302,7 +386,36 @@ function tool_source() {
 			}
 			return null;
 		},
+		'help'        => __NAMESPACE__ . '\help_by_id',
 	);
+}
+
+/** A published Support Centre article of the live release by its Help Centre id: [title, url, md], or null. Read live, for runbook.php. */
+function help_by_id( $cid ) {
+	if ( ! function_exists( SC_NS . 'html_to_md' ) || ! defined( SC_NS . 'LIVE' ) || ! constant( SC_NS . 'LIVE' ) ) {
+		return null;
+	}
+	unset( $_GET['release'] ); // Never let a visitor pick a release: only the live one is served.
+	$a = call_user_func( SC_NS . 'art_by_cid', $cid );
+	return $a ? array( 'title' => $a['title'], 'url' => call_user_func( SC_NS . 'art_url', $a ), 'md' => call_user_func( SC_NS . 'html_to_md', call_user_func( SC_NS . 'body_html', $a ) ) ) : null;
+}
+
+/**
+ * The runbook, built from the live articles and kept 5 minutes (a saved article starts a new generation), 1 minute when a part was not
+ * found. '' when the install articles are not there at all.
+ */
+function runbook_body() {
+	$key = 'ph_ae_rb_' . md5( (string) tools_generation() );
+	$md  = get_transient( $key );
+	if ( is_string( $md ) && '' !== $md ) {
+		return $md;
+	}
+	$b = runbook_build( __NAMESPACE__ . '\help_by_id' );
+	if ( ! $b['ready'] ) {
+		return '';
+	}
+	set_transient( $key, $b['md'], $b['missing'] ? 60 : 300 );
+	return $b['md'];
 }
 
 /**
@@ -321,13 +434,13 @@ function rate_hit( $bucket, $max ) {
 
 /** Run a tool through the 5-minute cache. Only successful results are cached. */
 function call_tool_cached( $name, $args ) {
-	$key = 'ph_ae_t_' . md5( tools_generation() . '|' . $name . '|' . args_key( $args ) );
+	$key = 'ph_ae_t_' . md5( TWIN_CACHE . '|' . tools_generation() . '|' . $name . '|' . args_key( $args ) );
 	$hit = get_transient( $key );
 	if ( is_array( $hit ) ) {
 		return $hit;
 	}
 	$res = run_tool( $name, $args, tool_source() );
-	if ( empty( $res['isError'] ) ) {
+	if ( empty( $res['isError'] ) && ! twin_gaps() ) {
 		set_transient( $key, $res, 300 );
 	}
 	return $res;
@@ -362,7 +475,7 @@ add_action( 'rest_api_init', function () {
 			}
 			$res = ( is_array( $args ) ) ? call_tool_cached( (string) $req['name'], $args ) : tool_error( 'args must be a JSON object of at most 2000 characters.' );
 			$r   = rest_ensure_response( $res );
-			$r->header( 'Cache-Control', empty( $res['isError'] ) ? 'public, max-age=300' : 'no-store' );
+			$r->header( 'Cache-Control', empty( $res['isError'] ) && ! twin_gaps() ? 'public, max-age=300' : 'no-store' );
 			return $r;
 		},
 	) );
@@ -461,7 +574,7 @@ add_action( 'template_redirect', function () {
    Both are cached like the twins: a transient for 5 minutes (new generation when content changes) plus max-age=300. */
 
 function llms_full_body() {
-	$key  = 'ph_ae_full_' . md5( (string) tools_generation() );
+	$key  = 'ph_ae_full_' . md5( TWIN_CACHE . '|' . tools_generation() );
 	$body = get_transient( $key );
 	if ( is_string( $body ) && '' !== $body ) {
 		return $body;
@@ -485,19 +598,38 @@ function llms_full_body() {
 		$docs[] = array( $x['url'], $x['md'] );
 	}
 	$body = llms_full_text( $llms, $docs );
-	set_transient( $key, $body, 300 );
+	if ( ! twin_gaps() ) {
+		set_transient( $key, $body, 300 );
+	}
 	return $body;
 }
 
 add_action( 'template_redirect', function () {
 	$uri  = isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security
 	$path = (string) wp_parse_url( $uri, PHP_URL_PATH );
+	if ( is_runbook_path( $path ) ) {
+		/* The agent runbook. Public but not a page: noindex, in no menu or sitemap. The same text for everyone. Not cached at the edge,
+		   so every request reaches PH AI Traffic and an article change shows within minutes. */
+		$md = runbook_body();
+		status_header( '' === $md ? 503 : 200 );
+		nocache_headers();
+		if ( '' === $md ) {
+			header( 'Retry-After: 300' );
+			$md = "# " . RUNBOOK_TITLE . "\n\nThe install articles this page is built from cannot be read just now. Try again in a few minutes, or read them in the Support Centre: " . PH_AE_SITE . SC_BASE_PATH . "\n";
+		}
+		header( 'Content-Type: text/markdown; charset=utf-8' );
+		header( 'X-Robots-Tag: noindex' );
+		header( 'X-Content-Type-Options: nosniff' );
+		echo $md; // phpcs:ignore WordPress.Security.EscapeOutput -- markdown, served as text/markdown.
+		exit;
+	}
 	if ( '/llms-full.txt' === $path ) {
 		status_header( 200 );
+		$body = llms_full_body(); // Built first: whether it may be cached depends on the twins in it.
 		header( 'Content-Type: text/plain; charset=utf-8' );
-		header( 'Cache-Control: public, max-age=300' );
+		twin_cache_headers();
 		header( 'X-Content-Type-Options: nosniff' );
-		echo llms_full_body(); // phpcs:ignore WordPress.Security.EscapeOutput -- plain text.
+		echo $body; // phpcs:ignore WordPress.Security.EscapeOutput -- plain text.
 		exit;
 	}
 	if ( '/.well-known/mcp.json' === $path ) {
@@ -586,6 +718,85 @@ add_action( 'parse_request', function () {
 	echo $out['body']; // phpcs:ignore WordPress.Security.EscapeOutput -- JSON or markdown from the help service, console addresses rewritten.
 	exit;
 }, 0 );
+
+/* ------------------------------------------------------------------ the trial pointer (1.10.0) */
+/* Every page points agents to the AWS free trial and its runbook (trial-pointer.php), whichever snippet or Elementor page printed it. */
+
+/** Published, open to everyone and not noindex: what may have a twin and be linked. */
+function is_public_post( $post ) {
+	$p = post_view( $post );
+	return $p && 'publish' === $p['status'] && empty( $p['password'] ) && empty( $p['noindex'] );
+}
+
+/** Did this response get a noindex header (Support Centre search, another release)? */
+function is_noindex_response() {
+	return (bool) preg_grep( '/^x-robots-tag:.*noindex/i', headers_list() );
+}
+
+/**
+ * The address of the twin of the page being asked for, '' when it has none. Every public page, post, help article and Support Centre
+ * category has one: its own snippet's, or (a page no snippet knows) the one served below. Only at the page's own address: a search
+ * or a page of results is not it.
+ */
+function request_twin() {
+	if ( is_404() || is_noindex_response() ) {
+		return '';
+	}
+	if ( is_singular( array( 'page', 'post', SC_PT ) ) ) {
+		$post = get_post( get_queried_object_id() );
+		$url  = $post && is_public_post( $post ) ? get_permalink( $post ) : '';
+	} else {
+		$url = is_tax( 'ph_help_category' ) ? get_term_link( get_queried_object() ) : '';
+	}
+	if ( ! is_string( $url ) || '' === $url ) {
+		return '';
+	}
+	$asked = (string) wp_parse_url( isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '/', PHP_URL_PATH ); // phpcs:ignore WordPress.Security
+	return rtrim( $asked, '/' ) === rtrim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' ) ? $url . '?format=md' : '';
+}
+
+function is_twin_request() {
+	return isset( $_GET['format'] ) && is_string( $_GET['format'] ) && 'md' === strtolower( $_GET['format'] ); // phpcs:ignore WordPress.Security.NonceVerification
+}
+
+/* The finished response, before any snippet's own twin or page is printed (they answer from priority -1 on). */
+add_action( 'template_redirect', function () {
+	if ( is_feed() || isset( $_GET['elementor-preview'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+		return;
+	}
+	ob_start( function ( $body ) {
+		return complete_response( $body, http_response_code(), headers_list(), is_twin_request(), $GLOBALS['ph_ae_twin'] ?? '' );
+	} );
+}, -5 );
+
+/* A public page that no snippet gives a twin (a new Elementor page): served here once every snippet had its turn. In no llms.txt line or tool. */
+add_action( 'template_redirect', function () {
+	if ( ! is_twin_request() || ! is_singular( 'page' ) ) {
+		return;
+	}
+	$post = get_post( get_queried_object_id() );
+	if ( ! $post || ! is_public_post( $post ) || '' === request_twin() ) {
+		return;
+	}
+	$md = twin_for( $post );
+	status_header( 200 );
+	header( 'Content-Type: text/markdown; charset=utf-8' );
+	header( 'Link: <' . page_address( $post ) . '>; rel="canonical"' );
+	header( 'X-Robots-Tag: noindex' );
+	twin_cache_headers();
+	header( 'X-Content-Type-Options: nosniff' );
+	echo $md; // phpcs:ignore WordPress.Security.EscapeOutput -- markdown, served as text/markdown.
+	exit;
+}, 9 );
+
+/* The Link header, beside WordPress's own (false: added, not replaced), after redirects and the Support Centre's routing. */
+add_action( 'template_redirect', function () {
+	if ( is_feed() || is_404() || is_twin_request() || headers_sent() ) {
+		return;
+	}
+	$GLOBALS['ph_ae_twin'] = request_twin();
+	header( 'Link: ' . link_header( $GLOBALS['ph_ae_twin'] ), false );
+}, 11 );
 
 /*
  * Organization on every page (13 Dec 2026): a page none of the snippets gave a graph (this one, Industries, Run Your Own RMN, Blog,

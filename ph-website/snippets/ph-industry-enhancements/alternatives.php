@@ -122,7 +122,7 @@ function alt_vendors() {
 			'layer'   => ALT_CMS,
 			'what'    => 'Managed digital signage on its own Impress Plus platform, and audio visual (AV) services.',
 			'choose'  => 'You want a fully managed service, including content creation and playback monitoring.',
-			'src'     => array( 'https://engagis.com/products-services/content-services/media-management/', 'https://engagis.com/products-services/content-services/content-creation/', 'https://engagis.com/products-services/hardware/av/', 'https://engagis.com/impress-plus-software/' ),
+			'src'     => array( 'https://engagis.com/media-management-and-content-services/', 'https://engagis.com/signage-as-a-service/', 'https://engagis.com/impress-plus-software/' ),
 			'verify'  => true, // no check date: these words follow the four pages as web search returned them, not the page Rob read on 16 Dec 2026
 			'path'    => CMP_ENG_PATH,
 		),
