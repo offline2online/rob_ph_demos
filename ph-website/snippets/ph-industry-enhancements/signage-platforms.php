@@ -6,7 +6,7 @@
  *   /optisigns-alternatives/    OptiSigns alternatives for retail
  *   /yodeck-alternatives/       Yodeck alternatives for retail
  *   /screencloud-alternatives/  ScreenCloud alternatives for retail
- *   /best-digital-signage-software-for-retail/  the category by layer: signage CMS, managed service, retail media, personalised signage
+ *   /best-digital-signage-software-for-retail/  the category by layer: signage CMS, managed service or turnkey solution, retail media, personalised or interactive signage
  *
  * The pages are ELEMENTOR pages built from this text by tools/signage-platform-pages.mjs. This file never writes a post and prints nothing
  * visible: once a page is published (cmp_page()) it adds its ?format=md twin, its line in /llms.txt's "## Comparisons", its PH Agent Endpoint
@@ -18,7 +18,7 @@
  *
  * Sourcing (binding, from the ticket): every statement about another vendor is in sigp_vendors() or in the vendor cells and 'vendor_suits' of
  * sigp_pages(), with that vendor's own pages shown as links beside it. Broadsign, onQ Digital, Fusion Signage and Engagis are taken from
- * alternatives.php word for word. The build session could not open the vendors' sites: each new fact was read on 24 December 2026 as text a web
+ * alternatives.php, except the words sigp_vendors() replaces because their pages do not say them (26 Dec 2026, ticket 6zo4QzSCKE4F6Q8j2ScN). The build session could not open the vendors' sites: each new fact was read on 24 December 2026 as text a web
  * search returned from the page listed. No row shows a check date, and tools/signage-platform-pages.mjs refuses to publish until a
  * fact check in another run has passed every one (sigp_verify()). What was not found says "Not stated on the pages we checked."
  *
@@ -39,17 +39,18 @@ require_once __DIR__ . '/alternatives.php';   // alt_vendors(), alt_labels(), al
 const SIGP_SITE         = 'https://personalisationhub.com';
 const SIGP_GUIDE        = 'best-digital-signage-software-for-retail';
 const SIGP_CMS          = 'Signage CMS';
-const SIGP_MANAGED      = 'Managed service';
+const SIGP_MANAGED      = 'Managed service or turnkey solution'; // Spectrio's page says "turnkey solution", never managed service
 const SIGP_MEDIA        = 'Retail media';
-const SIGP_PERSONALISED = 'Personalised signage';
+const SIGP_PERSONALISED = 'Personalised or interactive signage'; // Scala's pages say interactive, never personalised
 const SIGP_NS           = 'Not stated on the pages we checked.';
 const SIGP_LINK_CLASS   = 'ph-sigp-more'; // in the Fusion Signage and Engagis pages' Elementor data once they link here
 
 /** The options, one entry each: layer, what it is, when to choose it, the pages its facts come from (label => URL), its page on this site. */
 function sigp_vendors() {
 	$alt  = alt_vendors();
-	$from = function ( $k, $layer ) use ( $alt ) {
-		return array( 'layer' => $layer ) + array_diff_key( $alt[ $k ], array( 'checked' => 1 ) ); // no read date: no row here says "December 2026" beside a vendor
+	// $own: the words these pages use where alternatives.php's are not on the vendor's pages (alternatives.php itself feeds other live pages and is not changed here).
+	$from = function ( $k, $layer, $own = array() ) use ( $alt ) {
+		return array( 'layer' => $layer ) + $own + array_diff_key( $alt[ $k ], array( 'checked' => 1 ) ); // no read date: no row here says "December 2026" beside a vendor
 	};
 	return array(
 		'ph'          => array(
@@ -64,7 +65,7 @@ function sigp_vendors() {
 		'navori'      => array(
 			'name'   => 'Navori',
 			'layer'  => SIGP_PERSONALISED,
-			'what'   => 'Digital signage software (Navori QL) that can change content by time of day, weather, point of sale data or audience demographics read by sensors or cameras.',
+			'what'   => 'Digital signage software (Navori QL) that can change content by time of day, weather, point of sale data or audience demographics read by computer vision.',
 			'choose' => 'You want to set rules, on live data and audience demographics, for what each screen plays.',
 			'src'    => array( 'Content automation' => 'https://navori.com/content-automation/', 'Data-driven content' => 'https://navori.com/blog/data-driven-content-automation-software/' ),
 			'path'   => null,
@@ -77,8 +78,22 @@ function sigp_vendors() {
 			'src'    => array( 'Interactive experiences' => 'https://www.scala.com/solutions/interactive-experiences/', 'IXM Platform' => 'https://www.scala.com/ixm-platform/' ),
 			'path'   => null,
 		),
-		'broadsign'   => $from( 'broadsign', SIGP_MEDIA ),
-		'onq'         => $from( 'onq', SIGP_MEDIA ),
+		'broadsign'   => $from(
+			'broadsign',
+			SIGP_MEDIA,
+			array(
+				'what' => 'A digital signage and out-of-home advertising platform that sells screens programmatically through its own SSP.',
+				'src'  => array_values( array_diff( $alt['broadsign']['src'], array( 'https://broadsign.com/security-statement/' ) ) ), // that page backed "hosted by Broadsign" only
+			)
+		),
+		'onq'         => $from(
+			'onq',
+			SIGP_MEDIA,
+			array(
+				'what'   => 'A retail media infrastructure company with LCD and LED displays, fabrication and installation, a cloud CMS (onQ CMS) and a programmatic SSP.',
+				'choose' => 'You want one company for screens, fabrication, installation and field service.',
+			)
+		),
 		'mood'        => array(
 			'name'   => 'Mood Media',
 			'layer'  => SIGP_MANAGED,
@@ -95,12 +110,19 @@ function sigp_vendors() {
 			'src'    => array( 'Retail' => 'https://www.spectrio.com/industries/retail/' ),
 			'path'   => null,
 		),
-		'engagis'     => $from( 'engagis', SIGP_MANAGED ),
+		'engagis'     => $from(
+			'engagis',
+			SIGP_MANAGED,
+			array(
+				'what'   => 'Digital signage and audiovisual (AV) solutions on its own Impress Plus platform, with Signage as a Service as a managed service.',
+				'choose' => 'You want a managed service, with a team that creates the content and monitors playback.',
+			)
+		),
 		'optisigns'   => array(
 			'name'   => 'OptiSigns',
 			'layer'  => SIGP_CMS,
-			'what'   => 'Cloud digital signage software with playlists, scheduling, templates and apps.',
-			'choose' => 'You mainly need to schedule your own content, from one cloud account.',
+			'what'   => 'Digital signage software with playlists, scheduling, templates and apps, managed remotely from web or mobile.',
+			'choose' => 'You mainly need to schedule your own content.',
 			'src'    => array( 'Pricing and plans' => 'https://www.optisigns.com/pricing' ),
 			'path'   => '/optisigns-alternatives/',
 		),
@@ -115,12 +137,12 @@ function sigp_vendors() {
 		'screencloud' => array(
 			'name'   => 'ScreenCloud',
 			'layer'  => SIGP_CMS,
-			'what'   => 'Web-based digital signage software with playlists, scheduled channels and apps, including dashboards of company data.',
+			'what'   => 'Digital signage software with playlists, scheduled channels and apps, including dashboards of company data.',
 			'choose' => 'You mainly need to schedule content, and want company dashboards on screens as well.',
 			'src'    => array( 'ScreenCloud Studio' => 'https://screencloud.com/studio', 'Dashboards' => 'https://screencloud.com/dashboards' ),
 			'path'   => '/screencloud-alternatives/',
 		),
-		'fusion'      => $from( 'fusion', SIGP_CMS ),
+		'fusion'      => $from( 'fusion', SIGP_CMS, array( 'choose' => 'You only need to design, schedule and manage your own store content.' ) ),
 		'telemetrytv' => array(
 			'name'   => 'TelemetryTV',
 			'layer'  => SIGP_CMS,
@@ -189,7 +211,7 @@ function sigp_pages() {
 			'The best OptiSigns alternative depends on the job. To schedule content, consider Yodeck, ScreenCloud or Fusion Signage. For a managed service, consider Mood Media or Engagis. For screens personalised by store, audience and loyalty data, with ad slots sold to brands, choose Personalisation Hub. If scheduling is all you need, OptiSigns may already be enough.',
 			array( 'ph', 'navori', 'broadsign', 'onq', 'mood', 'engagis', 'yodeck', 'screencloud', 'fusion' ),
 			array(
-				SEC_ROW                         => array( 'A cloud platform. OptiSigns lists a SOC 2 Type 2 report, and its pricing page lists an on-premise or private cloud option.', array( 'Trust center' => 'https://www.optisigns.com/trust-center', 'Pricing and plans' => 'https://www.optisigns.com/pricing' ) ),
+				SEC_ROW                         => array( 'Hosted on Amazon AWS, Google Cloud Platform and Digital Ocean. OptiSigns lists a SOC 2 Type 2 report, and its pricing page lists an on-premise or private cloud option.', array( 'Trust center' => 'https://www.optisigns.com/trust-center', 'Pricing and plans' => 'https://www.optisigns.com/pricing' ) ),
 				'Scheduling content'            => array( 'Playlists and schedules, with templates and apps to make the content.', array( 'Pricing and plans' => 'https://www.optisigns.com/pricing' ) ),
 				'Personalisation at the screen' => array( 'Its AI camera feature estimates the gender and age group of the viewer and can change the content to match. Its API tools can update content from point of sale data. Offers for a known loyalty member: ' . SIGP_NS, array( 'AI camera FAQs' => 'https://support.optisigns.com/hc/en-us/articles/360058259834-Audience-Intelligence-AI-Camera-FAQs', 'API and workflow integration' => 'https://www.optisigns.com/product/paas/api-and-workflow-integration' ) ),
 				'Selling ad slots to brands'    => array( 'Its Ads Portal is for selling ad campaigns on your screens. The page describes it as a beta for selected enterprise networks.', array( 'Ads Portal' => 'https://www.optisigns.com/ads-portal' ) ),
@@ -241,9 +263,9 @@ function sigp_pages() {
 			'method'    => 'We make Personalisation Hub, so read this list with that in mind. It is grouped by the job to be done and in alphabetical order inside each group, not ranked. Every other vendor is described from its own website, and the source is beside it.',
 			'groups'    => array(
 				array( 'layer' => SIGP_CMS, 'h2' => 'Signage CMS: schedule your own content', 'intro' => 'Start here if you only need to put your own content on your screens at the right time. You do not need a personalisation or retail media platform for that.', 'options' => array( 'fusion', 'optisigns', 'screencloud', 'telemetrytv', 'yodeck' ) ),
-				array( 'layer' => SIGP_MANAGED, 'h2' => 'Managed service: someone runs the screens for you', 'intro' => 'Choose from these when you want a supplier to provide the hardware, the content or the day-to-day running.', 'options' => array( 'engagis', 'mood', 'spectrio' ) ),
+				array( 'layer' => SIGP_MANAGED, 'h2' => 'Managed service or turnkey solution: a supplier provides it for you', 'intro' => 'Choose from these when you want a supplier to provide the hardware, the content or the day-to-day running.', 'options' => array( 'engagis', 'mood', 'spectrio' ) ),
 				array( 'layer' => SIGP_MEDIA, 'h2' => 'Retail media: sell time on the screens', 'intro' => 'Choose from these when brands will pay for time on your screens. Personalisation Hub sells ad slots too; it is listed once, in the next group.', 'options' => array( 'broadsign', 'onq' ) ),
-				array( 'layer' => SIGP_PERSONALISED, 'h2' => 'Personalised signage: each screen responds', 'intro' => 'Choose from these when two stores, or two shoppers, should see different content.', 'options' => array( 'navori', 'ph', 'scala' ) ),
+				array( 'layer' => SIGP_PERSONALISED, 'h2' => 'Personalised or interactive signage: each screen responds', 'intro' => 'Choose from these when two stores, or two shoppers, should see different content.', 'options' => array( 'navori', 'ph', 'scala' ) ),
 			),
 			'ph_h2'     => 'Personalisation Hub, checked against the same questions',
 			'targets'   => array( 'retail-digital-signage-06', 'retail-digital-signage-07' ),
@@ -341,7 +363,19 @@ function sigp_verify() {
 	$v   = sigp_vendors();
 	$out = array();
 	// A source that backs one detail of a vendor's row goes with an answer only when the answer says that word: the checker refuses a source that says nothing about the answer.
-	$only = array( 'https://screencloud.com/dashboards' => 'dashboards' );
+	// null: a page that backs only its vendor's own row (its player, its price, its install work, its home page) and no clause of any answer.
+	$only = array(
+		'https://screencloud.com/dashboards'                 => 'dashboards',
+		'https://www.yodeck.com/how-it-works/'               => null,
+		'https://www.yodeck.com/pricing/'                    => null,
+		'https://fusionsignage.com.au/'                      => null,
+		'https://engagis.com/impress-plus-software/'         => null,
+		'https://broadsign.com/security-statement/'          => null,
+		'https://broadsign.com/ad-server/'                   => null,
+		'https://broadsign.com/'                             => null,
+		'https://www.onqdigitalgroup.com.au/services/build'  => null,
+		'https://www.onqdigitalgroup.com.au/'                => null,
+	);
 	$add  = function ( $id, $name, $statement, $layer, $choose, $lines, $urls ) use ( &$out ) {
 		$out[] = array( 'vendor' => $id, 'name' => $name, 'statement' => $statement, 'layer' => $layer, 'choose' => $choose, 'lines' => $lines, 'urls' => array_values( array_unique( $urls ) ) );
 	};
@@ -363,7 +397,7 @@ function sigp_verify() {
 		foreach ( $v as $o ) {
 			$urls = false !== strpos( $p['answer'], $o['name'] ) ? array_merge( $urls, array_values( $o['src'] ) ) : $urls;
 		}
-		$urls = array_filter( $urls, function ( $u ) use ( $only, $p ) { return ! isset( $only[ $u ] ) || false !== strpos( $p['answer'], $only[ $u ] ); } );
+		$urls = array_filter( $urls, function ( $u ) use ( $only, $p ) { return ! array_key_exists( $u, $only ) || ( null !== $only[ $u ] && false !== strpos( $p['answer'], $only[ $u ] ) ); } );
 		$add( 'answer:' . $slug, 'The answer on /' . $slug . '/', $p['answer'], '', '', array(), $urls );
 	}
 	return $out;

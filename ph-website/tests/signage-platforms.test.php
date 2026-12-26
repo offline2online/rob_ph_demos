@@ -91,10 +91,21 @@ $on  = function ( $urls, $d ) {
 foreach ( $own as $k => $d ) {
 	\ok( $on( array_values( $vendors[ $k ]['src'] ), $d ), "$k: sources are on $d" );
 }
-foreach ( array( 'broadsign', 'onq', 'fusion', 'engagis' ) as $k ) {
+// The four rows shared with alternatives.php: its words and sources, except what these pages replace because the vendor's pages do not say it (ticket 6zo4QzSCKE4F6Q8j2ScN).
+$replaced = array( 'broadsign' => array( 'what', 'src' ), 'onq' => array( 'what', 'choose' ), 'fusion' => array( 'choose' ), 'engagis' => array( 'what', 'choose' ) );
+foreach ( $replaced as $k => $own_words ) {
 	$a = alt_vendors()[ $k ];
-	\ok( $a['what'] === $vendors[ $k ]['what'] && $a['choose'] === $vendors[ $k ]['choose'] && $a['src'] === $vendors[ $k ]['src'], "$k: alternatives.php's words and sources" );
+	foreach ( array( 'what', 'choose', 'src' ) as $f ) {
+		\ok( in_array( $f, $own_words, true ) ? $a[ $f ] !== $vendors[ $k ][ $f ] : $a[ $f ] === $vendors[ $k ][ $f ], "$k: '$f' is " . ( in_array( $f, $own_words, true ) ? 'these pages\' own words' : 'alternatives.php\'s' ) );
+	}
 }
+$all_text = json_encode( array( $vendors, $pages ) );
+foreach ( array( 'sensors or cameras', 'one cloud account', 'Web-based', 'A cloud platform', 'hosted by Broadsign', 'A supplier of screens', 'fully managed', 'no advertising sales' ) as $gone ) {
+	\ok( false === strpos( $all_text, $gone ), "words no source page says are gone: $gone" );
+}
+\ok( false === stripos( $vendors['optisigns']['what'] . $vendors['optisigns']['choose'], 'cloud' ) && false !== strpos( $vendors['optisigns']['what'], 'managed remotely from web or mobile' ), 'OptiSigns: its row says what its pricing page says, and not cloud' );
+\ok( 'Managed service or turnkey solution' === $vendors['spectrio']['layer'] && 'Personalised or interactive signage' === $vendors['scala']['layer'], 'Spectrio and Scala: a layer name their own pages support' );
+\ok( ! in_array( 'https://broadsign.com/security-statement/', $vendors['broadsign']['src'], true ), 'Broadsign: the security statement is no longer a source of its row' );
 foreach ( $alts as $slug => $name ) {
 	$k = $pages[ $slug ]['vendor'];
 	foreach ( array_merge( array_values( $pages[ $slug ]['side'] ), $pages[ $slug ]['vendor_suits'] ) as $x ) {
@@ -118,6 +129,9 @@ foreach ( $pages as $slug => $p ) {
 \ok( ! array_filter( $checks, function ( $c ) { return ! $c['urls']; } ) && count( $checks ) === count( array_unique( array_column( $checks, 'vendor' ) ) ), 'fact check: every entry has its sources and its own name' );
 $dash = array_values( array_filter( $checks, function ( $c ) { return in_array( 'https://screencloud.com/dashboards', $c['urls'], true ); } ) );
 \ok( array( 'screencloud', 'suits:screencloud:0', 'answer:screencloud-alternatives' ) === array_column( $dash, 'vendor' ), 'fact check: the ScreenCloud dashboards page goes only with statements about dashboards' );
+$guide_urls = current( array_filter( $checks, function ( $c ) { return 'answer:' . SIGP_GUIDE === $c['vendor']; } ) )['urls'];
+\ok( ! array_intersect( array( 'https://broadsign.com/security-statement/', 'https://www.onqdigitalgroup.com.au/services/build' ), $guide_urls ), 'fact check: the guide answer lists no page that supports none of its clauses' );
+\ok( ! array_filter( $checks, function ( $c ) { return count( $c['urls'] ) > 10; } ), 'fact check: no statement has more than 10 pages (the limit of a hand-over)' );
 $named = array_filter( $checks, function ( $c ) { return 0 === strpos( $c['vendor'], 'answer:' ) && false !== strpos( $c['statement'], 'ScreenCloud' ); } );
 \ok( $named && ! array_filter( $named, function ( $c ) { return ! in_array( 'https://screencloud.com/studio', $c['urls'], true ); } ), 'fact check: every answer that names ScreenCloud has its Studio page' );
 
