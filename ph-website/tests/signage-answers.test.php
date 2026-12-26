@@ -28,11 +28,13 @@ $help = sa_help();
 
 /* One section per target question, in the bands the page has */
 $targets = array_merge( ...array_column( $all, 'targets' ) );
-foreach ( array( '01', '02', '03', '04', '05' ) as $n ) {
+foreach ( array( '01', '02', '05' ) as $n ) {
 	ok( in_array( 'retail-digital-signage-' . $n, $targets, true ), "a section targets retail-digital-signage-$n" );
 }
-ok( SA_BANDS === array_values( array_unique( array_column( $all, 'band' ) ) ), 'the sections fill the five bands, in order, the security section first' );
-ok( 7 === count( array_unique( array_column( $all, 'question' ) ) ), 'seven different questions' );
+ok( ! array_intersect( array( 'retail-digital-signage-03', 'retail-digital-signage-04' ), $targets ), 'supermarkets (03) and convenience stores (04) are answered on their industry pages (ticket PxgoOzIQBmniZYthvrew)' );
+ok( SA_BANDS === array_values( array_unique( array_column( $all, 'band' ) ) ), 'the sections fill the four bands, in order, the security section first' );
+ok( 5 === count( array_unique( array_column( $all, 'question' ) ) ), 'five different questions' );
+ok( array( 'ph-ds-formats' ) === array_keys( SA_GONE ) && ! array_intersect( array_merge( ...array_values( SA_GONE ) ), array_column( $all, 'question' ) ), 'the band that has gone, and its two questions, are not on the page' );
 
 $known = function ( $k ) use ( $help ) {
 	return isset( $help[ $k ] ) || 1 === preg_match( '#^page:/[a-z0-9/-]+/$#', $k );
@@ -113,8 +115,6 @@ foreach ( $all as $s ) {
 		ok( 1 === preg_match( '#^/[a-z0-9/-]+/$#', $p ), "link $p is a site path" );
 	}
 }
-ok( in_array( '/industries/grocery/', $links['retail-digital-signage-03'], true ), 'the supermarket section links to the grocery page' );
-ok( in_array( '/industries/convenience/', $links['retail-digital-signage-04'], true ), 'the convenience section links to the fuel and convenience page' );
 
 /* llms.txt */
 $llms = (string) require $dir . '/llms.php';
@@ -125,10 +125,15 @@ preg_match( '/^- \[Digital Signage\][^\n]*/m', $on, $line );
 foreach ( $all as $s ) {
 	ok( false !== strpos( $line[0] ?? '', $s['question'] ), 'llms.txt line has: ' . $s['question'] );
 }
+foreach ( SA_GONE['ph-ds-formats'] as $gone ) {
+	ok( false === strpos( $on, $gone ), 'llms.txt does not list on this page: ' . $gone );
+}
 $twin = str_replace( SA_URL . ')', SA_URL . '?format=md)', $llms );
 ok( $twin !== $llms && $twin !== sa_llms_filter( $twin, true ), 'also when the line already points at the markdown twin' );
 $bands = implode( ',', array_map( function ( $id ) { return '{"settings":{"_element_id":"' . $id . '"}}'; }, SA_BANDS ) );
-ok( sa_has_bands( "[$bands]" ) && ! sa_has_bands( '[{"settings":{"_element_id":"ph-ds-ai"}}]' ) && ! sa_has_bands( '' ) && ! sa_has_bands( null ), 'live only with all five bands' );
+ok( sa_has_bands( "[$bands]" ) && ! sa_has_bands( '[{"settings":{"_element_id":"ph-ds-ai"}}]' ) && ! sa_has_bands( '' ) && ! sa_has_bands( null ), 'live only with all four bands' );
+$old = str_replace( '{"settings":{"_element_id":"ph-ds-compare"}}', '{"settings":{"_element_id":"ph-ds-formats"}},{"settings":{"_element_id":"ph-ds-compare"}}', "[$bands]" );
+ok( sa_has_bands( $old ), 'a page still holding the band that goes keeps its /llms.txt questions between the snippet publish and the page edit' );
 
 /* The markdown twin is made from the rendered page: the tool's own table markup keeps its rows, without the style or source comments */
 $html = (string) shell_exec( 'node --input-type=module -e ' . escapeshellarg( 'import(' . json_encode( 'file://' . dirname( __DIR__ ) . '/tools/signage-answers-pages.mjs' ) . ').then((m)=>process.stdout.write(m.content().sections.map((s)=>s.points?m.pointsHtml(s):m.tableHtml(s)).join("")))' ) );

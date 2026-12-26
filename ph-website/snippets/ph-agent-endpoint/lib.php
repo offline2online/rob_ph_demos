@@ -17,8 +17,9 @@ const HELP_API_URL   = \PH_AE_SITE . '/help-api/';
 
 /**
  * The page allow-list: page id => [path, kind]. The ONLY pages this snippet
- * gives a twin, JSON-LD or an llms.txt line. Never "every page": demo and
- * campaign pages name clients and brands. Industries, the blog and the
+ * gives page JSON-LD, an llms.txt line or a place in the tools. Never "every
+ * page": demo and campaign pages name clients and brands (they are noindex, so
+ * main.php's twin for a public page no snippet knows leaves them out too). Industries, the blog and the
  * Support Centre are owned by their own snippets and are not listed here.
  */
 function allow_list() {
@@ -487,6 +488,21 @@ function markdown_twin( $title, $summary, $canonical, $body_html, $updated = '' 
 	return $md . $body;
 }
 
+/**
+ * Which of $questions a markdown text does not carry as a heading ("### <question>", or "## <question>" for an answer-first section).
+ * Letters and digits only are compared, so a quote mark or an entity written another way is never taken for a missing question.
+ */
+function questions_missing( $md, array $questions ) {
+	$norm = function ( $s ) {
+		return preg_replace( '/[^\p{L}\p{N}]+/u', '', mb_strtolower( html_entity_decode( strip_tags( (string) $s ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ), 'UTF-8' ) );
+	};
+	preg_match_all( '/^#{2,4} (.+)$/m', (string) $md, $m );
+	$have = array_flip( array_map( $norm, $m[1] ) );
+	return array_values( array_filter( $questions, function ( $q ) use ( $norm, $have ) {
+		return ! isset( $have[ $norm( $q ) ] );
+	} ) );
+}
+
 /* --------------------------------------------------------------- llms.txt */
 
 function has_section( $text, $heading ) {
@@ -511,7 +527,8 @@ function twin_links( $text ) {
  * exposable right now (the caller has already dropped everything else).
  */
 function llms_sections( $text, array $pages ) {
-	$text = twin_links( $text );
+	require_once __DIR__ . '/tools.php';
+	$text = runbook_llms( twin_links( $text ) ); // The AWS free trial section, near the top (runbook.php).
 	$add  = '';
 	$line = function ( $id ) use ( $pages ) {
 		$s = trim( $pages[ $id ][1] ) !== '' ? ': ' . trim( preg_replace( '/\s+/', ' ', $pages[ $id ][1] ) ) : '';
@@ -543,7 +560,6 @@ function llms_sections( $text, array $pages ) {
 		}
 	}
 	if ( ! has_section( $text, 'For AI agents' ) ) {
-		require_once __DIR__ . '/tools.php';
 		$add .= agents_llms_md();
 	}
 	return rtrim( $text ) . "\n" . $add;

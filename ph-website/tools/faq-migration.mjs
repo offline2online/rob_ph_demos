@@ -32,7 +32,7 @@
 //        a static rendering of what the loop will print for the planned entries (the post type is not on the site until 10063 deploys)
 //   node ph-website/tools/faq-migration.mjs apply --page <id>|--all --snapshots <dir>   deploy, page by page, AFTER the bank holds the
 //        plan and the sync has pushed the page's entries: refuses a page whose ph_faq entries (ph-faq/v1/entries?owner_page_id=) are not
-//        exactly the planned ones; snapshots the page, swaps its FAQ for the loop, clears Elementor's cache and runs check for it; on a
+//        exactly the planned ones; snapshots the page, swaps its FAQ for the loop, clears Elementor's cache, warms the site and runs check for it; on a
 //        failure restores the page from the snapshot (exit 1). It never writes a ph_faq entry (the bank's sync does).
 //   node ph-website/tools/faq-migration.mjs check [--page <id>]        the live check (exit 0 pass, 1 fail, 2 could not check): per moved
 //        page, the loop's markup with one details.ph-faq-entry per entry, exactly one FAQPage equal to the entries, the questions in
@@ -43,8 +43,9 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import {
   IDS as PILOT_IDS, SECTION_TITLE, QUERY_ID, LOOP_ITEM_TITLE, AJAX_MARKERS, ajaxMarkersIn, loopQuestions, answerQuestions, READS, esc, entryHtml, loopCss, sectionData, faqPages, plain,
-  checkLoopMarkup, wp, fetchText, freshUrl, clearElementorCache,
+  checkLoopMarkup, wp, fetchText, freshUrl,
 } from './faq-entries.mjs';
+import { clearElementorCache, worstCode } from './elementor-cache.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const TICKET = 'he4yefXIPcFldnVaUng7';
@@ -593,7 +594,7 @@ async function checkLive(p, pages) {
     const probs = [];
     for (let k = 1; k <= READS && !probs.length; k++) {
       const r = await fetchText(freshUrl(SITE + pg.path));
-      if (r.status !== 200) return console.log(`COULD NOT CHECK ${pg.path}: HTTP ${r.status}`), 2;
+      if (r.status !== 200) return console.log(`COULD NOT CHECK ${pg.path}: HTTP ${r.status}`), worstCode(fails ? 1 : 0, 2);
       probs.push(...checkMovedPage(r.text, list).map((x) => (k > 1 ? `read ${k}: ${x}` : x)));
     }
     const md = await fetchText(freshUrl(SITE + pg.path) + '&format=md');
@@ -674,6 +675,7 @@ async function main(argv) {
     fs.mkdirSync(dir, { recursive: true });
     const t = await ensureList();
     let prev = null;
+    let worst = 0;
     for (const pg of pages) {
       const want = listFor(p, pg.pageId);
       const have = (await wp('GET', `/ph-faq/v1/entries?owner_page_id=${pg.pageId}`)).filter((e) => e.status === 'publish');
@@ -689,19 +691,19 @@ async function main(argv) {
       if (r.problems.length) return r.problems.forEach((x) => console.log(`! ${pg.path}: ${x}`)), 1;
       r.changes.forEach((c) => console.log(`  ${pg.path}: ${c}`));
       if (r.changes.length) await wp('POST', `/wp/v2/pages/${pg.pageId}`, { meta: { _elementor_data: JSON.stringify(r.data) } });
-      clearElementorCache();
-      // This page rendered first after the cache clear; the page moved before it must still print its own entries, not this
+      worst = worstCode(worst, (await clearElementorCache()).code);
+      // Every page has been rendered since the cache clear; the page moved before this one must still print its own entries, not this
       // page's (17 Dec 2026: a shared template's cache gave every page the first-rendered page's questions, unseen page by page).
       const rc = await checkLive(p, prev ? [pg, prev] : [pg]);
       if (rc !== 0) {
         console.log(`  ${pg.path}: check failed: restoring the page from its snapshot`);
         await wp('POST', `/wp/v2/pages/${pg.pageId}`, { meta: { _elementor_data: page.meta._elementor_data } });
-        clearElementorCache();
+        await clearElementorCache();
         return 1;
       }
       prev = pg;
     }
-    return 0;
+    return worst;
   }
   if (cmd === 'check') return checkLive(p, pages);
   console.log('usage: faq-migration.mjs plan | log | bank [--out f] | pages [--page id] | preview --ticket id [--page id] [--json f] | apply (--page id | --all) --snapshots dir | check [--page id]');

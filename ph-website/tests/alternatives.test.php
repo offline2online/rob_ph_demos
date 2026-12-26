@@ -76,7 +76,7 @@ $must = array( // the pages the ejected build left out (its deploy fact check, 2
 	'onq'       => array( 'https://www.onqdigitalgroup.com.au/services/retail-media-cms' ),
 	'broadsign' => array( 'https://broadsign.com/security-statement/' ),
 	'kevel'     => array( 'https://www.kevel.com/ad-server', 'https://www.kevel.com/industries/retail-media' ),
-	'engagis'   => array( 'https://engagis.com/products-services/content-services/media-management/', 'https://engagis.com/products-services/content-services/content-creation/', 'https://engagis.com/products-services/hardware/av/', 'https://engagis.com/impress-plus-software/' ),
+	'engagis'   => array( 'https://engagis.com/media-management-and-content-services/', 'https://engagis.com/signage-as-a-service/', 'https://engagis.com/impress-plus-software/' ),
 );
 foreach ( $must as $k => $urls ) {
 	foreach ( $urls as $u ) {
@@ -90,7 +90,7 @@ foreach ( $slugs as $slug ) {
 ok( 0 === preg_match( $dead, (string) file_get_contents( $root . '/data/alternatives-questions.json' ) ), 'questions: nor do their sources' );
 ok( false !== strpos( alt_md_top( 'onq-vs-broadsign' ), 'https://www.onqdigitalgroup.com.au/services/digital-signage-software' ), 'onq-vs-broadsign: the quoted onQ cells link the page that holds the quotes' );
 $labels_src = array_map( __NAMESPACE__ . '\\alt_src_label', $vendors['engagis']['src'] );
-ok( count( $labels_src ) === count( array_unique( $labels_src ) ) && 'engagis.com/…/media-management' === $labels_src[0], 'source links: long addresses of one vendor read differently' );
+ok( count( $labels_src ) === count( array_unique( $labels_src ) ) && 'engagis.com/…/media-management-and-content-services' === $labels_src[0], 'source links: long addresses of one vendor read differently' );
 
 /* Every sentence about another vendor is comparison.php's, word for word, or on the fact check's list (review finding K1) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( $root . '/tools/alt-content.php' ), $json, $json_rc );

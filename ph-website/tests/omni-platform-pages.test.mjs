@@ -61,7 +61,7 @@ Object.values(pages).forEach((c, i) => {
   ok(html.split('<style>').length === 2 && html.includes('.ph-faq-section:not(:has(details)){display:none}'), `${c.slug}: one style block; no empty Questions heading`);
   ok(els.filter((e) => e.widgetType === 'template' && e.settings.template_id === '11614').length === 1 && !JSON.stringify(live.data).includes('<details'), `${c.slug}: the live page takes its questions from the bank only`);
   const shown = visibleText(prev.data);
-  ok(questionsOf(c.path).length >= 2 && questionsOf(c.path).every((q) => shown.includes(q.question)), `${c.slug}: the preview shows its proposed questions`);
+  ok(questionsOf(c.path).length >= 1 && questionsOf(c.path).every((q) => shown.includes(q.question)), `${c.slug}: the preview shows its proposed questions`);
   ok(els.filter((e) => e.widgetType === 'button').length === 2, `${c.slug}: Try Free with AWS twice`);
   // The live page of 23 Dec 2026, moved into the new order: the same elements with the same ids, and equal to a rebuilt page
   const old = oldOrder(live.data);

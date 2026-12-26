@@ -90,11 +90,15 @@ foreach ( array( 'GPTBot', 'ClaudeBot', 'anthropic-ai', 'CCBot', 'Bytespider', '
 /* 2. Agent endpoints count whatever the user agent. */
 $r = classify( array( 'ua' => $chrome, 'path' => '/llms.txt' ) );
 ok( $r && 'agent endpoint' === $r['pageGroup'] && 'agent-endpoint' === $r['purpose'] && 'Unidentified' === $r['operator'] && ! $r['verified'], '/llms.txt with a browser UA -> agent endpoint traffic' );
-foreach ( array( array( '/llms-full.txt', array() ), array( '/industries/telco/', array( 'format' => 'md' ) ), array( '/mcp', array() ), array( '/help-api/search', array() ), array( '/helpSearch', array() ), array( '/helpSearch/search', array() ), array( '/helpSearch/mcp', array() ), array( '/wp-json/ph-agent/v1/tools/get_pricing', array() ), array( '/', array( 'rest_route' => '/ph-agent/v1/tools' ) ), array( '/.well-known/mcp.json', array() ) ) as $e ) {
+foreach ( array( array( '/llms-full.txt', array() ), array( '/industries/telco/', array( 'format' => 'md' ) ), array( '/mcp', array() ), array( '/help-api/search', array() ), array( '/helpSearch', array() ), array( '/helpSearch/search', array() ), array( '/helpSearch/mcp', array() ), array( '/wp-json/ph-agent/v1/tools/get_pricing', array() ), array( '/', array( 'rest_route' => '/ph-agent/v1/tools' ) ), array( '/.well-known/mcp.json', array() ), array( '/agents/aws-free-trial.md', array() ) ) as $e ) {
 	ok( is_agent_endpoint( $e[0], $e[1] ), 'agent endpoint: ' . $e[0] . ( $e[1] ? '?' . http_build_query( $e[1] ) : '' ) );
 }
-foreach ( array( '/', '/industries/telco/', '/blog/', '/wp-json/ph-site/v1/consent', '/llms.txt.bak' ) as $p ) {
+foreach ( array( '/', '/industries/telco/', '/blog/', '/wp-json/ph-site/v1/consent', '/llms.txt.bak', '/agents/', '/ai-agents/', '/agents/a/b.md' ) as $p ) {
 	ok( ! is_agent_endpoint( $p ), "not an agent endpoint: $p" );
+}
+foreach ( array( '/agents/aws-free-trial.md', '/wp-json/ph-agent/v1/tools/start_free_trial', '/wp-json/ph-agent/v1/tools/get_installation_spec' ) as $p ) { // the AWS free trial runbook and its two tools (24 Dec 2026)
+	$r = classify( array( 'ua' => 'Mozilla/5.0 (compatible; Claude-User/1.0)', 'path' => $p ) );
+	ok( $r && 'agent endpoint' === $r['pageGroup'] && 'Claude-User' === $r['agent'], "counted under its agent as agent endpoint traffic: $p" );
 }
 $r = classify( array( 'ua' => $safari, 'path' => '/industries/telco/', 'query' => array( 'format' => 'md' ) ) );
 ok( $r && 'agent endpoint' === $r['pageGroup'] && 'telco' === $r['industry'], 'a Markdown twin keeps its industry' );

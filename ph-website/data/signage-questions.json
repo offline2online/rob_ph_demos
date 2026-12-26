@@ -344,7 +344,7 @@
    "ownerPath": "/best-digital-signage-software-for-retail/",
    "order": 1,
    "question": "What is the best digital signage platform for retail stores?",
-   "answer": "There is no single best one: it depends on the job. For scheduling content, look at OptiSigns, Yodeck, ScreenCloud or Fusion Signage. For a managed service, look at Mood Media, Spectrio or Engagis. For selling screen time, look at Broadsign or onQ Digital. For screens personalised by store, audience and loyalty data in your own AWS account, look at Personalisation Hub.",
+   "answer": "There is no single best one: it depends on the job. For scheduling content, look at OptiSigns, Yodeck, ScreenCloud or Fusion Signage. For a managed service, look at Mood Media or Engagis, and for hardware, content and support from one supplier, Spectrio. For selling screen time, look at Broadsign or onQ Digital. For screens personalised by store, audience and loyalty data in your own AWS account, look at Personalisation Hub.",
    "source": {
     "kind": "visibility",
     "ref": "retail-digital-signage-06"
@@ -388,8 +388,8 @@
     },
     {
      "kind": "external",
-     "url": "https://engagis.com/products-services/content-services/media-management/",
-     "title": "Media Management",
+     "url": "https://engagis.com/media-management-and-content-services/",
+     "title": "Media Management & Content Services",
      "publisher": "Engagis"
     },
     {
@@ -406,8 +406,8 @@
     },
     {
      "kind": "help-article",
-     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
-     "title": "Where is my data stored and how is the platform secured?",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
      "publisher": "Personalisation Hub"
     }
    ],

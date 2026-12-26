@@ -1,6 +1,6 @@
 // node ph-website/tests/hero-layout.mjs : the rendered hero layout check (14 Dec 2026, ticket rNOqtnZaCZHwubKVORvu).
 //
-// Loads every industry page, every feature page and /run-your-own-rmn/ in Chromium at 1280x800 and 390x844 and checks the hero against
+// Loads every industry page, every feature page, /run-your-own-rmn/ and the home page in Chromium at 1280x800 and 390x844 and checks the hero against
 // the one documented hero pattern (ph-website/README.md, "Visible content lives in Elementor; one hero pattern; a rendered layout
 // check"): eyebrow (optional), H1, subhead directly under the H1, one intro paragraph, the buttons, at most one small pointer line. A page
 // fails when
@@ -54,7 +54,11 @@ export const VIEWPORTS = [
 ];
 export const CHECKS = ["h1", "intro", "button", "between", "pointers", "updated", "h1-lines", "overlap", "stylesheet"];
 
-/** The pages: every industry page and every feature page (ai-hygiene.php's own lists, so a new page is checked by itself) plus /run-your-own-rmn/. */
+/**
+ * The pages: every industry page and every feature page (ai-hygiene.php's own lists, so a new page is checked by itself), /run-your-own-rmn/
+ * and the home page (label "home", 25 Dec 2026, ticket kfe9gLAXq4uMRp7YFzaq: it was left out until its hero followed the pattern, so a
+ * deploy that edited it had to give it with --url).
+ */
 export function heroPages() {
   const src = fs.readFileSync(path.join(here, "..", "snippets", "ph-industry-enhancements", "ai-hygiene.php"), "utf8");
   const body = (fn) => {
@@ -67,6 +71,7 @@ export function heroPages() {
   for (const k of keys(body("ai_industry_names"))) if (k !== "industries") pages.push({ label: k, path: "/industries/" + k + "/" });
   for (const k of keys(body("ai_feature_pages"))) if (k !== "/") pages.push({ label: k, path: "/" + k + "/" });
   pages.push({ label: "run-your-own-rmn", path: "/run-your-own-rmn/" });
+  pages.push({ label: "home", path: "/" });
   return pages;
 }
 

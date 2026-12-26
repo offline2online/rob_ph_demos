@@ -77,6 +77,11 @@ process.stdout.write(lg.stdout || "");
 process.stderr.write(lg.stderr || "");
 // A failure here fails the whole run (an added line, so parallel tickets editing the exit line below do not conflict).
 if (lg.status !== 0) process.on("exit", () => { process.exitCode = 1; });
+// 25 Dec 2026: PH Login Lock (password sign-in and XML-RPC closed; the Elementor sign-in and ph-mcp untouched).
+const loginLock = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "login-lock.test.php")], { encoding: "utf8" });
+process.stdout.write(loginLock.stdout || "");
+process.stderr.write(loginLock.stderr || "");
+if (loginLock.status !== 0) process.on("exit", () => { process.exitCode = 1; });
 // 14 Dec 2026: PH Performance (lazy-loaded offscreen images, the home hero's phone crop).
 const pf = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "performance.test.php")], { encoding: "utf8" });
 process.stdout.write(pf.stdout || "");
@@ -135,9 +140,25 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // paragraph in each hero, move the rest word for word to a band after it and size the H1 (pure functions on fixture pages, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hero-fix-pages.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 25 Dec 2026 (kfe9gLAXq4uMRp7YFzaq): the one hero pattern on the home page: the Elementor edit that joins the hero's two paragraphs into
+// one intro paragraph, word for word, and sets the hero band's desktop top padding (pure functions on a fixture page, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "home-hero.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 23 Dec 2026 (jmvbW9v9PN8X4ans730C): the AI model wording on four pages: each page's sentence becomes the ticket's text naming OpenAI,
 // Anthropic, Google Gemini and LTX as examples of the defaults, and nothing else on the page changes (pure functions on fixture pages, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "ai-model-wording.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 25 Dec 2026 (uFDGpcl8vUr1lWpDDqxW): the Pubs & Hospitality page's "Check-in" card: one heading changes, the card's text and link stay,
+// and no copy of the page (Elementor data, questions, twin, llms lines) mentions click and collect (pure functions and repo files, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hospitality-checkin-card.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 25 Dec 2026 (EIN0hm0vTCUVQcQbHPqP): the Pubs & Hospitality page's QR Control answer says what the screen does: the new answer keeps the
+// 40 to 80 word pattern, industry-faq.php and MANIFEST.json hold it, the other industry pages keep theirs (pure functions and repo files, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hospitality-qr-answer.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 25 Dec 2026 (PxgoOzIQBmniZYthvrew): no features page asks or answers a question about one industry: every question the repo holds for a
+// features page against a word list per industry, and the rule itself (pure functions and repo files, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "features-industry-questions.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 15 Dec 2026 (CzF19shxuN94GBbYNMQj): the rebuilt omnichannel personalisation page: its Elementor sections (one H1, heading order, copy
 // rules, the walkthrough frame, the three animated diagrams, alt text, links) and the tool that applies them (repo files, no network).
@@ -182,6 +203,15 @@ process.stderr.write(fj.stderr || "");
 const tb = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tools", "build-tour.mjs"), "--check"], { encoding: "utf8" });
 process.stdout.write(tb.stdout || "");
 process.stderr.write(tb.stderr || "");
+// 24 Dec 2026 (7B2HSlnKNgL800sC7Wk2): the AWS free trial runbook and set-up pack against the committed Help Centre articles (faq/data): fails, naming
+// the article and the part, when a heading, row or field name they read is gone, or an install screen has a field the pack does not cover (no network).
+{ const x = spawnSync("php", [path.join(__dirname, "..", "..", "ph-website", "tests", "runbook.test.php")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 25 Dec 2026 (VRtE4SUG5a6tJcRk39rL): clearing Elementor's cache always warms the site again (fake site, no network), and a markdown twin has
+// its page's questions whichever address builds it, and is never cached without them.
+{ for (const [bin, f] of [["node", "elementor-cache.test.mjs"], ["php", "twin-questions.test.php"]]) {
+    const x = spawnSync(bin, [path.join(__dirname, "..", "..", "ph-website", "tests", f)], { encoding: "utf8" });
+    process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); } }
 // The post-deploy check lists every check without touching the network (--dry-run) and must still parse.
 const e = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "e2e-live.mjs"), "--dry-run"], { encoding: "utf8" });
 process.stdout.write((e.stdout || "").split("\n")[0] + "\n");

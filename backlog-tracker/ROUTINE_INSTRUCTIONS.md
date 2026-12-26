@@ -1946,8 +1946,8 @@ own `readyToDeploy` is information, not permission.
      working ph-mcp login, and the release sat Approved for hours.
    - **Rendered layout baseline, before the first write (14 Dec 2026,
      rNOqtnZaCZHwubKVORvu)**: run `node ph-website/tests/hero-layout.mjs --json
-     <scratch>/hero-before.json` (every industry page, every feature page and
-     /run-your-own-rmn/ at 1280x800 and 390x844). Exit 2 here (a page did not
+     <scratch>/hero-before.json` (every industry page, every feature page,
+     /run-your-own-rmn/ and the home page at 1280x800 and 390x844). Exit 2 here (a page did not
      load, redirected, showed a login page, or no Chromium) means the deploy
      cannot be checked: write nothing to the site and stop as in "No WordPress
      MCP" above, with the CLI's error line as the reason.

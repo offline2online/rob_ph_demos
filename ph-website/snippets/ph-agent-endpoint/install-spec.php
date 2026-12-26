@@ -13,7 +13,7 @@
  */
 namespace AngieSnippets\PhAgentEndpoint___ID__;
 
-const INSTALL_SPEC_VERSION   = '2026-11-04';
+const INSTALL_SPEC_VERSION   = '2026-12-24';
 const MARKETPLACE_PRODUCT_ID = '76fb12fb-ca7e-4352-b691-6aa83d9be3e2';
 const MARKETPLACE_LISTING_ID = 'prodview-3uiwcnbrpvj76';
 const HELP_BASE              = 'https://help.personalisationhub.com';
@@ -28,7 +28,7 @@ function installation_spec() {
 	return array(
 		'specVersion'  => INSTALL_SPEC_VERSION,
 		'readOnly'     => true,
-		'summary'      => 'Subscribe to Personalisation Hub on AWS Marketplace and launch its CloudFormation template in the retailer\'s own AWS account. The stack builds an isolated VPC with an installer EC2 instance that serves a browser-based Installation Wizard. The wizard itself is out of scope for this spec.',
+		'summary'      => 'Subscribe to Personalisation Hub on AWS Marketplace and launch its CloudFormation template in the retailer\'s own AWS account. The stack builds an isolated VPC with an installer EC2 instance that serves a browser-based Installation Wizard. The runbook covers the wizard and everything after it.',
 		'humanApproval' => array(
 			'required' => true,
 			'steps'    => array( 'Accepting the AWS Marketplace subscription terms', 'Accepting the end user licence agreement (EULA)', 'Approving the CloudFormation IAM-capabilities acknowledgement' ),
@@ -162,14 +162,14 @@ function installation_spec() {
 			),
 			'support' => array( 'email' => 'support@personalisationhub.com', 'helpCentre' => HELP_BASE . '/support/home', 'videoWalkthrough' => 'https://www.youtube.com/watch?v=DjFYzLK4E24' ),
 			'teardown' => array(
+				'If the Installation Wizard already created the platform, first remove its resources through the platform\'s own lifecycle controls or contact support: the stack alone does not own them',
 				'Delete the CloudFormation stack in the AWS console (this also cancels usage billing; there are no refunds)',
-				'If the Installation Wizard already created the platform, remove its resources through the platform\'s own lifecycle controls or contact support first: the stack alone does not own them',
 				'Confirm in the console that the stack is DELETE_COMPLETE and the VPC and installer instance are gone',
 			),
 			'teardownStatus' => 'partly-confirmed',
-			'teardownNote'   => 'Deleting the stack is the documented way to cancel. A full, verified teardown sequence for a completed wizard install is not published yet.',
+			'teardownNote'   => 'The Marketplace listing gives deleting the stack as the way to cancel; the Help Centre says cancellation is managed through AWS Marketplace. Do both. A full, verified teardown sequence for a completed wizard install is not published yet.',
 		),
-		'handOff'      => 'The Installation Wizard runs in the retailer\'s own AWS environment and is completed by a browser agent there. It is out of scope for this spec and handled separately. Stop at the EC2InstancePublicURL output.',
+		'handOff'      => 'This spec stops at the EC2InstancePublicURL output. The Installation Wizard runs in the retailer\'s own AWS environment; the wizard, DNS, set-up and first screen are in the runbook, ' . PH_AE_SITE . '/agents/aws-free-trial.md. The customer types their own passwords.',
 		'unconfirmed'  => array(
 			'CloudFormation template URL',
 			'least-privilege IAM policy JSON',
@@ -179,7 +179,7 @@ function installation_spec() {
 			'health-check endpoint',
 			'single estimated running-cost figure',
 		),
-		'source'       => 'AWS Marketplace listing ' . FREE_TRIAL_URL . ' (checked 4 Nov 2026) and the Personalisation Hub Help Centre install articles.',
+		'source'       => 'AWS Marketplace listing ' . FREE_TRIAL_URL . ' (checked 4 Nov 2026) and the Personalisation Hub Help Centre install articles. The set-up pack is read from those articles when this spec is asked for.',
 	);
 }
 
@@ -250,6 +250,15 @@ function installation_spec_md( array $s ) {
 	$md .= "\n" . $s['recovery']['teardownNote'] . ' Support: ' . $s['recovery']['support']['email'] . ' / ' . $s['recovery']['support']['helpCentre'] . "\n\n## Hand-off\n\n" . $s['handOff'] . "\n\n## Not yet confirmed\n\n";
 	foreach ( $s['unconfirmed'] as $x ) {
 		$md .= "- $x\n";
+	}
+	if ( isset( $s['runbook'] ) ) {
+		$md .= "\n## Runbook: from subscribing to the first screen\n\n" . runbook_brief_md( $s['runbook'] );
+	}
+	if ( isset( $s['setupPack'] ) ) {
+		$md .= "\n## Set-up pack\n\nCollect part A before the install starts and part B while it runs. The customer confirms each value. Secrets are never written down: record \"ready\" or \"missing\" only.\n";
+		foreach ( array( 'A' => 'before the install starts', 'B' => 'during the install' ) as $part => $when ) {
+			$md .= "\n### Part $part, $when\n\n" . setup_pack_table( array_values( array_filter( $s['setupPack'], function ( $p ) use ( $part ) { return $part === $p['part']; } ) ) );
+		}
 	}
 	return $md;
 }

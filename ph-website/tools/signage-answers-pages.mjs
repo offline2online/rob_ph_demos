@@ -11,12 +11,14 @@
 //   node ph-website/tools/signage-answers-pages.mjs apply --snapshots <dir>   DEPLOY ONLY: snapshot the live page, then write the edit
 //   node ph-website/tools/signage-answers-pages.mjs check                     the live page carries the current sections (exit 0) or not (exit 1)
 //
-// Five bands (SA_BANDS): the security section straight after the hero, above the features (ticket CxXjJCQ1xd1Wp6LxGYyW), and the other
-// four straight after "Digital Signage by Industry" (ph-ds-industries). The same ticket rewords the hero intro and takes out the two low
+// Four bands (SA_BANDS): the security section straight after the hero, above the features (ticket CxXjJCQ1xd1Wp6LxGYyW), and the other
+// three straight after "Digital Signage by Industry" (ph-ds-industries). The same ticket rewords the hero intro and takes out the two low
 // sections the security section replaces (sa_page_edit()); an intro or section that no longer reads as expected stops the edit. Each is found by its CSS id: a band that is
 // already there is replaced in place by the current text, and everything else on the page is left byte for byte as it is, so another
 // ticket's change to the page is kept. Three lower sections keep their heading and picture and have their text shortened to a summary that links
-// to the page that answers it (ticket 3Ik60BYnBoph6BMBAjpJ), so `apply` stops while a page the sections link to is not published.
+// to the page that answers it (ticket 3Ik60BYnBoph6BMBAjpJ), so `apply` stops while a page the sections link to is not published. A band the
+// page no longer has (SA_GONE: its two questions are on their industry pages, ticket PxgoOzIQBmniZYthvrew) is taken out while it still holds the
+// headings it had; a band someone has edited stops the edit.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -32,7 +34,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SITE = 'https://personalisationhub.com';
 
 let cache = null;
-/** { bands, help, sections } from signage-answers.php. */
+/** { bands, gone, help, sections, page } from signage-answers.php. */
 export function content() {
   cache ||= JSON.parse(execFileSync('php', [join(HERE, 'signage-content.php')], { encoding: 'utf8' }));
   return cache;
@@ -117,7 +119,7 @@ function sectionWidgets(s, n) {
   ];
 }
 
-const TITLES = { 'ph-ds-security': 'Answers: secure digital signage', 'ph-ds-answers': 'Answers: retail digital signage', 'ph-ds-ai': 'Answers: AI digital signage', 'ph-ds-formats': 'Answers: supermarkets and convenience', 'ph-ds-compare': 'Answers: CMS or platform' };
+const TITLES = { 'ph-ds-security': 'Answers: secure digital signage', 'ph-ds-answers': 'Answers: retail digital signage', 'ph-ds-ai': 'Answers: AI digital signage', 'ph-ds-compare': 'Answers: CMS or platform' };
 
 /** One top-level band holding its sections, each in its own inner container. */
 export function band(id) {
@@ -136,7 +138,7 @@ export function band(id) {
       _title: TITLES[id],
     },
     elements: all
-      .map((s, i) => [s, i - 1]) // the security section came later: the others keep the element ids they went live with
+      .map((s, i) => [s, s.n ?? i - 1]) // the security section came later and two have gone: the others keep the element ids they went live with
       .filter(([s]) => s.band === id)
       .map(([s, n]) => ({
         id: idFor(`${n}:c`),
@@ -194,6 +196,16 @@ export function applyEdits(input) {
       changes.push(`section "${title}" taken out (merged into #${SECURITY})`);
     }
   }
+  for (const [id, titles] of Object.entries(content().gone)) {
+    const i = data.findIndex((e) => cssId(e) === id);
+    if (i < 0) continue;
+    const had = headingsOf(data[i]);
+    if (JSON.stringify(had) !== JSON.stringify(titles)) problems.push(`band #${id} no longer holds only the questions that moved (${had.join(' ')}): look at the page first`);
+    else {
+      data.splice(i, 1);
+      changes.push(`#${id} taken out (its questions are on their industry pages)`);
+    }
+  }
   for (const [id, s] of Object.entries(summaries)) {
     const e = find(data, id);
     if (!e) continue;
@@ -238,11 +250,13 @@ const wordsOf = (e, out = []) => {
   for (const k of e.elements || []) wordsOf(k, out);
   return out;
 };
-/** True when the data carries every band with the current text. Elementor may add settings when it saves, so the text is compared, not the JSON. */
+/** The headings in an element, in order. */
+const headingsOf = (e) => [...(e.widgetType === 'heading' ? [String(e.settings.title || '')] : []), ...(e.elements || []).flatMap(headingsOf)];
+/** True when the data carries every band with the current text, and none the page no longer has. Elementor may add settings when it saves, so the text is compared, not the JSON. */
 export function isApplied(data) {
   const { hero, merged, summaries } = content().page;
   const intro = find(data, hero.id);
-  if (!intro || intro.settings.editor !== `<p>${hero.new}</p>` || data.some((e) => e.id in merged)) return false;
+  if (!intro || intro.settings.editor !== `<p>${hero.new}</p>` || data.some((e) => e.id in merged || cssId(e) in content().gone)) return false;
   if (Object.entries(summaries).some(([id, s]) => { const e = find(data, id); return e && e.settings.editor !== summaryHtml(s.new); })) return false;
   return content().bands.every((id) => {
     const b = data.find((e) => cssId(e) === id);

@@ -82,8 +82,8 @@ ok( strpos( $main, "'/faq-entries.php'" ) < strpos( $main, "'/faq-answers.php'" 
 ok( ! preg_match( '/wp_insert_post|wp_update_post|update_post_meta|wp_delete_post/', $src ), 'it never writes a post' );
 ok( ! preg_match( '/add_filter\(\s*\'the_content\'/', $src ) && false !== strpos( $src, 'ind_answers_doc_id( $content )' ), 'it fills the page\'s own Elementor document only' );
 ok( ! preg_match( '/US\$|\bCPM\b|OpenRTB|per cent|\d+%\s+of/i', $src ), 'no answer text, price or figure in the snippet: it all comes from the question bank' );
-ok( array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270 ) === FAQ_ANSWERS_PAGES, 'the four owner pages' );
-ok( array( '/industries/pharmacy/' => 'Industries' ) === FAQ_ANSWERS_HEADINGS && 1 === substr_count( (string) require $dir . '/llms.php', "\n## Industries\n" ), 'the pharmacy page\'s lines go under Industries, which llms.php has once' );
+ok( array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270, '/industries/grocery/' => 9986, '/industries/convenience/' => 9845 ) === FAQ_ANSWERS_PAGES, 'the six owner pages' );
+ok( array( '/industries/pharmacy/' => 'Industries', '/industries/grocery/' => 'Industries', '/industries/convenience/' => 'Industries' ) === FAQ_ANSWERS_HEADINGS && 1 === substr_count( (string) require $dir . '/llms.php', "\n## Industries\n" ), 'the pharmacy, grocery and convenience pages\' lines go under Industries, which llms.php has once' );
 ok( false !== strpos( $src, "add_action( 'elementor/query/' . FAQ_QUERY_ID, \$faq_answers_skip, 20 )" ) && false !== strpos( $src, '}, 98 );' ), 'the loop skips the sections on both of its query routes' );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/faq-answers-glue.php' ) . ' 2>&1', $gl_out, $gl_rc );
 ok( 0 === $gl_rc, 'the WordPress side (faq-answers-glue.php): ' . implode( ' ', $gl_out ) );
