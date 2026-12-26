@@ -1450,6 +1450,120 @@ async function main() {
   await check("A non-admin can list a skill's history (the Skills page query)", "allow", () =>
     getDocs(query(collection(as(MEMBER), "docRevisions"), where("skillId", "==", "sk1"), where("target", "==", "skill"))));
 
+  // ── The 1,000-expression limit, on a ticket that carries every optional field ──
+  // 26 Dec 2026: an admin could not archive, edit, comment on, approve or fail a
+  // ticket. The rule ran out of expressions, which a browser sees as permission
+  // denied, and the bare fixtures above never came near the limit. So: every
+  // allowed write again on a full ticket, then once more with the rules padded.
+  const FULL = Object.assign({}, ITEM, {
+    previewUrl: "https://x.example/a", model: "advanced", modelAuto: true, dependsOnItemIds: ["a", "b"], targetQuestionIds: ["q1"], epicKey: "PH-12",
+    boardOwnerEmail: "sam@ph.example", ownerEmail: "sam@ph.example", needsProductOwnerTest: true, routedApproverEmail: "pat@ph.example",
+    notes: [{ text: "x" }], mergeCommit: "abc1234", deployCommit: "abc1234", testVersion: "1.5.1",
+  });
+  const PAT = { uid: "pat", claims: { email: "pat@ph.example", email_verified: true } };
+  const BOT_UNVERIFIED = { uid: "botunverified", claims: Object.assign({}, BOT.claims, { email_verified: false }) };
+  const OVER_LIMIT = /maximum of 1000 expressions[^,]*$/;
+  const seedFull = (over) => env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "backlogItems/iFull"), Object.assign({}, FULL, over));
+    await setDoc(doc(ctx.firestore(), "consoleUsers/pat@ph.example"), { email: "pat@ph.example", role: "editor" });
+  });
+  const aNote = () => arrayUnion({ author: "x", text: "a comment", at: new Date() });
+  // The writes public/js/app.js makes, each from the status it is made in.
+  const FULL_WRITES = {
+    archive: ["published-live", () => ({ status: "archived", archivedAt: serverTimestamp() })],
+    restore: ["archived", () => ({ status: "published-live", updatedAt: serverTimestamp() })],
+    edit: ["backlog", () => ({ title: "New title", desc: "New words", type: "bug", category: "Rules", updatedAt: serverTimestamp() })],
+    "comment on": ["ready-for-testing", () => ({ notes: aNote(), updatedAt: serverTimestamp() })],
+    approve: ["ready-for-testing", (who) => ({ status: "ready-to-publish", approvedByEmail: who.claims.email, approvedAt: serverTimestamp(), updatedAt: serverTimestamp() })],
+    fail: ["ready-for-testing", () => ({ status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text: "broken", action: "failed-testing" }, notes: aNote(), updatedAt: serverTimestamp() })],
+    schedule: ["backlog", (who) => ({ scheduledBuildAt: new Date(), scheduledBuildBy: who.claims.email, schedulePaused: false, updatedAt: serverTimestamp() })],
+  };
+  const writeFull = async (who, write, patch) => {
+    const [status, fields] = FULL_WRITES[write];
+    await seedFull({ status });
+    return updateDoc(doc(as(who), "backlogItems/iFull"), patch || fields(who));
+  };
+  // A refusal has to be the rule's answer, not the limit's: an over-limit rule
+  // denies everyone, which would make every "cannot" below pass for nothing.
+  const refusedByRule = async (run) => {
+    try { return await run(); } catch (err) {
+      if (OVER_LIMIT.test(String(err.message).trim())) throw new Error("refused by the expression limit, not by the rule");
+      throw err;
+    }
+  };
+  const newFull = (who) => {
+    const d = Object.assign({}, FULL, { status: "backlog", boardOwnerEmail: who.claims.email, ownerEmail: who.claims.email });
+    for (const f of ["routedApproverEmail", "mergeCommit", "deployCommit", "testVersion"]) delete d[f];
+    return d;
+  };
+  // Removed first: a ticket left by an earlier case would make this an update.
+  const fileFull = async (who, ticket) => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), "backlogItems/iFullNew")));
+    return setDoc(doc(as(who), "backlogItems/iFullNew"), ticket);
+  };
+  const FULL_ALLOWED = [
+    ...["archive", "restore", "edit", "comment on", "approve", "fail"].map((w) => ["A User Management admin (no owner claim)", TEAM_ADMIN, w]),
+    ["The account owner (claim)", HUMAN, "archive"],
+    ["The ticket's owner", MEMBER, "archive"], ["The ticket's owner", MEMBER, "edit"], ["The ticket's owner", MEMBER, "schedule"],
+    ["The routed approver", PAT, "approve"], ["The routed approver", PAT, "fail"],
+    ["The board automation", BOT, "comment on"], ["The board automation", BOT, "fail"],
+  ];
+  const fullTicketAllowed = async (suffix) => {
+    for (const [name, who, write] of FULL_ALLOWED) await check(`Full ticket: ${name} can ${write} it${suffix}`, "allow", () => writeFull(who, write));
+    for (const [name, who] of [["An editor", MEMBER], ["A User Management admin", TEAM_ADMIN]]) {
+      await check(`Full ticket: ${name} can file one${suffix}`, "allow", () => fileFull(who, newFull(who)));
+      await check(`Full project: ${name} can rename it${suffix}`, "allow", () => updateDoc(doc(as(who), "projects/pFull"), { name: "Renamed" }));
+      await check(`Full project: ${name} can edit its Docs page fields${suffix}`, "allow", () =>
+        updateDoc(doc(as(who), "projects/pFull"), { type: "Platform", description: "New", artifactUrl: "https://claude.ai/y", ownedPaths: ["b/"], requiredConnectors: ["y"], releaseId: "rLive" }));
+      await check(`Full project: ${name} can click Ready for Dev${suffix}`, "allow", () =>
+        updateDoc(doc(as(who), "projects/pFull"), { notifyRequestedAt: serverTimestamp(), notifyRequestedByEmail: who.claims.email }));
+    }
+    await check(`Full project: A User Management admin can click Deploy to Main${suffix}`, "allow", () =>
+      updateDoc(doc(as(TEAM_ADMIN), "projects/pFull"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "ada@ph.example" }));
+  };
+  await fullTicketAllowed("");
+  for (const [name, who] of [["A viewer", VIEWER], ["A stranger", STRANGER], ["A disabled member", DISABLED], ["An editor who doesn't own it", SPARSE],
+    ["The automation's address, unverified,", BOT_UNVERIFIED]]) {
+    for (const write of ["archive", "restore", "edit", "comment on", "approve", "fail"]) {
+      await check(`Full ticket: ${name} cannot ${write} it`, "deny", () => refusedByRule(() => writeFull(who, write)));
+    }
+  }
+  await check("The automation's address, unverified, cannot file a ticket", "deny", () =>
+    refusedByRule(() => fileFull(BOT_UNVERIFIED, newFull(MEMBER))));
+  await check("Full ticket: its owner cannot approve it", "deny", () => refusedByRule(() => writeFull(MEMBER, "approve")));
+  await check("Full ticket: its routed approver cannot archive it", "deny", () => refusedByRule(() => writeFull(PAT, "archive")));
+  await check("Full ticket: its routed approver cannot edit it in Ready for Testing", "deny", () =>
+    refusedByRule(() => writeFull(PAT, "comment on", { title: "New title" })));
+  for (const [name, who] of [["An admin", TEAM_ADMIN], ["The account owner", HUMAN], ["Its owner", MEMBER]]) {
+    await check(`Full ticket: ${name} cannot change a pipeline field`, "deny", () => refusedByRule(() => writeFull(who, "archive", { deployCommit: "bad0000" })));
+  }
+  await check("Full project: an editor cannot change its member list", "deny", () =>
+    refusedByRule(() => updateDoc(doc(as(MEMBER), "projects/pFull"), { memberEmails: ["sam@ph.example"] })));
+
+  // The headroom guard. A list literal costs one expression an element, so
+  // rules padded with 150 of them still allow a write only if it had 150 to
+  // spare. If a case here fails, something added to these rules costs too much:
+  // bind what is read more than once with `let`; don't lower the number.
+  const HEADROOM = 150;
+  const PADDED = ["allow update: if isValidItemCommon()", "allow create: if isValidItemCommon()", "allow update: if projectUpdateOk()"];
+  const padRules = (n) => PADDED.reduce((text, anchor) => {
+    // Exactly one match, or a reworded rule would leave this testing nothing.
+    if (text.split(anchor).length !== 2) throw new Error(`headroom guard: "${anchor}" must appear exactly once in firestore.rules`);
+    const padded = text.replace(anchor, anchor.replace(" if ", ` if [${Array(n).fill(1).join(",")}].size() == ${n} && `));
+    if (padded === text) throw new Error(`headroom guard: "${anchor}" was not padded`);
+    return padded;
+  }, RULES);
+  const useRules = async (rules) => {
+    await env.cleanup();
+    env = await initializeTestEnvironment({ projectId: "demo-backlog-tracker", firestore: { rules, host: "127.0.0.1", port: 8080 } });
+  };
+  await useRules(padRules(HEADROOM));
+  await fullTicketAllowed(` with ${HEADROOM} expressions to spare`);
+  // And the padding does count: with the whole limit spent, nothing passes.
+  await useRules(padRules(1000));
+  await check("Headroom guard: rules padded past the limit refuse an admin's archive", "deny", () => writeFull(TEAM_ADMIN, "archive"));
+  await useRules(RULES);
+
   await env.cleanup();
 
   const failed = results.filter((r) => !r.ok);
