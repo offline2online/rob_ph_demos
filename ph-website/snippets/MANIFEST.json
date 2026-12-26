@@ -432,23 +432,25 @@
   {
     "id": 10116,
     "title": "PH Blog",
-    "version": "1.1.1",
+    "version": "1.3.1",
     "folder": "ph-blog",
     "live": {
       "matchesRepo": true,
-      "checked": "2026-12-12",
-      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+      "liveVersion": "1.3.1",
+      "checked": "2026-12-26",
+      "note": "Live is 1.3.1 (main.php VER), the same as the repo: all four live files equal the repo files (abilities.php 33,803 bytes, blog.css 21,281, blog.js 6,535, main.php 27,471; no __ID__ in this snippet). Until 26 Dec 2026 this entry still listed the files as they were on 12 Dec 2026 (abilities.php 16,475, blog.css 20,928, main.php 25,592), older than both the repo and the site; bytes and sha256 were regenerated from the repo files for ticket eI0RKVKv3vLjapIhrO6C. The README records 1.3.0 as deployed on 21 Dec 2026 and 1.3.1 on 22 Dec 2026 (\"Blog approvals carry a no-login preview link\").",
+      "how": "angie-list-snippets as ph-mcp at 10:36 UTC on 26 Dec 2026, and every file read with angie-get-snippet-file at 10:37 UTC and compared byte for byte (sha256) with the repo file at main be29732c: equal, all four files"
     },
     "files": [
       {
         "name": "abilities.php",
-        "bytes": 16475,
-        "sha256": "57831653a2e601994eb44cb1bbaa9b39802f28b57e91fd370aab031c4933fc6a"
+        "bytes": 33803,
+        "sha256": "f7c161361f45f80c7b36f751c2880a21d448ea1e61a04ff2749539bae1b585cd"
       },
       {
         "name": "blog.css",
-        "bytes": 20928,
-        "sha256": "e99f959f44b46c7e1de9b342f874e3a01fd307d21a1b723e6aa96180607b46bf"
+        "bytes": 21281,
+        "sha256": "b778a082ca7e278b77ea654a767697954d11f4003dbd09b1f0a1a198c7276107"
       },
       {
         "name": "blog.js",
@@ -457,8 +459,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 25592,
-        "sha256": "f166f5880d748e9acc8ce98f500c1adec9ceca4bdf07eca906f5eac76737cb2f"
+        "bytes": 27471,
+        "sha256": "d8d4d7fb8076a54c49ee9eac8149d2f9392f2e530522be326ddcda5b6251a8e5"
       }
     ]
   },
@@ -487,14 +489,16 @@
     "folder": "ph-support-centre",
     "live": {
       "matchesRepo": true,
-      "checked": "2026-12-12",
-      "how": "sizes from angie-list-snippet-files (ph-mcp cannot run PHP, so PHP files cannot be hashed on the server); public .js/.css files hashed from /wp-content/angie-snippets/prod/snippet-<id>/"
+      "liveVersion": "1.4.3",
+      "checked": "2026-12-26",
+      "note": "Live is 1.4.3 (main.php VER), the same as the repo: all four live files equal the repo files (main.php 86,378 bytes, sc-template.php 703, sc.css 21,152, sc.js 16,759; no __ID__ in this snippet). Until 26 Dec 2026 this entry still listed main.php at 86,300 bytes, older than both the repo and the site; bytes and sha256 were regenerated from the repo files for ticket eI0RKVKv3vLjapIhrO6C.",
+      "how": "angie-list-snippets as ph-mcp at 10:36 UTC on 26 Dec 2026, and every file read with angie-get-snippet-file at 10:37 UTC and compared byte for byte (sha256) with the repo file at main be29732c: equal, all four files"
     },
     "files": [
       {
         "name": "main.php",
-        "bytes": 86300,
-        "sha256": "5694a6a21b60c4ecb8b2a57e63fb52bba65423320d2b652da2925a6331a7787a"
+        "bytes": 86378,
+        "sha256": "486a184fa71bacf9319f9bc5ce8e008550fdecb47ddce5425b997b50ea30355e"
       },
       {
         "name": "sc-template.php",
@@ -870,21 +874,30 @@
     }
   },
   {
-    "id": null,
+    "id": 10925,
     "title": "PH Performance",
     "version": "1.0.0",
     "folder": "ph-performance",
+    "placeholder": {
+      "token": "__ID__",
+      "liveValue": "10925",
+      "note": "Repo files carry __ID__; live has it replaced by 10925. bytes/sha256 are the repo file, liveBytes/liveSha256 the live file."
+    },
     "files": [
       {
         "name": "main.php",
         "bytes": 17872,
-        "sha256": "7d48deaf0469d96cd99bf0aac6c76b8e9d9f5cb47574e2e7eb403b6748290a24"
+        "sha256": "7d48deaf0469d96cd99bf0aac6c76b8e9d9f5cb47574e2e7eb403b6748290a24",
+        "liveBytes": 17871,
+        "liveSha256": "8ddeafb841357bd0225815c78f537b0353bd71ed05d07c61fdff0b6cdc3f5dce"
       }
     ],
     "live": {
-      "matchesRepo": false,
-      "checked": "2026-12-14",
-      "note": "Not created on the site (written 14 Dec 2026, ticket 6ndI85v8VCwbIt1zgaDU)."
+      "matchesRepo": true,
+      "liveVersion": "1.0.0",
+      "checked": "2026-12-26",
+      "note": "Live on the site since 14 Dec 2026 as snippet 10925: created and published by the Deploy session clicked at 07:23 UTC on 14 Dec 2026 (ticket 6ndI85v8VCwbIt1zgaDU; WordPress shows the snippet created at 07:48:27 UTC), and the release merged to main as PR #746 at 08:16 UTC the same day. main.php is live at 17,871 bytes: the repo file (17,872) with __ID__ replaced by 10925, once. That deploy applied the snippet only: the hero crop was not made (the hero image file is not in the Media Library, so the phone hero stays as Elementor draws it) and the Elementor Performance settings were left for a person in wp-admin; see the README, \"Core Web Vitals: mobile speed\". This entry said \"Not created on the site\" until 26 Dec 2026 (ticket eI0RKVKv3vLjapIhrO6C).",
+      "how": "angie-list-snippets as ph-mcp at 10:36 UTC on 26 Dec 2026 (published, main.php 17,871 bytes), and main.php read back with angie-get-snippet-file at 10:37 UTC: byte for byte the repo file with __ID__ replaced by 10925 (sha256 compared here; ph-mcp cannot run PHP, so PHP files cannot be hashed on the server)"
     }
   }
 ]
