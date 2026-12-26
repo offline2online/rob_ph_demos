@@ -2944,6 +2944,18 @@ before this is exposed beyond the team. It is also what makes the
 Routine-fire automation possible without issuing it any credentials: the
 REST API is reachable with a plain `curl`, no service account needed.
 
+**Expression limit (26 Dec 2026).** Firestore refuses a request whose rules
+take more than 1,000 expressions, and the browser sees only "Missing or
+insufficient permissions". The `backlogItems` rules (`isValidItemCommon`,
+`itemWriterStanding`, `itemHumanUpdateOk`, `itemHumanCreateOk` and the
+approval helpers) therefore bind every value they read more than once with
+`let`, because a function call or argument is evaluated again at each use.
+Every allowed update of a ticket carrying every optional field keeps at least
+150 expressions spare. So do filing such a ticket and the `projects` update
+rule. `test/firestore-rules.test.js` holds this by running the same writes
+against rules padded with 150 expressions. A new item field or check has to
+fit within that; see `SECURITY-PERFORMANCE.md` → "A note on cost".
+
 ## Functional requirements — the board (`backlog-tracker/public/`)
 
 - **Realtime, not republish-based.** Every write is live for every open tab
