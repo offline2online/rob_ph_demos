@@ -19,7 +19,9 @@
 //                cleanup policy for the function images. Each step checks
 //                first (or is idempotent) and does nothing if it is already in
 //                place.
-//   3. deploy    firebase deploy of both functions codebases (config API, PH
+//   3. deploy    a check that this account may deploy every kind of function in
+//                the sources (checkDeployAccess), before anything is changed;
+//                firebase deploy of both functions codebases (config API, PH
 //                API proxy) on their own; then Hosting (the screen and admin),
 //                the Firestore rules and indexes and the media bucket's
 //                Storage rules; then a check that the site's API answers.
@@ -31,6 +33,8 @@
 //   --project <id>   Firebase project (default: .firebaserc "default", rob-ph-demos)
 //   --skip-setup     skip step 2 (CI does this: setup needs project-owner rights)
 //   --dry-run        print every command without running anything
+//   --check-access   only check that the signed-in account may deploy every kind
+//                    of function in the sources; changes nothing
 //   --help
 //
 // Credentials: your own `gcloud auth login` + `firebase login`, or in CI a
@@ -273,7 +277,84 @@ export const APIS = [
   "cloudtasks.googleapis.com", // Download MP4's worker is a Cloud Tasks queue function
   "iamcredentials.googleapis.com", // ...and signs its one-hour download links (signBlob)
   "cloudscheduler.googleapis.com", // pharmacyScreenTransactionOutbox: sales still pending to the PH Transaction API, every 5 min
+  "cloudresourcemanager.googleapis.com", // checkDeployAccess asks it which permissions the deploying account holds
 ];
+
+// What the account that runs `firebase deploy` needs beyond Cloud Functions Admin, by the kind of function in the
+// sources (the module a function's trigger is required from, `firebase-functions/v2/<kind>`). The CI account was
+// given its roles once, for HTTPS functions; the first queue function (26 Nov 2026, cloudtasks.queues.get) and the
+// first scheduled one (5 Dec 2026, cloudscheduler.jobs.update) each merged, then failed the deploy after the
+// functions had been updated and before Hosting was published. So the deploy now asks first (checkDeployAccess).
+// A kind that is not listed here fails `npm run check`, which the train's test run includes, so it is caught while
+// the ticket is in testing: add it with the role the Firebase CLI needs to deploy it, and have the project owner
+// grant that role, in the ticket that adds the function.
+// `permissions` are only the ones the Firebase CLI is known to use on a deploy (the two that failed, and the
+// get/create beside them), so the check never refuses a deploy that would have worked; `role` is what the owner grants.
+export const DEPLOY_ACCESS = {
+  https: null,
+  tasks: {
+    what: "queue functions (Cloud Tasks)",
+    role: "roles/cloudtasks.admin",
+    permissions: ["cloudtasks.queues.get", "cloudtasks.queues.create", "cloudtasks.queues.update"],
+  },
+  scheduler: {
+    what: "scheduled functions (Cloud Scheduler)",
+    role: "roles/cloudscheduler.admin",
+    permissions: ["cloudscheduler.jobs.get", "cloudscheduler.jobs.create", "cloudscheduler.jobs.update"],
+  },
+};
+// firebase-functions modules that define no function.
+const NOT_A_TRIGGER = new Set(["logger", "params", "v2", "v2/options", "v2/core"]);
+// The account CI deploys with (README "Continuous deploy"); the owner's setup grants it the roles above.
+export const CI_ACCOUNT = "pharmacy-screen-ci";
+
+// The kinds of function in the sources, from their text: every `firebase-functions/v2/<kind>` a file requires or
+// imports. Nothing is executed, so the sources may be a branch that has not been reviewed yet.
+export function functionKinds(root = ROOT) {
+  const kinds = new Set();
+  const walk = (dir) => {
+    for (const n of readdirSync(dir, { withFileTypes: true })) {
+      if (n.name === "node_modules" || n.name === "test" || n.name.startsWith(".")) continue;
+      const file = join(dir, n.name);
+      if (n.isDirectory()) walk(file);
+      else if (/\.(c|m)?js$/.test(n.name)) {
+        for (const m of readFileSync(file, "utf8").matchAll(/["']firebase-functions\/([\w/-]+)["']/g)) {
+          if (!NOT_A_TRIGGER.has(m[1])) kinds.add(m[1].replace(/^v2\//, ""));
+        }
+      }
+    }
+  };
+  for (const src of FUNCTION_SOURCES) walk(join(root, src));
+  return [...kinds].sort();
+}
+
+// What deploying those kinds needs: the roles and permissions, and any kind DEPLOY_ACCESS does not know.
+export function deployAccessNeeds(kinds) {
+  const unknown = kinds.filter((k) => !(k in DEPLOY_ACCESS));
+  const needs = kinds.map((k) => DEPLOY_ACCESS[k]).filter(Boolean);
+  return { unknown, needs, permissions: needs.flatMap((n) => n.permissions) };
+}
+
+// The access check's verdict, from the kinds and the permissions the account holds (null: it could not be asked).
+//   ok       every permission is held
+//   unknown  the account could not be asked (the API is off, or the call failed): the deploy carries on as before
+//   missing  a role is missing, or a kind is not in DEPLOY_ACCESS: nothing is deployed
+export function deployAccessVerdict(kinds, granted, { project, account } = {}) {
+  const { unknown, needs } = deployAccessNeeds(kinds);
+  if (unknown.length) {
+    return { state: "missing", message: `A new kind of function is in the sources: firebase-functions/v2/${unknown.join(", firebase-functions/v2/")}. Add it to DEPLOY_ACCESS in scripts/deploy.mjs with the role the Firebase CLI needs to deploy it, and have the project owner grant that role to the deploy account, before this merges.` };
+  }
+  if (!granted) return { state: "unknown", message: "could not ask which permissions this account holds; carrying on" };
+  const lacking = needs.filter((n) => n.permissions.some((p) => !granted.includes(p)));
+  if (!lacking.length) return { state: "ok", message: needs.length ? `this account may deploy ${needs.map((n) => n.what).join(" and ")}` : "HTTPS functions only: nothing more is needed" };
+  const member = account ? `${/gserviceaccount\.com$/.test(account) ? "serviceAccount" : "user"}:${account}` : `serviceAccount:${CI_ACCOUNT}@${project}.iam.gserviceaccount.com`;
+  const lines = lacking.map((n) => `  gcloud projects add-iam-policy-binding ${project} --member=${member} --role=${n.role} --condition=None`);
+  return {
+    state: "missing",
+    lacking,
+    message: `This account may not deploy ${lacking.map((n) => n.what).join(" or ")}, which the functions now use (missing: ${lacking.flatMap((n) => n.permissions.filter((p) => !granted.includes(p))).join(", ")}). Nothing was deployed. The project owner runs this once, then the deploy is run again:\n${lines.join("\n")}\n(or \`npm run deploy\` without --skip-setup, whose setup grants them: docs/DEPLOYMENT.md → "What the CI account may do").`,
+  };
+}
 
 export function readTargets(projectId, root = ROOT) {
   const rc = JSON.parse(readFileSync(join(root, ".firebaserc"), "utf8"));
@@ -405,6 +486,13 @@ export function buildPlan({ project, site, bucket, skipSetup = false }) {
       label: `Add ${site}.web.app and ${site}.firebaseapp.com to Auth authorized domains`,
       args: { project, domains: [`${site}.web.app`, `${site}.firebaseapp.com`] },
     });
+    steps.push({
+      phase: "setup",
+      kind: "task",
+      task: "grantDeployAccess",
+      label: `Let the CI account (${CI_ACCOUNT}) deploy every kind of function in the sources`,
+      args: { project },
+    });
     // Setup, not deploy: the CI service account may not set it (it needs Artifact Registry Administrator), and
     // trying on every CI run only printed an error. The owner's run sets it once per region (idempotent); until
     // then the functions step ends in the cleanup-policy message, which functionsDeployOutcome lets through.
@@ -416,6 +504,13 @@ export function buildPlan({ project, site, bucket, skipSetup = false }) {
     });
   }
 
+  steps.push({
+    phase: "deploy",
+    kind: "task",
+    task: "checkDeployAccess",
+    label: "Check this account may deploy every kind of function in the sources (before anything is changed)",
+    args: { project },
+  });
   steps.push({
     phase: "deploy",
     kind: "task",
@@ -534,9 +629,44 @@ export async function checkApi({ site, origin = `https://${site}.web.app`, fetch
   throw new Error(`The site's API does not answer after the deploy: ${last}. The editor and screens cannot load data until this is fixed.`);
 }
 
+// The permissions of `wanted` that the signed-in account holds on the project, or null when that can't be asked.
+async function heldPermissions(project, wanted) {
+  if (!wanted.length) return [];
+  try {
+    const r = await googleApi("POST", `https://cloudresourcemanager.googleapis.com/v1/projects/${project}:testIamPermissions`, project, { permissions: wanted });
+    return r.status === 200 ? r.json.permissions || [] : null;
+  } catch {
+    return null;
+  }
+}
+
+async function checkDeployAccess({ project, root = ROOT }) {
+  const kinds = functionKinds(root);
+  const { permissions } = deployAccessNeeds(kinds);
+  let account = "";
+  try { account = capture(["gcloud", "config", "get-value", "account"]); } catch { /* the message falls back to the CI account */ }
+  const verdict = deployAccessVerdict(kinds, await heldPermissions(project, permissions), { project, account });
+  if (verdict.state === "missing") throw new Error(verdict.message);
+  if (verdict.state === "unknown") console.warn(`   ! ${verdict.message}`);
+  return verdict.message;
+}
+
 const TASKS = {
   async checkApi(args) {
     return checkApi(args);
+  },
+  async checkDeployAccess(args) {
+    return checkDeployAccess(args);
+  },
+  async grantDeployAccess({ project }) {
+    const sa = `${CI_ACCOUNT}@${project}.iam.gserviceaccount.com`;
+    if (!run(["gcloud", "iam", "service-accounts", "describe", sa, `--project=${project}`], { quiet: true })) return `no ${sa} in this project: nothing to grant`;
+    const { needs } = deployAccessNeeds(functionKinds().filter((k) => k in DEPLOY_ACCESS));
+    for (const n of needs) {
+      const ok = run(["gcloud", "projects", "add-iam-policy-binding", project, `--member=serviceAccount:${sa}`, `--role=${n.role}`, "--condition=None", "--quiet"], { quiet: true });
+      if (!ok) throw new Error(`could not grant ${n.role} to ${sa}`);
+    }
+    return needs.length ? `granted ${needs.map((n) => n.role).join(", ")} (idempotent)` : "HTTPS functions only: nothing to grant";
   },
   async stage() {
     return stage();
@@ -646,13 +776,14 @@ function show(cmd) {
 }
 
 export function parseArgs(argv) {
-  const opts = { project: undefined, skipSetup: false, dryRun: false, help: false };
+  const opts = { project: undefined, skipSetup: false, dryRun: false, help: false, checkAccess: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--project") opts.project = argv[++i];
     else if (a.startsWith("--project=")) opts.project = a.slice(10);
     else if (a === "--skip-setup") opts.skipSetup = true;
     else if (a === "--dry-run") opts.dryRun = true;
+    else if (a === "--check-access") opts.checkAccess = true;
     else if (a === "--help" || a === "-h") opts.help = true;
     else throw new Error(`Unknown option ${a}`);
   }
@@ -662,10 +793,15 @@ export function parseArgs(argv) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   if (opts.help) {
-    console.log("Usage: npm run deploy -- [--project <id>] [--skip-setup] [--dry-run]");
+    console.log("Usage: npm run deploy -- [--project <id>] [--skip-setup] [--dry-run] [--check-access]");
     return;
   }
   const t = readTargets(opts.project);
+  if (opts.checkAccess) {
+    console.log(`Pharmacy Screen → may this account deploy to ${t.project}?`);
+    console.log(`   ${await checkDeployAccess({ project: t.project })}`);
+    return;
+  }
   const plan = buildPlan({ ...t, skipSetup: opts.skipSetup });
   console.log(`Pharmacy Screen → Firebase project ${t.project} (site ${t.site}, media bucket ${t.bucket})${opts.dryRun ? " — dry run" : ""}`);
 
