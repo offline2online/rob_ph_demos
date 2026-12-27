@@ -1165,7 +1165,7 @@ const scenarios = [
       await c.click(".project-docs-btn", "Project Settings");
       await c.visible("#docs-page");
       // Overview is the landing tab; the document list is on its own tab.
-      assert.deepEqual(await c.page.evaluate(() => [...document.querySelectorAll("#docs-tabs .docs-tab")].map((b) => b.dataset.tab)), ["general", "ownership", "readme", "requirements", "documents", "interfaces", "revisions"]);
+      assert.deepEqual(await c.page.evaluate(() => [...document.querySelectorAll("#docs-tabs .docs-tab")].map((b) => b.dataset.tab)), ["general", "readme", "requirements", "documents", "interfaces", "revisions"]);
       assert.equal(await c.page.evaluate(() => getComputedStyle(document.getElementById("docs-extra-docs-list").closest(".docs-block")).display), "none", "Documents block is hidden on Overview");
       await c.page.click('#docs-tabs [data-tab="documents"]');
       await c.visible("#docs-extra-docs-list");
@@ -1190,60 +1190,6 @@ const scenarios = [
       await c.visible("#docs-interfaces-list .docs-list-search");
       await c.page.click('#docs-tabs [data-tab="revisions"]');
       await c.visible("#docs-revisions-list .docs-list-search");
-    },
-  },
-  {
-    name: "Ownership: a project's section lists what the code owners file says, read-only",
-    seed: () => {
-      const s = seed();
-      s.docs.projects = { ezm0maxN6hmtogaW5M2P: { name: "PH Website", createdAt: t(T0), deployBranch: "deploy/ph-website", repoFolder: "ph-website", ownedPaths: ["stale/"] } };
-      s.docs.backlogItems = { w1: { projectId: "ezm0maxN6hmtogaW5M2P", title: "A page", desc: "Change a page", type: "feature", category: "PH Website", status: "backlog", createdAt: t(T0 + 1), updatedAt: t(T0 + 1) } };
-      return s;
-    },
-    async run(c) {
-      const { ownershipRows } = await import("../../public/js/ownership-view.js");
-      await c.boardReady();
-      await c.openMenu();
-      await c.click(".project-docs-btn", "Project Settings");
-      await c.visible("#docs-page");
-      await c.page.click('#docs-tabs [data-tab="ownership"]');
-      await c.visible("#docs-ownership-list");
-      await c.page.waitForSelector("#docs-ownership-list .ag-center-cols-container .ag-row", { timeout: 8000 });
-      const want = ownershipRows("ezm0maxN6hmtogaW5M2P").map((r) => r.path).sort();
-      const shown = () => c.page.$$eval('#docs-ownership-list .ag-center-cols-container [col-id="path"] code', (els) => els.map((e) => e.textContent).sort());
-      // The grid draws its rows a few at a time.
-      await until(async () => (await shown()).length >= want.length, "every row to be drawn");
-      assert.deepEqual(await shown(), want, "every path in the code owners file, and nothing from the project's old list");
-      await c.waitText("#docs-ownership-summary", "Backlog Tracker & FAQs", "names who it shares with");
-      assert.equal(await c.page.$$eval("#docs-ownership-list textarea, #docs-ownership-list button, #docs-owned-paths-input", (els) => els.length), 0, "nothing to edit");
-      assert.equal(await c.page.getAttribute('#docs-page a[href="#doc/ph-code-ownership"]', "href"), "#doc/ph-code-ownership");
-      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the page does not scroll sideways");
-      await c.page.fill("#docs-ownership-list .docs-list-search", "visibility");
-      await c.page.waitForFunction(() => { const r = [...document.querySelectorAll('#docs-ownership-list .ag-center-cols-container [col-id="path"] code')]; return r.length > 0 && r.every((e) => e.textContent.includes("visibility")); }, null, { timeout: 5000 });
-    },
-  },
-  {
-    name: "Split by owner: both tickets show the dependency, and a queued one names the other project's ticket",
-    seed: () => {
-      const s = seed();
-      const child = "s0AbCdEfGhIjKlMnOpQr";
-      s.docs.projects.p2 = { name: "Other Project", createdAt: t(T0 + 1), deployBranch: "deploy/other" };
-      s.docs.backlogItems = {
-        w1: { projectId: PID, title: "Page and tool", desc: "Do both", type: "feature", category: "HQ Admin", status: "backlog", dependsOnItemIds: [child], dependsOnSource: "build", createdAt: t(T0 + 1), updatedAt: t(T0 + 1) },
-        [child]: { projectId: "p2", title: "Page and tool (Other Project part)", desc: "The tool", type: "feature", category: "HQ Admin", status: "backlog", requiredByItemIds: ["w1"], splitFrom: { itemId: "w1", title: "Page and tool", projectId: PID, projectName: "Demo Project", at: "intake" }, createdAt: t(T0 + 2), updatedAt: t(T0 + 2) },
-        q1: { projectId: "p2", title: "Same file later", desc: "Same file", type: "feature", category: "HQ Admin", status: "backlog", queuedAfter: { itemId: "w1", title: "Page and tool", crossProject: true, projectId: PID, projectName: "Demo Project", paths: ["CLAUDE.md"] }, createdAt: t(T0 + 3), updatedAt: t(T0 + 3) },
-      };
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      const chip = (label) => c.page.evaluate((l) => [...document.querySelectorAll(".order-chip")].map((e) => ({ text: e.textContent.replace(/\s+/g, " ").trim(), title: e.title })).find((e) => e.text.includes(l)) || null, label);
-      await c.page.waitForFunction(() => document.querySelectorAll(".order-chip").length >= 3, null, { timeout: 8000 });
-      assert.match((await chip("After:")).text, /After: Page and tool \(Other Project part\)/);
-      assert.match((await chip("Needed by:")).text, /Needed by: Page and tool · Demo Project/);
-      const queued = await chip("Queued:");
-      assert.match(queued.text, /Queued: builds after Page and tool/);
-      assert.match(queued.title, /\(Demo Project\) was filed first and heads for the same files: CLAUDE\.md/);
     },
   },
   {

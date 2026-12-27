@@ -1,8 +1,8 @@
 // Tests the REAL public/js/train-overlap.js (wPoSOXfp8Em06Vzp3Cz7) — plain
 // ESM, no Firebase, no DOM: the shared-files and owned-paths chips, the
-// project header line and the queued hint.
+// project header line, the queued hint and the Docs page's owned-paths parser.
 import assert from "node:assert/strict";
-import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML } from "../public/js/train-overlap.js";
+import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "../public/js/train-overlap.js";
 
 const shared = { projectId: "pK", projectName: "Staff Kanban", paths: ["backlog-tracker/MCP.md"], conflictPaths: [], conflict: false };
 const conflict = { projectId: "pW", projectName: "PH Website", paths: ["a.html"], conflictPaths: ["a.html"], conflict: true };
@@ -35,5 +35,12 @@ assert.match(header, /train-shared-hint-warn/);
 assert.equal(deployQueuedHintHTML({ trainHold: "tests-running" }), "");
 assert.match(deployQueuedHintHTML({ trainHold: "queued", trainNote: "Queued behind Staff Kanban's deploy; starts by itself when that merges." }), /Queued behind Staff Kanban&#39;s deploy; starts by itself when that merges\./);
 assert.match(deployQueuedHintHTML({ trainHold: "queued" }), /Queued behind another project&#39;s deploy/);
+
+// Owned paths parser.
+assert.deepEqual(parseOwnedPaths(" backlog-tracker/\nfaq/\n\nCLAUDE.md\nfaq/ "), { paths: ["backlog-tracker/", "faq/", "CLAUDE.md"] });
+assert.deepEqual(parseOwnedPaths(""), { paths: [] });
+assert.ok(parseOwnedPaths("/etc/").error);
+assert.ok(parseOwnedPaths("a/../b").error);
+assert.ok(parseOwnedPaths(Array.from({ length: 31 }, (_, i) => `p${i}/`).join("\n")).error);
 
 console.log("train-overlap view: all assertions passed");

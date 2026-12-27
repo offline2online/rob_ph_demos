@@ -483,35 +483,11 @@ keeps its place. `version.js` conflicts on the `APP_VERSION` line resolve to
 main's line. A landed ticket records what it shares with other trains
 (`sharedWith`, chip "Also changed on <project>'s train", or "Conflicts with
 …" in the warning colour when `git merge-tree` of the tips conflicts) and
-another project's tests it changed (`foreignPaths`, chip "Changes <project>'s
-files"). Pure rules: `functions/deploy-queue.js`
+files another project owns (`foreignPaths`, `projects.ownedPaths`, chip
+"Changes <project>'s files"). Pure rules: `functions/deploy-queue.js`
 (`test/deploy-queue.test.js`); view: `public/js/train-overlap.js`
 (`test/train-overlap-view.test.mjs`). REQUIREMENTS.md → "Late arrivals",
 "Deploy queue", "Shared files between trains".
-
-**Code ownership (26 Dec 2026, 2WFBsUXFivYcDuOvTRXA).** `.github/CODEOWNERS`
-names the one project that owns each path, and who else may change it
-(`shared:`). To change ownership, edit that file, run
-`node backlog-tracker/scripts/gen-code-owners.js` and commit what it writes
-(`code-owners.json` beside `functions/ownership.js`, `public/js/code-owners.js`
-and `OWNERSHIP.md`).
-- A ticket that names another project's file is split when it is filed; the
-  owner's part is a ticket there and the original builds after it. One heading
-  for the same file as an earlier ticket in another project queues behind it.
-- A build that still changes another project's file does not land: that part is
-  re-filed on the owner with its diff (`backlogItems/{part}/pipeline/proposed`)
-  and the ticket waits for it. Tests alone, shared paths and unowned paths land.
-- When a release lands, every other open deploy branch gets main merged in at
-  once (`syncOpenTrains`); a clash shows on that project then, not at its deploy.
-- Each release adds what it created or what a second project touched to the file,
-  in the commit beside the version bump.
-
-A split ticket whose part should not have been split off: archive the part (the
-original is released), or add the project to `shared:` for that path. Rules:
-`functions/ownership.js`; automation: `scripts/ownership-automation.js`; file
-format: `scripts/code-owners-lib.js`; view: `public/js/ownership-view.js`.
-Tests: `node test/ownership.test.js`, `ownership-automation.test.js`,
-`ownership-view.test.mjs`. REQUIREMENTS.md → "Code ownership".
 
 **A fix for the closing release (25 Dec 2026, PglMzjEGriViQfHEnC4k).** A
 Backlog ticket marked with the tickets it corrects on the closing release
@@ -3649,8 +3625,7 @@ Kanban is unaffected. See `REQUIREMENTS.md` → "Project freeze".
 
 A project's Docs page (**⋮ → Project Settings**) is split into PH-style tabs:
 **General** (type, program, release, description, repo folder, routine
-instructions, FAQ automation, demote), **Ownership** (the paths the project owns
-and shares, read-only from `.github/CODEOWNERS`), **README**, **Requirements**,
+instructions, FAQ automation, demote), **README**, **Requirements**,
 **Documents**, **Interfaces** and **Revisions**. README and Requirements open
 in a reading view rendered from Markdown (`public/js/docs-markdown.js` — HTML
 is escaped first, so document text can never become markup); **Edit** reveals
@@ -4518,12 +4493,6 @@ spec in `REQUIREMENTS.md` → "Dashboard — the console's landing page". Tests:
 `test/ui/console-click.test.mjs`.
 
 ## Documentation — the internal docs library (19 Nov 2026)
-
-**Engineering Process › Code ownership: which project owns which path**
-(`docArticles/ph-code-ownership`) is generated from `.github/CODEOWNERS` by the
-automation after each merge to main (`publishPage` in
-`scripts/ownership-automation.js`) and is read-only here. It may be moved to
-another section; the sync keeps it where it was put.
 
 **Support › Documentation** (`#documentation`, `#doc/<id>`, `#doc/<id>/edit`) is the team's
 internal product and technical documentation. It replaced the Confluence space

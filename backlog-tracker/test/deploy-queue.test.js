@@ -279,10 +279,9 @@ const PROJECTS = [
   { id: "mIPdOCAWevhrgD8g2tCZ", name: "Display Types & DSP Integration", repoFolder: "dsp-integration" },
 ];
 
-test("ownedPaths: the code owners file, else an explicit list, else the repo folder", () => {
+test("ownedPaths: explicit list, the three defaults, else the repo folder", () => {
   assert.deepStrictEqual(dq.ownedPathsOf({ id: "x", ownedPaths: ["a/", "b"] }), ["a/", "b"]);
-  assert.ok(dq.ownedPathsOf(PROJECTS[3]).includes("dsp-integration/"));
-  assert.deepStrictEqual(dq.ownedPathsOf({ id: "new", repoFolder: "new-app" }), ["new-app/"]);
+  assert.deepStrictEqual(dq.ownedPathsOf(PROJECTS[3]), ["dsp-integration/"]);
   assert.ok(dq.ownedPathsOf(PROJECTS[0]).includes("CLAUDE.md"));
   assert.ok(dq.ownedPathsOf(PROJECTS[1]).includes("backlog-tracker/public/js/kanban/"));
   assert.deepStrictEqual(dq.ownedPathsOf({ id: "y" }), []);
@@ -296,7 +295,7 @@ test("a patch changing another project's files is warned about, by the longest o
   assert.match(dq.foreignPathsNote(bt), /a warning, not a refusal/);
   // A Kanban ticket touching its own paths only: nothing.
   assert.deepStrictEqual(dq.foreignOwnedPaths(["kanban-staff-board/a", "backlog-tracker/public/css/kanban.css"], PROJECTS[1], PROJECTS), []);
-  // A file every project shares: nothing.
+  // A file nobody owns: nothing.
   assert.deepStrictEqual(dq.foreignOwnedPaths(["shared/interface-contract.md"], PROJECTS[2], PROJECTS), []);
 });
 
