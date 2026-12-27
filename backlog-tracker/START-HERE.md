@@ -12,8 +12,7 @@ are cut and what they are called is declared in
 `backlog-tracker/board-docs.json` and checked by
 `backlog-tracker/test/bt-handover-docs.test.js`.
 
-The board holds at most 20,000 characters per document, so a longer file
-is copied in parts, cut at its headings.
+A file over 20,000 characters is copied in parts, cut at its headings.
 
 ## Reading order
 
@@ -65,6 +64,7 @@ Every copy, by the exact name the console lists it under:
 - 6 — Brand market: Thailand · `backlog-tracker/promote/markets/thailand.md`
 - 6 — Brand market: United States · `backlog-tracker/promote/markets/united-states.md`
 - 6 — Brand partner: miPharmacy · `backlog-tracker/promote/partners/mipharmacy.md`
+- 7 — Code ownership · `backlog-tracker/OWNERSHIP.md`
 
 Where to begin, by role:
 

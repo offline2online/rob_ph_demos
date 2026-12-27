@@ -171,9 +171,11 @@ production on 2026-09-08 before the guard existed; the stray doc was
 deleted by hand).
 
 **Deploy queue and owned paths (wPoSOXfp8Em06Vzp3Cz7):**
-`projects/{id}.ownedPaths` (string[], at most 30 repo-relative prefixes;
-unset = the default in `functions/deploy-queue.js`, else `repoFolder/`) is
-member-editable from the Docs page, like `repoFolder`.
+`projects/{id}.ownedPaths` (string[], at most 30 repo-relative prefixes) is
+a copy of the project's lines in `.github/CODEOWNERS`, written by the
+automation after each merge to main and shown read-only (see "Code
+ownership"). For a project that file does not name, it or `repoFolder/` is
+used as it is.
 `projects/{id}.trainHold` gains the value `"queued"` (automation-only, like
 every train field). `settings/deployQueue` is
 `{ entries: [{ projectId, projectName, deployBranch, enqueuedAt, progressKey,
@@ -298,7 +300,12 @@ copy `public/js/release-groups.js`).
   buildAfterTrain?: boolean,           // 26 Oct 2026 — a build that came due while this project's release was closing (trainLocked); the automation starts it on the first run after the train merges and clears it (sweepDeferredBuilds). Set by the automation or by the board's Answer
   //   15 Nov 2026 (wPoSOXfp8Em06Vzp3Cz7): also set with patchReady when a BUILT patch became ready on a closing train — the patch is held on the card ("Built — joins the next release") and processApplyPatch lands it after the merge.
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
-  foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns (projects.ownedPaths). A warning, never a refusal. Automation-only.
+  foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns; since 26 Dec 2026 tests only, anything else is stopped before it lands (see "Code ownership"). Automation-only.
+  landedPaths?: string[],              // 26 Dec 2026 (2WFBsUXFivYcDuOvTRXA) — every path this ticket's landed commits changed; the release records it. Automation-only.
+  ownershipCheck?: { key, state: "predicted" | "not-predicted" | "built", paths: string[], split: [{projectId, projectName, itemId, title, paths}], refused?, at }, // the intake check: the paths this ticket is likely to touch and the parts filed on their owners. `key` is the text it was made on. Server-written.
+  splitFrom?: { itemId, title, projectId, projectName, at: "intake" | "build" }, // the ticket this one is a part of (createdVia "ownership-split"). Server-written.
+  requiredByItemIds?: string[],        // the tickets waiting for this part; display only, the wait is their dependsOnItemIds. Server-written.
+  ownershipStray?: { round, at, parts: [{itemId, projectId, projectName, paths}] }, // the last build the backstop stopped. Automation-only.
   rebuildAfterRevert?: boolean,        // sent back to be put right: the advisor is asked first (see "The advisor takes every send-back first"), and without a quicker route a rebuild is queued once this card's commits are off the train: automatic send-backs, the board's Failed testing (not "Blocking a release, not a rebuild") and the MCP fail_testing tool
   lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable", account?: string, httpStatus?: number | null, detail?: string | null, deferred?: boolean }, // `httpStatus` and `detail` are what the fire call answered (24 Dec 2026), never a token or the fire address (safeFireText); `deferred` is a fire not attempted because an earlier one of the click got a 429. 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
   buildAttemptId?: string,      // 14 Nov 2026 — the id of the build attempt this card is waiting on: notifyOnProjectReadyForReview writes a fresh one (16 hex chars, also on lastFire.buildAttemptId) each time a fire starts a session, and the fire text carries it. A failed fire leaves the earlier one current. Automation/function only — see "Heartbeats and build attempts"
@@ -1119,20 +1126,115 @@ changed `MCP.md` and `version.js`; 6 of 98 main-into-train merges since
 - The two train tips are also merged with `git merge-tree`. If they
   conflict, the chip is in the warning colour and reads **"Conflicts with
   <project>'s train: <files>"**, so it is fixed before either is approved.
-- **Owned paths.** `projects/{id}.ownedPaths` lists the repo-relative
-  prefixes a project owns (default: its `repoFolder/`; editable on the Docs
-  page under the repo folder). Defaults: Backlog Tracker & FAQs
-  `backlog-tracker/`, `faq/`, `docs/`, `CLAUDE.md`, `.github/workflows/`;
-  Staff Kanban `kanban-staff-board/`, `backlog-tracker/functions/kanban`,
-  `backlog-tracker/public/js/kanban/`, `backlog-tracker/public/css/kanban.css`;
-  PH Website `ph-website/`. The longest matching prefix owns a file. A
-  landed patch that changes a file another project owns gets
+- **Files another project owns.** Who owns what is in "Code ownership"
+  below. A build that changes another project's files is stopped, except for
+  tests: a landed patch that changes another project's tests gets
   `foreignPaths`, a note and the chip **"Changes <project>'s files:
-  <paths>"**, so the tester knows that project's train will need a sync. A
-  warning, never a refusal.
+  <paths>"**.
 - Rules: `functions/deploy-queue.js` (`sharedWithEntries`,
   `foreignOwnedPaths`, `parseMergeTreeConflicts`); view:
   `public/js/train-overlap.js`.
+
+### Code ownership: one owner per path, split at intake, blocked at build (2WFBsUXFivYcDuOvTRXA, 26 Dec 2026)
+
+On 23 Dec 2026 the PH Website release and the console release would not merge
+with each other: PH Website tickets had changed files that belong to the
+console. The flag above only warned, after the build. Several projects now keep
+building at once and publishing to one repo because a file has one owner, and
+that is checked when a ticket is filed.
+
+- **One record.** `.github/CODEOWNERS` lists every path and the one project that
+  owns it. Each line carries the project in its comment:
+  `/path/ @handle # project: <board id> <name>; shared: <id>,<id>`. A path is a
+  folder, a file or a name prefix (`kanban*`); the last match wins, so general
+  lines come first. `shared` names the other projects that may change the path
+  (`all` is every project); its owner stays the owner. `# unowned` marks a path
+  nobody owns yet. `scripts/gen-code-owners.js` generates
+  `functions/code-owners.json` (what intake and the automation read),
+  `public/js/code-owners.js` (what the console shows) and `OWNERSHIP.md`, and
+  `test/ownership.test.js` fails when one differs. A project the file does not
+  name owns its `ownedPaths`, else its repo folder.
+- **On each project.** Project Settings → **Ownership** lists the project's paths
+  (AG Grid: path, access, shared with): owned, owned and shared, and other
+  owners' paths it may change, with a line naming the projects it shares with.
+  Read-only. After each merge to main `publishWhenMainMoves` also writes the list
+  to `projects/{id}.ownedPaths` (paths inside another of its own are left out, so
+  it stays under the rules' 30).
+- **In Support › Documentation.** `docArticles/ph-code-ownership` ("Code
+  ownership: which project owns which path", in Engineering Process) is
+  rewritten from the same file after each merge to main, and is read-only like
+  any page synced from GitHub. The same text is `backlog-tracker/OWNERSHIP.md`,
+  mirrored to this project's documents by `board-docs.json`.
+- **Split at intake** (`functions/ownership.js` → `runOwnershipIntake`). Run by
+  `onBacklogItemDependencies` on every way a ticket can arrive, once its
+  description is structured and before any build has started, and by
+  `create_backlog_item` so an agent sees the result at once. The paths a ticket
+  is likely to touch are read from its title and Outcome: full paths, partial
+  paths and bare file names that can only mean one file (`systemStatus/ownership.files`).
+  Links, and lines starting Related, Dependencies, Test steps, Spec reference or
+  Out of scope, are not read; a project's folder name alone decides nothing.
+  When a path belongs to another project and is not shared, that part is filed as
+  a Backlog ticket on the owner ("<title> (<project> part)", same owner, area,
+  priority and chosen model) and the original builds after it. The original keeps
+  its text, gains a line in its Dependencies section and
+  `dependsOnItemIds` (`dependsOnSource: "build"`, so a later description edit
+  cannot drop it); its card shows "After: …". The part carries `splitFrom` and
+  `requiredByItemIds`; its card shows **"Needed by: <ticket> · <project>"**. The
+  part's id is fixed by the two ids and everything is written in one
+  transaction, so the trigger, the tool and a retry file it once. A part is never
+  split again. A finalised owner takes no tickets: it is recorded in
+  `ownershipCheck.refused` and the backstop asks a person.
+- **Queued across projects.** When an earlier open Backlog ticket in another
+  project heads for one of the same files, the new one gets
+  `queuedAfter: { …, crossProject: true, projectName, paths }` ("Queued: builds
+  after <title>"). Three form a line. A split-off part also queues inside the
+  project it lands in. Before a Ready for Dev click the mark only shows the
+  order; a click starts the wait a same-area ticket has (`crossProjectHold` in
+  `build-order.js`): until the other ticket lands, fails, is blocked, archived or
+  deleted, three hours at most.
+- **The build backstop** (`strayIn` and `refile` in
+  `scripts/ownership-automation.js`, called by `processApplyPatch` on what the
+  patch really changes). A file another project owns and does not share: nothing
+  lands. Each owner gets a ticket whose change is already written, as a diff at
+  `backlogItems/{part}/pipeline/proposed` (`diff`, `paths`, `baseSha`), and the
+  original is held `waiting-on-dependency` and rebuilt by itself once the parts
+  reach Ready for Testing. Both wait in Backlog for a person to send the part to
+  build. After two such stops, or when the owner is finalised, it is
+  `needs-decision`: share the paths, or move the ticket. Never stopped: shared
+  paths, `version.js`, unowned paths, projects on the same release-group train,
+  and tests on their own (with other files of that owner beside them they go with
+  those). A change the advisor puts back unchanged is not judged again.
+- **The other trains take a release when it lands** (`syncOpenTrains`, last step
+  of `finishTrain`, so a train merged by hand counts too). Every other project's
+  deploy branch has main merged in at once, and its own suites run on the new
+  head; a branch with no tickets is fast-forwarded. It is a merge, not a rebase:
+  cards name their commits, and a rewrite would lose them. A clash parks that
+  train as `conflict` with the "has drifted from main" note, naming the files,
+  while its tickets are still being built; it goes back to idle by itself once
+  either branch moves and they merge, and never starts a deploy. Left alone:
+  a train that is deploying, in the deploy queue, or being checked by its Deploy
+  session, because its deploy merges main itself, and one whose approved deploy
+  stopped on a conflict, which tries again by itself now that main has moved.
+- **It learns.** A landed ticket records what it touched (`landedPaths`). At
+  Deploy to Main, beside the version bump, `recordOnTrain` writes the release
+  into the record (`learnFromRelease` in `scripts/code-owners-lib.js`): a path
+  nobody owned goes to the project that created or changed it (a new top-level
+  folder as a folder), a path a second project touched becomes shared with it and
+  keeps its owner, a line for a file that is gone goes, and a path no line covers
+  is listed as unowned. It ships in the same release and starts no suites of its
+  own. Two trains that both added lines never conflict:
+  `resolveRecordConflict` merges the file line by line and regenerates the rest.
+- **Unowned paths** are counted on the Ownership tab, listed at the end of the
+  Documentation page, logged by the automation and kept on
+  `systemStatus/ownership` (`unowned`, `unownedCount`, `files`, `head`), until none
+  remain.
+- **Limits.** Prediction reads words, so a ticket that names no file is not split
+  (`ownershipCheck.state: "not-predicted"`) and the backstop decides. A part that
+  has reached Ready for Testing is on its own project's train, not on the
+  original's, until it ships.
+- Tests: `test/ownership.test.js`, `test/ownership-automation.test.js`,
+  `test/ownership-view.test.mjs`, two cases in `test/build-order.test.js` and two
+  in `test/ui/console-click.test.mjs`.
 
 ### Build order (14 Nov 2026, ticket ZE8h8cfaezOb0eTsRjSH)
 
@@ -1211,6 +1313,8 @@ and `test/build-order.test.js`):
   waiting (16 Nov 2026: it was let go and queued again every run, 139 notes
   in three hours and no build). The queue writes one note per card, replaced
   each time.
+  A ticket queued behind another project's ticket at intake is under "Code
+  ownership".
   Lanes are decided without a model call. `FANOUT_CONCURRENCY` (4) still
   caps how many fire at once.
 - **Deadlock check.** `sweepDependencyWaits` rewrites a waiter's flag when a

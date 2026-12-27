@@ -76,6 +76,7 @@ const approvalRouting = require("./approval-routing");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependencies as data, cycles refused,
 // and the order a send_to_build click fires in.
 const buildOrder = require("./build-order");
+const ownership = require("./ownership");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("./schedule-time");
 const weeklyVisibility = require("./weekly-visibility");
@@ -1931,6 +1932,9 @@ function itemSummary(id, d, projects) {
     dependsOnItemIds: Array.isArray(d.dependsOnItemIds) ? d.dependsOnItemIds.filter((x) => typeof x === "string") : [],
     dependsOnSource: buildOrder.DEPENDENCY_SOURCES.includes(d.dependsOnSource) ? d.dependsOnSource : null,
     queuedAfter: d.queuedAfter && d.queuedAfter.itemId ? { itemId: d.queuedAfter.itemId, title: d.queuedAfter.title || null } : null,
+    // Split by owner (functions/ownership.js): the ticket this one was split off
+    // and waits for it.
+    requiredByItemIds: Array.isArray(d.requiredByItemIds) ? d.requiredByItemIds.filter((x) => typeof x === "string") : [],
     // Owner scoping (ZmEWDC40NYOiojehfPjk): whose agent ticket this is (null =
     // a shared ticket any editor's agent may change) and, when an upstream
     // ticket's build changed an interface contract, the review flag.
@@ -3075,7 +3079,7 @@ const TOOLS = [
   },
   {
     name: "create_backlog_item",
-    description: "File a new ticket into a project's Backlog column, attributed to you. The description is structured into the four intake sections (Outcome, Test steps, Dependencies, Spec reference). Only a missing or thin Outcome holds the ticket BLOCKED; any other missing section is left as a placeholder the build session fills in from the code and spec before it builds. A title, type and area are derived when you don't give them. model says which model must build and review it: auto (the default — the board suggests standard or advanced from the description and records why), standard, advanced (Claude Opus) or fable (Claude Fable 5.2, for video and animation work); a model you give is never overridden. Tickets always start in Backlog — nothing here can put work straight into testing or deployment. " + BACKLOG_SCOPE,
+    description: "File a new ticket into a project's Backlog column, attributed to you. The description is structured into the four intake sections (Outcome, Test steps, Dependencies, Spec reference). The files it names are checked against the code ownership record: where another project owns one, that part is filed as a ticket on that project (splitInto) and this ticket builds after it; where an earlier open ticket in another project heads for the same files, this one queues behind it (queuedAfter). Only a missing or thin Outcome holds the ticket BLOCKED; any other missing section is left as a placeholder the build session fills in from the code and spec before it builds. A title, type and area are derived when you don't give them. model says which model must build and review it: auto (the default — the board suggests standard or advanced from the description and records why), standard, advanced (Claude Opus) or fable (Claude Fable 5.2, for video and animation work); a model you give is never overridden. Tickets always start in Backlog — nothing here can put work straight into testing or deployment. " + BACKLOG_SCOPE,
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3175,6 +3179,12 @@ const TOOLS = [
         notes: [{ author: session.email, text: `Filed from ${session.email}'s agent via MCP.`, at: new Date() }],
       });
       await audit(session, "create_backlog_item", { itemId: ref.id, projectId: String(args.projectId), title });
+      // Who owns the files it names (functions/ownership.js): the intake trigger
+      // runs the same check, and whichever comes first files each part once.
+      const crossing = await ownership.runOwnershipIntake({ db: db(), FieldValue, itemId: ref.id }).catch((err) => { logger.warn("Ownership check failed at create", { itemId: ref.id, error: String((err && err.message) || err) }); return null; });
+      const checked = crossing ? null : ((await ref.get()).data() || {});
+      const split = crossing ? crossing.split : (checked.ownershipCheck && checked.ownershipCheck.split) || [];
+      const queuedAfter = crossing ? crossing.queuedAfter : checked.queuedAfter || null;
       return textResult({
         created: true, itemId: ref.id, projectId: String(args.projectId),
         title, type, category,
@@ -3187,7 +3197,10 @@ const TOOLS = [
         needsProductOwnerTest: args.needsProductOwnerTest === true,
         scheduledBuildAt: sched ? sched.fields.scheduledBuildAt.toISOString() : null,
         ...(sched ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label } : {}),
-        dependsOn: await dependencyRefsFor(deps.ids),
+        dependsOn: await dependencyRefsFor([...new Set([...deps.ids, ...split.map((s) => s.itemId)])]),
+        // Another project owns some of the files: that part was filed there and this ticket builds after it.
+        ...(split.length ? { splitInto: split.map((s) => ({ itemId: s.itemId, title: s.title, projectId: s.projectId, project: s.projectName, paths: s.paths })) } : {}),
+        ...(queuedAfter ? { queuedAfter: { itemId: queuedAfter.itemId, title: queuedAfter.title, project: queuedAfter.projectName || null, paths: queuedAfter.paths || [] } } : {}),
         intake: intake.blocked
           ? { passed: false, blocked: intake.blocked, gaps: intake.gaps.map((g) => `${g.heading} (${g.why})`) }
           : { passed: true, completedAtBuild: intake.pending.map((g) => g.heading) },
