@@ -117,17 +117,19 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     const at = now();
     let orphaned = [];
     const result = await store.transaction(async (tx) => {
-      const [pharmacies, promotions, templates, serviceRows] = await Promise.all([
+      const [pharmacies, promotions, templates, serviceRows, scheduleSets] = await Promise.all([
         tx.list("pharmacies"),
         tx.list("promotions"),
         tx.list("templates"),
         services ? tx.list("services") : Promise.resolve([]),
+        tx.list("scheduleSets"),
       ]);
       const cfg = {
         pharmacies: new Map(pharmacies.map((r) => [r.id, r])),
         promotions: new Map(promotions.map((r) => [r.id, r])),
         templates: new Map(templates.map((r) => [r.id, r])),
         services: new Map(serviceRows.map((r) => [r.id, r])),
+        scheduleSets: new Map(scheduleSets.map((r) => [r.id, r])),
         at,
       };
       // Seasonal content is each pharmacy's own (src/seasonal.js): before the
@@ -151,6 +153,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         pharmacies: new Map(cfg.pharmacies),
         promotions: new Map(cfg.promotions),
         templates: new Map(cfg.templates),
+        scheduleSets: new Map(cfg.scheduleSets),
       };
       for (const [c, id, rec] of sets) if (next[c]) next[c].set(id, { ...rec, id });
       for (const [c, id] of dels) if (next[c]) next[c].delete(id);
@@ -179,9 +182,10 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       const toPublish = out.republish === "all" ? [...next.pharmacies.keys()] : [...(out.republish || []), ...started];
       const promos = [...next.promotions.values()];
       const customs = [...next.templates.values()];
+      const allSchedules = [...next.scheduleSets.values()];
       for (const pid of new Set(toPublish)) {
         const ph = next.pharmacies.get(pid);
-        if (ph) tx.set("screens", ph.storeCode, buildScreenConfig(ph, promos, customs, at));
+        if (ph) tx.set("screens", ph.storeCode, buildScreenConfig(ph, promos, customs, at, allSchedules.filter((x) => x.pharmacyId === pid)));
       }
       for (const code of out.unpublish || []) {
         if (![...next.pharmacies.values()].some((p) => p.storeCode === code)) tx.delete("screens", code);
@@ -223,6 +227,9 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   }
 
   const withId = (id, rec) => ({ id, ...rec });
+
+  // A deleted pharmacy's or promotion's schedules go with it (src/schedules/).
+  const scheduleSetsOf = (cfg, match) => [...cfg.scheduleSets.values()].filter(match).map((x) => ["scheduleSets", x.id]);
 
   function assertStoreCodeFree(cfg, storeCode, exceptId) {
     for (const p of cfg.pharmacies.values()) {
@@ -459,7 +466,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       if (!stored) throw notFound("Pharmacy", id);
       checkVersion(stored, expectedVersion);
       return {
-        del: [["pharmacies", id]],
+        del: [["pharmacies", id], ...scheduleSetsOf(cfg, (x) => x.pharmacyId === id)],
         unpublish: [stored.storeCode],
         dropMedia: mediaPaths(stored),
         audit: { action: "delete", entity: "pharmacy", entityId: id, before: stored, after: null },
@@ -547,7 +554,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       checkVersion(stored, expectedVersion);
       if (isSalePromotion(stored)) throw conflict("builtin-promotion", "Sales Promos is a built-in promotion and can't be deleted");
       return {
-        del: [["promotions", id]],
+        del: [["promotions", id], ...scheduleSetsOf(cfg, (x) => x.templateId === id)],
         republish: "all",
         audit: { action: "delete", entity: "promotion", entityId: id, before: stored, after: null },
         result: { id, deleted: true },
@@ -897,6 +904,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     listTemplates, getTemplate, createTemplate, cloneTemplate, updateTemplate, deleteTemplate, setBackground, removeBackground,
     listServices, getService, createService, updateService, deleteService,
     getScreenConfig, listAudit,
+    write, // for src/schedules/ only: the same transaction, publishing and audit log
   };
 }
 

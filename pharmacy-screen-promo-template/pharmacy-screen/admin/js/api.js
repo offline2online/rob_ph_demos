@@ -33,6 +33,7 @@ export function createClient({ apiBase = '', getToken }) {
   }
 
   const enc = encodeURIComponent;
+  const schedulesPath = (id, templateId) => `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/schedules`;
   return {
     me: () => req('GET', '/api/admin/me'),
     // pharmacies
@@ -46,6 +47,12 @@ export function createClient({ apiBase = '', getToken }) {
     deletePharmacy: (id, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}`, { version }),
     setLogo: (id, blob) => req('PUT', `/api/admin/pharmacies/${enc(id)}/logo`, { body: blob, contentType: blob.type }),
     removeLogo: (id) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/logo`),
+    // a location's schedules for one of its templates (docs/SCHEDULE-CONTRACT.md)
+    listSchedules: (id, templateId) => req('GET', schedulesPath(id, templateId)),
+    createSchedule: (id, templateId, body) => req('POST', schedulesPath(id, templateId), { json: body }),
+    updateSchedule: (id, templateId, scheduleId, body, version) => req('PUT', `${schedulesPath(id, templateId)}/${enc(scheduleId)}`, { json: body, version }),
+    deleteSchedule: (id, templateId, scheduleId, version) => req('DELETE', `${schedulesPath(id, templateId)}/${enc(scheduleId)}`, { version }),
+    setSchedulesManager: (id, templateId, managedBy) => req('PUT', `${schedulesPath(id, templateId)}-manager`, { json: { managedBy } }),
     // promotions
     listPromotions: () => req('GET', '/api/admin/promotions'),
     createPromotion: (body) => req('POST', '/api/admin/promotions', { json: body }),

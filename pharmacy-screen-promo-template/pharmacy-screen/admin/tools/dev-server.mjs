@@ -17,6 +17,8 @@
 //       http://localhost:<port> (the PH origin here); the editor itself is framed from http://127.0.0.1:<port>.
 //   a mock PH auth API (the proxy's upstream) that knows the tokens in PH_TOKENS below
 //   /__identity   stands in for Identity Toolkit: swaps the server's session token for a bearer token
+// PS_PH_CORE_SCHEDULES=mock (or startDevServer({ phCoreSchedules: 'mock' })) turns on the mock Personalisation Hub Core
+// schedule provider, and with it the Schedules section's Managed by drop-down.
 // Data is lost when it stops.
 //
 //   node admin/tools/dev-server.mjs [port]     ->  http://localhost:8790/admin/
@@ -105,7 +107,7 @@ async function devLaunch() {
 export const DEV_DEVICES = { beaumaris: '6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece', newStore: 'DEVICE-VIC-MP-006' };
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true } = {}) {
+export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true, phCoreSchedules = process.env.PS_PH_CORE_SCHEDULES || '' } = {}) {
   const logLines = [];
   const log = (level, msg) => { logLines.push(`[config-api] [${level}] ${msg}`); if (!quiet) console.error(`[${level}] ${msg}`); };
   const store = createMemoryStore();
@@ -156,7 +158,7 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
       return { transaction_id: t.transaction_id, event_id: id, success: true };
     }) });
   };
-  const configApi = createConfigApi({ store, blobs, auth: { kind: 'dev', identify: whoIs }, log, video: videoConfig, transactionApi: {
+  const configApi = createConfigApi({ store, blobs, auth: { kind: 'dev', identify: whoIs }, log, video: videoConfig, phCoreSchedules, transactionApi: {
     secretStore: txSecrets.createEnvelopeSecretStore({ kms: txSecrets.localKmsProvider({ keyBase64: crypto.randomBytes(32).toString('base64'), env: {} }) }),
     defaultBaseUrl: 'https://transactions.dev.local',
     allowedHosts: ['transactions.dev.local'],

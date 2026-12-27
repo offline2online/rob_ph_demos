@@ -48,6 +48,7 @@ const SHELL = DEV ? [
   'js/hours.js',
   'js/fit-text.js',
   'js/live-data.js',
+  'js/schedule.js',
   'js/tokens.js',
   'js/occasions.js',
   'js/debug-panel.js',

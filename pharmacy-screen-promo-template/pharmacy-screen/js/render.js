@@ -527,6 +527,16 @@ export function resolvePromotion(config, store, promoId, opts = {}) {
   return { promo, promoId: promoIdOf(promo), template, base, content, ...(base === 'hours' ? { droppedHeadline } : {}) };
 }
 
+/**
+ * What a promotion plays while its location's schedules keep it off (js/schedule.js): the location's branded Fallback,
+ * with its own copy (the Seasonal promotion holds it), so the screen is never blank.
+ */
+export function fallbackPlay(store, play) {
+  const own = Object.values(store.content || {}).find((c) => c && c.occasions && c.occasions[FALLBACK_OCCASION]);
+  const copy = occasionCopy(FALLBACK_OCCASION, own && own.occasions[FALLBACK_OCCASION]);
+  return { promo: play.promo, promoId: play.promoId, template: BUILTIN_TEMPLATES.find((t) => t.occasion === FALLBACK_OCCASION), base: 'occasion', occasion: FALLBACK_OCCASION, auto: false, offSchedule: true, content: { beats: copy.beats } };
+}
+
 /** The scenes of a promotion and their durations in seconds. */
 export function sequence(play) {
   const d = play.content;

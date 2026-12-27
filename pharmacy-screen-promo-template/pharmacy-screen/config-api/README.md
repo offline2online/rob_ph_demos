@@ -32,6 +32,11 @@ config-api/
                               settings (write-only token, Test connection), the outbox in the tap's transaction,
                               sending with retry and backoff, undo (never a RETURN; voids behind sendVoids)
   src/secret-store.js         the Transaction API token's envelope encryption (twin of ../ph-proxy/src/secret-store.js)
+  src/schedules/              a location's schedules for a template (../../docs/SCHEDULE-CONTRACT.md):
+    contract.js               the schedule object, its checks, and which templates can have schedules
+    service.js                who may read and change them, who manages them, hand-over
+    providers.js              one interface, two implementations: this app's store, and the mock PH Core
+    ph-core-adapter.js        the only file that knows PH Core's names (unconfirmed)
   src/publish.js              the public screen config, built by allow-list
   src/builtins.js             the two built-in templates (read-only, in code)
   src/video/                  Download MP4 (../../README.md → "Download MP4"):
@@ -82,6 +87,7 @@ Firestore (`PS_FIRESTORE_ROOT`, default `pharmacyScreen`):
 | --- | --- | --- |
 | `pharmacyScreen/config/pharmacies/{id}` | `storeCode`, `name`, `businessType` (`dentist` \| `medical-centre`; none: a pharmacy; `src/business-types.js`), `device` (only when set: the PH device ID Download MP4 reads the store's data with; never published), `phFields` (only with a device: the values Personalisation Hub supplies, `name` / `storeCode` / `Suburb` / `State` / `Phone` / `StoreCode` / `logo`; while set, a save keeps the stored name and store code, drops a hand-set token of those names, and a logo upload gets 409 `managed-in-personalisation-hub`; taken only when the device is set or changed, dropped when it is cleared; `src/validate.js` `lockPhFields`; never published), `colours {primary, accent}`, `logo {path, url, contentType} \| null`, `content {<promotion id>: {...}}`, `detached {<promotion id>: [section ids]}` (only when a section is managed separately), `tokens {<token name>: text}` (only when a token is set by hand; names as `js/tokens.js` `isSettableToken`, never a template slot or `StoreName` / `CloseTime` / `OpenTime`, which are dropped; text up to 200 characters, 50 per pharmacy; blank values dropped) | none |
 | `pharmacyScreen/config/promotions/{id}` | `name`, `promoId`, `templateId`, `schedule {type: "annual", from, to}` (`"MM-DD"`, inclusive, every year; only for an annual schedule, none stored for No schedule), `master {...}` (the master template's content; only once saved), `typeMasters {<business type>: {...}}` (the other business types' masters; only once saved) | none |
+| `pharmacyScreen/config/scheduleSets/{pharmacy id}__{template id}` | a location's schedules for one template: `pharmacyId`, `storeCode`, `templateId`, `managedBy`, `schedules [...]` (`phCoreMockSchedules` beside it holds the mock PH Core's, when that is on) | none |
 | `pharmacyScreen/config/templates/{id}` | custom templates: `name`, `kind`, `basedOn`, `html`, `css`, `backgrounds {portrait, landscape}` | none |
 | `pharmacyScreen/config/services/{id}` | `businessType` (none: `pharmacy`), `label`, `icon`, `category`, `headline`, `accent`, `line1`, `line2`, `offeredBy [store codes]` | none |
 | `pharmacyScreen/config/brandCampaigns/{id}` | Promo Performance brand campaigns: `brand`, `campaign`, `thumbnailLabel`, `thumbnailHeadline`, `sortOrder`, `thumbnail {path, url, contentType, width, height} \| null` | none |
@@ -228,6 +234,9 @@ code.
 | GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete |
 | PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content |
 | PUT | `/api/admin/pharmacies/{id}/promotions/{promotionId}/state` | store users (their own pharmacy; 403 for another) and HQ: `{active: true\|false}` marks one of the pharmacy's promotions Active or Inactive → the pharmacy record with `promotionStates[<promotionId>] = {active, since, by}` and its new `version`. No `If-Match`; the same state again is a no-op (no audit entry). Audit-logged with `promotionState: {before, after}`; not published to screens. A promotion created over the API carries `startsInactive: true` (Inactive until a pharmacy switches it on) |
+| GET, POST | `/api/admin/pharmacies/{id}/templates/{templateId}/schedules` | store users (their own pharmacy; 403 for another) and HQ: that pharmacy's schedules for one template, and who manages them / add one. Full reference: [docs/SCHEDULE-CONTRACT.md](../../docs/SCHEDULE-CONTRACT.md), [docs/schedules.openapi.json](../../docs/schedules.openapi.json) |
+| GET, PUT, DELETE | `…/schedules/{scheduleId}` | store users (own pharmacy) and HQ: read / replace / delete one; `If-Match` with its version |
+| PUT | `…/schedules-manager` | administrators: `{managedBy: "app"\|"ph-core"}`, the hand-over |
 | PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove |
 | GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId}` |
 | GET, PATCH, PUT, DELETE | `/api/admin/promotions/{id}` | read / update / delete |
@@ -296,6 +305,7 @@ All non-secret; set as function environment variables.
 | `PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN` | `600` | `GET /api/screens/**` per client address per minute, per instance (`429` past it; `0` = off) |
 | `PS_TRUSTED_PROXY_HOPS` | `1` | `X-Forwarded-For` entries our platform appends; the address the limit counts (`src/rate-limit.js`) |
 | `PS_SCREEN_PAGE_URL` | none | this site's `pharmacy-screen.html`, which Download MP4 renders; unset: `/api/admin/videos` answers 503 |
+| `PS_PH_CORE_SCHEDULES` | none (off) | `mock` turns on the mock PH Core schedule provider (`src/schedules/providers.js`); test environments only |
 
 `POST /api/csp-report` takes the Content-Security-Policy reports the screen and the editor send and logs one short
 line per violation (`[csp] report <directive> blocked <origin> on <path> …`, never a full URL or query string),
@@ -333,7 +343,8 @@ template-delete fallback, unique store codes and promo IDs (including
 concurrent creates), the public read returning no secret or admin fields,
 the audit log, versions, uploads and validation, and Promo Performance
 (`test/promo-performance.test.js`: brand campaigns, taps, undo, store scoping, totals across stores, Sydney
-day and week boundaries). `aws/test/` runs both suites against the DynamoDB store. `test:emulator` loads the
+day and week boundaries), and a location's schedules (`test/schedules.test.js`: the contract tests on both
+providers, and every answer checked against the OpenAPI file). `aws/test/` runs all three suites against the DynamoDB store. `test:emulator` loads the
 real repo-root `firestore.rules` and `rules/storage.rules` and checks that no
 client (anonymous, signed in, or even with the admin claim) can write
 anything under `pharmacyScreen/`, that admin records and the audit log are

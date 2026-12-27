@@ -122,7 +122,8 @@ export function fromPublishedConfig(pub) {
         templates.push({ id: templateId, name: t.name || '', base: t.kind === 'opening-hours' ? 'hours' : 'scenes', html: t.html || '', css: t.css || '', bgPortrait: bg.portrait || '', bgLandscape: bg.landscape || '' });
       }
     }
-    promotions.push({ id: promoId, promoId, name: p.name || promoId, template: templateId });
+    // This location's schedules for it, followed by the player (js/schedule.js); none: it plays whenever its campaign does.
+    promotions.push({ id: promoId, promoId, name: p.name || promoId, template: templateId, ...(Array.isArray(p.schedules) && p.schedules.length ? { schedules: p.schedules } : {}) });
     content[promoId] = p.content && typeof p.content === 'object' ? p.content : {};
   }
   const colours = (pub && pub.colours) || {};

@@ -17,6 +17,7 @@ import { storeModel, resolvePromotion, sequence, sceneName, renderScene, renderM
 import { esc, TEMPLATE_TOKENS } from '../../js/tokens.js';
 import { geom } from '../../js/fit-text.js';
 import { nowInStateOn, storeDate } from '../../js/hours.js';
+import { createSchedules } from './schedules.js';
 
 const $ = (id) => document.getElementById(id);
 const pref = {
@@ -999,6 +1000,7 @@ $('pmActivate').onclick = () => {
 let pmArm = false;
 function renderPromoMeta() {
   renderActiveSwitch();
+  renderSchedules();
   const x = promo();
   const occ = !!x && isOcc(x.id);
   // Pharmacy view: the grey promotion section (name, promo ID, template, promo= line) is not shown on Morning,
@@ -1055,6 +1057,7 @@ function renderActiveSwitch() {
   $('pmActive').setAttribute('aria-checked', String(st.active));
   $('pmActiveLbl').textContent = st.active ? 'Active' : 'Inactive';
   $('pmActiveSince').textContent = since ? `since ${since}` : '';
+  if (schedules) schedules.drawState();
 }
 
 $('pmActive').onclick = async () => {
@@ -1073,6 +1076,25 @@ $('pmActive').onclick = async () => {
   }
   if (S.cur === ph) renderActiveSwitch();
 };
+
+// ───────────────────────── Schedules (this pharmacy) ─────────────────────────
+// js/schedules.js draws the section, for a saved pharmacy and any promotion but the five standard ones.
+
+let schedules = null, me = null;
+function scheduleInfo() {
+  const x = promo(), ph = S.cur;
+  if (!x || !ph || ph.isMaster || !ph.id || !M.canHaveSchedules(x)) return null;
+  const live = liveFor(ph);
+  let store = null;
+  try { store = previewModel().store; } catch (e) { /* no preview: the list still shows, without its state */ }
+  return { pharmacyId: ph.id, templateId: x.id, name: x.name, admin: !!me && me.admin === true && !S.lock, store, sampleHours: !live,
+    // Only a promotion with an Active switch can be off here; any other is on whenever its campaign is.
+    activated: !M.hasActiveSwitch(x, S.templates) || M.promotionState(ph, x).active };
+}
+function renderSchedules() {
+  if (!schedules) schedules = createSchedules({ root: $('schedSec'), api, info: scheduleInfo });
+  schedules.refresh();
+}
 
 function showPmErr(msg) { $('pmErr').textContent = msg; $('pmErr').hidden = !msg; }
 
@@ -1401,7 +1423,7 @@ function readDevice(id) {
   return p;
 }
 
-function liveChanged() { ver++; lastKey = ''; renderDevInfo(); renderTokens(); renderPill(); applyLocks(); renderLogo(); }
+function liveChanged() { ver++; lastKey = ''; if (schedules) schedules.drawState(); renderDevInfo(); renderTokens(); renderPill(); applyLocks(); renderLogo(); }
 
 /** Read the saved device's store data again (a pharmacy picked, or Check). */
 async function refreshLive(ph) {
@@ -2005,7 +2027,6 @@ $('cpUrl').onclick = async () => {
 async function main() {
   session = await signIn({ ...(CONFIG.auth || {}), apiBase: CONFIG.apiBase });
   api = createClient({ apiBase: CONFIG.apiBase, getToken: session.getToken });
-  let me;
   try {
     me = await api.me();
   } catch (e) {

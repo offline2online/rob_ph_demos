@@ -160,6 +160,8 @@ Core, not here: Morning, Afternoon, Sales Promos and Closed carry no schedule in
 Seasonal plays by dates of its own (each season's). A promotion can carry a **Schedule**: No schedule (the default, nothing stored) or Annual, a start
 and an end date (`"MM-DD"`, inclusive) that repeat every year. The dates are saved with the promotion and published
 in its screen config (`schedule`) for scheduling; the screen itself still plays whatever promotion `promo=` names.
+Any promotion other than the five defaults can also have a location's own **schedules**, which the screen does follow:
+[SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md).
 
 The screen plays the promotion once through and then holds its last scene (a Seasonal promotion: its last beat)
 until the player loads its next campaign, so the campaign's playback duration only needs to cover one play-through
@@ -373,6 +375,13 @@ Promotion: `{ "name", "promoId", "templateId", "schedule"?, "master"? }`, where 
 "backgrounds": { "portrait", "landscape" } }`. Service (library slot): `{ "label", "icon", "category",
 "headline", "accent", "line1", "line2", "offeredBy": [store codes] }`.
 
+### Schedules (`scheduleSets`)
+
+A location's schedules for one template, one record per pharmacy and template (id `<pharmacy id>__<template id>`):
+`{ "pharmacyId", "storeCode", "templateId", "managedBy": "app" | "ph-core", "schedules": [...] }`. The schedule object, its
+rules and its endpoints are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md). Deleting the pharmacy or the promotion deletes
+them. `phCoreMockSchedules` holds the mock Personalisation Hub Core provider's copy and is empty unless it is on.
+
 ### Values managed in Personalisation Hub (`phFields`)
 
 Once a pharmacy's Screen device ID is verified, each value the Location API returns for the device is managed in
@@ -422,6 +431,9 @@ as every write that affects it, copied field by field (`config-api/src/publish.j
 
 `tokens` is present only when the pharmacy has set a token by hand. A promotion's `schedule`
 (`{ "type": "annual", "from": "MM-DD", "to": "MM-DD" }`) is present only when it has an annual schedule.
+Its `schedules` (`[{id, mode, timeRange, start, end, repeat}]`) are this location's own, present only when it has some and this
+app manages them; `schedulesManagedBy: "ph-core"` stands in their place when Personalisation Hub Core does
+([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → On the screen).
 
 ### Promo Performance (brand campaigns, enquiry and sale taps)
 
@@ -730,6 +742,8 @@ the config API's role may use the key only with that encryption context, so it c
 | 503 | `TOKEN_UNREADABLE` | The stored token could not be decrypted |
 
 ### Config API errors (`{ "error": { "code", "message" } }`)
+
+The schedule endpoints' errors are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Validation and errors.
 
 400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` (built-in templates), 404
 `not-found` / `unknown-promo`, 405, 409 `duplicate-store-code` / `duplicate-promo-id` / `version-conflict`,

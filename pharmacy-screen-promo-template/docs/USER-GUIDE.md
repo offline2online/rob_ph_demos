@@ -144,6 +144,30 @@ On a screen, a promotion plays once through and then stays on its last scene unt
 next campaign; the next time it comes round, it plays from the start. A screen that shows only this one campaign
 can loop it instead: add `&loop=1` to the end of its campaign URL. The preview here always loops.
 
+### Schedules for one pharmacy
+
+A promotion you added with **New promotion** has a **Schedules** section under its settings, for the pharmacy you are
+editing. A store user has it too, for their own store. Sales Promos, Morning, Afternoon, Closed and Seasonal don't: they are
+scheduled in Personalisation Hub, or play by date.
+
+1. Select the promotion's tab, then **Add New Schedule**.
+2. Enter a **Name**, for example `Weekday lunch 12-2`.
+3. Choose the **Mode**: **All day**, **Specific time range** (enter From and To; a To earlier than From runs past midnight),
+   or **Store's opening hours**, which follows the store's special hours and closed days.
+4. Set the start and end date and time, and **Repeat**. **Weekly** repeats on the start date's weekday.
+5. **Save**. Screens follow it within about 20 seconds.
+
+- With several schedules, the promotion plays when any one of them matches.
+- Outside its schedules, the screen shows the pharmacy's Fallback ("Thank you") if Personalisation Hub plays the campaign.
+- With no schedule, it plays whenever its campaign does. A schedule never switches a promotion on.
+- Beside the count is its state now: **Live**, **Scheduled**, **Ended**, or **Off** (switched to Inactive), and when that next
+  changes. Times are the store's own.
+- To change or remove one, use its three dots: **Edit** or **Delete**.
+- **Managed by Personalisation Hub** means the schedules are shown here but changed there.
+
+The **Schedule** field in the promotion's settings (No schedule or Annual) is different: it is shared by every pharmacy and is
+information for Personalisation Hub.
+
 ## Sales Promos
 
 The first tab. A two-scene sale (a 10 s loop at the defaults, playback duration 11 s) drawn in each pharmacy's own

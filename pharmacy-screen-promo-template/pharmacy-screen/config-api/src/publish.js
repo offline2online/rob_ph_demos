@@ -12,6 +12,7 @@ const { BUILTIN_BY_ID, builtInFor, occasionTemplateId, FALLBACK_OCCASION } = req
 const { seasonOfPromotion, cleanActivation } = require("./seasonal");
 const { effectiveContent } = require("./inherit");
 const { masterFor, typeIdOf, typeOf, DEFAULT_TYPE } = require("./business-types");
+const { PH_CORE, canHaveSchedules, publicSchedule } = require("./schedules/contract");
 
 const PUBLISHED_SCHEMA_VERSION = 1;
 
@@ -65,10 +66,20 @@ function publishedSeason(own, publishedAt) {
   return a && today <= a.until ? a.occasion : FALLBACK_OCCASION;
 }
 
+// This pharmacy's schedules for a promotion (docs/SCHEDULE-CONTRACT.md), which the screen follows (js/schedule.js):
+// left out when there are none (it then plays whenever its campaign does). Schedules Personalisation Hub Core manages
+// are not sent: PH Core restricts its own campaign, so the screen must not do it a second time from a copy.
+function schedulesOf(p, set) {
+  if (!set || !canHaveSchedules(p)) return {};
+  if (set.managedBy === PH_CORE) return { schedulesManagedBy: PH_CORE };
+  return set.schedules && set.schedules.length ? { schedules: set.schedules.map(publicSchedule) } : {};
+}
+
 // pharmacy: a stored pharmacy record (with id); promotions: every promotion
 // (with id); templates: every custom template (with id). Returns the public
-// document for pharmacy.storeCode.
-function buildScreenConfig(pharmacy, promotions, templates, publishedAt) {
+// document for pharmacy.storeCode. scheduleSets: this pharmacy's own schedules,
+// one record per template (src/schedules/).
+function buildScreenConfig(pharmacy, promotions, templates, publishedAt, scheduleSets = []) {
   const templatesById = new Map(templates.map((t) => [t.id, t]));
   const content = pharmacy.content || {};
   const detached = pharmacy.detached || {};
@@ -87,6 +98,7 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt) {
       // An annual schedule ({type, from, to}, "MM-DD", inclusive) when the
       // promotion has one; left out for no schedule (the default).
       ...(p.schedule && p.schedule.type === "annual" ? { schedule: { type: "annual", from: p.schedule.from, to: p.schedule.to } } : {}),
+      ...schedulesOf(p, scheduleSets.find((x) => x.templateId === p.id)),
       // The master template's sections, except those this pharmacy manages
       // itself (src/inherit.js); the pharmacy's own content when the
       // promotion has no master. The master is the one of the pharmacy's

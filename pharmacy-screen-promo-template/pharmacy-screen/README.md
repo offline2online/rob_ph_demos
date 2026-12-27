@@ -232,6 +232,13 @@ The admin editor's preview is unchanged: it keeps looping. `scene=<n>` still hol
 `test/ui/playback.test.mjs`, `test/ui/hold-every-campaign.test.mjs` (every campaign, portrait and landscape) and
 `test/playback.test.mjs`.
 
+### Schedules of the location's own
+
+A promotion other than the five standard ones can carry the location's schedules in the published config (`schedules`).
+Inside them it plays as above. Outside them `player.js` (`choose()`) plays the location's branded Fallback in its place, and
+`changeOver()` switches between the two on the minute, from the first scene, offline too. No schedules: nothing changes.
+`capture=1` ignores them. `debug=1` shows the state and the next change, and follows `date=` and `now=`.
+
 ## Query parameters
 
 | Parameter | Meaning |
@@ -253,6 +260,7 @@ Split so the admin editor's live preview can reuse the same code:
 | Module | What it does |
 |---|---|
 | `hours.js` | Opening hours: parses `opening_hours[]` (sessions may cross midnight) and `special_hours[]` (dated exceptions), store time and date in `store_timezone` (`tzOf`: a non-IANA value read as the Australian zone it names, else `Australia/Melbourne`, never the player's clock), the bar state (open, last 30 minutes, before opening, after closing; `storeStateOn` with special hours), time formats, the weekly hours rows and the upcoming special hours list. No DOM. |
+| `schedule.js` | The schedule evaluator, shared with the editor ([docs/SCHEDULE-CONTRACT.md](../docs/SCHEDULE-CONTRACT.md)): a location's schedules → live, scheduled, ended or off, and the next change, on the store's clock (daylight saving, past midnight, special hours). |
 | `tokens.js` | Token resolver: `${Suburb}` (blanked with its leading comma or line break when there is no suburb), `${StoreName}` (Occasions copy; the Location API's `store_name`, else the pharmacy name in the config: `storeModel()` in `render.js`), `${CloseTime}` / `${OpenTime}`, `${Phone}` / `${State}` / `${StoreCode}`, the editor's "+ Add token" list (`ADD_TOKENS`), template `${…}` slots, token values a pharmacy sets by hand (Settings → Tokens: `DATA_TOKENS`, `LIVE_TOKENS`, `SLOT_TOKENS`, `cleanTokens`, `applyTokens`; a set value wins over the store's data, except for the live `${StoreName}`, `${CloseTime}` and `${OpenTime}`, which cannot be set), and the rich-text sanitiser (bold, italic, line break, regular and accent spans only). No DOM. |
 | `fit-text.js` | Panel geometry (triangle / arrow; the landscape arrow is 580px wide, tip at x=780, and the headline stays in its straight-sided part), `fitText()` (headline and content shrink to stay inside the panel), `fitOccasion()` (each occasion beat shrinks to stay inside its text box) and `auditScene()` (the overflow check). |
 | `render.js` | Render engine: store model from `campaign_data` + config, promotion and template resolution (built-ins "Promotion scenes", "Opening hours" and the six occasion templates, `OCCASIONS`; custom templates with scoped CSS and backgrounds), scene sequence and durations, brand colours, `renderScene()`, and `renderOccasion()` (an occasion drawn whole, its copy as beats; `occasionCopy()` reads any saved shape). |
@@ -301,6 +309,8 @@ run holds the train's deploy; see "CI" below.
 
 **Unit** (`npm run test:units`)
 
+- `test/schedule.test.mjs`: the schedule evaluator: every mode and repeat, overnight, both daylight-saving changes, special
+  hours and closed days, several schedules, none, off, and the next change.
 - `test/hours.test.mjs`: the bar state (open, last 30 minutes, before opening, after closing, a closed day),
   sessions crossing midnight and the end of the week, the store time from a real instant in `store_timezone`
   (Melbourne, Perth, Brisbane; Melbourne's daylight-saving change), `${CloseTime}` / `${OpenTime}` for a session
@@ -334,6 +344,8 @@ run holds the train's deploy; see "CI" below.
   fitted afresh; the cut-down icon font still draws the editor's icons and `tv_off` as icons; a Morning promotion
   loads neither the Seasonal stylesheets nor the debug panel's, and `debug=1` loads Roboto with the panel.
 - `test/ui/offline-cache.test.mjs`: see "Kept on the device" above.
+- `test/ui/schedule.test.mjs`: a scheduled promotion on the screen: plays inside its schedule, the Fallback outside it,
+  changes over by itself, follows a new config, and never holds back a standard promotion or Download MP4.
 - `test/ui/landscape-hours.test.mjs`: the landscape opening hours screen: the hours card fills most of the screen
   right of the brand arrow, its rows are 56px or larger, a day with two sessions stays on one line inside its row,
   the holiday note sits under the card, and portrait is unchanged; the card's badge reads OPEN NOW, CLOSING SOON or

@@ -219,6 +219,8 @@
         <div class="pm-row"><code class="pill" id="pmUrl" style="font:12px ui-monospace,Menlo,Consolas,monospace"></code><span class="hint" id="pmErr" style="color:var(--err)" hidden></span>
           <button type="button" class="text" id="pmDel" style="color:var(--err);margin-left:auto"><span class="ms">delete</span><span id="pmDelTx">Delete promotion</span></button></div>
       </div>
+      <!-- This location's schedules for the promotion (js/schedules.js); not on the five standard promotions. -->
+      <section class="slot sc" id="schedSec" aria-labelledby="scH" hidden></section>
       <div id="dpBody" style="display:grid;gap:12px"></div>
       <span class="hint" id="dpHint">Use ${Suburb} in any line to insert the suburb. In headlines, Enter adds a line break.</span>
       <details id="cfgBox"><summary data-say>Remote config for this pharmacy</summary><pre class="json" id="cfgJson"></pre></details>

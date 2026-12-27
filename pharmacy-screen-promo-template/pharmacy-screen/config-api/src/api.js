@@ -13,6 +13,8 @@
 //   /api/admin/...                                         admin role required
 //     pharmacies, pharmacies/{id}, pharmacies/{id}/content/{promotionId}, pharmacies/{id}/logo,
 //     pharmacies/{id}/promotions/{promotionId}/state
+//     pharmacies/{id}/templates/{templateId}/schedules[/{scheduleId}], .../schedules-manager
+//                                                    a location's schedules (store users: own store)
 //     promotions, promotions/{id}
 //     templates, templates/{id}, templates/{id}/clone, templates/{id}/backgrounds/{orientation}
 //     services, services/{id}, business-types
@@ -27,6 +29,7 @@ const crypto = require("node:crypto");
 const { ApiError, bad } = require("./validate");
 const { createConfigService } = require("./service");
 const { BUSINESS_TYPES } = require("./business-types");
+const { createSchedules } = require("./schedules/service");
 const { createRateLimiter } = require("./rate-limit");
 const { createVideoJobs } = require("./video/jobs");
 const { createPromoPerformance } = require("./promo-performance");
@@ -94,11 +97,13 @@ const PUBLIC_MAX_AGE = 5;
 // /api/admin/videos routes answer 503.
 // transactionApi: {secretStore, defaultBaseUrl, allowedHosts, fetchImpl, timeoutMs, sendNowMs} for publishing sales to
 // the PH Transaction API (src/transaction-api.js); without a secretStore no token can be saved, so nothing is sent.
-function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = () => {}, screensPerClientLimit = 600, clock, video = {}, transactionApi = {} }) {
+// phCoreSchedules: "mock" turns on the mock PH Core schedule provider (src/schedules/providers.js); off otherwise.
+function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = () => {}, screensPerClientLimit = 600, clock, video = {}, transactionApi = {}, phCoreSchedules = "" }) {
   const svc = createConfigService({ store, blobs, now, log });
   const transactions = createTransactionApi({ store, log, ...(now ? { now } : {}), ...transactionApi });
   const perf = createPromoPerformance({ store, blobs, now, log, transactions });
   const videos = createVideoJobs({ store, svc, screenPageUrl: video.screenPageUrl, dispatch: video.dispatch, now: video.now, log });
+  const schedules = createSchedules({ store, svc, ...(now ? { now } : {}), phCore: phCoreSchedules });
   const origins = new Set(allowedOrigins.filter(Boolean));
   const screensLimiter = createRateLimiter({ limit: screensPerClientLimit, now: clock });
   const cspLimiter = createRateLimiter({ limit: CSP_REPORTS_PER_CLIENT_PER_MIN, now: clock });
@@ -149,6 +154,15 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", "/api/admin/pharmacies/{id}/content/{promotionId}", (r) => svc.setPharmacyContent(r.actor, r.params.id, r.params.promotionId, r.json(), v(r)), STORE);
   // Active / Inactive per promotion for this pharmacy (Promo Performance and the editor's switch): store users too.
   route("PUT", "/api/admin/pharmacies/{id}/promotions/{promotionId}/state", (r) => svc.setPromotionState(r.actor, r.params.id, r.params.promotionId, r.json()), STORE);
+  // A location's schedules for one of its templates (docs/SCHEDULE-CONTRACT.md, docs/schedules.openapi.json). A store
+  // user reads and changes only their own location's; who manages them is an administrator's choice.
+  const SCHEDULES = "/api/admin/pharmacies/{id}/templates/{templateId}/schedules";
+  route("GET", SCHEDULES, ({ actor, params: p }) => schedules.list(actor, p.id, p.templateId), STORE);
+  route("POST", SCHEDULES, ({ actor, params: p, json }) => created(schedules.create(actor, p.id, p.templateId, json())), STORE);
+  route("GET", `${SCHEDULES}/{scheduleId}`, ({ actor, params: p }) => schedules.get(actor, p.id, p.templateId, p.scheduleId), STORE);
+  route("PUT", `${SCHEDULES}/{scheduleId}`, (r) => schedules.update(r.actor, r.params.id, r.params.templateId, r.params.scheduleId, r.json(), v(r)), STORE);
+  route("DELETE", `${SCHEDULES}/{scheduleId}`, (r) => schedules.remove(r.actor, r.params.id, r.params.templateId, r.params.scheduleId, v(r)), STORE);
+  route("PUT", `${SCHEDULES}-manager`, ({ actor, params: p, json }) => schedules.setManagedBy(actor, p.id, p.templateId, json()));
   route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { raw: true });
   route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id));
 
@@ -321,7 +335,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   }
 
   // transactions.drain(): the scheduled retry of unsent sales (index.js, aws/lambda/config-api.js).
-  return { handle, service: svc, transactions };
+  return { handle, service: svc, transactions, schedules };
 }
 
 module.exports = { createConfigApi, cspReportLines };

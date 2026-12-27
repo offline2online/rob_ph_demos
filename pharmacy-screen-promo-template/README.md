@@ -8,7 +8,8 @@ Promo Template").
 The default promotions, in the editor's tab order: **Sales Promos** (`promo=sale`, a two-scene brand sale whose end date is
 wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and Seasonal (`promo=occasions`).
 Personalisation Hub's campaign schedules decide when every promotion plays, except Seasonal, which plays its seasons
-by their dates.
+by their dates. A promotion added beyond those five can also have schedules of a pharmacy's own, which restrict when it
+plays on that pharmacy's screens ([docs/SCHEDULE-CONTRACT.md](docs/SCHEDULE-CONTRACT.md)).
 See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [pharmacy-screen/README.md](pharmacy-screen/README.md).
 
 ## Handover package
@@ -22,6 +23,7 @@ New here? **[START-HERE.md](START-HERE.md)** is one page: deploy to AWS in one c
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Architecture, prerequisites, install, PH token and rotation, registering screens and the campaign URL, upgrade, rollback, uninstall |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) + [.env.example](.env.example) | Every setting, deploy option, environment variable and query parameter |
 | [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) | The Location API request and fields used, a full sample, promo IDs, template tokens, config schema, error states |
+| [docs/SCHEDULE-CONTRACT.md](docs/SCHEDULE-CONTRACT.md), [docs/schedules.openapi.json](docs/schedules.openapi.json) | A location's schedules: the schedule object, endpoints, errors, time zone rules, and the hand-over to Personalisation Hub Core |
 | [docs/TEST-CHECKLIST.md](docs/TEST-CHECKLIST.md) | Our environment first, then miPharmacy sign-off |
 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | The admin editor: pharmacies, branding, promotions, service library, copy and timings, templates |
 | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) | Instructions for coding and deployment agents |

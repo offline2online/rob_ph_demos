@@ -662,3 +662,33 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .al-pub.pending .dot{background:var(--warn)}
 .al-pub.failed .dot{background:var(--err)}
 .al-pub[title]{cursor:help}
+/* Schedules (schedules.js): a location's schedules for a template. The menu sits outside the table's scroll box. */
+.sc{position:relative;min-width:0;grid-template-columns:minmax(0,1fr)}
+.sc[hidden]{display:none}
+.sc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sc-head h2{margin:0;justify-content:flex-start}
+.sc-head .infowrap{position:static}
+.sc-head .infotip{left:12px;right:auto;top:48px;bottom:auto;max-width:min(360px,calc(100% - 24px));letter-spacing:0;text-transform:none;font-weight:400;white-space:normal}
+.sc-line{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;min-width:0}
+.sc-state{display:inline-flex;align-items:center;gap:6px;cursor:help}
+.sc-state[hidden],.sc-line .lockmsg[hidden],.sc-by[hidden]{display:none}
+.sc-state b{font-weight:500}
+.sc-state .dot{width:8px;height:8px;border-radius:9999px;flex:none;background:var(--muted)}
+.sc-state .dot.on{background:var(--ok)}
+.sc-state .dot.wait{background:var(--warn)}
+.sc-by{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);white-space:nowrap}
+.sc-by select{width:auto}
+.sc-table{position:relative;background:var(--bg)}
+.sc-table table{min-width:620px}
+.sc-table th,.sc-table td{padding:6px 12px;vertical-align:middle}
+.sc-table .sc-act{width:48px;padding:0 4px}
+.sc-table .pf-dots{width:44px;min-height:44px;border-color:transparent;background:none}
+.sc-menu{min-width:160px}
+.sc-menu[hidden]{display:none}
+.sc-dlg{container-type:inline-size;border:none;border-radius:8px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 48px);background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
+.sc-dlg::backdrop{background:rgba(0,0,0,.45)}
+.sc-dlg .dlg-f>.hint{margin-right:auto}
+.sc-dlg .req{color:var(--err);font-style:normal}
+.sc-dlg .bad{border-color:var(--err)}
+.sc-dlg .grid2[hidden]{display:none}
+@container (min-width:320px){.sc-dlg .grid2:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}

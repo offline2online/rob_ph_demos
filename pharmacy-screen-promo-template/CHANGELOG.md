@@ -18,6 +18,15 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   old type's services are in use. **The new copy needs advertising review before go-live** (AHPRA for dental and medical
   services, TGA for therapeutic goods). Settings now says Locations and Add location, as types can be mixed
   (`config-api/src/business-types.js`, [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "Business types").
+- **Location-level schedules for a location's own templates**, in the pattern of Personalisation Hub's campaign Scheduling
+  tab. On any promotion other than Sales Promos, Morning, Afternoon, Closed and Seasonal, a pharmacy (or an administrator)
+  adds schedules with a name, a mode (all day, a time range, or the store's opening hours), a start, an end and a repeat.
+  The promotion plays when any one matches; outside them the screen shows the pharmacy's branded Fallback. Times are on the
+  store's clock and handle daylight saving, ranges past midnight, special hours and closed days (`js/schedule.js`, shared by
+  the editor and the screen). Promotions with no schedule, and the five standard ones, play exactly as before.
+- **The schedule contract**: `docs/SCHEDULE-CONTRACT.md` and `docs/schedules.openapi.json`, with the endpoints under
+  `/api/admin/pharmacies/{id}/templates/{templateId}/schedules`, the hand-over to Personalisation Hub Core and what it still
+  has to confirm. A mock Personalisation Hub Core provider is included, off by default (`PS_PH_CORE_SCHEDULES=mock`).
 
 ### Changed
 

@@ -18,6 +18,7 @@
 //   PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN  GET /api/screens/** per client address per minute, per container (default 600)
 //   PS_TOKEN_KMS_KEY     the KMS key that wraps the PH Transaction API token's data key (the role may use it only with
 //                        that token's encryption context)
+//   PS_PH_CORE_SCHEDULES  "mock": the mock PH Core schedule provider (config-api/src/schedules/); off by default
 //   PS_TRANSACTION_API_DEFAULT_BASE_URL, PS_TRANSACTION_API_ALLOWED_HOSTS   the Transaction API address and its allowed hosts
 //
 // Scheduled: an EventBridge rule invokes this function every 5 minutes with {pharmacyScreenTask: "transaction-outbox"}
@@ -78,6 +79,7 @@ function getApi(env = process.env, deps = {}) {
         await client.send(new sdk.InvokeCommand({ FunctionName: env.PS_VIDEO_FUNCTION, InvocationType: "Event", Payload: Buffer.from(JSON.stringify({ jobId })) }));
       },
     } : {},
+    phCoreSchedules: env.PS_PH_CORE_SCHEDULES || "",
     transactionApi: {
       secretStore: transactionSecretStore(env, deps),
       defaultBaseUrl: env.PS_TRANSACTION_API_DEFAULT_BASE_URL || "",

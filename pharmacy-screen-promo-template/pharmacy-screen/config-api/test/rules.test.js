@@ -27,6 +27,8 @@ const ADMIN_DOCS = [
   "pharmacyScreen/config/promotions/m1",
   "pharmacyScreen/config/templates/t1",
   "pharmacyScreen/config/services/s1",
+  "pharmacyScreen/config/scheduleSets/p1__m1",
+  "pharmacyScreen/config/phCoreMockSchedules/p1__m1",
   "pharmacyScreen/audit/entries/a1",
   "pharmacyScreen/published",
   "pharmacyScreen/private",

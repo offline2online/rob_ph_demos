@@ -504,6 +504,10 @@ export function scheduleOf(p) {
 export function defaultAnnual(now = new Date()) {
   return { type: 'annual', from: String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0'), to: '12-31' };
 }
+// A location's own schedules (js/schedules.js) are for any promotion but the five standard ones, which Personalisation
+// Hub Core schedules or which play by date (config-api/src/schedules/contract.js canHaveSchedules refuses them too).
+const STANDARD_PROMO_IDS = ['sale', 'morning', 'afternoon', 'closed', 'occasions'];
+export const canHaveSchedules = (p) => !!p && !STANDARD_PROMO_IDS.includes(p.promoId) && !occasionOfTemplate(p.templateId);
 export const scheduleText = (s) => {
   const x = scheduleOf({ schedule: s });
   return x.type === 'annual' ? `Every year, ${fmtMonthDay(x.from)}${x.to !== x.from ? ' to ' + fmtMonthDay(x.to) : ''}` : 'No schedule';
