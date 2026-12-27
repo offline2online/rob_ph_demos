@@ -1355,8 +1355,27 @@ const scenarios = [
 
       await c.click(".fail-testing-btn", "Failed testing again");
       await c.visible("#dialog-backdrop");
+      // Nothing goes back without a cause (ZLGjnoYj8TVAQkIzn6Qz).
+      const field = (id) => `#dialog-fields [data-field-id="${id}"]`;
+      await c.click("#dialog-ok", "OK with nothing chosen");
+      await c.waitText("#dialog-fields", "Choose what kind of miss this was.");
+      await c.waitText("#dialog-fields", "Choose a cause.");
+      await c.waitText("#dialog-fields", "Say what happened.");
+      assert.deepStrictEqual(await c.writes(), [], "refused");
+      await c.page.selectOption(field("choice"), "follow-up");
+      await c.hidden(field("cause"), "a follow-up asks for no cause");
+      await c.page.selectOption(field("choice"), "send-back");
+      await c.page.selectOption(field("category"), "Doesn't work as described");
+      assert.strictEqual(await c.page.inputValue(field("cause")), "code-wrong", "the kind of miss fills the cause in");
+      await c.page.selectOption(field("category"), "Other");
+      assert.strictEqual(await c.page.inputValue(field("cause")), "", "except Other");
       c.at("fill in the details", "#dialog-fields textarea");
       await c.page.fill("#dialog-fields textarea", "The button does nothing on the settings page");
+      await c.click("#dialog-ok", "OK with no cause");
+      await c.waitText("#dialog-fields", "Choose a cause.");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/send-back-${c.width}.png` });
+      assert.deepStrictEqual(await c.writes(), [], "still refused");
+      await c.page.selectOption(field("cause"), "ticket-unclear");
       await c.click("#dialog-ok", "OK");
       const writes = await c.waitWrites(1);
       c.at("the send-back write");
@@ -1371,7 +1390,35 @@ const scenarios = [
       // Testing rounds: the same write shape, with who sent it back; the loop
       // fields are the automation's to record (firestore.rules).
       assert.strictEqual(w.data.lastFailureReason.who, "editor@ph.example");
-      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes", "triage", "triageDecision"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
+      assert.strictEqual(w.data.lastFailureReason.cause, "ticket-unclear");
+      for (const f of ["stages", "testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes", "triage", "triageDecision"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
+    },
+  },
+  {
+    name: "Approved for Deployment: Eject from train asks for a cause, and nothing goes back without one",
+    seed: () => only("d1"),
+    async run(c) {
+      await c.boardReady();
+      await c.click('.card[data-id="d1"] .eject-train-btn', "Eject from train");
+      await c.waitText("#dialog-title", "Eject from train");
+      const field = (id) => `#dialog-fields [data-field-id="${id}"]`;
+      await c.click("#dialog-ok", "OK with nothing chosen");
+      for (const want of ["Choose what kind of miss this was.", "Choose a cause.", "Say what happened."]) await c.waitText("#dialog-fields", want);
+      await c.page.selectOption(field("category"), "Other");
+      await c.page.fill("#dialog-fields textarea", "It holds the release up");
+      await c.click("#dialog-ok", "OK with no cause");
+      await c.waitText("#dialog-fields", "Choose a cause.");
+      assert.deepStrictEqual(await c.writes(), [], "refused");
+      await c.page.selectOption(field("cause"), "ticket-conflict");
+      await c.click("#dialog-ok", "OK");
+      const [w, ...rest] = await c.waitWrites(1);
+      c.at("the eject write");
+      assert.deepStrictEqual([rest.length, w.path, w.data.status, w.data.revertRequested, w.data.ejectedFromTrain], [0, "backlogItems/d1", "backlog", true, true]);
+      const { cause, action, at } = w.data.lastFailureReason;
+      assert.deepStrictEqual([cause, action], ["ticket-conflict", "ejected-from-train"]);
+      const [note] = [].concat(w.data.notes.$arrayUnion);
+      assert.match(note.text, /^Ejected from train \[Other\]: It holds the release up/);
+      assert.deepStrictEqual(note.at, at, "the comment and the reason carry one time");
     },
   },
   {
@@ -1504,6 +1551,53 @@ const scenarios = [
       const fit = await c.page.evaluate(() => document.querySelector(".rework-week").getBoundingClientRect().right <= document.documentElement.clientWidth + 1);
       assert.ok(fit, "the table fits the screen");
       if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/testing-loops-${c.width}.png` });
+      assert.deepStrictEqual(await c.writes(), [], "read-only");
+    },
+  },
+  {
+    name: "Flow: the ⋮ menu opens the page with the week's build times, who missed 1 hour and why; a ticket shows its time in each stage",
+    seed: () => {
+      const s = only("r1", "b1");
+      const now = Date.now(), ago = (min) => new Date(now - min * 60000).toISOString(), st = (stage, min, more) => ({ stage, at: ago(min), ...more });
+      Object.assign(s.docs.backlogItems.r1, { sendBackCount: 1, countedSendBacks: 1, testRound: 2, sendBacks: [{ at: ago(700), by: "review", cause: "docs-wrong", counted: true, line: "one wrong sentence", action: "rebuilt", minutes: 200 }],
+        stages: [st("backlog", 1000), st("starting", 900, { model: "advanced" }), st("building", 895), st("testing", 850), st("sent-back", 700), st("starting", 690, { model: "advanced" }), st("building", 685), st("testing", 500)] });
+      // Shipped and archived since: it is read on demand, and counts.
+      s.docs.backlogItems.gone = { projectId: PID, title: "Quick one", type: "bug", category: "Rules", status: "archived", createdAt: ago(3000), updatedAt: ago(60), archivedAt: ago(60), mergedAt: ago(100),
+        stages: [st("backlog", 3000), st("starting", 2000, { model: "standard" }), st("building", 1998), st("testing", 1970), st("approved", 200), st("deployed", 100)] };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-flow-btn", "Flow");
+      await c.visible("#flow-page");
+      await c.waitText("#flow-body", "Median build");
+      assert.match(new URL(c.page.url()).hash, /^#flow\/./, "one project's page has its own address");
+      const rows = (sel) => c.page.evaluate((q) => [...document.querySelectorAll(`${q} tbody tr`)].map((r) => [...r.children].map((x) => x.innerText.trim())), sel);
+      const groups = await rows(".flow-groups");
+      assert.deepStrictEqual(groups.map((r) => r.slice(0, 5)), [["Standard", "1", "30 min", "30 min", "100%"], ["Complex", "1", "4 h 10 min", "4 h 10 min", "0%"], ["All", "2", "2 h 20 min", "4 h 10 min", "50%"]]);
+      assert.ok((await rows(".flow-stages")).some((r) => r[0] === "Ready for Testing" && r[1] === "A person"));
+      await c.waitText("#flow-missed-grid", "Fix the thing");
+      await c.waitText("#flow-missed-grid", "Rework: docs wrong");
+      assert.ok(!(await c.text("#flow-missed-grid")).includes("Quick one"), "it made the target");
+      assert.strictEqual((await rows("#flow-tail .rework-week")).find((r) => r[0] === "Docs wrong")[1], "1");
+      assert.strictEqual((await rows(".flow-trend")).length, 6);
+      assert.ok(!/UTC/.test(await c.text("#flow-page")));
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/flow-${c.width}.png`, fullPage: true });
+      const fit = await c.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+      assert.ok(fit, "wide tables scroll inside themselves, not the page");
+      await c.page.selectOption("#flow-project", "*all*");
+      await until(async () => new URL(c.page.url()).hash === "#flow", "every project has an address too");
+      await c.page.reload();
+      await c.waitText("#flow-body", "Median build", "a reload keeps the page");
+      await c.page.evaluate(() => { location.hash = "#board"; });
+      await c.hidden("#flow-page");
+      await c.click('.card[data-id="r1"] .edit-item-btn', "Edit");
+      await c.waitText("#ei-flow", "Built in 4 h 10 min");
+      await c.click("#ei-flow .flow-toggle", "open its stages");
+      const list = (await c.text("#ei-flow .flow-spans")).replace(/\s+/g, " ");
+      for (const want of ["Building rework 3 h 5 min", "A person: the tester", "Automation: the advisor and the revert"]) assert.ok(list.includes(want), `${want} in: ${list}`);
+      if (process.env.SHOTS) { await c.page.locator("#ei-flow").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/flow-ticket-${c.width}.png` }); }
       assert.deepStrictEqual(await c.writes(), [], "read-only");
     },
   },

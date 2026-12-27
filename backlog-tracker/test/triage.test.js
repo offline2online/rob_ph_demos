@@ -37,9 +37,9 @@ test("step: only a ticket on a train that would be rebuilt; the rest is handled 
   assert.strictEqual(t.step({ ...held, patchReady: true }, NOW), "moved-on");
   assert.strictEqual(t.step({ ...held, status: "archived" }, NOW), "moved-on");
 });
-test("every route is one the rework log can say, and every non-rebuild answers one cause", () => {
+test("every route is one the rework log can say, and every non-rebuild answers one cause; the rest are rebuilt", () => {
   for (const r of [...t.ROUTES, "fallback"]) assert.ok(rework.ROUTES[r], r);
-  assert.deepStrictEqual([...Object.values(t.ROUTE_CAUSE), "code-wrong"].sort(), [...rework.CAUSE_KEYS].sort());
+  assert.deepStrictEqual([...Object.values(t.ROUTE_CAUSE), "code-wrong", "ticket-unclear", "pipeline-fault"].sort(), [...rework.CAUSE_KEYS].sort());
 });
 test("checkDecision: the advisor's own, complete, and never against a person", () => {
   const fix = { file: "a.js", wrong: "w", right: "r", test: "t" }, doc = [{ path: "a/B.md", find: "x", replace: "y" }], unrelated = { file: "x.test.js", name: "x" };

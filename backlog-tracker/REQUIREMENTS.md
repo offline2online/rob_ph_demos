@@ -295,6 +295,7 @@ copy `public/js/release-groups.js`).
   previewState?: "rebuilding" | "ready" | "stale" | null, // lmdwsP5ElY5Oh12N9Fex — whether a link that opens a checked-in build (GENERATED_BUILDS) already shows this ticket; null = no generated build, the card behaves as before. Written by run-backlog-automation.js only — see "Test/preview link"
   rebuildRequestedAt?: timestamp | null, // 19 Oct 2026 — when the automation last requested an automatic rebuild of this card; cleared once the request is answered (session started, card moved on) or reported as never started. Automation only
   statusEnteredAt?: timestamp,         // 16 Nov 2026 (RC6wVNJJcPjNTR5hov9W) — when the card entered its current column; stamped by onBacklogItemStatusEntered on every status change by any writer (backfill: scripts/backfill-status-entered.js). See "Card state line"
+  stages?: [{ stage: string, at: ISO string, model?: string, estimated?: true }], // 27 Dec 2026 (ZLGjnoYj8TVAQkIzn6Qz) — when the ticket entered each stage, oldest first, at most 60; `model` is the one a build was started on, `estimated` an entry read from an older ticket's history. Written by onBacklogItemStage only. See "Ticket flow"
   buildAfterTrain?: boolean,           // 26 Oct 2026 — a build that came due while this project's release was closing (trainLocked); the automation starts it on the first run after the train merges and clears it (sweepDeferredBuilds). Set by the automation or by the board's Answer
   //   15 Nov 2026 (wPoSOXfp8Em06Vzp3Cz7): also set with patchReady when a BUILT patch became ready on a closing train — the patch is held on the card ("Built — joins the next release") and processApplyPatch lands it after the merge.
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
@@ -355,7 +356,7 @@ copy `public/js/release-groups.js`).
   builtByModel?: string,        // exact model id that built it (e.g. "claude-opus-5-5"), written by the build session with patchReady. Pipeline field (automation only)
   reviewedByModel?: string,     // exact model id that reviewed it, written by the Review Batch session with its review flag. Pipeline field (automation only)
   testRound?: number, // Testing rounds (hm84opFjizq3vekk0fC1): 1 on first arrival in Ready for Testing, +1 on each later arrival after a counted send-back. Pipeline field — automation only. See "Testing rounds"
-  sendBacks?: [{ at: ISO string, by: "person" | "tests" | "review" | "automation", who: string, category: string, line: string, counted: boolean, cause?: "code-wrong" | "docs-wrong" | "packaging-wrong" | "ticket-conflict" | "unrelated-test" | null, action?: "rebuilt" | "patched" | "resubmitted" | "carried-on", endedAt?: ISO string, minutes?: number, route?: "docs-fix" | "repackage" | "rerun-test" | "reapply" | "rebuild" | "fallback", triageMinutes?: number }], // newest last, last 30 kept; cause to triageMinutes are the rework log (see "Send-back causes and the rework log"); written by the automation (processRevertFromTrain, ejectRedCulprits) and the MCP server (fail_testing) only
+  sendBacks?: [{ at: ISO string, by: "person" | "tests" | "review" | "automation", who: string, category: string, line: string, counted: boolean, cause?: "code-wrong" | "docs-wrong" | "packaging-wrong" | "ticket-unclear" | "ticket-conflict" | "unrelated-test" | "pipeline-fault" /* always set since 27 Dec 2026 */, action?: "rebuilt" | "patched" | "resubmitted" | "carried-on", endedAt?: ISO string, minutes?: number, route?: "docs-fix" | "repackage" | "rerun-test" | "reapply" | "rebuild" | "fallback", triageMinutes?: number }], // newest last, last 30 kept; cause to triageMinutes are the rework log (see "Send-back causes and the rework log"); written by the automation (processRevertFromTrain, ejectRedCulprits) and the MCP server (fail_testing) only
   sendBackCount?: number, // every send-back ever, not capped
   countedSendBacks?: number, // the send-backs that count (counted: true); from the 2nd the advisor owns the ticket
   buildCount?: number, // every build: each landing, and each build refused before it landed. Pipeline field
@@ -1711,10 +1712,13 @@ the card: the category+text folded into the usual `notes` entry (so the
 human-readable history is unchanged in spirit, just tagged), and the
 structured `{category, text, action, at}` stored separately as
 `lastFailureReason` — see "Data model" → `backlogItems/{itemId}` above.
-Each category maps to a send-back cause (`CATEGORY_CAUSES` in
-`public/js/rework-log.js`), so a person answers nothing extra: all are "code
-wrong", except "Blocking a release, not a rebuild", which is "conflict with
-another ticket".
+**Nothing goes back without a cause** (27 Dec 2026, `ZLGjnoYj8TVAQkIzn6Qz`).
+Neither list starts on an answer: the person chooses the kind of miss, which
+fills in the Cause beside it (`CATEGORY_CAUSES` in `public/js/rework-log.js`: "code
+wrong", or "conflict with another ticket" for "Blocking a release, not a
+rebuild"), and may change it. "Other" fills in none, so they choose one. OK with
+a kind, a cause or Details missing keeps the dialog open and says so under the
+field. "It works, but I want something more" asks for Details only.
 Shown as a badge on the Backlog card (`last-failure-badge`) while the
 category is set and the card is in `backlog`.
 
@@ -1807,19 +1811,38 @@ the board could not say why: a review kick-back was always recorded as "Missing
 a case the ticket asked for". Every send-back now names its cause, on the same
 `sendBacks` entry as the testing rounds above.
 
-- **Five causes**, most serious first: code wrong, docs wrong, packaging wrong,
-  conflict with another ticket, unrelated test (`CAUSES` in
-  `public/js/rework-log.js`). The last two are recorded and never count towards
-  the advisor taking over or add a round.
+- **Seven causes**, most serious first: code wrong, docs wrong, packaging wrong,
+  ticket unclear or changed, conflict with another ticket, unrelated test,
+  pipeline or preview fault (`CAUSES` in `public/js/rework-log.js`). The last
+  three are recorded and never count towards the advisor taking over or add a
+  round. "Ticket unclear or changed" (feedback added after the build started, or a
+  ticket that reads two ways) and "Pipeline or preview fault" (a dead preview link, a
+  fault of the board or a deploy) were added on 27 Dec 2026, from the send-backs that
+  had none.
+- **Every send-back has one** (27 Dec 2026, `ZLGjnoYj8TVAQkIzn6Qz`). A
+  `lastFailureReason` without a cause on the list is refused whoever writes it, and so
+  is moving a ticket from Ready for Testing or Approved for Deployment to Backlog
+  without one: `firestore.rules` (`sendBackCauseOk`), the `boardApi` fallback
+  (`sendBackWithoutCause`, and `backlogMoves`, which reads where the ticket is before it
+  passes a move to Backlog on), MCP `fail_testing`, and the board's dialogs. If one still
+  gets through, `recordSendBack` fills it in from what the send-back does say
+  (`likelyCause` in `functions/test-rounds.js`), code wrong when it says nothing. Until
+  the automation has stored a first send-back it is read from its comment, which names
+  no cause; the ticket's `lastFailureReason` of the same time gives it (`causeAt`). So
+  "Not recorded" is only ever a send-back from before 23 Dec 2026.
+- **Every writer means scripts too.** The board-tickets script in Display Types' folder
+  (`npm run board:tickets`, `dsp-board.yml`) sends no cause yet, so its move of a ticket
+  on a release to Backlog (`to=backlog`) is refused by the rules, for any project, until
+  Display Types' own ticket changes it. The two ways that work: Failed testing (or Eject
+  from train) on the board, and `fail_testing` over MCP. Its other moves are unchanged.
 - **Who sets it.**
   - A review names it in `lastFailureReason.cause`, with `causes` holding one
-    per finding; the most serious wins. `firestore.rules` (`reviewCauseOk`)
-    and the `boardApi` fallback (`kickbackWithoutCause`) refuse a kick-back
-    without one, and the entry's category is the cause. A review session on
+    per finding; the most serious wins. A kick-back without one is refused, and
+    the entry's category is the cause. A review session on
     instructions from before this gets a bare permission error from the rules
     until it sends a cause.
-  - MCP `fail_testing` requires `cause` and lists the five when it is missing.
-  - A person's Failed testing or Eject from train maps from its category.
+  - MCP `fail_testing` requires `cause` and lists them when it is missing.
+  - A person's Failed testing or Eject from train: the dialog's Cause.
   - The train's tests: a ticket held because the same tests fail on main
     without it, and a red that passed when re-run, are "unrelated test". A red
     that passes without the ticket is "docs wrong" when the failing test names
@@ -1854,6 +1877,76 @@ a case the ticket asked for". Every send-back now names its cause, on the same
   code kept, decided in 3 min"; "No usable advisor decision after 10 min: taken
   off and rebuilt as usual".
 - What acts on the cause: the next section.
+
+### Ticket flow: stage timings and the 1 hour target (ZLGjnoYj8TVAQkIzn6Qz, 27 Dec 2026)
+
+Rob: a ticket, even a complex one, is built in under 1 hour, and every delay has a
+known cause. The rules are in `public/js/flow-metrics.js` (its CommonJS copy,
+`functions/flow-metrics.js`, is made by `scripts/gen-flow-metrics-cjs.sh`; a test fails
+if they drift), what is drawn in `public/js/flow-view.js`.
+
+- **Stages.** `backlogItems.stages` records when a ticket enters each one, and each says
+  who it waits on:
+
+  | Stage | Waits on |
+  |---|---|
+  | Backlog, Scheduled, Waiting for an answer, Ready for Testing, Approved for Deployment | a person |
+  | Queued, Held (another ticket, a closing release, a usage limit), Session start, Landing, Tests and review, Sent back | the automation |
+  | Building | the build itself |
+  | Deployed, Closed | nobody: finished |
+
+  The stage comes from the card's own state (`cardState`, "Card state line"), so the two
+  cannot disagree. One trigger, `onBacklogItemStage` (`stampFlowStage` in
+  `functions/index.js`), sees every writer's change and adds an entry when the stage
+  changed, at the time the ticket gives for it (the Ready for Dev click, the first
+  heartbeat, the send-back) or else now. Nobody can write the field from a browser. Past
+  60 entries the shortest stay in the middle goes.
+- **A new ticket is exact from the start**: its first entry is Backlog, at the time it was
+  filed.
+- **Tickets from before this** are read from the times they hold: their comments,
+  send-backs, last build, approval and merge (`stagesFromHistory`). Those entries are
+  `estimated`, and a stage that left no time is not shown. The ticket's next change stores
+  them. There is no one-off backfill to run.
+- **The measures**, the usual flow metrics, median and 90th percentile:
+  - *Build time*: Ready for Dev to Ready for Testing, the last time it got there. Its
+    rework counts; the time a person had it for testing in between does not. **The target
+    is 60 minutes** (`TARGET_MINUTES`). "Ready for Dev" is when it was sent to build:
+    queued, held or started, whichever came first.
+  - *Lead time*: filed to deployed. *Cycle time*: Ready for Dev to deployed. *Queue time*:
+    queued, held and waiting for a session, before the first build.
+  - *First-pass yield* ("Right first time"): the share of tickets built that were never
+    sent back (counted send-backs only). *Rework rate*: the share of build time that was
+    rework.
+  - *Complex* is a ticket first built on Opus or Fable; one raised to Advanced after it
+    failed stays standard.
+  - "This week" is the last 7 days, the same window as the rework by cause. A ticket
+    belongs to the week it was built in (its lead and cycle time, to the week it was
+    deployed in).
+- **On the board.** The project's ⋮ menu → **Flow** (`#flow/<projectId>`; `#flow` for every
+  project): the week against the target, standard and complex apart; hours in each stage
+  and who it waits on; the tickets over 1 hour with the part that took longest (rework is
+  named by its cause); rework by cause; six weeks side by side. What a figure means is in
+  its tooltip. Read-only. Both ticket dialogs show the ticket's own time under its
+  send-backs: one line, and on a tap every stage with its times and who it waited on.
+- **Over MCP.** `get_flow_metrics` returns the page's figures, `get_pipeline_health` five of
+  them (`flowLast7Days`), `get_backlog_item` a ticket's own (`flow`). For a session with no
+  connector, `scripts/flow-report.js` prints the same. All of them, and
+  `reworkLast7Days`, count every ticket that changed column in the time asked for and every
+  one still in the pipeline (Backlog, Ready for Testing, Approved), which can be held for
+  days without changing column. Past 1,500 tickets the week's were of only some.
+- **Sydney time only**, on the page and in every answer.
+- **The weekly flow review.** The automation adds the recurring task "Weekly flow review" to
+  this project's Scheduled panel, Mondays 7:00 am (`functions/flow-review.js`,
+  `sweepFlowReviewSeries`), once: removed, it stays removed. Each run reads the measures,
+  names the week's top causes of delay and files a ticket for each fix
+  (ROUTINE_INSTRUCTIONS.md → "The weekly flow review").
+- Assumed: the build time runs to the last arrival in Ready for Testing, since a ticket
+  that was sent back was not ready (the other option: the first arrival, with rework
+  reported beside it).
+- Tests: `test/flow-metrics.test.mjs`, `test/rework-log.test.mjs`,
+  `test/scheduled-tasks.test.js`, `test/firestore-rules.test.js`, `test/mcp-server.test.js`,
+  `test/rework-landing.test.js` (`boardApi`) and the console-click scenarios "Flow: …",
+  "Failed testing — …" and "Eject from train asks for a cause …".
 
 ### The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn, 23 Dec 2026)
 

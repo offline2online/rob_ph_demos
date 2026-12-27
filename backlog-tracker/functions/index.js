@@ -42,6 +42,7 @@ const { contractReviewBlock } = require("./contract-review");
 const buildOrder = require("./build-order");
 const ownerFiring = require("./owner-firing");
 const cardState = require("./card-state");
+const flowMetrics = require("./flow-metrics");
 const approvalRouting = require("./approval-routing");
 
 initializeApp();
@@ -2584,6 +2585,22 @@ async function stampStatusEnteredAt(event) {
 }
 exports.onBacklogItemStatusEntered = onDocumentWritten("backlogItems/{itemId}", stampStatusEnteredAt);
 
+// Stage timings (ZLGjnoYj8TVAQkIzn6Qz): every change of a ticket, by any writer, comes
+// through here, so queued, held, session start and building are recorded as well as the
+// columns. Most writes change no stage and cost nothing. The stored list is read again
+// in the transaction: two changes a moment apart keep both.
+async function stampFlowStage(event) {
+  const after = event.data?.after?.data ? event.data.after.data() : undefined;
+  if (!after || !flowMetrics.nextStages(after)) return;
+  const ref = event.data.after.ref;
+  await getFirestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const stages = snap.exists ? flowMetrics.nextStages(snap.data()) : null;
+    if (stages) tx.update(ref, { stages });
+  });
+}
+exports.onBacklogItemStage = onDocumentWritten("backlogItems/{itemId}", stampFlowStage);
+
 // Approval routing (5IrenAlxufZqgRYWz2Dn): every ticket carries who signs it
 // off in Ready for Testing (routedApproverEmail: the project's product owner
 // when it is flagged "Needs product owner test", else its technical approver)
@@ -3168,14 +3185,30 @@ function boardApiPathAllowed(pathname, body) {
   return BOARD_API_COLLECTIONS.includes(first);
 }
 
-// The rules' reviewCauseOk, for writes that come this way and so bypass them:
-// a review kick-back always names its cause (functions/rework-log.js).
-function kickbackWithoutCause(body) {
+// The rules' sendBackCauseOk, for writes that come this way and so bypass them: every
+// send-back names its cause (functions/rework-log.js), whoever writes it, and a ticket
+// goes back from Ready for Testing or Approved to Backlog only as a send-back.
+const failureReason = (d) => (d && d.fields && d.fields.lastFailureReason && d.fields.lastFailureReason.mapValue && d.fields.lastFailureReason.mapValue.fields) || null;
+const namesCause = (d) => { const r = failureReason(d); return !!(r && r.cause && CAUSE_KEYS.includes(r.cause.stringValue)); };
+function sendBackWithoutCause(body) {
   const written = [body, ...((body && Array.isArray(body.writes) && body.writes) || []).map((w) => w && w.update)];
-  return written.some((d) => {
-    const r = d && d.fields && d.fields.lastFailureReason && d.fields.lastFailureReason.mapValue && d.fields.lastFailureReason.mapValue.fields;
-    return !!r && !!r.action && r.action.stringValue === "review-kickback" && !(r.cause && CAUSE_KEYS.includes(r.cause.stringValue));
-  });
+  return written.some((d) => !!failureReason(d) && !namesCause(d));
+}
+// The tickets a request puts in Backlog without naming a cause, as document paths. Where
+// each one is now decides whether that is a send-back (boardApi reads it).
+const TICKET_PATH = /^\/v1\/projects\/[^/]+\/databases\/[^/]+\/documents\/backlogItems\/[^/:]+$/;
+function backlogMoves(method, url, body) {
+  const writes = method === "PATCH"
+    ? [{ path: url.pathname, d: body, mask: url.searchParams.getAll("updateMask.fieldPaths") }]
+    : ((method === "POST" && body && Array.isArray(body.writes) && body.writes) || []).filter((w) => w && w.update)
+      .map((w) => ({ path: `/v1/${w.update.name}`, d: w.update, mask: (w.updateMask && w.updateMask.fieldPaths) || [] }));
+  const sets = (w, field) => !w.mask.length || w.mask.includes(field);
+  // Clearing the status is a move to Backlog too: a ticket without one is shown there.
+  const toBacklog = (w) => {
+    const status = w.d && w.d.fields && w.d.fields.status;
+    return status ? sets(w, "status") && status.stringValue === "backlog" : w.mask.includes("status");
+  };
+  return writes.filter((w) => TICKET_PATH.test(w.path) && toBacklog(w) && !(sets(w, "lastFailureReason") && namesCause(w.d))).map((w) => w.path);
 }
 
 // Wrong-key attempts per address, per instance: the key is a long random
@@ -3207,11 +3240,19 @@ exports.boardApi = onRequest({ secrets: [BOARD_API_KEY], cors: false, timeoutSec
   // still be on the path; normalise so both work.
   const url = new URL((req.originalUrl || req.url).replace(/^\/boardApi(?=\/|$)/, ""), FIRESTORE_HOST);
   if (!boardApiPathAllowed(url.pathname, req.body)) { res.status(403).json({ error: "path or collection not allowed" }); return; }
-  if (kickbackWithoutCause(req.body)) { res.status(400).json({ error: `a review kick-back needs lastFailureReason.cause, one of: ${CAUSE_KEYS.join(", ")}` }); return; }
+  const refuse = () => { res.status(400).json({ error: `a send-back needs lastFailureReason.cause, one of: ${CAUSE_KEYS.join(", ")}` }); };
+  if (sendBackWithoutCause(req.body)) { refuse(); return; }
   try {
     const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/datastore"] });
     const client = await auth.getClient();
     const { token } = await client.getAccessToken();
+    for (const ticket of backlogMoves(req.method, url, req.body)) {
+      const now = await fetch(`${FIRESTORE_HOST}${ticket}?mask.fieldPaths=status`, { headers: { Authorization: `Bearer ${token}` } });
+      if (now.status === 404) continue; // a new ticket
+      if (!now.ok) throw new Error(`the ticket's status could not be read (${now.status})`);
+      const { fields } = await now.json();
+      if (["ready-for-testing", "ready-to-publish"].includes(fields && fields.status && fields.status.stringValue)) { refuse(); return; }
+    }
     const upstream = await fetch(FIRESTORE_HOST + url.pathname + url.search, {
       method: req.method,
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -3736,4 +3777,4 @@ exports.contextPrewarmTopic = contextTrigger("contextPrewarmTopic", { memory: "1
 // test/routine-binding-trigger.test.js exercise resolveRoutineCredentials
 // directly instead of standing up a full onDocumentUpdated + fetch-mocking
 // harness for something that's pure db-read-then-fallback logic.
-exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, postTrainStuck, trainStuckMessage };
+exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, stampFlowStage, postTrainStuck, trainStuckMessage };
