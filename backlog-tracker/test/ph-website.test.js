@@ -148,6 +148,10 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // Anthropic, Google Gemini and LTX as examples of the defaults, and nothing else on the page changes (pure functions on fixture pages, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "ai-model-wording.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 27 Dec 2026 (MnuJ1OTkT79uO25C6JV1): Search & AI, four retail media questions from page 2 to page 1: the short-answer band straight after
+// the hero on two pages, the titles and H1, and the link sentences on the pages that rank first (pure functions on fixture pages, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "page-one-pages.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 25 Dec 2026 (uFDGpcl8vUr1lWpDDqxW): the Pubs & Hospitality page's "Check-in" card: one heading changes, the card's text and link stay,
 // and no copy of the page (Elementor data, questions, twin, llms lines) mentions click and collect (pure functions and repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hospitality-checkin-card.test.mjs")], { encoding: "utf8" });

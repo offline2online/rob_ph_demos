@@ -28,8 +28,9 @@ foreach ( $cfg['pages'] as $p ) {
 	$d  = $p['description'];
 	$tg = $p['target'];
 	// Run Your Own RMN's title is set word for word by ticket 4CtWuldbFaHYH1KWJGXD ("Run Your Own Retail Media Network (RMN) | Personalisation Hub", 61).
+	// Search & AI (27 Dec 2026, ticket MnuJ1OTkT79uO25C6JV1): the Retail Media (65) and White Label (75) titles hold their search phrase word for word.
 	// Search & AI (15 Dec 2026, ticket nFeLypYPSzSufeVsJzDQ) sets the /personalisation/ (69) and /amazon-signage/ (61) titles word for word.
-	$max = array( '/run-your-own-rmn/' => 61, '/personalisation/' => 69, '/amazon-signage/' => 61, '/industries/pharmacy/' => 64, '/industries/telco/' => 61, '/industries/hospitality/' => 67, '/industries/fashion/' => 63, '/industries/banking/' => 63 )[ $p['path'] ] ?? 60;
+	$max = array( '/run-your-own-rmn/' => 61, '/personalisation/' => 69, '/amazon-signage/' => 61, '/industries/pharmacy/' => 64, '/industries/telco/' => 61, '/industries/hospitality/' => 67, '/industries/fashion/' => 63, '/industries/banking/' => 63, '/industries/retail-media/' => 65, '/white-label-retail-media-platform/' => 75 )[ $p['path'] ] ?? 60;
 	ok( strlen( $t ) >= 50 && strlen( $t ) <= $max, "{$p['path']}: title 50 to $max characters (" . strlen( $t ) . ')' );
 	ok( strlen( $d ) >= 140 && strlen( $d ) <= 155, "{$p['path']}: meta description 140 to 155 characters (" . strlen( $d ) . ')' );
 	ok( false !== stripos( $t, $tg ) || false !== stripos( str_replace( 'How to Start', 'Start', $t ), $tg ), "{$p['path']}: title names \"$tg\"" );
@@ -74,7 +75,10 @@ ok( false !== strpos( (string) file_get_contents( $root . '/elementor/run-your-o
    short sentences that open the clean heroes' intros, so the search phrases are carried by the H1, the title and the FAQ answers. */
 $faq = require $dir . '/industry-faq.php';
 $opc = (string) file_get_contents( $dir . '/operator-content.php' );
-ok( false !== stripos( $by['/industries/retail-media/']['h1'], 'in-store retail media network' ) && false !== stripos( json_encode( $faq['retail-media']['faq'] ), 'in-store retail media network' ), 'Retail Media: H1 and FAQ say in-store retail media network' );
+// Since 27 Dec 2026 (ticket MnuJ1OTkT79uO25C6JV1) the Retail Media H1 and title state the search "retail media network software for retailers";
+// the FAQ and the meta description still say in-store.
+ok( false !== stripos( $by['/industries/retail-media/']['h1'], 'retail media network software for retailers' ) && false !== stripos( $by['/industries/retail-media/']['title'], 'retail media network software for retailers' ) && false !== stripos( json_encode( $faq['retail-media']['faq'] ), 'in-store retail media network' ), 'Retail Media: H1 and title say retail media network software for retailers; the FAQ says in-store retail media network' );
+ok( false !== stripos( $by['/white-label-retail-media-platform/']['title'], 'retail media platform for physical stores' ) && 'White Label Retail Media Platform' === $by['/white-label-retail-media-platform/']['h1'], 'White Label: the title says retail media platform for physical stores; the H1 stays the page name' );
 ok( false !== stripos( $faq['run-your-own-rmn']['intro'], 'retail media network' ) && false !== stripos( $opc, 'How do I start my own retail media network?' ), 'Run Your Own RMN: the intro says retail media network; the FAQ still answers how to start one' );
 ok( false !== stripos( json_encode( $faq['convenience'] ), 'forecourt digital signage' ) && false !== stripos( json_encode( $faq['convenience'] ), 'gas station' ) && false !== stripos( $faq['convenience']['definition'], 'fuel and convenience' ), 'Fuel & Convenience: definition says fuel and convenience; answers say forecourt digital signage and gas station' );
 ok( false !== stripos( $by['/industries/grocery/']['title'], 'grocery retail media' ) && false !== stripos( json_encode( $faq['grocery'] ), 'supermarket digital signage' ) && false !== stripos( $faq['grocery']['definition'], 'supermarkets and grocers' ), 'Grocery: definition says supermarkets and grocers; title says grocery retail media; answers say supermarket digital signage' );
