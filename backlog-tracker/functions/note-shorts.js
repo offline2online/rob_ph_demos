@@ -78,6 +78,7 @@ const SHORTS = [
   [/^Not built: this ticket's description still has an unfilled/, (t) => ["Not built: the ticket's description still has a section to fill in.", rebuildNext(t)]],
   [/^Not built: a PH Website ticket needs at least one working preview/, (t) => ["Not built: the change came without a working preview link.", rebuildNext(t)]],
   [/^Not built: since this patch was written/, (t) => ["Not built: another change landed in the same places first.", rebuildNext(t)]],
+  [/^Not built: its ownership record has a mistake/, (t) => ["Not built: the ownership record it hands over has a mistake.", rebuildNext(t)]],
   [/^Not built: this patch adds a migration/, (t) => ["Not built: another ticket already uses the same migration number.", rebuildNext(t)]],
   // The fact check before testing (fact-check.js).
   [/^Not built: its statements about other companies cannot be checked/, (t) => ["Not built: its statements about other companies came without their sources.", rebuildNext(t)]],
@@ -188,6 +189,9 @@ const SHORTS = [
   [/^This project's release is closing \(.*so it ships without this ticket/, () => ["This release ships without this ticket.", "its rebuild starts by itself once the release has merged."]],
   [/^Released: .* will not land, so this ticket no longer waits/s, () => ["No longer blocked: the ticket it waited for will not land.", "it is built by itself."]],
   [/^Released: /, (t) => ["No longer blocked: everything this ticket waited for has landed.", buildNext(t)]],
+  // Queued behind another project's ticket (run-backlog-automation.js → placeAfterDependency, sweepBuildQueue).
+  [/^No longer waiting for its dependency\. Queued: /, () => ["Its dependency is settled; still queued behind another project's ticket.", "it builds by itself when that ticket has landed."]],
+  [/^Still queued: /, () => ["Still queued: another ticket for the same files is ahead.", "it builds by itself when that ticket has landed."]],
   [/^Queue: /, (t) => ["It is this ticket's turn in the queue.", buildNext(t)]],
   [/^The scheduled start \(.+?\) expired/, () => ["Not started: the ticket was held for over 24 hours past its scheduled time.", "set a new time or click Ready for Dev."]],
   [/^The scheduled start \(.+?\) was cleared without starting a build/, () => ["Not started: only this agent ticket's owner can schedule it.", "its owner sets a time."]],

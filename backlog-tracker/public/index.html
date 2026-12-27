@@ -52,6 +52,8 @@
   <link rel="modulepreload" href="js/follow-up.js">
   <link rel="modulepreload" href="js/card-test-status.js">
   <link rel="modulepreload" href="js/train-overlap.js">
+  <link rel="modulepreload" href="js/code-owners.js">
+  <link rel="modulepreload" href="js/ownership-view.js">
   <link rel="modulepreload" href="js/firebase-config.js">
   <link rel="modulepreload" href="js/version.js">
   <!-- …and every other module app.js and the page's own scripts import, so none
@@ -972,6 +974,7 @@
 
       <div class="docs-tabs" id="docs-tabs" role="tablist" aria-label="Project documentation">
         <button type="button" role="tab" class="docs-tab active" data-tab="general" aria-selected="true"><span class="material-symbols-outlined">tune</span>General</button>
+        <button type="button" role="tab" class="docs-tab" data-tab="ownership" aria-selected="false"><span class="material-symbols-outlined">folder_shared</span>Ownership</button>
         <button type="button" role="tab" class="docs-tab" data-tab="readme" aria-selected="false"><span class="material-symbols-outlined">menu_book</span>README</button>
         <button type="button" role="tab" class="docs-tab" data-tab="requirements" aria-selected="false"><span class="material-symbols-outlined">fact_check</span>Requirements</button>
         <button type="button" role="tab" class="docs-tab" data-tab="documents" aria-selected="false"><span class="material-symbols-outlined">description</span>Documents</button>
@@ -1028,13 +1031,11 @@
         </div>
       </div>
 
-      <div class="docs-block" data-docs-tab="general">
-        <h3>Owned paths</h3>
-        <p class="field-hint">Repo-relative prefixes this project owns, one per line (a folder ends with <code>/</code>). A ticket on another project that changes a file here gets a &ldquo;Changes this project&rsquo;s files&rdquo; warning, so its tester knows this project&rsquo;s train will need main merged in. Leave empty for the default: the repo folder.</p>
-        <textarea id="docs-owned-paths-input" rows="4" placeholder="e.g. dsp-integration/"></textarea>
-        <div class="form-row" style="justify-content:flex-end;">
-          <button type="button" class="btn-primary" id="docs-owned-paths-save">Save owned paths</button>
-        </div>
+      <div class="docs-block" data-docs-tab="ownership">
+        <h3>Ownership</h3>
+        <p class="field-hint">Which paths this project owns, which it shares and with whom. Read from the code owners file in the repo, so it is changed there, not here. A ticket that needs another project&rsquo;s file is split when it is filed.</p>
+        <p><span id="docs-ownership-summary"></span> <span id="docs-ownership-unowned"></span> <a class="link-btn" href="#doc/ph-code-ownership">Every project&rsquo;s paths</a></p>
+        <div id="docs-ownership-list"></div>
       </div>
 
       <div class="docs-block" data-docs-tab="general">

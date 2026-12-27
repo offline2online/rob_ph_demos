@@ -17,6 +17,8 @@
 // processDeployTrain, finishTrain, tryAutoResolveTrainMergeConflict).
 "use strict";
 
+const ownership = require("./ownership");
+
 const VERSION_JS = "backlog-tracker/public/js/version.js";
 
 // A queue head that has made no progress for this long is passed over: the
@@ -32,14 +34,9 @@ const DEPLOY_GROUPS = [
   { workflow: "deploy-backlog-tracker.yml", prefixes: ["backlog-tracker/", "faq/"] },
 ];
 
-// The paths a project owns, when projects/{id}.ownedPaths is not set. The
-// three projects that share backlog-tracker/ are written out; every other
-// project owns its repoFolder.
-const DEFAULT_OWNED_PATHS = {
-  oTcLAbnhUUO2S7NkbsuV: ["backlog-tracker/", "faq/", "docs/", "CLAUDE.md", ".github/workflows/"], // Backlog Tracker & FAQs
-  New5VKTF2QBqT3T4YEla: ["kanban-staff-board/", "backlog-tracker/functions/kanban", "backlog-tracker/public/js/kanban/", "backlog-tracker/public/css/kanban.css"], // Staff Kanban
-  ezm0maxN6hmtogaW5M2P: ["ph-website/"], // PH Website
-};
+// Who owns what: .github/CODEOWNERS, read through functions/ownership.js
+// (2WFBsUXFivYcDuOvTRXA). The projects that record names, and their paths.
+const DEFAULT_OWNED_PATHS = Object.fromEntries(ownership.RECORD.projects.map((p) => [p.id, ownership.ownedPathsOf({ id: p.id })]));
 
 const IN_FLIGHT = new Set(["deploying", "awaiting-human-merge"]);
 const ON_TRAIN = new Set(["ready-for-testing", "ready-to-publish"]);
@@ -55,7 +52,9 @@ function toMillis(v) {
 }
 
 function uniq(list) { return [...new Set((list || []).filter(Boolean))]; }
-function withoutVersion(files) { return uniq(files).filter((p) => p !== VERSION_JS); }
+// Nor the ownership record: a deploy writes it beside the version, and two
+// copies of it always merge (scripts/ownership-automation.js).
+function withoutVersion(files) { return uniq(files).filter((p) => p !== VERSION_JS && !ownership.isRecordFile(p)); }
 
 // ── 1. Late arrivals wait for the next train ────────────────────────────────
 
@@ -282,45 +281,19 @@ function parseMergeTreeConflicts(output) {
 
 // ── 6. Owned paths ────────────────────────────────────────────────────────
 
-function ownedPathsOf(project) {
-  if (!project) return [];
-  if (Array.isArray(project.ownedPaths) && project.ownedPaths.some((p) => typeof p === "string" && p.trim())) {
-    return uniq(project.ownedPaths.map((p) => String(p).trim()));
-  }
-  if (DEFAULT_OWNED_PATHS[project.id]) return DEFAULT_OWNED_PATHS[project.id].slice();
-  const folder = typeof project.repoFolder === "string" ? project.repoFolder.trim().replace(/\/+$/, "") : "";
-  return folder ? [`${folder}/`] : [];
-}
+// The record's paths; for a project it does not name, ownedPaths or the repo folder.
+const ownedPathsOf = (project) => ownership.ownedPathsOf(project);
+// The project that owns `p`: the record's most specific line for it.
+const ownerOf = (p, projects) => ownership.ownerOf(p, projects);
 
-function pathUnder(p, prefix) {
-  if (!prefix) return false;
-  if (p === prefix) return true;
-  if (prefix.endsWith("/")) return p.startsWith(prefix);
-  // A file name (CLAUDE.md) matches only itself or a folder of that name;
-  // a partial name (backlog-tracker/functions/kanban) matches anything that
-  // starts with it (kanban.js, kanban-core.js).
-  return p.startsWith(prefix);
-}
-
-// The project whose owned path is the longest prefix of `p` owns it.
-function ownerOf(p, projects) {
-  let best = null;
-  let bestLen = -1;
-  for (const pr of projects || []) {
-    for (const prefix of ownedPathsOf(pr)) {
-      if (pathUnder(p, prefix) && prefix.length > bestLen) { best = pr; bestLen = prefix.length; }
-    }
-  }
-  return best;
-}
-
-// Files this patch changed that another project owns: a warning on the card
-// (the other project's train will need a sync), never a refusal.
+// Files this patch changed that another project owns and does not share: a note
+// on the card. By the time a patch lands these are tests only; anything else
+// was stopped and re-filed by the build backstop (ownership.strayPaths).
 function foreignOwnedPaths(changedPaths, project, allProjects) {
   const byOwner = new Map();
   for (const p of withoutVersion(changedPaths)) {
     const owner = ownerOf(p, allProjects);
-    if (!owner || !project || owner.id === project.id) continue;
+    if (!owner || !project || owner.id === project.id || ownership.sharedWith(ownership.ruleFor(p), project.id)) continue;
     if (!byOwner.has(owner.id)) byOwner.set(owner.id, { projectId: owner.id, projectName: owner.name || owner.id, paths: [] });
     byOwner.get(owner.id).paths.push(p);
   }
