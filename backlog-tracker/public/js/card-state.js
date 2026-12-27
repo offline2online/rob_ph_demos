@@ -574,6 +574,14 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
   // Stopped by a Claude usage limit (Faw9GxbibepaXQxZoidk): waits on nobody.
   const limit = usageLimitTag(it, now);
   if (limit) return result("usage-limit", `${limit.title} · ${limit.detail.charAt(0).toLowerCase()}${limit.detail.slice(1)}`, "automation", toMillis(it.usageLimit.since) || entered, now);
+  // Its Routine is known not to start (jUQnp7cYd87YmNPZBYnM): one ticket is tried at a time, this one or
+  // another, until a session starts. Its own current session's heartbeat ends it at once.
+  const fired = toMillis(it.lastFire && it.lastFire.at);
+  if (it.startHold && !it.patchReady && !it.buildAfterTrain) {
+    const hb = heartbeat(it, now), bs = it.buildSession || {};
+    const ran = !!fired && ((hb && hb.at >= fired) || toMillis(bs.reportedAt) >= fired);
+    if (!ran) return result("start-hold", "Held · build sessions do not start · tried again by itself", "automation", toMillis(it.startHold.since) || entered, now);
+  }
   // One plain-language notice (n32FIBVwZb5OyPXxHDdp, 21 Dec 2026): a video
   // ticket waiting for a Fable run, or a build that has not started on any
   // model. Not a flag and nothing to answer: it is retried by itself and waits
@@ -598,7 +606,6 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
   if (it.buildAfterTrain) return result("rebuild-after-train", "Rebuild waits for this release to merge", "automation", entered, now);
   if (it.queuedAfter && it.queuedAfter.itemId) return result("queued", `Queued: builds after ${titleOf(ctx, it.queuedAfter.itemId, it.queuedAfter.title)}`, "another ticket", entered, now);
   if (building(it)) {
-    const fired = toMillis(it.lastFire.at);
     const hb = heartbeat(it, now);
     if (hb) return result("building", `Building · ${hb.phase || "working"} · heard from ${ageLabel(now - hb.at) === "just now" ? "just now" : `${ageLabel(now - hb.at)} ago`}`, "automation", fired || hb.at, now, { threshold: "building" });
     return result("building", `Building · starting${age(fired)}`, "automation", fired, now, { threshold: "building" });

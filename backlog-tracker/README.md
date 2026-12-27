@@ -306,8 +306,10 @@ safe and moving:
   two tickets within an hour, make one Needs attention entry for that Routine
   ("Builds are not starting · since <time> · <n> tries") with the likely cause;
   its first heartbeat clears it. A ticket keeps one retry note however many
-  tries. See `REQUIREMENTS.md` → "Sessions that cannot start". Tests:
-  `test/routine-starts.test.js`.
+  tries. While a Routine does not start, its tickets are held (`startHold`), one is
+  tried every 10 minutes and the first start releases the rest in build order;
+  `onRoutineNotStarting` posts one message per spell through `NOTIFY_WEBHOOK_URL`. See `REQUIREMENTS.md` → "Sessions that cannot start". Tests:
+  `test/routine-starts.test.js`, `test/start-hold.test.js`.
 - **Questions that reach a person** (22 Dec 2026) — only one the senior model
   wrote, with two or three answers to click. See `REQUIREMENTS.md` →
   "A question that does reach a person".

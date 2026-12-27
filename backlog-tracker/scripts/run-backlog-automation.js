@@ -1658,6 +1658,7 @@ function rebuildRequestOutcome(item, now = Date.now()) {
   if (item.status !== "backlog" || item.patchReady || started) return "clear";
   if (scheduleTime.scheduleWaiting(item)) return "clear"; // given a time since, or paused: its schedule starts it
   if (item.usageLimit) return "clear"; // stopped by a usage limit: sweepUsageLimits starts it, with no retries used
+  if (item.startHold) return "clear"; // its Routine does not start: planStartHolds decides the next try
   if (now - requested < REBUILD_NEVER_STARTED_MS) return "wait";
   const blocked = !!(item.blocked && item.blocked.reason);
   return !blocked && (Number(item.rebuildStartRetries) || 0) < REBUILD_START_RETRIES ? "retry" : "note";
@@ -1695,7 +1696,7 @@ function ceilingBlock(text, nowIso = new Date().toISOString()) {
 function fireRetryDue(item, now = Date.now()) {
   const f = item && item.lastFire;
   return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady && !scheduleTime.scheduleWaiting(item) &&
-    !item.usageLimit && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
+    !item.usageLimit && !item.startHold && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
 }
 async function sweepRebuildRequests() {
   const marked = await runQuery({
@@ -1875,6 +1876,7 @@ async function sweepSilentBuildSessions(now = Date.now()) {
     ] } },
   });
   for (const item of started) {
+    if (item.startHold) continue; // its Routine does not start: one ticket at a time (planStartHolds)
     const next = silentBuildSession(item, now, BUILD_SESSION_RETRIES);
     if (!next) continue;
     try {
@@ -1949,7 +1951,8 @@ async function sweepRoutineStarts(now = Date.now()) {
     from: [{ collectionId }], ...(fields ? { select: selectFields(fields) } : {}),
     where: { fieldFilter: { field: { fieldPath }, op: "GREATER_THAN", value: { timestampValue: new Date(now - routineStarts.LOOK_BACK_MS).toISOString() } } },
   });
-  const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt"]);
+  const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt",
+    "startHold", "buildAfterTrain", "revertRequested", "rebuildRequestedAt", "title", "desc", "model"]);
   const projects = await firedSince("projects", "deployRoutine.firedAt", ["name", "deployRoutine", "deploySilence", "deployNotifyRequestedByEmail"]);
   const events = [
     ...cards.filter((i) => !i.scheduledBuildAt).map((i) => routineStarts.buildStartEvent(i, now)),
@@ -1976,7 +1979,13 @@ async function sweepRoutineStarts(now = Date.now()) {
     }
   }
   records = routineStarts.describe(records, { caps, projectNames, now });
-  if (routineStarts.sameRecords(records, before)) return records;
+  // The list under Needs attention is kept even when the held tickets cannot be read.
+  const holds = await planStartHolds(records, cards, now).catch((err) => { console.error(`[start-hold] not decided this run: ${err.message}`); return null; });
+  if (!routineStarts.sameRecords(records, before)) await putRoutineStarts(records, before);
+  if (holds) await applyStartHolds(holds, now);
+  return records;
+}
+async function putRoutineStarts(records, before) {
   const put = await fetch(`${FIRESTORE_BASE}/${ROUTINE_STARTS_DOC}?updateMask.fieldPaths=routines`, {
     method: "PATCH", headers: await firestoreHeaders(),
     body: JSON.stringify({ fields: { routines: tv(routineStarts.store(records)) } }),
@@ -1984,7 +1993,65 @@ async function sweepRoutineStarts(now = Date.now()) {
   if (!put.ok) throw new Error(`PATCH ${ROUTINE_STARTS_DOC} failed: ${put.status} ${await put.text()}`);
   for (const [id, r] of Object.entries(records)) if (routineStarts.isOpen(r) && !routineStarts.isOpen(before[id])) console.log(`[routine-starts] ${id}: sessions are not starting (${r.tries} tries)`);
   for (const id of Object.keys(before)) if (routineStarts.isOpen(before[id]) && !routineStarts.isOpen(records[id])) console.log(`[routine-starts] ${id}: cleared`);
-  return records;
+}
+
+// ── Tickets held while their Routine does not start (jUQnp7cYd87YmNPZBYnM) ─
+// routineStarts.holdPlan decides. A held ticket (backlogItems.startHold) is left
+// alone by the sweeps that retry builds: one of them is tried every 10 minutes,
+// and the first session that starts releases the rest in build order. The try is
+// put on the record (probeAt) before it is asked for, so a run that stops half way
+// waits its 10 minutes rather than trying twice.
+async function planStartHolds(records, cards, now) {
+  const held = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "startHold.since" }, op: "GREATER_THAN", value: { timestampValue: "2000-01-01T00:00:00Z" } } },
+  });
+  const requested = (id) => [...pendingBuildRequests.values()].some((e) => e.ids.has(id));
+  const plan = routineStarts.holdPlan({ records, cards, held, now, asked: (c) => requested(c.id) || alreadyAskedAgain(c) });
+  plan.fire = [];
+  for (const probe of plan.probes) {
+    for (const t of probe.tries) {
+      const project = await getProject(t.card.projectId).catch(() => null);
+      if (!project || await waitsForTrain(t.card, project)) continue;
+      records[probe.id].probeAt = now;
+      plan.fire.push({ ...t, project });
+      break;
+    }
+  }
+  return plan;
+}
+async function applyStartHolds(plan, now) {
+  const stamp = new Date(now).toISOString();
+  const each = async (list, act) => {
+    for (const x of list) {
+      const id = (x.card || x).id;
+      try { await act(x, id); } catch (err) { console.error(`[start-hold] ${id}: ${err.message}`); }
+    }
+  };
+  await each(plan.clear, (card, id) => patchItem(id, { startHold: null }));
+  await each(plan.hold, async ({ card, startHold }, id) => {
+    if (card.startHold) return patchItem(id, { startHold }); // only its cause changed
+    const item = await getItem(id);
+    if (!item) return;
+    const notes = await appendNote(item, "Build sessions do not start, so this ticket is held.\nNext: it starts by itself when they do. Nothing to answer.", { key: notStartingNoteKey(item) });
+    await patchItem(id, { startHold, startRetryAt: null, rebuildRequestedAt: null, rebuildStartRetries: 0, notes, updatedAt: stamp });
+    console.log(`[start-hold] ${id}: held, ${startHold.routine} does not start`);
+  });
+  await each(plan.release, async ({ card, fallback }, id) => {
+    const project = await getProject(card.projectId).catch(() => null);
+    if (!project) return;
+    const free = { startHold: null, startRetryAt: null, noStartRounds: 0, ...((card.startNotice || {}).kind === "no-model" ? { startNotice: null } : {}), modelFallback: fallback, updatedAt: stamp };
+    if (await waitsForTrain(card, project)) { await patchItem(id, { ...free, buildAfterTrain: true }); return; }
+    const notes = await appendNote(card, "Build sessions start again.\nNext: this ticket's build starts now.", { key: notStartingNoteKey(card) });
+    await patchItem(id, { ...free, notes });
+    queueBuildRequest(project, id);
+    console.log(`[start-hold] ${id}: released`);
+  });
+  await each(plan.fire, async ({ card, fallback, project }, id) => {
+    await patchItem(id, { modelFallback: fallback, updatedAt: stamp });
+    queueBuildRequest(project, id);
+    console.log(`[start-hold] ${id}: tried, to see whether sessions start again`);
+  });
 }
 
 // A Fable ticket whose build found no Fable reports "fable-unavailable"
@@ -11578,7 +11645,7 @@ module.exports = {
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
   autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
   // test/usage-limits.test.js
-  sweepUsageLimits, sweepRoutineStarts, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
+  sweepUsageLimits, sweepRoutineStarts, sweepRebuildRequests, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
   resolveRevertDocConflict, tryAutoResolveRevertConflict, processRevertFromTrain, staleRevertRequest, sameProjectIds, blockerLabels,
   // test/release-groups.test.js — projects in one deployable share one train
   // test/wordpress-handover.test.js — PH Website hand-over waits on the WordPress step

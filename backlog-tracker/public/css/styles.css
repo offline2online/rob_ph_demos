@@ -3435,6 +3435,7 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .flow-bar-track { position: relative; flex: 0 0 110px; height: 8px; border-radius: 4px; background: var(--active-bg); }
 .flow-bar { display: block; height: 8px; min-width: 2px; border-radius: 4px; background: var(--primary); }
 .flow-stages .flow-bar { max-width: 110px; }
+.flow-cause { display: block; min-width: 180px; font-size: 12px; font-weight: 400; color: var(--text-muted); white-space: normal; overflow-wrap: anywhere; }
 .flow-bar[data-on="person"], .flow-on[data-on="person"]::before { background: var(--warning); }
 .flow-bar[data-on="automation"], .flow-on[data-on="automation"]::before { background: var(--accent-backlog); }
 .flow-bar[data-on="build"], .flow-on[data-on="build"]::before { background: var(--primary); }

@@ -334,6 +334,7 @@ copy `public/js/release-groups.js`).
   modelFallback?: { from: "standard" | "advanced", to: "standard" | "advanced", at: timestamp, reason: string, tried: string[] }, // 21 Dec 2026 — the next best model this build was re-routed to when a session did not start or went quiet; `tried` = the models tried this round ([] once both were, when `to` is the ticket's own pick again). Built by silenceReroute (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests). In force for 6 hours from `at`, then ignored, not cleared; never set for Fable work
   usageLimit?: { since: timestamp, models: string[], accounts: { [model]: string }, resetsAt: timestamp | null, text: string } | null, // 22 Dec 2026 (Faw9GxbibepaXQxZoidk) — a Claude usage limit has stopped this ticket: the big tag, not a flag. See "Claude usage limits". Pipeline only
   usageRestartAt?: timestamp,          // 22 Dec 2026 — when sweepUsageLimits last asked for it again after a limit (three such tickets build at once). Pipeline only
+  startHold?: { routine: string, since: timestamp, cause: string } | null, // 27 Dec 2026 (jUQnp7cYd87YmNPZBYnM) — its Routine does not start sessions, so it waits for the one ticket tried every 10 minutes; `routine` is the record's id in systemStatus/routineStarts, `cause` the words its Held time shows. See "Sessions that cannot start". Pipeline only
   usageReportSeenAt?: timestamp, startRetryAt?: timestamp | null, noStartRounds?: number, oldFlagClearedAt?: timestamp, // 22 Dec 2026 — a session's limit report already read; when a build that would not start is tried next, and how many rounds it has had; the once-only clearing of an old self-heal / never-ran / send-back flag
   startNotice?: { kind: "fable-wait" | "no-model" | "weekly-missed", text: string, at: timestamp }, // 21 Dec 2026 — the one plain-language notice per waiting spell: no Fable run yet, no model has started, or the last weekly visibility check was missed (functions/weekly-visibility.js). Built by silenceReroute / fableWaitPlan (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests, sweepModelWaits). Not cleared: shown on the card until a later buildSession.heartbeatAt or reportedAt; in Needs attention only once it is a day old (a missed weekly check at once)
   modelEscalatedAt?: timestamp, // when two counted send-backs or two refused patches raised a Standard ticket to Advanced (once). Pipeline field
@@ -488,11 +489,15 @@ Offers`, `Product Assets`, `HQ Admin`, `Retail Admin`, `PH Website`,
 `Backend / Infrastructure`, `Uncategorised`.
 
 `systemStatus/routineStarts` `{routines: {<id>: {kind: "build" | "deploy", account, label,
-openedAt, since, lastTryAt, tries, cause, action, fails: [{itemId, projectId, model, n,
+openedAt, since, lastTryAt, probeAt, tries, cause, action, fails: [{itemId, projectId, model, n,
 firstAt, lastAt, status, message}], starts: {<model>: timestamp}}}}` — which Routines are
 not starting sessions (24 Dec 2026). Written only by `sweepRoutineStarts`
 (`run-backlog-automation.js`), read by the board and `get_pipeline_health`. See "Sessions
-that cannot start".
+that cannot start". `probeAt`: when the last one-ticket try was asked for.
+
+`systemStatus/routineStartMessages` `{sent: {<id>: ms}}` — the spell (its record's
+`openedAt`) each Routine's one message was last sent for (27 Dec 2026). Written only by
+`onRoutineNotStarting` (`functions/index.js`).
 
 `systemStatus/docsSync` — state of the board docs sweep that syncs every
 project's repo documents whenever `main` moves (members can read it; only
@@ -1454,7 +1459,8 @@ and "A second build session" notes on 14. The rules, all in
   (`functions/build-preflight.js`) and starts it again at once on the next
   best model (Advanced ↔ Standard), recording `modelFallback` and a note.
   When both have been tried it tries again at once, then after 10, 20, 40 and
-  at most 60 minutes (`startRetryAt`, `noStartRounds`), and posts one
+  at most 60 minutes (`startRetryAt`, `noStartRounds`), until its Routine is listed as
+  not starting, which holds it instead ("Sessions that cannot start"), and posts one
   `startNotice`; a Fable ticket is queued for Fable again instead. A rebuild
   request that never started is handled the same way after 10 minutes
   (`REBUILD_NEVER_STARTED_MS`, 30 until then), never with a flag. **A silent
@@ -1897,7 +1903,7 @@ if they drift), what is drawn in `public/js/flow-view.js`.
   | Stage | Waits on |
   |---|---|
   | Backlog, Scheduled, Waiting for an answer, Ready for Testing, Approved for Deployment | a person |
-  | Queued, Held (another ticket, a closing release, a usage limit), Session start, Landing, Tests and review, Sent back | the automation |
+  | Queued, Held (another ticket, a closing release, a usage limit, sessions that do not start), Session start, Landing, Tests and review, Sent back | the automation |
   | Building | the build itself |
   | Deployed, Closed | nobody: finished |
 
@@ -1907,6 +1913,11 @@ if they drift), what is drawn in `public/js/flow-view.js`.
   changed, at the time the ticket gives for it (the Ready for Dev click, the first
   heartbeat, the send-back) or else now. Nobody can write the field from a browser. Past
   60 entries the shortest stay in the middle goes.
+- **A session that never started** (27 Dec 2026). When a ticket is held because no build
+  session starts ("Sessions that cannot start"), its last entry, Session start, becomes
+  Held with the `cause`, keeping its time. It is the only entry ever rewritten. The
+  ticket's own times show the cause, the Flow page shows those hours and the cause under
+  Held, and a ticket that missed 1 hour for it reads "Held: build sessions did not start".
 - **A new ticket is exact from the start**: its first entry is Backlog, at the time it was
   filed.
 - **Tickets from before this** are read from the times they hold: their comments,
@@ -5858,13 +5869,43 @@ under Needs attention. Rules: `functions/routine-starts.js` (pure). Applied by
   one "[pre-flight]" note per model, however many tries.
 - **Never a token or fire address** in a note, a log or a stored answer
   (`safeFireText`).
+- **One message per spell** (27 Dec 2026, jUQnp7cYd87YmNPZBYnM: in one week tickets
+  waited about 37 hours for sessions, and nobody was looking at the board). The write
+  that first lists a Routine's builds makes `onRoutineNotStarting`
+  (`functions/index.js`) post one message through the notify channel
+  (`NOTIFY_WEBHOOK_URL`): the Routine, since when, the tickets waiting, the likely
+  cause and what to change. It is claimed in `systemStatus/routineStartMessages`
+  first, so a trigger delivered twice sends one. A post that fails is tried 3 times.
+  With no channel set up nothing is sent, and Needs attention is as it was.
+- **Held, not retried one by one.** While a Routine's builds are listed and none of the
+  models a ticket may be built on starts, a ticket whose start failed is held
+  (`startHold`): its own retries stop and it reads "Held · build sessions do not
+  start". One held ticket is tried every 10 minutes (`PROBE_GAP_MS`, from the last
+  try of any kind), a different one each time and on the model tried longest ago.
+  A person's Ready for Dev click still goes through and counts as the try.
+- **Release.** The first session that starts releases the rest in the same run, in build
+  order (what a ticket depends on first, then the oldest). When only one model
+  starts, they go to that one. They are also released when the entry goes without a
+  start, so none stays held. A flag, a usage limit, a start time of its own or a
+  closing release takes over from the hold, and decides when the ticket builds.
+- **The wait is Held** in "Ticket flow", with its cause, from when the session was first
+  asked for.
+- Since a held ticket is tried every 10 minutes, "a day with no try" only ends an entry
+  that has no held ticket.
+- Assumed: the message is for builds. A Routine whose Deploy sessions do not start is
+  listed as before, with no message (the other option: one for those too). It goes to
+  the one shared notify channel and names the Routine (the other option: a channel
+  per owner). A single ticket is listed at its third failed start, about 20 to 30
+  minutes after its first; two tickets, within 15.
 - Assumed: a Deploy session that sends no heartbeat within 6 minutes counts as
   a failed start straight away, so three tries of one click are listed inside
   the hour. Handing the release over, trying again and flagging still wait the
   25 minutes.
-- Tests: `test/routine-starts.test.js`, `test/notify-fanout.test.js`,
+- Tests: `test/routine-starts.test.js`, `test/start-hold.test.js` (the real sweeps on a
+  simulated clock), `test/flow-metrics.test.mjs`, `test/notify-fanout.test.js`,
   `test/card-state.test.mjs`, `test/mcp-server.test.js`, and the "Sessions that
-  cannot start" scenario in `test/ui/console-click.test.mjs`.
+  cannot start" and "Build sessions do not start" scenarios in
+  `test/ui/console-click.test.mjs`.
 
 ### Claude usage limits (22 Dec 2026)
 

@@ -13,7 +13,7 @@ const AUTOMATION_EMAIL = "board-automation@backlog-tracker-e4ed2.firebaseapp.com
 const BASE = "https://firestore.googleapis.com/v1/projects/backlog-tracker-e4ed2/databases/(default)/documents";
 // What flow-metrics.js reads. The rest of a ticket (its description, its patch) is not fetched.
 const FIELDS = ["title", "projectId", "status", "createdAt", "updatedAt", "archivedAt", "statusEnteredAt", "stages", "notes", "sendBacks", "countedSendBacks", "approvedAt", "mergedAt",
-  "lastFire", "buildSession", "buildAttemptId", "preflight", "model", "modelEscalatedAt", "blocked", "queuedAfter", "usageLimit", "startNotice", "patchReady", "buildAfterTrain", "rebuildRequestedAt",
+  "lastFire", "buildSession", "buildAttemptId", "preflight", "model", "modelEscalatedAt", "blocked", "queuedAfter", "usageLimit", "startHold", "startNotice", "patchReady", "buildAfterTrain", "rebuildRequestedAt",
   "startRetryAt", "scheduledBuildAt", "revertRequested", "revertBlockedBy", "triage", "lastFailureReason", "deployCommit", "trainTest", "autoReview", "autoAnswers", "autoRetries", "reviewStatus", "reviewedCommit", "reviewedByModel", "factCheck", "dependsOnItemIds"];
 
 function decode(v) {

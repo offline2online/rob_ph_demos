@@ -2978,6 +2978,35 @@ const scenarios = [
     },
   },
   {
+    // jUQnp7cYd87YmNPZBYnM, 27 Dec 2026.
+    name: "Build sessions do not start: the ticket reads Held, nothing to answer, and its time and the Flow page give the cause",
+    seed: () => {
+      const s = only("b1"), ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+      const cause = "Build sessions do not start. Possible cause: Usage limit reached for Fable 5.2 until Mon 28 Dec, 8:00 pm Sydney time.";
+      Object.assign(s.docs.backlogItems.b1, { buildAttemptId: "a", lastFire: { status: "started", at: ago(15), sessionId: "s", buildAttemptId: "a", model: "standard" }, startHold: { routine: "build_console", since: ago(180), cause },
+        stages: [{ stage: "backlog", at: ago(300) }, { stage: "held", at: ago(180), model: "standard", cause }] });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"]', "Held · build sessions do not start · tried again by itself");
+      assert.strictEqual(await c.page.locator(".blocked-answer-btn").count(), 0, "no Answer button");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/start-hold-card-${c.width}.png` });
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      await c.waitText("#ei-flow", "Held for 3 h");
+      await c.click("#ei-flow .flow-toggle", "open its stages");
+      await c.waitText("#ei-flow .flow-spans", "Automation: build sessions do not start. Possible cause: Usage limit reached for Fable 5.2");
+      if (process.env.SHOTS) { await c.page.locator("#ei-flow").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/start-hold-ticket-${c.width}.png` }); }
+      await c.page.evaluate(() => { location.hash = "#flow"; });
+      await c.page.reload();
+      await c.waitText(".flow-stages .flow-cause", "3 h: build sessions do not start. Possible cause: Usage limit reached for Fable 5.2");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/start-hold-flow-${c.width}.png`, fullPage: true });
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      assert.deepStrictEqual(await c.writes(), [], "read-only");
+    },
+  },
+  {
     name: "Blocked: Answer shows the question, then saves the answer, unblocks and requests one build",
     seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "Pick A, B or C" }; return s; },
     async run(c) {

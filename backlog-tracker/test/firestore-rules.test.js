@@ -1103,6 +1103,7 @@ async function main() {
       await check(`${name} can send a ${status} ticket back as ${cause}`, "allow", () => back({ category: "Doesn't work as described", text: "broken", action: "failed-testing", cause }));
     }
     if (who !== BOT) await check(`${name} CANNOT write a ticket's stage timings`, "deny", () => setDoc(doc(as(who), "backlogItems/i1"), { stages: [{ stage: "testing", at: "2026-12-27T00:00:00.000Z" }] }, { merge: true }));
+    if (who !== BOT) await check(`${name} CANNOT hold a ticket as not starting`, "deny", () => setDoc(doc(as(who), "backlogItems/i1"), { startHold: { routine: "build_console", since: "2026-12-27T00:00:00.000Z", cause: "x" } }, { merge: true }));
   }
   await check("A human editor can still edit a card that carries a testing round", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { title: "Edited in round 2" }, { merge: true }));

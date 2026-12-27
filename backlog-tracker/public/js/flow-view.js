@@ -86,9 +86,10 @@ export function flowStagesHTML(r) {
   const most = Math.max(...r.stages.map((s) => s.hours), 0.1);
   const waits = (s) => `<span class="flow-on" data-on="${s.waitsOn}" title="${esc(s.who)}">${esc(WAIT_LABELS[s.waitsOn])}</span>`;
   const bar = (s) => `<span class="flow-bar" data-on="${s.waitsOn}" style="width:${Math.max(1, Math.round((s.hours / most) * 100))}%"></span>`;
+  const noStart = (s) => (s.notStarted ? `<span class="flow-cause">${s.notStarted.hours} h: ${esc(s.notStarted.cause.charAt(0).toLowerCase() + s.notStarted.cause.slice(1))}</span>` : "");
   const total = (s) => `<span class="flow-bar-cell">${bar(s)}<span class="flow-bar-text">${s.hours} h</span></span>`;
   return table("flow-stages", ["Stage", "Waits on", "Tickets", "Total", "Median"],
-    r.stages.map((s) => cells(esc(s.label), [waits(s), s.tickets, total(s), esc(minutesText(s.medianMinutes))])));
+    r.stages.map((s) => cells(esc(s.label) + noStart(s), [waits(s), s.tickets, total(s), esc(minutesText(s.medianMinutes))])));
 }
 export function flowTrendHTML(r) {
   const most = Math.max(...r.trend.map((w) => w.median || 0), r.targetMinutes) * 1.1;

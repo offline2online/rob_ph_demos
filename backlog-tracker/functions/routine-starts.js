@@ -17,11 +17,17 @@
 // shared Routine and its Advanced (Opus) Routine are one record with two models:
 // the pre-flight moves a ticket between them, so its failures belong together.
 //
+// While a build record is open the Routine is KNOWN not to start (ticket
+// jUQnp7cYd87YmNPZBYnM, 27 Dec 2026), so its tickets stop retrying on their own:
+// each is held (backlogItems.startHold), one of them is tried every 10 minutes, and
+// the first session that starts releases the rest in build order (holdPlan). One
+// message goes out per spell, from functions/index.js (startMessage).
+//
 // Pure: no Firebase, no network. test/routine-starts.test.js.
 
-const { MODEL_NAMES } = require("./build-preflight");
+const { MODEL_NAMES, NEXT_MODEL, isVideoWork, preflightPlan } = require("./build-preflight");
 const { FIRST_HEARTBEAT_MS, heartbeatMs, reportTimeMs, silentBuildSession, millis: ms } = require("./notify-routine");
-const { accountKeyOf, capLifted } = require("./usage-limits");
+const { accountKeyOf, capLifted, restartOrder } = require("./usage-limits");
 const { sydneyTime } = require("./card-state");
 
 const MIN = 60 * 1000;
@@ -30,6 +36,7 @@ const IN_A_ROW = 3;             // failed starts in a row on one ticket
 const PAIR_WINDOW_MS = HOUR;    // or on two tickets of one Routine within this
 const FORGET_MS = 24 * HOUR;    // no failed try for this long: nothing is being tried
 const LOOK_BACK_MS = 3 * HOUR;  // fires read by each sweep (the longest wait between tries is an hour)
+const PROBE_GAP_MS = 10 * MIN;  // one try this often while a Routine does not start
 const MAX_FAILS = 40;
 const CONSOLE = "console";
 
@@ -103,7 +110,7 @@ function load(stored) {
   for (const [id, r] of Object.entries((stored && stored.routines) || {})) {
     if (!r) continue;
     out[id] = {
-      ...r, openedAt: ms(r.openedAt), since: ms(r.since), lastTryAt: ms(r.lastTryAt),
+      ...r, openedAt: ms(r.openedAt), since: ms(r.since), lastTryAt: ms(r.lastTryAt), probeAt: ms(r.probeAt),
       fails: (Array.isArray(r.fails) ? r.fails : []).map((f) => ({ ...f, firstAt: ms(f.firstAt), lastAt: ms(f.lastAt) })),
       starts: Object.fromEntries(Object.entries(r.starts || {}).map(([m, t]) => [m, ms(t)])),
     };
@@ -113,7 +120,7 @@ function load(stored) {
 function store(records) {
   const d = (t) => (t ? new Date(t) : null);
   return Object.fromEntries(Object.entries(records).map(([id, r]) => [id, {
-    ...r, openedAt: d(r.openedAt), since: d(r.since), lastTryAt: d(r.lastTryAt),
+    ...r, openedAt: d(r.openedAt), since: d(r.since), lastTryAt: d(r.lastTryAt), probeAt: d(r.probeAt),
     fails: r.fails.map((f) => ({ ...f, firstAt: d(f.firstAt), lastAt: d(f.lastAt) })),
     starts: Object.fromEntries(Object.entries(r.starts).map(([m, t]) => [m, d(t)])),
   }]));
@@ -178,6 +185,12 @@ function forget(records, gone, now = Date.now()) {
 const nameOf = (model) => MODEL_NAMES[model] || model;
 const list = (names) => names.join(" and ");
 
+// The models that have started a session since this Routine's failures began.
+function workingModels(r) {
+  const firstFail = Math.min(...r.fails.map((f) => f.firstAt));
+  return Object.entries(r.starts).filter(([m, t]) => MODEL_NAMES[m] && !r.fails.some((f) => f.model === m) && t >= firstFail).map(([m]) => m);
+}
+
 // The likely cause and the one thing that clears it. `caps` are the usage limits
 // in force (systemStatus/usageLimits): one on the same Claude account explains a
 // silent session even when it is another model's, because the board does not
@@ -185,8 +198,7 @@ const list = (names) => names.join(" and ");
 // limit was used up for four days).
 function causeOf(r, { caps = {}, now = Date.now() } = {}) {
   const failingModels = [...new Set(r.fails.map((f) => f.model))].filter((m) => MODEL_NAMES[m]);
-  const firstFail = Math.min(...r.fails.map((f) => f.firstAt));
-  const working = Object.entries(r.starts).filter(([m, t]) => MODEL_NAMES[m] && !failingModels.includes(m) && t >= firstFail).map(([m]) => m);
+  const working = workingModels(r);
   const model = working.length && failingModels.length ? `${list(failingModels.map(nameOf))} ${failingModels.length > 1 ? "do" : "does"} not start; ${list(working.map(nameOf))} ${working.length > 1 ? "do" : "does"}. ` : "";
   const last = r.fails.reduce((a, b) => (b.lastAt >= a.lastAt ? b : a));
   const limits = Object.values(caps || {}).filter((c) => c && groupOf(c.account) === r.account && !capLifted(c, now))
@@ -234,7 +246,90 @@ function sameRecords(a, b) {
 }
 const isOpen = (r) => !!(r && r.openedAt);
 
+// ── Tickets held while a Routine does not start ────────────────────────────
+// Fable work has no other model; the rest may be built on either of two.
+const modelsFor = (card) => ((card.lastFire && card.lastFire.model) === "fable" || card.model === "fable" || isVideoWork(card) ? ["fable"] : ["standard", "advanced"]);
+const buildRecordId = (card) => recordId("build", groupOf((card.lastFire && card.lastFire.account)
+  || accountKeyOf({ via: card.lastFire && card.lastFire.firedVia, email: card.ownerEmail || (card.lastFire && card.lastFire.requestedByEmail), projectId: card.projectId })));
+// Nothing this ticket may be built on is known to start.
+const mustWait = (r, card) => isOpen(r) && !modelsFor(card).some((m) => workingModels(r).includes(m));
+// Something else decides when this ticket is built.
+const settledOtherwise = (c) => (c.status || "backlog") !== "backlog" || !!(c.patchReady || c.usageLimit || c.scheduledBuildAt || c.buildAfterTrain || c.revertRequested || (c.blocked && c.blocked.reason));
+// What a ticket says about its wait. No Routine name: a personal one holds an address.
+const holdCause = (r) => `Build sessions do not start. ${r.cause || "The board cannot read why."}`;
+
+// The model to try next: the one tried longest ago.
+function probeModel(r, card) {
+  const last = (m) => Math.max(0, ...r.fails.filter((f) => f.model === m).map((f) => f.lastAt));
+  return [...modelsFor(card)].sort((a, b) => last(a) - last(b))[0];
+}
+// The fallback that makes the next fire use `model`, or null when it would anyway.
+function fallbackTo(card, model, reason, now) {
+  if (model === "fable" || preflightPlan({ ...card, modelFallback: null }, { now }).model === model) return null;
+  return { from: NEXT_MODEL[model], to: model, at: new Date(now), reason, tried: [] };
+}
+
+// One sweep's decisions. `records` as described; `cards`: Backlog tickets fired
+// lately; `held`: every ticket with a startHold; `asked(card)`: a build of it has
+// been asked for and not answered yet. →
+//   hold     [{card, startHold}]   stops retrying on its own (or its cause changed)
+//   clear    [card]                started or under way, or something else decides now
+//   release  [{card, fallback}]    build it now, in build order
+//   probes   [{id, tries: [{card, fallback}]}]   due a try: the first that can be built
+function holdPlan({ records, cards = [], held = [], asked = () => false, now = Date.now() }) {
+  const out = { hold: [], clear: [], release: [], probes: [] };
+  const waiting = new Map(); // record id -> held cards
+  const latest = {};         // record id -> its last fire: a person's click is a try too
+  const seen = new Set(held.map((c) => c.id));
+  for (const c of [...held, ...cards.filter((x) => !seen.has(x.id))]) {
+    const f = c.lastFire || {}, id = buildRecordId(c), r = records[id];
+    if (f.status !== "refused" && !f.deferred) latest[id] = Math.max(latest[id] || 0, ms(f.at));
+    const event = buildStartEvent(c, now);
+    if (settledOtherwise(c) || (c.startHold && event && event.outcome === "started")) { if (c.startHold) out.clear.push(c); continue; }
+    if (!mustWait(r, c)) { if (c.startHold) (asked(c) || (f.sessionId && !event) ? out.clear : out.release).push(c); continue; } // a build of it already under way: not another
+    if (!c.startHold && (!event || event.outcome !== "failed" || asked(c))) continue;
+    const cause = holdCause(r);
+    if (!c.startHold || c.startHold.cause !== cause || c.startHold.routine !== id) {
+      const own = r.fails.filter((x) => x.itemId === c.id).map((x) => x.firstAt);
+      const since = c.startHold ? ms(c.startHold.since) : Math.min(ms(f.at), ...own);
+      out.hold.push({ card: c, startHold: { routine: id, since: new Date(since), cause } });
+    }
+    waiting.set(id, [...(waiting.get(id) || []), c]);
+  }
+  out.release = restartOrder(out.release).map((card) => {
+    const r = records[buildRecordId(card)];
+    // Only one of its models starts: that one.
+    const up = r && isOpen(r) ? modelsFor(card).filter((m) => workingModels(r).includes(m)) : [];
+    return { card, fallback: up.length === 1 ? fallbackTo(card, up[0], "that model does not start now", now) : null };
+  });
+  for (const [id, list_] of waiting) {
+    const r = records[id];
+    if (now - Math.max(r.lastTryAt || 0, r.probeAt || 0, latest[id] || 0) < PROBE_GAP_MS) continue;
+    // Another ticket each time, so one that fails for a reason of its own never holds the rest.
+    const order = restartOrder(list_).sort((a, b) => ms(a.lastFire && a.lastFire.at) - ms(b.lastFire && b.lastFire.at));
+    out.probes.push({ id, tries: order.map((card) => ({ card, fallback: fallbackTo(card, probeModel(r, card), "no session starts; trying one ticket at a time", now) })) });
+  }
+  return out;
+}
+
+// ── The one message per spell ──────────────────────────────────────────────
+// The build records this write opened. A spell is its Routine and openedAt.
+function openedSpells(before, after) {
+  const was = load(before), is = load(after);
+  return Object.entries(is).filter(([id, r]) => r.kind === "build" && isOpen(r) && r.fails.length && (was[id] ? was[id].openedAt : 0) !== r.openedAt).map(([id, record]) => ({ id, record }));
+}
+// `r` as load() gives it: times in ms.
+function startMessage(r, titles = []) {
+  const shown = titles.slice(0, 5).map((t) => `"${clip(t, 80)}"`).join(", ");
+  const more = titles.length > 5 ? ` and ${titles.length - 5} more` : "";
+  const waiting = titles.length ? `Waiting: ${shown}${more}. ` : "";
+  return `Builds are not starting: ${r.label || labelOf(r)}, since ${sydneyTime(r.since || r.openedAt)} Sydney time (${r.tries || r.fails.length} tries). ${waiting}` +
+    `${[r.cause, r.action].filter(Boolean).join(" ")} One ticket is tried every 10 minutes, and the rest start by themselves as soon as a session does. ` +
+    "See Needs attention at the top of https://backlog-tracker-e4ed2.web.app/";
+}
+
 module.exports = {
-  IN_A_ROW, PAIR_WINDOW_MS, FORGET_MS, LOOK_BACK_MS, safeFireText, buildStartEvent, deployStartEvent,
+  IN_A_ROW, PAIR_WINDOW_MS, PROBE_GAP_MS, FORGET_MS, LOOK_BACK_MS, safeFireText, buildStartEvent, deployStartEvent,
   groupOf, recordId, load, store, failing, applyEvents, forget, describe, sameRecords, isOpen,
+  holdPlan, openedSpells, startMessage,
 };

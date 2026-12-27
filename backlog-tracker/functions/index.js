@@ -30,7 +30,8 @@ const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseM
 // picked here, before the session starts, and recorded on the card.
 const buildPreflight = require("./build-preflight");
 const usageLimits = require("./usage-limits");
-const { safeFireText } = require("./routine-starts");
+const routineStarts = require("./routine-starts");
+const { safeFireText } = routineStarts;
 const scheduleTime = require("./schedule-time");
 const weeklyVisibility = require("./weekly-visibility");
 const weeklyBlog = require("./weekly-blog");
@@ -916,7 +917,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           if (f.hold) {
             // No lastFire, no attempt, no retry: only the tag, and one note per stop.
             await db.collection("backlogItems").doc(f.itemId).set({
-              usageLimit: f.hold, queuedAfter: null, rebuildRequestedAt: null, rebuildStartRetries: 0, startRetryAt: null,
+              usageLimit: f.hold, queuedAfter: null, rebuildRequestedAt: null, rebuildStartRetries: 0, startRetryAt: null, startHold: null,
               ...(item && item.usageLimit ? {} : { notes: FieldValue.arrayUnion({ author: "backlog-automation", text: usageLimits.holdNote(f.hold, scheduleTime.formatSydney), at: new Date() }) }),
             }, { merge: true });
             continue;
@@ -2674,6 +2675,50 @@ async function postTrainStuck(event, { webhookUrl = NOTIFY_WEBHOOK_URL.value(), 
 }
 exports.onTrainStuckEscalated = onDocumentUpdated({ document: "projects/{projectId}", secrets: [NOTIFY_WEBHOOK_URL] }, (event) => postTrainStuck(event));
 
+// A Routine that does not start sessions is told to its owner once per spell
+// (jUQnp7cYd87YmNPZBYnM, 27 Dec 2026): the automation's write that opens its record
+// posts one message through the same channel. A trigger can be delivered twice, so
+// the spell is claimed first in systemStatus/routineStartMessages {sent: {<record
+// id>: openedAt in ms}}. A post that fails is tried 3 times, then the claim is given
+// up as sent: Needs attention still lists the Routine. No webhook: nothing changes.
+async function postRoutineNotStarting(event, { webhookUrl = NOTIFY_WEBHOOK_URL.value(), fetchImpl = fetch, db = getFirestore(), waitMs = 2000 } = {}) {
+  const spells = routineStarts.openedSpells(event.data?.before?.data(), event.data?.after?.data());
+  const out = [];
+  for (const { id, record } of spells) {
+    if (!webhookUrl) {
+      logger.info("Routine not starting: NOTIFY_WEBHOOK_URL not set; the board's Needs attention strip carries the alert", { id });
+      out.push({ id, posted: false });
+      continue;
+    }
+    const ref = db.collection("systemStatus").doc("routineStartMessages");
+    const claimed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists && ((snap.data().sent || {})[id] || 0) >= record.openedAt) return false;
+      tx.set(ref, { sent: { [id]: record.openedAt } }, { merge: true });
+      return true;
+    });
+    if (!claimed) continue;
+    const ids = [...new Set(record.fails.map((f) => f.itemId))];
+    const cards = await Promise.all(ids.map((i) => db.collection("backlogItems").doc(i).get().catch(() => null)));
+    const titles = cards.filter((s) => s && s.exists && (s.data().status || "backlog") === "backlog").map((s) => s.data().title || "Untitled");
+    const text = routineStarts.startMessage(record, titles);
+    let posted = false;
+    for (let n = 1; n <= 3 && !posted; n++) {
+      try {
+        const res = await fetchImpl(webhookUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, reason: "routine-not-starting" }) });
+        posted = !!res.ok;
+        if (!posted) logger.error("Routine not starting: webhook responded with a non-2xx status", { id, status: res.status, attempt: n });
+      } catch (err) {
+        logger.error("Routine not starting: webhook failed", { id, attempt: n, error: err instanceof Error ? err.message : String(err) });
+      }
+      if (!posted && n < 3) await new Promise((r) => setTimeout(r, waitMs));
+    }
+    out.push({ id, posted, text });
+  }
+  return out;
+}
+exports.onRoutineNotStarting = onDocumentWritten({ document: "systemStatus/routineStarts", secrets: [NOTIFY_WEBHOOK_URL] }, (event) => postRoutineNotStarting(event));
+
 // patchFiles (up to ~180 KB of file contents) moves off the card into
 // backlogItems/{id}/pipeline/patch the moment it is written, so the board's
 // live listener stops downloading it into every open tab — see
@@ -3781,4 +3826,4 @@ exports.contextPrewarmTopic = contextTrigger("contextPrewarmTopic", { memory: "1
 // test/routine-binding-trigger.test.js exercise resolveRoutineCredentials
 // directly instead of standing up a full onDocumentUpdated + fetch-mocking
 // harness for something that's pure db-read-then-fallback logic.
-exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, stampFlowStage, postTrainStuck, trainStuckMessage };
+exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, stampFlowStage, postTrainStuck, trainStuckMessage, postRoutineNotStarting };

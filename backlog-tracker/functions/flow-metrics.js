@@ -5,7 +5,7 @@
 // Rob: a ticket, even a complex one, is built in under 1 hour, and every delay
 // has a known cause. So each ticket records when it enters each stage:
 //
-//   backlogItems.stages  [{stage, at, model?, estimated?}], oldest first, at most
+//   backlogItems.stages  [{stage, at, model?, cause?, estimated?}], oldest first, at most
 //                        STAGES_KEPT. Written by one trigger only
 //                        (functions/index.js → stampFlowStage), which sees every
 //                        writer's change. A pipeline field: nobody can write it
@@ -57,7 +57,7 @@ const STAGES = [
   { key: "scheduled", label: "Scheduled", on: "person", who: "The start time someone set" },
   { key: "answer", label: "Waiting for an answer", on: "person", who: "Someone to answer or clear the flag" },
   { key: "queued", label: "Queued", on: "automation", who: "Another ticket's build" },
-  { key: "held", label: "Held", on: "automation", who: "Another ticket, a closing release or a usage limit" },
+  { key: "held", label: "Held", on: "automation", who: "Another ticket, a closing release, a usage limit or sessions that do not start" },
   { key: "starting", label: "Session start", on: "automation", who: "A build session to start" },
   { key: "building", label: "Building", on: "build", who: "The build itself" },
   { key: "landing", label: "Landing", on: "automation", who: "The automation to put it on the release" },
@@ -86,7 +86,7 @@ const NOT_BUILD = new Set(["testing", "approved", "backlog", "scheduled", "deplo
 // this lacks fails test/flow-metrics.test.mjs.
 const STATE_STAGE = {
   triage: "sent-back", "revert-blocked": "sent-back", reverting: "sent-back",
-  "waiting-dependency": "held", "dependency-stuck": "held", "after-dependency": "held", "usage-limit": "held",
+  "waiting-dependency": "held", "dependency-stuck": "held", "after-dependency": "held", "usage-limit": "held", "start-hold": "held",
   "held-patch": "held", "rebuild-after-train": "held", queued: "queued",
   "needs-decision": "answer", "model-unavailable": "answer", "tools-unavailable": "answer", asking: "answer", "waiting-input": "answer",
   "fire-failed": "answer", "build-errored": "answer",
@@ -118,12 +118,16 @@ function flowStage(item, now = Date.now()) {
   return STATE_STAGE[state] || "backlog";
 }
 
+// Why a ticket held because no build session starts is waiting (functions/routine-starts.js),
+// or "" when it is held for another reason, or not held.
+const startCause = (it, now = Date.now()) => (it.startHold && cardState(it, null, now).state === "start-hold" ? String(it.startHold.cause || "Build sessions do not start.") : "");
+
 // The time the ticket itself gives for entering `stage`, or 0.
 function enteredAt(it, stage) {
   const b = it.blocked || {}, fire = it.lastFire || {};
   switch (stage) {
     case "queued": return toMillis(it.queuedAfter && it.queuedAfter.at);
-    case "held": return toMillis(b.setAt) || toMillis(it.usageLimit && it.usageLimit.since);
+    case "held": return (startCause(it) && toMillis(it.startHold.since)) || toMillis(b.setAt) || toMillis(it.usageLimit && it.usageLimit.since);
     case "answer": return toMillis(b.setAt);
     case "starting": return toMillis(it.rebuildRequestedAt) || toMillis(fire.requestedAt) || toMillis(fire.at);
     case "building": return heartbeatAt(it);
@@ -146,10 +150,18 @@ function nextStages(item, now = Date.now()) {
   const list = stored.length ? stored : stagesFromHistory(item, now);
   const stage = flowStage(item, now);
   const last = list[list.length - 1];
-  if (last && last.stage === stage) return stored.length ? null : cap(list);
+  const cause = startCause(item, now), before = list.slice(0, -1);
+  if (last && last.stage === stage && (last.cause || "") === cause) return stored.length ? null : cap(list);
+  if (cause && last && last.stage === "held" && last.cause) return cap([...before, { ...last, cause }]); // the cause is known better now
+  // The wait for a session that never started was not a session starting: that last
+  // entry becomes Held, from when it began. The only entry ever rewritten.
+  if (cause && last && last.stage === "starting") {
+    const prev = before[before.length - 1];
+    return cap(prev && prev.stage === "held" && prev.cause ? [...before.slice(0, -1), { ...prev, cause }] : [...before, { ...last, stage: "held", cause }]);
+  }
   const said = enteredAt(item, stage), from = last ? toMillis(last.at) : 0;
   const at = said > from && said <= now ? said : Math.max(now, from);
-  return cap([...list, entry(stage, at, stage === "starting" ? { model: modelNow(item) } : {})]);
+  return cap([...list, entry(stage, at, stage === "starting" ? { model: modelNow(item) } : cause ? { cause } : {})]);
 }
 // Too many: the shortest stay in the middle goes first, so the totals barely move.
 function cap(list) {
@@ -247,7 +259,7 @@ function flowOf(item, now = Date.now()) {
     const def = STAGE[s.stage], from = toMillis(s.at);
     const to = i + 1 < list.length ? toMillis(list[i + 1].at) : null;
     const ms = DONE.has(s.stage) ? 0 : Math.max(0, (to == null ? now : to) - from);
-    return { stage: s.stage, label: def.label, on: def.on, who: def.who, from, to: DONE.has(s.stage) ? null : to, ms, rework: landed >= 0 && i > landed && !NOT_BUILD.has(s.stage) && s.stage !== "checking", estimated: !!s.estimated };
+    return { stage: s.stage, label: def.label, on: def.on, who: s.cause || def.who, cause: s.cause || null, from, to: DONE.has(s.stage) ? null : to, ms, rework: landed >= 0 && i > landed && !NOT_BUILD.has(s.stage) && s.stage !== "checking", estimated: !!s.estimated };
   });
   const start = spans.findIndex((s) => COMMITTED.has(s.stage));
   // The last arrival in Ready for Testing. Out again and not back: not built.
@@ -273,12 +285,12 @@ function flowOf(item, now = Date.now()) {
   };
 }
 
-const PART_LABELS = { building: "Long build", starting: "Waiting for a session to start", queued: "Queued behind another ticket", held: "Held", landing: "Landing on the release", checking: "Tests and review" };
+const PART_LABELS = { building: "Long build", starting: "Waiting for a session to start", queued: "Queued behind another ticket", held: "Held", "not-started": "Held: build sessions did not start", landing: "Landing on the release", checking: "Tests and review" };
 // What took the most of a build: a stage, or the rework as a whole with its cause.
 function longestPart(item, making) {
   const parts = new Map();
   for (const s of making) {
-    const key = s.rework || s.stage === "checking" ? "rework" : s.stage;
+    const key = s.rework || s.stage === "checking" ? "rework" : s.cause ? "not-started" : s.stage;
     parts.set(key, (parts.get(key) || 0) + s.ms);
   }
   const [key, ms] = [...parts].sort((a, b) => b[1] - a[1])[0] || [null, 0];
@@ -333,9 +345,11 @@ function stageHours(rows, since, now) {
   return inFlow.map((s) => {
     const each = rows.map((r) => r.flow.spans.filter((x) => x.stage === s.key).reduce((n, x) => n + within(x), 0)).filter((ms) => ms > 0);
     const total = each.reduce((n, x) => n + x, 0);
+    const noStart = rows.flatMap((r) => r.flow.spans).filter((x) => x.stage === s.key && x.cause && within(x) > 0).sort((a, b) => b.from - a.from);
     return {
       stage: s.key, label: s.label, waitsOn: s.on, who: s.who, tickets: each.length,
       hours: Math.round((total / MIN / 60) * 10) / 10, medianMinutes: mins(percentile(each, 50)),
+      ...(noStart.length ? { notStarted: { hours: Math.round((noStart.reduce((n, x) => n + within(x), 0) / MIN / 60) * 10) / 10, cause: noStart[0].cause } } : {}),
     };
   }).filter((s) => s.tickets);
 }

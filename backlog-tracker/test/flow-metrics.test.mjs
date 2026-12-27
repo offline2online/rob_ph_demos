@@ -144,6 +144,35 @@ await test("the report: median and 90th percentile, standard and complex apart, 
   assert.deepEqual([empty.all.buildMinutes, empty.all.withinTargetPercent, empty.slowest, empty.trend.length], [{ median: null, p90: null }, null, null, flow.TREND_WEEKS]);
 });
 
+await test("no build session starts: the wait is Held with its cause, from when the session was asked for", () => {
+  const fired = (min) => ({ status: "started", at: iso(min), sessionId: "s", buildAttemptId: "a" });
+  const hold = (cause) => ({ routine: "build_console", since: iso(10), cause });
+  let c = card({ buildAttemptId: "a", lastFire: fired(20), startHold: hold("Build sessions do not start. Why A."), stages: [st("backlog", 0), st("starting", 10, { model: "advanced" })] });
+  c.stages = flow.nextStages(c, at(30));
+  assert.deepEqual(c.stages, [st("backlog", 0), st("held", 10, { model: "advanced", cause: "Build sessions do not start. Why A." })]);
+  assert.equal(flow.nextStages(c, at(31)), null);
+  c = { ...c, startHold: hold("Build sessions do not start. Why B.") };
+  c.stages = flow.nextStages(c, at(32));
+  assert.deepEqual([c.stages.length, c.stages[1].cause], [2, "Build sessions do not start. Why B."], "a cause known better replaces the first");
+  // Held by a limit next, then released and built.
+  const limited = flow.nextStages({ ...c, usageLimit: { since: iso(40), models: ["standard"] } }, at(41));
+  assert.deepEqual(limited.slice(-1), [st("held", 40)], "another reason is another entry");
+  c = { ...c, startHold: null, rebuildRequestedAt: iso(130) };
+  c.stages = flow.nextStages(c, at(130));
+  assert.deepEqual(c.stages.at(-1), st("starting", 130, { model: "standard" }));
+  // Held again before it started: one wait, not two.
+  const again = flow.nextStages({ ...c, rebuildRequestedAt: null, startHold: hold("Why C.") }, at(140));
+  assert.deepEqual(again, [c.stages[0], { ...c.stages[1], cause: "Why C." }]);
+  // The session's own heartbeat ends it, before the sweep takes the mark off.
+  assert.equal(stageOf({ buildAttemptId: "a", lastFire: fired(20), startHold: hold("x"), buildSession: { attemptId: "a", heartbeatAt: iso(21) } }), "building");
+  assert.equal(stageOf({ buildAttemptId: "a", lastFire: fired(20), startHold: hold("x"), buildSession: { attemptId: "a", heartbeatAt: iso(5) } }), "held", "an earlier session's does not");
+  c = { ...c, status: "ready-for-testing", stages: [...c.stages, st("building", 133), st("testing", 160)] };
+  const r = flow.flowReport([c], { now: at(200) }), html = view.flowStagesHTML(r), own = view.ticketFlowHTML(c, { now: at(200), expanded: true });
+  assert.deepEqual([r.missed[0].why, r.missed[0].whyMinutes, r.missed[0].complex], ["Held: build sessions did not start", 120, true]);
+  assert.match(html, /Held<span class="flow-cause">2 h: build sessions do not start\. Why B\.<\/span>/);
+  assert.match(own, /Automation: build sessions do not start\. Why B\./);
+});
+
 await test("over MCP and from the script every time is Sydney time", () => {
   const out = JSON.stringify([flow.reportOut(flow.flowReport([OLD], { now: at(1000) })), flow.flowOut(OLD, at(1000))]);
   assert.doesNotMatch(out, /\dZ"/);
