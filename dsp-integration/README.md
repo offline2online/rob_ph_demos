@@ -238,9 +238,11 @@ them. That is what this is for:
 
 ```bash
 npm run board:tickets                                          # what is where; writes nothing
+npm run board:tickets -- --help                                # the options; needs no key
 npm run board:tickets -- --inspect                             # + why a Backlog card isn't building (last Ready for Dev click, build state; dsp-board.yml prints this on every run)
 npm run board:tickets -- --ticket <id> --to ready-to-publish --yes   # approve a Ready for Testing card
 npm run board:tickets -- --ticket <id> --deploy-commit <sha on main> --to published-live --yes   # work that reached main another way
+npm run board:tickets -- --ticket <id> --to backlog --cause code-wrong --reason "<what failed>" --yes   # send a Ready for Testing or Approved card back
 npm run board:tickets -- --deploy-branch deploy/dsp-integration --yes
 npm run board:tickets -- --project <id> --notify <ticket id|all> --yes   # start a build: the Notify Claude click, from a runner
 ```
@@ -259,10 +261,19 @@ one refusal writes nothing (exit 1 naming each; exit 2 if git can't answer):
   ancestor of `origin/main`, or a commit there carries `Backlog item: <id>`.
 - `--to ready-to-publish` works from Ready for Testing only; it records
   `approvedAt`/`approvedVia` and a note, and locks the train.
-- `--to backlog` from a train card also writes `revertRequested` and
-  `rebuildAfterRevert` (Failed testing: reverted, then rebuilt); `--reason
-  "<what failed>"` (dsp-board.yml's `reason`) records it as the card's
-  `lastFailureReason`. `--to archived` is refused for a train card.
+- `--to backlog` from Ready for Testing or Approved is a send-back, and the
+  board refuses one without a cause. Give it as `--cause <cause>`, or at the
+  start of the reason: `--reason "<cause>: <what failed>"`, which is the way
+  through dsp-board.yml (`-f ticket=<id> -f to=backlog -f reason="code-wrong:
+  the page does not load"`; its `tickets` input passes no reason, so send
+  cards back one per run there). `--cause` wins if both are given. The causes
+  are `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-unclear`,
+  `ticket-conflict`, `unrelated-test` and `pipeline-fault`; with none, or an
+  unknown one, nothing is written. The cause and reason are recorded as the
+  card's `lastFailureReason`, and a card with a `deployCommit` also gets
+  `revertRequested` and `rebuildAfterRevert` (Failed testing: reverted, then
+  rebuilt).
+- `--to archived` is refused for a train card.
 - `--notify` refuses a blocked ticket and a locked train ("Click Ready for Dev
   once the train has merged"); `--force` overrides the lock only.
 - Notes are appended with one atomic `:commit` write, never read and rewritten.
