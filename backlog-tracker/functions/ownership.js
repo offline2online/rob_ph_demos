@@ -13,18 +13,14 @@
 //   - a ticket heading for the same paths as an earlier open ticket in another
 //     project queues behind it;
 //   - a build that still changes another project's file is stopped and that part
-//     is re-filed (strayPaths, strayTicket; scripts/ownership-automation.js);
-//   - a complex ticket inside one project is cut into slices that build at the same
-//     time (planSlices; ticket Xu0eXkY1Sp4JhyoUiIsl). The same check, id scheme and
-//     transaction as the split by owner, so a ticket is only ever split here, once.
+//     is re-filed (strayPaths, strayTicket; scripts/ownership-automation.js).
 //
 // Everything above runOwnershipIntake is pure, so test/ownership.test.js pins it.
 const crypto = require("crypto");
 const RECORD = require("./code-owners.json");
 const { applyIntake, isIntakeFlag, parseSections, DESC_MAX, PLACEHOLDER, TO_COMPLETE } = require("./intake");
 const buildOrder = require("./build-order");
-const { explicitModel, suggestModel } = require("./model-suggest");
-const cut = require("./ticket-slices");
+const { explicitModel } = require("./model-suggest");
 
 const VERSION_JS = "backlog-tracker/public/js/version.js";
 // The record and what is generated from it. The automation keeps them in step
@@ -35,7 +31,6 @@ const RECORD_FILES = [CODEOWNERS_PATH, ...GENERATED_FILES];
 const isRecordFile = (p) => RECORD_FILES.includes(p);
 
 const SPLIT_VIA = "ownership-split";     // createdVia of a ticket this module filed
-const SLICE_VIA = "intake-slice";        // the same, for a slice of a complex ticket
 const OWNED_PATHS_MAX = 30;              // firestore.rules' cap on projects/{id}.ownedPaths
 const MAX_PATHS = 40;                    // predicted paths kept on a card
 const MAX_STRAY_ROUNDS = 2;              // re-filed this often, then a person decides
@@ -432,15 +427,12 @@ function partDesc(item, project, entry, { built = null } = {}) {
 
 // The new ticket. It belongs to whoever filed the original: same owner, board
 // and epic, so an agent ticket's part fires under the same person's Routine.
-function carriedFields(item, more = []) {
-  const copy = { type: "feature", category: "Uncategorised" };
-  for (const k of ["type", "category", "priority", "ownerEmail", "boardOwnerEmail", "createdByEmail", "epicKey", ...more]) if (item[k] != null) copy[k] = item[k];
-  if (explicitModel(item)) Object.assign(copy, { model: item.model, modelAuto: false });
-  return copy;
-}
 function partFields(item, project, entry, { now = new Date(), built = null, stamp = now } = {}) {
+  const copy = {};
+  for (const k of ["type", "category", "priority", "ownerEmail", "boardOwnerEmail", "createdByEmail", "epicKey"]) if (item[k] != null) copy[k] = item[k];
+  if (explicitModel(item)) Object.assign(copy, { model: item.model, modelAuto: false });
   return {
-    ...carriedFields(item),
+    type: "feature", category: "Uncategorised", ...copy,
     projectId: entry.projectId, title: partTitle(item, entry), desc: partDesc(item, project, entry, { built }),
     status: "backlog", createdVia: SPLIT_VIA,
     splitFrom: { itemId: item.id, title: item.title || "", projectId: item.projectId || null, projectName: (project && project.name) || null, at: built ? "build" : "intake" },
@@ -451,14 +443,13 @@ function partFields(item, project, entry, { now = new Date(), built = null, stam
   };
 }
 
-const dependencyLine = (p) => `- Builds after ${p.itemId} "${clip(p.title, 160)}" (${p.projectName}), which changes ${listPaths(p.paths, 6)}. This ticket must not change ${p.paths.length === 1 ? "that file" : "those files"}.`;
 // The Dependencies line on the original. It names the ticket's id, so the
 // existing dependency intake reads it back should the list ever be rewritten.
 function withDependencyLines(desc, parts) {
   const text = String(desc || "");
   const fresh = parts.filter((p) => !text.includes(p.itemId));
   if (!fresh.length) return text;
-  const lines = fresh.map(dependencyLine).join("\n");
+  const lines = fresh.map((p) => `- Builds after ${p.itemId} "${clip(p.title, 160)}" (${p.projectName}), which changes ${listPaths(p.paths, 6)}. This ticket must not change ${p.paths.length === 1 ? "that file" : "those files"}.`).join("\n");
   const m = /^(#{1,6}\s*Dependencies\s*:?[ \t]*)$/im.exec(text);
   if (!m) return text; // not structured yet: the list alone carries it
   const from = m.index + m[0].length;
@@ -469,92 +460,6 @@ function withDependencyLines(desc, parts) {
   const out = `${text.slice(0, from)}\n${keep}${lines}${next ? `\n\n${text.slice(to)}` : ""}`;
   return out.length <= DESC_MAX ? out : text;
 }
-
-// ── 4b. The slices of a complex ticket ──────────────────────────────────────
-
-// The files a text changes, and those it only points at ("as described in X",
-// "do not change the header in X"). A file it rules out altogether is neither.
-function pathsNamed(text, ctx) {
-  const changes = predictPaths({ desc: `## Outcome\n${text}` }, ctx);
-  const index = ctx.files && ctx.files.byName ? ctx.files : fileIndex(ctx.files);
-  const rules = ctx.rules || RECORD.rules;
-  const read = { index, tops: new Set([...rules.map((r) => r.path.split("/")[0]), ...index.tops]), project: ctx.project, projects: ctx.projects, rules };
-  const plain = withoutLinks(text);
-  const ruledOut = pathsIn(splitMentions(plain).keptOut, read);
-  return { changes, names: pathsIn(plain, read).filter((p) => p !== VERSION_JS && !changes.includes(p) && !ruledOut.includes(p)) };
-}
-// The files and functions two tickets of one area share a lane on (build-order.js),
-// read from a slice's own items: the lines every slice repeats would put them all in one.
-const laneKeysIn = (text) => buildOrder.laneKeysOf({ desc: `## Outcome\n${text}` }).filter((k) => /^(?:file|fn):/.test(k));
-
-// Only a new ticket is cut: not a part or a slice, not one somebody has sent to
-// build or that waits for an answer, not a run of a recurring task, and not a fix a
-// closing release waits for.
-const canSlice = (item) => item.createdVia !== SPLIT_VIA && !item.sliceGroup && !item.scheduleSeriesId && !item.releaseFix && !item.blocked && !item.lastFire && !item.rebuildRequestedAt && !(item.queuedAfter && item.queuedAfter.requested);
-
-// Pure. A ticket the classifier marks complex, with several build items, as slices.
-// The original becomes the first one, so its id, comments, files and links stay good;
-// what it said as it was filed goes to its history.
-//   → null (not complex, or one item) | { whole: why } | { head: { desc, … }, rest: [{ itemId, title, fields }], group }
-function planSlices(item, { project, projects, files, backlog = [], byOwner = false, now, stamp = now, rules = RECORD.rules }) {
-  if (!canSlice(item)) return null;
-  const sections = parseSections(item.desc);
-  const { lines, items } = cut.readItems(sections.outcome);
-  if (items.length < cut.MIN_ITEMS || suggestModel(item, { projects }).model !== "advanced") return null;
-  if (byOwner) return { whole: "it is already split by who owns its files" };
-  const ctx = { pathsOf: (t) => pathsNamed(t, { files, project, projects, rules }), keysOf: (t) => laneKeysIn(t).filter((k) => k.startsWith("fn:")) };
-  const common = `${item.title || ""}\n${lines.filter((l) => l.item === null).map((l) => l.text).join("\n")}`;
-  const { whole, slices } = cut.groupItems(items, { ...ctx, common });
-  if (whole) return { whole };
-
-  const of = slices.length;
-  const ids = slices.map((_, n) => (n === 0 ? item.id : partId(item.id, `slice-${n + 1}`)));
-  const titles = slices.map((s, n) => (n === 0 ? item.title || "Ticket" : `${clip(item.title || "Ticket", 100)} (slice ${n + 1} of ${of}: ${cut.itemLabel(items, s)})`));
-  const steps = cut.testStepsFor(sections.testSteps, slices, items, ctx);
-  const said = String(sections.dependencies || "").trim();
-  const descs = slices.map((s, n) => {
-    const numbers = s.items.map((i) => items[i].number);
-    const head = n === 0
-      ? `This ticket is slice 1 of ${of} of a larger request. Build only build item${numbers.length > 1 ? "s" : ""} ${cut.listed(numbers)} below; the other items are tickets of their own. The request as it was filed is in this ticket's agent context.`
-      : `Slice ${n + 1} of ${of} of a larger request. Build only build item${numbers.length > 1 ? "s" : ""} ${cut.listed(numbers)} below; the other items are tickets of their own. The request's comments and attachments are on ticket ${item.id}.`;
-    const others = uniq(slices.flatMap((o, k) => (k === n || s.needs.includes(k) ? [] : o.main))).filter((p) => !s.main.includes(p));
-    const deps = [said && !/^none\b[.\s]*$/i.test(said) ? said : "", ...s.needs.map((k) => dependencyLine({ itemId: ids[k], title: titles[k], projectName: `slice ${k + 1}`, paths: slices[k].main })), others.length ? `- Other slices change ${listPaths(others, 10)}. This ticket must not change ${others.length === 1 ? "that file" : "those files"}.` : ""].filter(Boolean).join("\n") || (said ? "None." : TO_COMPLETE);
-    return `## Outcome\n${head}\n\n${cut.outcomeFor(lines, s.items)}\n\n## Test steps\n${steps[n]}\n\n## Dependencies\n${deps}\n\n## Spec reference\n${sections.specReference || TO_COMPLETE}`;
-  });
-  // Too long to say all of that: nothing is cut short.
-  if (descs.some((d) => d.length > DESC_MAX)) return { whole: "it is too long to be cut without losing text" };
-
-  const group = (n) => ({ id: item.id, title: item.title || "", slice: n + 1, of, itemIds: ids, paths: slices[n].paths.slice(0, MAX_PATHS), laneKeys: laneKeysIn(slices[n].items.map((i) => items[i].text).join("\n")) });
-  const outside = item.dependsOnItemIds || [];
-  const waits = (n) => {
-    const list = uniq([...outside, ...slices[n].needs.map((k) => ids[k])]);
-    // Not "intake": that list is rewritten from the description.
-    return slices[n].needs.length ? { dependsOnItemIds: list, dependsOnSource: item.dependsOnSource && item.dependsOnSource !== "intake" ? item.dependsOnSource : "build" }
-      : list.length ? { dependsOnItemIds: list, dependsOnSource: item.dependsOnSource || "build" } : {};
-  };
-  const place = (n) => {
-    const paths = slices[n].paths.slice(0, MAX_PATHS);
-    const queue = crossProjectQueue({ id: ids[n], projectId: item.projectId, createdAt: item.createdAt, paths }, backlog, { projects, files, exclude: [...ids, ...outside, ...(item.requiredByItemIds || [])], rules, now });
-    return { queue, check: { key: checkKey({ projectId: item.projectId, title: n === 0 ? item.title : titles[n], desc: descs[n] }), state: "predicted", paths, split: [], at: now } };
-  };
-  const rest = slices.slice(1).map((_, k) => {
-    const n = k + 1, { queue, check } = place(n);
-    return {
-      itemId: ids[n], title: titles[n],
-      fields: {
-        ...carriedFields(item, ["needsProductOwnerTest", "targetQuestionIds", "scheduledBuildAt", "scheduledBuildBy"]),
-        projectId: item.projectId, title: titles[n], desc: descs[n], status: "backlog", createdVia: SLICE_VIA,
-        sliceGroup: group(n), ...waits(n), ...(queue ? { queuedAfter: queue } : {}), ownershipCheck: check,
-        createdAt: stamp, updatedAt: stamp,
-        notes: [{ author: "backlog-automation", text: `Slice ${n + 1} of ${of} of a larger ticket.\nNext: send any one of them to build; the others go with it.`, at: now }],
-      },
-    };
-  });
-  return { head: { desc: descs[0], sliceGroup: group(0), ...waits(0), ...place(0) }, rest, slices: ids.map((itemId, n) => ({ itemId, title: titles[n], paths: slices[n].paths, needs: slices[n].needs.map((k) => ids[k]) })) };
-}
-
-const sliceNote = (n) => `Cut into ${n} slices that build at the same time, or in order where one needs another.\nNext: send any one to build; the others go with it.`;
-const wholeNote = (why) => `Kept as one ticket: ${why}.\nNext: send it to build.`;
 
 // ── 5. At intake ────────────────────────────────────────────────────────────
 
@@ -578,7 +483,7 @@ function needsOwnershipCheck(item) {
 const mateIds = (project, projects) => (project && project.releaseGroupId ? projects.filter((p) => p.releaseGroupId === project.releaseGroupId).map((p) => p.id) : []);
 
 // Pure: what one ticket's check decides.
-//   → { paths, state, parts: [{projectId, projectName, paths, itemId, title, fields}], refused: [entry], queue, slicing }
+//   → { paths, state, parts: [{projectId, projectName, paths, itemId, title, fields}], refused: [entry], queue }
 function planIntake(item, { projects = [], files = [], backlog = [], now = new Date(), stamp = now, rules = RECORD.rules } = {}) {
   const index = files && files.byName ? files : fileIndex(files);
   const live = projects.filter((p) => p && p.archived !== true);
@@ -600,9 +505,7 @@ function planIntake(item, { projects = [], files = [], backlog = [], now = new D
   const own = mine && item.ownershipCheck ? item.ownershipCheck.paths || [] : paths.filter((p) => !gone.has(p));
   const related = [...parts.map((p) => p.itemId), ...((item.ownershipCheck && item.ownershipCheck.split) || []).map((s) => s.itemId), ...(item.dependsOnItemIds || []), ...(item.requiredByItemIds || [])];
   const queue = crossProjectQueue({ id: item.id, projectId: item.projectId, createdAt: item.createdAt, paths: own }, backlog, { projects: live, files: index, exclude: related, anyProject: mine, rules, now });
-  // Split by owner, or cut into slices: never both, so no part of a ticket is split again.
-  const slicing = planSlices(item, { project, projects: live, files: index, backlog, byOwner: stray.length > 0 || done.size > 0, now, stamp, rules });
-  return { paths: own, state: paths.length ? "predicted" : "not-predicted", parts, refused: fresh.filter((e) => !takes(e)), queue, slicing };
+  return { paths: own, state: paths.length ? "predicted" : "not-predicted", parts, refused: fresh.filter((e) => !takes(e)), queue };
 }
 
 function splitNote(parts) {
@@ -624,7 +527,7 @@ async function indexFrom(db) {
 // sees the result at once, by create_backlog_item. Running it twice, or both at
 // once, files each part once: the part's id is fixed and the card is re-read and
 // written in one transaction.
-//   → null (nothing to check) | { state, paths, split, queuedAfter, slices, keptWhole }
+//   → null (nothing to check) | { state, paths, split, queuedAfter }
 async function runOwnershipIntake({ db, FieldValue, itemId, now = () => new Date(), files = null }) {
   const ref = db.collection("backlogItems").doc(itemId);
   const first = await ref.get();
@@ -641,21 +544,15 @@ async function runOwnershipIntake({ db, FieldValue, itemId, now = () => new Date
     const item = { ...snap.data(), id: itemId };
     const at = now();
     const plan = planIntake(item, { projects, files: index, backlog, now: at, stamp: FieldValue.serverTimestamp() });
-    const cutUp = plan.slicing && plan.slicing.head ? plan.slicing : null;
-    const filed = [...plan.parts, ...(cutUp ? cutUp.rest : [])];
-    const refs = filed.map((p) => db.collection("backlogItems").doc(p.itemId));
+    const refs = plan.parts.map((p) => db.collection("backlogItems").doc(p.itemId));
     const existing = [];
     for (const r of refs) existing.push(await tx.get(r));
-    filed.forEach((p, n) => { if (!existing[n].exists) tx.set(refs[n], p.fields); });
-    if (cutUp) return writeSlices(tx, { db, FieldValue, ref, item, cutUp, backlog, at });
+    plan.parts.forEach((p, n) => { if (!existing[n].exists) tx.set(refs[n], p.fields); });
     const before = (item.ownershipCheck && item.ownershipCheck.split) || [];
     const split = before.concat(plan.parts.map((p) => ({ projectId: p.projectId, projectName: p.projectName, itemId: p.itemId, title: p.title, paths: p.paths })));
     const upd = {
       ownershipCheck: { key: checkKey(item), state: plan.state, paths: plan.paths, split, ...(plan.refused.length ? { refused: plan.refused } : {}), at },
     };
-    const whole = plan.slicing && plan.slicing.whole;
-    const wasWhole = item.ownershipCheck && item.ownershipCheck.whole;
-    if (whole) upd.ownershipCheck.whole = whole;
     // An unstarted queue mark of this check's own is replaced; one a click set stays.
     const q = item.queuedAfter;
     if (plan.queue && (!q || (q.crossProject && !q.requested))) upd.queuedAfter = plan.queue;
@@ -665,31 +562,12 @@ async function runOwnershipIntake({ db, FieldValue, itemId, now = () => new Date
       // Not "intake": that list is rewritten from the description, and this must outlive an edit.
       upd.dependsOnSource = item.dependsOnSource && item.dependsOnSource !== "intake" ? item.dependsOnSource : "build";
       upd.desc = withDependencyLines(item.desc, plan.parts);
+      upd.notes = FieldValue.arrayUnion({ author: "backlog-automation", text: splitNote(plan.parts), at });
       upd.updatedAt = FieldValue.serverTimestamp();
     }
-    const notes = [plan.parts.length ? splitNote(plan.parts) : "", whole && whole !== wasWhole && !plan.parts.length ? wholeNote(whole) : ""].filter(Boolean);
-    if (notes.length) upd.notes = FieldValue.arrayUnion(...notes.map((text) => ({ author: "backlog-automation", text, at })));
     tx.update(ref, upd);
-    return { state: plan.state, paths: plan.paths, split, queuedAfter: "queuedAfter" in upd ? upd.queuedAfter : q || null, slices: [], keptWhole: whole || null };
+    return { state: plan.state, paths: plan.paths, split, queuedAfter: "queuedAfter" in upd ? upd.queuedAfter : q || null };
   });
-}
-
-// The original as the first slice. Its text as it was filed goes to its history, and a
-// ticket that was waiting for it waits for every slice.
-function writeSlices(tx, { db, FieldValue, ref, item, cutUp, backlog, at }) {
-  const { desc, sliceGroup, dependsOnItemIds, dependsOnSource, queue, check } = cutUp.head;
-  const q = item.queuedAfter;
-  const queuedAfter = queue || (q && !q.crossProject ? q : null);
-  tx.set(ref.collection("contextHistory").doc("original-request"), { at, author: "backlog-automation", kind: "note", text: `The request as it was filed, before it was cut into ${sliceGroup.of} slices:\n\n${item.title || ""}\n\n${item.desc}` });
-  tx.update(ref, {
-    desc, sliceGroup, ownershipCheck: check, queuedAfter, ...(dependsOnItemIds ? { dependsOnItemIds, dependsOnSource } : {}),
-    notes: FieldValue.arrayUnion({ author: "backlog-automation", text: sliceNote(sliceGroup.of), at }), updatedAt: FieldValue.serverTimestamp(),
-  });
-  for (const w of backlog) {
-    if (!(w.dependsOnItemIds || []).includes(item.id) || sliceGroup.itemIds.includes(w.id)) continue;
-    tx.update(db.collection("backlogItems").doc(w.id), { dependsOnItemIds: uniq([...w.dependsOnItemIds, ...sliceGroup.itemIds]).slice(0, buildOrder.MAX_DEPENDENCIES) });
-  }
-  return { state: check.state, paths: check.paths, split: [], queuedAfter, slices: cutUp.slices, keptWhole: null };
 }
 
 // ── 6. The build backstop ───────────────────────────────────────────────────
@@ -717,9 +595,9 @@ function strayDecision(entries, why, nowIso) {
 }
 
 module.exports = {
-  RECORD, VERSION_JS, CODEOWNERS_PATH, GENERATED_FILES, RECORD_FILES, isRecordFile, SPLIT_VIA, SLICE_VIA, OWNED_PATHS_MAX, MAX_STRAY_ROUNDS,
+  RECORD, VERSION_JS, CODEOWNERS_PATH, GENERATED_FILES, RECORD_FILES, isRecordFile, SPLIT_VIA, OWNED_PATHS_MAX, MAX_STRAY_ROUNDS,
   ruleMatches, ruleFor, inRecord, sharedWith, ownedPathsOf, ownedPathsForBoard, ownerOf, isTestPath, strayPaths,
   changeText, fileIndex, predictPaths, pathsOverlap, overlapOf, crossProjectQueue, nextInLine, placeInLine, nextInLineFrom,
-  partId, partDesc, partFields, withDependencyLines, checkKey, needsOwnershipCheck, planIntake, planSlices, splitNote, sliceNote, wholeNote, runOwnershipIntake,
+  partId, partDesc, partFields, withDependencyLines, checkKey, needsOwnershipCheck, planIntake, splitNote, runOwnershipIntake,
   strayTicket, strayNote, strayDecision, mateIds,
 };

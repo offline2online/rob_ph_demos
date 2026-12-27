@@ -527,14 +527,6 @@ format: `scripts/code-owners-lib.js`; view: `public/js/ownership-view.js`.
 Tests: `node test/ownership.test.js`, `ownership-automation.test.js`,
 `ownership-view.test.mjs`. REQUIREMENTS.md → "Code ownership".
 
-**Slices (28 Dec 2026, Xu0eXkY1Sp4JhyoUiIsl).** A complex ticket with several numbered
-build items in different files is cut into slices when it is filed; they build at the same
-time, show as one group and count as one ticket on the Flow page. Name the file in each item:
-a ticket whose items do not is kept whole, and its comment says why. Same module as the split
-by owner (`planSlices` in `functions/ownership.js`); reading the text:
-`functions/ticket-slices.js`; the bracket and chip: `public/js/slice-view.js`. REQUIREMENTS.md
-→ "Slices".
-
 **A fix for the closing release (25 Dec 2026, PglMzjEGriViQfHEnC4k).** A
 Backlog ticket marked with the tickets it corrects on the closing release
 (`releaseFix`) is not a late arrival: it can be built while the release is

@@ -519,13 +519,6 @@ on the card. So, in a default build fire:
     change from the description.
   - Never remove the "Builds after" line from a Dependencies section you complete
     or groom; add to it.
-- **Your ticket is a slice** (its Outcome says "slice 2 of 5 of a larger request", 28 Dec
-  2026; `functions/ownership.js` → `planSlices`): build only the numbered items it lists. The
-  other slices are being built at the same time by their own sessions, so leave the files its
-  Dependencies section gives them alone, and do not split the ticket further. Its own test
-  steps are the ones you prove; the first slice's unnumbered "Checks of the whole request" are
-  for the tester once every slice has landed. The request as it was filed:
-  `GET $BOARD/backlogItems/<first slice's id>/contextHistory/original-request`.
 - **A genuine dependency is a flag, not a parked card.** If this ticket
   cannot be built until another open ticket has landed (it needs code or a
   data model that ticket adds — not merely "related"), PATCH it with

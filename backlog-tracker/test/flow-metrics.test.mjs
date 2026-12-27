@@ -262,28 +262,6 @@ await test("the trigger: a changed stage is written from the ticket as it is sto
   assert.equal(flow.flowOut(stored).estimated, true);
 });
 
-await test("the slices of one ticket count once, from the first one sent to the last one ready", () => {
-  const slice = (n, stages, more) => card({ id: `s${n}`, title: `Slice ${n}`, status: "ready-for-testing", sliceGroup: { id: "s1", title: "Big", slice: n, of: 3, itemIds: ["s1", "s2", "s3"] }, stages, ...more });
-  const one = slice(1, [st("backlog", 0), st("starting", 10, { model: "standard" }), st("building", 12), st("testing", 40)]);
-  const two = slice(2, [st("backlog", 0), st("starting", 11, { model: "standard" }), st("building", 13), st("landing", 28), st("testing", 30)]);
-  const last = slice(3, [st("backlog", 0), st("held", 10), st("starting", 41, { model: "standard" }), st("building", 42), st("testing", 65)]);
-  const now = at(100), other = card({ id: "o", status: "ready-for-testing", stages: [st("backlog", 0), st("starting", 10, { model: "standard" }), st("building", 11), st("testing", 40)] });
-  const r = flow.flowReport([one, other, last, two], { now, weeks: 1 });
-  assert.deepEqual([r.all.built, r.standard.built, r.complex.built], [2, 1, 1]);
-  assert.equal(r.complex.buildMinutes.median, 55, "10 to 65, not 30 + 19 + 55");
-  // Not there until all of them are, and time a person had one in testing is not lost or added twice.
-  const open = { ...last, status: "backlog", stages: last.stages.slice(0, 4) };
-  assert.equal(flow.flowReport([one, two, open], { now, weeks: 1 }).all.built, 0);
-  assert.equal(Math.round(flow.sliceFlow([one, two, open], now).soFarMs / 60000), 90);
-  // Sent back after they were all ready: it is rework of the one ticket.
-  const back = { ...two, sendBacks: [{ at: iso(70), cause: "code-wrong", counted: true, minutes: 20 }], countedSendBacks: 1, stages: [...two.stages, st("sent-back", 70), st("starting", 71, { model: "standard" }), st("building", 72), st("testing", 90)] };
-  const again = flow.flowReport([one, back, last], { now, weeks: 1 });
-  assert.deepEqual([again.all.built, again.complex.firstPassYieldPercent, again.missed.length, again.missed[0].id, again.missed[0].title, again.missed[0].slices, again.missed[0].minutes], [1, 0, 1, "s1", "Big", 3, 75]);
-  assert.equal(again.rework.total.sendBacks, 1);
-  // One closed without shipping no longer holds the group.
-  assert.equal(flow.flowReport([one, two, { ...open, status: "archived", stages: [...open.stages, st("closed", 50)] }], { now, weeks: 1 }).complex.buildMinutes.median, 30);
-});
-
 await test("scripts/flow-report.js reads the tickets the page counts: moved in the window, or still in the pipeline", async () => {
   const now = at(30 * 1440), since = now - 2 * flow.WEEK_MS;
   const held = { projectId: "p1", title: "Held", status: "backlog", createdAt: iso(0), statusEnteredAt: iso(0), stages: [st("backlog", 0), { stage: "held", at: new Date(now - 48 * 3600000).toISOString() }] };

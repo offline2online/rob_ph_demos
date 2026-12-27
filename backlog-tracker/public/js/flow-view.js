@@ -47,7 +47,7 @@ const TIPS = {
   firstComplex: "The same, for the complex tickets: those built on Opus or Fable from the start.",
   rework: "The share of the build time in the last 7 days that was spent after a ticket had already been in Ready for Testing.",
   slowest: "The stage tickets spent the most hours in over the last 7 days, all tickets together. Tickets nobody has sent to build are not counted.",
-  groups: "Tickets built in the last 7 days. Complex: built on Opus or Fable from the start, or cut into slices; the slices of one ticket count once, from the first one sent to the last one ready. Queue is the time before a build session was running. Lead time is from filing to deployed, cycle time from Ready for Dev to deployed, for the tickets deployed in the same 7 days.",
+  groups: "Tickets built in the last 7 days. Complex: built on Opus or Fable from the start. Queue is the time before a build session was running. Lead time is from filing to deployed, cycle time from Ready for Dev to deployed, for the tickets deployed in the same 7 days.",
   stages: "Hours tickets spent in each stage in the last 7 days, and the middle ticket's time in it. Waits on says whether a person, the automation or the build itself had the ticket.",
   missed: "Tickets built in the last 7 days that took over 1 hour from Ready for Dev to Ready for Testing, longest first, with the part that took the most of it. Rework is named by its cause.",
   causes: "Every send-back of the last 7 days by its cause, with the time from the send-back to landing again. A ticket that has not landed again yet shows no time.",

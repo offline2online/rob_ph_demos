@@ -645,9 +645,6 @@ service cloud.firestore {
         // every path a ticket landed, which the release writes into the
         // ownership record. The server's and the automation's only.
         "ownershipCheck", "splitFrom", "requiredByItemIds", "ownershipStray", "landedPaths",
-        // A complex ticket cut into slices (Xu0eXkY1Sp4JhyoUiIsl): the group and which
-        // slice this is. Sending one slice sends the group, so the server's only.
-        "sliceGroup",
         // Contract-change review (16 Nov 2026, ZmEWDC40NYOiojehfPjk): set on a
         // dependent when its upstream ticket's build changed an interface
         // contract, cleared when the dependent's own patch lands. The
