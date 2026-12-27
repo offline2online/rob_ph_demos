@@ -24,6 +24,7 @@ const docs = {
   },
   faqCategories: { c0: { name: "Stores & Retail Data" }, c1: { name: "HQ Admin", parentId: "c0" }, c2: { name: "Top only" } },
   releases: { r1: { name: "5.0", version: "5.0", status: "live", order: 1 }, r2: { name: "6.0", version: "6.0", status: "draft", order: 2 } },
+  projects: {}, docArticles: {},
   helpSearchLog: {},
   agentToolLog: {},
 };

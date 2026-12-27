@@ -221,6 +221,15 @@ characters of one read and 120,000 in all (REQUIREMENTS SUP-AID-16). Since
 19 Nov 2026 his first read is `get_topic_context` or `search_console`
 (REQUIREMENTS SUP-AID-51).
 
+**Project states (28 Dec 2026).** `list_projects` returns `state`: `active`,
+`released` (`releasedIn` is the release number), `completed` (an Internal operations
+project that is finished) or `archived` (dropped); and `documentation: {state: "writing" |
+"failed", error}` while a project's documentation is being written or could not be.
+`includeArchived` adds all three kinds that left the board; `archived` is still true for
+each. Go live, Complete project, Reopen, Archive and the approval of the documentation are
+a person's, in the console: no tool does them. See `REQUIREMENTS.md` → "Release go-live
+and Complete project".
+
 ### Staff Kanban (the team's own task board)
 
 The human task board at `#staff-kanban` (kanban-staff-board/REQUIREMENTS.md
@@ -934,6 +943,14 @@ posted as its first comment), always `active`, and returns its `conceptId`
 so the write tools can seed it. There is deliberately no
 `promote_concept_to_project` tool — this server has no `create_project` tool
 either, so promoting a concept into a project stays a board/human action.
+
+**Internal content is refused (28 Dec 2026).** `create_faq_article`,
+`update_faq_article`, `upsert_site_question` (optional `sourceProjectId`) and
+`record_site_question_review` (a pass) refuse content whose source is an Internal
+operations project, or a project with no type, and say why: a linked project, a link to an
+internal page or repository file, or text copied from an Internal operations document.
+`functions/source-guard.js`; `REQUIREMENTS.md` → "Internal operations content is blocked
+from the public".
 
 **The help centre tools never publish anything.** `create_faq_article`
 always writes `status: "draft"`; `update_faq_article` always writes a
@@ -1828,7 +1845,7 @@ in the context layer:
 
 | Tool | What |
 | --- | --- |
-| `list_documentation` | The sections (`{id, name, parentId, location, documents}`) and the documents without their text (`{id, title, slug, location, categoryId, docType, status, needsReview, archived, updatedAt, url, origin}`), paged (`offset`, `limit` default 50, max 100). `categoryId` narrows to a section or folder and everything under it. Archive and drafts only with `includeArchived`. |
+| `list_documentation` | (`area`: Platform or Internal operations, returned on each section and document and accepted as a filter; internal ones are never a source for public content.) The sections (`{id, name, parentId, location, area, documents}`) and the documents without their text (`{id, title, slug, location, categoryId, docType, status, needsReview, archived, updatedAt, url, origin}`), paged (`offset`, `limit` default 50, max 100). `categoryId` narrows to a section or folder and everything under it. Archive and drafts only with `includeArchived`. |
 | `get_documentation` | One document by `docId` (or `slug`) as Markdown, with its location, document type, status, needs-review flag and `origin` (Confluence page id, space, original path, last updated there, archived, link). Paged, with `outline` and `section`, exactly like `get_project_document`. |
 
 - **Search** is `search_console` with source `documentation` (or no

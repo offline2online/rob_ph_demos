@@ -2,6 +2,8 @@
 // builders for each page's grid. Pure functions only (no DOM, no Firestore),
 // so test/settings-section.test.mjs can drive them; app.js owns the rendering.
 
+import { projectState } from "./go-live-core.js";
+
 export const SETTINGS_PAGES = [
   { key: "user-management", label: "User Management", icon: "group" },
   { key: "projects", label: "Projects", icon: "folder" },
@@ -73,7 +75,7 @@ export function releaseRows(releases, projects, { compare } = {}) {
     created: dateText(r.createdAt),
     madeLive: dateText(r.madeLiveAt),
     status: r.status === "live" ? "Live" : "Planned",
-    projectCount: (projects || []).filter((p) => p.releaseId === r.id && !p.archived).length,
+    projectCount: (projects || []).filter((p) => p.releaseId === r.id && projectState(p) !== "archived").length,
   }));
 }
 

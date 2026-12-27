@@ -455,8 +455,72 @@ async function main() {
     setDoc(doc(as(VIEWER), "releases/rNew"), { name: "November", status: "draft", order: 2 }));
   await check("A release needs a known status", "deny", () =>
     setDoc(doc(as(MEMBER), "releases/rNew"), { name: "November", status: "shipped", order: 2 }));
-  await check("An editor can mark a draft release live", "allow", () =>
-    setDoc(doc(as(MEMBER), "releases/rDraft"), { status: "live" }, { merge: true }));
+  // Go live is the server's (functions/go-live.js): it writes the documentation too.
+  await check("An admin cannot mark a release live around Go live", "deny", () =>
+    setDoc(doc(as(HUMAN), "releases/rDraft"), { status: "live" }, { merge: true }));
+  await check("The board automation user cannot mark a release live", "deny", () =>
+    setDoc(doc(as(BOT), "releases/rDraft"), { status: "live" }, { merge: true }));
+  await check("Nobody can create a release already live", "deny", () =>
+    setDoc(doc(as(HUMAN), "releases/rNew2"), { name: "Jumped", status: "live", order: 9 }));
+  await check("Nobody can write a release's goLive", "deny", () =>
+    setDoc(doc(as(HUMAN), "releases/rDraft"), { goLive: { status: "approved" } }, { merge: true }));
+
+  // ── Release go-live and Complete project (EW55WT89EMmXn8Bzf0Az) ────────
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, "projects/pPlatform"), { name: "Platform one", type: "Platform", memberEmails: ["sam@ph.example"] });
+    await setDoc(doc(d, "projects/pInternal"), { name: "Internal one", type: "Internal operations", memberEmails: ["sam@ph.example"] });
+    await setDoc(doc(d, "projects/pUntyped"), { name: "Old one", memberEmails: ["sam@ph.example"] });
+    await setDoc(doc(d, "projects/pReleased"), { name: "Released one", type: "Platform", archived: true, completion: { state: "released" }, memberEmails: ["sam@ph.example"] });
+    await setDoc(doc(d, "projects/pDropped"), { name: "Dropped one", type: "Platform", archived: true, memberEmails: ["sam@ph.example"] });
+    const run = { status: "writing", attempt: "a1", kind: "release", pages: [], gaps: [], factCheck: null, errorMessage: null, projectIds: ["pPlatform"] };
+    await setDoc(doc(d, "goLiveRuns/release-r1"), run);
+    await setDoc(doc(d, "goLiveRuns/release-r2"), { ...run, status: "awaiting-approval" });
+    const page = { title: "What's new", slug: "whats-new", categoryId: "s", bodyMd: "<p>x</p>", order: 0, area: "Platform" };
+    await setDoc(doc(d, "docArticles/golive-release-r1-draft"), { ...page, status: "draft" });
+    await setDoc(doc(d, "docArticles/golive-release-r1-live"), { ...page, status: "published" });
+  });
+  await check("An admin cannot call a project Released by hand", "deny", () =>
+    setDoc(doc(as(HUMAN), "projects/pPlatform"), { archived: true, completion: { state: "released" } }, { merge: true }));
+  await check("Nor can the board automation user", "deny", () =>
+    setDoc(doc(as(BOT), "projects/pPlatform"), { completion: { state: "released" } }, { merge: true }));
+  await check("A Released project is not put back around Reopen", "deny", () =>
+    setDoc(doc(as(HUMAN), "projects/pReleased"), { archived: false }, { merge: true }));
+  await check("An archived (dropped) project can be restored", "allow", () =>
+    setDoc(doc(as(MEMBER), "projects/pDropped"), { archived: false, archivedAt: null }, { merge: true }));
+  await check("A member can archive (drop) a project", "allow", () =>
+    setDoc(doc(as(MEMBER), "projects/pDropped"), { archived: true }, { merge: true }));
+  await check("The writing session reports on its run", "allow", () =>
+    setDoc(doc(as(BOT), "goLiveRuns/release-r1"), { heartbeatAt: new Date(), pages: [{ key: "api" }] }, { merge: true }));
+  await check("It cannot approve its own run", "deny", () =>
+    setDoc(doc(as(BOT), "goLiveRuns/release-r1"), { status: "approved" }, { merge: true }));
+  await check("It cannot change which projects the run finishes", "deny", () =>
+    setDoc(doc(as(BOT), "goLiveRuns/release-r1"), { projectIds: ["pInternal"] }, { merge: true }));
+  await check("It cannot touch a run that waits for approval", "deny", () =>
+    setDoc(doc(as(BOT), "goLiveRuns/release-r2"), { status: "written" }, { merge: true }));
+  await check("An admin cannot write a run", "deny", () =>
+    setDoc(doc(as(HUMAN), "goLiveRuns/release-r1"), { status: "written" }, { merge: true }));
+  await check("A member may read a run", "allow", () => getDoc(doc(as(VIEWER), "goLiveRuns/release-r1")));
+  await check("Nobody publishes a waiting page by hand", "deny", () =>
+    setDoc(doc(as(HUMAN), "docArticles/golive-release-r1-draft"), { status: "published" }, { merge: true }));
+  await check("An editor can correct a waiting page", "allow", () =>
+    setDoc(doc(as(MEMBER), "docArticles/golive-release-r1-draft"), { bodyMd: "<p>y</p>" }, { merge: true }));
+  await check("The session cannot change an approved page's text", "deny", () =>
+    setDoc(doc(as(BOT), "docArticles/golive-release-r1-live"), { bodyMd: "<p>new</p>" }, { merge: true }));
+  await check("It can leave new text waiting on it", "allow", () =>
+    setDoc(doc(as(BOT), "docArticles/golive-release-r1-live"), { pendingRevision: { title: "t", bodyMd: "<p>new</p>" } }, { merge: true }));
+  await check("The session cannot save a page as published", "deny", () =>
+    setDoc(doc(as(BOT), "docArticles/golive-release-r1-new"), { title: "N", slug: "n", categoryId: "s", bodyMd: "x", order: 0, status: "published" }));
+  await check("A document's area is one of the two", "deny", () =>
+    setDoc(doc(as(MEMBER), "docArticles/golive-release-r1-draft"), { area: "Public" }, { merge: true }));
+  // Hard block: a help article never has an internal (or untyped) source.
+  const HELP = { title: "H", slug: "h", categoryId: "c1", bodyMd: "<p>x</p>", status: "draft", order: 1 };
+  await check("A help article from a Platform project", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hOk"), { ...HELP, projectId: "pPlatform" }));
+  await check("A help article from an Internal operations project", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hBad"), { ...HELP, projectId: "pInternal" }));
+  await check("A help article from a project with no type", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hBad"), { ...HELP, projectId: "pUntyped" }));
+  await check("A help article from a project that does not exist", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hBad"), { ...HELP, projectId: "nope" }));
+  await check("An audit proposal from an internal project", "deny", () =>
+    setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: { title: "H", bodyMd: "x", reviewStatus: "awaiting-review", sourceProjectId: "pInternal" } }, { merge: true }));
   await check("Nobody can move a live release back to draft", "deny", () =>
     setDoc(doc(as(HUMAN), "releases/rLive"), { status: "draft" }, { merge: true }));
   await check("Nobody can change a release's order", "deny", () =>

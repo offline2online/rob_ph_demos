@@ -39,6 +39,7 @@
 //   POST /mcp                     the MCP endpoint itself (Streamable HTTP)
 //   POST /mcp/site-questions/decide  the owner's decision on a held question bank change
 //   POST /mcp/site-questions/{save,approve,retire}  an editor manages a question on Support › Question bank
+//   POST /mcp/go-live/{preview,start,reopen,approve,internal-check}  Release go-live and Complete project (go-live.js)
 //   POST /mcp/claims/sync         self-heal a new member's custom claim
 //   POST /mcp/admin/provision     admin: ensure a member's sign-in exists
 "use strict";
@@ -56,6 +57,9 @@ const prospects = require("./prospects");
 const visibility = require("./visibility");
 const siteQuestions = require("./site-questions");
 const questionReview = require("./site-questions-review");
+const goLive = require("./go-live");
+const goLiveCore = require("./go-live-core");
+const sourceGuard = require("./source-guard");
 const releaseGroups = require("./release-groups");
 // Staff Kanban's voice agent fill (functions/kanban.js). "unset" until the
 // ANTHROPIC_API_KEY repo secret is added (the deploy workflow writes the
@@ -2841,11 +2845,11 @@ const TOOLS = [
   },
   {
     name: "list_projects",
-    description: "Every project/program on the board, with a short description of what it covers and how many tickets sit in each pipeline column. Use this to find the projectId other tools need, and to map a loose reference (\"the FAQ backlog\", \"the DSP project\") to the right project. startHereDocId is the document to read first when taking a project over (read it with get_project_document); null when the project declares none.",
+    description: "Every project/program on the board, with a short description of what it covers and how many tickets sit in each pipeline column. Use this to find the projectId other tools need, and to map a loose reference (\"the FAQ backlog\", \"the DSP project\") to the right project. startHereDocId is the document to read first when taking a project over (read it with get_project_document); null when the project declares none. state is active, released (its release went live; releasedIn names it), completed (an Internal operations project that is finished) or archived (dropped); documentation says when a release's or project's documentation is being written or failed, with the reason. Go live, Complete project, Reopen and Archive are done by a person in the console.",
     scope: "board.read",
     inputSchema: {
       type: "object",
-      properties: { includeArchived: { type: "boolean", description: "Include archived projects (default false)." } },
+      properties: { includeArchived: { type: "boolean", description: "Include the projects that are no longer active: Released, Completed and Archived (default false)." } },
       additionalProperties: false,
     },
     async run(args, session) {
@@ -2886,6 +2890,9 @@ const TOOLS = [
           description: p.description || null,
           type: ENTITY_TYPES.includes(p.type) ? p.type : null,
           program: p.programId ? (programs.get(p.programId) || null) : null,
+          state: goLiveCore.projectState(p),
+          releasedIn: goLiveCore.projectState(p) === "released" ? (p.completion.releaseLabel || null) : null,
+          documentation: goLiveCore.projectWriting(p) ? { state: goLiveCore.projectWriting(p).state, error: goLiveCore.projectWriting(p).error || null } : null,
           archived: p.archived === true,
           deployBranch: grouped.deployBranch || null,
           releaseGroup: grouped.releaseGroup ? { id: grouped.releaseGroup.id, name: grouped.releaseGroup.name, projectIds: grouped.releaseGroup.projectIds } : null,
@@ -5605,13 +5612,14 @@ const TOOLS = [
   // "documentation") searches their text; these two list and read them.
   {
     name: "list_documentation",
-    description: "The documentation library (Support › Documentation: the team's internal product and technical documentation, including every page migrated from Confluence), without the text. Returns {sections: [{id, name, parentId, location, documents}], categoryId, totalDocuments, offset, documents: [{id, title, slug, location, categoryId, docType, status, needsReview, archived, updatedAt, url, origin}], nextOffset}. categoryId narrows to one section or folder and everything under it. Documents under Archive (or from archived Confluence pages) are left out unless includeArchived is true. To search the text, use search_console with sources [\"documentation\"]; read one with get_documentation.",
+    description: "The documentation library (Support › Documentation: the team's internal product and technical documentation, including every page migrated from Confluence), without the text. Returns {sections: [{id, name, parentId, location, documents}], categoryId, totalDocuments, offset, documents: [{id, title, slug, location, categoryId, docType, status, needsReview, archived, area, updatedAt, url, origin}], nextOffset}. area is Platform (one section per release) or Internal operations (one per project), null when neither is set; pass area to list only one. Internal operations documents are never a source for help articles, the Answer Engine or the website. categoryId narrows to one section or folder and everything under it. Documents under Archive (or from archived Confluence pages) are left out unless includeArchived is true. To search the text, use search_console with sources [\"documentation\"]; read one with get_documentation.",
     scope: "board.read",
     inputSchema: {
       type: "object",
       properties: {
         categoryId: { type: "string", description: "A section or folder id (from sections). Its sub-folders are included." },
         includeArchived: { type: "boolean", description: "Also documents under Archive and drafts. Default false." },
+        area: { type: "string", enum: goLiveCore.AREAS, description: "Only documents and sections of this area." },
         offset: { type: "integer", minimum: 0, description: "Where to start (the previous page's nextOffset)." },
         limit: { type: "integer", minimum: 1, maximum: 100, description: "Documents per page. Default 50, max 100." },
       },
@@ -5627,17 +5635,22 @@ const TOOLS = [
       const limit = Math.max(1, Math.min(100, Number.isInteger(Number(args.limit)) && Number(args.limit) > 0 ? Number(args.limit) : 50));
       const counts = new Map();
       const rows = [];
-      const snap = await db().collection("docArticles").select("title", "slug", "categoryId", "docType", "status", "needsReview", "source", "order", "updatedAt").limit(MAX_READ_DOCS * 2).get();
+      const catRows = [...cats.entries()].map(([id, c]) => ({ ...c, id })), projectRows = [...(await loadProjectsById()).values()];
+      const area = args.area ? String(args.area) : null;
+      if (area && !goLiveCore.AREAS.includes(area)) return toolError(`area must be one of: ${goLiveCore.AREAS.join(", ")}.`);
+      const snap = await db().collection("docArticles").select("area", "projectId", "title", "slug", "categoryId", "docType", "status", "needsReview", "source", "order", "updatedAt").limit(MAX_READ_DOCS * 2).get();
       snap.forEach((d) => {
         const a = d.data() || {};
         counts.set(a.categoryId || null, (counts.get(a.categoryId || null) || 0) + 1);
         if (within && !within.has(a.categoryId)) return;
         const archived = a.status !== "published" || docLibrary.isArchived(cats, a);
         if (archived && args.includeArchived !== true) return;
+        const docArea = goLiveCore.areaOf(a, catRows, projectRows) || null;
+        if (area && docArea !== area) return;
         const src = docLibrary.sourceOf(a);
         rows.push({
           id: d.id, title: a.title || d.id, slug: a.slug || null, location: docLibrary.locationOf(cats, a.categoryId) || null, categoryId: a.categoryId || null,
-          docType: a.docType || null, status: a.status || null, needsReview: a.needsReview === true, archived,
+          docType: a.docType || null, status: a.status || null, needsReview: a.needsReview === true, archived, area: docArea,
           updatedAt: tsToISO(a.updatedAt), url: `${PUBLIC_ORIGIN}/#doc/${d.id}`,
           origin: src ? { system: src.system, pageId: src.pageId, space: src.space, lastUpdated: src.lastUpdated } : null,
           _order: docLibrary.orderOf(a),
@@ -5649,8 +5662,8 @@ const TOOLS = [
       const out = { categoryId, totalDocuments: rows.length, offset, documents: page, nextOffset: offset + limit < rows.length ? offset + limit : null };
       if (offset === 0) {
         out.sections = [...cats.entries()]
-          .map(([id, c]) => ({ id, name: c.name || id, parentId: c.parentId || null, location: docLibrary.locationOf(cats, id), documents: counts.get(id) || 0, _order: docLibrary.orderOf(c) }))
-          .filter((c) => !within || within.has(c.id))
+          .map(([id, c]) => ({ id, name: c.name || id, parentId: c.parentId || null, location: docLibrary.locationOf(cats, id), area: goLiveCore.areaOf({ ...c, categoryId: null }, catRows, []) || null, documents: counts.get(id) || 0, _order: docLibrary.orderOf(c) }))
+          .filter((c) => (!within || within.has(c.id)) && (!area || c.area === area))
           .sort((x, y) => x.location.localeCompare(y.location) || x._order - y._order)
           .map((c) => { delete c._order; return c; });
       }
@@ -5780,7 +5793,7 @@ const TOOLS = [
         docType: { type: "string", enum: FAQ_DOC_TYPES, description: "This article's Diátaxis type per docs/CONTRIBUTING-docs.md §2. Defaults to 'faq'." },
         bodyMd: { type: "string", description: `The article body — the same HTML shape the console's rich-text editor saves (paragraphs, headings, lists, callouts; see REQUIREMENTS.md -> "Rich formatting in article bodies"). Up to ${FAQ_BODY_MAX} characters.` },
         programId: { type: "string", description: "An existing programs doc id. Required unless projectId is given and that project itself has a programId set (used as the default) — every article needs to resolve to a program so FAQ impact review on a deploy can find it." },
-        projectId: { type: "string", description: "Optional — an existing project id, from list_projects. Also supplies the default programId (see above) when programId is omitted." },
+        projectId: { type: "string", description: "Optional — an existing Platform project id, from list_projects. Also supplies the default programId (see above) when programId is omitted. An Internal operations project, or one with no type, is refused: internal content never goes to the Help Centre." },
         hiddenFromWebsite: { type: "boolean", description: "true keeps the article off the website and public help search even once a person publishes it; the Support Inbox still answers customer emails from it. Use it for a feature that hasn't launched yet. Default false (a category or folder hidden with set_faq_visibility hides its articles either way)." },
         ...FAQ_SEO_PROPERTIES,
       },
@@ -5822,6 +5835,8 @@ const TOOLS = [
         if (!projSnap.exists) return toolError(`No project with id ${projectId}. Call list_projects first.`);
         projectData = projSnap.data() || {};
       }
+      const internal = sourceGuard.articleReason(await sourceGuard.loadContext(db()), { projectId, title, summary, bodyMd, directAnswer: seoFields.directAnswer });
+      if (internal) return toolError(sourceGuard.refusal("This article", internal));
       let programId = null;
       if (args.programId != null && String(args.programId).trim()) {
         programId = String(args.programId).trim();
@@ -5949,6 +5964,9 @@ const TOOLS = [
       if (seo.error) return toolError(seo.error);
       if (Object.keys(seo.fields).length) { Object.assign(rev, seo.fields); changed = true; }
       if (!changed) return toolError("Nothing to propose — pass at least one of title, summary, bodyMd, keywords, docType, seoTitle, metaDescription, directAnswer, questionVariants, articleType.");
+
+      const internal = sourceGuard.articleReason(await sourceGuard.loadContext(db()), { projectId: a.projectId, ...rev });
+      if (internal) return toolError(sourceGuard.refusal("This change", internal));
 
       // No sourceItemIds: no backlog ticket triggered this, unlike a Deploy-
       // flow proposal. promoteFaqRevisionIfReady (functions/index.js) treats
@@ -6889,6 +6907,19 @@ async function handleSiteQuestionManage(req, res, action) {
   res.status(200).json({ id: out.id, ...out.outcome });
 }
 
+// Release go-live, Complete project, Reopen and the approval of what was written (go-live.js): a
+// console sign-in only, never an agent. An admin, because only an admin sees every project and every
+// open ticket the confirmation lists; approving is the account owner's.
+async function handleGoLive(req, res, action) {
+  if (req.method !== "POST") return oauthError(res, 405, "invalid_request", "POST only");
+  if (rateLimited(req, "go-live", 60)) return tooMany(res);
+  const who = await requireConsoleUser(req, "admin");
+  if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
+  const owner = action === "approve" && await isOwnerEmail(who.user.email);
+  const out = await goLive.handle(db(), action, req.body || {}, who.user, { owner });
+  res.status(out.status).json(out.body);
+}
+
 // What an agent connection looks like from the console: one row per client
 // a person has connected, backed by their live refresh tokens.
 async function handleMyConnections(req, res) {
@@ -7048,7 +7079,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
   const path = routePath(req);
   // The console-only endpoints are called from the console's own origin
   // with a Firebase ID token; nothing cross-origin has any business here.
-  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/site-questions/") || path.startsWith("/kanban/") || path === "/aidan/chat") {
+  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/site-questions/") || path.startsWith("/go-live/") || path.startsWith("/kanban/") || path === "/aidan/chat") {
     res.set("Access-Control-Allow-Origin", PUBLIC_ORIGIN);
   }
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
@@ -7072,6 +7103,8 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
       case "/site-questions/save": return await handleSiteQuestionManage(req, res, "save");
       case "/site-questions/approve": return await handleSiteQuestionManage(req, res, "approve");
       case "/site-questions/retire": return await handleSiteQuestionManage(req, res, "retire");
+      case "/go-live/preview": case "/go-live/start": case "/go-live/reopen": case "/go-live/approve": case "/go-live/internal-check":
+        return await handleGoLive(req, res, path.split("/").pop());
       case "/claims/sync": return await handleClaimsSync(req, res);
       case "/me/connections": return await handleMyConnections(req, res);
       case "/me/routine-binding": return await handleMyRoutineBinding(req, res);

@@ -102,6 +102,12 @@ Cloud Functions, own Hosting site, own IAM/billing; see
   faqAutoFlagOnLive?: boolean,    // see "FAQ auto-review" below
   programId?: string,             // see "programs/{programId}" below
   releaseId?: string | null,      // see "releases/{releaseId}" below
+  archived?: boolean, archivedAt?: timestamp | null, // off the board: Released, Completed or Archived — completion says which
+  completion?: {                  // written by functions/go-live.js only (firestore.rules); see "Release go-live and Complete project"
+    state: "writing" | "failed" | "released" | "completed" | "reopened", // writing, failed and reopened: the project is active
+    runId: string, error: string | null, at: timestamp, byEmail: string | null,
+    releaseId?: string, releaseLabel?: string, // a Platform project: the release it went live in
+  },
   artifactUrl?: string,           // published Artifact link for this project — ⋮ → "View Artifact". Written directly (not via patchFiles/patchReady) by the Notify Claude Routine — see ROUTINE_INSTRUCTIONS.md → "Project Artifact"
   artifactUpdatedAt?: timestamp,  // set alongside artifactUrl, shown as "updated <date>" under the menu link
   // artifactVersions: subcollection projects/{id}/artifactVersions/{n} — append-only sign-off snapshots {version, projectId, sourceUrl, pinnedUrl, commitSha, frozen, signedOffBy, signedOffAt, note}; written only by the MCP server (snapshot_project_artifact), members read, no browser write (firestore.rules). The ⋮ menu's View Artifact row shows the latest as "v<n>, signed off <date>". See MCP.md → "Artifact snapshots on sign-off".
@@ -2689,12 +2695,15 @@ like one with no `programId` at all (falls into "Ungrouped").
   createdByEmail?: string,
   updatedByEmail?: string,
   madeLiveAt: timestamp | null,
+  goLive?: { runId, status: "writing" | "failed" | "awaiting-approval" | "approved", error, sectionId, kanbanKey, at, byEmail }, // the state of its documentation; server only
 }
 ```
 A named, ordered product release. Managed from the hamburger menu's
 **Releases** page (every release newest-first; **+ New release** takes a
-name and optional version; a draft row's **Mark live** confirms, then sets
-`status: "live"` and `madeLiveAt`; a live row has no action). The
+name and optional version; a draft row's **Go live** (admins) confirms, then the
+server sets `status: "live"` and `madeLiveAt` and starts its documentation, see
+"Release go-live and Complete project"; a live row offers it again only while one of
+its Platform projects is active). The
 **current live release** is the one with the highest `order` among those
 with `status == "live"`.
 
@@ -2719,11 +2728,29 @@ with `status == "live"`.
   `release` argument, same default). With no releases at all, or none live
   and none asked for, nothing is filtered.
 - **Rules**: read `isBoardReader()`; create/update/delete `isEditor()`;
-  update may not change `order` and may not move a live release back to
-  draft (`releaseStatusOnlyAdvances()`).
+  a new release is a draft, and no browser or session may change `order`,
+  `status` or `goLive`: going live is the server's (`releaseGoLiveUntouched()`).
 - **Backfill**: `scripts/backfill-release-binding.js` (`--report-only` for a
   dry run) sets `introducedInReleaseId` to the current live release on every
   article that has none; never overwrites an existing binding.
+
+### `goLiveRuns/{runId}`
+```
+{
+  kind: "release" | "project", targetId: string, name: string, releaseLabel: string,
+  area: "Platform" | "Internal operations", sectionId: string,      // docCategories id
+  projectIds: string[], finishing: string[],  // what the set covers; the ones this run finishes
+  status: "requested" | "writing" | "written" | "awaiting-approval" | "approved" | "failed",
+  attempt: string,                 // a new one each start; the approval names the one on screen
+  requestedAt, requestedByEmail, heartbeatAt, writtenAt?, updatedAt, sessionUrl, errorMessage,
+  pages: [{ key, docId, title, change: "new" | "updated" | "unchanged", supersedes: string[] }],
+  gaps: string[], factCheck: { result, checkedBy, statements } | null, nameWarnings: string[],
+  kanbanKey: string | null, approvedAt, approvedByEmail,
+}
+```
+One per release (`release-<id>`) or internal project (`project-<id>`), for good. The
+server writes it; the writing session (the board automation user) may only report on a
+run that is `writing`; members read. See "Release go-live and Complete project".
 
 ### `interfaces/{interfaceId}`
 ```
@@ -3468,16 +3495,16 @@ fit within that; see `SECURITY-PERFORMANCE.md` → "A note on cost".
   - **Agent console** (the drawer's own "home" link, first item) — closes
     whichever sub-page is currently open and returns to the board.
     Replaces the "← Back to board" button every sub-page (Docs, Archive,
-    Archived projects, the two FAQ pages below) used to carry
+    Past projects, the two FAQ pages below) used to carry
     individually — the drawer itself stays reachable from any sub-page
     already (it's part of the fixed topbar, not `#projects-root`), so one
     shared way back covers all of them.
   - **FAQ Management**, then **Skills** (the organisation-wide skills
     library — see "Data model" → `skills/{skillId}` and "Functional
     requirements — team access & the MCP server" above), then
-    **Settings** — see "FAQ / Help Center" below. (Archived projects is
-    not its own drawer entry — it's a "View archived projects" link inside
-    Settings, per the FAQ admin pages' own note that the drawer lists a
+    **Settings** — see "FAQ / Help Center" below. (Past projects is
+    not its own drawer entry — it's a "Past projects" button inside
+    Settings → Projects, per the FAQ admin pages' own note that the drawer lists a
     fixed, small set of destinations.)
   All four sit flat, in that order, as plain sibling items — no section
   heading grouping Settings/FAQ Management apart from the rest, since that
@@ -4597,6 +4624,76 @@ Three Cloud Functions, all in `backlog-tracker/functions/index.js`:
    keeps `previousRevision`, and (for a release-audit proposal) appends a
    `went-live` line to the audit's log.
 
+### Release go-live and Complete project (28 Dec 2026)
+
+Ticket `EW55WT89EMmXn8Bzf0Az`. Rob: "archive" is the wrong word, because the project
+is being promoted, not put away.
+
+- **Names.** Releases page: **Go live**. A Platform project whose release went live is
+  **Released**, with the release number; an Internal operations project is finished
+  with **Complete project** and is **Completed**; **Archive** is only for a project that
+  is being dropped, writes no documentation, and its confirmation says so. The ⋮ menu
+  shows **Release go-live** (opens the release's confirmation) or **Complete project**
+  by the project's type, with **Archive project** last. **Past projects** lists
+  Released, Completed and Archived projects apart. Stored, all three are
+  `archived: true` and every ticket is kept as it was.
+- **Admins only.** Only an admin sees every project and every open ticket, so only an
+  admin can continue knowingly. Approving the documentation is the account owner's.
+- **The confirmation** lists the release's active Platform projects, their open agent
+  tickets (Backlog, Ready for Testing, Approved for Deployment) and open Staff Kanban
+  tasks, the Internal operations projects assigned to it (not included), the active
+  Platform projects with no release (not included), and that a live release cannot go
+  back to draft. Cancel changes nothing.
+- **Refused**: a project with no type, until one is chosen (one in the release refuses
+  the whole Go live, before anything changes); a run already being written.
+- **One set per release**, under Platform › Release n: what's new, one page per
+  capability, how the capabilities connect, API and integration, deployment and
+  upgrade, security, known limits. An internal project's pages (overview, how it works,
+  running it, integrations, security, known limits) go under Internal operations › the
+  project; no release is asked for.
+- **Released or Completed only once the pages are saved.** The server checks the set:
+  every page present, in its section and with real text; no key, password, account id,
+  email address or phone number; the gaps listed; the fact check passed. Company names
+  from Leads and Prospects are shown to the approver, not refused, because a common
+  word can be a company's name. Otherwise the project stays active, with the reason
+  and **Retry** beside its name and on the Releases page.
+- **One approval.** One Staff Kanban ticket for the account owner, due in 3 working
+  days, with a link to every page, the gaps, and a link to its approval page
+  (`#doc-approval/<runId>`), which has one **Approve** for the lot and closes the ticket. Until then the
+  pages are drafts and nobody can publish one by hand (`firestore.rules` →
+  `goLivePageOk`). Approve publishes them all in Documentation, for members only.
+- **Reopen** puts the project back on the board and touches no documentation. Finishing
+  it again updates the same pages: an approved page keeps its text until the new one
+  is approved. A Released project of the same release stays Released meanwhile.
+- **The section is the record of its release.** A later release writes its own page, and
+  approving it puts a "Changed later" link on the earlier one.
+- **Nothing goes to the Help Centre.** Go live still starts the Help Centre audit below;
+  its articles are the follow-on ticket's.
+
+### Internal operations content is blocked from the public (28 Dec 2026)
+
+Content whose source is an Internal operations project, or a project with no type,
+never becomes a Help Centre article or draft, is never proposed by the release audit,
+never enters the Answer Engine, and never appears on personalisationhub.com, llms.txt,
+the public help search or the public MCP server. `functions/source-guard.js` is the one
+definition. A source is a project the content names, a link to an internal project,
+document or repository file, or text copied from an Internal operations page (three runs
+of ten words).
+
+- **Refused with the reason**: `create_faq_article`, `update_faq_article` and
+  `upsert_site_question` (which takes `sourceProjectId`) over MCP; an Answer Engine
+  question again at its fact check and at the owner's approval; an approved revision at
+  publishing. `firestore.rules` (`helpSourcesOk`) refuses an article or proposal
+  naming such a project from any browser or session, and the editor says why.
+- **Left out** of the live feed, public search and hourly export whatever is stored:
+  every public surface reads one of those.
+- PH Website is an internal project: its project documentation is covered, the website
+  pages it manages are not.
+- An article linked to no project is allowed, as before.
+- **The check**: once a day, and on **Check now** in FAQ Management, every published
+  article is read for the above, for the name of an internal project and for links to
+  the console (`systemStatus/helpInternalScan`). It reports and changes nothing.
+
 ### Release audit (Live on AWS Marketplace → audit → review → publish)
 
 **Why (2 Nov 2026, ticket `oGRC10ZobaV4BBkLC16X`).** Customers get a
@@ -4608,9 +4705,9 @@ impact review step, the `onBacklogItemPublishedLive` trigger and the
 
 **The release status.** `releases/{id}.status` is `draft` or `live`; `live`
 is shown as **Live on AWS Marketplace** (the stored key is unchanged so the
-rules, the public help centre and MCP `search_faq` keep working). An editor
-sets it from the Releases page (**Mark live on AWS Marketplace**, one-way,
-confirmed). `firestore.rules` already refuses going back.
+rules, the public help centre and MCP `search_faq` keep working). An admin
+sets it from the Releases page (**Go live**, one-way, confirmed; the server
+writes it). The audit reads the release's **Platform** projects only.
 
 **The trigger.** `onReleaseMarkedLive` (`functions/index.js`) creates
 `releaseAudits/{releaseId}` — `status` `requested` → `running` (it stamps the
@@ -12743,6 +12840,9 @@ Confluence (see `README.md` → "Documentation").
   fields (SEO & agents, Hide from website, live link) are not offered, and no
   product/program is required.
 - Outdated documents are kept in Archive, never deleted.
+- Every section and document shows Platform, Internal operations or Unassigned, and the
+  area list filters by it (28 Dec 2026). A section's area is set under Edit section and
+  reaches everything under it. See "Release go-live and Complete project".
 - Agents reach every document read-only over MCP (20 Nov 2026):
   `search_console` with source `documentation` searches them on the same
   index, ranking (BM25 plus vectors) and caches as every other source, and a

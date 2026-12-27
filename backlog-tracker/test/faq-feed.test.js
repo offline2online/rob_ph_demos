@@ -20,6 +20,7 @@ const docs = {
     a3: { title: "Second", categoryId: "c1", status: "published", bodyMd: "b", order: 1, updatedAt: "2026-11-01T00:00:00Z" },
   },
   faqCategories: { c1: { name: "Displays", icon: "tv", order: 1 }, c0: { name: "Start", order: 0 } },
+  projects: {}, docArticles: {},
   releases: { r1: { name: "Sept", version: "4.2", status: "live", order: 1 }, r2: { name: "Next", status: "weird", order: 2 } },
 };
 const snap = (name, f = () => true) => { const rows = Object.entries(docs[name]).filter(([, v]) => f(v)); return { forEach: (fn) => rows.forEach(([id, v]) => fn({ id, data: () => v })) }; };
@@ -190,7 +191,7 @@ function call(a, path, headers = {}) {
         h2: { title: "Folder hidden retail article", categoryId: "rmFolder", status: "published", slug: "h2", bodyMd: "retail" },
       },
       faqCategories: { open: { name: "Open", order: 0 }, rm: { name: "Run your own retail media", order: 1, hiddenFromWebsite: true }, rmFolder: { name: "Set up", parentId: "rm", order: 0 } },
-      releases: {},
+      releases: {}, projects: {}, docArticles: {},
     };
     const hsnap = (name, f = () => true) => { const rows = Object.entries(hd[name]).filter(([, v]) => f(v)); return { forEach: (fn) => rows.forEach(([id, v]) => fn({ id, data: () => v })) }; };
     const hdb = { collection: (name) => ({ where: () => ({ get: async () => hsnap(name, (a) => a.status === "published") }), get: async () => hsnap(name), add: async () => {} }) };

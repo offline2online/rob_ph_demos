@@ -20,6 +20,10 @@ const { withReleaseGroup, trainProjectIdsOf } = require("./release-groups");
 const { shouldStampReportedAt, inFlightItemIds, heartbeatMs, reportTimeMs } = require("./notify-routine");
 const { auditLogEntry, buildAuditRequestText, zeroResultQueries } = require("./release-audit");
 const { createHelpApi } = require("./help-search");
+// Release go-live and Complete project, and the block on internal content (EW55WT89EMmXn8Bzf0Az).
+const goLive = require("./go-live");
+const sourceGuard = require("./source-guard");
+const { AREA_PLATFORM, projectTypeOf } = require("./go-live-core");
 const { offloadPatchFiles, hasPatchFiles } = require("./patch-offload");
 const ticketContext = require("./ticket-context");
 const triage = require("./triage");
@@ -2265,12 +2269,20 @@ function faqSeoFieldsFromRevision(rev) {
   return out;
 }
 async function promoteFaqRevisionIfReady(db, articleRef, why) {
+  // Internal content is never published, whoever approved it (source-guard.js).
+  const guard = await sourceGuard.loadContext(db);
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(articleRef);
     if (!snap.exists) return;
     const a = snap.data();
     const rev = a.pendingRevision;
     if (!rev || rev.reviewStatus !== "approved") return;
+    const internal = sourceGuard.articleReason(guard, a, { pending: true });
+    if (internal) {
+      tx.set(articleRef, { pendingRevision: { ...rev, reviewStatus: "awaiting-review", refused: sourceGuard.refusal("This article", internal) }, needsReview: true }, { merge: true });
+      logger.warn("FAQ revision not published: internal content", { articleId: articleRef.id, reason: internal });
+      return;
+    }
 
     // Approval is the only gate. The release audit proposes changes only
     // after the release is live on AWS Marketplace, so there is no ticket or
@@ -2358,7 +2370,10 @@ exports.onReleaseMarkedLive = onDocumentUpdated(
 
     try {
       const projectsSnap = await db.collection("projects").where("releaseId", "==", releaseId).get();
-      const projects = projectsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => !p.archived);
+      const projects = projectsSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
+        // Platform projects only: an Internal operations project is never a source
+        // for the Help Centre. A Released one of this release still counts.
+        .filter((p) => projectTypeOf(p) === AREA_PLATFORM && (!p.archived || (p.completion && p.completion.state === "released")));
 
       // create() fails if an audit already exists, so a re-delivered event
       // never starts a second audit of the same release.
@@ -2404,6 +2419,35 @@ exports.onReleaseMarkedLive = onDocumentUpdated(
     }
   }
 );
+
+// ── Release go-live and Complete project (functions/go-live.js) ───────────
+// goLiveRuns/{runId}: "requested" fires the writing session, "written" checks
+// what it saved and only then moves the projects to Released or Completed.
+// The pipeline's own write every few minutes picks up a session gone silent
+// and, once a day, checks the published Help Centre for internal content.
+const goLiveHelpers = (db) => ({
+  fire: async (body, email) => {
+    const { fireUrl, token } = await resolveRoutineCredentials(db, email, CLAUDE_ROUTINE_FIRE_URL.value(), CLAUDE_ROUTINE_TOKEN.value());
+    if (!fireUrl || !token) return { fireError: "no Routine is configured" };
+    return fireRoutineSession(fireUrl, token, `${body}${boardAccessBlock()}`, { goLive: true });
+  },
+});
+const GO_LIVE_OPTS = { secrets: [CLAUDE_ROUTINE_FIRE_URL, CLAUDE_ROUTINE_TOKEN, BOARD_API_KEY], timeoutSeconds: 120 };
+exports.onGoLiveRunWritten = onDocumentWritten({ document: "goLiveRuns/{runId}", ...GO_LIVE_OPTS }, async (event) => {
+  const db = getFirestore();
+  const before = event.data?.before?.exists ? event.data.before.data() : null, after = event.data?.after?.exists ? event.data.after.data() : null;
+  try {
+    await goLive.onRunWritten(db, event.params.runId, before, after, goLiveHelpers(db));
+  } catch (err) { logger.error("go-live run failed", { runId: event.params.runId, error: String((err && err.stack) || err) }); }
+});
+exports.sweepGoLiveOnPipelineRun = onDocumentWritten({ document: "systemStatus/pipeline", ...GO_LIVE_OPTS, maxInstances: 1 }, async () => {
+  const db = getFirestore();
+  try { await goLive.sweep(db, goLiveHelpers(db)); } catch (err) { logger.error("go-live sweep failed", { error: String((err && err.message) || err) }); }
+  try {
+    const scan = await sourceGuard.runScanIfDue(db);
+    if (scan.found && scan.found.length) logger.warn("internal content in published help articles", { found: scan.found });
+  } catch (err) { logger.error("help centre internal content check failed", { error: String((err && err.message) || err) }); }
+});
 
 // ── Wake backlog-automation.yml immediately ──────────────────────────────
 // backlog-automation.yml is what turns a Routine's finished work into a
@@ -3273,7 +3317,7 @@ const { GoogleAuth } = require("google-auth-library");
 // reasoning as "programs" above it. All are already isBoardReader()-readable
 // straight from Firestore; this just lets the same read work through the
 // proxy too.
-const BOARD_API_COLLECTIONS = ["projects", "programs", "releases", "backlogItems", "interfaces", "projectDocs", "faqCategories", "faqArticles", "skills", "settings", "sourceReads"];
+const BOARD_API_COLLECTIONS = ["projects", "programs", "releases", "backlogItems", "interfaces", "projectDocs", "faqCategories", "faqArticles", "skills", "settings", "sourceReads", "goLiveRuns", "docCategories", "docArticles"];
 const { CAUSE_KEYS } = require("./rework-log");
 const FIRESTORE_HOST = "https://firestore.googleapis.com";
 const FIRESTORE_DOCS = `/v1/projects/${process.env.GCLOUD_PROJECT || "backlog-tracker-e4ed2"}/databases/(default)/documents`;

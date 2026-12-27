@@ -1349,11 +1349,47 @@ yet.
 
 ## Retiring a project — archive keeps it, delete does not
 
-The board's own control is **archive** (`archiveProject()` in
-`public/js/app.js`): the project drops off the columns, every ticket is
-kept, and the Archived projects page restores it. That is the right
-default for anything that might come back, and it is the only thing the UI
-does.
+A project leaves the board in one of three ways (28 Dec 2026, ticket
+`EW55WT89EMmXn8Bzf0Az`; `REQUIREMENTS.md` → "Release go-live and Complete
+project"). All three keep every ticket, and **Past projects** (Settings →
+Projects) lists them apart:
+
+- **Released** — a Platform project whose release went live: **Go live** on the
+  Releases page, or **Release go-live** in the project's ⋮ menu. Its release's
+  documentation is written first.
+- **Completed** — an Internal operations project: **Complete project** in its ⋮
+  menu. Its internal documentation is written first.
+- **Archived** — a project that is being **dropped**: **Archive project**
+  (`archiveProject()` in `public/js/app.js`), last in the menu. No documentation is
+  written, and the confirmation says so.
+
+Released and Completed projects are brought back with **Reopen**, an archived one
+with **Restore**. Underneath all three are `archived: true`; `completion` on the
+project says which it is (`projectState()` in `public/js/go-live-core.js`), and only
+`functions/go-live.js` writes it.
+
+**How a go-live runs** (`functions/go-live.js`): the console asks
+`POST /mcp/go-live/preview` for what the click covers and shows it; `start` sets the
+release live, makes the section and writes `goLiveRuns/{runId}` as `requested`.
+`onGoLiveRunWritten` starts a Routine session (`=== DOCUMENTATION REQUEST ===`,
+`ROUTINE_INSTRUCTIONS.md`), which saves the pages as drafts and reports `written`. The
+same trigger then checks them (every page there and in the section, no secrets,
+account ids or personal data, the fact check passed) and only then marks the projects
+and raises one Staff Kanban ticket for the account owner, which links to every page and
+to `#doc-approval/<runId>` (`public/js/go-live-review.js`). Anything wrong sets the run
+to `failed`: the project stays active, with the reason and Retry.
+`sweepGoLiveOnPipelineRun` fails a session silent for 45 minutes and raises the ticket
+again if someone closed it unapproved. Approve (`POST /mcp/go-live/approve`, the
+account owner only) publishes the whole set at once, in Documentation only.
+`public/js/go-live-core.js` is shared with the server: after editing it, run
+`scripts/gen-go-live-core-cjs.sh`. Tests: `test/go-live.test.js`,
+`test/firestore-rules.test.js`, `test/ui/console-click.test.mjs`,
+`test/ui/documentation.test.mjs`.
+
+**Internal content never reaches the public** (`functions/source-guard.js`): see
+"Internal operations content is blocked" under FAQ / Help Center in
+`REQUIREMENTS.md`. The daily check of published articles is in FAQ Management's
+header, with **Check now** for an admin.
 
 Deleting for real is for a project that was created speculatively, never
 used, and is now noise in `list_projects` for every agent that connects
@@ -1556,7 +1592,7 @@ user-visible error.
 
 What the board downloads, and when — see `SECURITY-PERFORMANCE.md` for the measurements behind it:
 
-- **Live cards only.** `app.js` listens to `backlogItems` where `status != archived` (~20 cards, not ~450). The Archived tickets page, the Archived projects page, the revision review page and anything needing an archived card call `ensureArchivedItems()`, which loads them once, **over a field-masked REST `runQuery`, never through the SDK** (2 Nov 2026: the SDK read put ~100 MB of archived tickets into the IndexedDB cache and every later load stalled scanning it; `auth-gate.js`'s `CACHE_GEN` clears such a cache once — see `SECURITY-PERFORMANCE.md`, "2 Nov 2026"). Until then, per-project archived counts, last activity and the newest `testVersion` come from `refreshArchivedStats()`, one field-masked `runQuery` read, re-run when a card enters or leaves the live set.
+- **Live cards only.** `app.js` listens to `backlogItems` where `status != archived` (~20 cards, not ~450). The Archived tickets page, the Past projects page, the revision review page and anything needing an archived card call `ensureArchivedItems()`, which loads them once, **over a field-masked REST `runQuery`, never through the SDK** (2 Nov 2026: the SDK read put ~100 MB of archived tickets into the IndexedDB cache and every later load stalled scanning it; `auth-gate.js`'s `CACHE_GEN` clears such a cache once — see `SECURITY-PERFORMANCE.md`, "2 Nov 2026"). Until then, per-project archived counts, last activity and the newest `testVersion` come from `refreshArchivedStats()`, one field-masked `runQuery` read, re-run when a card enters or leaves the live set.
 - **Persistent local cache.** Firestore runs with `persistentLocalCache` + `persistentMultipleTabManager` (IndexedDB, shared across tabs), so reloads paint from disk and the server sends only changes. The REST prime waits `PRIME_HEAD_START_MS` for a listener to claim its collection first and so only runs on a cold first visit. `js/local-cache.js` deletes the cache on sign-out. The SDK falls back to memory where IndexedDB is unavailable.
 - **Lazy listeners.** `faqArticles`, `faqCategories`, `skills`, `concepts` and `projectDocs` start (REST prime + listener, kept afterwards) the first time a page using them opens — `ensureLazy()` at the top of each page opener.
 - **Agents have a context file; people have short comments (22 Dec 2026, `9Gxdfdteegh4JzjnJ1La`).** `functions/ticket-context.js` holds the rule, and the limit (2 lines, 160 characters) is applied in three places: the MCP tools (`add_item_comment`, `fail_testing`), the automation (`notesCommitWrites`, one commit for the short note and its full text) and the trigger `onBacklogItemContext`, which catches a session writing straight to Firestore. The trigger leaves keyed automation notes alone, because the automation replaces those by value. `onTicketContextState` keeps each replaced current state, and `backfillTicketContextOnPipelineRun` converts the tickets already on the board once (marker `systemStatus/ticketContextBackfill`; archived tickets are left). Code that reads a comment's words goes through `noteText` / `isNoteOf`; before a send-back comment is shortened, the card's testing-round fields are stored. **A new automation message needs its row in `functions/note-shorts.js`**: what happened, then "Next: …". That table holds the written short form of each of the automation's own messages, because a sentence picked out of one can say the opposite (a failed live deploy read "The card stays in Merged to Main", 22 Dec 2026); `test/note-shorts.test.js` reads every `appendNote` call and fails on one that can be too long and has no row. A build's request carries at most 18,000 bytes of comments, newest first (`itemNotesBlock`), so it stays under the 64 KiB the Routine accepts. A test that checks the automation's full wording requires `test/full-notes.js`. The shared skills `ph-build-agent` (its comment and `[docs-impact]` rules) and `ph-reviewer` (the review log) need the same wording on the Skills page: full text to the context history, a 2-line comment, current state read first and rewritten last. Tests: `test/ticket-context.test.js`, `test/note-shorts.test.js`, `test/firestore-rules.test.js`.
@@ -2843,8 +2879,8 @@ default.
   `REQUIREMENTS.md` → "WordPress publish status in FAQ Management").
 - **Releases.** The menu's **Releases** page lists every `releases` doc
   (newest first) with **+ New release** (name, optional version) and a
-  one-way **Mark live on AWS Marketplace** per draft, which starts the audit
-  above. A project is assigned to a release from its Docs page →
+  one-way **Go live** per draft (admins), which starts the audit above and the
+  release's documentation ("Retiring a project" above). A project is assigned to a release from its Docs page →
   **Release** (`projects/{id}.releaseId`); that scopes the audit. Articles can also be bound to a
   release range (editor → "Introduced in release" / "Removed in release");
   `scripts/faq-export.js` exports `faq/data/releases.json`, and the public
@@ -4583,8 +4619,16 @@ and PROC), which is no longer needed: every page was carried over on
   `#doc/<id>/edit`; Cancel there returns to the reader, a new or deleted
   document to its section. The reader's header comes from `docReaderInfo` in
   `documentation-core.js`.
+- **Areas** (28 Dec 2026): a section or document is **Platform** or **Internal
+  operations** (`area`; unset takes it from the section above, then from the linked
+  project's type, `areaOf` in `go-live-core.js`), shown as a badge, set under Edit
+  section and filtered by the area list. Go live writes under Platform › Release n,
+  Complete project under Internal operations › the project (ids `golive-<runId>-<key>`).
+  Those pages are published by the set's approval only; new text for an approved page
+  waits in `pendingRevision` and the reader offers it; `laterPages` links a page to the
+  later release's page that changed it.
 - **Page**: `public/js/documentation-page.js` (tree, list, search across every
-  document's text, status filter, drag to re-order, new section/folder/
+  document's text, area and status filters, drag to re-order, new section/folder/
   document); pure helpers in `documentation-core.js`
   (`test/documentation-page.test.mjs`). UI test: `test/ui/documentation.test.mjs`.
 - **Permissions**: its own section, `documentation`, in the Support group; it

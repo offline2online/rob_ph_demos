@@ -2442,6 +2442,8 @@ body { overflow-x: clip; }
   font-size: 12px; font-weight: 500; white-space: nowrap;
 }
 .project-finalised-badge .material-symbols-outlined { font-size: 14px; }
+/* A project whose documentation could not be written: the reason and Retry (goLiveNoteHTML). */
+.project-golive-failed { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 
 /* ── Docs page, restyled to Personalisation Hub (tabs, reading view, AG Grid).
    PH tokens: primary #169bc2, tint rgba(22,155,194,.10), text #333, muted

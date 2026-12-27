@@ -29,6 +29,7 @@ const docs = {
   },
   faqCategories: { c1: { name: "HQ Admin" } },
   releases: { r1: { name: "5.0", version: "5.0", status: "live", order: 1 }, r2: { name: "6.0", version: "6.0", status: "draft", order: 2 } },
+  projects: { LEAK_PROJECT: { name: "Displays", type: "Platform" } }, docArticles: {},
   helpSearchLog: {},
 };
 const snap = (name, f = () => true) => { const rows = Object.entries(docs[name]).filter(([, v]) => f(v)); return { forEach: (fn) => rows.forEach(([id, v]) => fn({ id, data: () => v })) }; };

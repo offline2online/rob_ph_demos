@@ -2126,7 +2126,7 @@ async function rpc(token, method, params, id = 1) {
   });
 
   await test("defaults programId from projectId's own program when programId is omitted", async () => {
-    env.store.col("projects").set("proj1", Object.assign(env.store.col("projects").get("proj1"), { programId: "prog1" }));
+    env.store.col("projects").set("proj1", Object.assign(env.store.col("projects").get("proj1"), { programId: "prog1", type: "Platform" }));
     const res = await rpc(tokens.access_token, "tools/call", {
       name: "create_faq_article",
       arguments: { title: "Scoped via project", categoryId: "cat2", bodyMd: "<p>x</p>", projectId: "proj1" },

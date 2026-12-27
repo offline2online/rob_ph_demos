@@ -70,6 +70,7 @@
   <link rel="modulepreload" href="js/docs-markdown.js">
   <link rel="modulepreload" href="js/documentation-core.js">
   <link rel="modulepreload" href="js/entity-type.js">
+  <link rel="modulepreload" href="js/go-live-core.js">
   <link rel="modulepreload" href="js/membership.js">
   <link rel="modulepreload" href="js/board-grouping.js">
   <link rel="modulepreload" href="js/brand-kit.js">
@@ -1009,7 +1010,7 @@
           <h3>Release</h3>
           <button type="button" class="btn-ghost" id="docs-open-releases-btn">Manage releases</button>
         </div>
-        <p class="field-hint">The release this project ships in. When set, approved FAQ updates from this project's tickets wait for the release to be marked live, then go live together. Create a release on the Releases page first.</p>
+        <p class="field-hint">The release this project ships in. A Platform project becomes Released when its release goes live. Create a release on the Releases page first.</p>
         <select id="docs-release-select"></select>
       </div>
 
@@ -1206,9 +1207,14 @@
 
     <section class="archive-page" id="archived-projects-page" hidden>
       <div class="page-header">
-        <h2>Archived projects</h2>
+        <h2>Past projects<button type="button" class="info-tip" data-tip="Released: a Platform project whose release went live. Completed: an Internal operations project that is finished. Archived: a project that was dropped, with no documentation. Every ticket is kept, and reopening never deletes documentation." aria-label="About past projects">i</button></h2>
         <span class="page-header-count" id="archived-projects-count">0 projects</span>
       </div>
+      <h3>Released projects</h3>
+      <div id="released-projects-grid"></div>
+      <h3>Completed projects</h3>
+      <div id="completed-projects-grid"></div>
+      <h3>Archived projects</h3>
       <div id="archived-projects-grid"></div>
     </section>
 
@@ -2006,9 +2012,9 @@
             <div class="docs-block">
               <div class="docs-block-header">
                 <h3>Projects <span class="page-header-count" id="settings-projects-count"></span>
-                  <span class="info-tip" tabindex="0" role="note" aria-label="About projects" data-tip="Every project on the board, with its type and the repository folder its work lands in. Archived projects can be restored from the archive."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
+                  <span class="info-tip" tabindex="0" role="note" aria-label="About projects" data-tip="Every project on the board, with its type and the repository folder its work lands in. Past projects holds the Released, Completed and Archived ones."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
                 </h3>
-                <button type="button" class="btn-ghost" id="fa-open-archived-projects-btn">View archived projects</button>
+                <button type="button" class="btn-ghost" id="fa-open-archived-projects-btn">Past projects</button>
               </div>
               <div id="settings-projects-grid"></div>
             </div>
@@ -2035,7 +2041,7 @@
             <div class="docs-block">
               <div class="docs-block-header">
                 <h3>Releases <span class="page-header-count" id="settings-releases-count"></span>
-                  <span class="info-tip" tabindex="0" role="note" aria-label="About releases" data-tip="A release groups projects that go live together. Open the release manager to create or edit a release and mark it live."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
+                  <span class="info-tip" tabindex="0" role="note" aria-label="About releases" data-tip="A release groups projects that go live together. Open the release manager to create or edit a release and take it live."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
                 </h3>
                 <button type="button" class="btn-primary" id="settings-manage-releases-btn">Manage releases</button>
               </div>
@@ -2265,7 +2271,7 @@
          website-only fields hidden. -->
     <section class="faq-admin-page documentation-page" id="documentation-page" hidden>
       <div class="page-header">
-        <h2>Documentation<button type="button" class="info-tip" data-tip="The team's internal product and technical documentation, for members only. Nothing here is on the website. Documents use the same editor and properties as the Help Centre. Archive holds documents kept for the record that no longer describe the platform as it is today." aria-label="About Documentation">i</button></h2>
+        <h2>Documentation<button type="button" class="info-tip" data-tip="The team's internal product and technical documentation, for members only. Nothing here is on the website. Documents use the same editor and properties as the Help Centre. Platform holds one section per release and Internal operations one per finished project; internal pages are never used for the Help Centre. Archive holds documents kept for the record that no longer describe the platform as it is today." aria-label="About Documentation">i</button></h2>
         <span class="page-header-count" id="doc-count" role="status"></span>
       </div>
       <div class="docs-block faq-browser doc-browser">
@@ -2281,6 +2287,7 @@
             <div class="faq-cat-heading-group">
               <span class="material-symbols-outlined faq-cat-heading-icon" id="doc-heading-icon" hidden>folder</span>
               <h3 id="doc-heading">Documents</h3>
+              <span id="doc-heading-area"></span>
               <button type="button" class="icon-btn" id="doc-cat-edit-btn" title="Edit this section" aria-label="Edit this section" data-editor-only hidden><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>
               <button type="button" class="icon-btn" id="doc-cat-delete-btn" title="Delete this section" aria-label="Delete this section" data-editor-only hidden><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
             </div>
@@ -2289,6 +2296,12 @@
           <p class="faq-cat-heading-desc" id="doc-heading-desc" hidden></p>
           <p class="field-hint doc-breadcrumb" id="doc-breadcrumb" hidden></p>
           <div class="fa-filter-row">
+            <select id="doc-area-filter" aria-label="Filter by area">
+              <option value="all">All areas</option>
+              <option value="Platform">Platform</option>
+              <option value="Internal operations">Internal operations</option>
+              <option value="unassigned">Unassigned</option>
+            </select>
             <select id="doc-status-filter" aria-label="Filter documents">
               <option value="all">All</option>
               <option value="needs-review">Needs review</option>
@@ -2301,6 +2314,19 @@
           <p class="empty-hint" id="doc-empty" hidden>Nothing here yet.</p>
         </div>
       </div>
+    </section>
+
+    <!-- The approval of a release's or project's documentation
+         (#doc-approval/<runId>): its pages and one Approve. Drawn by
+         js/go-live-review.js. -->
+    <section class="faq-admin-page doc-reader-page" id="doc-approval-page" hidden>
+      <div class="doc-reader-bar">
+        <button type="button" class="doc-reader-back" id="doc-approval-back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>Documentation</span></button>
+      </div>
+      <article class="doc-reader">
+        <h2>Documentation to approve<button type="button" class="info-tip" data-tip="Open a page to read it. Approve publishes every page in Documentation at once, for the team only. Nothing goes to the Help Centre or the website." aria-label="About this approval">i</button></h2>
+        <div class="kb-qr" id="doc-approval"></div>
+      </article>
     </section>
 
     <!-- A document opened from Documentation (#doc/<id>): read-only, the whole
@@ -2319,6 +2345,7 @@
         <p class="doc-reader-summary" id="doc-reader-summary" hidden></p>
         <div class="fa-body-viewer doc-reader-body" id="doc-reader-body"></div>
         <p class="field-hint doc-reader-source" id="doc-reader-source" hidden></p>
+        <p class="field-hint" id="doc-reader-later" hidden></p>
       </article>
       <p class="empty-hint" id="doc-reader-missing" hidden>This document isn't in Documentation any more.</p>
     </section>
@@ -2328,7 +2355,11 @@
         <h2>FAQ Management</h2>
         <span class="page-header-count" id="faq-admin-count">0 published</span>
         <span class="page-header-count faq-wp-sync" id="faq-wp-sync" role="status">Last WordPress sync: checking…</span>
+        <span class="page-header-count" id="faq-internal-scan" role="status"></span>
+        <button type="button" class="btn-ghost" id="faq-internal-check" data-admin-only title="Check every published article for internal content">Check now</button>
       </div>
+
+      <div class="docs-block" id="faq-internal-found" hidden></div>
 
       <!-- Two panes: the structure on the left, the articles of whatever is
            selected on the right. This replaced a flat filtered list plus a
@@ -2607,14 +2638,13 @@
 
     <!-- Releases page — every release, newest first, from the nav drawer's
          "Releases" item (app.js openReleasesPage). Any signed-in member can
-         read it; creating a release and marking one live are editor-only,
-         same [data-editor-only] convention as the Skills page above. -->
+         read it; creating a release is editor-only ([data-editor-only], as on
+         the Skills page above) and Go live is an admin's ([data-admin-only]). -->
     <section class="archive-page" id="releases-page" hidden>
       <div class="page-header">
-        <h2>Releases</h2>
+        <h2>Releases<button type="button" class="info-tip" data-tip="A release bundles projects and roadmap concepts. Go live marks it Live on AWS Marketplace, which can't be undone, writes the documentation of its Platform projects as one set under Documentation, and starts the Help Centre audit. Its projects become Released once the pages are saved as drafts; one Staff Kanban ticket asks the account owner to approve them." aria-label="About releases">i</button></h2>
         <span class="page-header-count" id="releases-count">0 releases</span>
       </div>
-      <p class="field-hint">A release bundles projects (and roadmap concepts). Marking a release <strong>Live on AWS Marketplace</strong> can't be undone, and starts an audit of the whole Help Centre against what shipped: proposed updates, new articles and articles to retire come back as one batch to review under <strong>Audit</strong>.</p>
       <div class="form-row" style="justify-content:flex-end;margin-bottom:12px;">
         <button type="button" class="btn-primary" id="releases-add-btn" data-editor-only>+ New release</button>
       </div>

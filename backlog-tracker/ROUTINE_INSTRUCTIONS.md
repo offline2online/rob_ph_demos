@@ -122,6 +122,11 @@ investigate-and-fix run, or vice versa:
   Marketplace). Do the board access part of Setup, then skip straight to
   **"The 'Release Audit' flow (a differently-shaped fire)"** below and follow
   only that section. It builds nothing and moves nothing.
+- `text` starts with `=== DOCUMENTATION REQUEST for "<name>"` → a release went live
+  or an internal project is complete, and its documentation is to be written. Do the
+  board access part of Setup, then skip straight to **"The 'Documentation' flow (a
+  differently-shaped fire)"** below and follow only that section. It writes drafts
+  in the documentation library; it builds nothing and moves nothing.
 - `text` starts with `=== E2E REQUEST for "<project>"` → this is the test-run
   shape (the **Run E2E** button). Do the board access part of Setup, then skip
   straight to **"The 'Run E2E' flow (a differently-shaped fire)"** below and
@@ -2220,7 +2225,9 @@ Marketplace** (`releases/{id}.status == "live"`; the console shows the status
 under that name). This replaced the per-ticket "FAQ impact review" of the
 Deploy flow (2 Nov 2026, ticket `oGRC10ZobaV4BBkLC16X`): a feature reaches
 customers only when its release is live, so the public Help Centre is checked
-**once, against the whole release**, and nothing is proposed per ticket.
+**once, against the whole release**, and nothing is proposed per ticket. (The same
+click, **Go live**, also starts the release's internal documentation: "The
+'Documentation' flow" below is a separate session.)
 
 Do the board-access part of Setup, then follow only this section. Build
 nothing, set no `patchReady` / `trainReady`, move no card. The only things you
@@ -2237,7 +2244,11 @@ needed; just keep `updatedAt` current when you write.
 ### 2. Gather what shipped
 - The release: `releases/<releaseId>` (`name`, `version`, `conceptIds`).
 - Its projects: the `Projects in this release` lines of the fire text (or
-  `projects` where `releaseId == <id>`). For each: `get_project_docs`
+  `projects` where `releaseId == <id>` and `type == "Platform"`). **Platform
+  projects only**: an Internal operations project, or one with no type, is never a
+  source for the Help Centre, whatever its release says. The rules refuse an article
+  or proposal that names one (`projectId`, `pendingRevision.sourceProjectId`), and
+  nothing of its documentation, files or tickets goes into a proposal. For each: `get_project_docs`
   (`requirements`, `readme`, extra documents) and the repo files they mirror
   (`<repoFolder>/REQUIREMENTS.md`, `README.md`).
 - Its tickets: `backlogItems` of those projects with `status` `published-live`
@@ -2337,6 +2348,77 @@ function writes.
   `reviewStatus: "approved"` / `previousRevision`.
 - Publishing to the WordPress Support Centre (the personalisationhub.com WordPress MCP as `ph-mcp`, PH
   Website project) is a separate step that follows approval; this flow never calls it.
+
+## The "Documentation" flow (a differently-shaped fire)
+
+(Ticket `EW55WT89EMmXn8Bzf0Az`, 28 Dec 2026; `REQUIREMENTS.md` → "Release go-live and
+Complete project".) A fire whose `text` starts with `=== DOCUMENTATION REQUEST for
+"<name>" (runId: <id>, attempt: <attempt>)` means an admin took a release live, or
+completed an Internal operations project. You write its documentation as drafts in
+Support › Documentation. The server checks what you saved, and only then calls the
+projects Released or Completed. Follow only this section: build nothing, move no
+ticket, write no help article and nothing on the website. You write
+`docArticles/golive-<runId>-<key>` and `goLiveRuns/<runId>`, nothing else.
+
+### 1. Report as you go
+PATCH `goLiveRuns/<runId>` with `heartbeatAt` (from `date -u +%Y-%m-%dT%H:%M:%SZ`) as
+your first action and at least every 10 minutes. 45 minutes without a word fails the
+run. If its `attempt` is no longer yours, or its `status` is not `writing`, another
+session has it: stop. If you cannot finish, PATCH `status: "failed"` and
+`errorMessage` with one plain sentence a person can act on; they see it with Retry.
+
+### 2. Read the sources
+For each project in the fire text: Requirements and README (`projects/<id>/docs/`),
+its project documents (`projectDocs`), its interface contracts (`interfaces`), its
+repo folder on `main`, and its finished tickets (`backlogItems` with status
+`published-live`, or `archived` with a `mergeCommit`). Read the pages already in the
+section first: you are updating them, not starting again.
+
+### 3. Write the set
+The fire text lists the page keys. Every one is needed. A release is **one coherent
+set, never one pile per project**: a capability built by two projects is one page,
+and "How the capabilities connect" says how they work together. An internal project
+is written on its own.
+- **For people**: what it does, who uses it, how it is set up and used, in plain
+  words. Agent instructions, superseded test results, run logs, ticket ids and the
+  history of how it was built stay with the project.
+- **Facts only**, each from the records above. What the records do not say is a line
+  in `gaps`, never a guess.
+- **Never**: a password, key or token, an account id, an email address or phone
+  number, or the name of a client or prospect. The server refuses the whole set for
+  the first four and shows the approver any company name.
+- **Security** describes the controls; an open finding or a weakness is not listed.
+
+Each page is `docArticles/golive-<runId>-<key>`: `title`, `slug`, `summary` (≤ 400),
+`bodyMd` (the editor's HTML, as in "The Release Audit flow" step 4; 200 to 200,000
+characters), `categoryId` (the section in the fire text), `area` (the area in the fire
+text), `docType` (`explanation`, `how-to` or `reference`), `status: "draft"`, `order`
+(the order of the list), `createdAt` / `updatedAt`.
+- A page listed as `[draft]`: overwrite it.
+- A page listed as `[published]` was approved. Never change its text (the rules refuse
+  it): PATCH `pendingRevision: {title, summary, bodyMd}` with the whole new text. If
+  nothing changed, leave it and still list its key.
+- **A later release never rewrites an earlier release's page.** When this release
+  changes what one says, write this release's own page and name the earlier page's id in
+  that page's `supersedes`. Approval puts the link on the earlier page.
+
+### 4. Fact check
+Have a fresh subagent (the `Agent` tool; without one, a second pass of your own) read
+every page against the sources, statement by statement. Correct or take out what the
+records do not support, then check again. Only then record `factCheck: {result:
+"passed", checkedBy: "<exact model id>", statements: <how many>}`.
+
+### 5. Hand over
+Read every page back, then send one PATCH to `goLiveRuns/<runId>` with exactly:
+`pages` (an array of maps `{key, supersedes?: [ids]}` in reading order), `gaps` (an
+array of plain sentences, empty when there are none), `factCheck`, `heartbeatAt` and
+`status: "written"`. Within a minute the server either raises the one approval ticket
+for the account owner or sets `status: "failed"` with what is wrong. Do not write
+`completion`, `goLive`, `archived`, a Staff Kanban ticket or an approval: those are the
+server's and the owner's.
+
+**Report:** the pages written, new and changed, the gaps, and that nothing is published
+until the account owner approves it.
 
 ## The "Review Batch" flow (a differently-shaped fire)
 

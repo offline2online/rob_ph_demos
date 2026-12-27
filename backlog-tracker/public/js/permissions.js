@@ -44,7 +44,7 @@ export const SECTIONS = [
   { key: "settings", label: "Settings", nav: ["#faq-settings-btn"], edit: ["#faq-settings-page .btn-primary"] },
   { key: "user-management", label: "Settings > User Management", nav: ['[data-settings-page="user-management"]'],
     edit: ["#team-add-open", "#roles-create", ".role-actions", "#um-bulk", ".um-manage"] },
-  { key: "releases", label: "Releases", nav: ['[data-settings-page="releases"]'], edit: ["#releases-add-btn", ".release-mark-live-btn", "#release-editor-save"] },
+  { key: "releases", label: "Releases", nav: ['[data-settings-page="releases"]'], edit: ["#releases-add-btn", ".release-go-live-btn", "#release-editor-save"] },
   { key: "skills", label: "Skills & phase bindings", nav: ['[data-settings-page="skills"]'], edit: ["#skills-add-btn", "#skills-page [data-editor-only]", "#skill-add-file-btn"] },
   { key: "project-docs", label: "Project docs", nav: [],
     edit: ["#docs-description-save", "#docs-repo-folder-save", "#docs-readme-save", "#docs-requirements-save", "#docs-add-doc-btn", "#docs-routine-prompt-save", "#docs-add-interface-btn"] },
@@ -117,7 +117,7 @@ export function sectionForHash(hash) {
   // The Answer Engine's other addresses (question-bank-route.js), before the Support Inbox's own.
   if (/^#(?:question-bank|(?:support\/)?answer-engine|support\/question-bank)(?:\/|$)/.test(h)) return "question-bank";
   if (h === "#support" || h.startsWith("#support/")) return "support-inbox";
-  if (h === "#documentation" || h.startsWith("#doc/")) return "documentation";
+  if (h === "#documentation" || h.startsWith("#doc/") || h.startsWith("#doc-approval/")) return "documentation";
   if (h === "#promote/prospects") return "prospects";
   if (h === "#promote/conversion-funnel") return "conversion-funnel";
   if (h === "#promote/license-manager") return "license-manager";

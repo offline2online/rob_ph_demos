@@ -42,7 +42,7 @@ import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, depl
 import { ownershipRows, ownershipSummary, unownedLine, OWNERSHIP_COLUMNS, neededByChipHTML, crossQueueTitle } from "./ownership-view.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
 import { initNavShell } from "./nav-shell.js";
-import { docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
+import { laterPagesOf, docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
 import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
 import { SCHEDULE_TZ_LABEL, toMs as scheduleMs, toSydneyInputValue, validateNewSchedule, formatSydney, scheduleOwnerOk, scheduleChipText, scheduleWaiting } from "./schedule-time.js";
@@ -62,6 +62,7 @@ import { parseEmailLines, memberFields, memberBoxes } from "./membership.js";
 import { GROUP_BY_OPTIONS, NO_EPIC, NO_EPIC_LABEL, NO_RELEASE_LABEL, isEpicKey, isGroupBy, readGroupBy, writeGroupBy, epicKeyOf, kanbanKeysToResolve, epicLanes, releaseLanes, laneSelectionByProject } from "./board-grouping.js";
 import { ROLE_FIELDS, normRoleEmail, canApproveItem, canDeployProject, ownDeployProjectsInGroup, membersWithRoles, routedLine } from "./approval-routing.js";
 import { ENTITY_TYPES, TYPE_PLATFORM, TYPE_INTERNAL, typeOf, matchesTypeFilter, typeBadgeHTML, typeOptionsHTML } from "./entity-type.js";
+import { AREA_PLATFORM, AREA_INTERNAL, projectState, projectStateLabel, projectWriting, planRelease, releaseShort, confirmText, areaOf } from "./go-live-core.js";
 import { buildInternalMap, internalMapHTML, internalLegendHTML } from "./internal-map.js";
 import { buildSystemMap, systemMapHTML, systemMapLegendHTML, zoomViewBox, clampViewBox, fitViewBox, layoutSystemMap, systemMapModeFor, nodeTipHTML, edgeTipHTML, ticketCounts, compareReleases, pinnedLayout, mapSnapshot, diffSystemMap, describeChanges } from "./system-map.js";
 import { pickRepoFolder } from "./promote-plan.js";
@@ -815,6 +816,7 @@ function closeAllSubPages() {
   closeQuestionBankPage();
   closeDocumentationPage();
   closeDocReaderPage();
+  closeDocApprovalPage();
   closeFaqArticlesPage();
   closeFaqArticleEditorPage();
   closeFaqRevisionReviewPage();
@@ -2038,8 +2040,10 @@ function optionsMenuHTML(project) {
       ${isProjectFinalised(project) ? "Unfreeze project…" : "Finalise project…"}
       <span class="options-menu-sub">${isProjectFinalised(project) ? "Admin only · needs a recorded reason" : "Admin only · permanent freeze"}</span>
     </button>`;
+  html += finishMenuItemHTML(project);
   html += `<button type="button" class="options-menu-item options-menu-item-danger project-archive-project-btn" data-project-id="${escapeHTML(pid)}">
     Archive project
+    <span class="options-menu-sub">For dropped work · no documentation</span>
   </button>`;
   return html;
 }
@@ -3168,6 +3172,7 @@ function projectSectionHTML(project) {
          ${project.id === GENERAL_PROJECT_ID ? "" : typeBadgeHTML(project, escapeHTML)}
          ${projectReleaseBadgeHTML(project)}
          ${finalisedBadgeHTML(project)}
+         ${goLiveNoteHTML(project)}
          <button type="button" class="project-star-btn${isProjectStarred(project.id) ? " starred" : ""}" data-project-id="${escapeHTML(project.id)}" aria-pressed="${isProjectStarred(project.id)}" title="${isProjectStarred(project.id) ? "Unstar project (unpin from top)" : "Star project (pin to top)"}">${isProjectStarred(project.id) ? "&#9733;" : "&#9734;"}</button>
        </div>`;
 
@@ -5886,14 +5891,61 @@ async function createRelease(name, version) {
   return ref.id;
 }
 
-async function markReleaseLive(id) {
-  const email = (auth.currentUser && auth.currentUser.email) || null;
-  await updateDoc(doc(db, "releases", id), {
-    status: "live",
-    madeLiveAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    ...(email ? { updatedByEmail: email } : {}),
-  });
+// ── Release go-live and Complete project (functions/go-live.js) ──────────
+// The server plans, checks and writes everything; this asks it what one click
+// would cover, shows that as the confirmation, and starts it. Admins only: an
+// admin is who sees every project and open ticket the confirmation lists.
+async function goLiveApi(action, body) {
+  const resp = await fetch(`/mcp/go-live/${action}`, { method: "POST", headers: await consoleApiHeaders(), body: JSON.stringify(body) });
+  const out = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(out.error || `HTTP ${resp.status}`);
+  return out;
+}
+const goLiveBusy = new Set();
+async function finishWithDocs(target, { title, okLabel }) {
+  const key = target.releaseId || target.projectId;
+  if (goLiveBusy.has(key)) return;
+  goLiveBusy.add(key);
+  try {
+    const facts = await goLiveApi("preview", target);
+    if (!(await showConfirmDialog(confirmText(facts), { title: `${title}: ${facts.name}`, okLabel }))) return;
+    await goLiveApi("start", target);
+  } catch (err) {
+    await showAlert((err && err.message) || String(err), { title });
+  } finally { goLiveBusy.delete(key); }
+}
+const goLiveRelease = (id) => finishWithDocs({ releaseId: id }, { title: "Go live", okLabel: "Go live" });
+const completeProject = (id) => finishWithDocs({ projectId: id }, { title: "Complete project", okLabel: "Complete project" });
+async function reopenProject(id) {
+  if (!(await showConfirmDialog(`Reopen "${projectName(id)}"? It goes back on the board. Its documentation stays, and finishing it again updates the same pages.`, { title: "Reopen project", okLabel: "Reopen" }))) return;
+  try { await goLiveApi("reopen", { projectId: id }); } catch (err) { await showAlert((err && err.message) || String(err), { title: "Reopen project" }); }
+}
+// ⋮ menu, above Archive: how this project is finished, by its type.
+function finishMenuItemHTML(project) {
+  if (project.id === GENERAL_PROJECT_ID) return "";
+  const type = typeOf(project), rel = project.releaseId ? releases.find((r) => r.id === project.releaseId) : null;
+  const [label, sub] = type === TYPE_PLATFORM ? ["Release go-live", rel ? releaseLabel(rel) : "No release assigned"]
+    : type === TYPE_INTERNAL ? ["Complete project", "Writes its internal documentation"] : ["Finish project", "Choose a type first"];
+  return `<button type="button" class="options-menu-item project-finish-btn" data-admin-only data-project-id="${escapeHTML(project.id)}">
+      ${label}
+      <span class="options-menu-sub">${escapeHTML(sub)}</span>
+    </button>`;
+}
+async function finishProject(pid) {
+  const project = projects.find((p) => p.id === pid);
+  if (!project) return;
+  const type = typeOf(project);
+  if (type === TYPE_INTERNAL) { await completeProject(pid); return; }
+  if (type === TYPE_PLATFORM && project.releaseId) { await goLiveRelease(project.releaseId); return; }
+  await showAlert(type ? "Assign this project to a release first, in Project Settings." : "Choose a type for this project first, in Project Settings.", { title: type ? "Release go-live" : "Finish project" });
+  openDocsPage(pid);
+}
+// Beside the name while its documentation is being written, or when that failed.
+function goLiveNoteHTML(project) {
+  const w = projectWriting(project);
+  if (!w) return "";
+  if (w.state === "writing") return `<span class="badge badge-status-draft" role="status">Writing documentation</span>`;
+  return `<span class="project-golive-failed" role="status"><span class="badge badge-needs-review">Documentation not written</span> ${escapeHTML(w.error)} <button type="button" class="btn-ghost project-finish-btn" data-admin-only data-project-id="${escapeHTML(project.id)}">Retry</button></span>`;
 }
 
 async function setProjectRelease(id, releaseId) {
@@ -6179,14 +6231,16 @@ projectsRoot.addEventListener("click", async (e) => {
   if (ifaceOpenBtn) { closeAllOptionMenus(); openInterfaceModal(ifaceOpenBtn.dataset.interfaceId, ifaceOpenBtn.dataset.anchorId); return; }
   const ifaceAddBtn = e.target.closest(".interface-add-btn");
   if (ifaceAddBtn) { closeAllOptionMenus(); openInterfaceModal(null, ifaceAddBtn.dataset.projectId); return; }
+  const finishBtn = e.target.closest(".project-finish-btn");
+  if (finishBtn) { closeAllOptionMenus(); finishProject(finishBtn.dataset.projectId); return; }
   const archiveProjectBtn = e.target.closest(".project-archive-project-btn");
   if (archiveProjectBtn) {
     closeAllOptionMenus();
     const pid = archiveProjectBtn.dataset.projectId;
     const activeCount = activeItemCountForProject(pid);
     const warning = activeCount
-      ? `"${projectName(pid)}" still has ${activeCount} active item${activeCount === 1 ? "" : "s"} (not yet Merged to Main). Archive it anyway? You can restore it later from Archived projects.`
-      : `Archive "${projectName(pid)}"? You can restore it later from Archived projects.`;
+      ? `"${projectName(pid)}" still has ${activeCount} active item${activeCount === 1 ? "" : "s"} (not yet Merged to Main). Archive is for a project that is being dropped: no documentation is written. You can restore it later from Past projects.`
+      : `Archive "${projectName(pid)}"? Archive is for a project that is being dropped: no documentation is written. You can restore it later from Past projects.`;
     if (await showConfirmDialog(warning, { title: "Archive project", okLabel: "Archive" })) archiveProject(pid);
     return;
   }
@@ -8318,7 +8372,9 @@ function renderBuildsByModelPage() {
   getBuildsByModelList().setRows(rows.map((r) => ({ ...r, id: r.model })));
 }
 
-// ── Archived projects page (top-level — a whole project, not one ticket) ──
+// ── Past projects page (top-level — whole projects, not one ticket) ──────
+// Projects off the board, by how they got there (go-live-core.js): Released and
+// Completed ones reopen through the server, an Archived (dropped) one is restored.
 const archivedProjectsPage = document.getElementById("archived-projects-page");
 
 function openArchivedProjectsPage() {
@@ -8336,33 +8392,43 @@ function closeArchivedProjectsPage() {
   document.getElementById("board-page-header").hidden = false;
 }
 
-let archivedProjectsList = null;
-function getArchivedProjectsList() {
-  if (!archivedProjectsList) {
-    archivedProjectsList = createDocsList(document.getElementById("archived-projects-grid"), {
-      id: "archived-projects", searchLabel: "Search archived projects", emptyText: "No archived projects.",
+const PAST_PROJECTS = [
+  { state: "released", grid: "released-projects-grid", when: "Released", word: "released" },
+  { state: "completed", grid: "completed-projects-grid", when: "Completed", word: "completed" },
+  { state: "archived", grid: "archived-projects-grid", when: "Archived", word: "archived" },
+];
+const pastProjectLists = {};
+const pastProjectDate = (p) => (p.archivedAt && p.archivedAt.toDate ? p.archivedAt.toDate() : null);
+function getPastProjectsList({ state, grid, when, word }) {
+  if (!pastProjectLists[state]) {
+    const reopen = state !== "archived";
+    pastProjectLists[state] = createDocsList(document.getElementById(grid), {
+      id: `${word}-projects`, searchLabel: `Search ${word} projects`, emptyText: `No ${word} projects.`,
       columns: [
         { key: "name", header: "Project", flex: 1, minWidth: 220, text: (p) => p.name || "", html: (p) => escapeHTML(p.name) },
+        ...(state === "released" ? [{ key: "release", header: "Release", width: 190, text: (p) => p.completion.releaseLabel || "", html: (p) => `<span class="badge badge-status-published">${escapeHTML(projectStateLabel(p))}</span>` }] : []),
         { key: "active", header: "Active items", width: 150, text: (p) => String(activeItemCountForProject(p.id)).padStart(6, "0"),
           html: (p) => { const n = activeItemCountForProject(p.id); return `${n} active item${n === 1 ? "" : "s"}`; } },
-        { key: "archived", header: "Archived", width: 140, text: (p) => (p.archivedAt && p.archivedAt.toDate ? p.archivedAt.toDate().toISOString() : ""),
-          html: (p) => (p.archivedAt && p.archivedAt.toDate ? escapeHTML(p.archivedAt.toDate().toLocaleDateString()) : "—") },
-        { key: "action", header: "", width: 110, sortable: false, text: () => "", html: (p) => `<button type="button" class="restore-btn restore-project-btn" data-project-id="${escapeHTML(p.id)}">Restore</button>` },
+        { key: "closed", header: when, width: 140, text: (p) => (pastProjectDate(p) ? pastProjectDate(p).toISOString() : ""),
+          html: (p) => (pastProjectDate(p) ? escapeHTML(pastProjectDate(p).toLocaleDateString()) : "—") },
+        { key: "action", header: "", width: 110, sortable: false, text: () => "", html: (p) => (reopen
+          ? `<button type="button" class="restore-btn reopen-project-btn" data-admin-only data-project-id="${escapeHTML(p.id)}">Reopen</button>`
+          : `<button type="button" class="restore-btn restore-project-btn" data-project-id="${escapeHTML(p.id)}">Restore</button>`) },
       ],
     });
-    document.getElementById("archived-projects-grid").addEventListener("click", (e) => {
-      const btn = e.target.closest(".restore-project-btn");
-      if (btn) restoreProject(btn.dataset.projectId);
+    document.getElementById(grid).addEventListener("click", (e) => {
+      const btn = e.target.closest(".restore-project-btn, .reopen-project-btn");
+      if (btn) (reopen ? reopenProject : restoreProject)(btn.dataset.projectId);
     });
   }
-  return archivedProjectsList;
+  return pastProjectLists[state];
 }
 
 function renderArchivedProjectsPage() {
   const rows = projects.filter((p) => p.archived);
   document.getElementById("archived-projects-count").textContent =
     `${rows.length} project${rows.length === 1 ? "" : "s"}`;
-  getArchivedProjectsList().setRows(rows);
+  for (const x of PAST_PROJECTS) getPastProjectsList(x).setRows(rows.filter((p) => projectState(p) === x.state));
 }
 
 // Reached from the Settings page now, not the nav drawer — see the
@@ -10241,13 +10307,12 @@ document.getElementById("pc-submit").addEventListener("click", async () => {
 // other three dictation controllers — see the note on SpeechRecognitionCtor.
 
 // ── Releases page ─────────────────────────────────────────────────────────
-// Every release, in version order (earliest first), with the one thing you can
-// do to one: mark a draft live. Reading needs only sign-in (firestore.rules
-// isBoardReader on `releases`); creating or marking live needs editor
-// access, same gate as the Skills page below. Marking live is one-way —
-// a live row has no action at all — and is what fires
-// functions/index.js's onReleaseMarkedLive, promoting every approved FAQ
-// proposal waiting on that release's projects.
+// Every release, in version order (earliest first). Reading needs only sign-in
+// (firestore.rules isBoardReader on `releases`); creating one needs editor
+// access, same gate as the Skills page below. Go live is an admin's and
+// one-way: it starts the release's documentation (goLiveRelease above) and the
+// Help Centre audit (functions/index.js onReleaseMarkedLive). A live release
+// offers it again only while one of its Platform projects is active.
 const releasesPage = document.getElementById("releases-page");
 
 function openReleasesPage() {
@@ -10270,10 +10335,26 @@ function closeReleasesPage() {
 async function requireReleaseEditor() {
   if (!(await requireFaqEditor())) return false;
   if (currentConsoleRole() === "viewer" || !canEditSection("releases")) {
-    await showAlert("You have read-only access to this console, so you can't create releases or mark them live. An admin can change your role in User Management → Users.");
+    await showAlert("You have read-only access to this console, so you can't create or edit releases. An admin can change your role in User Management → Users.");
     return false;
   }
   return true;
+}
+
+// Go live: a draft, or a live one with a Platform project active again; never
+// while its documentation is being written.
+function canGoLive(r) {
+  if (r.goLive && r.goLive.status === "writing") return false;
+  return r.status !== "live" || planRelease(r, projects).finishing.length > 0;
+}
+const RELEASE_DOCS_LABELS = { writing: "Being written", failed: "Not written", "awaiting-approval": "Waiting for approval", approved: "Approved" };
+const releaseDocsText = (r) => (r.goLive && RELEASE_DOCS_LABELS[r.goLive.status]) || "";
+function releaseDocsHTML(r) {
+  const g = r.goLive || {}, label = releaseDocsText(r);
+  if (!label) return "—";
+  const badge = `<span class="badge ${g.status === "approved" ? "badge-status-published" : g.status === "failed" ? "badge-needs-review" : "badge-status-draft"}">${label}</span>`;
+  if (g.status === "failed") return `${badge} <span class="info-tip" tabindex="0" role="note" aria-label="${escapeHTML(g.error || "")}" data-tip="${escapeHTML(g.error || "")}"><span class="material-symbols-outlined" aria-hidden="true">info</span></span>`;
+  return badge + (g.status === "awaiting-approval" && g.kanbanKey ? ` <a href="#staff-kanban/ticket/${encodeURIComponent(g.kanbanKey)}">${escapeHTML(g.kanbanKey)}</a>` : "");
 }
 
 let releasesList = null;
@@ -10282,7 +10363,7 @@ function releaseCells(r) {
   const isLive = r.status === "live";
   const current = currentLiveRelease();
   const isCurrent = !!(current && current.id === r.id);
-  const projectCount = projects.filter((p) => p.releaseId === r.id && !p.archived).length;
+  const projectCount = projects.filter((p) => p.releaseId === r.id && projectState(p) !== "archived").length;
   const conceptCount = releaseConceptIds(r).length;
   return { liveOn, isLive, isCurrent, projectCount, conceptCount };
 }
@@ -10293,17 +10374,17 @@ function getReleasesList() {
       columns: [
         { key: "name", header: "Release", flex: 1, minWidth: 200, text: (r) => r.name || "",
           html: (r) => `<a href="#" class="release-edit-link" data-release-id="${escapeHTML(r.id)}">${escapeHTML(r.name || "")}</a>` },
-        { key: "version", header: "Version", width: 110, text: (r) => r.version || "", html: (r) => (r.version ? escapeHTML(r.version) : "—") },
-        { key: "status", header: "Status", width: 260, text: (r) => RELEASE_STATUS_LABELS[r.status] || r.status || "",
+        { key: "version", header: "Version", width: 95, text: (r) => r.version || "", html: (r) => (r.version ? escapeHTML(r.version) : "—") },
+        { key: "status", header: "Status", width: 235, text: (r) => RELEASE_STATUS_LABELS[r.status] || r.status || "",
           html: (r) => { const c = releaseCells(r); return `<span class="badge ${c.isLive ? "badge-status-published" : "badge-status-draft"}">${escapeHTML(RELEASE_STATUS_LABELS[r.status] || r.status || "")}</span>${c.liveOn ? ` <span class="field-hint">${escapeHTML(c.isCurrent ? `current · ${c.liveOn}` : c.liveOn)}</span>` : ""}`; } },
+        { key: "action", header: "", width: 230, sortable: false, text: () => "",
+          html: (r) => (r.status === "live" ? `<button type="button" class="restore-btn release-audit-btn" data-release-id="${escapeHTML(r.id)}">Help Centre audit</button> ` : "")
+            + (canGoLive(r) ? `<button type="button" class="restore-btn release-go-live-btn" data-release-id="${escapeHTML(r.id)}" data-admin-only>${r.goLive && r.goLive.status === "failed" ? "Retry" : "Go live"}</button>` : "") },
+        { key: "docs", header: "Documentation", width: 240, text: (r) => releaseDocsText(r), html: (r) => releaseDocsHTML(r) },
         { key: "projects", header: "Projects", width: 170, text: (r) => String(releaseCells(r).projectCount).padStart(6, "0"),
           html: (r) => { const c = releaseCells(r); return `${c.projectCount} project${c.projectCount === 1 ? "" : "s"}${c.conceptCount ? `, ${c.conceptCount} concept${c.conceptCount === 1 ? "" : "s"}` : ""}`; } },
         { key: "created", header: "Created", width: 130, text: (r) => (r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toISOString() : ""),
           html: (r) => escapeHTML(r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleDateString() : "—") },
-        { key: "action", header: "", width: 230, sortable: false, text: () => "",
-          html: (r) => (r.status === "live"
-            ? `<button type="button" class="restore-btn release-audit-btn" data-release-id="${escapeHTML(r.id)}">Help Centre audit</button>`
-            : `<button type="button" class="restore-btn release-mark-live-btn" data-release-id="${escapeHTML(r.id)}" data-editor-only>Mark live on AWS Marketplace</button>`) },
       ],
     });
   }
@@ -10411,6 +10492,7 @@ async function saveReleaseEditor() {
       if (kept.length !== releaseConceptIds(other).length) await updateDoc(doc(db, "releases", other.id), { conceptIds: kept });
     }
     for (const p of projects) {
+      if (p.archived) continue; // not listed above: a Released project stays in its release
       const inRelease = p.releaseId === id;
       if (projectIds.includes(p.id) && !inRelease) await setProjectRelease(p.id, id);
       else if (!projectIds.includes(p.id) && inRelease) await setProjectRelease(p.id, null);
@@ -10439,23 +10521,8 @@ document.getElementById("releases-grid").addEventListener("click", async (e) => 
   }
   const auditBtn = e.target.closest(".release-audit-btn");
   if (auditBtn) { openReleaseAuditPage(auditBtn.dataset.releaseId); return; }
-  const btn = e.target.closest(".release-mark-live-btn");
-  if (!btn) return;
-  const r = releases.find((x) => x.id === btn.dataset.releaseId);
-  if (!r || r.status === "live") return;
-  if (!(await requireReleaseEditor())) return;
-  const projectCount = projects.filter((p) => p.releaseId === r.id).length;
-  const ok = await showConfirmDialog(
-    `Mark "${releaseLabel(r)}" Live on AWS Marketplace? This can't be undone. It starts an audit of every Help Centre article against what shipped in ${projectCount === 1 ? "the 1 project" : `the ${projectCount} projects`} assigned to this release. Nothing is published until you approve it in the audit.`,
-    { title: "Mark release Live on AWS Marketplace", okLabel: "Mark live and start audit" },
-  );
-  if (!ok) return;
-  try {
-    await markReleaseLive(r.id);
-  } catch (err) {
-    console.error("backlog-tracker: couldn't mark release live", err);
-    await showAlert(`Couldn't mark the release live: ${err && err.code ? err.code : err}`);
-  }
+  const btn = e.target.closest(".release-go-live-btn");
+  if (btn && releases.some((x) => x.id === btn.dataset.releaseId)) goLiveRelease(btn.dataset.releaseId);
 });
 
 // ── Release audit (#releases/<id>/audit) ─────────────────────────────────
@@ -10512,7 +10579,7 @@ function renderReleaseAuditPage() {
   document.getElementById("ra-count").textContent = `${rows.length} proposed change${rows.length === 1 ? "" : "s"}`;
 
   const st = auditDoc ? auditDoc.status : null;
-  const stText = !auditDoc ? "No audit has been started for this release. An audit starts when the release is marked Live on AWS Marketplace."
+  const stText = !auditDoc ? "No audit has been started for this release. An audit starts when the release goes live."
     : st === "requested" ? "Audit requested — waiting for the audit session to start."
     : st === "running" ? "Audit running — proposals appear here as the session writes them."
     : st === "failed" ? `Audit failed to run: ${auditDoc.errorMessage || "see the log"}.`
@@ -13603,6 +13670,7 @@ function ensureDocsUi() {
         deleteCategory: (c) => deleteDocument("docCategories", c.id, { ask: [`Delete "${c.name}"? This can't be undone.`, { title: "Delete section" }], what: "Section" }),
         prompt: (m, v, opts) => showPromptDialog(m, v, opts),
         fields: (opts) => showFieldDialog(opts),
+        getProjects: () => projects,
       });
       return docsUi;
     });
@@ -13643,6 +13711,12 @@ document.getElementById("documentation-btn")?.addEventListener("click", () => { 
 // the article editor at "#doc/<id>/edit"; Back returns to its section.
 const docReaderPage = document.getElementById("doc-reader-page");
 let docReaderId = null;
+let docReaderNew = false;
+document.getElementById("doc-reader-meta")?.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-doc-new]")) return;
+  docReaderNew = !docReaderNew;
+  renderDocReader();
+});
 function renderDocReader() {
   const $ = (id) => document.getElementById(id);
   const a = docArticles.find((x) => x.id === docReaderId);
@@ -13652,23 +13726,29 @@ function renderDocReader() {
   $("doc-reader-edit").hidden = !a || isSyncedDoc(a);
   if (!a) { $("doc-reader-back-label").textContent = "Documentation"; return; }
   const info = docReaderInfo(a, docCategories);
+  // New text of an approved page, waiting for its set's approval: read on request.
+  const rev = a.pendingRevision && a.goLive ? a.pendingRevision : null, shown = rev && docReaderNew ? { ...a, ...rev } : a;
   $("doc-reader-back-label").textContent = info.path.length ? info.path[info.path.length - 1] : "Documentation";
   // The back button already names the section; the full path only adds
   // something once the document sits in a folder.
   $("doc-reader-path").hidden = info.path.length < 2;
   $("doc-reader-path").textContent = info.path.join(" › ");
-  $("doc-reader-title").textContent = a.title || "(untitled)";
+  $("doc-reader-title").textContent = shown.title || "(untitled)";
   const meta = $("doc-reader-meta");
-  meta.innerHTML = info.badges.map((b) => `<span class="badge ${b.cls}">${escapeHTML(b.label)}</span>`).join("") +
-    [info.typeLabel, info.updated].filter(Boolean).map((t) => `<span class="doc-reader-meta-item">${escapeHTML(t)}</span>`).join("");
+  meta.innerHTML = typeBadgeHTML({ type: areaOf(a, docCategories, projects) }, escapeHTML) + info.badges.map((b) => `<span class="badge ${b.cls}">${escapeHTML(b.label)}</span>`).join("") +
+    [info.typeLabel, info.updated].filter(Boolean).map((t) => `<span class="doc-reader-meta-item">${escapeHTML(t)}</span>`).join("") +
+    (rev ? `<button type="button" class="btn-ghost" data-doc-new aria-pressed="${docReaderNew}">${docReaderNew ? "Read the approved text" : "Read the new text, waiting for approval"}</button>` : "");
   meta.hidden = !meta.innerHTML;
-  $("doc-reader-summary").hidden = !a.summary;
-  $("doc-reader-summary").textContent = a.summary || "";
+  $("doc-reader-summary").hidden = !shown.summary;
+  $("doc-reader-summary").textContent = shown.summary || "";
   const body = $("doc-reader-body");
-  const html = renderFaqBodyMd(a.bodyMd || "");
+  const html = renderFaqBodyMd(shown.bodyMd || "");
   if (body.dataset.src !== html) { body.innerHTML = html || '<p class="empty-hint">This document has no text yet.</p>'; body.dataset.src = html; }
   $("doc-reader-source").hidden = !info.source;
   $("doc-reader-source").textContent = info.source;
+  const later = laterPagesOf(a);
+  $("doc-reader-later").hidden = !later.length;
+  $("doc-reader-later").innerHTML = later.length ? `Changed later: ${later.map((p) => `<a href="#doc/${encodeURIComponent(p.id)}">${escapeHTML(p.label ? `${p.title} (${p.label})` : p.title)}</a>`).join(", ")}` : "";
   document.title = `${a.title || "Document"} — PH Agent Console`;
 }
 function openDocReaderPage(id) {
@@ -13676,6 +13756,7 @@ function openDocReaderPage(id) {
   closeAllSubPages();
   ensureLazy("docCategories", "docArticles");
   docReaderId = id;
+  docReaderNew = false;
   document.getElementById("projects-root").hidden = true;
   document.getElementById("board-page-header").hidden = true;
   document.getElementById("doc-reader-body").dataset.src = "";
@@ -13692,6 +13773,36 @@ function closeDocReaderPage() {
   document.getElementById("projects-root").hidden = false;
   document.getElementById("board-page-header").hidden = false;
 }
+// ── The approval of a release's or project's documentation ───────────────
+// "#doc-approval/<runId>", linked from its Staff Kanban ticket: every page of
+// the set and one Approve (go-live-review.js; only the account owner has it).
+const docApprovalPage = document.getElementById("doc-approval-page");
+let docApprovalStop = null;
+function openDocApprovalPage(runId) {
+  if (!docApprovalPage || !pageAllowed("documentation")) return;
+  closeAllSubPages();
+  document.getElementById("projects-root").hidden = true;
+  document.getElementById("board-page-header").hidden = true;
+  docApprovalPage.hidden = false;
+  setRouteHash(`#doc-approval/${encodeURIComponent(runId)}`);
+  updateTopbarTitle();
+  window.scrollTo(0, 0);
+  const el = document.getElementById("doc-approval");
+  let gone = false, stop = null;
+  docApprovalStop = () => { gone = true; if (stop) stop(); };
+  import("./go-live-review.js").then((m) => m.mountGoLiveReview(el, { db, runId, isOwner: signedInAsOwner, apiHeaders: consoleApiHeaders }))
+    .then((s) => { stop = s; if (gone) s(); })
+    .catch((err) => { console.warn("backlog-tracker: documentation approval", err); if (!gone) el.innerHTML = '<p class="empty-hint">The pages could not be loaded. Reload the page to try again.</p>'; });
+}
+function closeDocApprovalPage() {
+  if (!docApprovalPage || docApprovalPage.hidden) return;
+  if (docApprovalStop) docApprovalStop();
+  docApprovalStop = null;
+  docApprovalPage.hidden = true;
+  document.getElementById("projects-root").hidden = false;
+  document.getElementById("board-page-header").hidden = false;
+}
+document.getElementById("doc-approval-back")?.addEventListener("click", () => openDocumentationPage());
 function docReaderBack() {
   const a = docArticles.find((x) => x.id === docReaderId);
   openDocumentationPage({ categoryId: a ? a.categoryId : null });
@@ -14569,6 +14680,28 @@ document.getElementById("mcp-copy-btn")?.addEventListener("click", async () => {
 // clickable header counts; omitted (undefined) by callers that just want to
 // reopen the page as it was, e.g. backToFaqArticleList(), which keeps
 // whatever filter was already active rather than resetting it.
+// The daily check that nothing internal is on the public Help Centre
+// (functions/source-guard.js runScan): what it found, and Check now for an admin.
+function renderInternalScan(scan) {
+  const el = document.getElementById("faq-internal-scan"), list = document.getElementById("faq-internal-found");
+  const found = (scan && scan.found) || [], at = scan && scan.at ? (scan.at.toDate ? scan.at.toDate() : new Date(scan.at)) : null;
+  el.textContent = !scan ? "Internal content check: not run yet" : `Internal content check: ${found.length ? `${found.length} found` : "none found"}${at && !Number.isNaN(at.getTime()) ? ` · ${at.toLocaleDateString()}` : ""}`;
+  list.hidden = !found.length;
+  list.innerHTML = found.length ? `<h3>Internal content in published articles</h3><ul>${found.map((f) => `<li><a href="#faq-article/${encodeURIComponent(f.id)}">${escapeHTML(f.title || f.id)}</a>: ${escapeHTML(f.reason)}</li>`).join("")}</ul>` : "";
+}
+async function loadInternalScan() {
+  try {
+    const snap = await getDoc(doc(db, "systemStatus", "helpInternalScan"));
+    renderInternalScan(snap.exists() ? snap.data() : null);
+  } catch (err) { console.warn("backlog-tracker: internal content check not read", err); }
+}
+document.getElementById("faq-internal-check").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try { renderInternalScan(await goLiveApi("internal-check", {})); } catch (err) { await showAlert((err && err.message) || String(err), { title: "Internal content check" }); }
+  btn.disabled = false;
+});
+
 function openFaqArticlesPage(filter) {
   if (!pageAllowed("faq")) return;
   closeAllSubPages();
@@ -14583,6 +14716,7 @@ function openFaqArticlesPage(filter) {
   updateTopbarTitle();
   renderFaqArticlesPage();
   startWpRefresh();
+  loadInternalScan();
   maybeRestoreInitialScroll();
 }
 function closeFaqArticlesPage() {
@@ -15063,7 +15197,8 @@ function renderFaqArticlesPage() {
 
   const prevProjVal = faProjectSelect.value;
   faProjectSelect.innerHTML = '<option value="">None — general article</option>' +
-    projects.map((p) => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}</option>`).join("");
+    // A help article is never linked to an internal project (or one with no type).
+    projects.filter((p) => faLibrary === "docs" || typeOf(p) === TYPE_PLATFORM || p.id === prevProjVal).map((p) => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}</option>`).join("");
   faProjectSelect.value = prevProjVal;
 
   // Land somewhere useful on first open rather than on an empty pane.
@@ -15544,6 +15679,7 @@ function applyRouteFromHash() {
   }
   else if (promotePageFromHash(hash)) { const k = promotePageFromHash(hash); const ps = promotePartnerFromHash(hash) || ""; const ms = promoteMarketFromHash(hash) || ""; if (promotePageKey !== k || promotePartnerSlug !== ps || promoteMarketSlug !== ms || (k === "leads" ? leadsPage.hidden : k === "prospects" ? prospectsPage.hidden : k === "conversion-funnel" ? funnelPage.hidden : k === "license-manager" ? licencesPage.hidden : promotePage.hidden)) openPromotePage(k, ps, ms); }
   else if (supportRoute(hash)) openSupportPage(supportRoute(hash));
+  else if (hash.startsWith("#doc-approval/")) openDocApprovalPage(decodeURIComponent(hash.slice("#doc-approval/".length)));
   else if (hash === "#documentation" || hash.startsWith("#documentation?")) { if (!documentationPage || documentationPage.hidden) openDocumentationPage(); }
   else if (hash.startsWith("#doc/")) openDocRouteFromHash(hash);
   else if (hash === "#skills") openSkillsPage();
@@ -16461,6 +16597,19 @@ async function submitFaqArticleFromEditor(publish) {
   // faq/README.md "Article scoping" and backlog item
   // GiceSVMWdEiETinAVLVM, where every console-related article having no
   // programId is exactly what made that review silently review nothing.
+  // The Help Centre is for the platform only: firestore.rules and the server
+  // refuse an article whose source is internal, so say why here.
+  if (faLibrary === "faq" && !faEditingPendingRevision && faProjectSelect.value) {
+    const src = projects.find((p) => p.id === faProjectSelect.value);
+    if (typeOf(src) !== TYPE_PLATFORM) {
+      await showAlert(`This article can't be saved: its linked project is ${src && typeOf(src) ? "an Internal operations project" : "a project with no type"}. Internal operations content never goes to the Help Centre.`, { title: "Internal content" });
+      return;
+    }
+  }
+  if (faLibrary === "docs" && publish && faLoadedStatus !== "published" && /^golive-/.test(editingFaqArticleId || "")) {
+    await showAlert("This page is published with the rest of its set, by one approval, linked from its Staff Kanban ticket. Save it as a draft instead.", { title: "Waiting for approval" });
+    return;
+  }
   if (faLibrary === "faq" && !faEditingPendingRevision && !(faProgramSelect.value && faProgramSelect.value !== "__new__")) {
     await showAlert("Add a program/product first — every article needs one so deploy's FAQ impact review and the help centre's product grouping can find it.");
     return;

@@ -3165,6 +3165,80 @@ const scenarios = [
     },
   },
   {
+    name: "Go live: the confirmation lists projects and what is outstanding, Cancel starts nothing, the menu names follow the project's type (EW55WT89EMmXn8Bzf0Az)",
+    seed: () => {
+      const s = relSeed();
+      s.user = { email: "kit@ph.example", role: "admin" };
+      Object.assign(s.docs.projects[PID], { type: "Platform", releaseId: "r1" });
+      s.docs.projects.pInt = { name: "Rota tool", type: "Internal operations", createdAt: t(T0) };
+      s.docs.projects.pFail = { name: "Broken write", type: "Internal operations", createdAt: t(T0), completion: { state: "failed", error: "Pages are missing: Security.", runId: "project-pFail" } };
+      s.docs.projects.pDone = { name: "Shipped thing", type: "Platform", releaseId: "r2", createdAt: t(T0), archived: true, archivedAt: t(T0), completion: { state: "released", releaseLabel: "1.0.0", releaseId: "r2" } };
+      s.docs.projects.pDrop = { name: "Dropped thing", type: "Platform", createdAt: t(T0), archived: true, archivedAt: t(T0) };
+      s.docs.releases.r2.goLive = { status: "awaiting-approval", kanbanKey: "PH-20" };
+      s.goLiveAnswer = { preview: { body: { kind: "release", id: "r1", name: "Release 2.0.0", live: false, internal: [], unassigned: ["Promo"],
+        projects: [{ id: PID, name: "Demo Project", ticketCount: 1, tickets: [{ id: "x", title: "Rename a label", status: "backlog" }], taskCount: 1, tasks: [{ key: "PH-7", title: "Brief the team" }] }] } } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const menuOf = async (pid) => {
+        await c.click(`.project[data-project-id="${pid}"] .project-options-btn`, `⋮ of ${pid}`);
+        const items = await c.page.locator(`.project[data-project-id="${pid}"] .options-menu-item`).allInnerTexts();
+        return items.map((x) => x.trim().split("\n")[0]);
+      };
+      const internal = await menuOf("pInt");
+      assert.deepStrictEqual(internal.slice(-2), ["Complete project", "Archive project"], "Archive stays last");
+      await c.page.keyboard.press("Escape");
+      const failed = await c.text('.project[data-project-id="pFail"] .project-golive-failed');
+      assert.match(failed, /Documentation not written[\s\S]*Pages are missing: Security\.[\s\S]*Retry/i);
+      await c.page.evaluate(() => { location.reload(); });
+      await c.boardReady();
+      const platform = await menuOf(PID);
+      assert.deepStrictEqual(platform.slice(-2), ["Release go-live", "Archive project"]);
+      await c.click(`.project[data-project-id="${PID}"] .options-menu-item.project-finish-btn`, "Release go-live");
+      await c.visible("#dialog-backdrop:not([hidden])", "the confirmation");
+      const text = await c.text("#dialog-message");
+      for (const re of [/Projects in this release:\s*• Demo Project/, /Outstanding: 1 open ticket, 1 open Staff Kanban task/, /Rename a label \(Backlog\)/, /PH-7 Brief the team/, /not included: Promo/, /cannot go back to draft/]) assert.match(text, re);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/golive-confirm-${c.width}.png` });
+      await c.click("#dialog-cancel", "Cancel");
+      assert.deepStrictEqual(c.questionCalls.map((x) => x.action), ["go-live/preview"], "Cancel starts nothing");
+      await openFromNav(c, "settings", "faq-settings-btn", "faq-settings-page");
+      await c.click('[data-settings-page="releases"]', "Settings > Releases");
+      await c.click("#settings-manage-releases-btn", "Manage releases");
+      await c.visible('#releases-grid a[href="#staff-kanban/ticket/PH-20"]', "the approval ticket's link");
+      assert.match(await c.text("#releases-grid"), /Waiting for approval/i);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/releases-${c.width}.png` });
+      assert.ok(!/mark live/i.test(await c.text("#releases-page")), "the old name is gone");
+      assert.strictEqual(await c.page.locator('.release-go-live-btn[data-release-id="r2"]').count(), 0, "a live release with nothing active offers no Go live");
+      await c.click('.release-go-live-btn[data-release-id="r1"]', "Go live");
+      await c.visible("#dialog-backdrop:not([hidden])", "the confirmation again");
+      await c.click("#dialog-ok", "Go live");
+      await c.page.waitForFunction(() => document.getElementById("dialog-backdrop").hidden);
+      for (let i = 0; i < 50 && c.questionCalls.length < 3; i++) await c.page.waitForTimeout(50);
+      assert.deepStrictEqual(c.questionCalls.slice(-1), [{ action: "go-live/start", body: { releaseId: "r1" } }]);
+      await openFromNav(c, "settings", "faq-settings-btn", "faq-settings-page");
+      await c.click('[data-settings-page="projects"]', "Settings > Projects");
+      await c.click("#fa-open-archived-projects-btn", "Past projects");
+      await c.waitText("#released-projects-grid", "Shipped thing", "listed under Released projects");
+      assert.match(await c.text("#released-projects-grid"), /Released · 1\.0\.0[\s\S]*Reopen/i);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/past-${c.width}.png` });
+      assert.match(await c.text("#archived-projects-grid"), /Dropped thing[\s\S]*Restore/);
+      assert.ok(!(await c.text("#archived-projects-grid")).includes("Shipped thing"));
+    },
+  },
+  {
+    name: "Archive is for a dropped project: its confirmation says no documentation is written (EW55WT89EMmXn8Bzf0Az)",
+    seed: () => seed(),
+    async run(c) {
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-archive-project-btn", "Archive project");
+      await c.visible("#dialog-backdrop:not([hidden])");
+      assert.match(await c.text("#dialog-message"), /being dropped: no documentation is written/);
+      await c.click("#dialog-cancel", "Cancel");
+    },
+  },
+  {
     name: "concepts: big release number on tiles, earliest release first, unassigned last, promoted hidden",
     seed: () => relSeed(),
     async run(c) {

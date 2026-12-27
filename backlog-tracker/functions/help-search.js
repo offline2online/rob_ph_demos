@@ -47,6 +47,7 @@
 const crypto = require("crypto");
 const { htmlToMarkdown } = require("./html-to-md");
 const feed = require("./faq-feed");
+const sourceGuard = require("./source-guard");
 
 const SEARCH_LIMIT_DEFAULT = 8;
 const SEARCH_LIMIT_MAX = 20;
@@ -206,10 +207,11 @@ function createHelpApi({ db, now = () => Date.now(), logger = null, rateMax = RA
   async function load() {
     const t = now();
     if (data && t - data.at < DATA_TTL_MS) return data;
-    const [artSnap, catSnap, relSnap] = await Promise.all([
+    const [artSnap, catSnap, relSnap, guard] = await Promise.all([
       db.collection("faqArticles").where("status", "==", "published").get(),
       db.collection("faqCategories").get(),
       db.collection("releases").get(),
+      sourceGuard.loadContext(db), // internal content never leaves here
     ]);
     const articles = []; const cats = {}; const releases = []; const catRows = []; const releaseRows = [];
     // Hidden from the website (an article's own hiddenFromWebsite, or its
@@ -217,7 +219,7 @@ function createHelpApi({ db, now = () => Date.now(), logger = null, rateMax = RA
     const catDocs = [];
     catSnap.forEach((d) => catDocs.push({ ...(d.data() || {}), id: d.id }));
     const hiddenCats = feed.hiddenCategoryIds(catDocs);
-    artSnap.forEach((d) => { const v = d.data() || {}; if (v.status === "published" && !feed.isHiddenFromWebsite(v, hiddenCats)) articles.push({ ...v, id: d.id }); });
+    artSnap.forEach((d) => { const v = d.data() || {}; if (v.status === "published" && !feed.isHiddenFromWebsite(v, hiddenCats, guard)) articles.push({ ...v, id: d.id }); });
     catDocs.forEach((v) => { if (hiddenCats.has(v.id)) return; cats[v.id] = { name: v.name || "", parentId: v.parentId || null }; catRows.push(feed.categoryRecord(v.id, v)); });
     relSnap.forEach((d) => { const v = d.data() || {}; releases.push({ id: d.id, name: v.name || "", version: v.version || null, status: v.status || "draft", order: Number(v.order) || 0 }); releaseRows.push(feed.releaseRecord(d.id, v)); });
     data = { at: t, articles, cats, releases, catRows, releaseRows };
