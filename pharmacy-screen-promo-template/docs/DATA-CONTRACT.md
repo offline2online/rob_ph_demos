@@ -385,7 +385,8 @@ them. `phCoreMockSchedules` holds the mock Personalisation Hub Core provider's c
 ### A location's own templates (`ownTemplates`)
 
 The templates a location makes itself (REQUIREMENTS.md item 48), one record per pharmacy (id = the pharmacy's id), read
-and written only by the config API. They are drafts: nothing here is in the published screen config.
+and written only by the config API. They are drafts: nothing here is in the published screen config until it is launched
+("Launched templates" below).
 
 ```json
 {
@@ -423,7 +424,7 @@ and written only by the config API. They are drafts: nothing here is in the publ
   decides. There are no timings in the data: the screen works them out (`js/own-templates.js` `effectTiming`), all copy on
   within 3 seconds. Designs saved before effects have neither and read as Fade in the layout's order.
 - **Every template plays 10 seconds.** At most 20 per location (409 `too-many-templates`).
-- **Images** in `media` that no saved template uses are removed: at once when replaced or when the last template using them is
+- **Images** in `media` that neither a saved nor a launched template uses are removed: at once when replaced or when the last template using them is
   deleted, after a day (or beyond 40) when they were uploaded and never saved. Deleting the pharmacy deletes them all.
 
 | Method | Path | |
@@ -434,6 +435,37 @@ and written only by the config API. They are drafts: nothing here is in the publ
 | POST | `/api/admin/pharmacies/{id}/template-images` | the image's bytes, at most 4 MB → `201 {imageId, url, width, height}` |
 
 Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
+
+### Launched templates (`ownLaunches`, `promo=own`)
+
+What a location has put on its screens (REQUIREMENTS.md item 50), one record per pharmacy (id = the pharmacy's id), in the
+order launched. It is a copy made at launch, so saving a draft never changes a screen:
+
+```json
+{ "templates": [{ "id": "9f…", "orientations": ["portrait", "landscape"], "design": { "…": "as above, images with url, width and height" },
+  "launchedAt": "…", "launchedBy": "…", "updatedAt": "…", "updatedBy": "…" }] }
+```
+
+The published screen config carries them as `own`, left out when there are none:
+`"own": [{ "id", "orientations", "design", "schedules"? }]`. No name and no who or when is published. Schedules are the
+location's for that template id ([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md)) and are published as they are saved.
+
+| Method | Path | |
+|---|---|---|
+| PUT | `…/templates/{templateId}/launch` | `{orientations: ["portrait", "landscape"]}`: launch the saved version; already launched, change its orientations only |
+| POST | `…/templates/{templateId}/launch/update` | Update on screens: publish the saved version (409 `not-launched`) |
+| DELETE | `…/templates/{templateId}/launch` | Take off screens |
+| GET | `/api/admin/own-templates` | Every location the person may see: `[{pharmacyId, templates: [{id, name, layout, launch, schedules}]}]` |
+
+PUT and POST take `If-Match` with the template's version. All answer the template, with `status` (`draft` or `launched`) and
+`launch` (`null`, or `{orientations, launchedAt, updatedAt, pending}`; `pending`: the saved design is not the one on the
+screens). Store users only for their own location (403). Audit log: entity `own-template`, actions `launch`,
+`change-orientation`, `update-on-screens`, `take-off-screens`. Deleting a launched template answers 409 `template-on-screens`;
+`own` as a promotion's promo ID answers 409 `reserved-promo-id`.
+
+**On the screen** (`pharmacy-screen/js/own-rotation.js`) `promo=own` plays one template per play, taking turns among those
+launched for its orientation and in schedule, else the Fallback. The turns are in the player's `localStorage` as
+`pharmacy-screen:own:<orientation>:<device>`: template ids, the one played longest ago first.
 
 ### Values managed in Personalisation Hub (`phFields`)
 

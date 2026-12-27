@@ -345,8 +345,10 @@ The page everyone lands on: which promotions are set up for a store's screens, a
   promotion's content.
 - **Closed** and **Seasonal** have no switch. Closed reads **Set in Personalisation Hub**, and Seasonal **By season
   dates**.
+- **Own templates**, under the promotions when the store has made any: **Live now**, **Scheduled** (and from when), **Ended**
+  or **Off**, with the orientation it was launched in. **Edit** opens the template ([Your templates](#your-templates)).
 - **Active is the store's own record of what it is running.** Personalisation Hub decides which promotion plays, and
-  when, so this page never says that one is playing.
+  when, so this page never says that one is playing. Live now, on a store's own template, means launched and in schedule.
 - **Edit** (under the three dots) opens the editor on that promotion. **Manage templates** opens the editor: the
   [pharmacy view](#pharmacy-view) for a store user, everything for an administrator. **← On your screens** at the top
   comes back.
@@ -406,7 +408,7 @@ in the link that is not their store shows "Access denied" ([PH-EMBED.md](PH-EMBE
 
 Every location can make its own templates, even if one is just an image. **Your templates** is at the top of the editor, for
 a store user and for an administrator with a location picked in Promo preview. Templates belong to that location only: no
-other store sees them. They are **drafts**: saving one does not put it on a screen.
+other store sees them. Saving one is a **draft**: it does not put it on a screen. **Launch** does.
 
 1. Click **New template** and pick a layout:
    - **Full-screen image**: one image, nothing else. Untick **Show logo** to leave the logo off.
@@ -426,6 +428,33 @@ other store sees them. They are **drafts**: saving one does not put it on a scre
 Under the three dots on a template: **Edit**, **Rename**, **Duplicate** and **Delete** (asks first; it can't be undone). A
 location can have 20 templates. Each plays for 10 seconds, in the location's own logo and colours. A template's layout can't be
 changed: make a new one instead. An administrator can open any location's templates and use **Download MP4** on a saved one.
+
+### Put a template on your screens
+
+1. Save it, then choose **Launch** (at the top of the template, or under its three dots).
+2. Tick **Portrait**, **Landscape** or both.
+3. Add schedules if it should only play at certain times ([Schedules](#schedules-for-one-pharmacy)). With none, it plays all the
+   time. Schedules are saved as you add them; they do not launch anything.
+4. Click **Launch**. Your screens have it within about 20 seconds.
+
+- **Several launched templates take turns**, one each time their campaign plays. With none live, your Fallback shows.
+- **Changes** you save to a launched template read "Changes not on screens" until you choose **Update on screens**.
+- **Orientation and schedules** (three dots) changes those; it takes effect as you save.
+- **Take off screens** stops it. The template and its schedules are kept. Take it off before you delete it.
+- The state is **Live now**, **Scheduled** (with the next start) or **Ended**. Live now means launched and in schedule:
+  Personalisation Hub decides which campaigns the screen plays.
+
+### Set up the campaign once (administrators)
+
+All launched templates, at every location, play in one campaign for each orientation. After this, launching needs no change in
+Personalisation Hub.
+
+1. In the full editor, pick a saved location, pick Portrait or Landscape on the preview and click **Copy experience URL** in
+   Your templates. The URL has `promo=own`.
+2. In Personalisation Hub, create a campaign for the stores' screens of that orientation. On its Creative tab, turn on
+   Experience URL and paste the URL in.
+3. Set the playback duration to **11 seconds** (a 10 second template plus one second). Save and activate the campaign.
+4. Do the same for the other orientation if you have screens that way up.
 
 ## Download MP4
 

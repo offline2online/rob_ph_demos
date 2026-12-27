@@ -1,17 +1,24 @@
 // The templates a location makes itself (REQUIREMENTS.md item 48, docs/USER-GUIDE.md → "Your templates"): the list with
-// New template and, under three dots, Edit, Rename, Duplicate and Delete; and the form that fills one in. The page's own
-// preview shows the template being filled in as it is, saved or not (editor.js asks for play()).
+// New template and, under three dots, Launch (or Update on screens, Orientation and schedules, Take off screens), Edit,
+// Rename, Duplicate and Delete; and the form that fills one in. The page's own preview shows the template being filled in
+// as it is, saved or not (editor.js asks for play()).
 //
-//   createOwnTemplates({ card, form, api, info, services, onChange }) -> { refresh, reset, leave, open, play, saved }
+//   createOwnTemplates({ card, form, api, info, services, onChange, copyText })
+//     -> { refresh, reset, leave, open, openTemplate, drawStates, play, saved }
 //
-// info(): null for nothing to show (the master template, an unsaved location), else {pharmacyId, primary}.
+// info(): null for nothing to show (the master template, an unsaved location), else {pharmacyId, admin, store(),
+// sampleHours, campaignUrl}: store() is what the preview is drawn with, for the state on the store's clock; campaignUrl is
+// the standing campaign's address, for administrators only ('' hides it).
 // services(): the service library of the location's business type, grouped: [{category, services}].
 // onChange(what): 'draft' when the template on the preview changed, 'effect' when a text effect or its order did (the
 // preview plays again from the start), 'open' when the form opened or closed.
 // The layouts, their text blocks and limits come from the server with the list, which decides what may be saved.
 
 import { esc } from '../../js/tokens.js';
-import { ownPlay, ownImageBox, coverRect, cropView, cropFor, EFFECTS, blockSequence } from '../../js/own-templates.js';
+import { ownPlay, ownImageBox, coverRect, cropView, cropFor, EFFECTS, blockSequence, OWN_SECONDS } from '../../js/own-templates.js';
+import { evaluateSchedules } from '../../js/schedule.js';
+import { createSchedules, changeText } from './schedules.js';
+import { playbackSeconds } from './model.js';
 import { pt, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import { prepareImage } from './image-prep.js';
@@ -27,17 +34,37 @@ function withEffects(design) {
   return d;
 }
 
-export function createOwnTemplates({ card, form, api, info, services, onChange }) {
+export const orientationText = (list) => (list.length > 1 ? 'Portrait and landscape' : list[0] === 'landscape' ? 'Landscape' : 'Portrait');
+const LIVE_HELP = 'Live now means it is launched and in schedule. Personalisation Hub decides which campaigns the screen plays.';
+/** A template's state on the screens, as the screen itself works it out: {key, label, tone, more, pending}. */
+export function screenState(t, store) {
+  if (!t.launch) return { key: 'off', label: 'Off', tone: '', more: '', pending: false };
+  const r = evaluateSchedules(t.schedules, store || {}, new Date());
+  const [label, tone] = { live: ['Live now', 'on'], scheduled: ['Scheduled', 'wait'], ended: ['Ended', ''] }[r.state];
+  return { key: r.state, label, tone, more: r.state === 'scheduled' ? changeText(r, store && store.tz) : '', pending: t.launch.pending };
+}
+export const stateHtml = (s) => `<span class="dot ${s.tone}"></span><b>${s.label}</b>${s.more ? `<span class="ow-more">${esc(s.more)}</span>` : ''}`;
+export const templateIcon = (layout) => LAYOUT_ICON[layout] || 'dashboard';
+
+export function createOwnTemplates({ card, form, api, info, services, onChange, copyText }) {
   const L = { key: '', data: null, error: '' };
   let seq = 0;
   let E = null; // the form: {pharmacyId, id, version, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
   const $ = (id) => document.getElementById(id);
 
-  card.innerHTML = `<div class="sc-head"><h2 class="sect" id="owH">Your templates <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your templates" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Templates made for this location only. They are drafts: saving one does not put it on a screen. Each plays for 10 seconds.</span></span></h2>
+  card.innerHTML = `<div class="sc-head"><h2 class="sect" id="owH">Your templates <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your templates" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Templates made for this location only. Saving one changes no screen: launch it, or choose Update on screens. Each plays for 10 seconds, taking turns. ${LIVE_HELP}</span></span></h2>
       <button type="button" id="owNew"><span class="ms">add</span>New template</button></div>
     <span class="hint" id="owCount" role="status"></span>
     <div class="pf-own ow-list" id="owList" hidden></div>
     <span class="hint err" id="owErr" role="alert" hidden></span>
+    <div id="owCp" hidden><div class="cprow"><div class="cpwrap"><button type="button" id="owCpUrl" aria-describedby="owCpTip"><span class="ms">link</span><span id="owCpTx">Copy experience URL</span></button><div class="cptip" id="owCpTip" role="tooltip"></div></div>
+      <span class="pbdur">Playback duration: <b id="owCpSecs">${playbackSeconds(OWN_SECONDS)}s</b><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="How to set up the campaign for these templates" aria-describedby="owCpHelp">info</span><span class="infotip" id="owCpHelp" role="tooltip">One campaign plays every launched template, at every location. Set it up once for each orientation. In Personalisation Hub, open the campaign's Creative tab, turn on Experience URL and paste this URL in. Set the playback duration to ${playbackSeconds(OWN_SECONDS)} seconds, then save and activate it. The URL is for the orientation on the preview.</span></span></span></div>
+      <input type="text" id="owCpField" class="cpfield" readonly hidden aria-label="Experience URL for launched templates"></div>
+    <dialog id="owLaunch" class="sc-dlg ow-launch" aria-labelledby="owLaunchT"><div class="dlg-h"><h2 id="owLaunchT"></h2></div>
+      <div class="dlg-b"><div class="ow-ors" role="group" aria-labelledby="owOrL"><span id="owOrL"><i class="req">*</i> Orientation</span>${SIDES.map(([o, name]) => `<label class="chk"><input type="checkbox" id="owOr-${o}">${name}</label>`).join('')}</div>
+        <section class="slot sc" id="owSched" aria-labelledby="osH"></section>
+        <span class="hint err" id="owLaunchErr" role="alert" hidden></span></div>
+      <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="button" class="primary" id="owLaunchOk"></button></div></dialog>
     <dialog id="owPick" class="sc-dlg" aria-labelledby="owPickT"><div class="dlg-h"><h2 id="owPickT">New template</h2></div>
       <div class="dlg-b" id="owLayouts" role="group" aria-label="Pick a layout"></div>
       <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button></div></dialog>
@@ -53,7 +80,8 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   guard.innerHTML = `<div class="dlg-h"><h2 id="owLeaveT">Discard your changes?</h2></div><div class="dlg-b"><span>This template has changes that are not saved.</span></div>
     <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Keep editing</button><button type="button" class="primary danger" id="owLeaveOk">Discard</button></div>`;
   document.body.append(guard);
-  for (const d of [...card.querySelectorAll('dialog'), guard]) d.querySelector('[data-close]').onclick = () => d.close();
+  document.body.append($('owLaunch')); // opened from the form too, while the card is hidden
+  for (const d of [...card.querySelectorAll('dialog'), $('owLaunch'), guard]) d.querySelector('[data-close]').onclick = () => d.close();
 
   const say = (el, m) => { el.textContent = m || ''; el.hidden = !m; };
   const layoutOf = (id) => ((L.data && L.data.layouts) || []).find((l) => l.id === id) || { id, name: id, blocks: [] };
@@ -66,6 +94,9 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     form.hidden = !i || !E;
     if (!i) return;
     closeMenu();
+    $('owCp').hidden = !i.campaignUrl;
+    $('owCpTip').textContent = i.campaignUrl || '';
+    const store = d && d.templates.some((t) => t.launch) ? i.store() : null;
     const n = d ? d.templates.length : 0;
     $('owNew').disabled = !d || n >= d.limit;
     $('owNew').title = d && n >= d.limit ? `You have ${d.limit} templates, the most a location can have. Delete one to make room.` : '';
@@ -73,12 +104,32 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     say($('owErr'), L.error);
     $('owList').hidden = !n;
     $('owList').innerHTML = !d ? '' : d.templates.map((t) => `<div class="ow-row" data-id="${esc(t.id)}">
-        <button type="button" class="ow-open" data-act="edit"><span class="ms" aria-hidden="true">${LAYOUT_ICON[t.design.layout] || 'dashboard'}</span><span class="ow-nm">${esc(t.name)}</span></button>
-        <span class="hint">${esc(layoutOf(t.design.layout).name)}</span><span class="pill">Draft</span>
+        <button type="button" class="ow-open" data-act="edit"><span class="ms" aria-hidden="true">${templateIcon(t.design.layout)}</span><span class="ow-nm">${esc(t.name)}</span></button>
+        ${t.launch && t.launch.pending ? '<span class="ow-pend">Changes not on screens</span>' : `<span class="hint">${esc(layoutOf(t.design.layout).name)}</span>`}${pillHtml(t, store)}
         <div class="pf-more"><button type="button" class="pf-dots" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(t.name)}" title="More actions"><span class="ms">more_horiz</span></button>
-          <div class="pf-menu" role="menu" hidden>${[['edit', 'edit_square', 'Edit'], ['rename', 'edit_note', 'Rename'], ['duplicate', 'content_copy', 'Duplicate'], ['delete', 'delete', 'Delete']].map(([act, icon, label]) => `<button type="button" role="menuitem" data-act="${act}"${act === 'duplicate' && n >= d.limit ? ' disabled' : ''}><span class="ms">${icon}</span>${label}</button>`).join('')}</div></div>
+          <div class="pf-menu" role="menu" hidden>${[...screenActs(t), ['edit', 'edit_square', 'Edit'], ['rename', 'edit_note', 'Rename'], ['duplicate', 'content_copy', 'Duplicate'], ['delete', 'delete', 'Delete']].map(([act, icon, label]) => `<button type="button" role="menuitem" data-act="${act}"${act === 'duplicate' && n >= d.limit ? ' disabled' : act === 'delete' && t.launch ? ' disabled title="Take it off the screens first."' : ''}><span class="ms">${icon}</span>${label}</button>`).join('')}</div></div>
       </div>`).join('');
   }
+
+  const pillHtml = (t, store) => {
+    if (!t.launch) return '<span class="pill">Draft</span>';
+    const s = screenState(t, store);
+    return `<span class="pill ow-st" title="${esc([s.more && `${s.label} ${s.more}.`, `${orientationText(t.launch.orientations)}.`, LIVE_HELP].filter(Boolean).join(' '))}">${stateHtml(s)}</span>`;
+  };
+  const screenActs = (t) => (!t.launch ? [['launch', 'cast', 'Launch']]
+    : [...(t.launch.pending ? [['update', 'sync', 'Update on screens']] : []), ['launch', 'calendar_month', 'Orientation and schedules'], ['off', 'tv_off', 'Take off screens']]);
+  /** The states again, in place: the time moved on, or the store's data arrived. */
+  function drawStates() {
+    const i = info();
+    if (!i || !L.data || !L.data.templates.some((t) => t.launch)) return;
+    const store = i.store();
+    for (const el of card.querySelectorAll('.ow-row')) {
+      const t = L.data.templates.find((x) => x.id === el.dataset.id), pill = el.querySelector('.ow-st');
+      if (t && pill) pill.outerHTML = pillHtml(t, store);
+    }
+    drawTop();
+  }
+  setInterval(() => { if (card.offsetParent || form.offsetParent) drawStates(); }, 15000);
 
   /** Load the location on screen; `force` reads it again. */
   async function refresh(force = false) {
@@ -127,14 +178,72 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     const t = act && L.data.templates.find((x) => x.id === row.dataset.id);
     if (!t) return;
     closeMenu();
-    ({ edit: () => start(t), rename: () => askName(t), duplicate: () => duplicate(t), delete: () => askDelete(t) })[act.dataset.act]();
+    ({ launch: () => askLaunch(t), update: () => onScreens(() => api.updateOwnTemplateOnScreens(L.key, t.id, t.version)), off: () => onScreens(() => api.takeOwnTemplateOff(L.key, t.id)), edit: () => start(t), rename: () => askName(t), duplicate: () => duplicate(t), delete: () => askDelete(t) })[act.dataset.act]();
   };
 
   /** Take a saved template into the list. */
   function take(t) {
-    const at = L.data.templates.findIndex((x) => x.id === t.id);
-    if (at < 0) L.data.templates.push(t); else L.data.templates[at] = t;
+    const at = L.data.templates.findIndex((x) => x.id === t.id), was = L.data.templates[at];
+    if (at < 0) L.data.templates.push(t); else L.data.templates[at] = { ...t, schedules: was.schedules };
   }
+
+  // ── on the screens ───────────────────────────────────────────────────
+  /** Update on screens and Take off screens: from the row's menu, or the open form. */
+  let sending = false;
+  async function onScreens(run) {
+    if (sending) return;
+    const key = L.key;
+    let failed = '';
+    sending = true; drawTop();
+    try { const t = await run(); if (here(key)) take(t); } catch (e) { failed = e.message; }
+    sending = false;
+    if (!here(key)) return;
+    L.error = failed;
+    if (E) say($('owfErr'), failed);
+    draw(); drawTop();
+  }
+
+  let launching = null; // the template in the Launch dialog
+  const schedules = createSchedules({
+    root: $('owSched'), api, prefix: 'os',
+    help: 'Schedules restrict when this plays; they do not launch it. It plays when any one of them matches, on the store\'s own clock, and always when there are none. A change here takes effect at once on a launched template.',
+    info: () => {
+      const i = info();
+      return i && launching ? { pharmacyId: L.key, templateId: launching.id, name: launching.name, admin: false, store: i.store(), sampleHours: i.sampleHours, activated: !!launching.launch, offText: 'Not launched yet. A schedule does not launch it.' } : null;
+    },
+    onChange: (list, { templateId }) => {
+      const t = L.data && L.data.templates.find((x) => x.id === templateId);
+      if (t) { t.schedules = list; draw(); drawTop(); }
+    },
+  });
+  const picked = () => SIDES.map(([o]) => o).filter((o) => $(`owOr-${o}`).checked);
+  function askLaunch(t) {
+    launching = t;
+    $('owLaunchT').textContent = t.launch ? `${t.name}: orientation and schedules` : `Launch ${t.name}`;
+    $('owLaunchOk').textContent = t.launch ? 'Save' : 'Launch';
+    for (const [o] of SIDES) $(`owOr-${o}`).checked = !t.launch || t.launch.orientations.includes(o);
+    $('owLaunchOk').disabled = false;
+    say($('owLaunchErr'), '');
+    $('owLaunch').showModal();
+    schedules.refresh(true);
+  }
+  for (const [o] of SIDES) $(`owOr-${o}`).onchange = () => { $('owLaunchOk').disabled = !picked().length; };
+  $('owLaunchOk').onclick = () => act($('owLaunch'), $('owLaunchOk'), $('owLaunchErr'), async (key) => {
+    const t = await api.launchOwnTemplate(key, launching.id, picked(), launching.version);
+    return () => { take(t); drawTop(); };
+  });
+
+  let cpTimer = 0;
+  $('owCpUrl').onclick = async () => {
+    const url = (info() || {}).campaignUrl, f = $('owCpField');
+    if (!url) return;
+    const ok = await copyText(url);
+    f.value = url; f.hidden = ok;
+    if (ok) $('owCpUrl').focus(); else { f.focus(); f.select(); }
+    $('owCpTx').textContent = ok ? 'Copied' : 'Copy the URL below';
+    clearTimeout(cpTimer);
+    cpTimer = setTimeout(() => { $('owCpTx').textContent = 'Copy experience URL'; }, ok ? 1600 : 4000);
+  };
 
   async function duplicate(t) {
     const key = L.key;
@@ -237,12 +346,25 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     $('owfState').classList.toggle('warn', d && !busy);
     bar.disabled = !d || busy;
     $('owfCancel').disabled = !d || E.saving;
+    drawTop();
+  }
+  /** The form's first row: the state on the screens and what can be done about it. It uses what is saved. */
+  function drawTop() {
+    const el = E && $('owfTop'), i = info();
+    if (!el || !i) return;
+    const t = E.id && L.data && L.data.templates.find((x) => x.id === E.id), wait = !t ? 'Save this template first.' : dirty() || E.busy.size ? 'Save your changes first.' : '';
+    const button = (id, icon, label, primary) => `<button type="button" id="${id}"${primary ? ' class="primary"' : ''}${wait || sending ? ' disabled' : ''}${wait ? ` title="${wait}"` : ''}><span class="ms">${icon}</span>${label}</button>`;
+    const html = `${t && t.launch && t.launch.pending ? '<span class="ow-pend">Changes not on screens</span>' : ''}${t ? pillHtml(t, t.launch ? i.store() : null) : '<span class="pill">Draft</span>'}${!t || !t.launch ? button('owfLaunch', 'cast', 'Launch') : t.launch.pending ? button('owfUpdate', 'sync', 'Update on screens') : ''}`;
+    if (el.dataset.html === html) return;
+    el.dataset.html = html; el.innerHTML = html;
+    if ($('owfLaunch')) $('owfLaunch').onclick = () => askLaunch(t);
+    if ($('owfUpdate')) $('owfUpdate').onclick = () => onScreens(() => api.updateOwnTemplateOnScreens(L.key, t.id, t.version));
   }
 
   function drawForm() {
     const l = layoutOf(E.design.layout), d = E.design;
     const svc = l.service ? serviceField() : '';
-    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>Your templates</button><span class="pill">Draft</span></div>
+    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>Your templates</button><div class="ow-topr" id="owfTop"></div></div>
       <div class="sect"><span>${esc(l.name)}</span></div>
       <label class="f"><span><i class="req">*</i> Name</span><input id="owfName" maxlength="80" autocomplete="off" value="${esc(E.name)}"></label>
       ${svc}
@@ -399,7 +521,13 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   }
 
   return {
-    refresh, reset, leave,
+    refresh, reset, leave, drawStates,
+    /** Open a saved template's form (Edit on On your screens). */
+    async openTemplate(id) {
+      await refresh(true);
+      const t = L.data && L.data.templates.find((x) => x.id === id);
+      if (t) start(t);
+    },
     get open() { return !!E; },
     /** Whether the open template has copy whose effects can be played again. */
     get effects() { return !!E && blockSequence(E.design).length > 0; },
