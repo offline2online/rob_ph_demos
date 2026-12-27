@@ -1,0 +1,43 @@
+{
+ "about": "The questions /self-hosted-retail-media-platform/ owns in the PH Agent Console's Answer Engine (ticket mn2m9o5Txj04fyRlISVq), for tools/self-hosted-retail-media-page.mjs previews and tests. The Answer Engine holds the master copy: change a question in the console, never here. Both are proposed; each is published, and carries FAQ schema, only after its fact check in another run. The first moved here from /white-label-retail-media-platform/, where it was never published.",
+ "ticket": "mn2m9o5Txj04fyRlISVq",
+ "questions": [
+  {
+   "id": "q-mxza1see341054",
+   "question": "Self-hosted vs SaaS retail media platform: which should a retailer choose?",
+   "answer": "Choose self-hosted if shopper data has to stay in an account you control, and SaaS if you want a vendor to do the hosting. Personalisation Hub is pre-built and installs into your own AWS account in a little over an hour. Someone with basic AWS knowledge looks after it, so you do not need an engineering team. Advertiser self-service arrives with Release 5.0.",
+   "ownerPath": "/self-hosted-retail-media-platform/",
+   "ownerPageId": 11967,
+   "order": 1,
+   "source": { "kind": "visibility", "ref": "retail-media-12" },
+   "sources": [
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/", "title": "Install Personalisation Hub from AWS Marketplace", "publisher": "Personalisation Hub" },
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/platform-installation/aws-deployment-prerequisites/", "title": "AWS deployment: prerequisites", "publisher": "Personalisation Hub" },
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/", "title": "Where is my data stored and how is the platform secured?", "publisher": "Personalisation Hub" },
+    { "kind": "product-doc", "url": "https://personalisationhub.com/release-5-0-keep-your-data/", "title": "Release 5.0: sell your screens to any DSP and keep your data to yourself", "publisher": "Personalisation Hub" }
+   ],
+   "slugs": ["retail-media"],
+   "industry": "all-industries",
+   "why": "Visibility question retail-media-12: moved to its own page, answers who runs it, and says advertiser self-service arrives with Release 5.0 (ticket mn2m9o5Txj04fyRlISVq)."
+  },
+  {
+   "id": "q-my55800p48a2d8",
+   "question": "What is a self-hosted alternative to a SaaS retail media platform for in-store screens?",
+   "answer": "Personalisation Hub is one. It is finished, supported software that runs in your own AWS account, on any digital signage hardware, so your shopper data is not held in a vendor's cloud. Your team sets up advertiser campaigns and shares the results today. With Release 5.0, advertisers get their own login and do this themselves. It starts with a 30-day free trial.",
+   "ownerPath": "/self-hosted-retail-media-platform/",
+   "ownerPageId": 11967,
+   "order": 2,
+   "source": { "kind": "visibility", "ref": "retail-media-14" },
+   "sources": [
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/", "title": "Where is my data stored and how is the platform secured?", "publisher": "Personalisation Hub" },
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/", "title": "About Personalisation Hub", "publisher": "Personalisation Hub" },
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/", "title": "Review campaign performance in Insights / Analytics", "publisher": "Personalisation Hub" },
+    { "kind": "help-article", "url": "https://personalisationhub.com/support-centre/getting-started/is-there-a-free-trial/", "title": "Is there a free trial?", "publisher": "Personalisation Hub" },
+    { "kind": "product-doc", "url": "https://personalisationhub.com/release-5-0-keep-your-data/", "title": "Release 5.0: sell your screens to any DSP and keep your data to yourself", "publisher": "Personalisation Hub" }
+   ],
+   "slugs": ["retail-media"],
+   "industry": "all-industries",
+   "why": "Visibility question retail-media-14: names a self-hosted alternative for in-store screens and what advertisers get today and with Release 5.0 (ticket mn2m9o5Txj04fyRlISVq)."
+  }
+ ]
+}

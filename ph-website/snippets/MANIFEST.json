@@ -292,8 +292,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 9372,
-        "sha256": "f0d92e72a032e4f13199358facf2b467f7086a405bbbae0c6811e58404172ba4"
+        "bytes": 9428,
+        "sha256": "c44eb75b01754eceed65ec87691f16faa3cc87c2fe90ade806c24a6ac31bbd48"
       },
       {
         "name": "md.php",
@@ -369,6 +369,11 @@
         "name": "signage-angles.php",
         "bytes": 33273,
         "sha256": "051eeff2a92c66422ba16a4b0418834ab28c818144771a57462bdba84a1c1e64"
+      },
+      {
+        "name": "self-hosted-retail-media.php",
+        "bytes": 18268,
+        "sha256": "be2fd44f8c442ec3073833197f0475b0e9f2d2493ebde38e4fed7fd6e706bfc5"
       },
       {
         "name": "signage-answers.php",

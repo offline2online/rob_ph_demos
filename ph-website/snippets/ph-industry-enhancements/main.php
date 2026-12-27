@@ -25,6 +25,7 @@ require_once __DIR__ . '/cta.php';
 require_once __DIR__ . '/alternatives.php';
 require_once __DIR__ . '/signage-platforms.php';
 require_once __DIR__ . '/signage-angles.php';
+require_once __DIR__ . '/self-hosted-retail-media.php';
 require_once __DIR__ . '/calculators-wp.php';
 require_once __DIR__ . '/home-industries.php';
 require_once __DIR__ . '/legacy-copy.php';
