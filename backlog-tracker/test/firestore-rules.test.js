@@ -1215,6 +1215,7 @@ async function main() {
   for (const [field, value] of Object.entries({
     ownershipCheck: { key: "k", state: "predicted", paths: ["x.js"], split: [] }, splitFrom: { itemId: "x", title: "y" },
     requiredByItemIds: ["x"], ownershipStray: { round: 0, parts: [] }, landedPaths: ["x.js"],
+    sliceGroup: { id: "x", slice: 1, of: 2, itemIds: ["x", "y"] },
   })) {
     await check(`A human editor CANNOT write ${field}`, "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
     await check(`An admin CANNOT write ${field}`, "deny", () => setDoc(doc(as(HUMAN), "backlogItems/i1"), { [field]: value }, { merge: true }));

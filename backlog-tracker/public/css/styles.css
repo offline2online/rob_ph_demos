@@ -460,6 +460,9 @@ body {
 }
 .card-group-icon { font-size: 15px; }
 .card-group-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-group-head-slices { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+.card-group-head-slices .card-group-label { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.card-group-count[data-level="alert"] { color: var(--warning); }
 .card-group-count {
   background: var(--bg); border-radius: 9999px; padding: 1px 8px; flex-shrink: 0;
 }

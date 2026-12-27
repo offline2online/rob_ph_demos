@@ -506,6 +506,19 @@ const SECRETS = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", 
     assert.deepStrictEqual(upd2, { dependsOnSource: "manual" });
   });
 
+  await test("intake: waiting for a ticket that was cut into slices is waiting for all of them, however it was asked for", async () => {
+    const [H, S, W] = ["A0000000000000000000", "S0000000000000000000", "B0000000000000000000"];
+    const sliceGroup = { id: H, itemIds: [H, S] };
+    const db = makeFakeDb({ backlogItems: { [H]: t(H, { title: "Ticket A is the first one", sliceGroup }), [S]: t(S, { sliceGroup, desc: desc({ deps: `Builds after ${H}` }) }), [W]: t(W, { desc: desc({ deps: "Ticket A is the first one" }) }) } });
+    const mod = loadIndex(db, SECRETS);
+    assert.deepStrictEqual((await intake(db, mod, W)).dependsOnItemIds, [H, S]);
+    const cur = db.__state.backlogItems[W];
+    db.__state.backlogItems[W] = { ...cur, dependsOnItemIds: [H], dependsOnSource: "manual" };
+    assert.deepStrictEqual((await intake(db, mod, W, { ...cur, dependsOnItemIds: [] })).dependsOnItemIds, [H, S], "picked by hand");
+    assert.strictEqual(await intake(db, mod, W, { ...db.__state.backlogItems[W] }), null);
+    assert.deepStrictEqual((await intake(db, mod, S)).dependsOnItemIds, [H], "a slice waits only for the one it needs");
+  });
+
   await test("cross-board: a Staff Kanban ticket holds an agent ticket until it is Completed (yrjTyVBTfy09asCsoxqN)", async () => {
     assert.ok(bo.isKanbanKey("PH-343") && bo.isKanbanKey("ph-3") && !bo.isKanbanKey("A0000000000000000000"));
     const open = bo.kanbanDependency("PH-343", { title: "Rob's setup step", status: "in-progress" });

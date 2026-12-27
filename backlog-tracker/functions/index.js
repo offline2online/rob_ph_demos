@@ -668,8 +668,10 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     // in case one was moved/deleted since it was selected); anything else
     // (unset, null, or an empty array) keeps the original "notify
     // everything currently in Backlog" behavior.
-    if (Array.isArray(after.notifyItemIds) && after.notifyItemIds.length > 0) {
-      const wantedIds = new Set(after.notifyItemIds);
+    // One slice of a ticket sends the slices nobody has sent yet with it.
+    const askedIds = Array.isArray(after.notifyItemIds) ? buildOrder.withUnsentSlices(after.notifyItemIds, allBacklog) : [];
+    if (askedIds.length > 0) {
+      const wantedIds = new Set(askedIds);
       items = items.filter((i) => wantedIds.has(i.id));
       // An automatic retry asked for before a ticket was given a new time, or paused, must not
       // start it early: every scheduled start clears the time first. A person's own click may.
@@ -699,7 +701,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     // says so on the card when the click named it); an owner with no personal
     // Routine gets nothing fired rather than the shared token. Worked out
     // before the build order, so a refused ticket is never queued or held.
-    const namedIds = Array.isArray(after.notifyItemIds) && after.notifyItemIds.length ? new Set(after.notifyItemIds) : null;
+    const namedIds = askedIds.length ? new Set(askedIds) : null;
     let ownerPlan = ownerFiring.planOwnedBuild(items, {
       requesterEmail: after.notifyRequestedByEmail,
       automatic: ownerFiring.isAutomaticBuildRequest(after),
@@ -838,7 +840,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
         return;
       }
       // Say why on the board rather than looking like the click did nothing.
-      const wanted = Array.isArray(after.notifyItemIds) && after.notifyItemIds.length > 0 ? new Set(after.notifyItemIds) : null;
+      const wanted = askedIds.length > 0 ? new Set(askedIds) : null;
       const blockedInScope = allBacklog.filter((i) => isBlocked(i) && (!wanted || wanted.has(i.id)));
       if (blockedInScope.length > 0) {
         await db.collection("projects").doc(event.params.projectId).set({
@@ -2583,6 +2585,15 @@ async function runDependencyIntake(event, db = getFirestore()) {
       upd.dependsOnSource = accepted.length ? merged.source : (merged.source === "intake" ? null : merged.source);
     }
   }
+  // A ticket that was cut into slices is done when all of them are, so waiting for it
+  // is waiting for each (functions/ownership.js → planSlices).
+  const waits = upd.dependsOnItemIds || ids;
+  if (waits.length && (!before || upd.dependsOnItemIds || !sameIdList(before.dependsOnItemIds, after.dependsOnItemIds))) {
+    const named = waits.filter((id) => !buildOrder.isKanbanKey(id));
+    const docs = new Map((named.length ? await db.getAll(...named.map((id) => db.collection("backlogItems").doc(id))) : []).map((snap) => [snap.id, snap.exists ? snap.data() : null]));
+    const every = buildOrder.withSlices(waits, (id) => docs.get(id), selfId);
+    if (!sameIdList(every, waits)) upd.dependsOnItemIds = every;
+  }
   if (!Object.keys(upd).length) return null;
   if ("dependsOnSource" in upd && upd.dependsOnSource === (after.dependsOnSource || null) && !("dependsOnItemIds" in upd)) return null;
   await event.data.after.ref.update(upd);
@@ -2598,7 +2609,7 @@ async function runOwnershipCheck(event, db = getFirestore()) {
   if (!ownership.needsOwnershipCheck(event.data?.after?.data())) return null;
   try {
     const out = await ownership.runOwnershipIntake({ db, FieldValue, itemId: event.params.itemId });
-    if (out && (out.split.length || out.queuedAfter)) logger.info("Ownership check at intake", { itemId: event.params.itemId, split: out.split.map((s) => s.itemId), queuedAfter: out.queuedAfter ? out.queuedAfter.itemId : null });
+    if (out && (out.split.length || out.queuedAfter || out.slices.length || out.keptWhole)) logger.info("Ownership check at intake", { itemId: event.params.itemId, split: out.split.map((s) => s.itemId), slices: out.slices.map((s) => s.itemId), keptWhole: out.keptWhole, queuedAfter: out.queuedAfter ? out.queuedAfter.itemId : null });
     return out;
   } catch (err) {
     logger.error("Ownership check failed; the ticket stays as filed", { itemId: event.params.itemId, error: err instanceof Error ? err.message : String(err) });
