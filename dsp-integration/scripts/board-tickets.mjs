@@ -1,6 +1,7 @@
 /* Move this project's tickets on the Prototype Backlog board.
 
      npm run board:tickets                              # what is where (no writes)
+     npm run board:tickets -- --help                    # the options (needs no key)
      npm run board:tickets -- --from ready-for-testing --to ready-to-publish --yes
      npm run board:tickets -- --ticket <id> --preview <url> --to ready-for-testing --yes
      npm run board:tickets -- --ticket <id> --deploy-commit <sha> --yes
@@ -10,6 +11,7 @@
      npm run board:tickets -- --project <id> --ticket <id> --to ready-to-publish --yes
      npm run board:tickets -- --project <id> --notify <ticket id|all> --yes   # start a build (Notify Claude)
      npm run board:tickets -- --ticket <id> --deploy-commit <sha on main> --to published-live --yes
+     npm run board:tickets -- --ticket <id> --to backlog --cause <cause> --reason "<what failed>" --yes   # send back
 
    Why this exists: the board's MCP connector deliberately refuses status
    writes ("moving a ticket through testing and deployment stays on the
@@ -52,10 +54,16 @@
        ancestor of origin/main, or a commit there carries "Backlog item: <id>".
      - --to ready-to-publish works from Ready for Testing only; it records
        approvedAt / approvedVia and a note, and locks the train.
-     - --to backlog from a train card also writes revertRequested and
-       rebuildAfterRevert (Failed testing: reverted, then rebuilt); with
-       --reason "<what failed>" it records lastFailureReason and the note.
-       --to archived is refused for a train card.
+     - --to backlog from Ready for Testing or Approved is a send-back and
+       needs a cause: --cause <cause>, or --reason "<cause>: <what failed>"
+       (dsp-board.yml's reason input). --cause wins if both are given. The
+       causes: code-wrong, docs-wrong, packaging-wrong, ticket-unclear,
+       ticket-conflict, unrelated-test, pipeline-fault. With none, or an
+       unknown one, it is refused. It records lastFailureReason and a note
+       (one cause and reason for every card in the run), and for a card with
+       a deployCommit writes revertRequested and rebuildAfterRevert (Failed
+       testing: reverted, then rebuilt).
+     - --to archived is refused for a train card.
      - --notify refuses blocked tickets and a locked train ("Click Ready for
        Dev once the train has merged"); --force overrides the lock only.
    Notes are appended with one atomic :commit write, never read and rewritten.
@@ -67,7 +75,7 @@
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { parseTicketBatch } from './lib/ticket-batch.mjs'
-import { cardWrite, checkMove, checkNotify, noteAppendWrite, relinkPlan, toFields } from './lib/board-rules.mjs'
+import { cardWrite, checkMove, checkNotify, noteAppendWrite, relinkPlan, SEND_BACK_CAUSES, toFields } from './lib/board-rules.mjs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -91,6 +99,41 @@ const STATUSES = {
 const args = process.argv.slice(2)
 const flag = (n) => args.includes(n)
 const value = (n) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined)
+
+if (flag('--help')) {
+  console.log(`Move this project's tickets on the Prototype Backlog board.
+
+  npm run board:tickets -- [options]      with no options: what is where, no writes
+
+Moving tickets
+  --ticket <id>             one ticket
+  --from <status>           every ticket in that status
+  --tickets "<id>[:status][@sha], ..."   several tickets in one run
+  --to <status>             ${Object.keys(STATUSES).join(', ')}
+  --preview <url>           set the ticket's test link
+  --deploy-commit <sha>     the ticket's commit on the train branch
+  --yes                     write; without it nothing is written
+
+Sending a ticket back (--to backlog from Ready for Testing or Approved)
+  A send-back needs a cause. Give it either way:
+    --cause <cause> [--reason "<what failed>"]
+    --reason "<cause>: <what failed>"
+  --cause wins if both are given. The causes:
+${Object.entries(SEND_BACK_CAUSES).map(([k, label]) => `    ${k.padEnd(17)} ${label}`).join('\n')}
+  With no cause, or an unknown one, nothing is written.
+
+The project and its train
+  --project <id>            another project (default: Display Types & DSP Integration)
+  --inspect                 why a Backlog card isn't building; read-only
+  --notify <id|all>         start a build; --force overrides a locked train
+  --deploy-branch <branch>  set the project's deploy branch
+  --train-ready             mark the train ready to merge
+  --relink-prototype <sha> [--branch <branch>]   re-point test links to a commit
+
+Needs BOARD_API_KEY in .env. The rules each move follows are at the top of
+scripts/board-tickets.mjs.`)
+  process.exit(0)
+}
 
 const env = (name) => {
   if (process.env[name]) return process.env[name]
@@ -179,8 +222,10 @@ function planMoves(requests) {
   const plans = []
   const problems = []
   let exitCode = 1
+  /* --cause with nothing after it is an unknown cause, not a missing flag. */
+  const cause = flag('--cause') ? value('--cause') ?? '' : undefined
   for (const r of requests) {
-    const res = checkMove({ card: r.card, to: r.to, deployCommit: r.deployCommit, git, project, actor, reason: value('--reason') })
+    const res = checkMove({ card: r.card, to: r.to, deployCommit: r.deployCommit, git, project, actor, reason: value('--reason'), cause })
     if (!res.ok) { problems.push(res.message); if (res.exitCode === 2) exitCode = 2; continue }
     plans.push({ ...r, plan: res })
   }

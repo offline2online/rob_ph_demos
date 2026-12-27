@@ -162,26 +162,71 @@ describe('status moves', () => {
     expect(r.lockTrain).toBe(true)
     expect(rules.checkMove({ card: card({ status: 'ready-for-testing' }), to: 'ready-to-publish', git, project }).fields.approvedVia).toBe('board-tickets.mjs (local run)')
   })
-  it('backlog from a train card adds revertRequested', () => {
-    const { git } = onBranch()
-    const r = rules.checkMove({ card: card({ status: 'ready-for-testing', deployCommit: FULL }), to: 'backlog', git, project })
-    expect(r.fields.revertRequested).toBe(true)
-    expect(r.notes).toHaveLength(1)
-    expect(rules.checkMove({ card: card({ status: 'ready-for-testing' }), to: 'backlog', git, project }).fields.revertRequested).toBeUndefined()
-  })
-  it('backlog from a train card is rebuilt after the revert, with the reason as lastFailureReason', () => {
-    const { git } = onBranch()
-    const plain = rules.checkMove({ card: card({ status: 'ready-for-testing', deployCommit: FULL }), to: 'backlog', git, project })
-    expect(plain.fields.rebuildAfterRevert).toBe(true)
-    expect(plain.fields.lastFailureReason).toBeUndefined()
-    const r = rules.checkMove({ card: card({ status: 'ready-for-testing', deployCommit: FULL }), to: 'backlog', git, project, reason: ' DSP filter does not narrow the totals ', now: '2026-10-26T02:00:00Z' })
-    expect(r.fields.lastFailureReason).toEqual({ category: "Doesn't work as described", text: 'DSP filter does not narrow the totals', action: 'failed-testing', at: { timestamp: '2026-10-26T02:00:00Z' } })
-    expect(r.notes).toEqual(["Failed testing [Doesn't work as described]: DSP filter does not narrow the totals"])
-    // Written as a Firestore map, with its timestamp as a timestamp.
-    expect(rules.toFields(r.fields).lastFailureReason).toEqual({ mapValue: { fields: {
-      category: { stringValue: "Doesn't work as described" }, text: { stringValue: 'DSP filter does not narrow the totals' },
-      action: { stringValue: 'failed-testing' }, at: { timestampValue: '2026-10-26T02:00:00Z' },
-    } } })
+  describe('send-backs', () => {
+    const CAUSES = ['code-wrong', 'docs-wrong', 'packaging-wrong', 'ticket-unclear', 'ticket-conflict', 'unrelated-test', 'pipeline-fault']
+    const now = '2026-10-26T02:00:00Z'
+    const sendBack = (args: Record<string, unknown> = {}, over: Record<string, unknown> = {}) =>
+      rules.checkMove({ card: card({ status: 'ready-for-testing', deployCommit: FULL, ...over }), to: 'backlog', git: onBranch().git, project, now, ...args })
+    const expectRefused = (r: { ok: boolean; exitCode: number; message: string; fields?: unknown }) => {
+      expect(r.ok).toBe(false)
+      expect(r.exitCode).toBe(1)
+      expect(r.fields).toBeUndefined()
+      for (const c of CAUSES) expect(r.message).toContain(c)
+      expect(r.message).toContain('--cause <cause>')
+      expect(r.message).toContain('--reason "<cause>: <what failed>"')
+    }
+
+    it("knows the board's seven causes", () => {
+      expect(Object.keys(rules.SEND_BACK_CAUSES)).toEqual(CAUSES)
+    })
+    it('is refused without a cause, whether or not a reason is given', () => {
+      expectRefused(sendBack())
+      expectRefused(sendBack({ reason: 'the page does not load' }))
+      expectRefused(sendBack({ reason: 'Totals: code-wrong' }))
+      expectRefused(sendBack({ reason: 'constructor: not a cause' }))
+    })
+    it('is refused with an unknown --cause, even when the reason has a valid one', () => {
+      expectRefused(sendBack({ cause: 'nonsense' }))
+      expect(sendBack({ cause: 'nonsense' }).message).toContain('"nonsense"')
+      expectRefused(sendBack({ cause: 'nonsense', reason: 'code-wrong: the page does not load' }))
+      expectRefused(sendBack({ cause: '', reason: 'code-wrong: the page does not load' }))
+    })
+    it('takes the cause from the start of the reason, and is reverted then rebuilt', () => {
+      const r = sendBack({ reason: ' Code-Wrong : the page does not load: blank ' })
+      expect(r.ok).toBe(true)
+      expect(r.fields).toEqual({
+        status: 'backlog', revertRequested: true, rebuildAfterRevert: true,
+        lastFailureReason: { category: "Doesn't work as described", cause: 'code-wrong', text: 'the page does not load: blank', action: 'failed-testing', at: { timestamp: now } },
+      })
+      expect(r.notes).toEqual(["Failed testing [Doesn't work as described]: the page does not load: blank"])
+      // Written as a Firestore map, with its timestamp as a timestamp.
+      expect(rules.toFields(r.fields).lastFailureReason).toEqual({ mapValue: { fields: {
+        category: { stringValue: "Doesn't work as described" }, cause: { stringValue: 'code-wrong' }, text: { stringValue: 'the page does not load: blank' },
+        action: { stringValue: 'failed-testing' }, at: { timestampValue: now },
+      } } })
+    })
+    it('takes --cause, which wins over a cause in the reason', () => {
+      expect(sendBack({ cause: 'docs-wrong', reason: 'Totals: wrong page' }).fields.lastFailureReason).toMatchObject({ cause: 'docs-wrong', text: 'Totals: wrong page' })
+      expect(sendBack({ cause: 'docs-wrong', reason: 'code-wrong: wrong page' }).fields.lastFailureReason).toMatchObject({ cause: 'docs-wrong', text: 'wrong page' })
+    })
+    it("uses the cause's label when there is no reason text", () => {
+      expect(sendBack({ cause: 'pipeline-fault' }).fields.lastFailureReason).toMatchObject({ cause: 'pipeline-fault', text: 'Pipeline or preview fault' })
+      expect(sendBack({ reason: 'unrelated-test:' }).fields.lastFailureReason).toMatchObject({ cause: 'unrelated-test', text: 'Unrelated test' })
+    })
+    it.each(['ready-for-testing', 'ready-to-publish'])('needs a cause from %s without a deployCommit too, with nothing to revert', (status) => {
+      expectRefused(sendBack({}, { status, deployCommit: null }))
+      const r = sendBack({ cause: 'ticket-unclear', reason: 'which list?' }, { status, deployCommit: null })
+      expect(r.fields).toEqual({
+        status: 'backlog',
+        lastFailureReason: { category: "Doesn't work as described", cause: 'ticket-unclear', text: 'which list?', action: 'failed-testing', at: { timestamp: now } },
+      })
+      expect(r.notes).toHaveLength(1)
+    })
+    it('ignores the cause on a move that is not a send-back', () => {
+      const r = sendBack({ cause: 'nonsense' }, { status: 'published-live' })
+      expect(r.ok).toBe(true)
+      expect(r.fields).toEqual({ status: 'backlog' })
+    })
   })
   it('archived is refused for a train card and allowed from published-live', () => {
     const { git } = onBranch()
@@ -200,18 +245,31 @@ describe('wired into the scripts', () => {
     expect(main).not.toMatch(/tickets on Display Types/)
   })
 
-  it('--to published-live without proof exits 1 and writes nothing', () => {
+  /* Runs the real script with fetch and git stubbed. `writes` is every body
+     it sent to the board; a committed status is what the read-back returns. */
+  function runCli(cards: Record<string, Record<string, string>>, cliArgs: string[], env: Record<string, string> = { BOARD_API_KEY: 'test' }) {
     const dir = mkdtempSync(join(tmpdir(), 'bt-'))
     const log = join(dir, 'writes.log')
     const stub = join(dir, 'stub.mjs')
     writeFileSync(stub, `
 import { appendFileSync } from 'node:fs'
 const ok = (b) => new Response(JSON.stringify(b), { status: 200, headers: { 'content-type': 'application/json' } })
+const cards = ${JSON.stringify(cards)}
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url)
-  if ((init.method ?? 'GET') !== 'GET' && !u.includes('identitytoolkit')) { appendFileSync(${JSON.stringify(log)}, u + '\\n'); return ok({}) }
   if (u.includes('identitytoolkit')) return ok({ idToken: 't' })
-  if (u.includes('/backlogItems')) return ok({ documents: [{ name: 'x/backlogItems/abc', fields: { projectId: { stringValue: 'mIPdOCAWevhrgD8g2tCZ' }, title: { stringValue: 'T' }, status: { stringValue: 'backlog' } } }] })
+  if ((init.method ?? 'GET') !== 'GET') {
+    appendFileSync(${JSON.stringify(log)}, init.body + '\\n')
+    for (const w of JSON.parse(init.body).writes ?? []) {
+      const status = w.update?.fields.status?.stringValue
+      if (status) cards[w.update.name.split('/').pop()].status = status
+    }
+    return ok({})
+  }
+  if (u.includes('/backlogItems')) return ok({ documents: Object.entries(cards).map(([id, f]) => ({
+    name: 'x/backlogItems/' + id,
+    fields: Object.fromEntries(Object.entries({ projectId: 'mIPdOCAWevhrgD8g2tCZ', title: 'T', ...f }).map(([k, v]) => [k, { stringValue: v }])),
+  })) })
   return ok({ name: 'x/projects/p', fields: { name: { stringValue: 'Display Types & DSP Integration' } } })
 }
 `)
@@ -225,12 +283,56 @@ case "$1" in
 esac
 `)
     chmodSync(git, 0o755)
-    const res = spawnSync(process.execPath, ['--import', stub, join(ROOT, 'scripts/board-tickets.mjs'), '--ticket', 'abc', '--to', 'published-live', '--yes'], {
-      cwd: ROOT, encoding: 'utf8', env: { ...process.env, BOARD_API_KEY: 'test', PATH: `${dir}:${process.env.PATH}` },
+    const res = spawnSync(process.execPath, ['--import', stub, join(ROOT, 'scripts/board-tickets.mjs'), ...cliArgs], {
+      cwd: ROOT, encoding: 'utf8', env: { ...process.env, ...env, PATH: `${dir}:${process.env.PATH}` },
     })
+    const writes = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []
+    return { ...res, writes }
+  }
+
+  it('--to published-live without proof exits 1 and writes nothing', () => {
+    const res = runCli({ abc: { status: 'backlog' } }, ['--ticket', 'abc', '--to', 'published-live', '--yes'])
     expect(res.status, res.stderr + res.stdout).toBe(1)
     expect(res.stderr).toMatch(/no proof/)
-    expect(existsSync(log)).toBe(false)
+    expect(res.writes).toEqual([])
+  })
+
+  const testing = { status: 'ready-for-testing', deployCommit: FULL }
+  it.each([
+    ['no cause', []],
+    ['an unknown --cause', ['--cause', 'nonsense']],
+    ['--cause with no value', ['--reason', 'code-wrong: x', '--cause']],
+  ])('a send-back with %s exits 1, lists the causes and writes nothing', (_name, extra) => {
+    const res = runCli({ abc: testing }, ['--ticket', 'abc', '--to', 'backlog', '--yes', ...extra])
+    expect(res.status, res.stderr + res.stdout).toBe(1)
+    for (const c of Object.keys(rules.SEND_BACK_CAUSES)) expect(res.stderr).toContain(c)
+    expect(res.writes).toEqual([])
+  })
+
+  it('one send-back without a cause stops the whole batch', () => {
+    const res = runCli({ aaaaaaaaaaaaaaaaaaaa: testing, bbbbbbbbbbbbbbbbbbbb: { status: 'published-live' } }, ['--tickets', 'bbbbbbbbbbbbbbbbbbbb:archived, aaaaaaaaaaaaaaaaaaaa:backlog', '--yes'])
+    expect(res.status, res.stderr + res.stdout).toBe(1)
+    expect(res.stderr).toContain('aaaaaaaaaaaaaaaaaaaa: a send-back needs a cause')
+    expect(res.writes).toEqual([])
+  })
+
+  it.each([
+    ['--reason "code-wrong: …"', ['--reason', 'code-wrong: the page does not load']],
+    ['--cause code-wrong', ['--cause', 'code-wrong', '--reason', 'the page does not load']],
+  ])('a send-back with %s writes the cause and the text with the status', (_name, extra) => {
+    const res = runCli({ abc: testing }, ['--ticket', 'abc', '--to', 'backlog', '--yes', ...extra])
+    expect(res.status, res.stderr + res.stdout).toBe(0)
+    expect(res.writes).toHaveLength(1)
+    const { fields } = res.writes[0].writes[0].update
+    expect(fields.status).toEqual({ stringValue: 'backlog' })
+    expect(fields.lastFailureReason.mapValue.fields).toMatchObject({ cause: { stringValue: 'code-wrong' }, text: { stringValue: 'the page does not load' } })
+  })
+
+  it('--help needs no key and says a send-back needs a cause', () => {
+    const res = runCli({}, ['--help'], { BOARD_API_KEY: '' })
+    expect(res.status, res.stderr).toBe(0)
+    expect(res.stdout).toContain('A send-back needs a cause')
+    for (const c of Object.keys(rules.SEND_BACK_CAUSES)) expect(res.stdout).toContain(c)
   })
 })
 
