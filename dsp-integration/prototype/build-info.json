@@ -1,7 +1,7 @@
 {
-  "sourceStamp": "0778422d7bbc1384a434d21f98fb32bc28b866f1",
-  "commit": "baf49aa268c81a5a235d368d2ae41bf02221c957",
+  "sourceStamp": "f7d33cd6115c2b5b6257fc862c209458b7d13b5a",
+  "commit": "77f34b7f9824874d7a3dd5e8ca3f9454284a8ac2",
   "branch": "deploy/dsp-integration",
-  "builtAt": "2026-11-23T11:48:30.030Z",
+  "builtAt": "2026-12-27T08:28:19.591Z",
   "note": "What this hosted prototype was built from. Compare commit with the ticket to know whether the test link shows the change yet."
 }
