@@ -44,7 +44,7 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 | Folder | What it is |
 |---|---|
 | `pharmacy-screen/` | The screen page and its render modules ([README](pharmacy-screen/README.md)) |
-| `pharmacy-screen/admin/` | The admin editor: pharmacies, promotions, templates (the ones a location makes itself included) and PH API Settings; sign-in from Personalisation Hub, as an administrator or as a store user for one's own pharmacy ([docs/PH-EMBED.md](docs/PH-EMBED.md), [README](pharmacy-screen/admin/README.md)) |
+| `pharmacy-screen/admin/` | The admin editor: pharmacies, promotions, templates and PH API Settings; sign-in from Personalisation Hub, as an administrator or as a store user for one's own pharmacy ([docs/PH-EMBED.md](docs/PH-EMBED.md), [README](pharmacy-screen/admin/README.md)) |
 | `pharmacy-screen/config-api/` | Config API and store, Cloud Function `pharmacyScreenConfigApi` ([README](pharmacy-screen/config-api/README.md)) |
 | `pharmacy-screen/ph-proxy/` | PH API token settings and Location API proxy, Cloud Function `pharmacyScreenPhApi` ([README](pharmacy-screen/ph-proxy/README.md)) |
 | `pharmacy-screen/seed/` | Launch data and the script that loads it ([README](pharmacy-screen/seed/README.md)); not published |

@@ -18,14 +18,6 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   old type's services are in use. **The new copy needs advertising review before go-live** (AHPRA for dental and medical
   services, TGA for therapeutic goods). Settings now says Locations and Add location, as types can be mixed
   (`config-api/src/business-types.js`, [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "Business types").
-- **Your templates: a location makes its own (REQUIREMENTS.md item 48).** In the editor, a store user (or an administrator)
-  picks a layout, fills it in with a live preview and saves it as a draft: Full-screen image, Image with headline and
-  offer, or Service spotlight with a service of the location's business type. Images are PNG, JPEG or WebP up to 20 MB,
-  with a crop frame per orientation; one image alone is shown whole over a blurred copy in the other. Text is plain, takes
-  tokens and shrinks to fit. Rename, Duplicate and Delete under the three dots, at most 20 per location, 10 seconds each.
-  Drafts only: no screen, published config or campaign URL changes. Download MP4 works for them. New store collection
-  `ownTemplates` and endpoints under `/api/admin/pharmacies/{id}/templates`; no new setting, dependency or permission.
-- **Uploads for these templates are checked by content and stripped of metadata** on the server (`config-api/src/image.js`).
 - **Location-level schedules for a location's own templates**, in the pattern of Personalisation Hub's campaign Scheduling
   tab. On any promotion other than Sales Promos, Morning, Afternoon, Closed and Seasonal, a pharmacy (or an administrator)
   adds schedules with a name, a mode (all day, a time range, or the store's opening hours), a start, an end and a repeat.

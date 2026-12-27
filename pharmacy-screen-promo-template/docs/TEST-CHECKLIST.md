@@ -155,14 +155,6 @@ With `debug=1`, use the panel's test time (or `now=<day>-<HH:MM>`), on a store o
 | H53 | Edit it to **Store's opening hours**, Daily; open the screen inside the store's hours, outside them, and with `date=` a special closed day. Then add a second schedule, then delete both | It follows the weekly hours and stays off on the closed day; with two, it plays when either matches; with none, it plays all the time | ☐ | ☐ |
 | H54 | Save a schedule with no name and an end before its start; then, as a store user, call `POST <site>/api/admin/pharmacies/<another pharmacy's id>/templates/<promotion id>/schedules` | The dialog names both problems and saves nothing; the call answers 403 | ☐ | ☐ |
 | H55 | On a test environment only: set `PS_PH_CORE_SCHEDULES=mock`, open the promotion as an administrator and set **Managed by** to Personalisation Hub, then back to This app | The same schedules and state show, read-only, with no Add New Schedule or three dots; then they can be edited again | ☐ | n/a |
-| H56 | As a store user, **Manage templates** → **New template** → Full-screen image: a name and one photo for portrait. Drag, zoom, then look at Landscape; save, open it again | Portrait fills the screen; landscape shows the whole photo over a blurred copy; nothing is stretched; it opens as it was saved | ☐ | ☐ |
-| H57 | Image with headline and offer: a very long headline with `${Suburb}`, an offer and small print, both orientations | The suburb shows (a location with a Screen device ID); the headline shrinks and stays in its area | ☐ | ☐ |
-| H58 | At a dentist, Service spotlight | Only dental services are offered; the icon and wording fill in and can be changed | ☐ | ☐ |
-| H59 | Upload a text file renamed to `.png`, then an image over 20 MB | Both refused with a clear message | ☐ | ☐ |
-| H60 | As a store user, call `GET <site>/api/admin/pharmacies/<another pharmacy's id>/templates` with your own session's token | 403 | ☐ | ☐ |
-| H61 | Rename, Duplicate and Delete a template; change one and leave without saving | Delete and leaving ask first; the copy keeps its image after the original is deleted | ☐ | ☐ |
-| H62 | As an administrator, open a saved template of a location with a Screen device ID and Download MP4, both orientations | A 10 second file named after the template that matches the preview | ☐ | ☐ |
-| H63 | After making templates, open the location's usual campaign URLs | Its promotions play as before | ☐ | ☐ |
 
 ## I. On the PH player (Android 12)
 

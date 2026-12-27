@@ -10,7 +10,6 @@
 //   pharmacyScreen/config/templates/{id}       admin only (custom templates)
 //   pharmacyScreen/config/services/{id}        admin only (service library)
 //   pharmacyScreen/config/scheduleSets/{id}    admin only (a location's schedules for one template)
-//   pharmacyScreen/config/ownTemplates/{id}    admin only (the templates a location makes itself; id = pharmacy id)
 //   pharmacyScreen/config/phCoreMockSchedules/{id}  admin only (the mock PH Core schedule provider; empty unless it is on)
 //   pharmacyScreen/config/brandCampaigns/{id}  admin only (Promo Performance brand campaigns)
 //   pharmacyScreen/performance/taps/{id}       server only (one enquiry or sale tap each)
@@ -37,8 +36,6 @@ const PATHS = {
   // A location's schedules (src/schedules/). Server only: the rules deny every client.
   scheduleSets: ["config", "scheduleSets"],
   phCoreMockSchedules: ["config", "phCoreMockSchedules"],
-  // The templates a location makes itself (src/own-templates.js), drafts included: server only.
-  ownTemplates: ["config", "ownTemplates"],
   // Promo Performance (src/promo-performance.js). Server only: the rules deny every client.
   brandCampaigns: ["config", "brandCampaigns"],
   promoTaps: ["performance", "taps"],

@@ -402,28 +402,6 @@ The link narrows what the editor shows; it does not give anyone access. An admin
 view for any pharmacy. A Retail Admin user opens it for their own store, from On your screens, without the admin role, and a store code
 in the link that is not their store shows "Access denied" ([PH-EMBED.md](PH-EMBED.md)).
 
-## Your templates
-
-Every location can make its own templates, even if one is just an image. **Your templates** is at the top of the editor, for
-a store user and for an administrator with a location picked in Promo preview. Templates belong to that location only: no
-other store sees them. They are **drafts**: saving one does not put it on a screen.
-
-1. Click **New template** and pick a layout:
-   - **Full-screen image**: one image, nothing else. Untick **Show logo** to leave the logo off.
-   - **Image with headline and offer**: an image, a headline, an offer line and, if you need it, small print.
-   - **Service spotlight**: pick one of your services; its icon and wording are filled in and you can change them. An image is
-     optional.
-2. Give it a name and fill it in. The preview shows it as you go; use the Portrait and Landscape tabs to see both.
-3. **Images**: PNG, JPEG or WebP, up to 20 MB. Upload one for portrait and one for landscape, then drag the image in its frame,
-   zoom, or use the arrow keys to choose the part that shows. With only one, the other way up shows it whole over a blurred
-   background. Images are never stretched.
-4. **Text** is plain. **+ Add token** puts in the suburb, store name, phone number and so on. Long text shrinks to fit.
-5. **Save draft**. **Cancel** puts back what was last saved; leaving with unsaved changes asks first.
-
-Under the three dots on a template: **Edit**, **Rename**, **Duplicate** and **Delete** (asks first; it can't be undone). A
-location can have 20 templates. Each plays for 10 seconds, in the location's own logo and colours. A template's layout can't be
-changed: make a new one instead. An administrator can open any location's templates and use **Download MP4** on a saved one.
-
 ## Download MP4
 
 To put a promotion on the signage players as a video file instead of the live page: pick the pharmacy (Promo
