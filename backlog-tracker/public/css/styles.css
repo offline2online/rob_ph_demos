@@ -3456,6 +3456,14 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .flow-when, .flow-who { grid-column: 1 / -1; font-size: 12px; color: var(--text-muted); overflow-wrap: anywhere; }
 .flow-tag { padding: 0 6px; border-radius: 9999px; background: var(--danger-tint); color: var(--danger); font-size: 11px; font-weight: 400; }
 .flow-estimated { margin: 0; padding: 0 10px 8px; font-size: 12px; color: var(--text-muted); }
+.step-results-head { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 10px; font-size: 13px; }
+.step-results-list { margin: 0; padding: 0 10px 6px; list-style: none; max-height: 260px; overflow-y: auto; }
+.step-results-list li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 8px; padding: 6px 0; font-size: 12.5px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.step-results-head .material-symbols-outlined, .step-results-list .material-symbols-outlined { flex: none; width: 18px; height: 18px; overflow: hidden; white-space: nowrap; font-size: 18px; color: var(--text-muted); }
+.step-results-list li[data-state="passed"] .material-symbols-outlined { color: #52c41a; }
+.step-results-list li[data-state="failed"] .material-symbols-outlined { color: var(--danger); }
+.step-results-list li[data-state="not-run"] .material-symbols-outlined { color: #ad6800; }
+.step-results-note { font-size: 12px; color: var(--text-muted); }
 .dialog-field-error { margin: 4px 0 0; font-size: 12px; color: var(--danger); }
 .dialog-field-input[aria-invalid] { border-color: var(--danger); }
 .round-history-uncounted { color: rgba(0, 0, 0, .45); }

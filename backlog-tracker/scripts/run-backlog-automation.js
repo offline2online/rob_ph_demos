@@ -61,6 +61,7 @@ const statsCheck = require("./stats-check-sweep");
 const { syncProjectDocs, syncAllProjectDocs, resolveRepoFolder } = require("./docs-sync-lib");
 const { syncMirroredInterfaces } = require("./interface-mirror-lib");
 const { hasIntakePlaceholder } = require("../functions/intake");
+const { stepResultsRefusal } = require("../functions/step-results");
 const { previewLinkRefusal } = require("../functions/preview-links");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependency waits, deadlocks and lanes.
 const buildOrder = require("../functions/build-order");
@@ -7047,6 +7048,20 @@ async function processApplyPatch(item) {
     const plan = selfHealPlan(item, project, why, { ignoreLock: await fixesRelease(item, project) });
     const notes = await appendNote(item, `${why} ${plan.sentence}`);
     await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "The ticket's Test steps, Dependencies or Spec reference were left unfilled" }), ...plan.fields });
+    if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+    return;
+  }
+
+  // First-pass quality (AgNn0g84LnDjT35oudKF): the build proves every numbered Test
+  // step itself, so a patch with a step that failed, or has no result, does not land.
+  // The advisor putting the same change back built nothing, so it has none to give.
+  const stepsRefusal = reland ? null : stepResultsRefusal(item);
+  if (stepsRefusal) {
+    console.log(`[apply-patch] ${item.id}: refusing — ${stepsRefusal.line}`);
+    const project = await getProject(item.projectId).catch(() => null);
+    const plan = selfHealPlan(item, project, stepsRefusal.why, { ignoreLock: await fixesRelease(item, project) });
+    const notes = await appendNote(item, `${stepsRefusal.why} ${plan.sentence}`);
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: stepsRefusal.cause, line: stepsRefusal.line }), ...plan.fields });
     if (plan.action === "rebuild") queueBuildRequest(project, item.id);
     return;
   }

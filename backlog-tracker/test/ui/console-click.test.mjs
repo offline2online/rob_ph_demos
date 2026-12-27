@@ -1602,6 +1602,32 @@ const scenarios = [
     },
   },
   {
+    name: "Test steps: both ticket dialogs show each step's result, and one with none yet says so",
+    seed: () => {
+      const s = only("r1");
+      Object.assign(s.docs.backlogItems.r1, {
+        desc: "## Outcome\nThe list sorts by date.\n\n## Test steps\n1. Open the list: the newest is first.\n2. Open it on an iPad: the newest is first.\n3. Open an empty list: it says there is nothing yet.\n\n## Dependencies\nNone\n\n## Spec reference\nNone",
+        buildAttemptId: "a1", stepResults: { attemptId: "a1", steps: [{ step: 1, result: "passed", evidence: "ran sort.test.js, newest first" }, { step: 2, result: "not-run", reason: "it needs a real iPad" }] },
+      });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.click('.card[data-id="r1"] .edit-item-btn', "Edit");
+      await c.waitText("#ei-steps", "1 passed, 1 not run by the build, 1 no result yet");
+      const rows = await c.page.evaluate(() => [...document.querySelectorAll("#ei-steps li")].map((li) => [li.dataset.state, li.innerText.replace(/\s+/g, " ")]));
+      assert.deepStrictEqual(rows.map((r) => r[0]), ["passed", "not-run", "none"]);
+      assert.ok(rows[1][1].includes("Not run by the build: it needs a real iPad"), rows[1][1]);
+      const fit = await c.page.evaluate(() => { const b = document.querySelector("#ei-steps .step-results"); return b.scrollWidth <= b.clientWidth + 1; });
+      assert.ok(fit, "the steps wrap inside their box");
+      if (process.env.SHOTS) { await c.page.locator("#ei-steps").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/test-steps-${c.width}.png` }); }
+      await c.click("#ei-close", "close");
+      await c.click('.card[data-id="r1"] .quick-comment-btn', "the comments");
+      await c.waitText("#qc-steps", "Passed: ran sort.test.js, newest first");
+      assert.deepStrictEqual(await c.writes(), [], "read-only");
+    },
+  },
+  {
     name: "Approve: the CTA stays hidden while a ticked card's tests are running",
     seed: () => {
       const s = only("r1");
@@ -5875,7 +5901,8 @@ const scenarios = [
     // beside its text and is set in the form.
     name: "Conversion Funnel: Search & AI visibility - summary first: cards, ranked bars, Fix next, stale check warning; the grid sorts by a competitor and filters by sector and Losing",
     seed: () => {
-      const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+      // Sydney's date, as the page counts days: the UTC one is a day behind until 10 or 11 am there.
+      const day = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(Date.now() - n * 86400000);
       const ai = (n, slug, i, otherVendors, named = false, citedSources = []) => [`${day(n)}_google-ai-overview_${slug}-${i}`, { runDate: day(n), surface: "google-ai-overview", questionId: `${slug}-${i}`, industry: slug, siteRank: null, named, cited: named, otherVendors, citedSources }];
       return seed({
         visibilityQuestions: Object.fromEntries([...[1, 2, 3, 4, 5, 6].map((i) => ["retail-media", i]), ...[1, 2].map((i) => ["retail-digital-signage", i])].map(([slug, i]) => [`${slug}-${i}`, { industry: slug, text: `${slug} question ${i}`, active: true, order: i }])),

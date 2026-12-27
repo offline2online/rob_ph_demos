@@ -43,6 +43,7 @@ const buildOrder = require("./build-order");
 const ownerFiring = require("./owner-firing");
 const cardState = require("./card-state");
 const flowMetrics = require("./flow-metrics");
+const stepResults = require("./step-results");
 const approvalRouting = require("./approval-routing");
 
 initializeApp();
@@ -409,7 +410,7 @@ function perItemFireText({ item, siblings, projectId, projectName, prefix = "", 
   const siblingBlock = others.length
     ? `\n\nThis ticket is ONE of ${siblings.length} sent together; each of the others is being built right now by its own parallel session, so do not build, edit or re-title them here:\n${others.map((s) => `- ${s.id}: ${s.title}`).join("\n")}\nIf this ticket genuinely cannot be built until one of them has landed (it needs code that ticket adds), do not leave it in Backlog with only a note: set dependsOnItemIds to those ids and blocked to {reason: "waiting-on-dependency", note: "Waiting for: <ticket titles>"} (plain English, no ticket ids; never use waiting-on-input for a dependency, it is not a question and shows an Answer button) — the automation clears the flag and starts this ticket again by itself the moment they reach Ready for Testing. Read ROUTINE_INSTRUCTIONS.md → "Parallel builds" before packaging.`
     : "";
-  const text = (comments) => `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${ticketContext.buildContextBlock(item, contextState)}${comments}${triage.fixNoteBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
+  const text = (comments) => `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${ticketContext.buildContextBlock(item, contextState)}${comments}${triage.fixNoteBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${stepResults.buildFireBlock(item, buildAttemptId)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
   // The comments take what the rest of the text leaves, up to their own limit.
   return text(itemNotesBlock(item, { maxBytes: Math.min(NOTES_BLOCK_MAX_BYTES, FIRE_TEXT_MAX_BYTES - Buffer.byteLength(text(""))) }));
 }
@@ -492,6 +493,9 @@ function lastFireRecord({ result, prior, requestedAt, requestedByEmail, now = Da
       ...base, status: "started", sessionId: result.sessionId, sessionUrl: result.sessionUrl || null, error: null, attempts: (prior.attempts || 0) + 1, deferrals: prior.deferrals || 0, nextAttemptAt: null,
       // Marks a fire whose session was told to send heartbeats.
       ...(result.buildAttemptId ? { buildAttemptId: result.buildAttemptId } : {}),
+      // Was this session asked for a result per Test step? Written on every start,
+      // because this record is merged over the one before (step-results.js).
+      stepResults: result.stepResults === true,
       // The skills the session was sent (Flow 8/9), for "skills: …" on the card.
       ...(Array.isArray(result.skills) ? { skills: result.skills } : {}),
       ...(result.firedVia ? { firedVia: result.firedVia } : {}),
@@ -598,7 +602,7 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
           if (r.error) logger.error("Routine fire failed for one ticket", { projectId, itemId: item.id, error: r.error, body: r.body });
           if (r.error && usageGate && usageGate.refused(item, plan.model, r)) continue;
           if (r.status === 429) throttled = true;
-          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...firedOn, ...(r.sessionId ? { buildAttemptId, startedAt, skills: skills.map((x) => x.slug), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
+          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...firedOn, ...(r.sessionId ? { buildAttemptId, startedAt, stepResults: !weeklyVisibility.isWeekly(item) && !weeklyBlog.isBlog(item), skills: skills.map((x) => x.slug), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
         } catch (err) {
           const error = safeFireText(err instanceof Error ? err.message : String(err), creds);
           logger.error("Routine fire threw for one ticket", { projectId, itemId: item.id, error });
@@ -1660,7 +1664,7 @@ exports.notifyOnProjectReviewBatch = onDocumentUpdated(
     const selfReportHint = `\n\nWhen you finish this run (whether you reviewed every ticket or stopped early on a blocker), PATCH projects/${event.params.projectId} with reviewRoutine.status set to "done" (or "error" with an errorMessage, if you stopped early) and reviewRoutine.finishedAt set to now — the board shows a working/spinning state on its Review Batch button until it sees this.`;
     const reviewText = (batch, group) => {
       const itemLines = batch
-        .map((i, idx) => `${idx + 1}. [id: ${i.id}] [${i.type === "bug" ? "Bug" : "Feature"}] ${i.title} — deployCommit ${i.deployCommit}${i.carriedByCommit ? " (rides on a sibling's commit)" : ""}${reviewModelTag(i)}${triage.reviewScopeLine(i)}`)
+        .map((i, idx) => `${idx + 1}. [id: ${i.id}] [${i.type === "bug" ? "Bug" : "Feature"}] ${i.title} — deployCommit ${i.deployCommit}${i.carriedByCommit ? " (rides on a sibling's commit)" : ""}${reviewModelTag(i)}${triage.reviewScopeLine(i) || stepResults.reviewStepsLine(i)}`)
         .join("\n");
       const ownerLine = group.owner
         ? `These are ${group.owner}'s agent tickets, so this session runs under their own Claude account. Review only the tickets listed here.\n\n`

@@ -613,7 +613,10 @@ service cloud.firestore {
         "routedApproverEmail", "routedDeployOwnerEmail",
         // When the ticket entered each stage (ZLGjnoYj8TVAQkIzn6Qz): one trigger
         // writes it (functions/index.js, stampFlowStage), so no timing can be made up.
-        "stages"];
+        "stages",
+        // The result a build recorded for each Test step (AgNn0g84LnDjT35oudKF). The
+        // automation lands a patch on it, so a browser never writes it.
+        "stepResults"];
     }
     // The 1,000-expression limit: rules evaluate a function call, and an argument
     // handed to a function, again at EVERY use. Only `let` evaluates once. So each

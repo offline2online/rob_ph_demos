@@ -1079,6 +1079,7 @@ function modelChoiceFields(choice) {
 const testRounds = require("./test-rounds");
 const rework = require("./rework-log");
 const flowMetrics = require("./flow-metrics");
+const stepResults = require("./step-results");
 // Hidden-from-website rule shared with the export, the live feed and the
 // Support Inbox (3HabqHlC4WwL137CYTv1).
 const faqFeed = require("./faq-feed");
@@ -2134,6 +2135,8 @@ function itemDetail(id, d, projects) {
     })),
     // Where its time went, stage by stage, in Sydney time (flow-metrics.js).
     flow: flowMetrics.flowOut({ id, ...d }),
+    // Each numbered Test step with the result its build recorded (step-results.js).
+    testSteps: stepResults.stepsOut(d),
     // Read-only window onto the deployment train. An agent can see where a
     // ticket is in the pipeline; nothing here is writable through MCP.
     train: {
@@ -3127,7 +3130,7 @@ const TOOLS = [
   },
   {
     name: "create_backlog_item",
-    description: "File a new ticket into a project's Backlog column, attributed to you. The description is structured into the four intake sections (Outcome, Test steps, Dependencies, Spec reference). Only a missing or thin Outcome holds the ticket BLOCKED; any other missing section is left as a placeholder the build session fills in from the code and spec before it builds. A title, type and area are derived when you don't give them. model says which model must build and review it: auto (the default — the board suggests standard or advanced from the description and records why), standard, advanced (Claude Opus) or fable (Claude Fable 5.2, for video and animation work); a model you give is never overridden. Tickets always start in Backlog — nothing here can put work straight into testing or deployment. " + BACKLOG_SCOPE,
+    description: "File a new ticket into a project's Backlog column, attributed to you. The description is structured into the four intake sections (Outcome, Test steps, Dependencies, Spec reference). Only a missing or thin Outcome holds the ticket BLOCKED; any other missing section is left as a placeholder the build session fills in from the code and spec before it builds. Number the Test steps, each with what to do, the expected result and the edge case it covers (refused, empty, repeated, already done): the build has to prove every one, and is asked to tighten a step nobody could fail. A title, type and area are derived when you don't give them. model says which model must build and review it: auto (the default — the board suggests standard or advanced from the description and records why), standard, advanced (Claude Opus) or fable (Claude Fable 5.2, for video and animation work); a model you give is never overridden. Tickets always start in Backlog — nothing here can put work straight into testing or deployment. " + BACKLOG_SCOPE,
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3158,6 +3161,7 @@ const TOOLS = [
       // ph-ticket-intake: structure into the four sections, infer type and
       // area, and hold the ticket BLOCKED (gap named) if it isn't buildable.
       const intake = applyIntake(desc);
+      const weakSteps = stepResults.weakSteps(intake.desc);
       const title = String(args.title || "").trim().slice(0, 200) || generateTitle(intake.sections.outcome || desc);
       const type = args.type === "bug" || args.type === "feature" ? args.type : intake.type;
       const category = CATEGORIES.includes(args.category) ? args.category : suggestCategory(desc);
@@ -3242,7 +3246,7 @@ const TOOLS = [
         dependsOn: await dependencyRefsFor(deps.ids),
         intake: intake.blocked
           ? { passed: false, blocked: intake.blocked, gaps: intake.gaps.map((g) => `${g.heading} (${g.why})`) }
-          : { passed: true, completedAtBuild: intake.pending.map((g) => g.heading) },
+          : { passed: true, completedAtBuild: intake.pending.map((g) => g.heading), ...(weakSteps.length ? { tightenedAtBuild: weakSteps.map((s) => `Step ${s.step}: ${s.text}`) } : {}) },
         board: `${PUBLIC_ORIGIN}/#item-${ref.id}`,
       });
     },

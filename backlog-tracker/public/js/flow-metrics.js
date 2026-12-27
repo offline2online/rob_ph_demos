@@ -39,6 +39,8 @@ import { reviewedForCommit } from "./model-suggest.js";
 import { scheduleWaiting, sydneyIso } from "./schedule-time.js";
 
 export const TARGET_MINUTES = 60;
+// Right first time, in percent: every ticket, and the complex ones (AgNn0g84LnDjT35oudKF).
+export const FIRST_PASS_TARGETS = { all: 90, complex: 80 };
 export const STAGES_KEPT = 60;
 export const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export const TREND_WEEKS = 6;
@@ -385,7 +387,7 @@ export function flowReport(items, { now = Date.now(), weeks = TREND_WEEKS } = {}
   const byHours = stages.slice().sort((a, b) => b.hours - a.hours || b.medianMinutes - a.medianMinutes);
   const missed = missedTarget(week.built);
   return {
-    targetMinutes: TARGET_MINUTES, from: since, to: now,
+    targetMinutes: TARGET_MINUTES, firstPassTargets: FIRST_PASS_TARGETS, from: since, to: now,
     all: week.all, standard: week.only(false), complex: week.only(true),
     stages, slowest: byHours[0] || null, slowestBuild: byHours.find((s) => !["testing", "approved"].includes(s.stage)) || null,
     missed, missedBecause: missedBecause(missed),

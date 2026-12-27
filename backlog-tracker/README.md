@@ -665,6 +665,12 @@ What the train changes:
   Flow page (⋮ menu) and each ticket's "time in each stage"; `get_flow_metrics` and
   `scripts/flow-report.js` give agents the same. `functions/flow-review.js` is the weekly
   review in the Scheduled panel. REQUIREMENTS.md → "Ticket flow".
+  **Test steps a build proves** (28 Dec 2026, `AgNn0g84LnDjT35oudKF`): a build hands over a
+  result for every numbered Test step (`stepResults`), and a patch with one that failed or has
+  none does not land. `public/js/step-results.js` (copy: `functions/step-results.js`, made by
+  `scripts/gen-step-results-cjs.sh`) reads the steps and results, refuses the patch and writes
+  the build's and the review's instructions; `public/js/step-results-view.js` draws them in
+  both ticket dialogs. REQUIREMENTS.md → "Test steps a build proves".
   **The advisor takes every send-back first** (23 Dec 2026, `ugWwh1Mvgc0QqSA56lRn`):
   a sent-back card is held, its commits still on the train, while an advisor
   session (`notifyOnProjectTriage`, `=== TRIAGE REQUEST ===`) picks a route:

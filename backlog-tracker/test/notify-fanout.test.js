@@ -851,6 +851,31 @@ async function click(db, mod, extra = {}) {
     assert.match(stub.calls.find((x) => x.startsWith("=== REVIEW REQUEST")), /Review only the documents correction in ddd\. The code commit before it \(ccc\)/);
   });
 
+  await test("test steps: the build's fire asks for results and a tighter step, and the review lists what the build could not run first", async () => {
+    const desc = (steps) => `## Outcome\nThe list sorts by date for everyone who opens it.\n\n## Test steps\n${steps}\n\n## Dependencies\nNone\n\n## Spec reference\nNone`;
+    const sd = seed();
+    sd.backlogItems.a.desc = desc("1. check it works");
+    Object.assign(sd.backlogItems.b, { status: "ready-for-testing", deployCommit: "ddd", buildAttemptId: "b1", desc: desc("1. Open it: newest is first.\n2. Open it on an iPad: newest is first."),
+      stepResults: { attemptId: "b1", steps: [{ step: 1, result: "passed", evidence: "ran sort.test.js, newest first" }, { step: 2, result: "not-run", reason: "it needs a real iPad" }] } });
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, secrets);
+    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+    try {
+      await click(db, mod, { notifyItemIds: ["a"] });
+      await mod.notifyOnProjectReviewBatch({ params: { projectId: PID }, data: { before: { data: () => ({}) }, after: { data: () => ({ name: "Display Types", reviewRequestedAt: ts(Date.now()) }) } } });
+    } finally { global.fetch = realFetch; }
+    const a = stub.calls.find((x) => x.includes("(ticket a)"));
+    assert.match(a, /Tighten step 1, which nobody could fail as written: "check it works"/);
+    const card = db.__state.backlogItems.a;
+    assert.strictEqual(card.lastFire.stepResults, true, "so its patch is held to them");
+    assert.ok(a.includes(`stepResults in the same PATCH as patchFiles: {attemptId: "${card.buildAttemptId}"`));
+    const review = stub.calls.find((x) => x.startsWith("=== REVIEW REQUEST"));
+    assert.ok(review.indexOf("Step 2 (it needs a real iPad)") > 0 && review.indexOf("Step 2 (it needs a real iPad)") < review.indexOf("Passed by the build: step 1."), review);
+    const { lastFireRecord } = mod.__test;
+    assert.strictEqual(lastFireRecord({ result: { sessionId: "s", buildAttemptId: "x" }, prior: { stepResults: true } }).stepResults, false, "never inherited: a weekly run is asked for none");
+    assert.ok(!("stepResults" in lastFireRecord({ result: { error: "x", status: 500 }, prior: {} })), "a fire that did not start leaves the current attempt's");
+  });
+
   await test("modelGuardRefusal: an Advanced patch is never refused (21 Dec 2026); a note says which model built it", async () => {
     const m = require("../functions/model-requirement.js");
     assert.strictEqual(m.modelGuardRefusal({ title: "plain" }), null, "Standard (unset) is never refused");

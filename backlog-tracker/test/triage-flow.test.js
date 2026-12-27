@@ -251,7 +251,10 @@ async function test(name, fn) {
   await test("Test step 2: files from an older train: the bad commit comes off and the reviewed change goes back on the current head, line for line, with no rebuild", async () => {
     const { base, t0, landed } = repo({ t1: stale });
     assert.doesNotMatch(onTrain(APP), /zero/, "the bad landing undid ticket zero");
-    board(sentBack(landed, review("packaging-wrong", "It takes out ticket zero's line."), { patchFiles: Object.entries(stale).map(([p, content]) => ({ path: p, content })), patchBaseSha: t0 }));
+    board(sentBack(landed, review("packaging-wrong", "It takes out ticket zero's line."), {
+      // Nothing is built, so it lands with no result for its Test step (step-results.js).
+      desc: "## Test steps\n1. Open it: the list shows one row.", buildAttemptId: "a1", lastFire: { at: new Date(T0), buildAttemptId: "a1", stepResults: true },
+      patchFiles: Object.entries(stale).map(([p, content]) => ({ path: p, content })), patchBaseSha: t0 }));
     await run(0);
     decide("t1", { route: "repackage", baseSha: base });
     await run(4);

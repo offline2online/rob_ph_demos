@@ -206,6 +206,8 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
     for (const [w, re] of whys) for (const [end, next] of ends) all([[`${w} ${end}`, re, next]]);
     all([
       [`Not built: ${order.cycleBlock(["a", "b", "a"], (id) => `Ticket ${id}`).note}`, /^Not built: .*wait for each other/, /someone picks which builds first/],
+      ...[[[], /^Not built: test steps 1 and 2 have no result\./], [[{ step: 1, result: "failed", evidence: "it showed nothing" }], /^Not built: test step 1 failed; step 2 has no result\./]].map(([steps, want]) =>
+        [`${F("step-results").stepResultsRefusal({ desc: "## Test steps\n1. Open it: a list shows.\n2. Open it again: one list shows.", buildAttemptId: "a", lastFire: { buildAttemptId: "a", stepResults: true }, stepResults: { attemptId: "a", steps } }).why} ${plan({}, project).sentence}`, want, /it is rebuilt by itself/]),
       [inPlace("Not built yet:", {}), /^Not built yet: .*conflicts with main/, /someone merges main into it by hand/],
       [requirement.modelGuardRefusal({ model: "fable", builtByModel: "claude-opus-5-6" }).why, /^Not landed/, /queued for Fable/],
       [requirement.advancedFallbackNote({ model: "advanced", modelAuto: false, builtByModel: "claude-sonnet-5-5" }), /Claude Opus was not available/],

@@ -299,12 +299,13 @@ copy `public/js/release-groups.js`).
   rebuildRequestedAt?: timestamp | null, // 19 Oct 2026 — when the automation last requested an automatic rebuild of this card; cleared once the request is answered (session started, card moved on) or reported as never started. Automation only
   statusEnteredAt?: timestamp,         // 16 Nov 2026 (RC6wVNJJcPjNTR5hov9W) — when the card entered its current column; stamped by onBacklogItemStatusEntered on every status change by any writer (backfill: scripts/backfill-status-entered.js). See "Card state line"
   stages?: [{ stage: string, at: ISO string, model?: string, estimated?: true }], // 27 Dec 2026 (ZLGjnoYj8TVAQkIzn6Qz) — when the ticket entered each stage, oldest first, at most 60; `model` is the one a build was started on, `estimated` an entry read from an older ticket's history. Written by onBacklogItemStage only. See "Ticket flow"
+  stepResults?: { attemptId: string, steps: [{ step: number, result: "passed" | "failed" | "not-run", evidence?: string, reason?: string }] } | null, // 28 Dec 2026 (AgNn0g84LnDjT35oudKF) — what the build found when it ran each numbered Test step, handed over with the patch and kept after it lands; `attemptId` is the build attempt it belongs to. See "Test steps a build proves". Pipeline only
   buildAfterTrain?: boolean,           // 26 Oct 2026 — a build that came due while this project's release was closing (trainLocked); the automation starts it on the first run after the train merges and clears it (sweepDeferredBuilds). Set by the automation or by the board's Answer
   //   15 Nov 2026 (wPoSOXfp8Em06Vzp3Cz7): also set with patchReady when a BUILT patch became ready on a closing train — the patch is held on the card ("Built — joins the next release") and processApplyPatch lands it after the merge.
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
   foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns (projects.ownedPaths). A warning, never a refusal. Automation-only.
   rebuildAfterRevert?: boolean,        // sent back to be put right: the advisor is asked first (see "The advisor takes every send-back first"), and without a quicker route a rebuild is queued once this card's commits are off the train: automatic send-backs, the board's Failed testing (not "Blocking a release, not a rebuild") and the MCP fail_testing tool
-  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable", account?: string, httpStatus?: number | null, detail?: string | null, deferred?: boolean }, // `httpStatus` and `detail` are what the fire call answered (24 Dec 2026), never a token or the fire address (safeFireText); `deferred` is a fire not attempted because an earlier one of the click got a 429. 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
+  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, stepResults?: boolean /* this start asked for a result per Test step */, firedVia?: string, model?: "standard" | "advanced" | "fable", account?: string, httpStatus?: number | null, detail?: string | null, deferred?: boolean }, // `httpStatus` and `detail` are what the fire call answered (24 Dec 2026), never a token or the fire address (safeFireText); `deferred` is a fire not attempted because an earlier one of the click got a 429. 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
   buildAttemptId?: string,      // 14 Nov 2026 — the id of the build attempt this card is waiting on: notifyOnProjectReadyForReview writes a fresh one (16 hex chars, also on lastFire.buildAttemptId) each time a fire starts a session, and the fire text carries it. A failed fire leaves the earlier one current. Automation/function only — see "Heartbeats and build attempts"
   patchAttemptId?: string | null, // 14 Nov 2026 — the attempt id a build session hands its patch back under (same PATCH as patchFiles). processApplyPatch refuses the patch when it differs from buildAttemptId, and clears it when a patch lands. Automation only
   kanbanBlocks?: string[],      // 13 Dec 2026 (yrjTyVBTfy09asCsoxqN) — Staff Kanban tickets (PH-n) that are blocked by this one ("is blocked by" links); server-written by functions/kanban-deps.js. Each is locked until this ticket is Merged to Main (Live). See kanban-staff-board/REQUIREMENTS.md → KB-TASK-5b
@@ -1920,7 +1921,7 @@ if they drift), what is drawn in `public/js/flow-view.js`.
   - *Lead time*: filed to deployed. *Cycle time*: Ready for Dev to deployed. *Queue time*:
     queued, held and waiting for a session, before the first build.
   - *First-pass yield* ("Right first time"): the share of tickets built that were never
-    sent back (counted send-backs only). *Rework rate*: the share of build time that was
+    sent back (counted send-backs only). **The target is 90%, and 80% for complex tickets.** *Rework rate*: the share of build time that was
     rework.
   - *Complex* is a ticket first built on Opus or Fable; one raised to Advanced after it
     failed stays standard.
@@ -1952,6 +1953,47 @@ if they drift), what is drawn in `public/js/flow-view.js`.
   `test/scheduled-tasks.test.js`, `test/firestore-rules.test.js`, `test/mcp-server.test.js`,
   `test/rework-landing.test.js` (`boardApi`) and the console-click scenarios "Flow: …",
   "Failed testing — …" and "Eject from train asks for a cause …".
+
+### Test steps a build proves (AgNn0g84LnDjT35oudKF, 28 Dec 2026)
+
+In the 7 days to 27 Dec 2026, 25% of the tickets built were sent back, most of them for a
+missed edge case or a test step that failed when the review ran it. So the build runs every
+numbered Test step itself, and the ticket reaches Ready for Testing only with a result for
+each. The rules are in `public/js/step-results.js` (its CommonJS copy,
+`functions/step-results.js`, is made by `scripts/gen-step-results-cjs.sh`; a test fails if
+they drift).
+
+- **What a step is.** A numbered line in the description's Test steps section. Lines indented
+  under it belong to it. When the numbers repeat or restart, steps are counted from the top.
+- **Tight steps.** Each names what to do, the expected result and the edge case it covers
+  (refused, empty, repeated, already done). A step nobody could fail ("check it works") is
+  named in the build's fire text, which asks the session to tighten it (`weakSteps`); so is a
+  ticket whose steps cover no edge case, or that has no numbered steps. This is only ever a
+  request: it holds nothing and refuses nothing. `create_backlog_item` returns such steps as
+  `intake.tightenedAtBuild`.
+- **The results.** The build sends `stepResults` in the same PATCH as its patch: per step
+  `passed` with the evidence, or `not-run` with the reason it cannot be run there. They stay
+  on the ticket after it lands.
+- **What does not land** (`stepResultsRefusal`, called by `processApplyPatch`): a patch with a
+  step that failed, has no result, has a pass without evidence, or was not run without a
+  reason (evidence and reasons need at least three words). The card names the step, and the
+  ticket is rebuilt like any other refusal (`selfHealPlan`). A failed step is recorded as
+  "code wrong", the rest as "packaging wrong"; neither counts against right first time. The
+  results have to be those of the build that made the patch. The next build is told what the
+  last one did not prove.
+- **What is not held to it**: a build whose fire did not ask (`lastFire.stepResults`: one
+  started before this shipped, a weekly run), a ticket with no numbered steps, and the advisor
+  putting the same change back.
+- **The review** gets, under each ticket, the steps the build could not run first, then those
+  it passed. When the build proved nothing it says to run every step.
+- **On the ticket**: both ticket dialogs list the steps above the comments, each with its
+  result and evidence; one with none says "No result yet". A ticket that shipped before this
+  shows no list. Over MCP, `get_backlog_item` returns `testSteps`.
+- **Target on the Flow page**: right first time 90% for all tickets and 80% for complex ones
+  (`FIRST_PASS_TARGETS` in `flow-metrics.js`).
+- Tests: `test/step-results.test.mjs`, `test/step-results-landing.test.js` (the real landing),
+  `test/notify-fanout.test.js` (the build's and the review's text), `test/note-shorts.test.js`,
+  `test/firestore-rules.test.js` and the console-click scenario "Test steps: …".
 
 ### The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn, 23 Dec 2026)
 

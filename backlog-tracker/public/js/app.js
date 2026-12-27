@@ -31,6 +31,7 @@ import { FAILED_TESTING_CHOICES, DEFAULT_FAILED_TESTING_CHOICE, sendBackFields, 
 import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js";
 import { CAUSES, CATEGORY_CAUSES, formatMinutes } from "./rework-log.js";
 import { flowReport } from "./flow-metrics.js";
+import { testStepsHTML } from "./step-results-view.js";
 import { ticketFlowHTML, flowTilesHTML, flowGroupsHTML, flowStagesHTML, flowTrendHTML, flowSectionTitle } from "./flow-view.js";
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
@@ -4155,6 +4156,8 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // PH Website preview links (73agiaIxnNmO4OGchNw4), drawn at the top of a
   // Ready for Testing card.
   "previewLinks", "previewNotApplicable",
+  // The result its build recorded for each Test step, in both ticket dialogs.
+  "stepResults",
   // The deployment train: which integration branch a ticket is on, the
   // commit(s) it put there, and whether it's on its way back off again.
   // deployCommit is what the Deploy to Main gate counts (trainItemsForProject),
@@ -6450,6 +6453,7 @@ function renderEiNotes() {
   // sent back and why (rejection-summary.js), so nobody reads every comment
   // to find out.
   document.getElementById("ei-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  document.getElementById("ei-steps").innerHTML = testStepsHTML(item);
   renderTicketFlow("ei-flow", item);
   document.getElementById("ei-standing").innerHTML = ticketStandingHTML(item);
 }
@@ -6955,6 +6959,7 @@ function renderQcNotes() {
     ? notes.slice().reverse().map(eiNoteRowHTML).join("")
     : '<p class="interface-row-empty">No comments yet.</p>';
   document.getElementById("qc-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  document.getElementById("qc-steps").innerHTML = testStepsHTML(item);
   renderTicketFlow("qc-flow", item);
   document.getElementById("qc-standing").innerHTML = ticketStandingHTML(item);
   // The count in the title is read from the same array the card's badge

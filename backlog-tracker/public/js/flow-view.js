@@ -44,6 +44,7 @@ const TIPS = {
   p90: "Nine in ten of the tickets built in the last 7 days took this long or less from Ready for Dev to Ready for Testing.",
   within: "Tickets built in the last 7 days that took 1 hour or less from Ready for Dev to Ready for Testing.",
   first: "Tickets built in the last 7 days that were never sent back. A send-back that was not the ticket's fault does not count.",
+  firstComplex: "The same, for the complex tickets: those built on Opus or Fable from the start.",
   rework: "The share of the build time in the last 7 days that was spent after a ticket had already been in Ready for Testing.",
   slowest: "The stage tickets spent the most hours in over the last 7 days, all tickets together. Tickets nobody has sent to build are not counted.",
   groups: "Tickets built in the last 7 days. Complex: built on Opus or Fable from the start. Queue is the time before a build session was running. Lead time is from filing to deployed, cycle time from Ready for Dev to deployed, for the tickets deployed in the same 7 days.",
@@ -56,12 +57,14 @@ export const flowSectionTitle = (text, key) => `<h3 class="flow-title">${esc(tex
 const tile = (label, value, key, { bad = null, sub = "" } = {}) => `<div class="flow-tile"><p class="flow-tile-label">${esc(label)} ${info(TIPS[key])}</p><p class="flow-tile-value"${bad == null ? "" : ` data-level="${bad ? "alert" : "ok"}"`}>${esc(value)}</p>${sub ? `<p class="flow-tile-sub">${esc(sub)}</p>` : ""}</div>`;
 
 export function flowTilesHTML(r) {
-  const { all, slowest } = r, over = (m) => (m == null ? null : m > r.targetMinutes);
+  const { all, complex, slowest } = r, over = (m) => (m == null ? null : m > r.targetMinutes);
+  const firstPass = (label, tip, percent, target) => tile(label, percentText(percent), tip, { bad: percent == null ? null : percent < target, sub: `Target ${target}%` });
   return `<div class="flow-tiles">${[
     tile("Median build", minutesText(all.buildMinutes.median), "median", { bad: over(all.buildMinutes.median), sub: "Target 1 h" }),
     tile("90th percentile", minutesText(all.buildMinutes.p90), "p90", { bad: over(all.buildMinutes.p90), sub: "Target 1 h" }),
     tile("Within 1 hour", percentText(all.withinTargetPercent), "within", { sub: `${all.withinTarget} of ${plural(all.built, "ticket")}` }),
-    tile("Right first time", percentText(all.firstPassYieldPercent), "first"),
+    firstPass("Right first time", "first", all.firstPassYieldPercent, r.firstPassTargets.all),
+    firstPass("Complex, right first time", "firstComplex", complex.firstPassYieldPercent, r.firstPassTargets.complex),
     tile("Rework", percentText(all.reworkRatePercent), "rework", { sub: "of build time" }),
     tile("Slowest stage", slowest ? slowest.label : "—", "slowest", { sub: slowest ? `${slowest.hours} h` : "" }),
   ].join("")}</div>`;

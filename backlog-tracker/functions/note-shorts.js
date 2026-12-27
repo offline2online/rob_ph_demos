@@ -76,6 +76,8 @@ const SHORTS = [
   // "Not built yet:" is looked for word for word by run-backlog-automation.js.
   [/^Not built yet: /, () => ["Not built yet: this release's branch conflicts with main.", "someone merges main into it by hand; this ticket then lands by itself."]],
   [/^Not built: this ticket's description still has an unfilled/, (t) => ["Not built: the ticket's description still has a section to fill in.", rebuildNext(t)]],
+  // Test steps the build did not prove (step-results.js).
+  [/^Not built: (test steps? \d[^.]*)\./, (t, m, x) => [`Not built: ${x.fit(m[1], 100)}.`, rebuildNext(t)]],
   [/^Not built: a PH Website ticket needs at least one working preview/, (t) => ["Not built: the change came without a working preview link.", rebuildNext(t)]],
   [/^Not built: since this patch was written/, (t) => ["Not built: another change landed in the same places first.", rebuildNext(t)]],
   [/^Not built: this patch adds a migration/, (t) => ["Not built: another ticket already uses the same migration number.", rebuildNext(t)]],

@@ -3663,6 +3663,17 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "get_flow_metrics").scope, "board.read");
   });
 
+  await test("Test steps: filing a loose one says the build will tighten it, and get_backlog_item returns each step's result", async () => {
+    env.store.col("projects").set("stepsproj", { name: "Steps Playground" });
+    const call = async (name, args) => JSON.parse((await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result.content[0].text);
+    const desc = (steps) => `## Outcome\nThe list sorts by date for everyone who opens it.\n\n## Test steps\n${steps}\n\n## Dependencies\nNone\n\n## Spec reference\nNone`;
+    const loose = await call("create_backlog_item", { projectId: "stepsproj", desc: desc("1. Open an empty list: it says there is nothing yet.\n2. check it works") });
+    assert.deepStrictEqual(loose.intake.tightenedAtBuild, ["Step 2: check it works"]);
+    env.store.col("backlogItems").set("st-1", { projectId: "stepsproj", title: "Steps", desc: desc("1. Open it: newest is first.\n2. Open an empty list: it says so."), status: "ready-for-testing", stepResults: { attemptId: "a", steps: [{ step: 1, result: "passed", evidence: "ran sort.test.js, newest first" }] } });
+    assert.deepStrictEqual((await call("get_backlog_item", { itemId: "st-1" })).testSteps, [
+      { step: 1, text: "Open it: newest is first.", result: "passed", note: "ran sort.test.js, newest first" }, { step: 2, text: "Open an empty list: it says so.", result: null, note: null }]);
+  });
+
   await test("get_ready_for_testing_board returns testRound, sendBackCount and the last send-back, looping tickets first", async () => {
     env.store.col("projects").set("loopproj", { name: "Loop Playground", deployBranch: "deploy/loopproj" });
     const sb = (at, line, extra = {}) => ({ at, by: "person", who: "t@example.com", category: "Other", line, counted: true, ...extra });

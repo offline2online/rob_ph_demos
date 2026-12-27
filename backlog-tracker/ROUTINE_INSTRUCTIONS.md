@@ -1028,8 +1028,9 @@ writes only the Outcome; the other three then read
 Only a missing Outcome holds a ticket blocked; filling in the rest is your
 job, because you are the one reading the code:
 
-- **Test steps** — numbered steps a tester can follow on the test link, with
-  the expected result.
+- **Test steps** — numbered steps a tester can follow on the test link. Each
+  names what to do, the expected result and the edge case it covers (refused,
+  empty, repeated, already done). See "Prove every test step" below.
 - **Dependencies** — other tickets, services or data this needs, or `None`.
 - **Spec reference** — the REQUIREMENTS.md section(s), interface contract or
   doc this implements (`path → section`), or `None yet — new behaviour`.
@@ -1039,6 +1040,37 @@ Outcome text exactly as written) and send it **in the same PATCH as
 `patchFiles` / `patchReady`**. `run-backlog-automation.js` refuses to land a
 patch while a placeholder is still in the description, and rebuilds the
 ticket once automatically.
+
+## Prove every test step (28 Dec 2026)
+
+A quarter of the tickets built in the week to 27 Dec 2026 were sent back, most for
+a missed edge case or a test step that failed when the review ran it. Your build
+finds those first. Every default build fire carries a `=== PROVE EVERY TEST STEP ===`
+block (`functions/step-results.js`):
+
+1. **Tighten the steps before you build.** The block names each step nobody could
+   fail ("check it works"). Rewrite it with what to do and the expected result, and
+   see that the steps cover the edge cases: refused, empty, repeated, already done.
+   Number them 1, 2, 3 … Never change the Outcome or the scope. The description you
+   send with the patch is the one your results are checked against.
+2. **Run every numbered step yourself** once the change is built: the ticket's own
+   test, a scripted check, or the page in Chromium. A step that fails is yours to
+   fix before you hand over.
+3. **Record a result for each step**, in the same PATCH as `patchFiles` (add
+   `stepResults` to its `updateMask`):
+   ```
+   "stepResults":{"mapValue":{"fields":{"attemptId":{"stringValue":"<build attempt id>"},"steps":{"arrayValue":{"values":[
+     {"mapValue":{"fields":{"step":{"integerValue":"1"},"result":{"stringValue":"passed"},"evidence":{"stringValue":"<what you ran and what you saw>"}}}},
+     {"mapValue":{"fields":{"step":{"integerValue":"2"},"result":{"stringValue":"not-run"},"reason":{"stringValue":"<why it cannot be run in this sandbox>"}}}}]}}}}}
+   ```
+   Each text is one plain line of at most 300 characters; people read it on the
+   ticket. `not-run` is for what this sandbox truly cannot do (a real iPad, the live
+   site after the release), never for a step you left out. Never write `passed` for a
+   step you did not run.
+
+A patch with a step that failed, has no result, or has one without its evidence or
+reason does not land: the card names the step and the ticket is rebuilt. Rules:
+`REQUIREMENTS.md` → "Test steps a build proves".
 
 ## For each Backlog item found
 
@@ -1242,6 +1274,8 @@ ticket once automatically.
      any other whose text names another company: see "Statements about other
      companies: the fact check before testing". Without one of them a PH Website
      patch does not land.
+   - `stepResults`: the result of every numbered Test step (see "Prove every
+     test step"). Without one for each, the patch does not land.
    - `patchAttemptId`: the build attempt id from your fire text's
      `HEARTBEAT` line, when it has one (see "Heartbeat and build attempt").
    - `builtByModel`: the exact model id that did the build (see
@@ -2320,7 +2354,12 @@ flag on those tickets before it presents them.
    (21 Oct 2026), not only the regression suite. Read the card's `desc`
    (Outcome, Test steps), exercise every numbered step against the branch
    head as far as this sandbox allows (run the code, the ticket's test or a
-   scripted check) and record pass/fail per step in the review log. A ticket
+   scripted check) and record pass/fail per step in the review log.
+   **Read the build's own results first** (28 Dec 2026): the fire lists under each
+   ticket the steps the build could not run, and `stepResults` on the card holds the
+   evidence for the ones it passed. Run the ones it could not run first, then check
+   the evidence of the rest and re-run any it does not bear out. When the fire says
+   nothing was proven, run every step. A ticket
    that is green on regression but fails any of its own steps is
    **kicked back** with the failing step as the finding. A step you cannot
    exercise here is listed as "not verified", never as passed.
