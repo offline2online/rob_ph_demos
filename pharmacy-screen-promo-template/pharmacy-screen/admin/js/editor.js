@@ -242,6 +242,9 @@ function goScene(i, scroll) {
 }
 $('tl').onclick = (e) => { const b = e.target.closest('button'); if (b) goScene(+b.dataset.i, true); };
 $('playBtn').onclick = () => setPlaying(!playing);
+/** Play the preview from the start, entrances and text effects included. */
+function replay() { scene = 0; elapsed = 0; lastKey = ''; setPlaying(true); }
+$('rpBtn').onclick = replay;
 $('stage').onclick = () => goScene(scene, true);
 $('dpBody').addEventListener('focusin', (e) => {
   if (e.target.closest('.icp-pop')) return;
@@ -263,7 +266,7 @@ $('dpBody').addEventListener('focusin', (e) => {
 function loop(now) {
   const dt = (now - last) / 1000; last = now;
   const s = seq();
-  if (playing && s.length) { elapsed += dt; if (elapsed >= s[scene].t) { elapsed = 0; scene = (scene + 1) % s.length; } }
+  if (playing && s.length) { elapsed += dt; if (elapsed >= s[scene].t) { elapsed = 0; scene = (scene + 1) % s.length; if (ownOpen()) lastKey = ''; } } // its one scene plays again, effects too
   $('screen').classList.toggle('leaving', playing && s.length > 0 && elapsed > ((s[scene] && s[scene].t) || 2) - 0.25);
   renderScreen();
   const tot = s.reduce((a, b) => a + b.t, 0), pos = s.slice(0, scene).reduce((a, b) => a + b.t, 0) + Math.min(elapsed, (s[scene] && s[scene].t) || 0);
@@ -1071,11 +1074,13 @@ function renderOwnTemplates() {
       services: () => M.filterServices(S.services, { mine: false, type: M.typeIdOf(S.cur) }),
       onChange: (what) => {
         ver++;
+        if (what === 'effect') return replay();
         if (what !== 'open') return;
+        $('rpBtn').hidden = !own.effects;
         document.querySelector('.promo-mod').hidden = ownOpen();
         $('cpRow').hidden = !!S.lock || ownOpen(); $('cpField').hidden = true; // a draft has no campaign URL
         if (!ownOpen()) renderDp();
-        dlMsg(''); scene = 0; elapsed = 0; lastKey = ''; setPlaying(true);
+        dlMsg(''); replay();
       },
     });
   }

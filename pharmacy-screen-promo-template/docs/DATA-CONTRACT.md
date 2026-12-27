@@ -394,7 +394,11 @@ and written only by the config API. They are drafts: nothing here is in the publ
     "design": {
       "schemaVersion": 1, "layout": "image-headline", "layoutVersion": 1, "showLogo": true,
       "images": { "portrait": { "imageId": "4c…", "crop": { "x": 0.1, "y": 0, "w": 0.6, "h": 1 } }, "landscape": null },
-      "text": { "headline": { "text": "Smile, ${Suburb}" }, "offer": { "text": "Book today" }, "smallPrint": { "text": "" } }
+      "text": {
+        "headline": { "text": "Smile, ${Suburb}", "effect": "typewriter", "order": 2 },
+        "offer": { "text": "Book today", "effect": "fade", "order": 1 },
+        "smallPrint": { "text": "", "effect": "none", "order": 3 }
+      }
     }
   }],
   "media": { "4c…": { "path": "pharmacyScreen/media/own/<pharmacy id>/4c….jpg", "url": "…", "contentType": "image/jpeg", "width": 3840, "height": 2560, "at": "…" } }
@@ -414,6 +418,10 @@ and written only by the config API. They are drafts: nothing here is in the publ
   image can be reframed. With one image only, the other orientation shows it whole over a blurred copy.
 - **Text** is plain: it is escaped when drawn, and line breaks become spaces. Tokens as in section 3; one with no value shows
   as nothing.
+- **`effect`** is how a text block comes on: `none`, `fade`, `slide`, `pop` or `typewriter`; missing or anything else is `fade`.
+  **`order`** is its place, stored as 1, 2, 3… over the layout's blocks; missing, not a number or repeated, the layout's order
+  decides. There are no timings in the data: the screen works them out (`js/own-templates.js` `effectTiming`), all copy on
+  within 3 seconds. Designs saved before effects have neither and read as Fade in the layout's order.
 - **Every template plays 10 seconds.** At most 20 per location (409 `too-many-templates`).
 - **Images** in `media` that no saved template uses are removed: at once when replaced or when the last template using them is
   deleted, after a day (or beyond 40) when they were uploaded and never saved. Deleting the pharmacy deletes them all.

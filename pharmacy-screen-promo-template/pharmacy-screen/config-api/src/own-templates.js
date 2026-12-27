@@ -10,7 +10,8 @@
 //   { schemaVersion: 1, layout, layoutVersion: 1, showLogo,
 //     images: {portrait: {imageId, crop: {x, y, w, h} | null} | null, landscape: …},
 //     service: {id, icon, label},                      Service spotlight only
-//     text: {<block>: {text}} }                        one object per text block, so a block can gain settings later
+//     text: {<block>: {text, effect, order}} }         one object per text block, so a block can gain settings later;
+//                                                      saved before effects: neither, read as Fade in the layout's order
 // A layout added later is one more entry in LAYOUTS and its drawing in js/own-templates.js; saved designs are not touched.
 //
 // Who may do what: svc.getPharmacy refuses a store user another location (403) before anything else is read.
@@ -33,6 +34,10 @@ const MAX_PENDING = 40;
 const NAME_MAX = 80;
 
 const COLLECTION = "ownTemplates";
+
+// How a text block comes on (drawn and timed by js/own-templates.js, whose list has the same ids).
+const EFFECTS = Object.freeze(["none", "fade", "slide", "pop", "typewriter"]);
+const DEFAULT_EFFECT = "fade";
 
 // The layouts, in the order offered. The editor reads this list from the API (names, blocks, limits).
 const LAYOUTS = Object.freeze([
@@ -108,8 +113,11 @@ function normaliseDesign(body, { media, service, typeId, stored }) {
   out.text = {};
   for (const b of layout.blocks) {
     const t = isObj(body.text) ? body.text[b.id] : null;
-    out.text[b.id] = { text: line(isObj(t) ? t.text : t, b.label, b) };
+    out.text[b.id] = { text: line(isObj(t) ? t.text : t, b.label, b), effect: isObj(t) && EFFECTS.includes(t.effect) ? t.effect : DEFAULT_EFFECT };
   }
+  // The order the blocks appear in, stored as 1, 2, 3…: a missing or repeated one falls back to the layout's order.
+  const asked = (b, i) => (isObj(body.text) && isObj(body.text[b.id]) && Number.isFinite(body.text[b.id].order) ? body.text[b.id].order : i + 1);
+  layout.blocks.map((b, i) => ({ id: b.id, i, n: asked(b, i) })).sort((a, b) => a.n - b.n || a.i - b.i).forEach((b, i) => { out.text[b.id].order = i + 1; });
   return out;
 }
 
@@ -251,4 +259,4 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
 /** Every stored image of a location's record, for when the location is deleted. */
 const mediaPathsOf = (rec) => Object.values((rec && rec.media) || {}).map((m) => m.path);
 
-module.exports = { createOwnTemplates, mediaPathsOf, LAYOUTS, MAX_TEMPLATES, MAX_UPLOAD_BYTES, SECONDS, SCHEMA_VERSION, COLLECTION };
+module.exports = { createOwnTemplates, mediaPathsOf, LAYOUTS, EFFECTS, MAX_TEMPLATES, MAX_UPLOAD_BYTES, SECONDS, SCHEMA_VERSION, COLLECTION };
