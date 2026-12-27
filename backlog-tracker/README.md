@@ -2869,16 +2869,17 @@ default.
   Nothing in the ticket pipeline (Backlog → Ready for Testing → Approved →
   Deployed) touches the Help Centre any more: the Deploy flow's FAQ impact
   review, `onBacklogItemPublishedLive` and `faqAutoFlagOnLive` are gone.
-  Instead, marking a release **Live on AWS Marketplace** (Releases page)
-  starts a Help Centre audit: the Routine reviews every article against what
-  shipped and leaves proposed updates, new-article drafts and retire flags
-  (`faqArticles.pendingRevision` / `retireProposal`, `sourceReleaseId`). They
-  are reviewed as one batch at **Releases → Help Centre audit**
-  (`#releases/<id>/audit`): side-by-side diff, approve / edit / reject per
-  article or in bulk, and an audit log (`releaseAudits/{id}`) of what was
-  checked, what changed, who approved and when it went live. Approval
-  publishes straight away (`promoteFaqRevisionIfReady`, previous text kept
-  for **Revert last auto-update**). Full spec: `REQUIREMENTS.md` → "Release
+  Instead, once a release is live **and its internal documentation is approved**
+  (28 Dec 2026), its help articles and FAQs are written from that documentation
+  by themselves: new articles, updates and retirements as proposals
+  (`faqArticles.pendingRevision` / `retireProposal`, `sourceReleaseId`), and
+  questions for the Answer Engine. The release's page
+  (`#releases/<id>/audit`, Releases → **Help Centre audit**) shows the five steps
+  from Go live to the website, what each capability is covered by, and one
+  **Approve all** for the account owner, linked from one Staff Kanban ticket.
+  Everything goes live together; nobody approves one article by itself. Code:
+  `functions/release-help.js`; the ticket: `functions/owner-ticket.js` (shared with
+  `go-live.js`). Full spec: `REQUIREMENTS.md` → "Release
   audit". Publishing to WordPress is done by the
   "PH Support Centre" snippet on personalisationhub.com (hourly pull of
   `faq/data`); FAQ Management only reads its public status endpoint and shows

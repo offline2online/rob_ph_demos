@@ -3276,6 +3276,67 @@ const scenarios = [
       assert.ok(!(await c.text("#archived-projects-grid")).includes("Shipped thing"));
     },
   },
+  ...[true, false].map((owner) => ({
+    name: `A release's help articles: the five steps, one Approve for the lot, ${owner ? "the account owner approves" : "nobody else can"} (utUAn04ZSJHo6R21wLWn)`,
+    seed: () => {
+      const s = relSeed();
+      s.user = { email: "kit@ph.example", role: "admin", ...(owner ? { claims: { owner: true } } : {}) };
+      Object.assign(s.docs.releases.r2, { goLive: { status: "approved" }, helpArticles: { status: "awaiting-approval", kanbanKey: "PH-21" } });
+      Object.assign(s.docs.releases.r1, { status: "live", goLive: { status: "awaiting-approval" } });
+      const rev = (title, more) => ({ title, summary: "How to.", bodyMd: "<p>The new steps.</p>", reason: "It shipped.", sourceReleaseId: "r2", proposedAt: "2026-12-28T01:00:00Z", reviewStatus: "awaiting-review", ...more });
+      const art = (title, more) => ({ title, slug: title, categoryId: "c1", order: 1, status: "published", bodyMd: "<p>The old steps.</p>", summary: "", ...more });
+      s.docs.faqCategories = { c1: { name: "Displays", icon: "help", order: 1 } };
+      s.docs.faqArticles = { aEdit: art("Edit a display", { pendingRevision: rev("Edit a display") }), aNew: art("Add a display", { status: "draft", pendingRevision: rev("Add a display", { isNew: true }) }),
+        aOld: art("Use the old player", { retireProposal: { reason: "The old player is gone.", sourceReleaseId: "r2", proposedAt: "2026-12-28T01:00:00Z", reviewStatus: "awaiting-review" } }) };
+      s.docs.releaseAudits = { r2: { status: "awaiting-approval", attempt: "a1", kanbanKey: "PH-21", summary: "Displays shipped.", log: [],
+        articles: [{ id: "aEdit", kind: "update", title: "Edit a display" }, { id: "aNew", kind: "new", title: "Add a display" }, { id: "aOld", kind: "retire", title: "Use the old player" }],
+        coverage: [{ capability: "Adding a display", outcome: "new", articleIds: ["aNew"] }, { capability: "Bulk import", outcome: "not-covered", reason: "Set up by our team." }],
+        questions: [{ kind: "new", question: "Can I pair a screen with a code?", answer: "Yes.", ownerPath: "/digital-signage/", holds: [] }], questionsLeftOut: [{ question: "What is a display?", reason: "Already answered." }] } };
+      s.goLiveAnswer = { "help-approve": { body: { approved: true } } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "settings", "faq-settings-btn", "faq-settings-page");
+      await c.click('[data-settings-page="releases"]', "Settings > Releases");
+      await c.click("#settings-manage-releases-btn", "Manage releases");
+      await c.visible('#releases-grid a[href="#staff-kanban/ticket/PH-21"]', "the approval ticket's link");
+      assert.match(await c.text("#releases-grid"), /Waiting for the documentation/i);
+      const stages = () => c.page.locator("#ra-stages .ra-stage").evaluateAll((els) => els.map((e) => [...e.classList].find((k) => k.startsWith("is-")).slice(3)));
+      await c.page.evaluate(() => { location.hash = "#releases/r1/audit"; });
+      await c.visible("#release-audit-page:not([hidden]) #ra-stages .ra-stage", "the steps");
+      assert.deepStrictEqual(await stages(), ["done", "done", "now", "waiting", "waiting"]);
+      await c.visible('#ra-stages [data-stage="help-written"] .ra-note:text("Waiting for the documentation")', "what it waits for, in words");
+      assert.strictEqual(await c.page.locator("#ra-start").isVisible(), false, "not before the documentation is approved");
+      await c.page.evaluate(() => { location.hash = "#releases/r2/audit"; });
+      await c.waitText("#ra-coverage", "Bulk import", "what is covered");
+      await c.page.waitForSelector(owner ? "#ra-approve-all" : '#ra-approval :text("Only the account owner")');
+      assert.deepStrictEqual(await stages(), ["done", "done", "done", "done", "now"]);
+      assert.match(await c.text("#ra-coverage"), /Can I pair a screen with a code\?[\s\S]*Set up by our team/);
+      assert.strictEqual(await c.page.locator("#ra-batch .ra-approve").count(), 0, "no approval one by one");
+      assert.match(await c.page.getAttribute('#ra-batch [data-kind="retire"] a', "href"), /support-centre\/article\.html\?id=aOld$/);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/release-help-${owner}-${c.width}.png`, fullPage: true });
+      await c.click('.ra-review[data-article-id="aEdit"]', "Review side by side");
+      await c.visible("#fr-side:not([hidden])", "old and new side by side");
+      assert.deepStrictEqual([await c.text("#fr-old-body"), await c.text("#fr-new-body")].map((x) => x.trim()), ["The old steps.", "The new steps."]);
+      assert.strictEqual(await c.page.evaluate(() => location.hash), "#faq-review/aEdit");
+      assert.strictEqual(await c.page.locator("#fr-approve").isVisible(), false, "it goes live with the rest");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/release-help-review-${owner}-${c.width}.png` });
+      await c.page.evaluate(() => { location.reload(); });
+      await c.visible("#faq-revision-review-page:not([hidden]) #fr-side:not([hidden])", "the ticket's link opens it on a cold load");
+      await c.click("#fr-back", "Back");
+      await c.visible("#release-audit-page:not([hidden]) #ra-batch .ra-row", "back on the release's page");
+      if (!owner) { assert.strictEqual(await c.page.locator("#ra-approve-all").count(), 0); return; }
+      await c.click("#ra-approve-all", "Approve all");
+      await c.visible("#dialog-backdrop:not([hidden])", "asks once");
+      assert.match(await c.text("#dialog-message"), /3 article changes and 1 question on personalisationhub\.com/);
+      await c.click("#dialog-ok", "Approve all");
+      for (let i = 0; i < 50 && !c.questionCalls.length; i++) await c.page.waitForTimeout(50);
+      const at = "2026-12-28T01:00:00Z";
+      assert.deepStrictEqual(c.questionCalls, [{ action: "go-live/help-approve", body: { releaseId: "r2", attempt: "a1", seen: { aEdit: at, aNew: at, aOld: at } } }]);
+    },
+  })),
   {
     name: "Archive is for a dropped project: its confirmation says no documentation is written (EW55WT89EMmXn8Bzf0Az)",
     seed: () => seed(),

@@ -100,7 +100,8 @@ function query(store, collection, filters = [], limit = null, order = null, curs
     let rows = [...store.col(collection).entries()];
     for (const f of filters) {
       rows = rows.filter(([, d]) => {
-        const v = d[f.field];
+        // A dotted path reads into maps, as Firestore's does.
+        const v = String(f.field).split(".").reduce((o, k) => (o == null ? undefined : o[k]), d);
         if (f.op === "==") return v === f.value;
         if (f.op === "<") return v != null && v < f.value;
         if (f.op === ">") return v != null && v > f.value;

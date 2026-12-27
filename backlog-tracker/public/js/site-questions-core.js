@@ -14,8 +14,8 @@
 //     [text](https://...)), ownerPath (the personalisationhub.com path, e.g. "/personalisation/"),
 //     ownerPageId (the WordPress page id, or null), order (1.. on that page), status (proposed,
 //     approved, published, retired), source {kind: "visibility" (ref: a visibility question id),
-//     "search-query" (ref: the search as typed in the Monday rankings check) or "existing-page"
-//     (ref: the page it was imported from)}, slugs (the industry or topic slugs it serves),
+//     "search-query" (ref: the search as typed in the Monday rankings check), "existing-page"
+//     (ref: the page it was imported from) or "release" (ref: the release id, release-help.js)}, slugs (the industry or topic slugs it serves),
 //     parentId (the owner question it narrows, for a variant; else null), section ("faq" or
 //     "key-facts" for what the import read; else ""), flag ({nearDuplicates: [{id, similarity, contained?}]}
 //     when the last write found one, else null), createdAt, updatedAt, createdByEmail,
@@ -47,8 +47,8 @@ import { VENDORS, VIS_INDUSTRY_NAMES, isIndustrySlug } from "./visibility-core.j
 
 export const STATUSES = ["proposed", "approved", "published", "retired"];
 export const STATUS_LABELS = { proposed: "Proposed", approved: "Approved", published: "Published", retired: "Retired" };
-export const SOURCE_KINDS = ["visibility", "search-query", "existing-page"];
-export const SOURCE_LABELS = { visibility: "Visibility question", "search-query": "Search query", "existing-page": "Existing page" };
+export const SOURCE_KINDS = ["visibility", "search-query", "existing-page", "release"];
+export const SOURCE_LABELS = { visibility: "Visibility question", "search-query": "Search query", "existing-page": "Existing page", release: "Release" };
 export const SECTIONS = ["faq", "key-facts", ""];
 export const NEAR_DUPLICATE_THRESHOLD = 0.6;
 export const MIN_TOKENS = 3;
@@ -659,7 +659,7 @@ export function entryFromInput(input, existing, all) {
     const kind = str(s.kind);
     const ref = str(s.ref).trim();
     if (!SOURCE_KINDS.includes(kind)) errors.push(`source.kind is one of ${SOURCE_KINDS.join(", ")}.`);
-    else if (kind !== "existing-page" && !ref) errors.push(`source.ref is required for ${kind}: the ${kind === "visibility" ? "visibility question id" : "search query"}.`);
+    else if (kind !== "existing-page" && !ref) errors.push(`source.ref is required for ${kind}: the ${{ visibility: "visibility question id", release: "release id" }[kind] || "search query"}.`);
     else if (ref.length > SQ_LIMITS.ref) errors.push(`source.ref is longer than ${SQ_LIMITS.ref} characters.`);
     source = { kind, ref };
   } else if (has("source")) {

@@ -2590,6 +2590,22 @@ body { overflow-x: clip; }
 .ra-row { border: 1px solid var(--border, #e0e0e0); border-radius: 8px; padding: 12px 16px; margin-bottom: 8px; }
 .ra-row .badge { margin-left: 8px; }
 .ra-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.ra-row a.restore-btn { display: inline-flex; align-items: center; text-decoration: none; }
+.ra-note { font-size: 13px; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
+.ra-row > .ra-note { margin-top: 4px; }
+.ra-answer { font-size: 14px; line-height: 1.5; margin: 8px 0; white-space: pre-line; overflow-wrap: anywhere; }
+.ra-scroll { overflow-x: auto; }
+.ra-stages { list-style: none; margin: 0 0 16px; padding: 0; }
+.ra-stage { display: flex; align-items: flex-start; gap: 8px; padding: 6px 0; font-size: 14px; color: var(--text-muted); }
+.ra-stage .material-symbols-outlined { flex: none; font-size: 20px; }
+.ra-stage .ra-note { display: block; }
+.ra-stage.is-done, .ra-stage.is-now, .ra-stage.is-failed { color: var(--text); }
+.ra-stage.is-done .material-symbols-outlined { color: var(--primary); }
+.ra-stage.is-now .ra-stage-name { font-weight: 600; }
+.ra-stage.is-failed .material-symbols-outlined { color: var(--danger); }
+.ra-approve-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0; }
+.ra-approve-bar .btn-primary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.ra-approve-bar .material-symbols-outlined { font-size: 18px; }
 .ra-log-table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .ra-log-table th, .ra-log-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border, #e0e0e0); }
 

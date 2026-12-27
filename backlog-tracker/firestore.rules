@@ -439,16 +439,14 @@ service cloud.firestore {
     // range of them (faqArticles.introducedInReleaseId/removedInReleaseId,
     // below). `order` is assigned once by the client at creation (max + 1)
     // and is what those article bindings are range-compared on, so it may
-    // never move afterwards. `status` only ever advances draft -> live:
-    // marking a release live is what promotes its projects' approved FAQ
-    // proposals (functions/index.js onReleaseMarkedLive), and un-marking it
-    // can't un-promote them, so the rules refuse the attempt rather than
-    // let the board say something the help centre doesn't. Going live is the
-    // server's (functions/go-live.js, POST /mcp/go-live/start, an admin): it
-    // also starts the release's documentation, so no page or session may set
-    // status or goLive itself.
+    // never move afterwards. `status` only ever advances draft -> live.
+    // Going live is the server's (functions/go-live.js, POST
+    // /mcp/go-live/start, an admin): it also starts the release's
+    // documentation and then its help articles (functions/release-help.js), so
+    // no page or session may set status, goLive or helpArticles itself.
     function releaseGoLiveUntouched() {
       return incoming().status == resource.data.status
+        && incoming().get("helpArticles", null) == resource.data.get("helpArticles", null)
         && incoming().get("goLive", null) == resource.data.get("goLive", null);
     }
     function isValidRelease() {
@@ -460,20 +458,32 @@ service cloud.firestore {
         && (!("updatedByEmail" in incoming()) || incoming().updatedByEmail == null || isNonEmptyBoundedString(incoming().updatedByEmail, 200))
         && (!("madeLiveAt" in incoming()) || incoming().madeLiveAt == null || incoming().madeLiveAt is timestamp);
     }
-    // The audit of the Help Centre run when a release goes Live on AWS
-    // Marketplace (functions/index.js onReleaseMarkedLive): what was checked,
-    // what changed, who approved it and when it went live. The cloud function
-    // and the audit Routine write the record; a console member appends log
-    // lines as they approve, edit or reject (the log only ever grows by the
-    // client's arrayUnion).
+    // The help articles and FAQs written for a release once its documentation
+    // is approved (functions/release-help.js): what was checked, what changed,
+    // who approved it and when it went live. The server writes it. The writing
+    // session (the board automation user) reports on the attempt it was started
+    // for, while it runs, and nothing else: it cannot approve. A member only
+    // adds a log line, as they reject or edit one article.
+    function helpAuditReportOk() {
+      return resource.data.status == "running"
+        && incoming().status in ["running", "written", "failed"]
+        && incoming().get("reportedAttempt", "") == resource.data.attempt
+        && incoming().diff(resource.data).affectedKeys().hasOnly(["status", "reportedAttempt", "coverage", "questions", "checked", "checkedArticleCount", "check", "summary", "errorMessage", "heartbeatAt", "updatedAt"])
+        && incoming().coverage is list && incoming().coverage.size() <= 300
+        && incoming().questions is list && incoming().questions.size() <= 60
+        && incoming().checked is list && incoming().checked.size() <= 1000
+        && incoming().summary is string && incoming().summary.size() <= 6000
+        && (incoming().errorMessage == null || (incoming().errorMessage is string && incoming().errorMessage.size() <= 2000));
+    }
+    function helpAuditLogOk() {
+      return incoming().diff(resource.data).affectedKeys().hasOnly(["log", "updatedAt"])
+        && incoming().log is list && incoming().log.size() <= 2000
+        && incoming().log.hasAll(resource.data.log);
+    }
     match /releaseAudits/{releaseId} {
       allow read: if isBoardReader();
-      allow create, update: if isEditor()
-        && incoming().size() <= 40
-        && (!("log" in incoming()) || incoming().log is list && incoming().log.size() <= 2000)
-        && (!("checked" in incoming()) || incoming().checked is list && incoming().checked.size() <= 1000)
-        && (!("summary" in incoming()) || incoming().summary is string && incoming().summary.size() <= 6000);
-      allow delete: if false;
+      allow create, delete: if false;
+      allow update: if isBoardAutomation() ? helpAuditReportOk() : (isEditor() && helpAuditLogOk());
     }
 
     // Release groups (Flow 9/9, functions/release-groups.js): projects that
@@ -498,7 +508,7 @@ service cloud.firestore {
     match /releases/{releaseId} {
       allow read: if isBoardReader();
       allow create: if isEditor() && isValidRelease()
-        && incoming().status == "draft" && !("goLive" in incoming());
+        && incoming().status == "draft" && !("goLive" in incoming()) && !("helpArticles" in incoming());
       allow update: if isEditor() && isValidRelease()
         && incoming().order == resource.data.order
         && releaseGoLiveUntouched();
@@ -1961,6 +1971,24 @@ service cloud.firestore {
         && (!(rev is map) || helpSourceOk(rev.get("sourceProjectId", null)));
     }
 
+    // A release's proposals go live together, by the account owner's one
+    // approval, on the server (functions/release-help.js): nobody approves one
+    // of them here, or publishes a draft while it waits as one. The writing
+    // session may only propose while its release's audit is running, so no
+    // article is proposed during development.
+    function releaseOf(p) { return p is map ? p.get("sourceReleaseId", null) : null; }
+    function releaseProposalOk(p, old) {
+      return releaseOf(p) == null || p == old
+        || (p.reviewStatus != "approved"
+          && (!isBoardAutomation() || get(/databases/$(database)/documents/releaseAudits/$(p.sourceReleaseId)).data.status == "running"));
+    }
+    function releaseProposalsOk() {
+      let old = resource == null ? {} : resource.data;
+      return releaseProposalOk(incoming().get("pendingRevision", null), old.get("pendingRevision", null))
+        && releaseProposalOk(incoming().get("retireProposal", null), old.get("retireProposal", null))
+        && (releaseOf(incoming().get("pendingRevision", null)) == null || incoming().status == old.get("status", "draft"));
+    }
+
     match /faqArticles/{articleId} {
       // A draft is not public until it's published. The article page's
       // freshness check GETs one published doc anonymously; nothing public
@@ -1974,6 +2002,7 @@ service cloud.firestore {
       allow list: if isBoardReader();
       allow create, update: if isFaqEditor()
         && helpSourcesOk(incoming())
+        && releaseProposalsOk()
         && incoming().size() <= 40
         && (!("pendingRevision" in incoming()) || incoming().pendingRevision == null || isValidPendingRevision(incoming().pendingRevision))
         && (!("previousRevision" in incoming()) || incoming().previousRevision == null || isValidPreviousRevision(incoming().previousRevision))

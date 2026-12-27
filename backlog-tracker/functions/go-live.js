@@ -22,9 +22,7 @@ const crypto = require("crypto");
 const logger = require("firebase-functions/logger");
 const core = require("./go-live-core");
 const guard = require("./source-guard");
-const kanban = require("./kanban");
-const kanbanCore = require("./kanban-core");
-const review = require("./site-questions-review");
+const ownerTicket = require("./owner-ticket");
 
 const RUNS = "goLiveRuns";
 const ACTOR = "go-live";
@@ -32,7 +30,6 @@ const ORIGIN = "https://backlog-tracker-e4ed2.web.app";
 const LIST_MAX = 25;                    // outstanding rows per project in the confirmation
 const SILENT_MS = 45 * 60 * 1000;       // no word from the session for this long: failed
 const CHECK_STUCK_MS = 10 * 60 * 1000;  // "written" and never checked: check again
-const DUE_DAYS = 3;                     // working days (Sydney) to approve
 const MAX_PAGES = 60;
 const MIN_TEXT = 200;                   // characters of text a page needs
 const MAX_BODY = 200000;
@@ -296,40 +293,21 @@ function describe(runId, run) {
 }
 // Raises the ticket, or brings the open one up to date. Nothing to do once it is approved.
 async function keepTicket(db, runId) {
-  const to = await review.ownerEmail();
-  if (!to) { logger.warn("go-live: no account owner to approve the documentation", { runId }); return { action: "no-owner" }; }
-  const rank = await kanban.firstRank("backlog");
-  return db.runTransaction(async (tx) => {
+  const out = await ownerTicket.keep(db, { actor: ACTOR, load: async (tx) => {
     const snap = await tx.get(runRef(db, runId)), run = snap.exists ? snap.data() : null;
-    if (!run || run.status !== "awaiting-approval") return { action: "none" };
-    const taskRef = (key) => db.collection("kanbanTasks").doc(key);
-    const had = run.kanbanKey ? await tx.get(taskRef(run.kanbanKey)) : null, task = had && had.exists ? had.data() : null;
-    const releaseRef = run.kind === "release" ? db.collection("releases").doc(run.targetId) : null, release = releaseRef ? await tx.get(releaseRef) : null;
-    const open = task && task.status !== "done", description = describe(runId, run);
-    if (open && task.description === description) return { action: "none", key: run.kanbanKey };
-    const counterRef = db.collection("kanbanCounters").doc("main"), counter = open ? null : await tx.get(counterRef);
-    const due = review.addWorkingDays(review.sydneyDay(Date.now()), DUE_DAYS), stamp = { updatedAt: FieldValue.serverTimestamp(), updatedBy: ACTOR };
-    const say = (key, text) => tx.set(taskRef(key).collection("activity").doc(crypto.randomBytes(10).toString("hex")), { who: ACTOR, text, at: FieldValue.serverTimestamp() });
-    const card = (key, t) => tx.set(db.collection("kanbanCards").doc(key), kanban.cardData({ ...t, key }, ACTOR));
-    if (open) {
-      const next = { ...task, description, due };
-      tx.update(taskRef(run.kanbanKey), { description, due, ...kanban.derived(next), ...stamp });
-      card(run.kanbanKey, next); say(run.kanbanKey, "the documentation was written again");
-      return { action: "update", key: run.kanbanKey };
-    }
-    const n = counter.exists && typeof counter.data().nextNumber === "number" ? counter.data().nextNumber : 1, key = kanbanCore.keyOf(n);
-    const t = {
-      key, number: n, type: "task", title: `Approve the documentation: ${run.name}`.slice(0, 200), description, status: "backlog", resolution: null, open: true, rank,
-      assignee: to, previousAssignee: "", reporter: to, release: run.kind === "release" ? run.targetId : "", sprint: "", project: run.kind === "project" ? run.targetId : "", estimate: null, logged: 0, priority: "high",
-      due, labels: ["documentation"], epic: "", links: [], flagged: false, attachments: [], commentCount: 0, acceptanceCriteria: [], goLiveReview: { runId },
+    if (!run || run.status !== "awaiting-approval") return null;
+    const release = run.kind === "release" ? await tx.get(db.collection("releases").doc(run.targetId)) : null;
+    return {
+      key: run.kanbanKey, title: `Approve the documentation: ${run.name}`, description: describe(runId, run), labels: ["documentation"], updated: "the documentation was written again",
+      fields: { release: run.kind === "release" ? run.targetId : "", project: run.kind === "project" ? run.targetId : "", goLiveReview: { runId } },
+      onRaise: (t, key) => {
+        t.update(runRef(db, runId), { kanbanKey: key });
+        if (release && release.exists) t.update(release.ref, { goLive: { ...release.data().goLive, kanbanKey: key } });
+      },
     };
-    Object.assign(t, kanban.derived(t), { createdAt: FieldValue.serverTimestamp(), createdBy: ACTOR }, stamp);
-    tx.set(counterRef, { nextNumber: n + 1, updatedAt: FieldValue.serverTimestamp() });
-    tx.set(taskRef(key), t); card(key, t); say(key, "raised this ticket");
-    tx.update(runRef(db, runId), { kanbanKey: key });
-    if (release && release.exists) tx.update(releaseRef, { goLive: { ...release.data().goLive, kanbanKey: key } });
-    return { action: "raise", key };
-  });
+  } });
+  if (out.action === "no-owner") logger.warn("go-live: no account owner to approve the documentation", { runId });
+  return out;
 }
 
 // The owner's one Approve: every page of the set is published in Documentation, together.
@@ -353,7 +331,7 @@ async function approve(db, body, by) {
     for (const p of run.pages) for (const id of p.supersedes || []) later.set(id, [...(later.get(id) || []), { id: p.docId, title: p.title, label: run.name }]);
     const old = [];
     for (const [id, list] of later) old.push([await tx.get(ref(id)), list]);
-    const taskRef = run.kanbanKey ? db.collection("kanbanTasks").doc(run.kanbanKey) : null, taskSnap = taskRef ? await tx.get(taskRef) : null;
+    const taskSnap = await ownerTicket.read(tx, db, run.kanbanKey);
     const releaseRef = run.kind === "release" ? db.collection("releases").doc(run.targetId) : null, release = releaseRef ? await tx.get(releaseRef) : null;
 
     const now = new Date();
@@ -370,12 +348,7 @@ async function approve(db, body, by) {
     }
     tx.update(runRef(db, runId), { status: "approved", approvedAt: now, approvedByEmail: by, updatedAt: now });
     if (release && release.exists) tx.update(releaseRef, { goLive: { ...release.data().goLive, status: "approved", at: now } });
-    if (taskSnap && taskSnap.exists && taskSnap.data().status !== "done") {
-      const patch = { status: "done", resolution: "completed", open: false, needsMoreWork: null, closedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp(), updatedBy: ACTOR };
-      tx.update(taskRef, patch);
-      tx.set(db.collection("kanbanCards").doc(run.kanbanKey), kanban.cardData({ ...taskSnap.data(), key: run.kanbanKey, ...patch }, ACTOR));
-      tx.set(taskRef.collection("activity").doc(crypto.randomBytes(10).toString("hex")), { who: by, text: `approved the documentation: ${run.pages.length} pages published`, at: FieldValue.serverTimestamp() });
-    }
+    ownerTicket.close(tx, db, taskSnap, { actor: ACTOR, by, text: `approved the documentation: ${run.pages.length} pages published` });
     return { approved: true, pages: run.pages.length };
   });
 }
@@ -398,8 +371,7 @@ async function sweep(db, h, now = Date.now()) {
       else if (run.status === "writing" && quiet > SILENT_MS) out.push(await fail(db, run.id, run.attempt, "The writing session stopped before it finished."));
       else if (run.status === "written" && quiet > CHECK_STUCK_MS) out.push(await settle(db, run.id));
       else if (run.status === "awaiting-approval") {
-        const t = run.kanbanKey ? await db.collection("kanbanTasks").doc(run.kanbanKey).get() : null;
-        if (!t || !t.exists || t.data().status === "done") out.push(await keepTicket(db, run.id));
+        if (!(await ownerTicket.isOpen(db, run.kanbanKey))) out.push(await keepTicket(db, run.id));
       }
     } catch (err) { logger.error("go-live sweep failed", { runId: run.id, error: String((err && err.stack) || err) }); }
   }
@@ -415,4 +387,4 @@ async function handle(db, action, body, user, { owner = false } = {}) {
   return { status: out.error ? 409 : 200, body: out };
 }
 
-module.exports = { RUNS, SILENT_MS, handle, preview, start, reopen, approve, fireRun, settle, fail, keepTicket, onRunWritten, sweep, requestText, pageProblems, contentProblem };
+module.exports = { RUNS, SILENT_MS, handle, preview, start, reopen, approve, fireRun, settle, fail, keepTicket, onRunWritten, sweep, requestText, pageProblems, contentProblem, str, rows, millis, esc, ORIGIN, CHECK_STUCK_MS };

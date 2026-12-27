@@ -44,7 +44,7 @@ export const SECTIONS = [
   { key: "settings", label: "Settings", nav: ["#faq-settings-btn"], edit: ["#faq-settings-page .btn-primary"] },
   { key: "user-management", label: "Settings > User Management", nav: ['[data-settings-page="user-management"]'],
     edit: ["#team-add-open", "#roles-create", ".role-actions", "#um-bulk", ".um-manage"] },
-  { key: "releases", label: "Releases", nav: ['[data-settings-page="releases"]'], edit: ["#releases-add-btn", ".release-go-live-btn", "#release-editor-save"] },
+  { key: "releases", label: "Releases", nav: ['[data-settings-page="releases"]'], edit: ["#releases-add-btn", ".release-go-live-btn", "#ra-start", "#release-editor-save"] },
   { key: "skills", label: "Skills & phase bindings", nav: ['[data-settings-page="skills"]'], edit: ["#skills-add-btn", "#skills-page [data-editor-only]", "#skill-add-file-btn"] },
   { key: "project-docs", label: "Project docs", nav: [],
     edit: ["#docs-description-save", "#docs-repo-folder-save", "#docs-readme-save", "#docs-requirements-save", "#docs-add-doc-btn", "#docs-routine-prompt-save", "#docs-add-interface-btn"] },
@@ -113,7 +113,7 @@ export function firstAllowedSection(levels) {
 export function sectionForHash(hash) {
   const h = String(hash || "").split("?")[0];
   if (h === "" || h === "#" || h === "#board" || h.startsWith("#scheduled/")) return "agent-board";
-  if (h === "#faq-management" || h.startsWith("#faq-article")) return "faq";
+  if (h === "#faq-management" || h.startsWith("#faq-article") || h.startsWith("#faq-review/")) return "faq";
   // The Answer Engine's other addresses (question-bank-route.js), before the Support Inbox's own.
   if (/^#(?:question-bank|(?:support\/)?answer-engine|support\/question-bank)(?:\/|$)/.test(h)) return "question-bank";
   if (h === "#support" || h.startsWith("#support/")) return "support-inbox";
@@ -126,7 +126,7 @@ export function sectionForHash(hash) {
     return SECTION_KEYS.includes(k) ? k : "promote";
   }
   if (h === "#skills") return "skills";
-  if (h === "#releases") return "releases";
+  if (h === "#releases" || h.startsWith("#releases/")) return "releases";
   if (h === "#whiteboard" || h.startsWith("#whiteboard/")) return "whiteboard";
   if (h === "#concept-incubator" || h.startsWith("#concept-")) return "concepts";
   if (h.startsWith("#docs/")) return "project-docs";

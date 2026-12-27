@@ -2766,8 +2766,8 @@ with `status == "live"`.
 
 - **A project may be assigned to one** — `projects/{id}.releaseId`
   (nullable), from the project's Docs page → **Release**. The assignment
-  scopes the release's Help Centre audit (see "Release audit" below): the
-  audit reads these projects' tickets, README and Requirements. It no longer
+  scopes the release's documentation and then its Help Centre audit (see
+  "Release audit" below), which is written from that documentation. It no longer
   holds or releases anything (the per-ticket FAQ proposals it used to hold
   back were removed 2 Nov 2026).
 - **An FAQ article may be bound to a range** —
@@ -4677,9 +4677,9 @@ Three Cloud Functions, all in `backlog-tracker/functions/index.js`:
    `faqArticles`) — the other half of the same rule: when
    `pendingRevision.reviewStatus` flips to `"approved"` it promotes the
    revision immediately — approval is the only gate. `promoteFaqRevisionIfReady`
-   is a transaction that re-reads the article, writes the live fields,
-   keeps `previousRevision`, and (for a release-audit proposal) appends a
-   `went-live` line to the audit's log.
+   is a transaction that re-reads the article, writes the live fields and
+   keeps `previousRevision`. A release's proposal (`sourceReleaseId`) is not
+   promoted here: it goes live with its release (see "Release audit").
 
 ### Release go-live and Complete project (28 Dec 2026)
 
@@ -4724,8 +4724,8 @@ is being promoted, not put away.
   is approved. A Released project of the same release stays Released meanwhile.
 - **The section is the record of its release.** A later release writes its own page, and
   approving it puts a "Changed later" link on the earlier one.
-- **Nothing goes to the Help Centre.** Go live still starts the Help Centre audit below;
-  its articles are the follow-on ticket's.
+- **Nothing goes to the Help Centre from here.** Approving a release's documentation starts
+  its help articles, the second step: see "Release audit" below.
 
 ### Internal operations content is blocked from the public (28 Dec 2026)
 
@@ -4751,7 +4751,7 @@ of ten words).
   article is read for the above, for the name of an internal project and for links to
   the console (`systemStatus/helpInternalScan`). It reports and changes nothing.
 
-### Release audit (Live on AWS Marketplace → audit → review → publish)
+### Release audit (documentation approved → help articles and FAQs → one approval → website)
 
 **Why (2 Nov 2026, ticket `oGRC10ZobaV4BBkLC16X`).** Customers get a
 feature only after engineering finalises it and the release is live on AWS
@@ -4764,50 +4764,82 @@ impact review step, the `onBacklogItemPublishedLive` trigger and the
 is shown as **Live on AWS Marketplace** (the stored key is unchanged so the
 rules, the public help centre and MCP `search_faq` keep working). An admin
 sets it from the Releases page (**Go live**, one-way, confirmed; the server
-writes it). The audit reads the release's **Platform** projects only.
+writes it).
 
-**The trigger.** `onReleaseMarkedLive` (`functions/index.js`) creates
-`releaseAudits/{releaseId}` — `status` `requested` → `running` (it stamps the
-session link) → `done` / `failed`, `requestedAt`, `requestedByEmail`,
-`projectIds`, `checkedArticleCount`, `checked` (every article read and its
-outcome), `summary`, and an append-only `log` — and fires the Routine with
-`=== RELEASE AUDIT REQUEST ===` (`functions/release-audit.js`). It uses
-`create()`, so a re-delivered event never starts a second audit.
+**Rebuilt 28 Dec 2026, ticket `utUAn04ZSJHo6R21wLWn`** (`functions/release-help.js`). Rob:
+help only matters once the release is live and its documentation is updated, and then
+every relevant article has to be written and added to the website. It is the second step
+of Go live. Nothing is written or proposed during development: `firestore.rules`
+(`releaseProposalOk`) accepts a release's proposal from the session only while that
+release's audit is running.
 
-**The audit agent** (`ROUTINE_INSTRUCTIONS.md` → "The 'Release Audit'
-flow"). Reads what shipped — the release's Merged-to-Main tickets, its
-projects' README and Requirements, release-notes documents — and reads every
-help article. It writes only proposals, never live fields:
-- *update*: `faqArticles.pendingRevision` with `sourceReleaseId` (no
-  `sourceItemIds`);
-- *new article*: a draft article whose `pendingRevision.isNew` is true;
-- *retire*: `faqArticles.retireProposal {reason, sourceReleaseId,
-  reviewStatus}`.
+- **The trigger.** `goLiveRuns/release-<id>` becoming `approved` starts it, once per approved
+  set (`docsAttempt`), never the Go live click; the sweep picks up a missed event. A
+  newer approved set takes over. Completing an Internal operations project never starts
+  it, and only projects that are of type Platform at that moment are in scope.
+- **By hand.** An admin's button on the release's page starts it, or starts it again after a
+  failure: for a live release whose documentation is approved, or one that never had any
+  (it went live before 28 Dec 2026; the source is then its projects' Requirements, README
+  and shipped tickets). It is refused, with the reason, while the documentation is being
+  written, waits for approval or failed.
+- **The source** is the approved documentation, checked against what shipped. The session
+  follows `ROUTINE_INSTRUCTIONS.md` → "The 'Release Audit' flow" and only proposes:
+  `faqArticles.pendingRevision` with `sourceReleaseId` (`isNew` for a new article; `reused`
+  when it is a draft that was already there; `showOnWebsite` to show a hidden one) and
+  `faqArticles.retireProposal`. Questions stay in the audit record.
+- **The server checks the set** before anyone is asked to approve, and fails the audit with
+  the reasons (Retry) when: a `capability-…` page of the documentation is in no row of the
+  coverage list; a capability has neither an article nor a reason; an article is proposed
+  outside the list; one lacks a title, summary, type, any SEO or agent field, or numbered
+  steps in a how-to; one holds a key, account id, new email address or phone number, a
+  link to the console or the repository, a ticket number, or anything "Internal
+  operations content is blocked" refuses; the independent check has not passed. Whether
+  the words give away architecture or an unreleased feature is that check's to judge.
+- **Questions** go through the Answer Engine's own rules (one owner page, no equal question,
+  the fact check gate, with source kind `release`). One that breaks a rule is left out and
+  listed with why. They are saved only on approval.
+- **One approval.** One Staff Kanban ticket for the account owner, due in 3 working days,
+  links each new and changed article (`#faq-review/<id>`, old and new side by side), each
+  retired one, the questions, the capabilities not covered, and the release's page
+  (`#releases/<id>/audit`), whose one **Approve all** closes the ticket. Before it, any
+  editor may edit or reject one article there; nobody can approve or publish one by
+  itself (rules, `promoteFaqRevisionIfReady` and the editor all refuse). The approval names
+  the attempt and the version of each article that was on screen, so a set written again,
+  or an article edited since, is refused. It also decides a question the fact check held,
+  since the page shows the question, its answer and why it was held.
+- **On approval** everything is published together: new articles with
+  `introducedInReleaseId` set to this release, so the help of an earlier release does not
+  show them; changed ones with the old text kept for revert; retired ones unpublished
+  (`status: "draft"`, `retiredAt`); then the questions. A publish that stops goes on where
+  it was. The website takes it through the existing live feed and refresh ping.
+- **Nothing to change** ends the audit with no ticket.
+- **The release's page** shows the five steps: live, documentation written, documentation
+  approved, help articles written, help articles on the website. The last is confirmed by
+  the server from the Support Centre's public list
+  (`/wp-json/ph-help/v1/published`): every article is there with today's text and every
+  retired one is gone. Until then it names what is missing. The Releases list has the
+  same in its **Help articles** column (`releases/{id}.helpArticles`, server-written).
 
-**The review view.** `#releases/<id>/audit` (Releases → **Help Centre
-audit**) shows the batch grouped as Proposed updates / New articles / Articles
-to retire. Per row: **Review side by side** (the existing old-vs-new diff
-view), **Approve**, **Edit**, **Reject**; plus **Approve selected** /
-**Reject selected**. Approving an update or new article publishes it straight
-away (`promoteFaqRevisionIfReady`, previous text kept for revert); approving
-a retirement unpublishes the article (`status: "draft"`, `retiredAt`);
-rejecting discards the proposal (a new-article draft is deleted).
+**The record.** `releaseAudits/{releaseId}`: `status` `requested` → `running` → `written` →
+`awaiting-approval` → `publishing` → `published`, or `failed`; `attempt`, `docsAttempt`,
+`coverage`, `articles`, `questions`, `questionsLeftOut`, `checked`, `check`, `summary`,
+`notes`, `approvedAt`, `approvedByEmail`, `websiteAt`, `websiteWaiting`, `kanbanKey` and an
+append-only `log`. The server writes it; the session reports on its own running attempt
+(`reportedAttempt`), and a member only adds log lines.
 
-**The audit log.** `releaseAudits/{id}.log` records `audit-requested`,
-`audit-started`, `audit-finished` / `audit-failed`, then per article
-`approved` / `rejected` / `edited` / `retire-approved` / `retire-rejected`
-with who and when, and `went-live` when it was published. The view shows the
-log and a "what was checked" list.
+**Endpoints** (console sign-in, never an agent): `POST /mcp/go-live/help-start` (admin) and
+`/mcp/go-live/help-approve` (the account owner).
 
-**Public Support Centre.** Approved changes publish to the Help Centre
-(`faq/`, via the hourly export) now. The Support Centre is moving to native
-WordPress pages driven through the Elementor MCP under the PH Website
-project; that hand-off follows the "Support non-GitHub projects: Elementor MCP
-deployment" ticket and is not built here — approval timing (after the release
-is live) is what keeps the content in step with the release being marketed.
+**Assumed** (28 Dec 2026, no advisor available): starting by hand is refused before the
+documentation is approved (the other option: allow it, from other sources); a retired
+article is unpublished for everyone, as before (the other option: keep it for earlier
+releases with `removedInReleaseId`); the one approval also decides a held question (the
+other option: a second decision in the Answer Engine).
 
-**Tests.** `test/release-audit.test.mjs` (classification, log shape on both
-sides, fire text, and guards that the per-ticket flow stays removed).
+**Tests.** `test/release-help.test.js` (the whole flow, with the real endpoints and Answer
+Engine), `test/release-audit.test.mjs` (the page's pure logic, and guards that the
+per-ticket flow and the click trigger stay removed), `test/firestore-rules.test.js`, and
+the "A release's help articles" scenarios in `test/ui/console-click.test.mjs`.
 
 ### WordPress publish status in FAQ Management (3 Nov 2026, ticket `LYbxv1nqC3EaJ53ryaa8`)
 
@@ -6556,7 +6588,7 @@ never the shared project token, and never on someone else's click.
     Known limit: with several sessions, whichever finishes first marks the
     record `done`.
   - **Exempt, on purpose**: **Run E2E** (`notifyOnProjectRunE2E`) and the
-    **release audit** (`onReleaseMarkedLive`) still run as one session on
+    **release audit** (`functions/release-help.js`) still run as one session on
     the clicker's binding, else the shared Routine. Neither is a session
     about a ticket: Run E2E names no ticket and runs a project's test
     suites, writing only `projects/{id}.e2eStatus`; the release audit
@@ -12312,7 +12344,7 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   (WordPress page id or null), order (1-999 on that page), status (proposed,
   approved, published, retired), source {kind: visibility (ref: a visibility
   question id) | search-query (ref: the search from the Monday rankings check)
-  | existing-page (ref: the page), ref}, slugs (the industry or topic slugs it
+  | existing-page (ref: the page) | release (ref: the release id), ref}, slugs (the industry or topic slugs it
   serves), parentId, section ("faq" or "key-facts" for imported questions, else
   ""), flag, createdAt, updatedAt, createdByEmail, updatedByEmail}`. Members
   read it. Only the server writes it (the MCP tools and the page's own endpoints, admin SDK),

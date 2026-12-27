@@ -2643,7 +2643,7 @@
          the Skills page above) and Go live is an admin's ([data-admin-only]). -->
     <section class="archive-page" id="releases-page" hidden>
       <div class="page-header">
-        <h2>Releases<button type="button" class="info-tip" data-tip="A release bundles projects and roadmap concepts. Go live marks it Live on AWS Marketplace, which can't be undone, writes the documentation of its Platform projects as one set under Documentation, and starts the Help Centre audit. Its projects become Released once the pages are saved as drafts; one Staff Kanban ticket asks the account owner to approve them." aria-label="About releases">i</button></h2>
+        <h2>Releases<button type="button" class="info-tip" data-tip="A release bundles projects and roadmap concepts. Go live marks it Live on AWS Marketplace, which can't be undone, writes the documentation of its Platform projects as one set under Documentation. Its projects become Released once the pages are saved as drafts; one Staff Kanban ticket asks the account owner to approve them. Then the help articles and FAQs are written from it, and one approval puts them on the website." aria-label="About releases">i</button></h2>
         <span class="page-header-count" id="releases-count">0 releases</span>
       </div>
       <div class="form-row" style="justify-content:flex-end;margin-bottom:12px;">
@@ -2653,22 +2653,28 @@
     </section>
 
     <!-- Release audit (app.js openReleaseAuditPage, #releases/<id>/audit) —
-         the Help Centre changes the audit Routine proposed for one release,
-         as a single batch, plus the audit's log. -->
+         where the release stands from Go live to the website, the help
+         articles and questions written for it as a single batch with one
+         Approve, what they cover, and the log. -->
     <section class="archive-page" id="release-audit-page" hidden>
       <div class="page-header">
         <h2 id="ra-title">Release audit</h2>
         <span class="page-header-count" id="ra-count"></span>
       </div>
       <div class="form-row" style="margin-bottom:12px;">
-        <button type="button" class="btn-secondary" id="ra-back">&larr; Releases</button>
+        <button type="button" class="btn-outline" id="ra-back">&larr; Releases</button>
       </div>
-      <div id="ra-status" class="field-hint"></div>
-      <div class="form-row" id="ra-bulk" style="margin:12px 0;gap:8px;" data-editor-only>
-        <button type="button" class="btn-primary" id="ra-approve-selected">Approve selected</button>
-        <button type="button" class="btn-secondary" id="ra-reject-selected">Reject selected</button>
+      <div id="ra-stages"></div>
+      <div class="form-row" style="margin-bottom:12px;">
+        <button type="button" class="btn-outline" id="ra-start" data-admin-only hidden>Write the help articles</button>
+      </div>
+      <div id="ra-status" class="ra-note"></div>
+      <div id="ra-approval"></div>
+      <div class="form-row" id="ra-bulk" style="margin:12px 0;gap:8px;" data-editor-only hidden>
+        <button type="button" class="btn-outline" id="ra-reject-selected">Reject selected</button>
       </div>
       <div id="ra-batch"></div>
+      <div id="ra-coverage"></div>
       <h3>Audit log</h3>
       <div id="ra-log"></div>
     </section>

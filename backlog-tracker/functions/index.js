@@ -18,12 +18,12 @@ const { applyIntake, isIntakeFlag, INTAKE_SETTER } = require("./intake");
 const { isTrainRelevantItem, trainLockShouldClear, trainHandover, consumedClickStamp, deployClickFailed, isWaitingForSessionNote, SESSION_FAILED_NOTE, deployFireWillRetry, lateDeployReport } = require("./train-lock");
 const { withReleaseGroup, trainProjectIdsOf } = require("./release-groups");
 const { shouldStampReportedAt, inFlightItemIds, heartbeatMs, reportTimeMs } = require("./notify-routine");
-const { auditLogEntry, buildAuditRequestText, zeroResultQueries } = require("./release-audit");
+const { zeroResultQueries, promotedFields } = require("./release-audit");
+const releaseHelp = require("./release-help");
 const { createHelpApi } = require("./help-search");
 // Release go-live and Complete project, and the block on internal content (EW55WT89EMmXn8Bzf0Az).
 const goLive = require("./go-live");
 const sourceGuard = require("./source-guard");
-const { AREA_PLATFORM, projectTypeOf } = require("./go-live-core");
 const { offloadPatchFiles, hasPatchFiles } = require("./patch-offload");
 const ticketContext = require("./ticket-context");
 const triage = require("./triage");
@@ -2246,8 +2246,8 @@ exports.notifyOnItemsReadyForTesting = onDocumentUpdated(
 // ticket oGRC10ZobaV4BBkLC16X): a ticket reaching Merged to Main neither
 // promotes nor flags FAQ articles. Customers only get a feature when its
 // release is live on AWS Marketplace, so the help centre is audited once per
-// release — see onReleaseMarkedLive below and "Release audit" in
-// REQUIREMENTS.md.
+// release, after its documentation is approved — see functions/release-help.js
+// and "Release audit" in REQUIREMENTS.md.
 
 // ── Proposed FAQ revisions: approve + merge ⇒ go live ─────────────────────
 // The Deploy-flow Routine parks a corrected article as faqArticles/{id}.
@@ -2260,16 +2260,6 @@ exports.notifyOnItemsReadyForTesting = onDocumentUpdated(
 // under previousRevision (one-click revert in the console), clears the
 // proposal and the flag, and publishes a proposal-created draft. The
 // hourly FAQ export (faq-content.yml) then carries it to the static site.
-const FAQ_SEO_FIELD_KEYS = ["seoTitle", "metaDescription", "directAnswer", "questionVariants", "articleType"];
-function faqSeoFieldsFromRevision(rev) {
-  const out = {};
-  for (const k of FAQ_SEO_FIELD_KEYS) {
-    if (!(k in rev)) continue;
-    const v = rev[k];
-    out[k] = (v === null || v === "" || (Array.isArray(v) && !v.length)) ? null : v;
-  }
-  return out;
-}
 async function promoteFaqRevisionIfReady(db, articleRef, why) {
   // Internal content is never published, whoever approved it (source-guard.js).
   const guard = await sourceGuard.loadContext(db);
@@ -2286,49 +2276,16 @@ async function promoteFaqRevisionIfReady(db, articleRef, why) {
       return;
     }
 
-    // Approval is the only gate. The release audit proposes changes only
-    // after the release is live on AWS Marketplace, so there is no ticket or
-    // release left to wait on (the per-ticket wait was removed 2 Nov 2026).
-    const ids = Array.isArray(rev.sourceItemIds) ? rev.sourceItemIds.filter((s) => typeof s === "string" && s) : [];
-    const sourceReleaseId = typeof rev.sourceReleaseId === "string" && rev.sourceReleaseId ? rev.sourceReleaseId : null;
-
-    const now = new Date();
-    const update = {
-      title: typeof rev.title === "string" && rev.title.trim() ? rev.title : a.title,
-      summary: typeof rev.summary === "string" ? rev.summary : (a.summary || ""),
-      bodyMd: typeof rev.bodyMd === "string" ? rev.bodyMd : (a.bodyMd || ""),
-      ...(Array.isArray(rev.keywords) ? { keywords: rev.keywords } : {}),
-      ...(typeof rev.docType === "string" ? { docType: rev.docType } : {}),
-      // SEO & agent fields: a key present on the proposal wins (null clears
-      // the live value); a key the proposal doesn't carry leaves it alone.
-      ...faqSeoFieldsFromRevision(rev),
-      previousRevision: {
-        title: a.title || "",
-        summary: a.summary || "",
-        bodyMd: a.bodyMd || "",
-        replacedAt: now,
-        sourceItemIds: ids,
-        wasNew: !!rev.isNew,
-      },
-      pendingRevision: null,
-      needsReview: false,
-      lastPromotedAt: now,
-      updatedAt: now,
-      ...(rev.isNew || a.status !== "published" ? { status: "published", publishedAt: a.publishedAt || now } : {}),
-    };
-    // Firestore's admin SDK deletes a field only via FieldValue.delete();
-    // a null pendingRevision is also what the console/rules treat as
-    // "none", so keep null (simpler to query against) and let the client
-    // read either.
-    tx.set(articleRef, update, { merge: true });
-    // The release audit's log records when each approved change went live.
-    if (sourceReleaseId) {
-      tx.set(db.collection("releaseAudits").doc(sourceReleaseId), {
-        log: FieldValue.arrayUnion(auditLogEntry({ type: "went-live", by: "system", articleId: articleRef.id, title: update.title, at: now.toISOString() })),
-        updatedAt: now,
-      }, { merge: true });
+    // A release's proposals go live together, by the owner's one approval (release-help.js); the
+    // rules refuse approving one by itself, and this does too.
+    if (rev.sourceReleaseId) {
+      tx.set(articleRef, { pendingRevision: { ...rev, reviewStatus: "awaiting-review" } }, { merge: true });
+      logger.warn("FAQ revision not published by itself: it belongs to a release", { articleId: articleRef.id, sourceReleaseId: rev.sourceReleaseId });
+      return;
     }
-    logger.info("Promoted approved FAQ revision to live", { articleId: articleRef.id, sourceItemIds: ids, sourceReleaseId, why });
+    // Any other proposal: approval is the only gate (the per-ticket wait was removed 2 Nov 2026).
+    tx.set(articleRef, promotedFields(a, rev, new Date()), { merge: true });
+    logger.info("Promoted approved FAQ revision to live", { articleId: articleRef.id, why });
   });
 }
 
@@ -2345,89 +2302,22 @@ exports.onFaqArticleRevisionApproved = onDocumentUpdated(
   }
 );
 
-// ── A release marked "Live on AWS Marketplace" ⇒ audit the Help Centre ────
-// The release status "live" is shown as "Live on AWS Marketplace" (Releases
-// page → Mark live; firestore.rules only ever lets status advance
-// draft → live). Customers get a feature only then, so this is the one moment
-// the Help Centre is reviewed (2 Nov 2026, ticket oGRC10ZobaV4BBkLC16X — it
-// used to happen per ticket, inside the Deploy flow). This opens
-// releaseAudits/{releaseId} and fires the Routine with a RELEASE AUDIT
-// REQUEST; the Routine drafts pending revisions, new-article drafts and retire
-// flags, a person reviews them as one batch in the console's release audit
-// view, and approvals go live through promoteFaqRevisionIfReady above.
-exports.onReleaseMarkedLive = onDocumentUpdated(
-  { document: "releases/{releaseId}", secrets: [CLAUDE_ROUTINE_FIRE_URL, CLAUDE_ROUTINE_TOKEN, BOARD_API_KEY] },
-  async (event) => {
-    const before = event.data?.before?.data();
-    const after = event.data?.after?.data();
-    if (!before || !after || before.status === "live" || after.status !== "live") {
-      return;
-    }
-
-    const db = getFirestore();
-    const releaseId = event.params.releaseId;
-    const requestedBy = after.updatedByEmail || null;
-    const nowIso = new Date().toISOString();
-    const auditRef = db.collection("releaseAudits").doc(releaseId);
-
-    try {
-      const projectsSnap = await db.collection("projects").where("releaseId", "==", releaseId).get();
-      const projects = projectsSnap.docs.map((d) => ({ id: d.id, ...d.data() }))
-        // Platform projects only: an Internal operations project is never a source
-        // for the Help Centre. A Released one of this release still counts.
-        .filter((p) => projectTypeOf(p) === AREA_PLATFORM && (!p.archived || (p.completion && p.completion.state === "released")));
-
-      // create() fails if an audit already exists, so a re-delivered event
-      // never starts a second audit of the same release.
-      await auditRef.create({
-        releaseId,
-        releaseName: after.name || "",
-        releaseVersion: after.version || null,
-        status: "requested",
-        requestedAt: new Date(),
-        requestedByEmail: requestedBy,
-        projectIds: projects.map((p) => p.id),
-        checkedArticleCount: 0,
-        updatedAt: new Date(),
-        log: [auditLogEntry({ type: "audit-requested", by: requestedBy || "system", note: `Release marked Live on AWS Marketplace; ${projects.length} project${projects.length === 1 ? "" : "s"} in scope.`, at: nowIso })],
-      });
-
-      const { fireUrl, token } = await resolveRoutineCredentials(db, requestedBy, CLAUDE_ROUTINE_FIRE_URL.value(), CLAUDE_ROUTINE_TOKEN.value());
-      if (!fireUrl || !token) {
-        await auditRef.set({ status: "failed", errorMessage: "No Routine is configured to run the audit.", updatedAt: new Date(),
-          log: FieldValue.arrayUnion(auditLogEntry({ type: "audit-failed", note: "No Routine is configured to run the audit.", at: new Date().toISOString() })) }, { merge: true });
-        return;
-      }
-      const skillsBlock = await phaseSkillsBlock(db, "deploy", "DEPLOY");
-      let searchGaps = [];
-      try {
-        const since = new Date(Date.now() - 90 * 24 * 3600 * 1000);
-        const logSnap = await db.collection("helpSearchLog").where("at", ">=", since).orderBy("at", "desc").limit(2000).get();
-        searchGaps = zeroResultQueries(logSnap.docs.map((d) => d.data()));
-      } catch (e) { logger.warn("help search gaps unreadable", { error: String(e) }); }
-      const text = `${skillsBlock}${buildAuditRequestText({ releaseId, release: after, projects, requestedByEmail: requestedBy, searchGaps })}${boardAccessBlock()}`;
-      const { sessionUrl, fireError } = await fireRoutineSession(fireUrl, token, text, { releaseId });
-      await auditRef.set({
-        status: fireError ? "failed" : "running",
-        sessionUrl: sessionUrl || null,
-        ...(fireError ? { errorMessage: fireError } : {}),
-        updatedAt: new Date(),
-        log: FieldValue.arrayUnion(fireError
-          ? auditLogEntry({ type: "audit-failed", note: fireError, at: new Date().toISOString() })
-          : auditLogEntry({ type: "audit-started", note: sessionUrl || null, at: new Date().toISOString() })),
-      }, { merge: true });
-    } catch (err) {
-      logger.error("Failed to start the release audit", { releaseId, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-);
-
 // ── Release go-live and Complete project (functions/go-live.js) ───────────
 // goLiveRuns/{runId}: "requested" fires the writing session, "written" checks
 // what it saved and only then moves the projects to Released or Completed.
 // The pipeline's own write every few minutes picks up a session gone silent
 // and, once a day, checks the published Help Centre for internal content.
+//
+// Its help articles are the second step (functions/release-help.js): releaseAudits/{releaseId}
+// starts when the documentation is approved, never at the Go live click (28 Dec 2026).
 const goLiveHelpers = (db) => ({
+  fetch: (url, opts) => fetch(url, opts),
+  skills: () => phaseSkillsBlock(db, "deploy", "DEPLOY"),
+  searchGaps: async () => {
+    const since = new Date(Date.now() - 90 * 24 * 3600 * 1000);
+    const snap = await db.collection("helpSearchLog").where("at", ">=", since).orderBy("at", "desc").limit(2000).get();
+    return zeroResultQueries(snap.docs.map((d) => d.data()));
+  },
   fire: async (body, email) => {
     const { fireUrl, token } = await resolveRoutineCredentials(db, email, CLAUDE_ROUTINE_FIRE_URL.value(), CLAUDE_ROUTINE_TOKEN.value());
     if (!fireUrl || !token) return { fireError: "no Routine is configured" };
@@ -2441,10 +2331,17 @@ exports.onGoLiveRunWritten = onDocumentWritten({ document: "goLiveRuns/{runId}",
   try {
     await goLive.onRunWritten(db, event.params.runId, before, after, goLiveHelpers(db));
   } catch (err) { logger.error("go-live run failed", { runId: event.params.runId, error: String((err && err.stack) || err) }); }
+  try { await releaseHelp.onDocsApproved(db, before, after); } catch (err) { logger.error("release help could not start", { runId: event.params.runId, error: String((err && err.stack) || err) }); }
+});
+exports.onReleaseAuditWritten = onDocumentWritten({ document: "releaseAudits/{releaseId}", ...GO_LIVE_OPTS, timeoutSeconds: 540, memory: "512MiB" }, async (event) => {
+  const db = getFirestore();
+  const before = event.data?.before?.exists ? event.data.before.data() : null, after = event.data?.after?.exists ? event.data.after.data() : null;
+  try { await releaseHelp.onAuditWritten(db, event.params.releaseId, before, after, goLiveHelpers(db)); } catch (err) { logger.error("release help failed", { releaseId: event.params.releaseId, error: String((err && err.stack) || err) }); }
 });
 exports.sweepGoLiveOnPipelineRun = onDocumentWritten({ document: "systemStatus/pipeline", ...GO_LIVE_OPTS, maxInstances: 1 }, async () => {
   const db = getFirestore();
   try { await goLive.sweep(db, goLiveHelpers(db)); } catch (err) { logger.error("go-live sweep failed", { error: String((err && err.message) || err) }); }
+  try { await releaseHelp.sweep(db, goLiveHelpers(db)); } catch (err) { logger.error("release help sweep failed", { error: String((err && err.message) || err) }); }
   try {
     const scan = await sourceGuard.runScanIfDue(db);
     if (scan.found && scan.found.length) logger.warn("internal content in published help articles", { found: scan.found });
@@ -3328,7 +3225,7 @@ const { GoogleAuth } = require("google-auth-library");
 // reasoning as "programs" above it. All are already isBoardReader()-readable
 // straight from Firestore; this just lets the same read work through the
 // proxy too.
-const BOARD_API_COLLECTIONS = ["projects", "programs", "releases", "backlogItems", "interfaces", "projectDocs", "faqCategories", "faqArticles", "skills", "settings", "sourceReads", "goLiveRuns", "docCategories", "docArticles"];
+const BOARD_API_COLLECTIONS = ["projects", "programs", "releases", "backlogItems", "interfaces", "projectDocs", "faqCategories", "faqArticles", "skills", "settings", "sourceReads", "goLiveRuns", "releaseAudits", "docCategories", "docArticles"];
 const { CAUSE_KEYS } = require("./rework-log");
 const FIRESTORE_HOST = "https://firestore.googleapis.com";
 const FIRESTORE_DOCS = `/v1/projects/${process.env.GCLOUD_PROJECT || "backlog-tracker-e4ed2"}/databases/(default)/documents`;

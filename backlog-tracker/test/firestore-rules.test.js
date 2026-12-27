@@ -521,6 +521,44 @@ async function main() {
   await check("A help article from a project that does not exist", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hBad"), { ...HELP, projectId: "nope" }));
   await check("An audit proposal from an internal project", "deny", () =>
     setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: { title: "H", bodyMd: "x", reviewStatus: "awaiting-review", sourceProjectId: "pInternal" } }, { merge: true }));
+  // ── A release's help articles (utUAn04ZSJHo6R21wLWn) ────────────────────
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    const audit = { status: "running", attempt: "a1", coverage: [], questions: [], checked: [], summary: "", errorMessage: null, log: [{ type: "audit-requested" }] };
+    await setDoc(doc(d, "releaseAudits/r1"), audit);
+    await setDoc(doc(d, "releaseAudits/r2"), { ...audit, status: "awaiting-approval" });
+    const rev = (id) => ({ title: "H", bodyMd: "x", reviewStatus: "awaiting-review", sourceReleaseId: id });
+    await setDoc(doc(d, "faqArticles/hNew"), { ...HELP, pendingRevision: { ...rev("r2"), isNew: true } });
+    await setDoc(doc(d, "faqArticles/hLive"), { ...HELP, status: "published", pendingRevision: rev("r2") });
+    await setDoc(doc(d, "faqArticles/hOwn"), { ...HELP, status: "published", pendingRevision: { title: "H", bodyMd: "x", reviewStatus: "awaiting-review" } });
+    await setDoc(doc(d, "faqArticles/hRetired"), { ...HELP, retireProposal: { reason: "gone", sourceReleaseId: "r2", reviewStatus: "approved" } });
+  });
+  const releaseRev = { title: "H", bodyMd: "y", reviewStatus: "awaiting-review", sourceReleaseId: "r1" };
+  const report = { reportedAttempt: "a1", heartbeatAt: new Date(), coverage: [{ capability: "x" }] };
+  await check("The session reports on the audit it runs", "allow", () => setDoc(doc(as(BOT), "releaseAudits/r1"), report, { merge: true }));
+  await check("A session of an older attempt does not", "deny", () => setDoc(doc(as(BOT), "releaseAudits/r1"), { ...report, reportedAttempt: "a0" }, { merge: true }));
+  await check("It cannot approve its own audit", "deny", () => setDoc(doc(as(BOT), "releaseAudits/r1"), { ...report, status: "publishing" }, { merge: true }));
+  await check("It cannot list the articles as published", "deny", () => setDoc(doc(as(BOT), "releaseAudits/r1"), { ...report, articles: [] }, { merge: true }));
+  await check("It cannot touch an audit that waits for approval", "deny", () => setDoc(doc(as(BOT), "releaseAudits/r2"), report, { merge: true }));
+  await check("Nobody starts an audit by hand", "deny", () => setDoc(doc(as(HUMAN), "releaseAudits/r3"), { status: "requested" }));
+  await check("Nor approves one by hand", "deny", () => setDoc(doc(as(HUMAN), "releaseAudits/r2"), { status: "publishing" }, { merge: true }));
+  await check("An editor adds a log line", "allow", () => setDoc(doc(as(MEMBER), "releaseAudits/r2"), { log: arrayUnion({ type: "rejected" }) }, { merge: true }));
+  await check("Nobody clears the log", "deny", () => setDoc(doc(as(HUMAN), "releaseAudits/r2"), { log: [] }, { merge: true }));
+  await check("The session proposes a change while its audit runs", "allow", () => setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: releaseRev }, { merge: true }));
+  await check("It proposes a retirement while its audit runs", "allow", () => setDoc(doc(as(BOT), "faqArticles/hOwn"), { retireProposal: { reason: "gone", sourceReleaseId: "r1", reviewStatus: "awaiting-review" } }, { merge: true }));
+  await check("It drafts a new article", "allow", () => setDoc(doc(as(BOT), "faqArticles/hBrand"), { ...HELP, needsReview: true, pendingRevision: { ...releaseRev, isNew: true } }));
+  await check("It cannot create one already published", "deny", () => setDoc(doc(as(BOT), "faqArticles/hBrand2"), { ...HELP, status: "published", pendingRevision: { ...releaseRev, isNew: true } }));
+  await check("No proposal once the audit waits for approval", "deny", () => setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: { ...releaseRev, bodyMd: "z", sourceReleaseId: "r2" } }, { merge: true }));
+  await check("No proposal for a release with no audit (during development)", "deny", () => setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: { ...releaseRev, sourceReleaseId: "rDraft" } }, { merge: true }));
+  await check("Nobody approves one release article by itself", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hLive"), { pendingRevision: { reviewStatus: "approved" } }, { merge: true }));
+  await check("Nobody publishes a waiting release draft by itself", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hNew"), { status: "published" }, { merge: true }));
+  await check("Nobody approves one retirement by itself", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hOwn"), { retireProposal: { reviewStatus: "approved" } }, { merge: true }));
+  await check("An editor edits a waiting proposal", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hNew"), { pendingRevision: { title: "Better" } }, { merge: true }));
+  await check("An editor rejects one", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hNew"), { pendingRevision: null, needsReview: false }, { merge: true }));
+  await check("Any other proposal is approved by itself, as before", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hOwn"), { pendingRevision: { reviewStatus: "approved" } }, { merge: true }));
+  await check("A retired article can still be edited", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hRetired"), { title: "Back again" }, { merge: true }));
+  await check("Nobody writes a release's helpArticles", "deny", () => setDoc(doc(as(HUMAN), "releases/rDraft"), { helpArticles: { status: "on-website" } }, { merge: true }));
+
   await check("Nobody can move a live release back to draft", "deny", () =>
     setDoc(doc(as(HUMAN), "releases/rLive"), { status: "draft" }, { merge: true }));
   await check("Nobody can change a release's order", "deny", () =>

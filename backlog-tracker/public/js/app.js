@@ -55,7 +55,7 @@ import { brandKitHtml, bindBrandKit } from "./brand-kit.js";
 import { supportRoute, supportHash } from "./support-core.js";
 import { questionBankRoute, questionBankHash, movedQuestionBankHash } from "./question-bank-route.js";
 import { createDocsList } from "./docs-grid.js";
-import { classifyAudit, auditCounts, sortedLog, reviewLogEntry, AUDIT_KIND_LABELS, AUDIT_LOG_LABELS } from "./release-audit.js";
+import { classifyAudit, auditCounts, sortedLog, reviewLogEntry, helpLabel, releaseStages, stagesHTML, seenStamps, coverageHTML, questionsHTML, approveBarHTML, approveText, AUDIT_KIND_LABELS, AUDIT_LOG_LABELS } from "./release-audit.js";
 import { SETTINGS_PAGES, FALLBACK_SETTINGS_PAGE, UM_TABS, userManagementRoute, legacyUserManagementHash, settingsPageFromHash, settingsHash, projectRows, releaseRows, skillRows, bindingRows, automationRows } from "./settings-section.js";
 import { avatarHTML, setAvatarMember, setAvatarSelf, setUnknownMemberHandler, getAvatarMember, normEmail, checkAvatarFile, avatarBlobFromFile, splitName } from "./avatar.js";
 import { VERDICT_LABEL, LIMITS as CRITIQUE_LIMITS, roleOf as critiqueRoleOf, roleKey as critiqueRoleKey, roleSuggestions, textFingerprint, synthesise as synthesiseCritiques, critiqueStatus, applyAdjustment, cleanList as cleanCritiqueList } from "./concept-critiques.js";
@@ -4500,6 +4500,7 @@ lazyStarters.faqArticles = () => primeFromRest("faqArticles", (rows) => {
   faqArticles = rows;
   if (faqArticlesPage && !faqArticlesPage.hidden) renderFaqArticlesPage();
   resolvePendingFaqArticleRoute();
+  resolvePendingFaqReviewRoute();
 }, byNumber("order"));
 
 // Live cards only (everything not archived): ~20 documents instead of ~450.
@@ -10319,9 +10320,9 @@ document.getElementById("pc-submit").addEventListener("click", async () => {
 // Every release, in version order (earliest first). Reading needs only sign-in
 // (firestore.rules isBoardReader on `releases`); creating one needs editor
 // access, same gate as the Skills page below. Go live is an admin's and
-// one-way: it starts the release's documentation (goLiveRelease above) and the
-// Help Centre audit (functions/index.js onReleaseMarkedLive). A live release
-// offers it again only while one of its Platform projects is active.
+// one-way: it starts the release's documentation (goLiveRelease above); once
+// that is approved, its help articles (functions/release-help.js). A live
+// release offers it again only while one of its Platform projects is active.
 const releasesPage = document.getElementById("releases-page");
 
 function openReleasesPage() {
@@ -10366,6 +10367,14 @@ function releaseDocsHTML(r) {
   return badge + (g.status === "awaiting-approval" && g.kanbanKey ? ` <a href="#staff-kanban/ticket/${encodeURIComponent(g.kanbanKey)}">${escapeHTML(g.kanbanKey)}</a>` : "");
 }
 
+function releaseHelpHTML(r) {
+  const label = helpLabel(r), h = r.helpArticles || {}, own = label && !/documentation/.test(label);
+  if (!label) return "—";
+  const cls = own && h.status === "on-website" ? "badge-status-published" : own && h.status === "failed" ? "badge-needs-review" : "badge-status-draft";
+  return `<span class="badge ${cls}">${escapeHTML(label)}</span>`
+    + (own && h.status === "awaiting-approval" && h.kanbanKey ? ` <a href="#staff-kanban/ticket/${encodeURIComponent(h.kanbanKey)}">${escapeHTML(h.kanbanKey)}</a>` : "");
+}
+
 let releasesList = null;
 function releaseCells(r) {
   const liveOn = r.madeLiveAt && r.madeLiveAt.toDate ? r.madeLiveAt.toDate().toLocaleDateString() : "";
@@ -10390,6 +10399,7 @@ function getReleasesList() {
           html: (r) => (r.status === "live" ? `<button type="button" class="restore-btn release-audit-btn" data-release-id="${escapeHTML(r.id)}">Help Centre audit</button> ` : "")
             + (canGoLive(r) ? `<button type="button" class="restore-btn release-go-live-btn" data-release-id="${escapeHTML(r.id)}" data-admin-only>${r.goLive && r.goLive.status === "failed" ? "Retry" : "Go live"}</button>` : "") },
         { key: "docs", header: "Documentation", width: 240, text: (r) => releaseDocsText(r), html: (r) => releaseDocsHTML(r) },
+        { key: "help", header: "Help articles", width: 230, text: (r) => helpLabel(r), html: (r) => releaseHelpHTML(r) },
         { key: "projects", header: "Projects", width: 170, text: (r) => String(releaseCells(r).projectCount).padStart(6, "0"),
           html: (r) => { const c = releaseCells(r); return `${c.projectCount} project${c.projectCount === 1 ? "" : "s"}${c.conceptCount ? `, ${c.conceptCount} concept${c.conceptCount === 1 ? "" : "s"}` : ""}`; } },
         { key: "created", header: "Created", width: 130, text: (r) => (r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toISOString() : ""),
@@ -10537,14 +10547,18 @@ document.getElementById("releases-grid").addEventListener("click", async (e) => 
 // ── Release audit (#releases/<id>/audit) ─────────────────────────────────
 // What the audit Routine proposed for one release, as a single batch:
 // updates and new-article drafts (faqArticles.pendingRevision with
-// sourceReleaseId) and retire flags (faqArticles.retireProposal). Each row can
-// be reviewed side by side (the existing proposed-update view), approved,
-// edited or rejected; "Approve selected" / "Reject selected" act on a batch.
-// The audit's own record and log live in releaseAudits/{releaseId}.
+// sourceReleaseId), retire flags (faqArticles.retireProposal) and questions for
+// the Answer Engine, under the release's five steps from Go live to the
+// website. A row is reviewed side by side, edited or rejected; everything left
+// is approved at once, by the account owner only (functions/release-help.js,
+// POST /mcp/go-live/help-approve). The record and log live in
+// releaseAudits/{releaseId}, which the server writes.
 const releaseAuditPage = document.getElementById("release-audit-page");
 let auditReleaseId = null;
 let auditDoc = null;
 let auditUnsub = null;
+let auditOwner = false; // the account owner is looking: they get Approve
+let auditBusy = false;
 const auditSelected = new Set();
 
 function openReleaseAuditPage(releaseId) {
@@ -10558,6 +10572,7 @@ function openReleaseAuditPage(releaseId) {
   document.getElementById("board-page-header").hidden = true;
   releaseAuditPage.hidden = false;
   setRouteHash(`#releases/${encodeURIComponent(releaseId)}/audit`);
+  signedInAsOwner().then((yes) => { auditOwner = yes; renderReleaseAuditPage(); });
   if (auditUnsub) auditUnsub();
   auditUnsub = onSnapshot(doc(db, "releaseAudits", releaseId), (snap) => {
     auditDoc = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
@@ -10581,104 +10596,110 @@ function auditTimeText(v) {
 
 function renderReleaseAuditPage() {
   if (!releaseAuditPage || releaseAuditPage.hidden || !auditReleaseId) return;
-  const release = releases.find((r) => r.id === auditReleaseId);
+  const release = releases.find((r) => r.id === auditReleaseId), a = auditDoc || {}, st = a.status;
   document.getElementById("ra-title").textContent = `Help Centre audit${release ? ` — ${releaseLabel(release)}` : ""}`;
-  const rows = classifyAudit(faqArticles, auditReleaseId);
-  const counts = auditCounts(rows);
-  document.getElementById("ra-count").textContent = `${rows.length} proposed change${rows.length === 1 ? "" : "s"}`;
+  const rows = classifyAudit(faqArticles, auditReleaseId), counts = auditCounts(rows);
+  const finished = st === "publishing" || st === "published";
+  const total = finished ? (a.articles || []).length : rows.length;
+  document.getElementById("ra-count").textContent = `${total} ${finished ? "" : "proposed "}change${total === 1 ? "" : "s"}`;
+  document.getElementById("ra-stages").innerHTML = stagesHTML(releaseStages(release, auditDoc));
 
-  const st = auditDoc ? auditDoc.status : null;
-  const stText = !auditDoc ? "No audit has been started for this release. An audit starts when the release goes live."
-    : st === "requested" ? "Audit requested — waiting for the audit session to start."
-    : st === "running" ? "Audit running — proposals appear here as the session writes them."
-    : st === "failed" ? `Audit failed to run: ${auditDoc.errorMessage || "see the log"}.`
-    : `Audit finished — ${Number(auditDoc.checkedArticleCount) || 0} article${Number(auditDoc.checkedArticleCount) === 1 ? "" : "s"} checked.`;
-  document.getElementById("ra-status").innerHTML =
-    `${escapeHTML(stText)}${auditDoc && auditDoc.sessionUrl ? ` <a href="${escapeHTML(auditDoc.sessionUrl)}" target="_blank" rel="noopener">Open session ↗</a>` : ""}` +
-    (auditDoc && auditDoc.summary ? `<p>${escapeHTML(auditDoc.summary)}</p>` : "") +
-    (rows.length ? `<p>${counts.update} update${counts.update === 1 ? "" : "s"}, ${counts.new} new article${counts.new === 1 ? "" : "s"}, ${counts.retire} to retire — ${counts.awaiting} awaiting review.</p>` : "");
+  const ticket = st === "awaiting-approval" && a.kanbanKey ? ` <a href="#staff-kanban/ticket/${encodeURIComponent(a.kanbanKey)}">${escapeHTML(a.kanbanKey)}</a>` : "";
+  document.getElementById("ra-status").innerHTML = (a.sessionUrl && (st === "running" || st === "failed") ? `<a href="${escapeHTML(a.sessionUrl)}" target="_blank" rel="noopener">Open session ↗</a>` : "")
+    + (a.summary ? `<p>${escapeHTML(a.summary)}</p>` : "")
+    + (st === "publishing" && a.errorMessage ? `<p role="status">${escapeHTML(a.errorMessage)}</p>` : "")
+    + ((a.notes || []).length ? `<ul>${a.notes.map((x) => `<li>${escapeHTML(x)}</li>`).join("")}</ul>` : "")
+    + ((a.websiteWaiting || []).length && st === "published" ? `<p>Not on the website yet: ${escapeHTML(a.websiteWaiting.join(", "))}.</p>` : "")
+    + (rows.length && !finished ? `<p>${counts.update} update${counts.update === 1 ? "" : "s"}, ${counts.new} new article${counts.new === 1 ? "" : "s"}, ${counts.retire} to retire${ticket ? ` —${ticket}` : ""}</p>` : "");
 
-  const batch = document.getElementById("ra-batch");
-  if (!rows.length) {
-    batch.innerHTML = `<p class="field-hint">${auditDoc && (st === "done" || st === "finished") ? "The audit proposed no changes." : "Nothing to review yet."}</p>`;
+  // By hand: a live release whose documentation is approved, or that has none.
+  const docs = release && release.goLive && release.goLive.status;
+  const start = document.getElementById("ra-start");
+  start.hidden = !(release && release.status === "live" && (!docs || docs === "approved") && !["requested", "running", "written", "publishing"].includes(st));
+  start.textContent = st === "failed" ? "Retry" : st ? "Write them again" : "Write the help articles";
+  document.getElementById("ra-approval").innerHTML = approveBarHTML(auditDoc, rows.length, auditOwner);
+  const approveBtn = document.getElementById("ra-approve-all");
+  if (approveBtn) approveBtn.disabled = auditBusy;
+  document.getElementById("ra-bulk").hidden = finished || !rows.length;
+
+  const batch = document.getElementById("ra-batch"), kinds = ["update", "new", "retire"];
+  if (finished) {
+    const said = { published: "Published", rejected: "Rejected", skipped: "Left as it was" };
+    batch.innerHTML = kinds.map((k) => {
+      const group = (a.articles || []).filter((i) => i.kind === k);
+      return group.length ? `<h3>${escapeHTML(k === "retire" ? "Retired articles" : k === "new" ? "New articles" : "Changed articles")} (${group.length})</h3>` + group.map((i) =>
+        `<div class="ra-row"><strong>${escapeHTML(i.title)}</strong><span class="badge ${i.state === "published" ? "badge-status-published" : "badge-status-draft"}">${escapeHTML(k === "retire" && i.state === "published" ? "Retired" : said[i.state] || "Being published")}</span>${i.note ? `<div class="ra-note">${escapeHTML(i.note)}</div>` : ""}</div>`).join("") : "";
+    }).join("") || '<p class="ra-note">Nothing needed changing.</p>';
+  } else if (!rows.length) {
+    batch.innerHTML = '<p class="ra-note">No help articles are proposed.</p>';
   } else {
-    const kinds = ["update", "new", "retire"];
     batch.innerHTML = kinds.map((k) => {
       const group = rows.filter((r) => r.kind === k);
       if (!group.length) return "";
       return `<h3>${escapeHTML(AUDIT_KIND_LABELS[k])} (${group.length})</h3>` + group.map((r) => {
-        const a = r.article;
-        const approved = r.state === "approved";
-        return `<div class="ra-row" data-article-id="${escapeHTML(a.id)}" data-kind="${k}">
-          <label><input type="checkbox" class="ra-pick" data-article-id="${escapeHTML(a.id)}" data-kind="${k}"${auditSelected.has(`${k}:${a.id}`) ? " checked" : ""}${approved ? " disabled" : ""}> <strong>${escapeHTML((k === "update" || k === "retire") ? a.title : (a.pendingRevision && a.pendingRevision.title) || a.title)}</strong></label>
-          <span class="badge ${approved ? "badge-status-published" : "badge-status-draft"}">${approved ? "Approved" : "Awaiting review"}</span>
-          <div class="field-hint">${escapeHTML(r.reason || "(no reason given)")}</div>
+        const art = r.article, id = escapeHTML(art.id);
+        return `<div class="ra-row" data-article-id="${id}" data-kind="${k}">
+          <label><input type="checkbox" class="ra-pick" data-article-id="${id}" data-kind="${k}"${auditSelected.has(`${k}:${art.id}`) ? " checked" : ""}> <strong>${escapeHTML(k === "retire" ? art.title : art.pendingRevision.title || art.title)}</strong></label>
+          <div class="ra-note">${escapeHTML(r.reason || "(no reason given)")}</div>
           <div class="ra-actions">
-            ${k === "retire" ? "" : `<button type="button" class="restore-btn ra-review" data-article-id="${escapeHTML(a.id)}">Review side by side</button>`}
-            ${approved ? "" : `<button type="button" class="restore-btn ra-approve" data-article-id="${escapeHTML(a.id)}" data-kind="${k}" data-editor-only>Approve</button>`}
-            ${approved || k === "retire" ? "" : `<button type="button" class="restore-btn ra-edit" data-article-id="${escapeHTML(a.id)}" data-editor-only>Edit</button>`}
-            <button type="button" class="restore-btn ra-reject" data-article-id="${escapeHTML(a.id)}" data-kind="${k}" data-editor-only>Reject</button>
+            ${k === "retire" ? `<a class="restore-btn" href="https://personalisationhub.com/support-centre/article.html?id=${encodeURIComponent(art.id)}" target="_blank" rel="noopener">Open the article ↗</a>` : `<button type="button" class="restore-btn ra-review" data-article-id="${id}">${k === "new" ? "Read it" : "Review side by side"}</button>`}
+            ${k === "retire" ? "" : `<button type="button" class="restore-btn ra-edit" data-article-id="${id}" data-editor-only>Edit</button>`}
+            <button type="button" class="restore-btn ra-reject" data-article-id="${id}" data-kind="${k}" data-editor-only>Reject</button>
           </div>
         </div>`;
       }).join("");
     }).join("");
   }
+  document.getElementById("ra-coverage").innerHTML = questionsHTML(auditDoc) + coverageHTML(auditDoc, faqArticles);
 
   const log = sortedLog(auditDoc);
   document.getElementById("ra-log").innerHTML = log.length
-    ? `<table class="ra-log-table"><thead><tr><th>When</th><th>Event</th><th>Article</th><th>By</th><th>Note</th></tr></thead><tbody>${log.map((e) =>
-        `<tr><td>${escapeHTML(auditTimeText(e.at))}</td><td>${escapeHTML(AUDIT_LOG_LABELS[e.type] || e.type || "")}</td><td>${escapeHTML(e.title || "")}</td><td>${escapeHTML(e.by || "")}</td><td>${escapeHTML(e.note || "")}</td></tr>`).join("")}</tbody></table>`
-    : `<p class="field-hint">Nothing logged yet.</p>`;
+    ? `<div class="ra-scroll"><table class="ra-log-table"><thead><tr><th>When</th><th>Event</th><th>Article</th><th>By</th><th>Note</th></tr></thead><tbody>${log.map((e) =>
+        `<tr><td>${escapeHTML(auditTimeText(e.at))}</td><td>${escapeHTML(AUDIT_LOG_LABELS[e.type] || e.type || "")}</td><td>${escapeHTML(e.title || "")}</td><td>${escapeHTML(e.by || "")}</td><td>${escapeHTML(e.note || "")}</td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="ra-note">Nothing logged yet.</p>`;
   const checked = auditDoc && Array.isArray(auditDoc.checked) ? auditDoc.checked : [];
   if (checked.length) {
     document.getElementById("ra-log").innerHTML += `<details><summary>What was checked (${checked.length})</summary><ul>${checked.map((c) => `<li>${escapeHTML(typeof c === "string" ? c : `${c.title || c.id || ""}${c.outcome ? ` — ${c.outcome}` : ""}`)}</li>`).join("")}</ul></details>`;
   }
 }
 
-async function approveRetirement(id, a) {
-  const ret = a.retireProposal;
-  const who = (auth.currentUser && auth.currentUser.email) || "editor";
-  // Retiring unpublishes the article (it drops out of the next export) and
-  // keeps the proposal's reason on it; "retiredAt" marks why it is a draft.
-  await setDoc(doc(db, "faqArticles", id), {
-    status: "draft", retiredAt: new Date().toISOString(), retiredBy: who,
-    retireProposal: { ...ret, reviewStatus: "approved", approvedAt: new Date().toISOString(), approvedBy: who },
-    updatedAt: serverTimestamp(),
-  }, { merge: true });
-  await logReleaseAudit(ret.sourceReleaseId, { type: "retire-approved", articleId: id, title: a.title });
-  await logReleaseAudit(ret.sourceReleaseId, { type: "went-live", articleId: id, title: a.title, note: "Unpublished from the Help Centre" });
-}
-async function rejectRetirement(id, a) {
-  const ret = a.retireProposal;
-  await setDoc(doc(db, "faqArticles", id), { retireProposal: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
-  await logReleaseAudit(ret.sourceReleaseId, { type: "retire-rejected", articleId: id, title: a.title });
+// Reject one proposal: the live article stays as it is. A draft the audit made
+// is deleted; one that was there before goes back to being that draft.
+async function rejectAuditItem(kind, id) {
+  const a = faqArticles.find((x) => x.id === id), p = a && (kind === "retire" ? a.retireProposal : a.pendingRevision);
+  if (!p) return;
+  const log = (type, note) => logReleaseAudit(p.sourceReleaseId, { type, articleId: id, title: p.title || a.title, note });
+  if (kind === "retire") { await setDoc(doc(db, "faqArticles", id), { retireProposal: deleteField(), needsReview: false, updatedAt: serverTimestamp() }, { merge: true }); await log("retire-rejected"); return; }
+  if (p.isNew && !p.reused) { await deleteOnServer("faqArticles", id); dropFromList("faqArticles"); await log("rejected", "New article draft deleted"); return; }
+  await setDoc(doc(db, "faqArticles", id), { pendingRevision: deleteField(), needsReview: false, updatedAt: serverTimestamp() }, { merge: true });
+  await log("rejected");
 }
 
-async function auditAct(action, kind, id) {
-  const a = faqArticles.find((x) => x.id === id);
-  if (!a) return;
-  if (kind === "retire") { if (a.retireProposal) await (action === "approve" ? approveRetirement(id, a) : rejectRetirement(id, a)); return; }
-  if (!a.pendingRevision) return;
-  if (action === "approve") await approveFaqRevisionNow(id, a);
-  else if (a.pendingRevision.isNew) { await deleteOnServer("faqArticles", id); dropFromList("faqArticles"); await logReleaseAudit(a.pendingRevision.sourceReleaseId, { type: "rejected", articleId: id, title: a.pendingRevision.title, note: "New article draft deleted" }); }
-  else { await setDoc(doc(db, "faqArticles", id), { pendingRevision: deleteField(), needsReview: false, updatedAt: serverTimestamp() }, { merge: true }); await logReleaseAudit(a.pendingRevision.sourceReleaseId, { type: "rejected", articleId: id, title: a.pendingRevision.title || a.title }); }
-}
-
-async function auditBulk(action) {
+async function rejectSelected() {
   if (!(await requireFaqEditor())) return;
   const picks = Array.from(auditSelected).map((k) => { const i = k.indexOf(":"); return { kind: k.slice(0, i), id: k.slice(i + 1) }; });
-  if (!picks.length) { await showAlert("Tick the changes to act on first."); return; }
-  const verb = action === "approve" ? "Approve" : "Reject";
-  const ok = await showConfirmDialog(
-    action === "approve"
-      ? `Approve ${picks.length} change${picks.length === 1 ? "" : "s"}? Updates and new articles are published to the Help Centre straight away; approved retirements unpublish their article.`
-      : `Reject ${picks.length} proposed change${picks.length === 1 ? "" : "s"}? The live articles stay as they are and new-article drafts are deleted.`,
-    { title: `${verb} selected`, okLabel: verb, danger: action !== "approve" });
-  if (!ok) return;
+  if (!picks.length) { await showAlert("Tick the changes to reject first."); return; }
+  if (!(await showConfirmDialog(`Reject ${picks.length} proposed change${picks.length === 1 ? "" : "s"}? The live articles stay as they are and new-article drafts are deleted.`, { title: "Reject selected", okLabel: "Reject", danger: true }))) return;
   for (const p of picks) {
-    try { await auditAct(action, p.kind, p.id); } catch (err) { console.error("backlog-tracker: audit action failed", err); await showAlert(`Couldn't ${action} one change: ${err && err.code ? err.code : err}`); break; }
+    try { await rejectAuditItem(p.kind, p.id); } catch (err) { console.error("backlog-tracker: audit reject failed", err); await showAlert(`Couldn't reject one change: ${err && err.code ? err.code : err}`); break; }
   }
   auditSelected.clear();
+}
+
+// What was on screen is what is approved: the server refuses a set written, or an article edited, since.
+async function approveReleaseHelp() {
+  if (auditBusy || !auditDoc) return;
+  const body = { releaseId: auditReleaseId, attempt: auditDoc.attempt, seen: seenStamps(auditDoc, faqArticles) };
+  const what = approveText(auditDoc, classifyAudit(faqArticles, auditReleaseId).length);
+  if (!(await showConfirmDialog(`Put ${what} on personalisationhub.com now?`, { title: "Approve all", okLabel: "Approve all" }))) return;
+  auditBusy = true; renderReleaseAuditPage();
+  try { await goLiveApi("help-approve", body); } catch (err) { await showAlert((err && err.message) || String(err), { title: "Not approved" }); }
+  auditBusy = false; renderReleaseAuditPage();
+}
+async function startReleaseHelp() {
+  const id = auditReleaseId, again = auditDoc && auditDoc.status && auditDoc.status !== "failed";
+  if (again && !(await showConfirmDialog("Read this release's articles again? What still waits for approval is brought up to date. Nothing on the website changes until it is approved.", { title: "Write them again", okLabel: "Start" }))) return;
+  try { await goLiveApi("help-start", { releaseId: id }); } catch (err) { await showAlert((err && err.message) || String(err), { title: "Help articles" }); }
 }
 
 releaseAuditPage.addEventListener("change", (e) => {
@@ -10692,19 +10713,16 @@ releaseAuditPage.addEventListener("click", async (e) => {
   if (review) { openFaqRevisionReviewPage(review.dataset.articleId); return; }
   const edit = e.target.closest(".ra-edit");
   if (edit) { openFaqArticleEditorPage(edit.dataset.articleId, { pendingRevision: true }); return; }
-  const btn = e.target.closest(".ra-approve, .ra-reject");
+  if (e.target.closest("#ra-approve-all")) { approveReleaseHelp(); return; }
+  if (e.target.closest("#ra-start")) { startReleaseHelp(); return; }
+  const btn = e.target.closest(".ra-reject");
   if (!btn) return;
   if (!(await requireFaqEditor())) return;
-  const action = btn.classList.contains("ra-approve") ? "approve" : "reject";
   const a = faqArticles.find((x) => x.id === btn.dataset.articleId);
-  const ok = await showConfirmDialog(
-    action === "approve" ? `Approve the change to "${a ? a.title : "this article"}"?` : `Reject the change to "${a ? a.title : "this article"}"? The live article stays as it is.`,
-    { title: action === "approve" ? "Approve" : "Reject", okLabel: action === "approve" ? "Approve" : "Reject", danger: action !== "approve" });
-  if (!ok) return;
-  try { await auditAct(action, btn.dataset.kind, btn.dataset.articleId); } catch (err) { console.error(err); await showAlert(`Couldn't ${action} it: ${err && err.code ? err.code : err}`); }
+  if (!(await showConfirmDialog(`Reject the change to "${a ? a.title : "this article"}"? The live article stays as it is.`, { title: "Reject", okLabel: "Reject", danger: true }))) return;
+  try { await rejectAuditItem(btn.dataset.kind, btn.dataset.articleId); } catch (err) { console.error(err); await showAlert(`Couldn't reject it: ${err && err.code ? err.code : err}`); }
 });
-document.getElementById("ra-approve-selected").addEventListener("click", () => auditBulk("approve"));
-document.getElementById("ra-reject-selected").addEventListener("click", () => auditBulk("reject"));
+document.getElementById("ra-reject-selected").addEventListener("click", rejectSelected);
 document.getElementById("ra-back").addEventListener("click", () => openReleasesPage());
 // ── Skills page ───────────────────────────────────────────────────────────
 // An organisation-wide, shared library of packaged instructions any team
@@ -12384,6 +12402,7 @@ const startFaqArticlesListener = () => onSnapshot(query(faqArticlesRef, orderBy(
   renderReleaseAuditPage();
   refreshQuestionBank();
   resolvePendingFaqArticleRoute();
+  resolvePendingFaqReviewRoute();
 }, onListenerError("faqArticles"));
 // Documentation's two collections: listeners only (no REST prime), so the
 // document bodies are downloaded once, when the page or a document opens.
@@ -15541,6 +15560,20 @@ const ROUTE_TITLES = {
 // the onSnapshot listener below) — never re-checked after that, so it can't
 // later clobber real in-progress edits sitting in an already-open editor.
 let pendingFaqArticleRoute = null;
+// "#faq-review/<articleId>": an article's proposed change, old and new side by
+// side. Linked from a release's approval ticket; held on a cold load likewise.
+let pendingFaqReviewRoute = null;
+function openFaqReviewRouteFromHash(hash) {
+  ensureLazy("faqCategories", "faqArticles");
+  const id = decodeURIComponent(hash.slice("#faq-review/".length));
+  if (faqArticles.some((a) => a.id === id)) openFaqRevisionReviewPage(id); else pendingFaqReviewRoute = id;
+}
+function resolvePendingFaqReviewRoute() {
+  const id = pendingFaqReviewRoute;
+  if (!id || !faqArticles.some((a) => a.id === id)) return;
+  pendingFaqReviewRoute = null;
+  openFaqRevisionReviewPage(id);
+}
 function resolvePendingFaqArticleRoute() {
   if (!pendingFaqArticleRoute) return;
   const { id, pendingRevision } = pendingFaqArticleRoute;
@@ -15697,6 +15730,7 @@ function applyRouteFromHash() {
   else if (hash === "#concept-incubator") openConceptIncubatorPage();
   else if (hash.startsWith("#concept-")) openConceptRouteFromHash(hash);
   else if (hash.startsWith("#faq-article/")) openFaqArticleRouteFromHash(hash);
+  else if (hash.startsWith("#faq-review/")) openFaqReviewRouteFromHash(hash);
   else if (hash.startsWith("#docs/")) openDocsRouteFromHash(hash);
   else if (testingLoopsRoute(hash)) openTestingLoopsRouteFromHash(hash);
   else if (FLOW_ROUTE.test(hash)) openFlowRouteFromHash(hash);
@@ -16619,6 +16653,13 @@ async function submitFaqArticleFromEditor(publish) {
     await showAlert("This page is published with the rest of its set, by one approval, linked from its Staff Kanban ticket. Save it as a draft instead.", { title: "Waiting for approval" });
     return;
   }
+  if (faLibrary === "faq" && publish && faLoadedStatus !== "published" && !faEditingPendingRevision) {
+    const waiting = (faqArticles.find((x) => x.id === editingFaqArticleId) || {}).pendingRevision;
+    if (waiting && waiting.sourceReleaseId) {
+      await showAlert("This article is published with the rest of its release, by one approval, linked from its Staff Kanban ticket. Save it as a draft instead.", { title: "Waiting for approval" });
+      return;
+    }
+  }
   if (faLibrary === "faq" && !faEditingPendingRevision && !(faProgramSelect.value && faProgramSelect.value !== "__new__")) {
     await showAlert("Add a program/product first — every article needs one so deploy's FAQ impact review and the help centre's product grouping can find it.");
     return;
@@ -16735,6 +16776,7 @@ document.getElementById("fa-publish").addEventListener("click", () => submitFaqA
 // for the "Revert last auto-update" row action.
 const faqRevisionReviewPage = document.getElementById("faq-revision-review-page");
 let reviewingFaqArticleId = null;
+let reviewingReleaseId = null; // the release its proposal came from
 let frMode = "changes";
 
 // A pending/approved revision's badge is itself the fast path into the
@@ -16892,6 +16934,7 @@ function faqRevisionSourceItems(rev) {
 function faqRevisionGoLiveHint(rev) {
   return rev.reviewStatus === "approved"
     ? "Approved — going live now (the page updates when it has)."
+    : rev.sourceReleaseId ? "It goes on the website with the rest of its release, by one approval on the release's page."
     : "Approving publishes this to the Help Centre straight away.";
 }
 
@@ -16909,12 +16952,13 @@ function renderFaqRevisionReviewPage() {
   if (!a || !rev) {
     // Promoted, rejected, or deleted from another tab while open — nothing
     // left to review, so drop back to the list rather than showing stale text.
-    if (!faqRevisionReviewPage.hidden) backToFaqArticleList();
+    if (!faqRevisionReviewPage.hidden) backFromFaqReview();
     return;
   }
   const approved = rev.reviewStatus === "approved";
   document.getElementById("fr-title").textContent = approved ? "Approved update — going live" : "Review proposed update";
-  document.getElementById("fr-approve").hidden = approved;
+  // One of a release's articles goes live with the rest, by one approval on the release's page.
+  document.getElementById("fr-approve").hidden = approved || !!rev.sourceReleaseId;
   document.getElementById("fr-edit").hidden = approved;
   document.getElementById("fr-reject").textContent = approved ? "Withdraw approval" : "Reject";
 
@@ -16972,11 +17016,18 @@ function openFaqRevisionReviewPage(articleId) {
   ensureLazy("faqCategories", "faqArticles");
   ensureArchivedItems();
   reviewingFaqArticleId = articleId;
-  setFrMode("changes");
+  setRouteHash(`#faq-review/${encodeURIComponent(articleId)}`);
+  const rev = (faqArticles.find((x) => x.id === articleId) || {}).pendingRevision;
+  reviewingReleaseId = (rev && rev.sourceReleaseId) || null;
+  setFrMode(reviewingReleaseId ? "side" : "changes");
   renderFaqRevisionReviewPage();
   document.getElementById("projects-root").hidden = true;
   document.getElementById("board-page-header").hidden = true;
   faqRevisionReviewPage.hidden = false;
+}
+// Back to where it was opened from: the release's page, or the article list.
+function backFromFaqReview() {
+  if (reviewingReleaseId) openReleaseAuditPage(reviewingReleaseId); else backToFaqArticleList();
 }
 function closeFaqRevisionReviewPage() {
   faqRevisionReviewPage.hidden = true;
@@ -17027,7 +17078,7 @@ async function rejectFaqRevision(id) {
   const a = faqArticles.find((x) => x.id === id);
   if (!a || !a.pendingRevision) return;
   const rev = a.pendingRevision;
-  if (rev.isNew) {
+  if (rev.isNew && !rev.reused) {
     if (!(await deleteDocument("faqArticles", id, { ask: ["This proposal created a brand-new draft article. Rejecting deletes the draft entirely. Continue?", { title: "Reject new article", okLabel: "Delete draft" }], what: "Draft" }))) return;
     await logReleaseAudit(rev.sourceReleaseId, { type: "rejected", articleId: id, title: rev.title || a.title, note: "New article draft deleted" });
     return;
@@ -17056,7 +17107,7 @@ async function revertFaqArticleRevision(id) {
   }, { merge: true });
 }
 
-document.getElementById("fr-back").addEventListener("click", backToFaqArticleList);
+document.getElementById("fr-back").addEventListener("click", backFromFaqReview);
 document.getElementById("fr-approve").addEventListener("click", () => approveFaqRevision(reviewingFaqArticleId));
 document.getElementById("fr-reject").addEventListener("click", () => rejectFaqRevision(reviewingFaqArticleId));
 document.getElementById("fr-edit").addEventListener("click", () => openFaqArticleEditorPage(reviewingFaqArticleId, { pendingRevision: true }));

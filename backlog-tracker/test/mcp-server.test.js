@@ -2236,6 +2236,15 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(!("sourceItemIds" in stored.pendingRevision) || stored.pendingRevision.sourceItemIds.length === 0);
   });
 
+  await test("update_faq_article refuses an article that waits with its release's help articles", async () => {
+    const articles = env.store.col("faqArticles"), pendingRevision = { title: "R", summary: "", bodyMd: "<p>r</p>", sourceReleaseId: "rel9", reviewStatus: "awaiting-review" };
+    articles.set("artRelease", { ...articles.get(liveArticleId), pendingRevision });
+    const r = await rpc(tokens.access_token, "tools/call", { name: "update_faq_article", arguments: { articleId: "artRelease", reason: "x", title: "Mine" } });
+    assert.strictEqual(r.body.result.isError, true);
+    assert.match(r.body.result.content[0].text, /go live together by one approval/);
+    assert.deepStrictEqual(articles.get("artRelease").pendingRevision, pendingRevision);
+    articles.delete("artRelease");
+  });
   await test("a second update_faq_article call builds on the pending proposal, not the stale live text", async () => {
     await rpc(tokens.access_token, "tools/call", {
       name: "update_faq_article", arguments: { articleId: liveArticleId, reason: "Also fix the title.", title: "Setting a local price override" },

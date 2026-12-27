@@ -40,6 +40,7 @@
 //   POST /mcp/site-questions/decide  the owner's decision on a held question bank change
 //   POST /mcp/site-questions/{save,approve,retire}  an editor manages a question on Support › Question bank
 //   POST /mcp/go-live/{preview,start,reopen,approve,internal-check}  Release go-live and Complete project (go-live.js)
+//   POST /mcp/go-live/{help-start,help-approve}  the release's help articles and FAQs (release-help.js)
 //   POST /mcp/claims/sync         self-heal a new member's custom claim
 //   POST /mcp/admin/provision     admin: ensure a member's sign-in exists
 "use strict";
@@ -58,6 +59,7 @@ const visibility = require("./visibility");
 const siteQuestions = require("./site-questions");
 const questionReview = require("./site-questions-review");
 const goLive = require("./go-live");
+const releaseHelp = require("./release-help");
 const goLiveCore = require("./go-live-core");
 const sourceGuard = require("./source-guard");
 const releaseGroups = require("./release-groups");
@@ -5926,6 +5928,10 @@ const TOOLS = [
       if (a.pendingRevision && a.pendingRevision.reviewStatus === "approved") {
         return toolError("This article already has an approved update waiting to go live — a person has signed that off. Wait for it to be promoted, or have them withdraw it in FAQ Management, before proposing another change.");
       }
+      // Building on it here would take it out of its release's one approval (release-help.js).
+      if (a.pendingRevision && a.pendingRevision.sourceReleaseId) {
+        return toolError("This article has a change waiting with its release's help articles, which go live together by one approval. Edit it on the release's page (Releases → Help Centre audit), or propose this after that approval.");
+      }
       // An existing awaiting-review proposal (from this tool, or from the
       // Deploy flow's own FAQ impact review) is the base to build on, not
       // the live text — same rule ROUTINE_INSTRUCTIONS.md gives the
@@ -6925,8 +6931,8 @@ async function handleGoLive(req, res, action) {
   if (rateLimited(req, "go-live", 60)) return tooMany(res);
   const who = await requireConsoleUser(req, "admin");
   if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
-  const owner = action === "approve" && await isOwnerEmail(who.user.email);
-  const out = await goLive.handle(db(), action, req.body || {}, who.user, { owner });
+  const owner = /(^|-)approve$/.test(action) && await isOwnerEmail(who.user.email);
+  const out = await (action.startsWith("help-") ? releaseHelp : goLive).handle(db(), action, req.body || {}, who.user, { owner });
   res.status(out.status).json(out.body);
 }
 
@@ -7114,6 +7120,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
       case "/site-questions/approve": return await handleSiteQuestionManage(req, res, "approve");
       case "/site-questions/retire": return await handleSiteQuestionManage(req, res, "retire");
       case "/go-live/preview": case "/go-live/start": case "/go-live/reopen": case "/go-live/approve": case "/go-live/internal-check":
+      case "/go-live/help-start": case "/go-live/help-approve":
         return await handleGoLive(req, res, path.split("/").pop());
       case "/claims/sync": return await handleClaimsSync(req, res);
       case "/me/connections": return await handleMyConnections(req, res);

@@ -227,7 +227,7 @@ async function saveQuestion(args, by, store = db()) {
   const linked = sourceProjectId ? { sourceProjectId: String(sourceProjectId) } : {};
   const { author, missing } = authorFrom(a, by);
   if (!known) {
-    if (!Object.prototype.hasOwnProperty.call(a, "source")) return { error: "source is required for a new question: {kind: visibility | search-query | existing-page, ref}." };
+    if (!Object.prototype.hasOwnProperty.call(a, "source")) return { error: "source is required for a new question: {kind: visibility | search-query | existing-page | release, ref}." };
     const r = core.entryFromInput(input, null, all);
     if (r.errors.length) return { error: r.errors.join(" ") };
     if (missing.length) return { error: `A new question needs ${missing.join(" and ")}.` };
@@ -501,7 +501,7 @@ function siteQuestionTools(h) {
   return [
     {
       name: "list_site_questions",
-      description: "The Answer Engine (formerly the Question bank), Support › Answer Engine: the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, rejected (sent back by Rob), needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
+      description: "The Answer Engine (formerly the Question bank), Support › Answer Engine: the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page | release, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, rejected (sent back by Rob), needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
       scope: "board.read",
       inputSchema: {
         type: "object",
@@ -544,7 +544,7 @@ function siteQuestionTools(h) {
           status: { type: "string", enum: ["proposed", "approved", "published"], description: "Only on a change: forward only. A new question is always proposed." },
           source: {
             type: "object", description: "On a new question only.",
-            properties: { kind: { type: "string", enum: core.SOURCE_KINDS }, ref: { type: "string", description: "The visibility question id, or the search query; for existing-page, the page." } },
+            properties: { kind: { type: "string", enum: core.SOURCE_KINDS }, ref: { type: "string", description: "The visibility question id, or the search query; for existing-page, the page; for release, the release id." } },
             required: ["kind"], additionalProperties: false,
           },
           sources: {

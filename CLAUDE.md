@@ -161,13 +161,13 @@ hourly/on demand and syncs `faq/data` → Firestore when it changes on
 `main` (`backlog-tracker/scripts/faq-export.js` / `faq-sync.js`), and the
 article page pulls a newer revision straight from Firestore's REST API on
 load. **The help centre is audited once per release, not per ticket**
-(2 Nov 2026): when an admin marks a release **Live on AWS Marketplace**
-(Releases page), a Routine audits every article against what shipped and
-parks proposed updates, new drafts and retire flags
-(`faqArticles.pendingRevision` / `retireProposal`, never the live fields); a
-person reviews the batch at Releases → Help Centre audit (side-by-side diff,
-approve / edit / reject, audit log in `releaseAudits`) and approved changes
-publish. Tickets moving through the pipeline trigger no FAQ work — see
+(2 Nov 2026; rebuilt 28 Dec 2026): once a release is live and its internal
+documentation is approved, a Routine writes its help articles and FAQs from
+that documentation and parks them as proposals
+(`faqArticles.pendingRevision` / `retireProposal`, never the live fields); the
+account owner approves the lot at once on the release's page
+(`#releases/<id>/audit`, record and log in `releaseAudits`) and it all goes
+live together. Tickets moving through the pipeline trigger no FAQ work — see
 `backlog-tracker/ROUTINE_INSTRUCTIONS.md` → "The 'Release Audit' flow" and
 `backlog-tracker/REQUIREMENTS.md` → "Release audit". Writes to the two FAQ collections require a signed-in allowlisted
 Google account (`backlog-tracker/firestore.rules` → `isEditor`), as does

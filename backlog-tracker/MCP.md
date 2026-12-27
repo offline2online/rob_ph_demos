@@ -228,7 +228,11 @@ project that is finished) or `archived` (dropped); and `documentation: {state: "
 `includeArchived` adds all three kinds that left the board; `archived` is still true for
 each. Go live, Complete project, Reopen, Archive and the approval of the documentation are
 a person's, in the console: no tool does them. See `REQUIREMENTS.md` → "Release go-live
-and Complete project".
+and Complete project". The same holds for a release's help articles and FAQs, written once
+its documentation is approved: starting them by hand and their one approval are in the
+console only (`POST /mcp/go-live/help-start`, `help-approve`), and
+`list_pending_faq_revisions` shows them while they wait. `update_faq_article` refuses an
+article that has a release's proposal waiting. See "Release audit" there.
 
 ### Staff Kanban (the team's own task board)
 
@@ -1213,7 +1217,8 @@ text passed can be moved to approved with `upsert_site_question`.
     moves it forward only (`proposed`, `approved`, `published`), and an approved or
     published question needs `ownerPath`. `source` is set on create and never
     changes: `{kind: "visibility", ref: <visibility question id>}`,
-    `{kind: "search-query", ref: <the search>}` or `{kind: "existing-page"}`.
+    `{kind: "search-query", ref: <the search>}`, `{kind: "existing-page"}` or
+    `{kind: "release", ref: <release id>}` (written by a release's approval).
   - **Facts**: a new question, or a changed question, answer or source, needs `why` and
     `runId` (and take `model`), and waits for its fact check (below). `sources`
     replaces the list; `industry` is an industry slug or `all-industries`.

@@ -118,8 +118,8 @@ investigate-and-fix run, or vice versa:
   **"The Fact Check flow (a differently-shaped fire)"** below and follow only that
   section. It checks; it builds and corrects nothing.
 - `text` starts with `=== RELEASE AUDIT REQUEST for "<release>"` → this is the
-  release's Help Centre audit (fired when an admin marks a release Live on AWS
-  Marketplace). Do the board access part of Setup, then skip straight to
+  release's help articles and FAQs (fired once a live release's internal
+  documentation is approved). Do the board access part of Setup, then skip straight to
   **"The 'Release Audit' flow (a differently-shaped fire)"** below and follow
   only that section. It builds nothing and moves nothing.
 - `text` starts with `=== DOCUMENTATION REQUEST for "<name>"` → a release went live
@@ -1881,7 +1881,8 @@ own `readyToDeploy` is information, not permission.
      clicks Deploy to Main; the other approvals stand.
 3b. *(Removed 2 Nov 2026.)* A deploy no longer reviews the help centre: customers
    only get a feature when its release is live on AWS Marketplace, so the Help
-   Centre is audited once per release instead — see **"The 'Release Audit'
+   Centre is audited once per release instead, after its documentation is
+   approved — see **"The 'Release Audit'
    flow"** below. Do not read `faqArticles` or write `pendingRevision` in a
    Deploy run.
 3c. **Spec/docs drift check — every deploy, never blocks the merge.** Fetch
@@ -2226,135 +2227,126 @@ why instead of guessing.
 
 ## The "Release Audit" flow (a differently-shaped fire)
 
-A fire whose `text` starts with `=== RELEASE AUDIT REQUEST for "<release>"
-(releaseId: <id>)` means an admin marked that release **Live on AWS
-Marketplace** (`releases/{id}.status == "live"`; the console shows the status
-under that name). This replaced the per-ticket "FAQ impact review" of the
-Deploy flow (2 Nov 2026, ticket `oGRC10ZobaV4BBkLC16X`): a feature reaches
-customers only when its release is live, so the public Help Centre is checked
-**once, against the whole release**, and nothing is proposed per ticket. (The same
-click, **Go live**, also starts the release's internal documentation: "The
-'Documentation' flow" below is a separate session.)
+(28 Dec 2026, ticket `utUAn04ZSJHo6R21wLWn`; `REQUIREMENTS.md` → "Release audit".) A fire
+whose `text` starts with `=== RELEASE AUDIT REQUEST for "<release>" (releaseId: <id>)`,
+with an `Attempt:` line under it, means a release is live and its internal
+documentation is approved (or an admin started this by hand). You write every help
+article and FAQ the release needs, once, as proposals. Nothing is written per ticket or
+during development.
 
-Do the board-access part of Setup, then follow only this section. Build
-nothing, set no `patchReady` / `trainReady`, move no card. The only things you
-write are `faqArticles` proposals and the audit record `releaseAudits/<releaseId>`.
-Nothing you write changes the live help centre: a person approves each
-proposal in the console's release audit view (Releases → *Help Centre audit*),
-and only approved changes are published.
+Do the board-access part of Setup, then follow only this section: build nothing, set no
+`patchReady` / `trainReady`, move no card. You write proposals on `faqArticles` and your
+report on `releaseAudits/<releaseId>`, nothing else. Nothing you write reaches the
+website: the account owner approves the lot at once, and the server publishes it.
 
-### 1. Mark the audit running
-`releaseAudits/<releaseId>` already exists (the Cloud Function created it with
-`status: "requested"` and started you). PATCH `status` to `"running"` is not
-needed; just keep `updatedAt` current when you write.
+### 1. Report as you go
+PATCH `releaseAudits/<releaseId>` with `heartbeatAt` (from `date -u +%Y-%m-%dT%H:%M:%SZ`)
+**and `reportedAttempt` (your attempt)** as your first action and at least every 10
+minutes. 45 minutes without a word fails the audit. The rules refuse a report without
+your attempt: when yours is refused, or `status` is not `running`, another session has
+it: stop. If you cannot finish, PATCH `status: "failed"`, `reportedAttempt` and an
+`errorMessage` of one plain sentence; people see it with Retry.
 
-### 2. Gather what shipped
-- The release: `releases/<releaseId>` (`name`, `version`, `conceptIds`).
-- Its projects: the `Projects in this release` lines of the fire text (or
-  `projects` where `releaseId == <id>` and `type == "Platform"`). **Platform
-  projects only**: an Internal operations project, or one with no type, is never a
-  source for the Help Centre, whatever its release says. The rules refuse an article
-  or proposal that names one (`projectId`, `pendingRevision.sourceProjectId`), and
-  nothing of its documentation, files or tickets goes into a proposal. For each: `get_project_docs`
-  (`requirements`, `readme`, extra documents) and the repo files they mirror
-  (`<repoFolder>/REQUIREMENTS.md`, `README.md`).
-- Its tickets: `backlogItems` of those projects with `status` `published-live`
-  (or `archived` after being live) — read `title`, `desc`, `testSummary`,
-  `mergedAt`. Only tickets that are Merged to Main shipped. A ticket still in
-  Backlog / Testing is **not** part of this release; don't document it.
-- Leave out any ticket with a `weeklyCheck` field: it is a weekly visibility run
-  that changed data, not a shipped feature.
-- Release notes: any project document whose title mentions release notes /
-  changelog, and the release's concepts.
-Write down, per project, the customer-visible changes (new capability, renamed
-control, changed limit or default, removed feature). Pure refactors, tests and
-tooling are invisible to customers: ignore them.
+### 2. Read the source
+- **The approved internal documentation** the fire lists (`docArticles/<id>`; a page with
+  a `pendingRevision` counts as its published text). It is the source of what the
+  release does. When the fire says there is no set, use the projects' Requirements and
+  README instead.
+- **Check it against what shipped**: the finished tickets of the fire's projects
+  (`backlogItems` with status `published-live`, or `archived` with a `mergeCommit`; not one
+  with a `weeklyCheck` field). Something in the documentation that did not ship is not
+  written about.
+- **Platform projects only.** An Internal operations project, or one with no type, is
+  never a source; the rules and the server refuse it.
+- **Internal details stay out**: architecture, seams between systems, runbooks, security
+  findings, unreleased features, ticket numbers, links to the console or the repository,
+  and the names of our tools, clients or prospects. An article says what a customer does
+  and sees.
 
-### 3. Audit every help article
-Read `docs/CONTRIBUTING-docs.md` in full first — every draft must follow it.
-List all articles: `runQuery` on `faqArticles` (no filter; skip any with
-`retiredAt`, and skip an article that already has an awaiting-review proposal
-for this release). Scope by product, not blindly: an article whose `programId`
-equals a release project's `programId`, or whose `projectId` is one of them, is
-a candidate; an article of an unrelated product only if the release clearly
-changes what it describes. For every article you read, decide ONE outcome:
-- **unchanged** — still accurate;
-- **update** — a step, field, button, limit, default or described behaviour no
-  longer matches what shipped, or a shipped capability belongs in it;
-- **retire** — the feature it documents was removed or replaced and nothing
-  can be salvaged.
-"Related" is not enough; tie each update or retirement to something that
-shipped (a ticket, a requirement, a release note).
+### 3. List every customer-facing capability
+Start from the documentation's `capability-…` pages, then add what the other pages and
+the tickets show a customer can do. **Every `capability-…` page must be in the list** (a
+page can hold several capabilities). Read all of `faqArticles` (skip `retiredAt`), drafts
+included, and give each capability one outcome:
+- `existing`: a published article already covers it and is still right;
+- `update`: a published article covers it and something in it is now wrong or missing;
+- `new`: no published article covers it. **When a draft on the subject exists, use that
+  draft**; never make a second one. Look for it by subject, not only by title;
+- `not-covered`: no article, with the reason in one plain sentence (for example "Set up
+  by our team, not by customers"). Never leave a capability out instead.
 
-**SEO and agent fields.** Also check each published article in scope for the
-five SEO and agent fields (`seoTitle`, `metaDescription`, `directAnswer`,
-`questionVariants`, `articleType`). Whatever the outcome above, an article
-missing any of them is flagged: list its id, title and the missing field names
-in the audit `summary` ("N articles are missing SEO fields: …") and, for an
-article you are already proposing an update for, include sensible values for the
-missing fields in its `pendingRevision` (`seoTitle` ≤ 60 chars, `metaDescription`
-≤ 155, `directAnswer` one or two plain sentences ≤ 300, `questionVariants` ≤ 20,
-`articleType` `guide` | `faq` | `reference`). Do not open a proposal for an
-otherwise unchanged article just to add them; the flag is the output.
-
-Keep a list of **every**
-article you looked at and its outcome — it is the audit's record of what was
-checked.
+Then go through the published articles the other way round: one that describes something
+this release removed or replaced, with nothing to save, is proposed for retiring.
 
 ### 4. Write the proposals
-**Update** — PATCH the article with `pendingRevision` and `needsReview: true`
-(never touch `title`, `summary`, `bodyMd`, `status` or `keywords` on the live
-article). `pendingRevision` is the full proposed `title`, `summary`, `bodyMd`
-(the editor's HTML: `<p>`, `<h2>`/`<h3>`, `<ol>`/`<ul>`, `<strong>`, `<code>`,
-`<div class="callout callout-note|important|warning">`, `<div
-class="faq-table"><table>…</table></div>`; no markdown/scripts; ≤ 60,000
-chars), optional `keywords`/`docType`, `reason` (one paragraph naming the
-ticket/requirement and what became wrong, ≤ 1,000 chars),
-**`sourceReleaseId`** (this release's id — required; it is what the audit view
-groups by), `sourceProjectId` (optional), `proposedBy: "claude"`, `proposedAt`,
-and `reviewStatus: "awaiting-review"`. Do **not** set `sourceItemIds`: there is
-no ticket to wait for any more, approval publishes. Never write `"approved"`.
+Read `docs/CONTRIBUTING-docs.md` in full first and run its §9 checklist on each article.
+A how-to has numbered steps. **Every proposed article carries** `title`, `summary`
+(≤ 400), `bodyMd`, `docType` (`faq` | `how-to` | `reference` | `explanation`) and the SEO
+and agent fields: `seoTitle` (≤ 60), `metaDescription` (≤ 155), `directAnswer` (one or two
+plain sentences, ≤ 300), `questionVariants` (1 to 20) and `articleType` (`guide` | `faq` |
+`reference`). `bodyMd` is the editor's HTML: `<p>`, `<h2>`/`<h3>`, `<ol>`/`<ul>`, `<strong>`,
+`<code>`, `<div class="callout callout-note|important|warning">`, `<div
+class="faq-table"><table>…</table></div>`; no markdown, scripts or `<h1>`; ≤ 60,000
+characters.
 
-**New article** — only for a shipped, customer-visible capability no article
-covers: create a `faqArticles` doc with `status: "draft"`, `needsReview: true`,
-an existing `categoryId`, the program/project links, `docType`, `slug`,
-`order` (max + 1), `createdAt`/`updatedAt`, the live `title`/`summary`/`bodyMd`
-equal to the proposal, and a `pendingRevision` as above plus `isNew: true`.
+The proposal is `pendingRevision`: those fields, optional `keywords`, plus `reason` (one
+plain sentence: what shipped and why this article), **`sourceReleaseId`** (this release),
+optional `sourceProjectId`, `proposedBy: "claude"`, `proposedAt`, and `reviewStatus:
+"awaiting-review"`. Never `"approved"`: the rules refuse it.
+- **Changed article**: PATCH `pendingRevision` and `needsReview: true`. Never touch the live
+  fields. A published article that was hidden until this release: add `showOnWebsite: true`.
+- **New article**: create the document with `status: "draft"`, `needsReview: true`, an
+  existing `categoryId` that is not hidden from the website, the program and project
+  links, `docType`, `slug`, `order` (max + 1), `createdAt`/`updatedAt`, the live
+  `title`/`summary`/`bodyMd` equal to the proposal, and `pendingRevision` with `isNew: true`.
+- **An existing draft**: PATCH its `pendingRevision` with `isNew: true` and `reused: true`, and
+  `needsReview: true`; leave the draft's own text.
+- **Retired article**: PATCH `retireProposal: {reason, sourceReleaseId, proposedBy:
+  "claude", proposedAt, reviewStatus: "awaiting-review"}` and `needsReview: true`.
+- **Proposals of this release that already wait** (an earlier attempt): bring them up to
+  date, and clear (`pendingRevision: null`, `needsReview: false`) one that is no longer right.
 
-**Retire** — PATCH `retireProposal` (map) on the article:
-`{reason, sourceReleaseId, proposedBy: "claude", proposedAt, reviewStatus:
-"awaiting-review"}` and `needsReview: true`. Do not unpublish it yourself.
+You do not set the release range: on approval the server marks each new article as
+introduced in this release, so customers on an earlier version are not shown it.
 
-Validate each body locally with `jq .` first: the rules reject a malformed
-proposal outright.
+### 5. Questions for the Answer Engine
+New or changed questions a buyer or customer asks about what shipped. Read `siteQuestions`
+first (the `boardApi` proxy does not serve it: if that is all you can reach, send no
+questions and say so in `summary`): **a question it already answers is never added again**; change that one, by its `id`, only when its answer is now wrong. You cannot write
+there: put each in `questions` on the audit (at most 60), and the server adds them on
+approval, through the Answer Engine's own rules. Each is a map:
+- `id` (only to change one), `question`, `answer` (plain text, links as `[text](/path/)`),
+  `ownerPath` and `ownerPageId` (one existing page of the website: take both from questions
+  already on it), `industry` (optional), `sources` (`[{kind: "help-article" | "product-doc" |
+  "external", url, title, publisher}]`; a documentation page is a `product-doc` with
+  `https://backlog-tracker-e4ed2.web.app/#doc/<id>`), `why`, `model` (your exact model id);
+- `check`: its fact check, by a **fresh subagent on Claude Opus or above** that did not
+  write it: `{result: "pass" | "fail" | "needs-rob", reason, model, runId (its own, not
+  yours), sourceChecks: [{url, supports, note}], competitors: [names]}`. A pass needs every
+  source opened and supporting the answer. `needs-rob` puts it to the account owner on the
+  approval page.
 
-```bash
-curl -sS -X PATCH -H "$AUTH" "$BOARD/faqArticles/<ARTICLE_ID>?updateMask.fieldPaths=pendingRevision&updateMask.fieldPaths=needsReview&updateMask.fieldPaths=updatedAt" \
-  -H "Content-Type: application/json" \
-  -d '{"fields":{"needsReview":{"booleanValue":true},"updatedAt":{"timestampValue":"<ISO8601 now>"},"pendingRevision":{"mapValue":{"fields":{"title":{"stringValue":"…"},"summary":{"stringValue":"…"},"bodyMd":{"stringValue":"<p>…</p>"},"reason":{"stringValue":"…"},"sourceReleaseId":{"stringValue":"<releaseId>"},"proposedBy":{"stringValue":"claude"},"proposedAt":{"stringValue":"<ISO8601 now>"},"reviewStatus":{"stringValue":"awaiting-review"}}}}}}'
-```
+One that breaks a rule is left out and listed with the reason; the rest go on.
 
-### 5. Close the audit record
-PATCH `releaseAudits/<releaseId>` with `status: "done"`, `checkedArticleCount`
-(how many articles you read), `checked` (array of `{id, title, outcome}`, one
-per article, outcome `unchanged` | `update` | `new` | `retire`; ≤ 1,000
-entries), `summary` (2–4 plain sentences: what shipped, how many updates / new
-/ retire, anything you could not check), `finishedAt` and `updatedAt` from
-`date -u +%Y-%m-%dT%H:%M:%SZ`. Append (do not replace) one `log` entry
-`{type: "audit-finished", by: "claude", note: "<counts>", at}` with the
-`appendMissingElements` transform from Setup → "Append a note", applied to
-`releaseAudits/<releaseId>.log`. If you stopped early, set `status: "failed"`,
-`errorMessage`, and a `type: "audit-failed"` log entry instead. Never write an
-approval, a `went-live` entry or anything else a person or the promotion
-function writes.
+### 6. Check the articles
+Have a fresh subagent (the `Agent` tool; without one, a second pass of your own) read every
+proposal against the documentation, statement by statement, and against "Internal details
+stay out" and the §9 checklist. Correct what it finds, then check again. Only then record
+`check: {result: "passed", checkedBy: "<exact model id>", statements: <how many>}`.
 
-### 6. What not to do
-- Don't propose changes for a ticket that did not ship in this release, and
-  don't audit per ticket: one pass over the whole help centre.
-- Don't edit live fields, flip `status`, delete an article, or write
-  `reviewStatus: "approved"` / `previousRevision`.
-- Publishing to the WordPress Support Centre (the personalisationhub.com WordPress MCP as `ph-mcp`, PH
-  Website project) is a separate step that follows approval; this flow never calls it.
+### 7. Hand over
+Read every proposal back, then send one PATCH to `releaseAudits/<releaseId>` with exactly:
+- `coverage`: one map per capability, `{capability, pages: [documentation page keys],
+  outcome, articleIds: [ids], reason}` (`articleIds` empty and `reason` given for
+  `not-covered`). Every new or changed article you proposed is in it.
+- `questions`, `check`, `checkedArticleCount`, `checked` (`{id, title, outcome}` per article
+  read, `unchanged` | `update` | `new` | `retire`), `summary` (2 to 4 plain sentences),
+  `heartbeatAt`, `updatedAt`, `reportedAttempt` and `status: "written"`.
+
+Within a minute the server either raises the one approval ticket for the account owner or
+sets `status: "failed"` with what is wrong. Never write `articles`, `log`, an approval, a
+Staff Kanban ticket, `helpArticles`, a live field or a `status` of an article: those are the
+server's and the owner's.
 
 ## The "Documentation" flow (a differently-shaped fire)
 
@@ -3233,7 +3225,7 @@ plainly instead of fabricating work. If a PROJECT-SPECIFIC INSTRUCTIONS
 block was present, note in the summary that you followed it and briefly
 how.
 
-**For a Release Audit run, report:** the release and its projects, how many articles you checked, and the counts of updates, new articles and retirements proposed with a one-line reason each; name anything you could not check. Say that nothing is published until a person approves it in the release audit view.
+**For a Release Audit run, report:** the release and its projects, how many articles you checked, the counts of new, changed and retired articles and of questions, and the capabilities not covered with why; name anything you could not check. Say that nothing reaches the website until the account owner approves the lot.
 
 **For a Ready for Testing run (`=== READY FOR TESTING ===`), the report is
 the presentation itself** — the per-ticket blocks from that flow's step 1
