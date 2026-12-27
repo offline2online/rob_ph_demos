@@ -321,20 +321,12 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
     ]);
   });
 
-  await test("queued behind another project's ticket: after its dependency, and when the line moves up", () => {
-    const long = "A ticket title ".repeat(8).trim();
-    all([
-      [auto.stillQueuedNote({ title: long, projectName: "Display Types & DSP Integration" }), /^Its dependency is settled; still queued/, /builds by itself when that ticket has landed/],
-      [`Still queued: "${long}" was archived, and "${long}" (PH Website) is ahead for the same files.\nNext: it builds by itself when that ticket has landed.`, /^Still queued: another ticket for the same files is ahead/, /builds by itself/],
-    ]);
-  });
-
   await test("every message the automation appends is short as written or has its short form", () => {
     // Builders covered by name above; one added here needs a row in
     // note-shorts.js and a line in this file.
     const BUILT = ["plan.text", "plan.note", "plan.reason", "text", "note", "reason", "n.text", "why", "escalation.note", "fallbackNote", "overlapText", "loopPlan.note", "modelRefusal.why",
       "deployQueue.heldPatchNote(project)", "contractReview.dependentNote(record)", "contractReview.upstreamNote(flagged, change.summary)", "kanbanHeal.raisedNote(rec, fixId)", "deployFailureNote(after)", "stalledNoteText(card, routine)",
-      "redSpellEndNote(spell.since, Date.now(), spell.cause)", "stillQueuedNote(place.queuedAfter)"];
+      "redSpellEndNote(spell.since, Date.now(), spell.cause)"];
     assert.ok(appended.length > 80, `only ${appended.length} appendNote calls were read`);
     const missing = [];
     for (const { line: at, expr } of appended) {

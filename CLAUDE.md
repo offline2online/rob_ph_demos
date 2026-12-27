@@ -340,7 +340,7 @@ Routine's `patchFiles` hand-back: that blocked six tickets at once on
 **If the work belongs to a project on the PH Agent Console, it is managed through the console, even when a person asks for it directly in chat.** A chat request is a request to raise and run the work on the board, not permission to go around it. On 2 Dec 2026 a chat session built the industry pages work for PH Website on its own branch and merged it as PR #707; the board showed nothing, seven tickets filed afterwards never left Backlog, and the record had to be reconstructed by hand. This must never happen again.
 
 Before writing any code or content:
-1. Call `list_projects` and find the project the work belongs to (by its folder: `projects/{id}.repoFolder`, or `.github/CODEOWNERS`). If one exists, the rest of this section applies. If none does, say so and ask whether a project should be created first.
+1. Call `list_projects` and find the project the work belongs to (by its folder: `projects/{id}.repoFolder` / `ownedPaths`). If one exists, the rest of this section applies. If none does, say so and ask whether a project should be created first.
 2. File the work as tickets in that project's Backlog with `create_backlog_item`: one ticket per independently reviewable outcome, each with Outcome, Test steps, Dependencies and Spec reference. Tell the person the ticket ids.
 3. Build through the board: the tickets are sent to build (Ready for Dev, or `send_to_build` when the person asks you to), land on the project's deployment train, are tested in Ready for Testing and ship through Deploy to Main. Do not build the same work on a session branch, and do not open or merge a pull request for it outside the train.
 4. Keep the record on the board as you go: progress, decisions, links and anything the person decided in chat go on the ticket with `add_item_comment`; the project's Requirements and README follow the repo files (see "Keep the board's copies in step as you go"); anything with no repo file behind it goes in a project document.
@@ -480,15 +480,12 @@ is worked:
    project"), never created as a board document by hand. The post-merge
    sync creates and refreshes the mirrors, sets the project's start
    document and records unclassified documents.
-6. **Its paths are in `.github/CODEOWNERS`**, the one record of which project
-   owns which path (26 Dec 2026). Add a line for the folder, or let the
-   project's first release add it; add lines for any files it keeps inside
-   another project's folder (Staff Kanban's live inside `backlog-tracker/`) and
-   `shared:` for files more than one project changes, then run
-   `node backlog-tracker/scripts/gen-code-owners.js`. A ticket that needs
-   another project's file is split when it is filed, and a build that changes
-   one does not land (`backlog-tracker/functions/ownership.js`;
-   REQUIREMENTS.md → "Code ownership").
+6. **`projects/{id}.ownedPaths`** lists the repo-relative prefixes the
+   project owns (Docs page, under the repo folder; default `<folder>/`).
+   Set it whenever the project shares a folder with another one (Staff
+   Kanban's files live inside `backlog-tracker/`): a ticket on another
+   project that changes them is flagged "Changes <project>'s files", so
+   that train knows it needs a sync (`functions/deploy-queue.js`).
 
 A project with no folder of its own is legitimate but is the exception,
 not the default — "Backlog Tracker & FAQs" owns both `backlog-tracker/`
@@ -617,10 +614,6 @@ board:
   or "Conflicts with …" when the tips don't merge). See
   `backlog-tracker/REQUIREMENTS.md` → "Late arrivals", "Deploy queue",
   "Shared files between trains".
-- **When one project's release lands, every other open train takes it at
-  once** (`syncOpenTrains` in `backlog-tracker/scripts/ownership-automation.js`,
-  26 Dec 2026), so a clash shows on that project while it builds, not at its
-  deploy.
 - **The train is brought up to date with main before any ticket lands**
   (`syncTrainWithMain` in `run-backlog-automation.js`, 1 Oct 2026): an
   empty train is fast-forwarded to main, a loaded one gets main merged in,

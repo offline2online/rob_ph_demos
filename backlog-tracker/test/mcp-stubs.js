@@ -148,7 +148,6 @@ function collectionRef(store, name) {
 }
 
 function makeDb(store) {
-  let lastTransaction = Promise.resolve();
   return {
     collection: (name) => collectionRef(store, name),
     getAll: (...refs) => Promise.all(refs.map((r) => r.get())),
@@ -166,23 +165,12 @@ function makeDb(store) {
         },
       };
     },
-    // One at a time, as Firestore's transactions come out: two started at once
-    // see each other's result, never the same "before". Its writes are made
-    // together when fn is done, and not at all when it throws. (So a transaction
-    // started inside another waits for ever here; the code has none.)
-    runTransaction(fn) {
-      const run = lastTransaction.then(async () => {
-        const writes = [];
-        const result = await fn({
-          get: (ref) => ref.get(),
-          update: (ref, data) => { writes.push(() => ref.update(data)); },
-          set: (ref, data, opts) => { writes.push(() => ref.set(data, opts)); },
-        });
-        for (const write of writes) await write();
-        return result;
+    async runTransaction(fn) {
+      return fn({
+        get: (ref) => ref.get(),
+        update: (ref, data) => ref.update(data),
+        set: (ref, data, opts) => ref.set(data, opts),
       });
-      lastTransaction = run.catch(() => {});
-      return run;
     },
   };
 }

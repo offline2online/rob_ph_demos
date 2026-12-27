@@ -837,23 +837,6 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1/patchParts/2"), { patchFiles: [{ path: "x.js", content: "evil" }] }));
   await check("A human editor CANNOT change patchPartCount", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { patchPartCount: 2 }, { merge: true }));
-  // Off the card (2WFBsUXFivYcDuOvTRXA): the diff of a part re-filed from another
-  // project's build, read by the session that builds the part, and a landed patch.
-  await env.withSecurityRulesDisabled(async (ctx) => {
-    await setDoc(doc(ctx.firestore(), "backlogItems/i1/pipeline/proposed"), { diff: "diff --git a/x b/x", paths: ["x"], baseSha: "s" });
-    await setDoc(doc(ctx.firestore(), "backlogItems/i1/pipeline/patch"), { patchFiles: [{ path: "x", content: "y" }] });
-  });
-  for (const at of ["proposed", "patch"]) {
-    const ref = (who) => doc(as(who), `backlogItems/i1/pipeline/${at}`);
-    await check(`The automation user can read pipeline/${at}`, "allow", () => getDoc(ref(BOT)));
-    for (const [name, who] of [["A human editor", MEMBER], ["An admin", HUMAN], ["A viewer", VIEWER], ["A stranger", STRANGER]]) {
-      await check(`${name} CANNOT read pipeline/${at}`, "deny", () => getDoc(ref(who)));
-    }
-    for (const [name, who] of [["A human editor", MEMBER], ["An admin", HUMAN], ["The automation user", BOT]]) {
-      await check(`${name} CANNOT write pipeline/${at} (the server does)`, "deny", () => setDoc(ref(who), { diff: "forged" }));
-    }
-  }
-  await check("A human editor CANNOT list a ticket's pipeline documents", "deny", () => getDocs(collection(as(MEMBER), "backlogItems/i1/pipeline")));
   // Ticket context (9Gxdfdteegh4JzjnJ1La): read by whoever may read the ticket, written by the automation user only.
   await check("The Routine can write a ticket's current state", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1/context/state"), { current: "x", updatedBy: "claude" }));
@@ -1142,17 +1125,6 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { queuedAfter: { itemId: "x", title: "y" } }, { merge: true }));
   await check("The automation user can write dependsOnSource and queuedAfter", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { dependsOnSource: "intake", queuedAfter: { itemId: "x", title: "y" } }, { merge: true }));
-  // Code ownership (2WFBsUXFivYcDuOvTRXA): the check, the split, the stop and what landed.
-  for (const [field, value] of Object.entries({
-    ownershipCheck: { key: "k", state: "predicted", paths: ["x.js"], split: [] }, splitFrom: { itemId: "x", title: "y" },
-    requiredByItemIds: ["x"], ownershipStray: { round: 0, parts: [] }, landedPaths: ["x.js"],
-  })) {
-    await check(`A human editor CANNOT write ${field}`, "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
-    await check(`An admin CANNOT write ${field}`, "deny", () => setDoc(doc(as(HUMAN), "backlogItems/i1"), { [field]: value }, { merge: true }));
-    await check(`Nobody can file a ticket that already carries ${field}`, "deny", () => setDoc(doc(as(HUMAN), `backlogItems/iOwn-${field}`), Object.assign({}, ITEM, { status: "backlog", [field]: value })));
-    await check(`The automation user can write ${field}`, "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { [field]: value }, { merge: true }));
-  }
-  await check("A human editor can still comment on a ticket that carries all five", "allow", () => updateDoc(doc(as(MEMBER), "backlogItems/i1"), { notes: arrayUnion({ author: "sam@ph.example", text: "ok", at: new Date() }) }));
   // Who approved (19 Oct 2026).
   await check("An editor's own-email approval with request.time is allowed", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iApp1"), { status: "ready-to-publish", approvedByEmail: "sam@ph.example", approvedAt: serverTimestamp() }, { merge: true }));
