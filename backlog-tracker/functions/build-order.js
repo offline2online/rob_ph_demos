@@ -278,17 +278,15 @@ const titleOfItem = (x) => (x && x.title) || "another ticket";
 // items:     the click's buildable Backlog tickets (full card data)
 // depsById:  every dependency outside the click, by id (null = deleted)
 // building:  Backlog tickets an earlier click is still building (full data)
-// aheadById: the other projects' tickets these are queued behind, by id
 // → { fire: [item], held: [{ item, waitingFor: [{id, title, inClick, building}] }],
 //     queued: [{ item, after: {id, title} }], notSent: [{id, title}], summary }
-function planBuildOrder(items, { depsById = {}, building = [], aheadById = {} } = {}) {
+function planBuildOrder(items, { depsById = {}, building = [] } = {}) {
   const clickById = new Map((items || []).map((i) => [i.id, i]));
   const buildingIds = new Set((building || []).map((b) => b.id));
   const lookup = (id) => (clickById.has(id) ? clickById.get(id) : (depsById[id] !== undefined ? depsById[id] : undefined));
 
   const held = [];
   const ready = [];
-  const behind = [];
   for (const item of items || []) {
     const waitingFor = [];
     for (const id of uniq(item.dependsOnItemIds)) {
@@ -301,16 +299,14 @@ function planBuildOrder(items, { depsById = {}, building = [], aheadById = {} } 
       if (d.board === "kanban") { waitingFor.push({ id, title: titleOfItem(d), inClick: false, building: true, kanban: true }); continue; }
       waitingFor.push({ id, title: titleOfItem(d), inClick, building: isBuilding });
     }
-    const cross = waitingFor.length ? null : crossProjectHold(item, aheadById[item.queuedAfter && item.queuedAfter.itemId] || null);
     if (waitingFor.length) held.push({ item, waitingFor });
-    else if (cross) behind.push({ item, after: { id: cross.itemId, title: cross.title }, cross });
     else ready.push(item);
   }
 
   // Lanes over what can fire now plus what is already building: a ticket
   // sharing a lane with a build already running waits for that one too.
   const fire = [];
-  const queued = [...behind];
+  const queued = [];
   for (const lane of lanesOf([...(building || []), ...ready])) {
     const running = lane.filter((x) => buildingIds.has(x.id));
     const mine = lane.filter((x) => !buildingIds.has(x.id)).sort(laneOrder);
@@ -345,9 +341,7 @@ function buildOrderSummary({ fire, held, queued, notSent }) {
     if (kanbanTitles.length) pieces.push(`${pieces.length ? "and " : ""}${held.length === 1 && !pieces.length ? "it waits" : "they wait"} for ${kanbanTitles.map((t) => `"${t}"`).join(", ")} to be Completed on the Staff Kanban`);
     parts.push(`${held.length} held: ${pieces.join(" ")}`);
   }
-  const cross = queued.filter((q) => q.cross).length;
-  if (queued.length > cross) parts.push(`${queued.length - cross} queued (same area, ${LANE_WIDTH} at a time)`);
-  if (cross) parts.push(`${cross} queued behind another project's ticket for the same files`);
+  if (queued.length) parts.push(`${queued.length} queued (same area, ${LANE_WIDTH} at a time)`);
   return `${parts.join(". ")}.`;
 }
 
@@ -362,27 +356,18 @@ function heldBlock(waitingFor, nowIso = new Date().toISOString()) {
 }
 
 // The dependencies a fired ticket builds on: already landed, so already in
-// the session's base, except one on another project's train, which is only there
-// once that train has shipped (`otherTrain`). `trainProjectIds`: the projects on
-// this ticket's own train, a release group's members included.
-// → [{id, title, status, deployCommit, otherTrain?}]
-function landedDependencies(item, depsById = {}, trainProjectIds = []) {
-  const ownTrain = new Set([item && item.projectId, ...trainProjectIds]);
-  const onOtherTrain = (d) => !!(item && item.projectId && d.projectId) && d.status !== "published-live" && !ownTrain.has(d.projectId);
+// the session's base. → [{id, title, status, deployCommit}]
+function landedDependencies(item, depsById = {}) {
   return uniq(item && item.dependsOnItemIds)
     .map((id) => depsById[id] ? { id, ...depsById[id] } : null)
     .filter((d) => d && SATISFIED_STATUSES.has(d.status))
-    .map((d) => ({ id: d.id, title: titleOfItem(d), status: d.status, deployCommit: d.deployCommit || null, ...(onOtherTrain(d) ? { otherTrain: true } : {}) }));
+    .map((d) => ({ id: d.id, title: titleOfItem(d), status: d.status, deployCommit: d.deployCommit || null }));
 }
 
 function builtOnBlock(landed) {
   if (!landed || !landed.length) return "";
-  const lines = (deps) => deps.map((d) => `- ${d.id}: ${d.title} (${d.status}${d.deployCommit ? `, commit ${String(d.deployCommit).slice(0, 12)}` : ""})`).join("\n");
-  const inBase = landed.filter((d) => !d.otherTrain), elsewhere = landed.filter((d) => d.otherTrain);
-  return [
-    inBase.length ? `\n\nAlready landed and in your base (this ticket builds on them, so read their commits — git log --grep "Backlog item: <id>" — instead of rediscovering them):\n${lines(inBase)}` : "",
-    elsewhere.length ? `\n\nLanded on another project's release, so not in your base until that release ships (this ticket builds on them: read each ticket and its commit, git show <commit> after a git fetch, for the names and shapes it adds; do not copy its files in):\n${lines(elsewhere)}` : "",
-  ].join("");
+  const lines = landed.map((d) => `- ${d.id}: ${d.title} (${d.status}${d.deployCommit ? `, commit ${String(d.deployCommit).slice(0, 12)}` : ""})`);
+  return `\n\nAlready landed and in your base (this ticket builds on them, so read their commits — git log --grep "Backlog item: <id>" — instead of rediscovering them):\n${lines.join("\n")}`;
 }
 
 // ── 5. A queued ticket: has its lane-mate settled? ──────────────────────────
@@ -405,8 +390,6 @@ function queueReleasePlan(queued, pred, nowMs = Date.now(), { releaseFix = false
   const st = pred.status || "backlog";
   if (st === "archived") return { release: true, why: `"${title}" was archived` };
   if (st !== "backlog") return { release: true, why: `"${title}" has landed on the train` };
-  // Marked at intake and not sent to build yet: nothing is waiting, so no clock runs.
-  if (q.crossProject && !q.requested) return { release: false };
   if (pred.patchReady && pred.buildAfterTrain && releaseFix) return { release: true, why: `"${clipped(title)}" is held for the next release, so this fix goes ahead` };
   if (pred.patchReady) return { release: false };
   if (pred.blocked && pred.blocked.reason) return { release: true, why: `"${title}" is blocked (${pred.blocked.reason}), so this one goes ahead` };
@@ -426,17 +409,6 @@ function queueReleasePlan(queued, pred, nowMs = Date.now(), { releaseFix = false
   const since = toMillis(q.at);
   if (since != null && nowMs - since > QUEUE_MAX_WAIT_MS) return { release: true, why: `"${title}" has not settled in 3 hours` };
   return { release: false };
-}
-
-// Queued at intake behind another project's ticket for the same paths
-// (functions/ownership.js → crossProjectQueue). A click starts the same wait a
-// lane-mate has: until that ticket settles, three hours at most.
-// → the queuedAfter to store, or null when the ticket may build now
-function crossProjectHold(item, pred, nowMs = Date.now()) {
-  const q = item && item.queuedAfter;
-  if (!q || !q.itemId || !q.crossProject) return null;
-  const asked = q.requested ? q : { ...q, requested: true, at: new Date(nowMs) };
-  return queueReleasePlan({ ...item, queuedAfter: asked }, pred, nowMs).release ? null : asked;
 }
 
 // ── 6. A dependency wait: still waiting, stuck behind a person, or a loop ───
@@ -493,6 +465,6 @@ module.exports = {
   findCycle, cycleMessage, validateDependsOn,
   laneKeysOf, lanesOf, laneOrder,
   planBuildOrder, buildOrderSummary, heldBlock, landedDependencies, builtOnBlock,
-  queueReleasePlan, crossProjectHold, dependencyWaitPlan, cycleBlock, toMillis,
+  queueReleasePlan, dependencyWaitPlan, cycleBlock, toMillis,
   isKanbanKey, kanbanDependency, readDependencies,
 };

@@ -78,7 +78,6 @@ const SHORTS = [
   [/^Not built: this ticket's description still has an unfilled/, (t) => ["Not built: the ticket's description still has a section to fill in.", rebuildNext(t)]],
   [/^Not built: a PH Website ticket needs at least one working preview/, (t) => ["Not built: the change came without a working preview link.", rebuildNext(t)]],
   [/^Not built: since this patch was written/, (t) => ["Not built: another change landed in the same places first.", rebuildNext(t)]],
-  [/^Not built: its ownership record has a mistake/, (t) => ["Not built: the ownership record it hands over has a mistake.", rebuildNext(t)]],
   [/^Not built: this patch adds a migration/, (t) => ["Not built: another ticket already uses the same migration number.", rebuildNext(t)]],
   // The fact check before testing (fact-check.js).
   [/^Not built: its statements about other companies cannot be checked/, (t) => ["Not built: its statements about other companies came without their sources.", rebuildNext(t)]],

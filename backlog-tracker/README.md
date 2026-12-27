@@ -483,39 +483,11 @@ keeps its place. `version.js` conflicts on the `APP_VERSION` line resolve to
 main's line. A landed ticket records what it shares with other trains
 (`sharedWith`, chip "Also changed on <project>'s train", or "Conflicts with
 …" in the warning colour when `git merge-tree` of the tips conflicts) and
-another project's tests it changed (`foreignPaths`, chip "Changes <project>'s
-files"). Pure rules: `functions/deploy-queue.js`
+files another project owns (`foreignPaths`, `projects.ownedPaths`, chip
+"Changes <project>'s files"). Pure rules: `functions/deploy-queue.js`
 (`test/deploy-queue.test.js`); view: `public/js/train-overlap.js`
 (`test/train-overlap-view.test.mjs`). REQUIREMENTS.md → "Late arrivals",
 "Deploy queue", "Shared files between trains".
-
-**Code ownership (26 Dec 2026, 2WFBsUXFivYcDuOvTRXA).** `.github/CODEOWNERS`
-names the one project that owns each path, and who else may change it
-(`shared:`). To change ownership, edit that file, run
-`node backlog-tracker/scripts/gen-code-owners.js` and commit what it writes
-(`code-owners.json` beside `functions/ownership.js`, `public/js/code-owners.js`
-and `OWNERSHIP.md`).
-- A ticket that names another project's file is split when it is filed; the
-  owner's part is a ticket there and the original builds after it. One heading
-  for the same file as an earlier ticket in another project queues behind it.
-- A build that still changes another project's file does not land: that part is
-  re-filed on the owner with its diff (`backlogItems/{part}/pipeline/proposed`,
-  readable by the automation user only) and the ticket waits for it. A file moved
-  out of another project's folder counts as that project's. Tests alone, shared
-  paths and unowned paths land.
-- When a release lands, every other open deploy branch gets main merged in at
-  once (`syncOpenTrains`); a clash shows on that project then, not at its deploy.
-- Each release adds what it created or what a second project touched to the file,
-  in the commit beside the version bump. A listed unowned folder goes to the first
-  project whose release changes a file in it. So a test never names a line of the
-  real file: use `test/code-owners-fixture.js`.
-
-A split ticket whose part should not have been split off: archive the part (the
-original is released), or add the project to `shared:` for that path. Rules:
-`functions/ownership.js`; automation: `scripts/ownership-automation.js`; file
-format: `scripts/code-owners-lib.js`; view: `public/js/ownership-view.js`.
-Tests: `node test/ownership.test.js`, `ownership-automation.test.js`,
-`ownership-view.test.mjs`. REQUIREMENTS.md → "Code ownership".
 
 **A fix for the closing release (25 Dec 2026, PglMzjEGriViQfHEnC4k).** A
 Backlog ticket marked with the tickets it corrects on the closing release
@@ -1536,7 +1508,7 @@ What the board downloads, and when — see `SECURITY-PERFORMANCE.md` for the mea
 - **Persistent local cache.** Firestore runs with `persistentLocalCache` + `persistentMultipleTabManager` (IndexedDB, shared across tabs), so reloads paint from disk and the server sends only changes. The REST prime waits `PRIME_HEAD_START_MS` for a listener to claim its collection first and so only runs on a cold first visit. `js/local-cache.js` deletes the cache on sign-out. The SDK falls back to memory where IndexedDB is unavailable.
 - **Lazy listeners.** `faqArticles`, `faqCategories`, `skills`, `concepts` and `projectDocs` start (REST prime + listener, kept afterwards) the first time a page using them opens — `ensureLazy()` at the top of each page opener.
 - **Agents have a context file; people have short comments (22 Dec 2026, `9Gxdfdteegh4JzjnJ1La`).** `functions/ticket-context.js` holds the rule, and the limit (2 lines, 160 characters) is applied in three places: the MCP tools (`add_item_comment`, `fail_testing`), the automation (`notesCommitWrites`, one commit for the short note and its full text) and the trigger `onBacklogItemContext`, which catches a session writing straight to Firestore. The trigger leaves keyed automation notes alone, because the automation replaces those by value. `onTicketContextState` keeps each replaced current state, and `backfillTicketContextOnPipelineRun` converts the tickets already on the board once (marker `systemStatus/ticketContextBackfill`; archived tickets are left). Code that reads a comment's words goes through `noteText` / `isNoteOf`; before a send-back comment is shortened, the card's testing-round fields are stored. **A new automation message needs its row in `functions/note-shorts.js`**: what happened, then "Next: …". That table holds the written short form of each of the automation's own messages, because a sentence picked out of one can say the opposite (a failed live deploy read "The card stays in Merged to Main", 22 Dec 2026); `test/note-shorts.test.js` reads every `appendNote` call and fails on one that can be too long and has no row. A build's request carries at most 18,000 bytes of comments, newest first (`itemNotesBlock`), so it stays under the 64 KiB the Routine accepts. A test that checks the automation's full wording requires `test/full-notes.js`. The shared skills `ph-build-agent` (its comment and `[docs-impact]` rules) and `ph-reviewer` (the review log) need the same wording on the Skills page: full text to the context history, a 2-line comment, current state read first and rewritten last. Tests: `test/ticket-context.test.js`, `test/note-shorts.test.js`, `test/firestore-rules.test.js`.
-- **`patchFiles` never stays on the card (5 Oct 2026).** A ticket's `patchFiles` (the full content of every file it changes, up to ~180 KB) used to sit on the `backlogItems` document. The live listener can't mask fields, so every open tab downloaded it for every in-flight card, and again on every small write to that card. Firestore's bill was almost all internet egress (~99 GB a month). The Routine still writes `patchFiles` + `patchReady` on the card, unchanged. `functions/patch-offload.js` (trigger `onBacklogItemPatchFilesOffload`) then moves it in one transaction to `backlogItems/{id}/pipeline/patch`, which no page listens to and only the automation user can read (`firestore.rules` → `pipeline/{docId}`; the server alone writes it). `run-backlog-automation.js` reads it from either place (`patchFilesFor`). A card written before this shipped moves on its next write. Tests: `test/patch-offload.test.js`.
+- **`patchFiles` never stays on the card (5 Oct 2026).** A ticket's `patchFiles` (the full content of every file it changes, up to ~180 KB) used to sit on the `backlogItems` document. The live listener can't mask fields, so every open tab downloaded it for every in-flight card, and again on every small write to that card. Firestore's bill was almost all internet egress (~99 GB a month). The Routine still writes `patchFiles` + `patchReady` on the card, unchanged. `functions/patch-offload.js` (trigger `onBacklogItemPatchFilesOffload`) then moves it in one transaction to `backlogItems/{id}/pipeline/patch`, which no client listens to or can read (no rule). `run-backlog-automation.js` reads it from either place (`patchFilesFor`). A card written before this shipped moves on its next write. Tests: `test/patch-offload.test.js`.
 - **No size ceiling on a patch (16 Oct 2026).** A card is one Firestore document (1 MiB), and that used to be the most one ticket could change: a build session that hit it built a slice and filed the remainder as a new Backlog ticket, so a ticket looked like it bounced back to Backlog after every Ready for Dev click (Display Types, 24VWhzDd… → nPskZXYO… → pEbqIDwD…, all in one hour). Now the Routine writes the overflow to `backlogItems/{id}/patchParts/1..N` (each `{patchFiles, patchBaseSha}`, automation user only — `firestore.rules`) before setting `patchPartCount: N` + `patchReady` on the card. `patchFilesFor` appends parts 1..N to the card's files; a part from another build (wrong `patchBaseSha`) or a stale count is never applied; `dropPatchFiles` deletes the parts with the rest. `ROUTINE_INSTRUCTIONS.md` now forbids splitting a ticket for size. Tests: `test/patch-offload.test.js`, `test/firestore-rules.test.js`.
 - **`patchFiles` is dropped once shipped.** `run-backlog-automation.js` deletes a card's `patchFiles` when it reaches Merged to Main (`finishTrain`, `processMergePr`), and `dropPatchFiles` also deletes the `pipeline/patch` copy; `sweepShippedPatchFiles()` prunes any shipped or archived card still carrying them (hourly, 25 cards a run, clock kept in `systemStatus/pipeline.patchFilesSweptAt`).
 - **First open of the Staff Kanban (29 Oct 2026).** Measured on the live console: a 3.9 MB icon font, a 612 KB unminified `app.js`, and the Kanban modules starting a second round trip after it. Now:
@@ -3653,8 +3625,7 @@ Kanban is unaffected. See `REQUIREMENTS.md` → "Project freeze".
 
 A project's Docs page (**⋮ → Project Settings**) is split into PH-style tabs:
 **General** (type, program, release, description, repo folder, routine
-instructions, FAQ automation, demote), **Ownership** (the paths the project owns
-and shares, read-only from `.github/CODEOWNERS`), **README**, **Requirements**,
+instructions, FAQ automation, demote), **README**, **Requirements**,
 **Documents**, **Interfaces** and **Revisions**. README and Requirements open
 in a reading view rendered from Markdown (`public/js/docs-markdown.js` — HTML
 is escaped first, so document text can never become markup); **Edit** reveals
@@ -4522,12 +4493,6 @@ spec in `REQUIREMENTS.md` → "Dashboard — the console's landing page". Tests:
 `test/ui/console-click.test.mjs`.
 
 ## Documentation — the internal docs library (19 Nov 2026)
-
-**Engineering Process › Code ownership: which project owns which path**
-(`docArticles/ph-code-ownership`) is generated from `.github/CODEOWNERS` by the
-automation after each merge to main (`publishPage` in
-`scripts/ownership-automation.js`) and is read-only here. It may be moved to
-another section; the sync keeps it where it was put.
 
 **Support › Documentation** (`#documentation`, `#doc/<id>`, `#doc/<id>/edit`) is the team's
 internal product and technical documentation. It replaced the Confluence space

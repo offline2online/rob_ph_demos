@@ -34,8 +34,7 @@ import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retest
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
 import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
-import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML } from "./train-overlap.js";
-import { ownershipRows, ownershipSummary, unownedLine, OWNERSHIP_COLUMNS, neededByChipHTML, crossQueueTitle } from "./ownership-view.js";
+import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
 import { initNavShell } from "./nav-shell.js";
 import { docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
@@ -1450,7 +1449,7 @@ function cardHTML(item) {
       ${previewLinksBlock}
       ${cardSt.state === "usage-limit" ? usageLimitTagHTML(usageLimitTag(item)) : cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
-      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${releaseFixChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${neededByChipHTML(item, (id) => allItems.find((i) => i.id === id), (pid) => (projects.find((p) => p.id === pid) || {}).name)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
+      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${releaseFixChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
         <div class="card-footer-left">
           <span class="card-cat">${escapeHTML(item.category || "Uncategorised")}</span>
@@ -1530,7 +1529,7 @@ function buildOrderChipHTML(item) {
   if (item.queuedAfter && item.queuedAfter.itemId && !isBlockedItem(item)) {
     const ahead = allItems.find((i) => i.id === item.queuedAfter.itemId);
     const t = (ahead && ahead.title) || item.queuedAfter.title || "another ticket";
-    return `<span class="order-chip order-chip-queued" title="${escapeHTML(item.queuedAfter.crossProject ? crossQueueTitle(item.queuedAfter, t) : `Same area as "${t}": this builds once that one has landed, so the two don't collide. Nothing to do.`)}"><span class="material-symbols-outlined">queue</span><span class="order-chip-label">Queued: builds after ${escapeHTML(t)}</span></span>`;
+    return `<span class="order-chip order-chip-queued" title="${escapeHTML(`Same area as "${t}": this builds once that one has landed, so the two don't collide. Nothing to do.`)}"><span class="material-symbols-outlined">queue</span><span class="order-chip-label">Queued: builds after ${escapeHTML(t)}</span></span>`;
   }
   if (item.blocked && item.blocked.reason === "waiting-on-dependency") return "";
   const ids = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds : [];
@@ -8379,10 +8378,10 @@ function renderDocsPage() {
     docsRepoFolderInput.value = (project && project.repoFolder) || "";
     docsRepoFolderInput.disabled = docsRepoFolderNone.checked;
   }
-  // Ownership: read-only, straight from the code owners file (ownership-view.js).
-  document.getElementById("docs-ownership-summary").textContent = ownershipSummary(project);
-  document.getElementById("docs-ownership-unowned").textContent = unownedLine();
-  docsOwnershipList().setRows(ownershipRows(docsProjectId));
+  const docsOwnedPathsInput = document.getElementById("docs-owned-paths-input");
+  if (docsOwnedPathsInput && document.activeElement !== docsOwnedPathsInput) {
+    docsOwnedPathsInput.value = Array.isArray(project && project.ownedPaths) ? project.ownedPaths.join("\n") : "";
+  }
   // Required tools and the project's own Routine (Flow 8/9).
   const docsConnectorsInput = document.getElementById("docs-connectors-input");
   if (docsConnectorsInput && document.activeElement !== docsConnectorsInput) {
@@ -8445,7 +8444,7 @@ function renderDocsPage() {
 // ── Docs page tabs, reading views and lists (the PH restyle) ─────────────
 let docsTab = "general";
 const docsEditing = new Set();
-const DOCS_TABS = ["general", "ownership", "readme", "requirements", "documents", "interfaces", "revisions"];
+const DOCS_TABS = ["general", "readme", "requirements", "documents", "interfaces", "revisions"];
 
 function applyDocsTab() {
   document.querySelectorAll("#docs-page [data-docs-tab]").forEach((el) => {
@@ -8525,9 +8524,6 @@ function docsLists() {
           html: (f) => `<div class="interface-row-actions">${interfaceActionsHTML(f, f.anchorId)}</div>` },
       ],
     }),
-    ownership: createDocsList(document.getElementById("docs-ownership-list"), {
-      id: "ownership", searchLabel: "Search paths", emptyText: "No paths in the code owners file for this project.", columns: OWNERSHIP_COLUMNS,
-    }),
     revisions: createDocsList(document.getElementById("docs-revisions-list"), {
       id: "revisions", searchLabel: "Search revisions", emptyText: "No revisions recorded for this project yet.",
       columns: [
@@ -8546,7 +8542,6 @@ function docsLists() {
 const docsDocumentsList = () => docsLists().documents;
 const docsInterfacesList = () => docsLists().interfaces;
 const docsRevisionsList = () => docsLists().revisions;
-const docsOwnershipList = () => docsLists().ownership;
 
 // Revisions are read over REST with a field mask: contentMd (up to 200k
 // characters a row) never comes down just to draw a list.
@@ -8619,6 +8614,27 @@ document.getElementById("docs-repo-folder-save").addEventListener("click", async
     await setProjectRepoFolder(docsProjectId, { folder });
   } catch (err) {
     await showAlert(describeSaveError(err, [{ label: "Repo folder", value: folder, max: 80 }]));
+  }
+});
+
+// Owned paths (wPoSOXfp8Em06Vzp3Cz7): which files are this project's, for the
+// "Changes <project>'s files" warning on another project's tickets. Empty
+// means the default (the repo folder).
+document.getElementById("docs-owned-paths-save").addEventListener("click", async () => {
+  if (!docsProjectId) return;
+  const input = document.getElementById("docs-owned-paths-input");
+  const parsed = parseOwnedPaths(input.value);
+  if (parsed.error) {
+    await showAlert(parsed.error);
+    input.focus();
+    return;
+  }
+  try {
+    await setDoc(doc(db, "projects", docsProjectId), {
+      ownedPaths: parsed.paths.length ? parsed.paths : deleteField(), updatedAt: serverTimestamp(),
+    }, { merge: true });
+  } catch (err) {
+    await showAlert(describeSaveError(err, [{ label: "Owned paths", value: parsed.paths.join("\n"), max: 30 }]));
   }
 });
 

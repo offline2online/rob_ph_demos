@@ -30,8 +30,8 @@ function test(name, fn) {
 }
 const cut = (e) => mirrorText(read(e.path), mirrorSpec(m, e));
 
-test("the manifest has the 33 mirrors, valid under docs-manifest's own validator", () => {
-  assert.strictEqual(m.mirrors.length, 33);
+test("the manifest has the 32 mirrors, valid under docs-manifest's own validator", () => {
+  assert.strictEqual(m.mirrors.length, 32);
   assert.deepStrictEqual(validateManifest(m, exists), []);
 });
 

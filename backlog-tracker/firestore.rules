@@ -595,12 +595,6 @@ service cloud.firestore {
         // ticket shares with another project's live train, and the files it
         // changed that another project owns. Written by the automation only.
         "sharedWith", "foreignPaths",
-        // Code ownership (2WFBsUXFivYcDuOvTRXA): the intake check and the parts
-        // it split off, the ticket a part came from and the ones that wait for
-        // it, the last build stopped for changing another project's file, and
-        // every path a ticket landed, which the release writes into the
-        // ownership record. The server's and the automation's only.
-        "ownershipCheck", "splitFrom", "requiredByItemIds", "ownershipStray", "landedPaths",
         // Contract-change review (16 Nov 2026, ZmEWDC40NYOiojehfPjk): set on a
         // dependent when its upstream ticket's build changed an interface
         // contract, cleared when the dependent's own patch lands. The
@@ -839,16 +833,6 @@ service cloud.firestore {
       // write; nobody's tab needs to read them either.
       match /patchParts/{partId} {
         allow read, write: if isAutomationAccount();
-      }
-
-      // What is kept off the card because every open tab listens to it: a landed
-      // patch's files (patch, functions/patch-offload.js) and the diff of a part
-      // re-filed from another project's build (proposed,
-      // scripts/ownership-automation.js). The build session reads the diff as the
-      // automation user; only the server writes here, and the server skips rules.
-      match /pipeline/{docId} {
-        allow read: if isAutomationAccount();
-        allow write: if false;
       }
 
       // The words of the pages a ticket's statements rest on, for the session that

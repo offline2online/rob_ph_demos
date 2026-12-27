@@ -40,7 +40,6 @@ const skillBindings = require("./skill-bindings");
 // build fire carries what its upstream changed.
 const { contractReviewBlock } = require("./contract-review");
 const buildOrder = require("./build-order");
-const ownership = require("./ownership");
 const ownerFiring = require("./owner-firing");
 const cardState = require("./card-state");
 const approvalRouting = require("./approval-routing");
@@ -747,20 +746,15 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           Object.assign(depsById, await buildOrder.readDependencies(toFetch, getAll));
         }
         const building = allBacklog.filter((i) => inFlight.includes(i.id));
-        // Tickets intake queued behind another project's (functions/ownership.js).
-        const aheadIds = [...new Set(items.map((i) => (i.queuedAfter && i.queuedAfter.crossProject ? i.queuedAfter.itemId : null)).filter(Boolean))];
-        const aheadById = {};
-        if (aheadIds.length) (await db.getAll(...aheadIds.map((id) => db.collection("backlogItems").doc(id)))).forEach((snap, n) => { aheadById[aheadIds[n]] = snap.exists ? { id: aheadIds[n], ...snap.data() } : null; });
-        orderPlan = buildOrder.planBuildOrder(items, { depsById, building, aheadById });
+        orderPlan = buildOrder.planBuildOrder(items, { depsById, building });
         const nowIso = new Date().toISOString();
         for (const h of orderPlan.held) {
           await db.collection("backlogItems").doc(h.item.id).set({ blocked: buildOrder.heldBlock(h.waitingFor, nowIso), queuedAfter: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
         }
         for (const q of orderPlan.queued) {
-          await db.collection("backlogItems").doc(q.item.id).set({ queuedAfter: q.cross || { itemId: q.after.id, title: q.after.title, at: new Date() }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+          await db.collection("backlogItems").doc(q.item.id).set({ queuedAfter: { itemId: q.after.id, title: q.after.title, at: new Date() }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
         }
-        const onThisTrain = orderPlan.fire.some((i) => (i.dependsOnItemIds || []).length) ? await trainProjectIdsFor(db, event.params.projectId, after) : [];
-        builtOnById = Object.fromEntries(orderPlan.fire.map((i) => [i.id, buildOrder.landedDependencies(i, depsById, onThisTrain)]));
+        builtOnById = Object.fromEntries(orderPlan.fire.map((i) => [i.id, buildOrder.landedDependencies(i, depsById)]));
         items = orderPlan.fire;
         if (orderPlan.summary) logger.info("Build order applied to a click", { projectId: event.params.projectId, summary: orderPlan.summary });
       } catch (err) {
@@ -2501,27 +2495,7 @@ async function runDependencyIntake(event, db = getFirestore()) {
   await event.data.after.ref.update(upd);
   return upd;
 }
-// Then who owns the files it names (2WFBsUXFivYcDuOvTRXA, functions/ownership.js):
-// another project's part becomes a ticket there, which this one builds after, and
-// a ticket heading for the same files as an earlier one elsewhere queues behind
-// it. After the dependencies in the same trigger, so the two never write the list
-// at once. A failure is logged and leaves the ticket as it was: the build
-// backstop still stops a patch that strays.
-async function runOwnershipCheck(event, db = getFirestore()) {
-  if (!ownership.needsOwnershipCheck(event.data?.after?.data())) return null;
-  try {
-    const out = await ownership.runOwnershipIntake({ db, FieldValue, itemId: event.params.itemId });
-    if (out && (out.split.length || out.queuedAfter)) logger.info("Ownership check at intake", { itemId: event.params.itemId, split: out.split.map((s) => s.itemId), queuedAfter: out.queuedAfter ? out.queuedAfter.itemId : null });
-    return out;
-  } catch (err) {
-    logger.error("Ownership check failed; the ticket stays as filed", { itemId: event.params.itemId, error: err instanceof Error ? err.message : String(err) });
-    return null;
-  }
-}
-exports.onBacklogItemDependencies = onDocumentWritten("backlogItems/{itemId}", async (event) => {
-  await runDependencyIntake(event);
-  await runOwnershipCheck(event);
-});
+exports.onBacklogItemDependencies = onDocumentWritten("backlogItems/{itemId}", (event) => runDependencyIntake(event));
 
 // Groom Backlog packages (ticket 4rc1t7zXf5o8q8BUTbQ5): the board queues
 // selected packages on projects/{id}.packageQueue; these two triggers run them
@@ -2569,7 +2543,7 @@ async function runModelSuggest(event, db = getFirestore()) {
   let projects = [];
   try {
     const snap = await db.collection("projects").get();
-    projects = snap.docs.map((d) => ({ id: d.id, ownedPaths: ownership.inRecord(d.id) ? ownership.ownedPathsOf({ id: d.id }) : d.data().ownedPaths || null, repoFolder: d.data().repoFolder || null }));
+    projects = snap.docs.map((d) => ({ id: d.id, ownedPaths: d.data().ownedPaths || null, repoFolder: d.data().repoFolder || null }));
   } catch (err) {
     logger.warn("Model suggestion: couldn't read projects' owned paths; scoring without them", { error: err instanceof Error ? err.message : String(err) });
   }
@@ -3762,4 +3736,4 @@ exports.contextPrewarmTopic = contextTrigger("contextPrewarmTopic", { memory: "1
 // test/routine-binding-trigger.test.js exercise resolveRoutineCredentials
 // directly instead of standing up a full onDocumentUpdated + fetch-mocking
 // harness for something that's pure db-read-then-fallback logic.
-exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, runOwnershipCheck, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, postTrainStuck, trainStuckMessage };
+exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, postTrainStuck, trainStuckMessage };
