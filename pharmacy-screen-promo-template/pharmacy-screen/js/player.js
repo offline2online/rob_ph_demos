@@ -15,7 +15,8 @@
 //   capture=1          the MP4 export's frame capture (config-api/src/video/): draws the first scene and waits, with no
 //                      service worker, no polling after the first data and no clock ticks, until the renderer calls
 //                      window.pharmacyScreen.capture(), which plays one loop (as loop=1) from the first scene under
-//                      the renderer's stepped clock
+//                      the renderer's stepped clock. A location's own template is a draft no public address serves:
+//                      the renderer hands it to the page it opens (window.pharmacyScreenTemplate, read only here)
 //
 // Testing parameters (not used by the PH player):
 //   mockapi=1          use the seed fixtures (fixtures/campaign-data.json, fixtures/config.json) instead of the API
@@ -38,6 +39,7 @@ import { storeModel, resolvePromotion, fallbackPlay, sequence, sceneName, render
 import { parseTestTime, parseTestDate, storeNow, storeDate, storeClock, weekdayOf, ymdOf } from './hours.js';
 import { evaluateSchedules, storeInstant } from './schedule.js';
 import { auditScene } from './fit-text.js';
+import { ownPlay } from './own-templates.js';
 import { parseServers, createLiveClient, createMockClient, createScreenData, screenView } from './live-data.js';
 
 const q = new URLSearchParams(location.search);
@@ -81,6 +83,8 @@ function keepOnDevice() {
     .catch(() => {}); // no service worker (an old player, a blocked one): the screen still plays, only uncached
 }
 keepOnDevice();
+
+const ownTemplate = (params.capture && window.pharmacyScreenTemplate) || null;
 
 const stage = document.getElementById('stage');
 const el = document.getElementById('screen');
@@ -279,7 +283,7 @@ async function apply(s) {
     store = storeModel(s.campaign, s.config);
     config = s.config;
     const promoId = params.promo || ((s.config.promotions || [])[0] || {}).promoId || ((s.config.promotions || [])[0] || {}).id;
-    nextPlay = choose(promoId, params.occasion ? { occasion: params.occasion } : {});
+    nextPlay = ownTemplate ? ownPlay(ownTemplate) : choose(promoId, params.occasion ? { occasion: params.occasion } : {});
   } catch (e) { ({ config, store } = before); fail(e); return; }
   const first = !started || shown !== 'scene';
   play = nextPlay;

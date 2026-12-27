@@ -17,6 +17,7 @@ import { esc, TEMPLATE_TOKENS } from '../../js/tokens.js';
 import { geom } from '../../js/fit-text.js';
 import { nowInStateOn, storeDate } from '../../js/hours.js';
 import { createSchedules } from './schedules.js';
+import { createOwnTemplates } from './own-templates.js';
 
 const $ = (id) => document.getElementById(id);
 const pref = {
@@ -118,8 +119,9 @@ function previewModel() {
   // through the screen's own store mapping (storeModel); otherwise, and for the master template, sample data.
   const live = liveFor(S.cur);
   const store = storeModel(M.campaignForPreview(live ? live.data : null, previewCode(), ph.name), cfg);
-  // A Seasonal promotion previews the one in the Currently active promotion drop-down.
-  const play = resolvePromotion(cfg, store, promo().promoId, isOcc() ? { occasion: seasonOf() } : {});
+  // The location's own template being filled in, as it is in the form; else the selected promotion (a Seasonal one
+  // previews the one in the Currently active promotion drop-down).
+  const play = ownOpen() ? own.play() : resolvePromotion(cfg, store, promo().promoId, isOcc() ? { occasion: seasonOf() } : {});
   return { cfg, store, play };
 }
 
@@ -165,12 +167,13 @@ function renderScreen(force) {
   if (!S.cur || !S.promotions.length) return;
   // An occasion plays as one CSS loop: while playing it is drawn once (and again only when its copy, orientation or
   // promotion changes, restarting the loop and the timeline with it); paused, the selected beat is held still.
-  const occLoop = isOcc() && playing;
+  const occLoop = !ownOpen() && isOcc() && playing;
   const minute = occLoop ? 0 : Math.floor(Date.now() / 60000);
-  const key = [S.cur.id, S.dpTab, occLoop ? 'loop' : scene, ver, orient, minute, barState].join('|');
+  const tab = ownOpen() ? 'own' : S.dpTab;
+  const key = [S.cur.id, tab, occLoop ? 'loop' : scene, ver, orient, minute, barState].join('|');
   if (key === lastKey && !force) return;
   if (occLoop) { scene = 0; elapsed = 0; }
-  const sceneChanged = !lastKey.startsWith([S.cur.id, S.dpTab, scene].join('|') + '|');
+  const sceneChanged = !lastKey.startsWith([S.cur.id, tab, scene].join('|') + '|');
   lastKey = key;
   renderPill();
   const el = $('screen');
@@ -213,6 +216,7 @@ const droppedHl = () => (model && model.play && model.play.droppedHeadline >= 0 
 const sceneOfHeadline = (h) => { const x = droppedHl(); return x < 0 || h < x ? h : h === x ? -1 : h - 1; };
 const headlineOfScene = (i) => { const x = droppedHl(); return x < 0 || i < x ? i : i + 1; };
 function editorTarget(i) {
+  if (ownOpen()) return null;
   if (isOcc()) return document.querySelector(`#occList .slot[data-o="${i}"]`);
   if (isSale()) return document.querySelector(`#dpBody .slot[data-sc="${i}"]`);
   if (isHours()) return document.querySelector(`#hlSec .slot[data-h="${headlineOfScene(i)}"]`);
@@ -264,7 +268,7 @@ function loop(now) {
   renderScreen();
   const tot = s.reduce((a, b) => a + b.t, 0), pos = s.slice(0, scene).reduce((a, b) => a + b.t, 0) + Math.min(elapsed, (s[scene] && s[scene].t) || 0);
   $('tl').querySelectorAll('.bar i').forEach((f, i) => { f.style.width = (i < scene ? 100 : i > scene ? 0 : Math.min(1, elapsed / ((s[scene] && s[scene].t) || 1)) * 100) + '%'; });
-  $('tlTime').innerHTML = `<b>${secs(pos)}</b> / ${secs(tot)} · ${s.length} scenes`;
+  $('tlTime').innerHTML = `<b>${secs(pos)}</b> / ${secs(tot)} · ${s.length} scene${s.length === 1 ? '' : 's'}`;
   renderPlayback(tot);
   renderDl();
   requestAnimationFrame(loop);
@@ -1053,6 +1057,33 @@ function renderSchedules() {
   schedules.refresh();
 }
 
+// ───────────────────────── The location's own templates ─────────────────────────
+// js/own-templates.js draws the list and the form, for a saved location (not a master template) in both views. While the
+// form is open it takes the place of the promotions, and the preview shows its template.
+
+let own = null;
+const ownOpen = () => !!(own && own.open);
+function renderOwnTemplates() {
+  if (!own) {
+    own = createOwnTemplates({
+      card: $('ownCard'), form: $('ownForm'), api,
+      info: () => (S.cur && S.cur.id && !S.cur.isMaster ? { pharmacyId: S.cur.id } : null),
+      services: () => M.filterServices(S.services, { mine: false, type: M.typeIdOf(S.cur) }),
+      onChange: (what) => {
+        ver++;
+        if (what !== 'open') return;
+        document.querySelector('.promo-mod').hidden = ownOpen();
+        $('cpRow').hidden = !!S.lock || ownOpen(); $('cpField').hidden = true; // a draft has no campaign URL
+        if (!ownOpen()) renderDp();
+        dlMsg(''); scene = 0; elapsed = 0; lastKey = ''; setPlaying(true);
+      },
+    });
+  }
+  own.refresh();
+}
+/** Before anything that would close the form: false when the person chose to keep editing. */
+const ownLeave = () => (own ? own.leave() : Promise.resolve(true));
+
 function showPmErr(msg) { $('pmErr').textContent = msg; $('pmErr').hidden = !msg; }
 
 async function reloadPromotions() {
@@ -1532,12 +1563,13 @@ $('sDevCheck').onclick = () => { if (S.cur && $('sDev').value.trim() !== (S.cur.
 let dlBusy = false, dlKey = '';
 function dlBlocked() {
   if (!S.cur || S.cur.isMaster || !S.cur.id) return say('Pick a pharmacy to download its video.');
+  if (ownOpen() && !own.saved) return 'Save this template first to download its video.';
   if (!String(S.cur.device || '').trim()) return say("Add this pharmacy's screen device ID in Settings to download its video.");
   return '';
 }
 function renderDl() {
   const why = dlBlocked();
-  const tip = dlBusy ? 'Preparing video…' : why || `Download this promotion as an MP4 (${orient}) for ${S.cur.name}. It uses the saved version.`;
+  const tip = dlBusy ? 'Preparing video…' : why || `Download this ${ownOpen() ? 'template' : 'promotion'} as an MP4 (${orient}) for ${S.cur.name}. It uses the saved version.`;
   const key = [dlBusy, tip].join('|');
   if (key === dlKey) return;
   dlKey = key;
@@ -1572,7 +1604,7 @@ function pollError(e) {
 async function downloadMp4() {
   if (dlBusy || dlBlocked()) return;
   const ph = S.cur, p = promo(), orientation = orient;
-  const body = { pharmacyId: ph.id, promotionId: p.id, orientation, ...(isOcc(p.id) ? { occasion: seasonOf(p) } : {}) };
+  const body = { pharmacyId: ph.id, orientation, ...(ownOpen() ? { templateId: own.saved.id } : { promotionId: p.id, ...(isOcc(p.id) ? { occasion: seasonOf(p) } : {}) }) };
   dlBusy = true; renderDl();
   try {
     if (Save.pending()) { dlMsg('Saving your changes first…'); await Save.flush(); }
@@ -1637,6 +1669,7 @@ function saveEditsMadeDuring(ph, sent) {
 function bindVal(id, get, set) { const e = $(id); e.value = get() ?? ''; e.oninput = () => { set(e.value); detailsChanged(); }; }
 function loadStore() {
   const s = S.cur;
+  if (own) own.reset();
   showMasterChrome(!!s.isMaster);
   renderType();
   bindVal('sName', () => s.name, (v) => { s.name = v; renderStoreSel(); });
@@ -1650,6 +1683,7 @@ function loadStore() {
   showCodeErr(s.id ? '' : detailsError());
   $('logoIn').value = ''; $('logoErr').hidden = true;
   renderLogo(); renderTokens(); renderDp(); renderUrl(); renderJson(); renderRestore();
+  renderOwnTemplates();
   dlMsg(''); renderDl();
   scene = 0; elapsed = 0; lastKey = '';
 }
@@ -1788,7 +1822,11 @@ $('sType').onchange = async (e) => {
 };
 
 let delArm = false;
-$('storeSel').onchange = $('pvSel').onchange = (e) => { if (S.lock) return; if (isMasterId(e.target.value)) selectMaster(e.target.value).catch(Save.fail); else if (e.target.value) selectPharmacy(e.target.value).catch(Save.fail); };
+$('storeSel').onchange = $('pvSel').onchange = async (e) => {
+  if (S.lock) return;
+  if (!(await ownLeave())) { renderStoreSel(); return; }
+  if (isMasterId(e.target.value)) selectMaster(e.target.value).catch(Save.fail); else if (e.target.value) selectPharmacy(e.target.value).catch(Save.fail);
+};
 // Adding a pharmacy, and its details and branding, live in Settings.
 $('addBtn').onclick = async () => {
   if (S.lock) return;
@@ -2119,6 +2157,8 @@ async function openEditor(storeId, promotionId) {
 }
 
 $('ovBack').onclick = async () => {
+  if (!(await ownLeave())) return;
+  if (own) own.reset();
   try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
   showOverview();
   $('ovManage').focus();
