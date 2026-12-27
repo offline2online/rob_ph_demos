@@ -1,15 +1,15 @@
 # Admin user guide
 
 For the people who set up pharmacies and their screen content. The editor opens inside Personalisation Hub:
-**Pharmacy Promos** in HQ Admin and **Promo Performance** in Retail Admin. There is no separate sign-in: it
+**Pharmacy Promos** in HQ Admin and **On your screens** in Retail Admin. There is no separate sign-in: it
 uses your Personalisation Hub sign-in, and signing out of Personalisation Hub closes it.
 
-- **HQ Admin users with the `ADMIN` role are administrators**: they land on [Brand Campaigns](#brand-campaigns),
-  and **Manage templates** there opens the full editor: everything in this guide.
-- **Retail Admin users are store users** for their own store: they land on [Promo Performance](#promo-performance)
-  to log enquiries and sales, and **Manage promotions** opens the [pharmacy view](#pharmacy-view) of that one
-  pharmacy. They edit its copy of each promotion, choose which sections it manages itself and can **Restore to
-  default**. They cannot see another pharmacy, the master template or Settings.
+- **HQ Admin users with the `ADMIN` role are administrators**: they land on [On your screens](#on-your-screens) for
+  every store, and **Manage templates** there opens the full editor: everything in this guide.
+- **Retail Admin users are store users** for their own store: they land on [On your screens](#on-your-screens) for
+  that store, and **Manage templates** opens the [pharmacy view](#pharmacy-view) of that one pharmacy. They edit its
+  copy of each promotion, choose which sections it manages itself and can **Restore to default**. They cannot see
+  another pharmacy, the master template or Settings.
 - Anyone else, or the editor's address (`https://<site>/admin/`) opened outside Personalisation Hub, sees
   "Access denied".
 
@@ -185,7 +185,7 @@ user changes their own.
 
 | Card | What you edit |
 |---|---|
-| **Scene 1: The brands** | Headline line 1 and line 2; **Brands** (1 to 6: **Add brand**, the arrows to reorder, the bin to remove), each with its **SKU**, optional **RRP $** and **Category** underneath (stored with every sale logged for that brand on Promo Performance; renaming a brand keeps them); Caption line 1. Caption line 2 ("Finishes …") is worked out from the end date. Seconds on screen (administrators only) |
+| **Scene 1: The brands** | Headline line 1 and line 2; **Brands** (1 to 6: **Add brand**, the arrows to reorder, the bin to remove); Caption line 1. Caption line 2 ("Finishes …") is worked out from the end date. Seconds on screen (administrators only) |
 | **Scene 2: The offer** | Offer lead-in ("UP TO"), **Offer value** (a whole number from 1 to 99, shown with %), Offer suffix ("OFF"); **End date**, chosen with the date picker: **Shown as** gives its wording with the weekday ("Wednesday 2nd December"), which is never typed, so it always matches the date; Panel label ("SALE FINISHES"). Seconds on screen (administrators only); the 0.65 s change between the scenes is added to scene 2 |
 | **Footer band** | Its two lines are made from the headline, the offer and the end date ("BIG BRAND SALE · UP TO 30% OFF" / "Finishes Wednesday 2nd December", shown in capitals). Tick **Write my own** to type them yourself |
 
@@ -218,9 +218,7 @@ Morning and Afternoon come with in-store wording ("Our services", "Speak to your
 morning", …). A service from the library brings its own landscape wording where it has some.
 
 **Add promotions from the service library**: click **Add promotion** under the scenes. The picker lists the
-ready-made services for this location's business type (28 for a pharmacy, 12 each for a dentist and a medical centre), grouped by category and searchable, each with its
-SKU (`PHS-` and a short code, such as PHS-FLU-VACC: set by head office, the same at every pharmacy, and kept when a
-service is renamed). Pick one to
+ready-made services for this location's business type (28 for a pharmacy, 12 each for a dentist and a medical centre), grouped by category and searchable. Pick one to
 add it with its copy and icon, then adjust the copy for this pharmacy. **Blank promotion** adds an empty scene.
 Service copy needs advertising review before go-live (TGA; AHPRA for dental and medical services).
 
@@ -333,169 +331,43 @@ have no editable HTML: change the sale's copy on the Sales Promos tab).
 
 Deleting a custom template moves the promotions that used it back to the built-in of the same kind.
 
-## Promo Performance
+## On your screens
 
-Where a store user lands from Retail Admin (**Promo Performance** in its left-hand menu). Tap a button each time a
-customer asks about, or buys, something your screens promote: a head-office brand campaign, or a service or brand
-your own promotions feature. One tap logs one event. You are never asked for a product or an amount. You log against
-what a promotion promotes, never against the promotion itself.
+The page everyone lands on: which promotions are set up for a store's screens, and which ones the store is running.
 
-The page has two tabs: **On your screens** (where it opens: logging, described below) and [**Results**](#results)
-(how it has gone over a period).
+- **Store users** see their own store's promotions. **Administrators** see every store, one list per store; the
+  **store drop-down** (All stores first) shows one of them.
+- **Each line** is a promotion, in the editor's order (Sales Promos, Morning, Afternoon, Closed, Seasonal and any
+  other): its name, the orientations it plays in, its state, and three dots.
+- **Active / Inactive**: **Sales Promos, Morning and Afternoon** (and any promotion built from them) have a switch.
+  Turn it to Inactive when the store stops running that promotion. The launch promotions start Active; a promotion
+  head office adds later starts Inactive until it is switched on. The same switch is in the editor, above the
+  promotion's content.
+- **Closed** and **Seasonal** have no switch. Closed reads **Set in Personalisation Hub**, and Seasonal **By season
+  dates**.
+- **Active is the store's own record of what it is running.** Personalisation Hub decides which promotion plays, and
+  when, so this page never says that one is playing.
+- **Edit** (under the three dots) opens the editor on that promotion. **Manage templates** opens the editor: the
+  [pharmacy view](#pharmacy-view) for a store user, everything for an administrator. **← On your screens** at the top
+  comes back.
 
-- **The counts on this tab are today's** (Sydney days): what you have logged so far today, the same taps Undo can
-  take back. There is no period to choose here; earlier days and totals are on **Results**.
-- **Brand campaigns** are listed first, exactly as head office set them up: the thumbnail, the brand, the campaign
-  and "Managed by head office". You can't change them here, and their screens and dates are managed in
-  Personalisation Hub. Each card shows today's enquiries and sales, and has two big buttons:
-  **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought it).
-- **Mis-tapped?** A card's three dots → **Undo last enquiry** or **Undo last sale** takes back the most recent one
-  logged today for that campaign at your store. It is greyed out when there is nothing logged today to undo.
-- **What your screens are promoting** follows: one line for each service (from Morning, Afternoon and any promotion
-  built on the same template) and each brand (from your Sales Promos) that your **Active** promotions feature. A
-  service in both Morning and Afternoon is one line, marked "In: Morning, Afternoon", with its SKU after it ("SKU
-  PHS-FLU-VACC", or "No SKU" for a brand without one or a service typed by hand). Each line shows today's enquiries
-  and sales and has **Log an enquiry** (Customer asked about it) and **Log a sale** (Customer bought
-  it); its three dots → **Undo last enquiry** / **Undo last sale** take back today's most recent one. A promotion with
-  nothing to promote (Closed, Seasonal) adds nothing. Brands are listed first, then services.
-- **Your promotions** follow: each of your promotions by its own name, in the editor's order (Sales Promos, Morning,
-  Afternoon, Closed, Seasonal and any other). There are no counts and no Log buttons on a promotion. **Sales Promos,
-  Morning and Afternoon** (and any promotion built from them) have an **Active / Inactive** switch on their line: switch
-  one off when it stops running on your screens, and the services and brands only it featured leave **What your screens
-  are promoting**; their counts are kept, and switching it on brings them back. **Closed** and **Seasonal** have no
-  switch: Closed promotes nothing, and Seasonal plays by its season's dates. The launch promotions start Active; a
-  promotion head office adds later starts Inactive until you switch it on. This is your own record of what runs on your
-  screens: Personalisation Hub still schedules what plays.
-- **Edit promotion** (in a promotion's three dots) opens the promotion editor on that promotion; **Manage
-  promotions** opens it on the first one. Sales Promos, Morning and Afternoon (and promotions built from them) have the same **Active** switch there, above their content. It is the [pharmacy view](#pharmacy-view) below, unchanged.
-  **← Promo Performance** at the top of the editor comes back.
-
-The page fits the Retail Admin frame with its left menu collapsed or expanded, on a tablet and on a phone: on a
-narrow screen a card's or a service's buttons move onto their own line, and on a phone they stack.
-
-### Results
-
-Which brands and services bring in enquiries and sales, and how that compares with the period before. Run something
-for a few weeks, then look here to fine-tune what you run in the morning, the afternoon and in your brand sales.
-
-- **Controls**: the date range (**Last 7 days**, **Last 14 days** (the default) or **Last 28 days**), **Compare to
-  previous period** (on by default: the period of the same length just before) and **Sales / Enquiries**.
-- **The four tiles** add up the range: **Brand enquiries logged** and **Brand-driven sales** for head office's brand
-  campaigns, **Pharmacy enquiries logged** and **Pharmacy-driven sales** for the services and brands your own
-  promotions feature (this store only). With compare on, each shows ▲ (green) or ▼ (red) and the change in percent.
-- **The chart** shows sales (or enquiries) per day. **Show** picks the lines: **Brands and services** (one per brand
-  campaign, brand and service), **By promotion** (Brand campaigns, Sales Promos, Morning, Afternoon and any other
-  promotion featuring them) or **Total**. A service in both Morning and Afternoon counts in both, so those lines can
-  add up to more than Total. Tap a name under the chart to hide or show its line. With compare on, each line has a
-  dashed, lighter line for the previous period, day for day.
-- **The table** lists each brand or service, its SKU, the promotions featuring it, this period, the previous period and the
-  change, most first. On a phone it scrolls sideways in its own box.
-
-Results always shows the latest numbers: an enquiry or sale you have just logged is in today's point.
-
-### Celebrations and records
-
-- **Every tap** you log floats a small **+1** beside that row's numbers and drops a short burst of confetti. It never
-  gets in the way: tap again straight away. If your device is set to reduce motion, only the number changes.
-- **Records**: each promotion keeps its best day and best week (Monday to Sunday) of sales: **Brand campaigns**,
-  **Sales Promos**, **Morning** and **Afternoon**. A sale counts towards the promotion it belongs to; a service that is
-  in both Morning and Afternoon counts towards Morning before 12:00 and Afternoon after. When a sale beats a best day
-  or best week, a banner says so at the top of On your screens ("New daily record for Morning! 6 sales today, beating
-  your best day of 5"), with more confetti. Close it with ×; each record is celebrated once that day or week.
-- **Your records** on Results, under the chart: a tile per promotion with its best week (the big number), its best
-  day, and a trophy if a record was set this week. Beside the heading, **Logged N days in a row** counts the days in a
-  row your pharmacy has logged at least one enquiry or sale; a day with none starts it again.
-
-Records and the streak are your pharmacy's own: head office does not see them.
-
-## Brand Campaigns
-
-For head office (administrators only): the brand campaigns pharmacies see at the top of their
-[Promo Performance](#promo-performance) on one tab, and on another the enquiries and sales logged for them and for the
-services and brands the pharmacies' own promotions feature, across all pharmacies or for one.
-Administrators land here when they open the editor. **Manage templates** (top right, beside New Brand Campaign)
-opens the template editor, with the master template and the pharmacies as before, and **← Brand Campaigns** at the
-top of the editor comes back. Store users never see it.
-
-Three tabs sit under the count line: **Brand campaigns** (the default), **Results** and **Activity log**. Manage
-templates and New Brand Campaign stay at the top on all three (New Brand Campaign goes back to Brand campaigns with
-the new card open).
-
-### Brand campaigns tab
-
-- **As pharmacies see them**: each card looks exactly as it does in store (without the Log buttons). No numbers are
-  shown here; they are on the Results tab.
-- **New Brand Campaign** adds a card with its fields open. Fill in **Brand** and **Campaign** (both required),
-  **Thumbnail label** and **Thumbnail headline** (the text thumbnail), or upload a **Thumbnail image**: any photo
-  (JPEG, PNG, WebP, a GIF's first frame, or an iPhone HEIC photo in Safari; up to 20 MB). It is cropped to
-  330 × 400 px, the mobile store site / QR control banner ratio, and shows on the card at once; drag the picture in
-  the small frame beside the upload (or use the arrow keys) to choose which part is kept. A browser that can't read
-  the file (an HEIC photo in Chrome, say) says so: save it as JPEG or PNG and try again. The card changes as you type. **Done** saves it, and pharmacies see it at once.
-- **SKU, RRP and Category**: each campaign has one **SKU** (stored with every sale logged for it, so the sale can be
-  matched to campaign data), an optional **RRP $** and a **Category**. The card shows "SKU SKU-10021 · RRP $19.99 ·
-  Antifungals"; pharmacies see the SKU on their card. A campaign without a SKU shows **No SKU**: its sales are still
-  logged, but can't be matched until you add one.
-- **To edit** a campaign, its three dots open the same fields; **Done** (or the three dots again) saves. **Use text
-  thumbnail** removes the image. **Remove from pharmacies** asks first, then takes it off every pharmacy's Promo
-  Performance; its enquiries and sales so far stay in the totals.
-
-### Results tab
-
-The same layout as a pharmacy's [Results](#results) tab, for every pharmacy or one, so head office sees what
-pharmacies see. Everything on the tab follows the **Pharmacy** drop-down.
-
-- **The controls**, left to right: **Pharmacy** (**All pharmacies**, the default, adds every pharmacy together; or
-  pick one pharmacy), the **date range** (Last 7, 14 or 28 days), **Compare to previous period** and **Sales /
-  Enquiries**.
-- **The four tiles**: **Brand enquiries logged** and **Brand-driven sales** for the brand campaigns, **Pharmacy
-  enquiries logged** and **Pharmacy-driven sales** for the services and brands the pharmacies' own promotions
-  feature, each with ▲ / ▼ % against the previous period while compare is on.
-- **The chart**: sales (or enquiries) per day, with **Show** (Brands and services, By promotion or Total), the
-  buttons under it to hide or show each line, and dashed lines for the previous period.
-- **Brands and services** (view only): **Brand or service**, **SKU**, **Promotion**, **Pharmacies** (for All pharmacies, how
-  many logged it, as "3 of 5"; a brand campaign reads "All", since every pharmacy shows it; with one pharmacy chosen,
-  its name), **Last N days**, **Previous period** and **Change**. Brand campaigns first, then brands, then services;
-  within each, most this period first.
-
-### Activity log tab
-
-Every enquiry, sale and undo error staff logged, for every pharmacy or one, newest first.
-
-- **Showing N of M transactions** under the heading says how many rows this page shows of how many match.
-- **The filters**, left to right: **Pharmacy** (All pharmacies, or one), the **date range** (Today, Last 3 days,
-  Last 7 days, or **Custom range** with a start and end date, up to 92 days), **Event** (everything, sales only,
-  enquiries only or undo errors only) and **Campaign or promotion** (all, Brand campaigns, Sales Promos, Morning or
-  Afternoon).
-- **The table**: Date, Time (Sydney time), Store code, Pharmacy, Event (Enquiry, Sale or Undo (error)), Brand or
-  service, SKU, Category, Campaign or promotion and Logged by. 25 rows a page; the page numbers are under the table.
-- **Undo errors**: when staff log something by mistake and undo it, the original row stays and an **Undo (error)**
-  row is added after it, so you can see how many mistakes each pharmacy makes. The totals elsewhere don't count the
-  undone tap.
-- **Transaction API** (the last column): whether each sale was published to the Personalisation Hub Transaction
-  API, where it is matched to campaign playback by SKU. **Sent**, **Pending** (waiting to be sent: it is retried
-  every few minutes), **Failed** (refused, not retried) or **Not sent** (no SKU, or undone before it was sent);
-  **Not set up** means no Transaction API token was saved when the sale was logged. Point at the status (or tab to
-  it) for the reason. Enquiries are never sent. On an **Undo (error)** row, **Not corrected** means the sale had
-  already been sent: the Transaction API cannot take a sale back yet, so it stays there.
-- **Export to Excel** (the download icon at the right of the filters) saves an Excel file of every row for the
-  filters you have chosen, not just the page on screen, with the same columns.
-
-Status, schedules, which pharmacies and which screens show a campaign are managed in Personalisation Hub, so they
-are not on this page. The layout follows the frame, so it fits with HQ Admin's left menu open and on a tablet.
+Performance is not shown here: it is read in Personalisation Hub. Until 28 December 2026 this page (Promo Performance)
+was also where staff logged enquiries and sales by hand, and head office managed brand campaigns and saw results. That
+has ended. What was logged is kept, but no page shows it ([DATA-CONTRACT.md](DATA-CONTRACT.md) → "Logged history").
 
 ## Pharmacy view
 
 Add a store code to the editor's link to open it for **one pharmacy only**:
-`https://<site>/admin/?store=VIC-MP-002` (or `?storeCode=VIC-MP-002`). In Retail Admin, **Manage promotions** on
-[Promo Performance](#promo-performance) opens this view for you, for your own store. The page is titled
+`https://<site>/admin/?store=VIC-MP-002` (or `?storeCode=VIC-MP-002`). In Retail Admin, **Manage templates** on
+[On your screens](#on-your-screens) opens this view for you, for your own store. The page is titled
 **Display Promotions** and shows only that pharmacy's promotions and the live preview: there is no Promo preview
 drop-down and no Settings. An administrator opening such a link lands first on that pharmacy's
-[Promo Performance](#promo-performance), as the store sees it; **Manage promotions** opens this view, and
-**← Promo Performance** goes back. The link keeps working after a reload and after signing in again. The site's own address with a store code,
+[On your screens](#on-your-screens), as the store sees it; **Manage templates** opens this view, and
+**← On your screens** goes back. The link keeps working after a reload and after signing in again. The site's own address with a store code,
 `https://<site>?store=VIC-MP-002` (the Experience URL set in Personalisation Hub's CTA Settings), goes to the same
-place: it opens that store's Promo Performance, for a store user or an administrator. A store code no pharmacy has, or
+place: it opens that store's On your screens, for a store user or an administrator. A store code no pharmacy has, or
 a link opened outside Personalisation Hub (its store code still reads `${StoreCode}`), shows
-"Location not found"; the link without a store code opens [Brand Campaigns](#brand-campaigns), with Manage templates to the full editor.
+"Location not found"; the link without a store code opens [On your screens](#on-your-screens) for every store, with Manage templates to the full editor.
 
 In the pharmacy view:
 
@@ -527,7 +399,7 @@ In the pharmacy view:
   pharmacy's details, tokens and branding, and sets up the campaign, in the full editor.
 
 The link narrows what the editor shows; it does not give anyone access. An administrator can open the pharmacy
-view for any pharmacy. A Retail Admin user opens it for their own store, from Promo Performance, without the admin role, and a store code
+view for any pharmacy. A Retail Admin user opens it for their own store, from On your screens, without the admin role, and a store code
 in the link that is not their store shows "Access denied" ([PH-EMBED.md](PH-EMBED.md)).
 
 ## Download MP4
@@ -586,11 +458,8 @@ to get a new one.
 - **Personalisation Hub API**: the **API base URL** and the **API token (x-api-key)**. The token is write-only;
   after saving you see only that it is set and its last 4 characters, with Replace and Remove. Usually set once
   by IT ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set the PH API base URL and token").
-- **Transaction API** (administrators): where every logged sale is published so Personalisation Hub can match it
-  to campaign playback. **Transaction API address** (your Personalisation Hub address by default) and the
-  **Transaction API token** (a "Transaction Ingest" token from the Personalisation Hub team), write-only like the
-  API token above: after saving you see only its last 4 characters, with Replace and Remove. **Test connection**
-  says whether the Transaction API can be reached and accepts the token. When sales are waiting to be sent (the
-  Transaction API was down, say), the card says how many, and **Send pending now** sends them straight away
-  instead of at the next retry. Leave **Correct undone sales in the Transaction API** off until Personalisation Hub
-  supports it ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set the Transaction API token").
+- **Transaction API** (administrators; only while sales logged before 28 December 2026 are still waiting to be sent):
+  says how many are waiting. They are retried by themselves for about a day; **Send pending now** tries at once. If
+  the token is missing or refused, paste a new one (write-only, like the API token above) and use **Test connection**.
+  The section goes away once every sale is sent or recorded as failed ([DEPLOYMENT.md](DEPLOYMENT.md) → "Retiring the
+  Transaction API sender").

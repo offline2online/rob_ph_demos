@@ -73,7 +73,8 @@ export function createClient({ apiBase = '', getToken }) {
     savePhApi: (body) => req('PUT', '/api/settings/ph-api', { json: body }).then((r) => r.settings),
     removePhApiToken: () => req('DELETE', '/api/settings/ph-api/token').then((r) => r.settings),
     campaignData: (deviceId) => req('GET', `/api/device/${enc(deviceId)}/campaign_data`),
-    // PH Transaction API settings (config-api/src/transaction-api.js; administrators only, write-only token)
+    // Sales still waiting for the PH Transaction API (config-api/src/transaction-api.js; administrators only, write-only
+    // token; the writes answer 410 once none wait)
     getTransactionApi: () => req('GET', '/api/admin/settings/transaction-api'),
     saveTransactionApi: (body) => req('PUT', '/api/admin/settings/transaction-api', { json: body }),
     removeTransactionApiToken: () => req('DELETE', '/api/admin/settings/transaction-api/token'),
@@ -82,22 +83,5 @@ export function createClient({ apiBase = '', getToken }) {
     // Download MP4 (config-api/src/video/jobs.js): start a video, then read how far it has got
     startVideo: (body) => req('POST', '/api/admin/videos', { json: body }),
     getVideo: (id) => req('GET', `/api/admin/videos/${enc(id)}`),
-    // Promo Performance (config-api/src/promo-performance.js): brand campaigns (read-only for a store user), enquiry
-    // and sale taps for one store, and their totals
-    listBrandCampaigns: () => req('GET', '/api/admin/brand-campaigns'),
-    // ... and head office's side (HQ's Brand Campaigns page, js/brand-campaigns.js)
-    createBrandCampaign: (body) => req('POST', '/api/admin/brand-campaigns', { json: body }),
-    updateBrandCampaign: (id, fields, version) => req('PATCH', `/api/admin/brand-campaigns/${enc(id)}`, { json: fields, version }),
-    deleteBrandCampaign: (id, version) => req('DELETE', `/api/admin/brand-campaigns/${enc(id)}`, { version }),
-    setBrandThumbnail: (id, blob) => req('PUT', `/api/admin/brand-campaigns/${enc(id)}/thumbnail`, { body: blob, contentType: blob.type }),
-    removeBrandThumbnail: (id) => req('DELETE', `/api/admin/brand-campaigns/${enc(id)}/thumbnail`),
-    logTap: (body) => req('POST', '/api/admin/promo-taps', { json: body }),
-    undoTap: (body) => req('POST', '/api/admin/promo-taps/undo', { json: body }),
-    promoTotals: (storeCode, { byStore = false } = {}) => req('GET', `/api/admin/promo-totals?storeCode=${enc(storeCode)}${byStore ? '&byStore=1' : ''}`),
-    // one store's records per promotion and its logging streak (item 40; store users' Results only)
-    promoRecords: (storeCode) => req('GET', `/api/admin/promo-records?storeCode=${enc(storeCode)}`),
-    // HQ's Activity log (item 43; administrators only): {storeCode, from, to, event, promo, offset, limit, all}
-    promoActivity: (q = {}) => req('GET', `/api/admin/promo-activity?${Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${enc(k)}=${enc(v)}`).join('&')}`),
-    promoSeries: (storeCode, { from, to, metric = 'sale' } = {}) => req('GET', `/api/admin/promo-series?storeCode=${enc(storeCode)}&from=${enc(from)}&to=${enc(to)}&metric=${enc(metric)}`),
   };
 }

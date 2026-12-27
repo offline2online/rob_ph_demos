@@ -22,7 +22,8 @@
 //   PS_TRANSACTION_API_DEFAULT_BASE_URL, PS_TRANSACTION_API_ALLOWED_HOSTS   the Transaction API address and its allowed hosts
 //
 // Scheduled: an EventBridge rule invokes this function every 5 minutes with {pharmacyScreenTask: "transaction-outbox"}
-// to send sales still pending to the PH Transaction API (src/transaction-api.js). Only EventBridge (or a caller with
+// to settle the sales logged by hand before 28 Dec 2026 that still wait for the PH Transaction API
+// (src/transaction-api.js); with none waiting it reads once and does nothing. Only EventBridge (or a caller with
 // lambda:InvokeFunction) can send that event; an API Gateway request never looks like it.
 //
 // Uploads: a request body reaches Lambda base64-encoded inside a 6 MB event,

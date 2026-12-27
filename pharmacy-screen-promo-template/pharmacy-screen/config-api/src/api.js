@@ -19,11 +19,13 @@
 //     templates, templates/{id}, templates/{id}/clone, templates/{id}/backgrounds/{orientation}
 //     services, services/{id}, business-types
 //     audit
-//     brand-campaigns, brand-campaigns/{id}, brand-campaigns/{id}/thumbnail     Promo Performance (store users read)
-//     promo-taps, promo-taps/undo, promo-totals, promo-series, promo-records    Promo Performance (store users: own store)
-//     promo-activity                                                            HQ's Activity log (administrators only)
+//     brand-campaigns, brand-campaigns/{id}, promo-totals, promo-series, promo-records   logged history, read only
+//                                                                               (store users: own store)
+//     promo-activity                                                            logged history (administrators only)
+//     promo-taps, promo-taps/undo, brand campaign writes                        410: ended 28 Dec 2026 (item 47)
 //     settings/transaction-api, settings/transaction-api/token, .../test, .../send-pending
-//                                                                               PH Transaction API (administrators only)
+//                                                                               sales still waiting for the PH
+//                                                                               Transaction API (administrators only)
 
 const crypto = require("node:crypto");
 const { ApiError, bad } = require("./validate");
@@ -95,13 +97,13 @@ const PUBLIC_MAX_AGE = 5;
 // dev servers don't. clock: milliseconds, for that limit (tests).
 // video: {screenPageUrl, dispatch(jobId), now?} turns on Download MP4 (src/video/jobs.js); without it the two
 // /api/admin/videos routes answer 503.
-// transactionApi: {secretStore, defaultBaseUrl, allowedHosts, fetchImpl, timeoutMs, sendNowMs} for publishing sales to
-// the PH Transaction API (src/transaction-api.js); without a secretStore no token can be saved, so nothing is sent.
+// transactionApi: {secretStore, defaultBaseUrl, allowedHosts, fetchImpl, timeoutMs} for settling the sales still waiting
+// for the PH Transaction API (src/transaction-api.js); without a secretStore no token can be saved or read.
 // phCoreSchedules: "mock" turns on the mock PH Core schedule provider (src/schedules/providers.js); off otherwise.
 function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = () => {}, screensPerClientLimit = 600, clock, video = {}, transactionApi = {}, phCoreSchedules = "" }) {
   const svc = createConfigService({ store, blobs, now, log });
   const transactions = createTransactionApi({ store, log, ...(now ? { now } : {}), ...transactionApi });
-  const perf = createPromoPerformance({ store, blobs, now, log, transactions });
+  const perf = createPromoPerformance({ store, ...(now ? { now } : {}) });
   const videos = createVideoJobs({ store, svc, screenPageUrl: video.screenPageUrl, dispatch: video.dispatch, now: video.now, log });
   const schedules = createSchedules({ store, svc, ...(now ? { now } : {}), phCore: phCoreSchedules });
   const origins = new Set(allowedOrigins.filter(Boolean));
@@ -193,26 +195,31 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
 
   route("GET", "/api/admin/audit", ({ query }) => svc.listAudit(query));
 
-  // Promo Performance (src/promo-performance.js). Brand campaigns: HQ writes, store users read.
+  // Logging by hand and brand campaign management ended on 28 Dec 2026 (REQUIREMENTS.md item 47): the Transaction API
+  // monitors performance. The writes answer 410 to anyone who could make them before, so an editor tab still open on
+  // the last release says why; nothing is stored. The body is never read.
+  const RETIRED = {
+    taps: "Enquiries and sales are no longer logged here. Performance is monitored in Personalisation Hub. Reload the page.",
+    campaigns: "Brand campaigns are no longer managed here. Reload the page.",
+  };
+  const retired = (what) => () => { throw new ApiError(410, "retired", RETIRED[what]); };
+  route("POST", "/api/admin/promo-taps", retired("taps"), STORE);
+  route("POST", "/api/admin/promo-taps/undo", retired("taps"), STORE);
+  route("POST", "/api/admin/brand-campaigns", retired("campaigns"));
+  for (const method of ["PATCH", "PUT", "DELETE"]) route(method, "/api/admin/brand-campaigns/{id}", retired("campaigns"));
+  for (const method of ["PUT", "DELETE"]) route(method, "/api/admin/brand-campaigns/{id}/thumbnail", retired("campaigns"), { raw: true });
+  // What was logged, read only (src/promo-performance.js); the editor reads none of it. A store user only their own
+  // store (held to it in the service).
   route("GET", "/api/admin/brand-campaigns", () => perf.listBrandCampaigns(), STORE);
-  route("POST", "/api/admin/brand-campaigns", ({ actor, json }) => created(perf.createBrandCampaign(actor, json())));
   route("GET", "/api/admin/brand-campaigns/{id}", ({ params }) => perf.getBrandCampaign(params.id), STORE);
-  route("PATCH", "/api/admin/brand-campaigns/{id}", (r) => perf.updateBrandCampaign(r.actor, r.params.id, r.json(), v(r)));
-  route("PUT", "/api/admin/brand-campaigns/{id}", (r) => perf.updateBrandCampaign(r.actor, r.params.id, r.json(), v(r)));
-  route("DELETE", "/api/admin/brand-campaigns/{id}", (r) => perf.deleteBrandCampaign(r.actor, r.params.id, v(r)));
-  route("PUT", "/api/admin/brand-campaigns/{id}/thumbnail", (r) => perf.setThumbnail(r.actor, r.params.id, r.headers["content-type"], r.body), { raw: true });
-  route("DELETE", "/api/admin/brand-campaigns/{id}/thumbnail", (r) => perf.removeThumbnail(r.actor, r.params.id));
-  // Enquiry and sale taps, and their totals: a store user only for their own store (held to it in the service).
-  route("POST", "/api/admin/promo-taps", ({ actor, json }) => created(perf.logTap(actor, json())), STORE);
-  route("POST", "/api/admin/promo-taps/undo", ({ actor, json }) => perf.undoLast(actor, json()), STORE);
   route("GET", "/api/admin/promo-totals", ({ actor, query }) => perf.totals(actor, { storeCode: query.storeCode, byStore: ["1", "true"].includes(String(query.byStore || "").toLowerCase()) }), STORE);
   route("GET", "/api/admin/promo-series", ({ actor, query }) => perf.series(actor, { storeCode: query.storeCode, from: query.from, to: query.to, metric: query.metric }), STORE);
   route("GET", "/api/admin/promo-records", ({ actor, query }) => perf.records(actor, { storeCode: query.storeCode }), STORE);
-  // HQ's Activity log and its Excel export (item 43): every tap and undo, administrators only (no STORE).
+  // Every tap and undo, with each sale's publish status (item 43): administrators only (no STORE).
   route("GET", "/api/admin/promo-activity", ({ actor, query }) => perf.activity(actor, { storeCode: query.storeCode, from: query.from, to: query.to, event: query.event, promo: query.promo, offset: query.offset, limit: query.limit, all: query.all }));
 
-  // PH Transaction API (src/transaction-api.js): administrators only (the default). The token is write-only: no route
-  // returns it, only whether one is saved and its last 4 characters.
+  // PH Transaction API (src/transaction-api.js): administrators only (the default), and open only while sales
+  // are waiting. The token is write-only: no route returns it, only whether one is saved and its last 4 characters.
   route("GET", "/api/admin/settings/transaction-api", ({ actor }) => transactions.getSettings(actor));
   route("PUT", "/api/admin/settings/transaction-api", ({ actor, json }) => transactions.saveSettings(actor, json()));
   route("DELETE", "/api/admin/settings/transaction-api/token", ({ actor }) => transactions.removeToken(actor));
@@ -334,7 +341,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
     }
   }
 
-  // transactions.drain(): the scheduled retry of unsent sales (index.js, aws/lambda/config-api.js).
+  // transactions.drain(): the scheduled send of the sales still waiting (index.js, aws/lambda/config-api.js).
   return { handle, service: svc, transactions, schedules };
 }
 

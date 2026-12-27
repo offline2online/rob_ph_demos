@@ -3,8 +3,8 @@
 // The config API's whole HTTP suite (pharmacy-screen/config-api/test/api.test.js:
 // CRUD of every entity, admin checks, template fallback, unique store codes and
 // promo IDs under concurrent creates, the public read, audit, versions,
-// uploads, validation) and Promo Performance (test/promo-performance.test.js: brand
-// campaigns, enquiry and sale taps, undo, totals) and location schedules
+// uploads, validation), the logged history (test/promo-performance.test.js: writes
+// refused, totals, series, activity log) and location schedules
 // (test/schedules.test.js: both providers), run against the DynamoDB store
 // instead of the in-memory one. On the fake by default; on DynamoDB Local via
 // test/dynamodb-local.integration.js.

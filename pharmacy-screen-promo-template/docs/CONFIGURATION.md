@@ -46,8 +46,9 @@ Saving, replacing and removing the token need the admin role and are audit-logge
 | Screen file caching | `assets/` (fingerprinted scripts, stylesheets, fonts, photo): `public, max-age=31536000, immutable`; the page, `sw.js` and everything else: `no-cache` | `firebase.json`, `aws/infra/stack.js` |
 | Playback (screen) | Once through, then the last scene stays (still following the store's clock and new data) until the next campaign loads; from the first scene again when the page is loaded or shown again, or a season changes at midnight; `loop=1` loops forever. The editor's preview always loops | `pharmacy-screen/js/player.js` |
 | Public config cache | 5 s (`Cache-Control: public, max-age=5`, with an `ETag`) | `config-api/src/api.js` |
-| Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS); brand campaign thumbnails PNG/JPEG/WebP, exactly 330 × 400 px, ≤ 2 MB (the editor accepts any photo up to 20 MB and uploads it cropped and resized to that) | `config-api/src/service.js`, `config-api/src/promo-performance.js` |
-| Promo Performance day and week | Today and This week are Australia/Sydney calendar days (daylight saving followed); a week starts Monday 00:00. Undo last reaches back to today's taps only; counters keep the last 56 days by day (Results' 28-day range and the 28 before it) and everything to date | `config-api/src/promo-performance.js` |
+| Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS) | `config-api/src/service.js` |
+| Logged history day and week | The enquiries and sales logged until 28 Dec 2026 read back on Australia/Sydney calendar days (daylight saving followed); a week starts Monday 00:00; counters hold 56 days by day and everything to date | `config-api/src/promo-performance.js` |
+| Transaction API retries | Every 5 minutes while a sale logged before 28 Dec 2026 still waits: backoff 1, 2, 4 … minutes, at most an hour; recorded as failed after 30 attempts (about a day) | `config-api/src/transaction-api.js` |
 
 ## AWS deploy options
 
@@ -106,8 +107,8 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_SCREEN_PAGE_URL` | This site's screen page, which Download MP4 renders (the worker loads it with `capture=1`). Unset: `POST /api/admin/videos` answers `503` "Download MP4 is not set up on this deployment" | None | `https://rob-ph-demos-pharmacy-screen.web.app/pharmacy-screen.html` | No | `.env.rob-ph-demos`; the CDK stack (`<site URL>/pharmacy-screen.html`) |
 | `PS_VIDEO_FUNCTION` | Download MP4's worker Lambda, invoked asynchronously with `{jobId}` (AWS). Unset: no Download MP4 (`503`) | None | `PharmacyScreen-VideoWorker` | No | The CDK stack, when the deploy staged the worker |
 | `PS_OIDC_JWKS_URI` | Signing keys URL (AWS) | `<issuer>/.well-known/jwks.json` from discovery | `https://…/.well-known/jwks.json` | No | The CDK stack; also used by `PhApi` |
-| `PS_SECRET_STORE` | What encrypts the PH Transaction API token: `gcp-kms` or `local` (Firebase; AWS always uses AWS KMS) | `gcp-kms` | `gcp-kms` | No | `.env.rob-ph-demos` |
-| `PS_TOKEN_KMS_KEY` | KMS key that wraps the Transaction API token's data key: the same key as `PH_TOKEN_KMS_KEY` (Cloud KMS key name, or AWS KMS key ARN); a different purpose string (encryption context) keeps the two tokens apart | None: saving a Transaction API token answers `503 secret-store-not-configured` and no sale is sent | `arn:aws:kms:ap-southeast-2:111122223333:key/…` | No (a key reference; only the functions' roles may use the key) | `.env.rob-ph-demos`; the CDK stack |
+| `PS_SECRET_STORE` | What encrypts the PH Transaction API token (used only while sales logged before 28 Dec 2026 still wait to be sent): `gcp-kms` or `local` (Firebase; AWS always uses AWS KMS) | `gcp-kms` | `gcp-kms` | No | `.env.rob-ph-demos` |
+| `PS_TOKEN_KMS_KEY` | KMS key that wraps the Transaction API token's data key: the same key as `PH_TOKEN_KMS_KEY` (Cloud KMS key name, or AWS KMS key ARN); a different purpose string (encryption context) keeps the two tokens apart | None: a Transaction API token cannot be saved (`503 secret-store-not-configured`), and a sale still waiting is recorded as failed after about a day | `arn:aws:kms:ap-southeast-2:111122223333:key/…` | No (a key reference; only the functions' roles may use the key) | `.env.rob-ph-demos`; the CDK stack |
 | `PS_LOCAL_KMS_KEY` | Base64 of 32 random bytes, for `PS_SECRET_STORE=local` | None | `<base64 32 bytes>` | **Yes**. Emulators, the dev server and tests only: refused on Cloud Functions/Run and Lambda | Never in a deployment |
 | `PS_PH_CORE_SCHEDULES` | `mock` turns on the mock Personalisation Hub Core schedule provider, for trying the hand-over of a location's schedules ([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Ownership and hand-over). Its schedules are kept in this app's own store; nothing is sent to Personalisation Hub. Also read by the local dev server | None (off) | `mock` | No | Never set by a deploy; add it to the function by hand on a test environment only |
 | `PS_TRANSACTION_API_DEFAULT_BASE_URL` | The PH instance's address: the Transaction API address (Admin → Settings → Transaction API) until an administrator saves another | None (an administrator must save one) | `https://ph.mipharmacy.net` | No | `.env.rob-ph-demos`; the CDK stack (`--ph-api-base-url`, its first URL) |
@@ -214,7 +215,7 @@ Typed into the editor's link to open the **pharmacy view**: the editor locked to
 
 | Parameter | Meaning |
 |---|---|
-| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that pharmacy's Promo Performance, with the editor locked to that pharmacy behind Manage promotions; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Brand Campaigns for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
+| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that pharmacy's On your screens, with the editor locked to that pharmacy behind Manage templates; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (On your screens for every store, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
 | `storeCode` | Same as `store`; `store` wins if both are set |
 
 Set by the identity provider when it sends a signer-in back to the editor (AWS, OIDC authorization code + PKCE);
@@ -235,14 +236,14 @@ never typed by a person.
 | `limit` | `GET /api/admin/audit` | Entries to return, 1–500 (default 100), newest first |
 | `entity` | `GET /api/admin/audit` | Only this entity type (`pharmacy`, `promotion`, `template`, `service`, `brandCampaign`) |
 | `entityId` | `GET /api/admin/audit` | Only this record |
-| `storeCode` | `GET /api/admin/promo-totals` | Promo Performance totals for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
-| `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`). No admin page asks for it now: HQ's Brand Campaigns page read it until item 41, and its Results tab reads `promo-series` instead |
-| `storeCode` | `GET /api/admin/promo-series` | Results series for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
+| `storeCode` | `GET /api/admin/promo-totals` | Logged history (until 28 Dec 2026): totals for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
+| `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`). |
+| `storeCode` | `GET /api/admin/promo-series` | Logged history: per-day series for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
 | `from` | `GET /api/admin/promo-series` | First day of the range, `YYYY-MM-DD` (Sydney), at most 28 days before `to` (default 13 days before it); the previous range is the same length just before |
 | `to` | `GET /api/admin/promo-series` | Last day of the range, `YYYY-MM-DD` (Sydney), no later than today (the default) |
 | `metric` | `GET /api/admin/promo-series` | `sale` (the default) or `enquiry` |
 | `storeCode` | `GET /api/admin/promo-records` | The one store whose records and streak to read (required); a store user only their own |
-| `storeCode` | `GET /api/admin/promo-activity` | Activity log for one store code, or `all` (the default); administrators only |
+| `storeCode` | `GET /api/admin/promo-activity` | Logged history: every enquiry, sale and undo for one store code, or `all` (the default); administrators only |
 | `from` | `GET /api/admin/promo-activity` | First day, `YYYY-MM-DD` (Sydney); default 2 days before `to`; at most 92 days before `to` |
 | `to` | `GET /api/admin/promo-activity` | Last day, `YYYY-MM-DD` (Sydney), no later than today (the default) |
 | `event` | `GET /api/admin/promo-activity` | `all` (the default), `sale`, `enquiry` or `undo` |

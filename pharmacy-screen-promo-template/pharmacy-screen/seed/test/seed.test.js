@@ -561,13 +561,15 @@ test("Ocean Grove's store code managed by Personalisation Hub: kept, with a warn
 // code (promoTapCounts/{code}, promoTaps.storeCode, txOutbox), and the Activity log names each event from the
 // pharmacy that has its code now.
 const { createPromoPerformance } = require("../../config-api/src/promo-performance");
+const { createLegacyWrites } = require("../../config-api/test/legacy-writes"); // how the last release logged
 const ADMIN = { uid: "u-admin", email: "hq@example.com", admin: true };
 
 function performance({ store, blobs, now }) {
-  const pp = createPromoPerformance({ store, blobs, now });
+  const pp = createPromoPerformance({ store, now });
+  const legacy = createLegacyWrites({ store, now });
   const tap = (storeCode, kind = "sale", itemId = ids.service("vacc"), name = "Vaccinations") =>
-    pp.logTap(ADMIN, { storeCode, promoKind: "service", itemId, kind, name, featuredIn: [ids.promotion("morning")] });
-  // A sale still to publish to the PH Transaction API: its outbox row, as transaction-api.js writes it.
+    legacy.logTap(ADMIN, { storeCode, promoKind: "service", itemId, kind, name, featuredIn: [ids.promotion("morning")] });
+  // A sale still to publish to the PH Transaction API: its outbox row, as the last release wrote it.
   const pending = (event) => store.transaction(async (tx) => tx.set("txOutbox", event.id, { op: "sale", eventId: event.id, transaction: { transaction_id: event.id, store_code: event.storeCode }, attempts: 0 }));
   const log = async () => (await pp.activity(ADMIN, { all: "1" })).rows.map((r) => [r.storeCode, r.pharmacy, r.event]);
   return { pp, tap, pending, log };

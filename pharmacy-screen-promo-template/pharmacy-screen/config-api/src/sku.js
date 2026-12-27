@@ -1,17 +1,15 @@
 "use strict";
 
-// SKU, RRP and category (REQUIREMENTS.md item 42): every brand and service staff can log against has exactly one SKU,
-// so a logged sale can be matched to campaign data. One SKU per brand campaign, per Sales Promos brand and per library
-// service, never a list.
+// SKU, RRP and category (REQUIREMENTS.md item 42), kept on Sales Promos brands (brandDetails) and library services from
+// when staff logged sales against them. The editor has no inputs for them any more (item 47); what is stored is kept and
+// still accepted, so saving a pharmacy's copy never loses or refuses it.
 //
-//   Brand campaigns and pharmacy brands   sku (optional, upper-cased, letters, digits, ".", "_" and "-", at most 40,
+//   A pharmacy's brands                   sku (optional, upper-cased, letters, digits, ".", "_" and "-", at most 40,
 //                                          not starting PHS-), rrp (optional, a dollar amount, 2 dp) and category
 //                                          (one of CATEGORIES, blank = Uncategorised)
 //   Library services                      our own internal SKU, PHS- plus a short code (PHS-FLU-VACC), set by head
 //                                          office when the service is created (made from its label when none is given)
 //                                          and never changed afterwards, so renaming a service keeps it
-//
-// The admin editor keeps the same list in admin/js/model.js (CATEGORIES); test/admin-model.test.mjs checks they match.
 
 const { bad } = require("./validate");
 
@@ -84,16 +82,9 @@ function serviceSkuFromLabel(label, taken = new Set()) {
   for (let i = 2; ; i += 1) if (!taken.has(`${base}-${i}`)) return `${base}-${i}`;
 }
 
-/** The SKU, RRP and category kept with a tap (and as at its last tap on the counters): nulls where there is none. */
+/** The SKU, RRP and category as a logged item's history row carries them: nulls where there is none. */
 function skuSnapshot({ sku, rrp, category } = {}) {
   return { sku: sku || null, rrp: typeof rrp === "number" && Number.isFinite(rrp) ? rrp : null, category: category || null };
-}
-
-/** The same from values a browser sent (a pharmacy's own brand): anything that does not check out is dropped, so a
- *  tap is never refused over it. */
-function lenientSnapshot(body = {}) {
-  const tryIt = (fn, v) => { try { return fn(v); } catch { return null; } };
-  return skuSnapshot({ sku: tryIt(normaliseSku, body.sku), rrp: tryIt(normaliseRrp, body.rrp), category: tryIt(normaliseCategory, body.category) });
 }
 
 module.exports = {
@@ -107,5 +98,4 @@ module.exports = {
   normaliseServiceSku,
   serviceSkuFromLabel,
   skuSnapshot,
-  lenientSnapshot,
 };

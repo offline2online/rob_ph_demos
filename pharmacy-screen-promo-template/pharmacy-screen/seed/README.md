@@ -67,7 +67,7 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   why Ocean Grove's is still `vic-mp-003`. `--reset` never changes a store code the move could not make: if VIC-MP-004
   belongs to another pharmacy, or Personalisation Hub manages Ocean Grove's code, Ocean Grove stays on VIC-MP-003 with a
   warning (and Edithvale is not added, with a warning), and the run carries on.
-- **Promo Performance history (Dec 2026).** Promo Performance keeps its history by store code, not by pharmacy: the
+- **Promo Performance history (Dec 2026).** The history of enquiries and sales (logged until 28 Dec 2026) is kept by store code, not by pharmacy: the
   tap and undo events (`promoTaps`, by `storeCode`), the per-store counters (`promoTapCounts/{storeCode}`: totals, days,
   records, streak, today's undo stacks) and the sales still to publish (`txOutbox`); the Activity log names each event
   after the pharmacy that has its code now. So before a code is reused, the history goes with it

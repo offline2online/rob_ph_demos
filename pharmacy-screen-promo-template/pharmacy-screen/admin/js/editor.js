@@ -8,8 +8,7 @@ import CONFIG from '../config.js';
 import { signIn, showBlocked, hideGate } from './auth.js';
 import { createClient } from './api.js';
 import { createSaveQueue } from './save-queue.js';
-import { createPerformance } from './performance.js';
-import { createBrandCampaigns } from './brand-campaigns.js';
+import { createOverview } from './overview.js';
 import { rt, pt, bindRichText, bindPlainText, tokenWording } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import * as M from './model.js';
@@ -38,7 +37,7 @@ const S = {
   note: null, // {promotionId, sec}: the section just set to be managed separately, to say so on it
   dpTab: null, // selected promotion's record id
   phApi: null,
-  txApi: null, // the Transaction API settings (no token: only whether one is saved and its last 4)
+  txApi: null, // the Transaction API settings while sales still wait for it (no token: only whether one is saved and its last 4)
   sample: null, // seed fixtures for Reset, if this deployment serves them
   lock: null, // pharmacy view: the store code an admin/?store=<code> link locks the editor to (null: the admin view)
 };
@@ -428,7 +427,7 @@ function renderDp() {
     const groups = M.filterServices(S.services, { q: $('svcQ').value, mine: false, type: M.typeIdOf(S.cur) });
     $('svcList').innerHTML = groups.length ? groups.map((g) => `<div class="svccat">${esc(g.category)}</div>` + g.services.map((v) => `<button type="button" class="svc" data-id="${esc(v.id)}" ${used.has(v.id) ? 'aria-pressed="true"' : ''}>
       <span class="ic" style="background:linear-gradient(145deg,${tileTop(s.colours.primary)},${esc(s.colours.primary)})"><span class="ms">${esc(v.icon)}</span></span>
-      <span class="svct"><b>${esc(v.headline || v.label)}</b><span>${esc(v.accent)}</span>${v.sku ? `<span class="svcsku">SKU ${esc(v.sku)}</span>` : ''}</span>
+      <span class="svct"><b>${esc(v.headline || v.label)}</b><span>${esc(v.accent)}</span></span>
       ${used.has(v.id) ? '<span class="hint">Added</span>' : ''}</button>`).join('')).join('')
       : '<div class="hint">No services match. Clear the search.</div>';
   };
@@ -794,18 +793,13 @@ function renderSale(B, d) {
   const n = c.brands.length;
   const endHelp = 'The date the sale finishes, shown in caption line 2, the panel and the footer. The weekday is worked out from the date. It changes only the wording: Personalisation Hub schedules when the sale plays.';
   const footHelp = 'The band at the bottom of both scenes. By default its two lines are made from the headline, the offer and the end date.';
-  const skuHelp = 'One SKU per brand. Stored with every sale logged for this brand on Promo Performance so it can be matched to campaign data.';
   B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loopText(M.loopSeconds(d, 'sale'))}</span>
    <div class="slot" data-sc="0" id="slScene1"><div class="slot-h">Scene 1: The brands${durInput('sl1dur', c.s1)}</div>
      <div class="stack"><div class="grid2">${f('slH1', 'Headline line 1', c.headline1)}${f('slH2', 'Headline line 2', c.headline2)}</div>
      <div class="f"><span>Brands <span class="hint">(${n} of ${SALE_MAX_BRANDS})</span></span>
-       <div class="slbrands" id="slBrands">${c.brands.map((b, i) => { const det = M.brandDetailOf(c, b); return `<div class="slbrand" data-b="${i}"><input id="slB${i}" value="${esc(b)}" maxlength="${SALE_MAX_BRAND_LENGTH}" aria-label="Brand ${i + 1}">
+       <div class="slbrands" id="slBrands">${c.brands.map((b, i) => `<div class="slbrand" data-b="${i}"><input id="slB${i}" value="${esc(b)}" maxlength="${SALE_MAX_BRAND_LENGTH}" aria-label="Brand ${i + 1}">
          <button type="button" class="text mv" data-mv="-1" ${i ? '' : 'disabled'} title="Move up" aria-label="Move brand ${i + 1} up"><span class="ms">arrow_upward</span></button><button type="button" class="text mv" data-mv="1" ${i < n - 1 ? '' : 'disabled'} title="Move down" aria-label="Move brand ${i + 1} down"><span class="ms">arrow_downward</span></button>
-         <button type="button" class="text del" ${n > 1 ? '' : 'disabled'} style="color:var(--err)" title="Remove brand" aria-label="Remove brand ${i + 1}"><span class="ms">delete</span></button></div>
-         <div class="sldet" data-b="${i}"><label class="f"><span>SKU<span class="ms help" title="${esc(skuHelp)}">info</span></span><input id="slSku${i}" class="mono" value="${esc(det.sku)}" maxlength="${M.SKU_MAX}" autocapitalize="characters" spellcheck="false" aria-label="Brand ${i + 1} SKU"></label>
-           <label class="f"><span>RRP $ (optional)<span class="ms help" title="When set, stored as the RRP with every sale logged for this brand.">info</span></span><input id="slRrp${i}" inputmode="decimal" placeholder="Optional" value="${esc(M.rrpText(det.rrp))}" aria-label="Brand ${i + 1} RRP"></label>
-           <label class="f"><span>Category</span><select id="slCat${i}" aria-label="Brand ${i + 1} category">${M.CATEGORIES.map((x) => `<option value="${esc(x)}"${(det.category || 'Uncategorised') === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
-           <span class="hint err" id="slDetErr${i}" hidden></span></div>`; }).join('')}</div>
+         <button type="button" class="text del" ${n > 1 ? '' : 'disabled'} style="color:var(--err)" title="Remove brand" aria-label="Remove brand ${i + 1}"><span class="ms">delete</span></button></div>`).join('')}</div>
        <button type="button" id="slAdd" style="justify-self:start" ${n < SALE_MAX_BRANDS ? '' : 'disabled'}><span class="ms">add</span>Add brand</button></div>
      ${f('slCap', 'Caption line 1', c.caption)}
      <label class="f"><span>Caption line 2<span class="ms help" title="Worked out from the end date.">info</span></span><input id="slCap2" value="${esc(saleFinishes(c))}" readonly></label></div></div>
@@ -842,51 +836,14 @@ function renderSale(B, d) {
   };
   // The brands: a structural change redraws the tab (and the preview's grid), keeping the place on the page.
   const restructure = (sel) => { changed(); keepPlace(sel, () => { lastKey = ''; renderDp(); }); };
-  // Each brand's SKU, RRP and category (REQUIREMENTS.md item 42) live in c.brandDetails, keyed by the brand's item key:
-  // renaming a brand moves them to its new key; removing one drops them.
-  const detKey = (i) => M.itemKey(M.plainCopy(c.brands[i]));
-  const setDet = (i, patch) => {
-    const k = detKey(i);
-    if (!k) return;
-    const det = { ...M.brandDetailOf(c, c.brands[i]), ...patch };
-    const all = { ...(c.brandDetails || {}) };
-    if (det.sku || det.rrp !== null || (det.category && det.category !== 'Uncategorised')) all[k] = { sku: det.sku, rrp: det.rrp, category: det.category === 'Uncategorised' ? '' : det.category };
-    else delete all[k];
-    if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails;
-  };
-  const detErr = (i, msg) => { const e = $(`slDetErr${i}`); e.textContent = msg; e.hidden = !msg; };
-  c.brands.forEach((_, i) => {
-    $(`slB${i}`).oninput = (e) => edit(() => {
-      const before = detKey(i), det = c.brandDetails && c.brandDetails[before];
-      c.brands[i] = e.target.value;
-      const after = detKey(i);
-      if (det && before !== after && c.brandDetails) {
-        const all = { ...c.brandDetails };
-        delete all[before];
-        if (after && !all[after]) all[after] = det;
-        if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails;
-      }
-    });
-    $(`slSku${i}`).oninput = (e) => {
-      const msg = M.skuProblem(e.target.value);
-      detErr(i, msg);
-      if (!msg) edit(() => setDet(i, { sku: M.cleanSku(e.target.value) }));
-    };
-    $(`slRrp${i}`).oninput = (e) => {
-      const v = M.parseRrp(e.target.value);
-      detErr(i, Number.isNaN(v) ? 'RRP must be a dollar amount, like 19.99, or left empty.' : '');
-      if (!Number.isNaN(v)) edit(() => setDet(i, { rrp: v }));
-    };
-    $(`slCat${i}`).onchange = (e) => edit(() => setDet(i, { category: e.target.value }));
-  });
+  // A brand's stored SKU, RRP and category (c.brandDetails, from when sales were logged) are left as they are.
+  c.brands.forEach((_, i) => { $(`slB${i}`).oninput = (e) => edit(() => { c.brands[i] = e.target.value; }); });
   $('slBrands').querySelectorAll('.slbrand').forEach((row) => {
     const i = +row.dataset.b;
     row.querySelectorAll('.mv').forEach((b) => { b.onclick = () => { const j = i + +b.dataset.mv; [c.brands[i], c.brands[j]] = [c.brands[j], c.brands[i]]; restructure(`#slB${j}`); }; });
     row.querySelector('.del').onclick = () => {
       if (c.brands.length <= 1) return;
-      const k = detKey(i);
       c.brands.splice(i, 1);
-      if (k && c.brandDetails && c.brandDetails[k] && !c.brands.some((b) => M.itemKey(M.plainCopy(b)) === k)) { const all = { ...c.brandDetails }; delete all[k]; if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails; }
       restructure('#slAdd');
     };
   });
@@ -1032,7 +989,7 @@ function renderPromoMeta() {
 // ───────────────────────── Active / Inactive (this pharmacy) ─────────────────────────
 // The switch above the promotion's settings, on a saved pharmacy (not the master template, which has no screens) in
 // both views, for Sales Promos, Morning, Afternoon and their clones only (M.hasActiveSwitch: Closed promotes nothing
-// and Seasonal plays by its season's dates). Same state, same endpoint as the switch on Promo Performance's rows
+// and Seasonal plays by its season's dates). Same state, same endpoint as the switch on On your screens' rows
 // (REQUIREMENTS.md item 37).
 
 /** Save Active / Inactive for promotion `promotionId` of pharmacy `phId`, after any write already queued on that
@@ -1928,33 +1885,37 @@ $('apiRm').onclick = async () => {
   try { S.phApi = await Save.queue('phapi', () => api.removePhApiToken()); renderApi({ clearToken: true }); apiErr(''); } catch (e) { apiErr(e.message); }
 };
 
-// ── Transaction API (config-api/src/transaction-api.js): publishing logged sales, administrators only ──
-// The token is write-only: the server answers only whether one is saved and its last 4 characters.
+// ── Transaction API (config-api/src/transaction-api.js), administrators only ──
+// Sales are no longer logged here. The section shows only while sales logged before that still wait to be sent, so an
+// administrator can fix the address or token; it goes away once every one is sent or recorded as failed. The token is
+// write-only: the server answers only whether one is saved and its last 4 characters.
 function txErr(m) { $('txErr').textContent = m || ''; $('txErr').hidden = !m; }
 function txMsg(m, ok = false) { $('txMsg').textContent = m || ''; $('txMsg').hidden = !m; $('txMsg').classList.toggle('ok', !!ok); }
 function renderTx({ clearToken = false } = {}) {
   const a = S.txApi; if (!a) return;
+  $('txApiCard').hidden = !a.pending;
   if (document.activeElement !== $('txBase')) $('txBase').value = a.baseUrl || '';
   if (clearToken) $('txTok').value = '';
   const t = a.token || {};
   $('txTok').placeholder = t.set ? 'Paste a new token to replace it' : 'Paste token';
-  $('txState').innerHTML = t.set ? `<span class="dot" style="background:var(--ok)"></span>Token saved, encrypted · ••••${esc(t.last4)}` : '<span class="dot" style="background:var(--warn)"></span>No token saved: sales are not published';
+  $('txState').innerHTML = t.set ? `<span class="dot" style="background:var(--ok)"></span>Token saved, encrypted · ••••${esc(t.last4)}` : '<span class="dot" style="background:var(--warn)"></span>No token saved: these sales cannot be sent';
   $('txRm').hidden = !t.set;
   $('txSave').lastChild.textContent = t.set ? 'Replace token' : 'Save token';
   const n = a.pending || 0;
-  $('txPending').textContent = n ? `${n} sale${n === 1 ? '' : 's'} waiting to be sent. They are retried every 5 minutes.` : 'No sales waiting to be sent.';
-  $('txSend').hidden = !(n && t.set);
-  $('txVoids').checked = !!a.sendVoids;
+  $('txPending').textContent = `${n} sale${n === 1 ? '' : 's'} waiting to be sent.`;
+  $('txSend').hidden = !t.set;
 }
 async function loadTxApi() {
   try { S.txApi = await api.getTransactionApi(); renderTx({ clearToken: true }); txErr(''); } catch (e) { txErr(e.message); }
 }
+/** A refused write: when the last waiting sale was settled meanwhile (410), the section goes away. */
+function txFail(e) { if (e.status === 410) loadTxApi(); else txErr(e.message); }
 const txBase = () => $('txBase').value.trim();
 const txBaseOk = (u) => /^https:\/\/[^\s/]+/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)/.test(u);
 $('txBase').onchange = async () => {
   if (S.lock) return;
   const u = txBase(); if (!txBaseOk(u)) { txErr('Add the Transaction API address, starting with https://.'); return; }
-  try { S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ baseUrl: u })); renderTx(); txErr(''); txMsg(''); } catch (e) { txErr(e.message); }
+  try { S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ baseUrl: u })); renderTx(); txErr(''); txMsg(''); } catch (e) { txFail(e); }
 };
 $('txSave').onclick = async () => {
   if (S.lock) return;
@@ -1964,16 +1925,16 @@ $('txSave').onclick = async () => {
   try {
     S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ baseUrl: u, token: t }));
     $('txTok').value = ''; renderTx({ clearToken: true }); txErr(''); txMsg('');
-  } catch (e) { $('txTok').value = ''; txErr(e.message); }
+  } catch (e) { $('txTok').value = ''; txFail(e); }
 };
 $('txRm').onclick = async () => {
   if (S.lock) return;
-  try { S.txApi = await Save.queue('txapi', () => api.removeTransactionApiToken()); renderTx({ clearToken: true }); txErr(''); txMsg(''); } catch (e) { txErr(e.message); }
+  try { S.txApi = await Save.queue('txapi', () => api.removeTransactionApiToken()); renderTx({ clearToken: true }); txErr(''); txMsg(''); } catch (e) { txFail(e); }
 };
 $('txTest').onclick = async () => {
   if (S.lock) return;
   const b = $('txTest'); b.disabled = true; txErr(''); txMsg('Testing the connection…');
-  try { const r = await api.testTransactionApi(); txMsg(r.message, r.ok); if (!r.ok) { txMsg(''); txErr(r.message); } } catch (e) { txMsg(''); txErr(e.message); }
+  try { const r = await api.testTransactionApi(); txMsg(r.message, r.ok); if (!r.ok) { txMsg(''); txErr(r.message); } } catch (e) { txMsg(''); txFail(e); }
   b.disabled = false;
 };
 $('txSend').onclick = async () => {
@@ -1982,14 +1943,9 @@ $('txSend').onclick = async () => {
   try {
     const r = await api.sendPendingTransactions();
     S.txApi = r.settings; renderTx();
-    txMsg(`Sent ${r.sent}${r.failed ? `, ${r.failed} refused (see the Activity log)` : ''}${r.pending ? `, ${r.pending} still waiting` : ''}.`, !r.failed && !r.pending);
-  } catch (e) { txErr(e.message); }
+    txMsg(`Sent ${r.sent}${r.failed ? `, ${r.failed} refused` : ''}${r.pending ? `, ${r.pending} still waiting` : ''}.`, !r.failed && !r.pending);
+  } catch (e) { txFail(e); }
   b.disabled = false;
-};
-$('txVoids').onchange = async () => {
-  if (S.lock) return;
-  const on = $('txVoids').checked;
-  try { S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ sendVoids: on })); renderTx(); txErr(''); } catch (e) { $('txVoids').checked = !on; txErr(e.message); }
 };
 
 /**
@@ -2064,15 +2020,11 @@ async function main() {
     S.lock = lock;
     applyLock();
     hideGate();
-    // Everyone lands on the overview first. A store user (Retail Admin), and an administrator's ?store= link, land on
-    // that pharmacy's Promo Performance, as the store sees it; Manage promotions opens the editor below, unchanged.
-    // Records and the streak (item 40) are the store's own: an administrator's ?store= link shows neither.
-    await startPerformance(mine, { records: mineOnly });
+    openOverview([mine.id]);
     return;
   }
-  // An administrator lands on Brand Campaigns; Manage templates opens the template editor (openTemplates).
   hideGate();
-  await openBrandCampaigns();
+  openOverview();
 }
 
 /** The template editor's first pharmacy, as it has always opened: the pharmacy or master template last picked, else
@@ -2096,95 +2048,81 @@ function startPreview() {
   try { document.fonts.ready.then(() => { lastKey = ''; }); document.fonts.addEventListener('loadingdone', () => { lastKey = ''; }); } catch (e) {}
 }
 
-// ───────────────────────── Promo Performance (store users) ─────────────────────────
-// js/performance.js draws the page; here it is switched with the promotion editor. The editor loads the pharmacy
-// the first time it is opened (Manage promotions, or Edit promotion on one of them), not before.
+// ───────────────────────── On your screens ─────────────────────────
+// js/overview.js draws the page everyone lands on; here it is switched with the editor. A store user, and an
+// administrator's ?store= link, see the one store the editor is locked to; an administrator sees every store. The editor
+// loads the first time it is opened (Manage templates, or Edit on a row), and ← On your screens comes back.
 
-let perf = null, perfPharmacyId = null;
+let overview = null;
 const tabIcon = (p) => (isHours(p.id) ? 'schedule' : isOcc(p.id) ? 'celebration' : isSale(p.id) ? 'sell' : 'campaign');
 
-async function startPerformance(pharmacy, { records = false } = {}) {
-  perfPharmacyId = pharmacy.id;
-  perf = createPerformance({
-    api,
-    storeCode: pharmacy.storeCode,
+function openOverview(only = null) {
+  overview = createOverview({
+    stores: () => (only ? S.pharmacies.filter((p) => only.includes(p.id)) : S.pharmacies),
+    manyStores: !only,
     promotions: () => S.promotions,
-    // The editor's copy once it is open (it has the newest version), else the pharmacy as listed.
-    pharmacy: () => (S.cur && S.cur.id === perfPharmacyId ? S.cur : S.pharmacies.find((p) => p.id === perfPharmacyId)),
     templates: () => S.templates,
-    services: () => S.services,
-    onSetState: (promotionId, active) => savePromotionState(perfPharmacyId, promotionId, active),
     iconOf: tabIcon,
-    onManage: () => openEditor(null),
-    onEdit: (id) => openEditor(id),
-    records,
+    onLoad: reloadStates,
+    onSetState: savePromotionState,
+    onEdit: (storeId, promotionId) => openEditor(storeId, promotionId).catch(Save.fail),
   });
-  showPerformance();
-  await perf.refresh();
+  showOverview();
 }
 
-function showPerformance() {
-  $('app').hidden = true;
-  document.title = $('pageTitle').textContent = 'Promo Performance';
-  $('titleInfo').hidden = false; $('perfBack').hidden = true;
-  perf.show();
-}
-
-async function openEditor(promotionId) {
-  perf.hide();
-  document.title = $('pageTitle').textContent = 'Display Promotions';
-  $('titleInfo').hidden = true; $('perfBack').hidden = false;
-  $('app').hidden = false;
-  if (!S.cur) { await selectPharmacy(perfPharmacyId); startPreview(); }
-  if (promotionId && S.promotions.some((p) => p.id === promotionId)) selectPromo(promotionId);
-  else requestAnimationFrame(() => { fit(); lastKey = ''; });
-  scrollTo(0, 0);
-}
-
-$('perfBack').onclick = async () => {
-  if (!perf) return;
-  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
-  showPerformance();
-  scrollTo(0, 0);
-  perf.refresh();
-};
-
-// ───────────────────────── Brand Campaigns (administrators) ─────────────────────────
-// js/brand-campaigns.js draws the page; here it is switched with the template editor. An administrator (not on a
-// ?store= link) lands here; Manage templates opens the editor, which loads its pharmacy the first time it is opened,
-// and the editor's ← Brand Campaigns comes back (as a store user's ← Promo Performance does).
-
-let brands = null;
-
-async function openBrandCampaigns() {
-  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
-  if (!brands) {
-    brands = createBrandCampaigns({ api, pharmacies: () => S.pharmacies, promotions: () => S.promotions, templates: () => S.templates });
+/** The stores as they are now on the server: their switches and names, stores added or deleted elsewhere. An answer
+ *  older than what this page saved meanwhile is ignored; the editor's open copy keeps its own content and version, so an
+ *  edit in progress is never touched. */
+async function reloadStates() {
+  await Save.flush();
+  const fresh = await api.listPharmacies();
+  if (!S.lock) S.pharmacies = S.pharmacies.filter((p) => (S.cur && S.cur.id === p.id) || fresh.some((r) => r.id === p.id));
+  for (const rec of fresh) {
+    const row = S.pharmacies.find((p) => p.id === rec.id);
+    if (!row) { S.pharmacies.push(rec); continue; }
+    if ((rec.version || 0) < (row.version || 0)) continue;
+    Object.assign(row, rec);
+    for (const r of [row, S.cur && S.cur.id === rec.id ? S.cur : null]) {
+      if (!r) continue;
+      if (rec.promotionStates) r.promotionStates = rec.promotionStates; else delete r.promotionStates;
+    }
   }
+}
+
+function showOverview() {
   $('app').hidden = true;
-  document.title = $('pageTitle').textContent = 'Brand Campaigns';
-  $('bcInfo').hidden = false; $('bcBack').hidden = true;
-  brands.show();
+  document.title = $('pageTitle').textContent = 'On your screens';
+  $('ovInfo').hidden = false; $('ovBack').hidden = true;
+  overview.show();
   scrollTo(0, 0);
-  await brands.refresh();
 }
 
-async function openTemplates() {
-  // A card left open is saved first; if it can't be, the page stays with its message.
-  if (brands && brands.editing && !(await brands.done())) return;
-  if (brands) brands.hide();
-  document.title = $('pageTitle').textContent = 'Pharmacy Screen Template';
-  $('bcInfo').hidden = true; $('bcBack').hidden = false;
+/** The editor, on a store's promotion (Edit) or as it was last (Manage templates). */
+async function openEditor(storeId, promotionId) {
+  overview.hide();
+  document.title = $('pageTitle').textContent = S.lock ? 'Display Promotions' : 'Pharmacy Screen Template';
+  $('ovInfo').hidden = true; $('ovBack').hidden = false;
   $('app').hidden = false;
-  if (!S.cur) await loadEditor();
-  else requestAnimationFrame(() => { fit(); lastKey = ''; });
+  if (storeId ? !S.cur || S.cur.id !== storeId : !S.cur) {
+    const one = storeId || (S.lock && S.pharmacies.find((p) => p.storeCode === S.lock).id);
+    try {
+      if (one) { await selectPharmacy(one); startPreview(); } else await loadEditor();
+    } catch (e) { showOverview(); throw e; } // never the editor on another store than the one asked for
+  }
+  if (promotionId && S.promotions.some((p) => p.id === promotionId)) {
+    if ($('contentView').hidden) $('setBtn').click(); // left on Settings
+    selectPromo(promotionId);
+  }
+  renderActiveSwitch(); // it may have changed on the overview
+  requestAnimationFrame(() => { fit(); lastKey = ''; });
   scrollTo(0, 0);
 }
 
-$('bcManage').onclick = () => openTemplates().catch(Save.fail);
-$('bcBack').onclick = async () => {
-  await openBrandCampaigns();
-  $('bcManage').focus();
+$('ovBack').onclick = async () => {
+  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
+  showOverview();
+  $('ovManage').focus();
+  await overview.refresh();
 };
 
 /** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
@@ -2204,13 +2142,9 @@ function applyLock() {
 
 // Hook for the editor's end-to-end tests.
 window.pharmacyAdmin = {
-  // Ready once the editor has a pharmacy, or once the overview it opened on (Promo Performance, or an administrator's
-  // Brand Campaigns) has loaded.
-  get ready() { return !!S.cur || !!(perf && perf.ready) || !!(brands && brands.ready); },
-  get view() { return perf && !$('perfView').hidden ? 'performance' : brands && !$('bcView').hidden ? 'brand-campaigns' : 'editor'; },
-  get brandCampaigns() { return brands ? brands.state : null; },
-  get performance() { return perf ? perf.state : null; },
-  get results() { return perf ? perf.results.state : null; },
+  // Ready once the overview it opens on is drawn.
+  get ready() { return !!(overview && overview.ready); },
+  get view() { return overview && !$('ovView').hidden ? 'overview' : 'editor'; },
   state: S, flush: () => Save.flush(), pending: () => Save.pending(),
 };
 

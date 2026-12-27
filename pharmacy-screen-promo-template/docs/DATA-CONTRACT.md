@@ -363,7 +363,7 @@ It is written only by `PUT /api/admin/pharmacies/{id}/promotions/{promotionId}/s
 `promotionState: {before, after}`. A promotion with no entry is Active, except one with `"startsInactive": true` (every
 promotion an administrator creates over the API; the seeded launch promotions don't have it), which is Inactive until
 the pharmacy switches it on. Only Sales Promos, Morning, Afternoon and promotions on their templates have a switch in the
-editor and on Promo Performance; an entry for Closed or Seasonal (opening-hours or seasonal template) is ignored.
+editor and on On your screens; an entry for Closed or Seasonal (opening-hours or seasonal template) is ignored.
 Nothing reads screens or schedules for it, and it is not published to a screen.
 
 Tokens set by hand: a pharmacy's optional `"tokens": { "<token name>": "<text>" }` (section 3, "Set by hand");
@@ -435,15 +435,23 @@ Its `schedules` (`[{id, mode, timeRange, start, end, repeat}]`) are this locatio
 app manages them; `schedulesManagedBy: "ph-core"` stands in their place when Personalisation Hub Core does
 ([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → On the screen).
 
-### Promo Performance (brand campaigns, enquiry and sale taps)
+### Logged history (brand campaigns, enquiries and sales until 28 Dec 2026)
 
-Staff tap **Log an enquiry** or **Log a sale** whenever a customer asks about, or buys, something the screens
-promote: a head-office brand campaign, or a service or brand the pharmacy's own active promotions feature
-(REQUIREMENTS.md item 38). Never a promotion itself: the promotion is only the vehicle. Only counts are kept: no
-product, quantity or dollar value. Screens, stores and scheduling stay in Personalisation Hub; nothing here is
-published to a screen.
+Until 28 Dec 2026 store staff logged enquiries and sales by hand (Promo Performance) and head office managed brand
+campaigns here. That has ended (REQUIREMENTS.md item 47): performance is monitored through the Transaction API and read
+in Personalisation Hub. **Nothing new is accepted**: every one of these answers `410` with
+`{"error": {"code": "retired", "message": "…"}}` to a signed-in caller who could use it before, and stores nothing:
 
-Brand campaign (`GET /api/admin/brand-campaigns`; written by HQ administrators only, read-only for store users):
+| Refused | |
+|---|---|
+| `POST /api/admin/promo-taps`, `POST /api/admin/promo-taps/undo` | Logging and undoing an enquiry or sale |
+| `POST /api/admin/brand-campaigns`; `PATCH`, `PUT`, `DELETE /api/admin/brand-campaigns/{id}`; `PUT`, `DELETE …/thumbnail` | Creating, changing and removing a brand campaign |
+
+**The stored history is kept** (`brandCampaigns`, `promoTaps`, `promoTapCounts`, the audit log and the thumbnails in the
+media bucket), on Firebase and AWS. No page of the editor reads it. The read routes below stay for an administrator (a
+store user: their own store only). The one thing still written is a waiting sale's `publish` status (section 5a).
+
+Brand campaign (`GET /api/admin/brand-campaigns`), as last saved:
 
 ```json
 {
@@ -461,22 +469,19 @@ Brand campaign (`GET /api/admin/brand-campaigns`; written by HQ administrators o
 }
 ```
 
-`brand` (≤ 80 characters) and `campaign` (≤ 160) are required; `thumbnailLabel` (≤ 24) and `thumbnailHeadline`
-(≤ 60) draw the text thumbnail shown when there is no image; plain text on one line. `thumbnail` is `null` until
-an image is uploaded (`PUT …/thumbnail`, exactly 330 × 400 px). `sku`, `rrp` and `category` (REQUIREMENTS.md item 42):
-one SKU, `""` when none (letters, digits, `.`, `_` and `-`, stored upper-cased, ≤ 40, never starting `PHS-`), the RRP
-in dollars to the cent or `null` (`"$19.99"` is accepted on write), and one of `Antifungals`, `Sun care`, `Skincare`,
-`Vitamins`, `Oral care`, `Cough and cold`, `Pain relief`, `Uncategorised`, or `""` (shown as Uncategorised). A SKU
-is optional to save; a campaign without one shows "No SKU" and its sales cannot be matched.
+`thumbnailLabel` and `thumbnailHeadline` drew the text thumbnail when there was no image; `thumbnail` is `null` or a
+330 × 400 px image. `sku` is `""` when it had none, `rrp` dollars to the cent or `null`, `category` one of the list in
+`config-api/src/sku.js` or `""`.
 
-A Sales Promos brand's SKU, RRP and category are in the pharmacy's sale copy, keyed by the brand key (below):
+A Sales Promos brand's SKU, RRP and category, set before the editor's inputs for them were removed, stay in the
+pharmacy's sale copy, keyed by the brand key (below):
 `content.<promotion id>.sale.brandDetails = { "natio": { "sku": "NAT-200", "rrp": 24.95, "category": "Skincare" } }`,
-checked as above when the copy is saved. A library service (`GET /api/admin/services`) has `sku`: our own, `PHS-` and a
+still accepted and checked when the copy is saved, never shown and never used by a screen. A library service (`GET /api/admin/services`) has `sku`: our own, `PHS-` and a
 short code (`PHS-FLU-VACC`, ≤ 32), unique, given by an administrator when the service is created or made from its
 label, and never changed afterwards (an update with a different `sku` is refused, 400; one stored before SKUs may be
 given one once).
 
-Tap event (`POST /api/admin/promo-taps`; the server adds `at`, `userId` and the Sydney `day`):
+Tap event (`promoTaps/{id}`; `day` is the Sydney day):
 
 ```json
 { "storeCode": "VIC-MP-001", "promoKind": "service", "itemId": "seed-service-bp", "name": "Blood pressure checks",
@@ -485,33 +490,23 @@ Tap event (`POST /api/admin/promo-taps`; the server adds `at`, `userId` and the 
   "at": "2026-12-04T01:15:00.000Z", "userId": "ph-store-1" }
 ```
 
-Every event carries `sku`, `rrp` and `category` as at the tap (`null` where there is none), so a later edit never
-rewrites history: a brand campaign's are read from the campaign and a library service's from the library (its
-category, no RRP) on the server, whatever the browser sends; a pharmacy brand's are sent with the tap from its
-`brandDetails` (`sku`, `rrp`, `category`) and kept when they check out. A tap is never refused over them. The
-counters keep them, as at the item's last tap, and `promo-totals` and `promo-series` rows carry them (a current brand
-campaign's as it is now).
+Every event carries `sku`, `rrp` and `category` as at the tap (`null` where there was none). `promo-totals` and
+`promo-series` rows carry them too, as at the item's last tap (a current brand campaign's as last saved).
 
 `promoKind` and `itemId`:
 
-| `promoKind` | `itemId` | Sent with it |
+| `promoKind` | `itemId` | Also on the event |
 |---|---|---|
-| `brandCampaign` | the brand campaign's id | nothing else (404 if the campaign does not exist) |
-| `service` | the library service's id (a slot's `svc`, else the library service with the slot's label), else `custom-<label key>` | `name` (≤ 80, plain text) and `featuredIn` |
+| `brandCampaign` | the brand campaign's id | `name`, the brand |
+| `service` | the library service's id (a slot's `svc`, else the library service with the slot's label), else `custom-<label key>` | `name` and `featuredIn` |
 | `brand` | the brand key: the Sales Promos brand name without accents, lower case, runs of other characters as one hyphen (`"Natio"` → `natio`) | `name` and `featuredIn` |
 
-`featuredIn` is sent as the ids (1–12) of the pharmacy's active promotions featuring the item at the moment of the
-tap; the server keeps those that are promotions, as `{id, name}`, and refuses a tap with none (400). The name and
-promotions are stored with the event and, as at the item's last tap, in the store's counters, so a renamed or no
-longer featured item keeps its history. A store may have counts for at most 300 services and brands (409 beyond).
-`promoKind: "own"` (a tap against a promotion, before item 38) is refused (400); its earlier counts stay and are
-read back as history. A store user may write only for their own store codes. **Undo last**
-(`POST /api/admin/promo-taps/undo`, `{storeCode, promoKind, itemId, kind}`) takes back that store's most recent tap
-of that `kind` for that item made today, or does nothing. Since item 43 nothing is deleted: the counters and records
-come down as before, the tap's event is kept with `undoneAt` and `undoneBy` (and `undoId`), and an undo event is
-added: `{storeCode, promoKind, itemId, name?, featuredIn?, sku, rrp, category, group?, kind: "undo", undoes: <the
-tap's id>, undoneKind: "enquiry" | "sale", at, day, userId, userEmail?}`. The answer carries `undoId`. Every new tap
-also keeps `userEmail` (the sign-in's email, when it has one) and a brand campaign tap its `name` (the brand).
+`featuredIn` is the pharmacy's active promotions featuring the item at the moment of the tap, as `{id, name}`.
+`promoKind: "own"` is a tap against a promotion itself, from before item 38. An undone tap keeps its event, marked
+`undoneAt`, `undoneBy` and `undoId`, and has an undo event: `{storeCode, promoKind, itemId, name?, featuredIn?, sku, rrp,
+category, group?, kind: "undo", undoes: <the tap's id>, undoneKind: "enquiry" | "sale", at, day, userId, userEmail?}`.
+`group` is the promotion a sale counted towards for records: `brandCampaigns`, `salesPromos`, `morning` or `afternoon`
+(a service in both: Morning before 12:00 Sydney time), or none.
 
 **Activity log** (`GET /api/admin/promo-activity?storeCode=<code>|all&from=&to=&event=all|sale|enquiry|undo&promo=all|brandCampaigns|salesPromos|morning|afternoon&offset=&limit=`,
 or `all=1` for every row; administrators only, 403 for anyone else): every tap and undo event, newest first, on
@@ -523,15 +518,7 @@ itemId, name, sku, category, promotion: "Brand campaigns"|"Sales Promos"|"Mornin
 promotion's name>, group, loggedBy}`. It reads the newest 50,000 events at most; `truncated` says when there were
 more.
 
-The answer to a tap is `{event, counts, records, streak}` (REQUIREMENTS.md item 40). The event also carries `group`,
-the promotion its sale counts towards for records: `brandCampaigns` (a brand campaign), `salesPromos` (a Sales Promos
-brand), `morning` or `afternoon` (a service: the one of the two featuring it, or the one running at the tap when both
-do, Morning before 12:00 Sydney time), or none (a service only another promotion features). `records` lists what a
-sale newly set, the week first: `[{ "group": "morning", "name": "Morning", "period": "day", "count": 3, "best": 2 }]`
-(only against an earlier best of at least 1, once per promotion per day or week); `streak` is `{ "days": 5 }`.
-
-Records (`GET /api/admin/promo-records?storeCode=<code>`, the Results tab's Your records; a store user only their own
-store): per promotion in that order, the best day and best week (Monday to Sunday, Sydney) of sales, today and this
+Records (`GET /api/admin/promo-records?storeCode=<code>`, a store user only their own store): per promotion in that order, the best day and best week (Monday to Sunday, Sydney) of sales, today and this
 week included, and whether a record was set this week; and the logging streak, days in a row with an enquiry or sale
 (today counts once something is logged today; 0 once a whole day is missed).
 
@@ -585,16 +572,15 @@ reads only their own (another store's code: 403).
 
 With `byStore=1` the answer also carries `byStore: [{storeCode, rows}]`: for each store read, that store's own rows
 (same shape as `rows`; a service's or brand's `name` and `featuredIn` as at its last tap at that store), only those with
-an enquiry or sale to date. (Brand Campaigns read it until item 41; its Results tab now reads the series below.)
+an enquiry or sale to date.
 
-Series (`GET /api/admin/promo-series?storeCode=<code>|all&from=YYYY-MM-DD&to=YYYY-MM-DD&metric=sale|enquiry`, the
-Results tab, REQUIREMENTS.md item 39): per-day counts of one `metric` (default `sale`) per item for `from`…`to` (at most
+Series (`GET /api/admin/promo-series?storeCode=<code>|all&from=YYYY-MM-DD&to=YYYY-MM-DD&metric=sale|enquiry`): per-day counts of one `metric` (default `sale`) per item for `from`…`to` (at most
 28 Sydney days; default the last 14 days to today; `to` no later than today) and for the previous range of the same
 length (`previousDays`, aligned day for day). One series per current brand campaign (zeros until tapped) and per removed
 campaign, service and brand with an enquiry or sale in either range, named as at its last tap; promotion-level history
 is never a series. Each series also has `storeCount`: how many of the stores read logged it (an enquiry or a sale) in
-either range, which Brand Campaigns' Results shows as "N of M" pharmacies (item 41). `summary` has enquiries and sales
-together for both ranges per kind (the Results tiles). The
+either range. `summary` has enquiries and sales
+together for both ranges per kind. The
 counters keep each store's last 56 days by day, so a day older than `keptFrom` reads 0. Store scope as for Totals.
 
 ```json
@@ -625,11 +611,12 @@ counters keep each store's last 56 days by day, so a day older than `keptFrom` r
 | Sent | Only to PH as `x-api-key`, never to a screen, a browser or a log |
 | Audit | Every save, replace and remove: actor and last 4 only |
 
-## 5a. PH Transaction API (publishing logged sales)
+## 5a. PH Transaction API (sales logged before 28 Dec 2026)
 
-Every sale staff log (a brand campaign, a pharmacy brand or a service) is published to the existing PH Transaction
-API (Confluence "Transaction API - API Design", PHP-12141), so PH Core can match it to campaign playback data by
-SKU. Nothing changes in PH Core. `config-api/src/transaction-api.js`.
+Sales staff logged by hand were published to the PH Transaction API (Confluence "Transaction API - API Design",
+PHP-12141), matched to campaign playback by SKU. Logging has ended (REQUIREMENTS.md item 47), so **no sale is ever added
+to the outbox**. The ones still waiting in it are settled, each sent or recorded as failed, and the sender then has
+nothing left to do. `config-api/src/transaction-api.js`.
 
 **Call**: `POST {address}/transactions-api/v1/transactions`, `Authorization: Bearer <Transaction Ingest token>`,
 body `{"transactions": [ … ]}`, 1 to 100 per call, idempotent per `transaction_id`. **One transaction per sale**:
@@ -658,14 +645,12 @@ body `{"transactions": [ … ]}`, 1 to 100 per call, idempotent per `transaction
 | `items[0]` | `item_type` `SALE`; `sku` the one SKU of the brand campaign, pharmacy brand or service as at the tap; `name` the brand or service name; `quantity` 1; `offer_price_minor_units` 0; `rrp_price_minor_units` only when an RRP is set (cents) |
 | Totals | All 0, flat (as built) and as `totals` (as in the design's request body); the API ignores fields it does not know |
 
-Never sent: `campaign_id` (matching is by SKU), staff or customer fields, **enquiries**, and a **RETURN**: an undo is
-a correction. **A sale with no SKU is not sent** (status `skipped`, flagged in the Activity log).
+Never sent: `campaign_id` (matching is by SKU), staff or customer fields, enquiries, and a RETURN.
 
-**Delivery**: the transaction is written to an outbox row (`txOutbox/{tapEventId}`) in the same transaction as the
-tap, so a stored sale always has its publish record. The tap's answer waits up to 4 s for a first attempt; the rest
-is sent by a scheduled drain every 5 minutes (Firebase `pharmacyScreenTransactionOutbox`; AWS an EventBridge rule on
-`ConfigApi`) or an administrator's **Send pending now**. Rows are claimed with a 2-minute lease, so two drains never
-send one at once.
+**Delivery**: a waiting sale is an outbox row (`txOutbox/{tapEventId}`) holding the transaction as it was logged. A
+scheduled drain every 5 minutes (Firebase `pharmacyScreenTransactionOutbox`; AWS an EventBridge rule on `ConfigApi`), or
+an administrator's **Send pending now**, sends what is due. Rows are claimed with a 2-minute lease, so two drains never
+send one at once. With an empty outbox a drain is one read and calls nothing.
 
 | Answer | Outcome |
 |---|---|
@@ -675,25 +660,23 @@ send one at once.
 | No answer, timeout (8 s), `429`, `5xx`, or the sale missing from `results` | `pending`, retried |
 | `401` / `403` (the token was refused) | `pending`, retried (the token may be replaced) |
 | Any other `4xx` | `failed`, not retried |
+| Not sent at all: no token or address is saved, or the token cannot be decrypted | `pending`, retried (a token may be saved) |
 
-Retries back off 1, 2, 4 … minutes, at most an hour apart; after 30 attempts (about a day) the sale is `failed`.
+Retries back off 1, 2, 4 … minutes, at most an hour apart; after 30 attempts (about a day) the sale is `failed`, with the
+last reason. So every waiting sale ends as `sent` or `failed`; none is dropped, and its tap event stays.
 
-**Status on the tap event** (`promoTaps/{id}.publish`, and on each Activity log row as `publish`):
+**Status on the tap event** (`promoTaps/{id}.publish`, and `publish` on each `GET /api/admin/promo-activity` row):
 `{status, reason?, code?, apiEventId?, duplicate?, attempts?, nextAttemptAt?, op?, at}`, `status` one of `pending`,
-`sent`, `failed`, `skipped` (no SKU), `cancelled` (undone before it was sent: never sent), `off` (no token saved when
-the sale was logged: not sent) or, on an undo event, `not-corrected`.
+`sent`, `failed`, and from when sales were logged: `skipped` (no SKU), `cancelled` (undone before it was sent), `off` (no
+token saved at the time) or, on an undo event, `not-corrected` (the sale had already been sent). An undo event with
+`op: "void"` still waiting (only where `sendVoids` was switched on) is settled the same way.
 
-**Undo**: undoing a sale still pending cancels it. Undoing a sale already sent does not correct it in the Transaction
-API until the API supports voids (Staff Kanban PH-311): the undo event's status is `not-corrected` and the Activity
-log reads Undo (error). With **sendVoids** switched on in Settings (off by default) the undo instead queues a void
-(`POST {address}/transactions-api/v1/transactions/void`, `{"voids": [{"transaction_id", "store_code", "voided_at",
-"reason": "STAFF_UNDO"}]}`, provisional until PH-311 fixes the contract) on the same outbox.
-
-**Settings** (administrators only; `config-api`):
+**Settings** (administrators only; `config-api`). Admin → Settings shows them only while `pending` is above 0. With
+nothing waiting, `PUT`, `test` and `send-pending` answer `410 retired`; reading, and removing the token, always work.
 
 | Route | |
 |---|---|
-| `GET /api/admin/settings/transaction-api` | `{baseUrl, baseUrlIsDefault, defaultBaseUrl, token: {set, last4?, setAt?, setBy?}, sendVoids, secretStore, pending, version, updatedAt}` |
+| `GET /api/admin/settings/transaction-api` | `{baseUrl, baseUrlIsDefault, defaultBaseUrl, token: {set, last4?, setAt?, setBy?}, sendVoids, secretStore, pending, retired, version, updatedAt}`; `retired` is true when nothing is waiting |
 | `PUT /api/admin/settings/transaction-api` | `{baseUrl?, token?, sendVoids?}`: a token sets or replaces it. The address must be https on a host `PS_TRANSACTION_API_ALLOWED_HOSTS` allows (`400 host-not-allowed`) |
 | `DELETE /api/admin/settings/transaction-api/token` | Removes the token |
 | `POST /api/admin/settings/transaction-api/test` | `GET {address}/transactions-api/ping`, then an empty batch with the token (`400` = the token is accepted, `401` = refused): `{ok, step, message}` |
@@ -746,7 +729,8 @@ the config API's role may use the key only with that encryption context, so it c
 The schedule endpoints' errors are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Validation and errors.
 
 400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` (built-in templates), 404
-`not-found` / `unknown-promo`, 405, 409 `duplicate-store-code` / `duplicate-promo-id` / `version-conflict`,
+`not-found` / `unknown-promo`, 405, 410 `retired` (logging and brand campaign
+writes, section 4; Transaction API settings once nothing waits, section 5a), 409 `duplicate-store-code` / `duplicate-promo-id` / `version-conflict`,
 413 `too-large`, 415 `unsupported-media-type`; 409 `managed-in-personalisation-hub` for a logo upload on a
 pharmacy whose logo comes from Personalisation Hub (`phFields` includes `logo`). On AWS, a promotion or template edit that would republish more
 than about 90 pharmacies in one transaction is refused with `too-many-writes` before anything is written.

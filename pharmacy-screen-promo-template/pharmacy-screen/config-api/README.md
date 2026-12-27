@@ -23,14 +23,16 @@ space without overlapping: the proxy serves `/api/settings/**` and
 config-api/
   index.js                    Cloud Functions (2nd gen) entry: pharmacyScreenConfigApi, Download MP4's
                               worker pharmacyScreenVideoWorker (a Cloud Tasks queue function) and
-                              pharmacyScreenTransactionOutbox (every 5 minutes: sales still to publish)
+                              pharmacyScreenTransactionOutbox (every 5 minutes: the last sales still to send)
   src/api.js                  routes + HTTP behaviour, framework-neutral
   src/http.js                 Node / Cloud Functions request adapter
   src/service.js              every read and write (transactions, publishing, audit)
   src/validate.js             input checks and normalising
-  src/transaction-api.js      publishing logged sales to the PH Transaction API (REQUIREMENTS.md item 44): the
-                              settings (write-only token, Test connection), the outbox in the tap's transaction,
-                              sending with retry and backoff, undo (never a RETURN; voids behind sendVoids)
+  src/promo-performance.js    the stored history of brand campaigns, enquiries and sales, read only (REQUIREMENTS.md
+                              item 47)
+  src/transaction-api.js      settling the sales still waiting for the PH Transaction API (items 44 and 47): the
+                              settings (write-only token, Test connection), sending with retry and backoff until the
+                              outbox is empty
   src/secret-store.js         the Transaction API token's envelope encryption (twin of ../ph-proxy/src/secret-store.js)
   src/schedules/              a location's schedules for a template (../../docs/SCHEDULE-CONTRACT.md):
     contract.js               the schedule object, its checks, and which templates can have schedules
@@ -167,10 +169,8 @@ and `pharmacyScreen/media/backgrounds/{templateId}/{orientation}-…`, named by
 content hash. A replaced or deleted object is removed once no record points
 at it (a cloned template shares its source's backgrounds until one is
 replaced). Logos: PNG or WebP, up to 2 MB. Backgrounds: PNG, JPEG or WebP,
-up to 5 MB. Brand campaign thumbnails (`pharmacyScreen/media/brand-campaigns/{id}/…`):
-PNG, JPEG or WebP, exactly 330 × 400 px (read from the file's header), up to 2 MB (the editor crops and resizes any
-photo to a 330 × 400 JPEG before upload, so a real upload is ~50–100 KB); replaced, cleared or
-removed with the campaign, the old object is deleted. SVG is refused. The file's bytes must match its type.
+up to 5 MB. Brand campaign thumbnails uploaded
+before 28 Dec 2026 stay under `pharmacyScreen/media/brand-campaigns/{id}/…`. SVG is refused. The file's bytes must match its type.
 
 ### Published screen config
 
@@ -248,17 +248,15 @@ code.
 | GET, POST | `/api/admin/services` | list (store users too; each with its `sku`, item 42) / create (administrators; `sku` optional: `PHS-` and a short code, unique, else made from the label) |
 | GET, PATCH, PUT, DELETE | `/api/admin/services/{id}` | read / update (the `sku` never changes: a different one is refused, 400) / delete |
 | GET | `/api/admin/audit?limit=&entity=&entityId=` | newest first, up to 500 |
-| GET, POST | `/api/admin/brand-campaigns` | Promo Performance: list (by `sortOrder`, then brand; store users too) / create `{brand, campaign, thumbnailLabel?, thumbnailHeadline?, sku?, rrp?, category?, sortOrder?}` (no `sortOrder`: after the last one; `sku`, `rrp` and `category` as in REQUIREMENTS.md item 42, `src/sku.js`) |
-| GET, PATCH, PUT, DELETE | `/api/admin/brand-campaigns/{id}` | read (store users too) / update / remove (its tap history is kept; its thumbnail is deleted) |
-| PUT, DELETE | `/api/admin/brand-campaigns/{id}/thumbnail` | upload (raw 330 × 400 PNG, JPEG or WebP body) / clear |
-| POST | `/api/admin/promo-taps` | store users and HQ: log a tap `{storeCode, promoKind: "brandCampaign"\|"service"\|"brand", itemId, kind: "enquiry"\|"sale"}`, plus `name` and `featuredIn` (ids of the active promotions featuring it) for a service or brand, and `sku`, `rrp` and `category` for a pharmacy brand (a brand campaign's and a library service's are read on the server; the event keeps all three as at the tap, item 42) → `201 {event, counts, records, streak: {days}}`: the event also carries `group`, the promotion its sale counts towards for records (`brandCampaigns`, `salesPromos`, `morning` or `afternoon`; none for a service only another promotion features), and `records` lists what a sale newly set (REQUIREMENTS.md items 38 and 40; docs/DATA-CONTRACT.md → Promo Performance). Never against a promotion: `promoKind: "own"` is refused (400). `storeCode` may be left out by a store user with one store. 403 for another store, 404 for an unknown campaign or store code, 400 for a service or brand no promotion features, 409 past 300 services and brands per store |
-| POST | `/api/admin/promo-taps/undo` | `{storeCode, promoKind, itemId, kind}`: takes back the store's most recent tap of that `kind` for that item, today (Sydney) only → `{undone: {id, …} \| null, undoId, counts}`; the tap's event is kept (marked `undoneAt`) and an undo event `{kind: "undo", undoes}` is added (REQUIREMENTS.md item 43); nothing to undo is a no-op (`undone: null`) |
-| GET | `/api/admin/promo-totals?storeCode=<code>\|all` | enquiries and sales per item: `{storeCode, stores, timeZone, today, weekStart, rows: [{promoKind, itemId, name, detail?, featuredIn?, removed, today, week, toDate}], summary: {brandCampaign, service, brand, pharmacy, legacyPromotion}}`, each count `{enquiry, sale}`; `legacyPromotion` rows are the promotion-level counts from before item 38 (history only). Today and This week (from Monday) are Australia/Sydney days. HQ: one store or all; a store user: their own store(s) only. `&byStore=1` adds `byStore: [{storeCode, rows}]`, each store's own rows with any enquiry or sale to date (no admin page asks for it now: HQ's Brand Campaigns page read it until item 41, and its Results tab reads `promo-series`) |
-| GET | `/api/admin/promo-series?storeCode=<code>\|all&from=&to=&metric=sale\|enquiry` | the Results tabs (REQUIREMENTS.md items 39 and 41): per-day counts of `metric` per item for `from`…`to` (Sydney days, at most 28, default the last 14 to today) and the previous range of the same length: `{storeCode, stores, timeZone, today, metric, from, to, previousFrom, previousTo, keptFrom, days, previousDays, series: [{promoKind, itemId, name, detail?, featuredIn?, removed, current, previous, total, previousTotal, storeCount}], summary: {brandCampaign, service, brand, pharmacy: {current, previous}}}` (docs/DATA-CONTRACT.md → Promo Performance). Store scope as promo-totals (another store: 403); 400 for a bad day, metric or a range over 28 days |
-| GET | `/api/admin/promo-records?storeCode=<code>` | Your records on the Results tab (REQUIREMENTS.md item 40): `{storeCode, timeZone, today, weekStart, streak {days, from, loggedToday}, records [{group, name, today, week, bestDay, bestWeek, recordThisWeek}]}` for Brand campaigns, Sales Promos, Morning and Afternoon (sales only; a week is Monday to Sunday, Sydney). A store user only their own store. A tap's answer also carries `records` (what that sale newly set) and `streak {days}` |
-| GET | `/api/admin/promo-activity?storeCode=<code>\|all&from=&to=&event=&promo=&offset=&limit=` | HQ's Activity log (REQUIREMENTS.md item 43), administrators only: every tap and undo event, newest first, on Sydney days `from`…`to` (default the last 3 days, at most 92), filtered by `event` (`all`\|`sale`\|`enquiry`\|`undo`) and `promo` (`all`\|`brandCampaigns`\|`salesPromos`\|`morning`\|`afternoon`), paged (`limit` 1–200, default 25; `all=1` every row, for the Excel export) → `{total, truncated, rows: [{id, at, date, time, storeCode, pharmacy, event, undone?, undoes?, name, sku, category, promotion, group, loggedBy, publish?}], …}`; `publish` is a sale's (or an undo's) Transaction API status (item 44) |
-| GET | `/api/admin/settings/transaction-api` | The PH Transaction API settings (item 44), administrators only: `{baseUrl, baseUrlIsDefault, defaultBaseUrl, token: {set, last4?, setAt?, setBy?}, sendVoids, secretStore, pending, version, updatedAt}`. The token is never returned |
-| PUT | `/api/admin/settings/transaction-api` | `{baseUrl?, token?, sendVoids?}`: save the address (https, a host `PS_TRANSACTION_API_ALLOWED_HOSTS` allows), set or replace the token (envelope-encrypted; audit-logged with its last 4), switch voids on or off |
+| GET | `/api/admin/brand-campaigns`, `/api/admin/brand-campaigns/{id}` | logged history, store users too: the brand campaigns as last saved (by `sortOrder`, then brand) |
+| POST, PATCH, PUT, DELETE | `/api/admin/brand-campaigns…`, `…/{id}`, `…/{id}/thumbnail` | `410 retired`: brand campaigns are no longer managed here (REQUIREMENTS.md item 47) |
+| POST | `/api/admin/promo-taps`, `/api/admin/promo-taps/undo` | `410 retired`: enquiries and sales are no longer logged here (store users and HQ) |
+| GET | `/api/admin/promo-totals?storeCode=<code>\|all` | logged history: enquiries and sales per item: `{storeCode, stores, timeZone, today, weekStart, rows: [{promoKind, itemId, name, detail?, featuredIn?, removed, today, week, toDate}], summary: {brandCampaign, service, brand, pharmacy, legacyPromotion}}`, each count `{enquiry, sale}`; `legacyPromotion` rows are the promotion-level counts from before item 38 (history only). Today and This week (from Monday) are Australia/Sydney days. HQ: one store or all; a store user: their own store(s) only. `&byStore=1` adds `byStore: [{storeCode, rows}]`, each store's own rows with any enquiry or sale to date |
+| GET | `/api/admin/promo-series?storeCode=<code>\|all&from=&to=&metric=sale\|enquiry` | logged history: per-day counts of `metric` per item for `from`…`to` (Sydney days, at most 28, default the last 14 to today) and the previous range of the same length: `{storeCode, stores, timeZone, today, metric, from, to, previousFrom, previousTo, keptFrom, days, previousDays, series: [{promoKind, itemId, name, detail?, featuredIn?, removed, current, previous, total, previousTotal, storeCount}], summary: {brandCampaign, service, brand, pharmacy: {current, previous}}}` (docs/DATA-CONTRACT.md → Logged history). Store scope as promo-totals (another store: 403); 400 for a bad day, metric or a range over 28 days |
+| GET | `/api/admin/promo-records?storeCode=<code>` | logged history: records and streak: `{storeCode, timeZone, today, weekStart, streak {days, from, loggedToday}, records [{group, name, today, week, bestDay, bestWeek, recordThisWeek}]}` for Brand campaigns, Sales Promos, Morning and Afternoon (sales only; a week is Monday to Sunday, Sydney). A store user only their own store. |
+| GET | `/api/admin/promo-activity?storeCode=<code>\|all&from=&to=&event=&promo=&offset=&limit=` | logged history, administrators only: every tap and undo event, newest first, on Sydney days `from`…`to` (default the last 3 days, at most 92), filtered by `event` (`all`\|`sale`\|`enquiry`\|`undo`) and `promo` (`all`\|`brandCampaigns`\|`salesPromos`\|`morning`\|`afternoon`), paged (`limit` 1–200, default 25; `all=1` every row) → `{total, truncated, rows: [{id, at, date, time, storeCode, pharmacy, event, undone?, undoes?, name, sku, category, promotion, group, loggedBy, publish?}], …}`; `publish` is a sale's (or an undo's) Transaction API status (item 44) |
+| GET | `/api/admin/settings/transaction-api` | The PH Transaction API settings, administrators only, used while sales logged before 28 Dec 2026 still wait: `{baseUrl, baseUrlIsDefault, defaultBaseUrl, token: {set, last4?, setAt?, setBy?}, sendVoids, secretStore, pending, retired, version, updatedAt}`. The token is never returned |
+| PUT | `/api/admin/settings/transaction-api` | `{baseUrl?, token?, sendVoids?}`: save the address (https, a host `PS_TRANSACTION_API_ALLOWED_HOSTS` allows), set or replace the token (envelope-encrypted; audit-logged with its last 4), switch voids on or off. `410 retired` once nothing waits, as for the next two POSTs |
 | DELETE | `/api/admin/settings/transaction-api/token` | Remove the token (audit-logged) |
 | POST | `/api/admin/settings/transaction-api/test` | Test connection: the API's ping, then an empty batch with the token → `{ok, step, message}` |
 | POST | `/api/admin/settings/transaction-api/send-pending` | Send every sale still waiting now → `{sent, failed, pending, settings}` |
@@ -283,11 +281,9 @@ Rules the API enforces:
   public screens.
 - Fields a request sends that an entity doesn't have are dropped. Media
   references are set only by the upload endpoints.
-- **Promo Performance** (`src/promo-performance.js`): brand campaigns are written by the admin role only and
-  read by store users; a store user may log, undo and read taps only for the store codes in their session
-  (`actor.stores`), whatever the request says. A tap is one transaction that checks the campaign or promotion
-  still exists, writes the event and updates the store's counter document, so a total is one read per store
-  and never a scan of every tap. Taps are not audit-logged (they are the data, not configuration).
+- **Logged history** (`src/promo-performance.js`) is read only: nothing creates, changes or deletes a brand campaign,
+  a tap or a counter. A store user reads only the store codes in their session (`actor.stores`), whatever the request
+  says. The one write left is a waiting sale's `publish` status, by the outbox drain (`src/transaction-api.js`).
 - Refused requests (401/403/4xx) write nothing and log nothing.
 
 ## Configuration
@@ -341,10 +337,12 @@ npm run test:emulator  # Firestore + Storage rules and the Firestore adapter, on
 `npm test` covers CRUD of every entity, 401/403 on every admin route,
 template-delete fallback, unique store codes and promo IDs (including
 concurrent creates), the public read returning no secret or admin fields,
-the audit log, versions, uploads and validation, and Promo Performance
-(`test/promo-performance.test.js`: brand campaigns, taps, undo, store scoping, totals across stores, Sydney
-day and week boundaries), and a location's schedules (`test/schedules.test.js`: the contract tests on both
-providers, and every answer checked against the OpenAPI file). `aws/test/` runs all three suites against the DynamoDB store. `test:emulator` loads the
+the audit log, versions, uploads and validation, the logged history
+(`test/promo-performance.test.js`: writes refused, reads, store scoping, totals across stores, Sydney day and week
+boundaries), settling the outbox (`test/transaction-api.test.js`), and a location's schedules
+(`test/schedules.test.js`: the contract tests on both providers, and every answer checked against the OpenAPI file). `test/legacy-writes.js` is the last release's
+writing code, kept only to give those tests real history. `aws/test/` runs the API, logged history
+and schedules suites against the DynamoDB store. `test:emulator` loads the
 real repo-root `firestore.rules` and `rules/storage.rules` and checks that no
 client (anonymous, signed in, or even with the admin claim) can write
 anything under `pharmacyScreen/`, that admin records and the audit log are

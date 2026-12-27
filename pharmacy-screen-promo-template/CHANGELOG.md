@@ -30,6 +30,23 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **Everyone lands on On your screens; logging by hand and brand campaign management are retired (REQUIREMENTS.md item
+  47).** The PH Transaction API now monitors performance, so the app is about creating templates and seeing what is
+  active. On your screens lists a store's promotions with their orientation, the Active / Inactive switch where there is
+  one, and Edit under the three dots; administrators see every store, with a store drop-down, and Manage templates opens
+  the editor. It never says a promotion is playing: Personalisation Hub decides that. Gone from the editor: Log an
+  enquiry, Log a sale, Undo, tiles and counts, both Results tabs, records, streaks and confetti, Brand Campaigns, the
+  Activity log and its Excel export, and the SKU, RRP and category inputs (`admin/js/overview.js` replaces
+  `performance.js`, `results.js`, `brand-campaigns.js`, `hq-results.js`, `activity-log.js`, `celebrate.js` and
+  `xlsx.js`).
+- **The config API refuses new enquiries, sales, undos and brand campaign writes** with `410 retired`, on Firebase and
+  AWS. Everything stored stays, with its read routes. SKUs, RRPs and categories already saved are kept and still accepted.
+- **The Transaction API sender finishes its work and then stops by itself.** A sale logged before the upgrade and still
+  waiting is sent, or recorded as failed with its reason after about a day, now also when no token is saved. Settings
+  shows the Transaction API section only until none wait. See docs/DEPLOYMENT.md → "Retiring the Transaction API sender"
+  before upgrading.
+- **For Personalisation Hub's set-up**: rename the Retail Admin menu link from Promo Performance to On your screens
+  (docs/PH-EMBED.md). The link's address does not change.
 - **The launch pharmacies are the five stores that signed up.** Beaumaris Pharmacy (VIC-MP-001), Aspendale Pharmacy
   (VIC-MP-002, new), Edithvale Pharmacy (VIC-MP-003, new), Ocean Grove Terrace Pharmacy (now VIC-MP-004) and the test
   pharmacy (VIC-MP-005). The two launch pharmacies whose stores never signed up are gone from the seed, the mock data,

@@ -14,100 +14,16 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="perfBack" hidden><span class="ms">arrow_back</span>Promo Performance</button><button type="button" class="text perf-back" id="bcBack" hidden><span class="ms">arrow_back</span>Brand Campaigns</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="titleInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Promo Performance" aria-describedby="titleTip">info</span><span class="infotip" id="titleTip" role="tooltip">Tap Log an enquiry or Log a sale each time a customer asks about, or buys, something a brand campaign on your screens is about. One tap logs one event. Undo takes back today's last one.</span></span><span class="infowrap" id="bcInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Brand Campaigns" aria-describedby="bcTitleTip">info</span><span class="infotip" id="bcTitleTip" role="tooltip">Each card here is exactly what pharmacy staff see at the top of Promo Performance, where they add Log an enquiry and Log a sale. Status, schedules, pharmacies and screens are managed in Personalisation Hub.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span>On your screens</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About On your screens" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip">The promotions set up for your screens. Switch one to Active while you are running it, and Inactive when you stop. Closed and Seasonal have no switch. Personalisation Hub decides which promotion plays, and when.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
 
-<!-- Brand Campaigns (js/brand-campaigns.js): head office's page for the brand campaigns pharmacies see, where an
-     administrator lands. Manage templates opens the template editor below (#app); ← Brand Campaigns comes back. -->
-<section id="bcView" class="perf bcv" hidden aria-labelledby="pageTitle">
-  <div class="bcv-head"><p class="count" id="bcCount"></p><div class="bcv-acts"><button type="button" class="outline" id="bcManage"><span class="ms">edit_square</span>Manage templates</button><button type="button" class="primary" id="bcNew"><span class="ms">add</span>New Brand Campaign</button></div></div>
-  <div class="pf-err" id="bcErr" role="alert" hidden></div>
-  <div class="pf-tabs" role="tablist" aria-label="Brand Campaigns" id="bcTabs"><button type="button" role="tab" id="bcTabCampaigns" data-tab="campaigns" aria-controls="bcCampaigns" aria-selected="true"><span class="ms" aria-hidden="true">campaign</span>Brand campaigns</button><button type="button" role="tab" id="bcTabResults" data-tab="results" aria-controls="hqResults" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">monitoring</span>Results</button><button type="button" role="tab" id="bcTabLog" data-tab="log" aria-controls="hqLog" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">receipt_long</span>Activity log</button></div>
-  <div class="pf-panel" id="bcCampaigns" role="tabpanel" aria-labelledby="bcTabCampaigns">
-    <h2 class="sect pf-h" id="bcSeeH">As pharmacies see them <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About the brand campaign cards" aria-describedby="bcSeeTip">info</span><span class="infotip" id="bcSeeTip" role="tooltip">Each card is shown in store exactly as here. Use the three dots to edit or remove it. Their enquiries and sales are on the Results tab.</span></span></h2>
-    <div class="bcv-list" id="bcList" aria-labelledby="bcSeeH"></div>
-  </div>
-  <!-- Results (js/hq-results.js): the pharmacy Results tab's controls, tiles, chart and table, for all pharmacies or
-       the one chosen in the Pharmacy drop-down. -->
-  <div class="pf-panel" id="hqResults" role="tabpanel" aria-labelledby="bcTabResults" aria-busy="false" hidden>
-    <div class="pf-err" id="hqResErr" role="alert" hidden></div>
-    <div class="pf-rctl">
-      <select id="hqStore" aria-label="Pharmacy"><option value="all">All pharmacies</option></select>
-      <select id="hqRange" aria-label="Date range"><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="28">Last 28 days</option></select>
-      <button type="button" role="switch" class="pf-switch" id="hqCompare" aria-checked="true"><span class="ph-switch" aria-hidden="true"></span><span>Compare to previous period</span></button>
-      <div class="pf-period pf-metric" role="tablist" aria-label="Measure" id="hqMetric"><button type="button" role="tab" data-m="sale" aria-selected="true">Sales</button><button type="button" role="tab" data-m="enquiry" aria-selected="false">Enquiries</button></div>
-    </div>
-    <div class="pf-tiles" id="hqTiles"></div>
-    <div class="pf-chart" id="hqChart">
-      <div class="pf-chart-h"><h3 class="pf-chart-t"><span id="hqChartT">Sales per day</span> <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About this chart" aria-describedby="hqChartTip">info</span><span class="infotip" id="hqChartTip" role="tooltip">Logged each day over the period, for the pharmacy chosen or all pharmacies. Turn lines on or off with the buttons under the chart. With Compare to previous period on, the dashed lines are the period before, day for day. By promotion counts a brand or service in every promotion featuring it, so those lines can add up to more than Total.</span></span></h3>
-        <label class="pf-show">Show <select id="hqShow"><option value="items">Brands and services</option><option value="promos">By promotion</option><option value="total">Total</option></select></label></div>
-      <div class="pf-graph"><div class="pf-yaxis" id="hqYAxis" aria-hidden="true"></div><div class="pf-plotcol"><div class="pf-plot" id="hqPlot"></div><div class="pf-xaxis" id="hqXAxis" aria-hidden="true"></div></div></div>
-      <div class="pf-legend" id="hqLegend" role="group" aria-label="Lines shown"></div>
-    </div>
-    <h2 class="sect pf-h" id="hqTableH">Brands and services <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About brands and services" aria-describedby="hqTableTip">info</span><span class="infotip" id="hqTableTip" role="tooltip">Each brand campaign, then each brand and service pharmacies logged, for the pharmacy chosen or all pharmacies, against the previous period. Pharmacies: how many logged it.</span></span></h2>
-    <div class="pf-table"><table aria-labelledby="hqTableH"><thead><tr><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Promotion</th><th scope="col">Pharmacies</th><th scope="col" class="n" id="hqTableNow">Last 14 days</th><th scope="col" class="n">Previous period</th><th scope="col" class="n">Change</th></tr></thead><tbody id="hqTableBody"></tbody></table></div>
-  </div>
-  <!-- Activity log (js/activity-log.js, item 43): every enquiry, sale and undo error across the pharmacies, newest first,
-       paged, with the filters and the icon-only Export to Excel at the right of the filters row. -->
-  <div class="pf-panel al" id="hqLog" role="tabpanel" aria-labelledby="bcTabLog" aria-busy="false" hidden>
-    <div class="al-head">
-      <h2 class="sect pf-h" id="alH">Activity log <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About the activity log" aria-describedby="alTip">info</span><span class="infotip" id="alTip" role="tooltip">Every enquiry, sale and undo error staff logged, newest first. Export includes every row for the filters.</span></span></h2>
-      <p class="count al-count" id="alCount" aria-live="polite"></p>
-    </div>
-    <div class="pf-err" id="alErr" role="alert" hidden></div>
-    <div class="pf-rctl al-ctl">
-      <select id="alStore" aria-label="Pharmacy"><option value="all">All pharmacies</option></select>
-      <select id="alRange" aria-label="Date range"><option value="1">Today</option><option value="3" selected>Last 3 days</option><option value="7">Last 7 days</option><option value="custom">Custom range</option></select>
-      <span class="al-custom" id="alCustom" hidden><input type="date" id="alFrom" aria-label="From"><span aria-hidden="true">to</span><input type="date" id="alTo" aria-label="To"></span>
-      <select id="alEvent" aria-label="Event"><option value="all">Enquiries, sales and undo errors</option><option value="sale">Sales only</option><option value="enquiry">Enquiries only</option><option value="undo">Undo errors only</option></select>
-      <select id="alPromo" aria-label="Campaign or promotion"><option value="all">All campaigns and promotions</option><option value="brandCampaigns">Brand campaigns</option><option value="salesPromos">Sales Promos</option><option value="morning">Morning</option><option value="afternoon">Afternoon</option></select>
-      <button type="button" class="al-export" id="alExport" aria-label="Export to Excel" title="Export to Excel"><span class="ms" aria-hidden="true">download</span></button>
-    </div>
-    <div class="pf-table al-table"><table aria-labelledby="alH"><thead><tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Store code</th><th scope="col">Pharmacy</th><th scope="col">Event</th><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Category</th><th scope="col">Campaign or promotion</th><th scope="col">Logged by</th><th scope="col">Transaction API</th></tr></thead><tbody id="alBody"></tbody></table></div>
-    <nav class="al-pager" id="alPager" aria-label="Activity log pages"></nav>
-  </div>
-  <span class="pf-sr" id="bcLive" aria-live="polite"></span>
-</section>
-
-<dialog id="bcDelDlg" aria-labelledby="bcDelTitle">
-  <div class="dlg-h"><h2 id="bcDelTitle">Remove from pharmacies?</h2></div>
-  <div class="dlg-b"><span>Pharmacies stop seeing it on Promo Performance. Its enquiries and sales so far stay in the totals. This can't be undone.</span></div>
-  <span class="hint err dlg-err" id="bcDelErr" hidden></span>
-  <div class="dlg-f"><span style="margin-right:auto"></span><button type="button" id="bcDelCancel">Cancel</button><button type="button" class="primary danger" id="bcDelOk">Remove</button></div>
-</dialog>
-
-<!-- Promo Performance (js/performance.js): where a store user from Retail Admin, and an administrator's ?store= link,
-     land. Manage promotions opens the promotion editor below (#app), unchanged. -->
-<section id="perfView" class="perf" hidden aria-labelledby="pageTitle">
-  <p class="count" id="pfCount"></p>
-  <div class="pf-err" id="pfErr" role="alert" hidden></div>
-  <div class="pf-tabs" role="tablist" aria-label="Promo Performance" id="pfTabs"><button type="button" role="tab" id="pfTabScreens" data-tab="screens" aria-controls="pfScreens" aria-selected="true"><span class="ms" aria-hidden="true">campaign</span>On your screens</button><button type="button" role="tab" id="pfTabResults" data-tab="results" aria-controls="pfResults" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">monitoring</span>Results</button></div>
-  <div class="pf-panel" id="pfScreens" role="tabpanel" aria-labelledby="pfTabScreens">
-    <div class="pf-celes" id="pfCele" aria-live="polite"></div>
-    <h2 class="sect pf-h" id="pfBrandsH">Brand campaigns <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About brand campaigns" aria-describedby="pfBrandsTip">info</span><span class="infotip" id="pfBrandsTip" role="tooltip">Campaigns head office runs for partner brands on your screens. Head office sets them up; log the enquiries and sales they bring in.</span></span></h2>
-    <div class="pf-brands" id="pfBrands" aria-labelledby="pfBrandsH"></div>
-    <div class="pf-ownh"><h2 class="sect pf-h" id="pfItemsH">What your screens are promoting <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About what your screens are promoting" aria-describedby="pfItemsTip">info</span><span class="infotip" id="pfItemsTip" role="tooltip">The services and brands your active promotions feature, each once however many promotions show it. Log an enquiry or a sale against the service or brand the customer asked about or bought. When a promotion is marked inactive, what only it featured leaves this list and keeps its counts.</span></span></h2></div>
-    <div class="pf-items" id="pfItems" aria-labelledby="pfItemsH"></div>
-    <div class="pf-ownh"><h2 class="sect pf-h" id="pfOwnH">Your promotions <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your promotions" aria-describedby="pfOwnTip">info</span><span class="infotip" id="pfOwnTip" role="tooltip">Switch on the promotions running on your screens. Their brands and services appear above for logging. Closed and Seasonal have no switch: Closed promotes nothing and Seasonal plays by its season's dates.</span></span></h2><button type="button" class="text pf-manage" id="pfManage"><span class="ms">edit_square</span>Manage promotions</button></div>
-    <div class="pf-own" id="pfOwn" aria-labelledby="pfOwnH"></div>
-  </div>
-  <div class="pf-panel" id="pfResults" role="tabpanel" aria-labelledby="pfTabResults" aria-busy="false" hidden>
-    <div class="pf-err" id="pfResErr" role="alert" hidden></div>
-    <div class="pf-rctl">
-      <select id="pfRange" aria-label="Date range"><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="28">Last 28 days</option></select>
-      <button type="button" role="switch" class="pf-switch" id="pfCompare" aria-checked="true"><span class="ph-switch" aria-hidden="true"></span><span>Compare to previous period</span></button>
-      <div class="pf-period pf-metric" role="tablist" aria-label="Measure" id="pfMetric"><button type="button" role="tab" data-m="sale" aria-selected="true">Sales</button><button type="button" role="tab" data-m="enquiry" aria-selected="false">Enquiries</button></div>
-    </div>
-    <div class="pf-tiles" id="pfTiles"></div>
-    <div class="pf-chart" id="pfChart">
-      <div class="pf-chart-h"><h3 class="pf-chart-t"><span id="pfChartT">Sales per day</span> <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About this chart" aria-describedby="pfChartTip">info</span><span class="infotip" id="pfChartTip" role="tooltip">Logged each day over the period. Turn lines on or off with the buttons under the chart. With Compare to previous period on, the dashed lines are the period before, day for day. By promotion counts a brand or service in every promotion featuring it, so those lines can add up to more than Total.</span></span></h3>
-        <label class="pf-show">Show <select id="pfShow"><option value="items">Brands and services</option><option value="promos">By promotion</option><option value="total">Total</option></select></label></div>
-      <div class="pf-graph"><div class="pf-yaxis" id="pfYAxis" aria-hidden="true"></div><div class="pf-plotcol"><div class="pf-plot" id="pfPlot"></div><div class="pf-xaxis" id="pfXAxis" aria-hidden="true"></div></div></div>
-      <div class="pf-legend" id="pfLegend" role="group" aria-label="Lines shown"></div>
-    </div>
-    <div class="pf-records" id="pfRecords" hidden></div>
-    <div class="pf-table"><table><thead><tr><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Promotion</th><th scope="col" class="n" id="pfTableNow">Last 14 days</th><th scope="col" class="n">Previous period</th><th scope="col" class="n">Change</th></tr></thead><tbody id="pfTableBody"></tbody></table></div>
-  </div>
-  <span class="pf-sr" id="pfLive" aria-live="polite"></span>
+<!-- On your screens (js/overview.js): where everyone lands. A store user, and an administrator's ?store= link, see one
+     store; an administrator sees every store, with the store drop-down. Manage templates, or Edit on a row, opens the
+     editor below (#app); ← On your screens comes back. -->
+<section id="ovView" class="perf" hidden aria-labelledby="pageTitle">
+  <div class="ov-head"><p class="count" id="ovCount"></p><div class="ov-acts"><select id="ovStore" aria-label="Store" hidden></select><button type="button" class="primary" id="ovManage"><span class="ms">edit_square</span>Manage templates</button></div></div>
+  <div class="pf-err" id="ovErr" role="alert" hidden></div>
+  <div class="ov-list" id="ovList"></div>
+  <span class="pf-sr" id="ovLive" aria-live="polite"></span>
 </section>
 
 <section id="gate" class="gate">
@@ -194,10 +110,10 @@
         </div>
         <button type="button" id="newPromoBtn"><span class="ms">add</span>New promotion</button>
       </div>
-      <!-- Active / Inactive for this pharmacy (REQUIREMENTS.md item 37): the same state as the switch on Promo
-           Performance's rows, for Sales Promos, Morning, Afternoon and their clones only. Not on the master template,
+      <!-- Active / Inactive for this pharmacy (REQUIREMENTS.md item 37): the same state as the switch on On
+           your screens' rows, for Sales Promos, Morning, Afternoon and their clones only. Not on the master template,
            which has no screens. -->
-      <div class="pm-state" id="pmState" hidden><button type="button" role="switch" class="ph-switch" id="pmActive" aria-checked="false" aria-labelledby="pmActiveLbl"></button><span id="pmActiveLbl">Active</span><span class="hint" id="pmActiveSince"></span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Active" aria-describedby="pmActiveTip">info</span><span class="infotip" id="pmActiveTip" role="tooltip" data-say>Switch on when this promotion is running on this pharmacy's screens. Active promotions are listed on Promo Performance; inactive ones keep their counts. Personalisation Hub still schedules what plays.</span></span></div>
+      <div class="pm-state" id="pmState" hidden><button type="button" role="switch" class="ph-switch" id="pmActive" aria-checked="false" aria-labelledby="pmActiveLbl"></button><span id="pmActiveLbl">Active</span><span class="hint" id="pmActiveSince"></span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Active" aria-describedby="pmActiveTip">info</span><span class="infotip" id="pmActiveTip" role="tooltip" data-say>Switch on when this promotion is running on this pharmacy's screens. Personalisation Hub still schedules what plays.</span></span></div>
       <div id="newPromo" class="slot" hidden>
         <div class="slot-h">New promotion</div>
         <div class="grid3">
@@ -289,10 +205,10 @@
       </div>
       <span class="hint" id="apiErr" style="color:var(--err)" hidden></span>
     </div>
-    <!-- PH Transaction API (config-api/src/transaction-api.js): every logged sale is published so PH Core can match it to
-         campaign playback by SKU. Administrators only; the token is write-only (last 4 shown). editor.js "Transaction API". -->
-    <div class="card" id="txApiCard" style="margin-top:16px">
-      <div class="sect">Transaction API <span class="tag" title="Every sale staff log is published to the Personalisation Hub Transaction API, so it can be matched to campaign playback by SKU. Enquiries are not sent. The token is encrypted at rest on the server and never sent back to this page.">sales publishing</span></div>
+    <!-- Sales logged by hand before 28 Dec 2026 and still waiting for the PH Transaction API (config-api/src/
+         transaction-api.js). Shown to administrators only while any wait; the token is write-only (last 4 shown). -->
+    <div class="card" id="txApiCard" style="margin-top:16px" hidden>
+      <div class="sect">Transaction API <span class="tag" title="Sales are no longer logged here. The ones logged before that and not sent yet are retried every 5 minutes for about a day, then recorded as failed. This section goes away when none are waiting.">finishing up</span></div>
       <div class="grid2">
         <label class="f"><span>Transaction API address</span><input id="txBase" placeholder="https://your-ph-server.example.com" inputmode="url" autocomplete="off"></label>
         <label class="f"><span>Transaction API token (Transaction Ingest)</span><input id="txTok" type="password" placeholder="Paste token" autocomplete="new-password" spellcheck="false"></label>
@@ -307,7 +223,6 @@
         <span class="hint" id="txPending"></span>
         <button type="button" class="text" id="txSend" hidden><span class="ms">send</span>Send pending now</button>
       </div>
-      <label class="txvoid"><input type="checkbox" id="txVoids"><span>Correct undone sales in the Transaction API <span class="ms help" title="Off until the Transaction API supports voids. Until then, a sale undone after it was sent stays in the Transaction API and shows as Undo (error) in the Activity log. A return is never sent for an undo.">info</span></span></label>
       <span class="hint" id="txMsg" role="status" aria-live="polite" hidden></span>
       <span class="hint" id="txErr" style="color:var(--err)" hidden></span>
     </div>

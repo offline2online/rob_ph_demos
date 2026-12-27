@@ -272,7 +272,7 @@ export const APIS = [
   "firebase.googleapis.com",
   "cloudtasks.googleapis.com", // Download MP4's worker is a Cloud Tasks queue function
   "iamcredentials.googleapis.com", // ...and signs its one-hour download links (signBlob)
-  "cloudscheduler.googleapis.com", // pharmacyScreenTransactionOutbox: sales still pending to the PH Transaction API, every 5 min
+  "cloudscheduler.googleapis.com", // pharmacyScreenTransactionOutbox: settles the sales still waiting for the PH Transaction API
 ];
 
 export function readTargets(projectId, root = ROOT) {

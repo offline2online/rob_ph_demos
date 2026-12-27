@@ -5,10 +5,10 @@
 //                                                 with a local key standing in for KMS and a mock Location API
 //                                                 answering from fixtures/campaign-data.json
 //   /media/…                                      uploaded logos and backgrounds
-// Sales are published to a mock PH Transaction API at https://transactions.dev.local (config-api/src/transaction-api.js),
+// Sales still waiting in the outbox are sent to a mock PH Transaction API at https://transactions.dev.local (config-api/src/transaction-api.js),
 // in memory: any token of 8+ characters except "refused-token" is accepted; transactionApi.down = true answers 503.
 // Sign-in is a pasted access token: "dev-admin" (admin), "dev-viewer" (signed in, not an admin) or "dev-store"
-// (a store user for VIC-MP-004, as from Retail Admin: Promo Performance first).
+// (a store user for VIC-MP-004, as from Retail Admin: On your screens first).
 //
 // startDevServer({ phEmbed: true }) (or `node admin/tools/dev-server.mjs 8790 ph`) runs the editor as it runs
 // inside Personalisation Hub instead (auth.mode 'ph', docs/PH-EMBED.md), with a stand-in for each outside part:
@@ -54,7 +54,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const USERS = {
   'dev-admin': { uid: 'dev-admin', email: 'admin@example.com', admin: true },
   'dev-viewer': { uid: 'dev-viewer', email: 'viewer@example.com', admin: false },
-  // A store user for one pharmacy, as a Retail Admin session makes one (lands on Promo Performance).
+  // A store user for one pharmacy, as a Retail Admin session makes one (lands on On your screens).
   'dev-store': { uid: 'dev-store', email: 'store@example.com', admin: false, stores: ['VIC-MP-004'] },
 };
 const DEV_CONFIG = `export default { apiBase: '', screenPage: '', auth: { mode: 'token' } };\n`;

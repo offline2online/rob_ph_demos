@@ -39,8 +39,7 @@ async function open({ token = 'dev-admin', path = '/admin/', now = TUE_1230, vie
   await page.fill('#gateTokenIn', token);
   await page.click('#gateToken button[type=submit]');
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready);
-  const view = await page.evaluate(() => window.pharmacyAdmin.view);
-  if (view !== 'editor') await page.click(view === 'performance' ? '#pfManage' : '#bcManage');
+  await page.click('#ovManage'); // everyone lands on On your screens
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
   if (await page.isVisible('#pvSel')) {
     await page.selectOption('#pvSel', pharmacy);

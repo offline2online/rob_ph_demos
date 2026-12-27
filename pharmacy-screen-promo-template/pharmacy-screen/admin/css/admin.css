@@ -144,7 +144,7 @@ button.text{border-color:transparent;background:none;color:var(--primary);paddin
 .svc{justify-content:flex-start;align-items:center;gap:10px;padding:6px 8px;min-height:52px;text-align:left;border-color:var(--divider)}
 .svc .ic{width:34px;height:34px;border-radius:8px;display:grid;place-items:center;flex:none}
 .svc .ic .ms{color:#fff;font-variation-settings:'FILL' 1;font-size:20px}
-.svct{display:grid;min-width:0;line-height:1.3}.svct b{font-weight:500;font-size:13px}.svct .svcsku{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}.svct span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.svct{display:grid;min-width:0;line-height:1.3}.svct b{font-weight:500;font-size:13px}.svct span{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .svc[aria-pressed=true]{background:var(--primary-tint)}
 .dur{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:400;color:var(--muted);margin-right:6px}
 .dur .ms{font-size:16px}
@@ -341,297 +341,61 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .devsum #sDevSum{font-weight:500;overflow-wrap:anywhere;min-width:0}
 .devsum .help{font-size:14px;color:var(--muted);cursor:help}
 
-/* ---- Promo Performance (js/performance.js): a store user's landing page from Retail Admin ----
-   Sized by the content frame, never the window (PH's left menu is 70 px collapsed, 256 px expanded): every layout
-   change is a container query on the page (perf), a brand card (bc) or a promotion row (pr). Touch targets are at
-   least 44 px. Explanations live in the info tooltips, not under the content. */
+/* ---- On your screens (js/overview.js): the page everyone lands on ----
+   Sized by the content frame, never the window (PH's left menu is 70 px collapsed, 256 px expanded): the layout changes
+   by container query on the row (pr). Touch targets are at least 44 px. Explanations live in the info tooltip. */
 .titlebar{position:relative}
 .titlebar>.infowrap{position:static}
 .titlebar>.infowrap .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
 .perf-back{min-height:44px;padding:0 8px 0 4px;margin-left:-4px}
-.perf{container:perf/inline-size;display:grid;gap:16px;min-width:0}
-.perf .count{margin:-12px 0 0}
+/* On a phone the back link and the save status share the first line and the title has its own, so the status appearing
+   never adds a line and moves the page under the finger. */
+@container frame (max-width:600px){.perf-back:not([hidden])~h1{order:1;flex:1 0 100%}.perf-back:not([hidden])~.savest{margin-left:auto}}
+.perf{display:grid;gap:16px;min-width:0}
+.ov-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:-8px}
+.ov-head .count{margin:0}
+.ov-acts{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+.ov-acts select{width:auto;min-width:min(220px,100%);max-width:100%;min-height:44px;border:1px solid var(--border);border-radius:6px;padding:0 10px;font:14px var(--ui);color:var(--text);background:var(--field)}
+.ov-acts select[hidden]{display:none}
+.ov-acts button{min-height:44px;padding:0 16px;font-weight:500;white-space:nowrap}
+.ov-list{display:grid;gap:24px;min-width:0}
+.ov-store{display:grid;gap:8px;min-width:0}
+.ov-store h2.sect{margin:0;justify-content:flex-start;overflow-wrap:anywhere}
 .pf-err{color:var(--err);background:rgba(255,77,79,.06);border:1px solid rgba(255,77,79,.35);border-radius:6px;padding:8px 12px}
 .pf-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-.pf-period{display:flex;gap:4px;justify-self:start;max-width:100%;overflow-x:auto;scrollbar-width:none;background:var(--panel);border:1px solid var(--divider);border-radius:8px;padding:4px}
-.pf-period::-webkit-scrollbar{display:none}
-.pf-period button{flex:none;min-height:44px;border:0;background:none;padding:0 16px;white-space:nowrap;color:var(--text)}
-.pf-period button[aria-selected=true]{background:var(--bg);color:var(--primary);font-weight:500;box-shadow:0 1px 2px rgba(0,0,0,.08)}
-/* The two tabs (item 39): PH underline tabs, Material icons. */
-.pf-tabs{display:flex;gap:4px;border-bottom:1px solid var(--divider);overflow-x:auto;scrollbar-width:none;min-width:0}
-.pf-tabs::-webkit-scrollbar{display:none}
-.pf-tabs [role=tab]{flex:none;min-height:46px;padding:0 16px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;background:none;color:var(--text);white-space:nowrap;gap:6px}
-.pf-tabs [role=tab] .ms{font-size:18px}
-.pf-tabs [role=tab][aria-selected=true]{color:var(--primary);font-weight:500;border-bottom-color:var(--primary);background:var(--primary-tint)}
-.pf-panel{display:grid;gap:16px;min-width:0}
-.pf-panel[hidden]{display:none}
-/* Results: controls wrap; the Sales / Enquiries switch goes right when there is room. */
-.pf-rctl{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;min-width:0}
-.pf-rctl select,.pf-show select{width:auto;flex:none;min-height:44px;border:1px solid var(--border);border-radius:6px;padding:0 10px;font:14px var(--ui);color:var(--text);background:var(--field);max-width:100%}
-.pf-rctl .pf-switch{white-space:normal;text-align:left}
-.pf-metric{margin-left:auto}
-@container perf (max-width:560px){.pf-metric{margin-left:0}}
-.pf-tv{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;margin-top:4px}
-.pf-tv .v{margin-top:0}
-.pf-delta{font-size:13px;font-weight:500;white-space:nowrap;font-variant-numeric:tabular-nums}
-.pf-delta.up{color:#237804}.pf-delta.down{color:#cf1322}.pf-delta.flat{color:var(--muted)}
-/* The chart, styled as Insights & Analytics' chart panels: a bordered 8px card, faint gridlines, 11px muted axes. */
-.pf-chart{border:1px solid var(--divider);border-radius:8px;padding:16px;display:grid;gap:12px;min-width:0;background:var(--bg)}
-.pf-chart-h{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px}
-.pf-chart-t{margin:0;font-size:16px;font-weight:500;display:flex;align-items:center;gap:6px;position:relative}
-.pf-chart-t .infowrap{position:static}
-.pf-chart-t .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,80cqi);font-weight:400}
-.pf-show{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
-.pf-graph{display:flex;gap:8px;min-width:0}
-.pf-yaxis{display:flex;flex-direction:column;justify-content:space-between;height:254px;margin:-7px 0;font-size:11px;line-height:14px;color:var(--muted);text-align:right;min-width:20px;font-variant-numeric:tabular-nums}
-.pf-plotcol{flex:1 1 auto;min-width:0;display:grid;gap:6px}
-.pf-plot{position:relative;height:240px;border-left:1px solid var(--divider);border-bottom:1px solid var(--divider)}
-.pf-plot svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.pf-plot .pf-grid{stroke:var(--divider);stroke-width:1}
-.pf-plot .pf-cur{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
-.pf-plot .pf-prev{fill:none;stroke-width:2;stroke-dasharray:6 5;opacity:.5}
-.pf-xaxis{position:relative;height:16px;font-size:11px;color:var(--muted)}
-.pf-xaxis span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
-.pf-xaxis span:first-child{transform:none}
-.pf-xaxis span:last-child{transform:translateX(-100%)}
-.pf-legend{display:flex;flex-wrap:wrap;gap:8px}
-.pf-chip{min-height:44px;padding:0 14px;border-radius:9999px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:13px;gap:8px}
-.pf-chip[aria-pressed=false]{background:var(--panel);border-color:var(--divider);color:var(--muted)}
-.pf-dot{width:10px;height:10px;border-radius:50%;border:2px solid;flex:none}
-/* The table: scrolls in its own box when the frame is narrow (a phone). */
-.pf-table{border:1px solid var(--border);border-radius:8px;overflow-x:auto;min-width:0}
-.pf-table table{border-collapse:collapse;width:100%;min-width:640px}
-.pf-table th,.pf-table td{padding:10px 16px;text-align:left;border-top:1px solid var(--divider);vertical-align:top}
-.pf-table thead th{border-top:0;background:var(--panel);font-weight:500;color:var(--text);white-space:nowrap}
-.pf-table tbody th{font-weight:500}
-.pf-table td{color:var(--muted)}
-.pf-table .n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-.pf-table td.n b{color:var(--text)}
-/* SKU column (item 42): the code in a fixed-width face; "No SKU" in the plain face. */
-.pf-table td.sku{font-family:"Roboto Mono",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;white-space:nowrap}
-.pf-table td.sku .none{font-family:Roboto,"Helvetica Neue",Helvetica,Arial,sans-serif}
-/* Activity log (item 43): heading and count line, then the filters row with the icon-only export at its right end,
-   then the table in its own scroll box and the pager beneath, right-aligned. */
-/* The heading is the page's standard section label (.sect: ALL CAPS, muted, as on the other two tabs); the count line
-   is the PH count line (14px/400 in the text colour, numbers bold), 8px beneath it. .perf .count's negative margin is
-   for the page-level count under the title, so it is cancelled here. */
-.al-head{display:grid;gap:8px}
-.perf .al-head .count{margin:0;color:var(--text)}
-.al-custom{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}
-.al-custom[hidden]{display:none}
-.al-custom input{width:auto;min-height:44px;border:1px solid var(--border);border-radius:6px;padding:0 8px;font:14px var(--ui);color:var(--text);background:var(--field)}
-.al-export{margin-left:auto;flex:none;width:40px;height:40px;min-height:40px;padding:0;border:1px solid var(--border);border-radius:6px;background:var(--field);color:var(--primary);justify-content:center}
-.al-export .ms{font-size:20px}
-.al-export:disabled{opacity:.5}
-.al-table table{min-width:1100px}
-.al-table td{white-space:nowrap}
-.al-table td.al-item{color:var(--text);font-weight:500;white-space:normal}
-.al-ev{display:inline-block;font-size:12px;font-weight:500;line-height:20px;padding:0 8px;border-radius:9999px;background:var(--panel);color:var(--text);border:1px solid var(--divider)}
-.al-ev.sale{background:#e6f4ea;color:#1e6b34;border-color:#b7dfc1}
-.al-ev.undo{background:#fff7e6;color:#874d00;border-color:#ffd591}
-.al-pager{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px}
-.al-pager[hidden]{display:none}
-.al-pager button{min-width:40px;min-height:40px;padding:0 8px;border:1px solid transparent;border-radius:6px;background:none;color:var(--text);justify-content:center;font-variant-numeric:tabular-nums}
-.al-pager button[aria-current=page]{border-color:var(--primary);color:var(--primary);font-weight:600;background:var(--bg)}
-.al-pager button:disabled{color:var(--muted)}
-.al-pager .gap{padding:0 4px;color:var(--muted)}
-.pf-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;min-width:0}
-@container perf (max-width:720px){.pf-tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.pf-tile{position:relative;background:var(--panel);border:1px solid var(--divider);border-radius:8px;padding:12px 16px;min-width:0}
-.pf-tile .lbl{color:var(--muted);display:flex;align-items:center;gap:4px;flex-wrap:wrap}
-.pf-tile .infowrap{position:static}
-.pf-tile .infotip{left:0;right:0;width:auto;max-width:none;bottom:calc(100% + 4px)}
-.pf-tile .v{font-size:28px;font-weight:700;line-height:1.25;margin-top:4px;font-variant-numeric:tabular-nums;color:var(--text)}
-.pf-tile .v.sale{color:var(--primary)}
-.perf h2.sect{margin:8px 0 0}
-.pf-h{justify-content:flex-start;position:relative}
-.pf-h .infowrap{position:static}
-.pf-h .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,100%);letter-spacing:0;text-transform:none;font-weight:400}
-.pf-ownh{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:8px;padding-top:16px;border-top:1px solid var(--divider)}
-.pf-ownh h2.sect{margin:0}
-.pf-manage{min-height:44px;font-weight:500;white-space:nowrap}
-.pf-empty{padding:4px 0}
-.pf-brands{display:grid;gap:12px;min-width:0}
 .pf-more{position:relative;flex:none;display:flex}
 .pf-dots{justify-content:center;padding:0;width:48px;min-height:56px;color:var(--muted)}
 .pf-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:20;min-width:220px;display:grid;padding:4px;background:var(--bg);border:1px solid var(--border);border-radius:8px;box-shadow:0 6px 16px rgba(0,0,0,.08),0 3px 6px -4px rgba(0,0,0,.12),0 9px 28px 8px rgba(0,0,0,.05)}
 .pf-menu [role=menuitem]{border:0;background:none;justify-content:flex-start;min-height:44px;width:100%;padding:0 12px;white-space:nowrap;color:var(--text)}
 .pf-menu [role=menuitem]:hover:not([disabled]){background:var(--primary-tint);color:var(--primary)}
-.pf-menu [role=menuitem][disabled]{color:var(--muted);opacity:.6;cursor:not-allowed}
 .pf-menu [role=menuitem] .ms{font-size:18px}
-b.bump{animation:pfbump .35s ease-out}
-@keyframes pfbump{40%{color:var(--primary);transform:scale(1.15)}}
-@media (prefers-reduced-motion:reduce){b.bump{animation:none}}
-/* Celebrations (item 40, js/celebrate.js): "+1" beside a row's counts and confetti inside the page's own frame (never
-   position: fixed: the editor is iframed). Decoration only: no pointer events, gone in about 2 s, none with reduced
-   motion. */
-.perf{position:relative}
-.bc-counts,.pi-counts{position:relative}
-.pf-plus{position:absolute;right:0;top:-8px;font-weight:700;font-size:14px;color:#237804;pointer-events:none;animation:pfup 1s ease-out forwards}
-@keyframes pfup{0%{opacity:1;transform:translateY(0)}100%{opacity:0;transform:translateY(-30px)}}
-.pf-confetti{position:absolute;left:0;right:0;top:0;height:min(560px,100%);overflow:hidden;pointer-events:none;z-index:30}
-.pf-confetti.big{height:min(900px,100%)}
-.pf-confetti i{position:absolute;top:-20px;border-radius:2px;opacity:0;animation-name:pffall;animation-timing-function:ease-in;animation-fill-mode:forwards}
-@keyframes pffall{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(520px) rotate(600deg)}}
-.pf-confetti.big i{animation-name:pffallbig}
-@keyframes pffallbig{0%{opacity:1;transform:translateY(0) rotate(0)}100%{opacity:0;transform:translateY(860px) rotate(720deg)}}
-.pf-celes:empty{display:none}
-.pf-cele{display:flex;align-items:center;gap:12px;background:rgba(250,173,20,.10);border:1px solid rgba(250,173,20,.5);border-radius:8px;padding:12px 8px 12px 16px;animation:pfin .35s ease-out}
-.pf-cele>.ms{font-size:32px;color:#d48806;flex:none}
-.pf-cele-t{flex:1 1 auto;min-width:0;display:grid;gap:2px}
-.pf-cele-t b{font-size:16px;font-weight:700;color:var(--text)}
-.pf-cele-t span{color:var(--muted)}
-.pf-cele-x{flex:none;justify-content:center;width:44px;min-height:44px;padding:0;border-color:transparent;background:none;color:var(--muted)}
-@keyframes pfin{0%{transform:scale(.96);opacity:0}100%{transform:scale(1);opacity:1}}
-@media (prefers-reduced-motion:reduce){.pf-plus,.pf-confetti{display:none}.pf-cele{animation:none}}
-/* Results → Your records: the streak beside the heading, a tile per promotion (best week, best day, trophy). */
-.pf-records{display:grid;gap:12px;min-width:0}
-.pf-records[hidden]{display:none}
-.pf-rech{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
-.perf .pf-rech h2.sect{margin:0}
-.pf-streak{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:9999px;background:rgba(232,131,58,.14);color:#a8461b;font-weight:500;white-space:nowrap}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pf-streak{color:#ffb27a}}
-:root[data-theme="dark"] .pf-streak{color:#ffb27a}
-.pf-streak .ms{font-size:18px}
-.pf-rec .lbl{flex-wrap:nowrap}
-.pf-trophy{margin-left:auto;font-size:18px;color:#d48806}
-.pf-rsub{font-size:13px;color:var(--muted)}
-.pf-rsub b{font-weight:400}
-/* A brand card: thumbnail · brand and campaign · counts · the two big buttons and the menu, on one line when the card
-   is wide enough; otherwise the buttons go on a line of their own (still side by side), and only on a phone-sized
-   card do they stack. */
-.bc{container:bc/inline-size;border:1px solid var(--border);border-radius:8px;padding:16px;min-width:0;background:var(--bg)}
-.bc-in{display:grid;grid-template-columns:66px minmax(0,1fr) auto;grid-template-areas:"thumb info counts" "acts acts acts";gap:12px 16px;align-items:center}
-@container bc (min-width:900px){.bc-in{grid-template-columns:66px minmax(0,1fr) auto auto;grid-template-areas:"thumb info counts acts"}}
-@container bc (max-width:440px){.bc-in{grid-template-columns:66px minmax(0,1fr);grid-template-areas:"thumb info" "counts counts" "acts acts"}}
-.bc-thumb{grid-area:thumb;width:66px;aspect-ratio:330/400;border-radius:6px;overflow:hidden;background:var(--panel)}
-.bc-thumb img{display:block;width:100%;height:100%;object-fit:cover}
-.bc-thumb.txt{background:#0e6f8c;color:#fff;display:flex;flex-direction:column;justify-content:flex-end;gap:2px;padding:8px 6px}
-.bc-thumb.txt .k{font-size:8px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;opacity:.9;overflow-wrap:anywhere}
-.bc-thumb.txt .h{font-size:10px;font-weight:700;line-height:1.15;overflow-wrap:anywhere}
-.bc-info{grid-area:info;min-width:0;display:grid;gap:2px}
-.bc-brand{margin:0;font-size:16px;font-weight:500;color:var(--text);overflow-wrap:anywhere}
-.bc-camp{color:var(--muted);overflow-wrap:anywhere}
-/* A brand campaign's SKU line (item 42): "SKU SKU-10021" on the store's card, "SKU … · RRP $… · Category" on head office's. */
-.bc-sku{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
-.bce input.mono,.sldet input.mono{font-family:"Roboto Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
-/* A Sales Promos brand's SKU, RRP and category, under its name in the editor. */
-.sldet{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:4px 0 8px}
-.sldet .f>span{font-size:12px;color:var(--muted)}
-.bc-lock{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:var(--muted);margin-top:2px}
-.bc-lock .ms{font-size:16px}
-.bc-counts{grid-area:counts;display:flex;gap:12px;justify-self:start}
-.bc-counts>div{min-width:56px;text-align:center;display:grid}
-.bc-counts b{font-size:22px;font-weight:700;line-height:1.2;font-variant-numeric:tabular-nums}
-.bc-counts span{font-size:12px;color:var(--muted)}
-.bc-acts{grid-area:acts;display:flex;gap:8px;min-width:0}
-.bc-acts .pf-log{flex:1 1 0;min-width:0;min-height:56px;padding:8px 16px;gap:10px;justify-content:center;text-align:left;border-color:var(--primary);color:var(--primary)}
-.bc-acts .pf-log.primary{color:#fff}
-.bc-acts .pf-log>.ms{font-size:24px}
-.bc-acts .pf-lbl{display:grid;min-width:0}
-.bc-acts .pf-lbl b{font-size:15px;font-weight:500;white-space:nowrap}
-.bc-acts .pf-lbl span{font-size:12px;color:var(--muted);white-space:nowrap}
-.bc-acts .pf-log.primary .pf-lbl span{color:rgba(255,255,255,.9)}
-@container bc (min-width:900px){.bc-acts .pf-log{flex:none}}
-@container bc (max-width:470px){.bc-acts{display:grid;grid-template-columns:minmax(0,1fr) 48px}
-  .bc-acts .pf-log{grid-column:1;justify-content:flex-start}.bc-acts .pf-more{grid-column:2;grid-row:1/3}.bc-acts .pf-dots{height:100%}}
-/* What the screens are promoting (item 38): one row per service or brand, with its two Log buttons and the menu
-   beside it when the row is wide, on a line of their own (side by side) when it isn't, stacked only on a phone. */
-.pf-items{border:1px solid var(--border);border-radius:8px;min-width:0}
-.pf-items>.pf-empty{display:block;padding:12px}
-.pi{container:pi/inline-size;padding:10px 12px;min-width:0}
-.pi+.pi{border-top:1px solid var(--divider)}
-.pi-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name counts acts";gap:8px 16px;align-items:center}
-@container pi (max-width:760px){.pi-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name counts" "acts acts"}}
-@container pi (max-width:400px){.pi-in{grid-template-columns:minmax(0,1fr);grid-template-areas:"name" "counts" "acts"}}
-.pi-name{grid-area:name;display:flex;align-items:center;gap:10px;min-width:0}
-.pi-name>.ms{font-size:20px;color:var(--primary);flex:none}
-.pi-t{display:grid;min-width:0}
-.pi-t b{font-weight:500;overflow-wrap:anywhere}
-.pi-t small{font-size:12px;color:var(--muted);overflow-wrap:anywhere}
-.pi-acts{grid-area:acts;display:flex;gap:8px;min-width:0}
-.pi-acts .pf-log{flex:1 1 0;min-width:0;min-height:48px;padding:4px 14px;gap:8px;justify-content:center;text-align:left;border-color:var(--primary);color:var(--primary)}
-.pi-acts .pf-log.primary{color:#fff}
-.pi-acts .pf-log>.ms{font-size:20px}
-.pi-acts .pf-lbl{display:grid;min-width:0}
-.pi-acts .pf-lbl b{font-size:14px;font-weight:500;white-space:nowrap}
-.pi-acts .pf-lbl span{font-size:12px;color:var(--muted);white-space:nowrap}
-.pi-acts .pf-log.primary .pf-lbl span{color:rgba(255,255,255,.9)}
-.pi-acts .pf-dots{min-height:48px;width:44px}
-@container pi (min-width:761px){.pi-acts .pf-log{flex:none}}
-@container pi (max-width:400px){.pi-acts{display:grid;grid-template-columns:minmax(0,1fr) 48px}
-  .pi-acts .pf-log{grid-column:1;justify-content:flex-start}.pi-acts .pf-more{grid-column:2;grid-row:1/3}.pi-acts .pf-dots{height:100%}}
-/* A pharmacy promotion: one compact row, its name, its Active switch (when it has one) and the three dots (no counts:
-   logging is against what it promotes). */
+/* A promotion of one store: its name, its orientations, its state (the Active / Inactive switch, whose whole button is
+   the 44 px target, or what decides it instead) and the three dots, on one line; the orientations go under the name when
+   the row is narrow. */
 .pf-own{border:1px solid var(--border);border-radius:8px;min-width:0}
-/* Active / Inactive (item 37): a switch on the row of Sales Promos, Morning, Afternoon and their clones, with its
-   state as text beside it; the whole button is the 44 px target. Closed and Seasonal have none. */
-.pf-own>.pf-empty{display:block;padding:12px}
-.pr-switch,.pf-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
-.pr-switch:hover,.pf-switch:hover{color:var(--text)}
-.pr-switch .ph-switch,.pf-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
-.pr-switch[aria-checked="true"] .ph-switch::before,.pf-switch[aria-checked="true"] .ph-switch::before{background:var(--primary)}
-.pr-switch[aria-checked="true"] .ph-switch::after,.pf-switch[aria-checked="true"] .ph-switch::after{left:24px}
-.pr-switch:hover .ph-switch::before,.pf-switch:hover .ph-switch::before{opacity:.85}
+.pr-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
+.pr-switch:hover{color:var(--text)}
+.pr-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
+.pr-switch[aria-checked="true"] .ph-switch::before{background:var(--primary)}
+.pr-switch[aria-checked="true"] .ph-switch::after{left:24px}
+.pr-switch:hover .ph-switch::before{opacity:.85}
 .pr-stl{min-width:56px;text-align:left}
+.pr-set{color:var(--muted);padding:0 4px;text-align:right}
 .pr{container:pr/inline-size;padding:8px 12px;min-width:0}
 .pr+.pr{border-top:1px solid var(--divider)}
-.pr-in{display:grid;grid-template-columns:minmax(0,1fr) auto auto;grid-template-areas:"name counts acts";gap:4px 16px;align-items:center}
-/* No counts and no Log buttons on a pharmacy's own promotions (logging is never at promotion level): the switch and
-   the three dots stay beside the name, on one line, at any width. */
-@container pr (max-width:420px){.pr-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name acts"}}
+.pr-in{display:grid;grid-template-columns:minmax(0,1fr) 190px 250px;grid-template-areas:"name or acts";gap:4px 16px;align-items:center}
+@container pr (max-width:640px){.pr-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name acts" "or acts"}}
 .pr-name{grid-area:name;display:flex;align-items:center;gap:8px;min-width:0;font-weight:500}
 .pr-name>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pr-name .ms{font-size:18px;color:var(--muted)}
-.pr-counts{grid-area:counts;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
-.pr-counts b{color:var(--text);font-weight:500}
-.pr-acts{grid-area:acts;display:flex;align-items:center;gap:6px;min-width:0}
+.pr-or{grid-area:or;display:flex;align-items:center;gap:4px;min-width:0;color:var(--muted);font-size:13px}
+.pr-or .ms{font-size:16px}
+.pr-acts{grid-area:acts;display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
 .pr-acts .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
+@container pr (max-width:420px){.pr-set{max-width:120px;font-size:13px}}
 
-/* ---- Brand Campaigns (js/brand-campaigns.js): head office's page, where an administrator lands ----
-   The same frame-sized layout as Promo Performance (container queries only; HQ's left menu may be open). Two tabs:
-   Brand campaigns (each campaign is the store's own card, .bc, without the Log buttons, and no numbers) and Results
-   (js/hq-results.js, the pharmacy Results tab's .pf-* parts with a Pharmacy drop-down first). */
-.bcv-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:-8px}
-.bcv-head .count{margin:0}
-/* Manage templates (outlined teal, the PH secondary action) beside New Brand Campaign; they wrap under the count. */
-button.outline{border-color:var(--primary);color:var(--primary)}
-button.outline:hover{background:var(--primary-tint)}
-.bcv-acts{display:flex;gap:8px;flex-wrap:wrap}
-.bcv-head #bcNew,.bcv-head #bcManage{min-height:40px;padding:0 16px;font-weight:500;white-space:nowrap}
-.bcv-list{display:grid;gap:16px;min-width:0}
-.bcr{container:bcr/inline-size;display:grid;grid-template-columns:minmax(0,1fr);min-width:0}
-.bc.bc-hq .bc-in{grid-template-columns:66px minmax(0,1fr) auto;grid-template-areas:"thumb info acts"}
-.bc.bc-hq .bc-acts{display:flex;align-self:start;justify-self:end}
-.bc.bc-hq .pf-dots{min-height:48px;height:48px}
-.bce{container:bce/inline-size;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--divider)}
-@container bc (max-width:460px){.bce{grid-template-columns:minmax(0,1fr)}}
-.bce input:not([type=file]){min-height:40px}
-.bce-img{grid-column:1/-1;display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px;border:1px dashed var(--border);border-radius:8px}
-.bce-img>.ms{font-size:24px;color:var(--primary)}
-.bce-crop{flex:0 0 auto;width:100px;aspect-ratio:330/400;border-radius:6px;overflow:hidden;background:var(--panel);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
-.bce-crop.dragging{cursor:grabbing}
-.bce-crop.still{cursor:default}
-.bce-crop:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
-.bce-crop img{display:block;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.bce-img label.f{flex:1 1 220px}
-.bce-img label.f>span{display:flex;align-items:center;gap:4px;position:relative}
-.bce-img .infowrap{position:static}
-.bce-img .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(320px,100%)}
-.bce-img input[type=file]{border:0;padding:0;background:none;min-height:40px}
-.bce-img .bce-clear{min-height:40px}
-.bce-err{grid-column:1/-1}
-.bce-err[hidden]{display:none}
-.bce-f{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.bce-f button{min-height:40px}
-.bce button.bce-rm,.bce button.bce-rm:hover{color:var(--err)}
-.bce-done{padding:0 20px;font-weight:500}
-/* Results: the Pharmacy drop-down leads the controls; a long pharmacy name narrows it rather than the row. */
-#hqStore{min-width:min(220px,100%)}
-#bcDelDlg,#typeDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
-#bcDelDlg::backdrop,#typeDlg::backdrop{background:rgba(0,0,0,.45)}
-button.primary.danger{background:var(--err);border-color:var(--err)}
-button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
+#typeDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
+#typeDlg::backdrop{background:rgba(0,0,0,.45)}
 
 /* Switch (Ant Design Switch: 44 × 22 track, radius 9999, #169bc2 when on), with a 44 px tall hit area. */
 .ph-switch{position:relative;flex:none;width:44px;min-height:44px;padding:0;border:0;background:none;border-radius:9999px;cursor:pointer}
@@ -652,8 +416,6 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 /* Settings → Transaction API (editor.js "Transaction API") */
 .txrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
 .txrow:first-of-type{margin-top:0}
-.txvoid{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px;color:var(--text)}
-.txvoid input{width:16px;height:16px;margin:0;accent-color:var(--primary)}
 #txMsg.ok{color:var(--text)}
 /* Activity log: a sale's Transaction API status (activity-log.js) */
 .al-pub{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px}
@@ -662,6 +424,15 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .al-pub.pending .dot{background:var(--warn)}
 .al-pub.failed .dot{background:var(--err)}
 .al-pub[title]{cursor:help}
+/* A table in a bordered box; it scrolls in its own box when the frame is narrow (a phone). */
+.pf-table{border:1px solid var(--border);border-radius:8px;overflow-x:auto;min-width:0}
+.pf-table table{border-collapse:collapse;width:100%}
+.pf-table th,.pf-table td{text-align:left;border-top:1px solid var(--divider)}
+.pf-table thead th{border-top:0;background:var(--panel);font-weight:500;color:var(--text);white-space:nowrap}
+.pf-table tbody th{font-weight:500}
+.pf-table td{color:var(--muted)}
+button.primary.danger{background:var(--err);border-color:var(--err)}
+button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 /* Schedules (schedules.js): a location's schedules for a template. The menu sits outside the table's scroll box. */
 .sc{position:relative;min-width:0;grid-template-columns:minmax(0,1fr)}
 .sc[hidden]{display:none}

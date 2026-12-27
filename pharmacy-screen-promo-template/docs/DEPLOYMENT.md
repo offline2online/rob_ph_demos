@@ -40,7 +40,7 @@ this guide is about AWS. Every setting named here is in [CONFIGURATION.md](CONFI
 |---|---|---|
 | Screen page | Static front end the PH player loads as the campaign URL; holds no secret | S3 + CloudFront |
 | Admin editor | Static web app for pharmacies, promotions, templates and Settings; OIDC sign-in, admin role | S3 + CloudFront, Cognito or your IdP |
-| Config API | Pharmacies, promotions, templates, service library; public published config for screens; publishes logged sales to the PH Transaction API (holds that token) | Lambda `ConfigApi`, EventBridge rule (5-minute retry of pending sales) |
+| Config API | Pharmacies, promotions, templates, service library; public published config for screens; settles the last logged sales with the PH Transaction API (holds that token) | Lambda `ConfigApi`, EventBridge rule (every 5 minutes) |
 | Back-end proxy | Holds the PH API token, calls the Location API by device, returns only the fields screens use | Lambda `PhApi` |
 | Config store | All records, the published screen configs and the audit log | DynamoDB (on-demand, point-in-time recovery) |
 | Secret store | The PH API token and the Transaction API token, each AES-256-GCM encrypted with its data key wrapped by the same KMS key (90-day key rotation) under its own encryption context: only `PhApi` decrypts the PH API token, and `ConfigApi` may use the key only for the Transaction API token | DynamoDB + KMS |
@@ -130,35 +130,29 @@ Never put the token in an environment variable, a file, a ticket or the front en
 
 The KMS key rotates itself every 90 days; nothing to do.
 
-## Set the Transaction API token (publishing logged sales)
+## Retiring the Transaction API sender
 
-Every sale staff log is published to the PH Transaction API so PH Core can match it to campaign playback by SKU
-([DATA-CONTRACT.md](DATA-CONTRACT.md) → "PH Transaction API"). Until a token is saved, sales are logged but not
-sent (the Activity log says "Not set up").
+Staff no longer log sales by hand, so there is no Transaction API token to set on a new installation: Admin → Settings
+shows no Transaction API section, and nothing is sent. **On an installation that logged sales before 28 December 2026**,
+some may still be waiting to be sent. The upgrade settles them by itself, on Firebase and AWS:
 
-1. Ask the Personalisation Hub team for a token of type **Transaction Ingest** for your instance.
-2. Admin → **Settings** → *Transaction API*. **Transaction API address** is your PH instance by default (the
-   install's `--ph-api-base-url`, e.g. `https://ph.mipharmacy.net`); change it only to another host the install
-   allows (`--ph-api-allowed-hosts` on AWS, `PS_TRANSACTION_API_ALLOWED_HOSTS` on Firebase).
-3. Paste the token and **Save token**. Like the PH API token it is write-only (only its last 4 characters show),
-   stored KMS-envelope-encrypted and decrypted only inside the config API (`ConfigApi` / `pharmacyScreenConfigApi`).
-4. **Test connection**: it calls the API's liveness check, then checks the token with an empty request, and says
-   "Connected" or what is wrong (not reachable, or the token refused).
-5. Log a test sale on a brand campaign with a SKU: Brand Campaigns → Activity log shows it as **Sent**.
+1. **Before you upgrade**, look at Admin → Settings → *Transaction API*. If sales are waiting, use **Send pending now**;
+   if it says the token was refused or is missing, save a working **Transaction Ingest** token first.
+2. **Upgrade.** From then on no enquiry, sale or brand campaign is accepted (`410`). The scheduled drain
+   (`pharmacyScreenTransactionOutbox` on Firebase, the `TransactionOutboxSchedule` EventBridge rule on AWS) keeps
+   running every 5 minutes and sends what is waiting.
+3. **While any wait**, the Transaction API section stays in Settings, with the number waiting, the address and token,
+   **Test connection** and **Send pending now**. A sale that cannot be sent, whatever the reason, is recorded as failed
+   after about a day, with the reason; it is never dropped. `GET /api/admin/promo-activity?event=sale&all=1&from=<day>`
+   (administrators) lists each sale's outcome.
+4. **When none wait** the section goes away, the drain reads the empty outbox and does nothing else, and saving a token
+   answers `410`. Remove the stored token with `DELETE /api/admin/settings/transaction-api/token` and revoke it in PH.
 
-What the install adds for this: the config API's environment gets `PS_TOKEN_KMS_KEY` (the same KMS key as the PH
-API token) and `PS_TRANSACTION_API_DEFAULT_BASE_URL`; **on AWS the config API's role may use that key only for the
-Transaction API token** (a KMS encryption-context condition), and an EventBridge rule runs the 5-minute retry. On
-Firebase the functions' runtime service account already holds the key, the Cloud Scheduler API is enabled and the
-scheduled function `pharmacyScreenTransactionOutbox` runs the retry.
+Do not delete the scheduled function or the rule by hand before the outbox is empty. A later release can remove them,
+with `PS_TOKEN_KMS_KEY`, `PS_TRANSACTION_API_DEFAULT_BASE_URL` and `PS_TRANSACTION_API_ALLOWED_HOSTS`. On AWS the config
+API's role may use the KMS key only for the Transaction API token (an encryption-context condition).
 
-**Rotate**: create the new token in PH, **Replace token** in Settings (the next send uses it), then revoke the old
-one. **Remove token** stops publishing; sales logged meanwhile are not sent. A sale refused because the token was
-refused stays pending and is retried for about a day, so replacing the token in that time sends it.
-
-**Voids**: leave "Correct undone sales in the Transaction API" off until the Transaction API supports voids
-(Staff Kanban PH-311). Until then a sale undone after it was sent stays in the Transaction API and shows as
-Undo (error) in the Activity log; a return is never sent for an undo.
+Rolling back to an earlier version brings manual logging back with its history as it was.
 
 ## Register screens in PH and set the campaign URL
 

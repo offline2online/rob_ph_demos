@@ -64,7 +64,7 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 | Admin | https://rob-ph-demos-pharmacy-screen.web.app/admin/ |
 | API | https://rob-ph-demos-pharmacy-screen.web.app/api (health check: `/api/health`) |
 
-The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's Promo Performance). The API is served through the same Hosting site, which rewrites:
+The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's On your screens). The API is served through the same Hosting site, which rewrites:
 
 | Path | Function |
 |---|---|
@@ -189,7 +189,7 @@ The same code runs in both environments; only the adapters behind it differ.
 |---|---|---|
 | PH API token at rest | Envelope-encrypted (AES-256-GCM data key) in Firestore `pharmacyScreen/private/settings/phApi`, the data key wrapped by Cloud KMS key `ph-api-token` | The same envelope (AES-256-GCM data key) in DynamoDB item `pharmacyScreen#private`, the data key wrapped by a customer-managed AWS KMS key (90-day rotation, encryption context = the envelope's AAD), in the retailer's AWS account; the Lambdas can run inside their VPC (`aws/README.md`). AWS Secrets Manager holds only CloudFront's origin header, not the token |
 | Who can decrypt | Only `pharmacyScreenPhApi` reads and decrypts it; the key can be used only by the functions' service account (which the config API also runs as, see the Transaction API rows below) | Only the proxy, by its IAM role |
-| Transaction API token at rest (publishing logged sales) | The same envelope in Firestore `pharmacyScreen/private/settings/transactionApi` (no client access), the data key wrapped by the same Cloud KMS key `ph-api-token` under its own AAD (`pharmacy-screen:transaction-api-token:v1`) | The same envelope in the DynamoDB config table (`settings/transactionApi`), the data key wrapped by the same customer-managed KMS key under its own encryption context (`purpose` = `pharmacy-screen:transaction-api-token:v1`) |
+| Transaction API token at rest (only used while sales logged before 28 Dec 2026 still wait to be sent) | The same envelope in Firestore `pharmacyScreen/private/settings/transactionApi` (no client access), the data key wrapped by the same Cloud KMS key `ph-api-token` under its own AAD (`pharmacy-screen:transaction-api-token:v1`) | The same envelope in the DynamoDB config table (`settings/transactionApi`), the data key wrapped by the same customer-managed KMS key under its own encryption context (`purpose` = `pharmacy-screen:transaction-api-token:v1`) |
 | Who can decrypt it | Only the config API (`pharmacyScreenConfigApi`), in memory, to send. Both functions run as the same runtime service account, so the two tokens are kept apart by their AAD only, not by IAM | Only the config API (`ConfigApi`): its IAM role may use the KMS key only with the Transaction API token's encryption context, so it can never unwrap the PH API token, and `PhApi` never reads this token |
 | Admin sign-in | The Personalisation Hub session of the person looking at the editor, checked by the server with PH: administrator or store user ([docs/PH-EMBED.md](docs/PH-EMBED.md)) | Cognito or miPharmacy's identity provider (OIDC), same admin role check; sign-in from Personalisation Hub is not wired there yet |
 
@@ -230,7 +230,7 @@ After the first deploy:
 
 1. Sign-in is from Personalisation Hub ([docs/PH-EMBED.md](docs/PH-EMBED.md)): give the functions' service
    account `roles/iam.serviceAccountTokenCreator` on itself once, and have the HQ Admin (Pharmacy Promos) and
-   Retail Admin (Promo Performance, formerly Display Promotions) pages hand their session to the editor ("What PH's iframe pages must do").
+   Retail Admin (On your screens, formerly Promo Performance) pages hand their session to the editor ("What PH's iframe pages must do").
    An HQ Admin user with role `ADMIN` is then an administrator, and a Retail Admin user is a store user for
    their own store; there is no role to grant by hand.
 2. The Firebase sign-in is the fallback while `PS_ADMIN_AUTH=ph+firebase`, for opening the editor where the PH page hands no session over: turn on Google sign-in once if it is off (Firebase console → Authentication → Sign-in method → Google; the deploy warns when it is), sign in at the admin URL once (it shows "Admin role required"), grant yourself the admin role with `cd pharmacy-screen/config-api && npm install && node scripts/set-admin-claim.js --project rob-ph-demos --email <your sign-in address>`, then sign out and in again to pick it up.

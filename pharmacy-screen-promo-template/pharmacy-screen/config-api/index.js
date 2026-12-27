@@ -28,9 +28,10 @@
 //   PS_TRANSACTION_API_DEFAULT_BASE_URL  the PH instance's address, the Transaction API address until an admin saves one
 //   PS_TRANSACTION_API_ALLOWED_HOSTS     hosts an admin may save as that address (default: the default's host only)
 //
-// Publishing sales to the PH Transaction API (src/transaction-api.js): the tap answers after a first attempt;
-// pharmacyScreenTransactionOutbox, a scheduled function in the same codebase, sends what is still pending every
-// 5 minutes.
+// Sales logged by hand before 28 Dec 2026 and still waiting for the PH Transaction API (src/transaction-api.js):
+// pharmacyScreenTransactionOutbox, a scheduled function in the same codebase, sends them or records them as failed.
+// None can be added, so once the outbox is empty a run is one read; delete the function in a later release
+// (docs/DEPLOYMENT.md → "Retiring the Transaction API sender").
 //
 // Download MP4's worker, pharmacyScreenVideoWorker, is a Cloud Tasks queue function in the same codebase: the
 // config API enqueues one task per video; the queue runs one at a time and never retries (src/video/jobs.js).
@@ -107,8 +108,9 @@ exports.pharmacyScreenConfigApi = onRequest(
   (req, res) => getHandler()(req, res)
 );
 
-// Sales still to publish to the PH Transaction API (src/transaction-api.js): every 5 minutes, the due ones are sent
-// (backoff and the give-up limit are the outbox's own). Leased per row, so it never sends one twice at once.
+// Sales still waiting for the PH Transaction API (src/transaction-api.js): every 5 minutes, the due ones are sent
+// (backoff and the give-up limit are the outbox's own). Leased per row, so it never sends one twice at once. With an
+// empty outbox it reads once and does nothing.
 exports.pharmacyScreenTransactionOutbox = onSchedule(
   { region: REGION, schedule: "every 5 minutes", timeZone: "Australia/Sydney", memory: "256MiB", timeoutSeconds: 120, maxInstances: 1, retryCount: 0 },
   async () => {

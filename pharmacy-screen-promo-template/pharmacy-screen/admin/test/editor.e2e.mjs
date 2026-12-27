@@ -31,14 +31,11 @@ after(async () => {
   if (dev) await dev.close();
 });
 
-// Everyone lands on an overview first: an administrator on Brand Campaigns (Manage templates opens the template editor),
-// an administrator's ?store= link on that pharmacy's Promo Performance (Manage promotions). These tests are about the
-// editor, so they click through to it.
+// Everyone lands on On your screens first (overview.e2e.mjs). These tests are about the editor, so they click through
+// to it with Manage templates.
 async function toEditor(page) {
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  const view = await page.evaluate(() => window.pharmacyAdmin.view);
-  if (view === 'brand-campaigns') await page.click('#bcManage');
-  else if (view === 'performance') await page.click('#pfManage');
+  await page.click('#ovManage');
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
 }
 
@@ -166,59 +163,6 @@ test('the PH API token is write-only: saved encrypted, shown only as its last 4'
   // the screens' Location API calls go through the proxy, which adds the saved token
   assert.equal((await api('GET', '/api/device/DEVICE-VIC-MP-001/campaign_data', { token: '' })).status, 200);
   assert.ok(dev.upstreamCalls.length && dev.upstreamCalls.every((c) => c.key === TOKEN), 'the proxy adds the saved token');
-  await ctx.close();
-});
-
-test('the Transaction API token is write-only: saved encrypted, shown only as its last 4; Test connection answers in plain words', async () => {
-  const TX = 'txn-ingest-editor-token-9876WXYZ';
-  const { ctx, page, errors } = await open();
-  await page.click('#setBtn');
-  await page.waitForSelector('#txState:has-text("No token saved")');
-  assert.equal(await page.inputValue('#txBase'), 'https://transactions.dev.local', "the address defaults to the PH instance's");
-  assert.equal(await page.isChecked('#txVoids'), false, 'voids are off by default');
-  assert.equal(await page.isHidden('#txRm'), true);
-  // No token yet: Test connection says what is missing.
-  await page.click('#txTest');
-  await page.waitForSelector('#txErr:not([hidden])');
-  assert.match(await page.textContent('#txErr'), /reachable, but no transaction api token is saved/i);
-  // A token the API refuses, then a good one.
-  await page.fill('#txTok', 'refused-token');
-  await page.click('#txSave');
-  await page.waitForSelector('#txState:has-text("••••oken")');
-  await page.click('#txTest');
-  await page.waitForSelector('#txErr:has-text("refused the saved token")');
-  await page.fill('#txTok', TX);
-  await page.click('#txSave');
-  await page.waitForSelector('#txState:has-text("••••WXYZ")');
-  assert.equal(await page.inputValue('#txTok'), '');
-  await page.click('#txTest');
-  await page.waitForSelector('#txMsg:has-text("Connected")');
-  assert.equal(await page.isHidden('#txErr'), true);
-  // An address on a host this deployment does not allow is refused.
-  await page.fill('#txBase', 'https://evil.example.com');
-  await page.dispatchEvent('#txBase', 'change');
-  await page.waitForSelector('#txErr:has-text("not a Personalisation Hub server")');
-  await page.reload();
-  await toEditor(page);
-  await page.click('#setBtn');
-  await page.waitForSelector('#txState:has-text("••••WXYZ")');
-  assert.equal(await page.inputValue('#txBase'), 'https://transactions.dev.local');
-  assert.ok(!(await page.content()).includes(TX.slice(0, -4)), 'token not in the page');
-  const got = await api('GET', '/api/admin/settings/transaction-api');
-  assert.ok(!JSON.stringify(got.body).includes(TX.slice(0, -4)), 'token not returned by the API');
-  assert.ok(!JSON.stringify(await dev.store.get('settings', 'transactionApi')).includes(TX), 'token not stored in plain text');
-  assert.ok(!dev.logLines.join('\n').includes(TX.slice(0, -4)), 'token not in any log line');
-  assert.equal((await api('GET', '/api/admin/settings/transaction-api', { token: 'dev-viewer' })).status, 403);
-  // Voids switch, then remove the token.
-  await page.check('#txVoids');
-  await page.waitForSelector('#txVoids:checked');
-  await page.click('#txRm');
-  await page.waitForSelector('#txState:has-text("No token saved")');
-  const audit = (await api('GET', '/api/admin/audit?entity=transactionApiSettings')).body;
-  assert.ok(audit.some((a) => a.action === 'transaction-api.token.set') && audit.some((a) => a.action === 'transaction-api.token.remove'), 'set and remove are audit-logged');
-  assert.ok(!JSON.stringify(audit).includes(TX.slice(0, -4)), 'the audit log holds the last 4 only');
-  await api('PUT', '/api/admin/settings/transaction-api', { body: { sendVoids: false } });
-  assert.deepEqual(errors, []);
   await ctx.close();
 });
 
@@ -604,9 +548,7 @@ test('scenes: add from the whole service library, reorder, durations, delete', a
   assert.ok(services.some((s) => !s.offeredBy.includes('VIC-MP-003')));
   assert.equal(await page.$$eval('#svcList .svc', (b) => b.length), services.length);
   assert.equal(await page.$('#svcMine'), null);
-  // Each library service shows head office's PHS- SKU (item 42), the same for every pharmacy.
-  assert.ok(services.every((s) => /^PHS-[A-Z0-9-]+$/.test(s.sku)), 'every seeded service has a SKU');
-  assert.deepEqual(await page.$$eval('#svcList .svc .svcsku', (b) => b.map((x) => x.textContent)).then((t) => t.sort()), services.map((s) => `SKU ${s.sku}`).sort());
+  assert.equal(await page.locator('#svcList', { hasText: 'SKU' }).count(), 0, 'no SKUs in the picker');
   assert.doesNotMatch(await page.textContent('#svcPick'), /offered by/i);
   await page.fill('#svcQ', 'first aid');
   await page.click('#svcList .svc');
