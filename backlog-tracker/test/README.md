@@ -139,6 +139,11 @@ UI (Playwright) cases get **one retry inside the run**; nothing else retries.
 - `ui/harness.mjs` waits for the console to have started (`appRendered`)
   before `open()` returns, so a case's first selector never races the
   sign-in stub and `app.js`.
+- A case that presses with `page.mouse` points with `locator.hover()` and
+  waits until the element matches `:hover`; it never measures the element with
+  `boundingBox()` first. The board still redraws after `open()` returns, and a
+  card that is hidden or just replaced has no box ("Cannot read properties of
+  null (reading 'x')", `ui/delete-icons.test.mjs`).
 - A touch pick-up (`pickUp` in `kanban-staff-board/test/lib/driver.mjs`)
   holds the finger down until the board has started the drag
   (`body.kb-drag-active`), not for a fixed time:
