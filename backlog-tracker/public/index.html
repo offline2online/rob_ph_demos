@@ -90,8 +90,6 @@
   <link rel="modulepreload" href="js/quill-loader.js">
   <link rel="modulepreload" href="js/rejection-summary.js">
   <link rel="modulepreload" href="js/rework-log.js">
-  <link rel="modulepreload" href="js/flow-metrics.js">
-  <link rel="modulepreload" href="js/flow-view.js">
   <link rel="modulepreload" href="js/ticket-context-view.js">
   <link rel="modulepreload" href="js/release-audit.js">
   <link rel="modulepreload" href="js/release-groups.js">
@@ -838,7 +836,6 @@
           <h3>Comments</h3>
           <div id="ei-standing"></div>
           <div id="ei-rejection-summary"></div>
-          <div id="ei-flow"></div>
           <div id="ei-notes-list" class="ei-notes-list"></div>
           <div class="desc-wrap">
             <textarea id="ei-comment-input" rows="2" maxlength="1000" placeholder="Add a comment for more context, or tap the mic and just talk..."></textarea>
@@ -880,7 +877,6 @@
              the Edit item modal's own comments block. -->
         <div id="qc-standing"></div>
         <div id="qc-rejection-summary"></div>
-        <div id="qc-flow"></div>
         <div id="qc-notes-list" class="ei-notes-list qc-notes-list"></div>
         <div class="desc-wrap" id="qc-composer">
           <textarea id="qc-comment-input" rows="4" maxlength="1000" placeholder="Add a comment for more context, or tap the mic and just talk..."></textarea>
@@ -1177,18 +1173,6 @@
       <h3 class="rework-week-title">Last 7 days <span class="material-symbols-outlined page-header-info" title="Every send-back of the last 7 days by its cause, with the time from the send-back to landing again. The time belongs to the day the ticket was sent back. A ticket that has not landed again yet shows no time." aria-label="About these numbers">info</span></h3>
       <div id="testing-loops-week"></div>
       <div id="testing-loops-grid"></div>
-    </section>
-
-    <section class="archive-page" id="flow-page" hidden>
-      <div class="page-header">
-        <h2>Flow <span class="material-symbols-outlined page-header-info" title="How long tickets take from Ready for Dev to Ready for Testing, against the 1 hour target, and where the time goes. The last 7 days, archived tickets included. Read-only. All times are Sydney time." aria-label="About this page">info</span></h2>
-        <label class="flow-project-label" for="flow-project">Project</label>
-        <select id="flow-project" class="flow-project"></select>
-      </div>
-      <div id="flow-body"></div>
-      <div id="flow-missed-title"></div>
-      <div id="flow-missed-grid"></div>
-      <div id="flow-tail"></div>
     </section>
 
     <section class="archive-page" id="builds-by-model-page" hidden>

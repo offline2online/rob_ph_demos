@@ -379,30 +379,6 @@ function started(id, at, session = { status: "done" }) {
     assert.ok(src.indexOf("await sweepScheduledTasks();") > 0 && src.indexOf("await sweepScheduledTasks();") < src.indexOf("await sweepScheduledBuilds();"));
   });
 
-  await test("the weekly flow review: made once for this project, in the panel with its next run, and never brought back once removed", async () => {
-    const review = require("../functions/flow-review"), RID = `scheduleSeries/${review.SERIES_ID}`;
-    docs.clear();
-    assert.strictEqual(await auto.sweepFlowReviewSeries(NOW), false, "no such project here: nothing is made");
-    put(`projects/${review.PROJECT_ID}`, { name: "Backlog Tracker & FAQs" });
-    assert.strictEqual(core.instructionsProblem(review.INSTRUCTIONS), "");
-    assert.strictEqual(await auto.sweepFlowReviewSeries(NOW), true);
-    const s = { id: review.SERIES_ID, ...auto.fdoc(docs.get(RID)) };
-    assert.deepStrictEqual([s.kind, s.projectId, s.model, s.createdVia, s.ownerEmail], ["task", review.PROJECT_ID, "standard", "automation", null]);
-    const [row] = st.scheduleRows(review.PROJECT_ID, [], [s], NOW);
-    assert.deepStrictEqual([row.title, row.often, st.nextRunText(row, NOW)], ["Weekly flow review", "Mondays, 7:00 am", "Mon 28 Dec 2026, 7:00 am AEDT"]);
-    edit(RID, { enabled: false });
-    assert.strictEqual(await auto.sweepFlowReviewSeries(NOW + DAY), false);
-    assert.strictEqual(auto.fdoc(docs.get(RID)).enabled, false);
-    // Its run is an ordinary ticket, made by the same sweep as every other task's.
-    edit(RID, { enabled: true });
-    await auto.sweepScheduledTasks(syd("2026-12-27T12:00"));
-    const made = [...docs.keys()].filter((k) => k.startsWith("backlogItems/"));
-    assert.deepStrictEqual(made, [`backlogItems/${review.SERIES_ID}-20261228-0700`]);
-    assert.ok(!hasIntakePlaceholder(auto.fdoc(docs.get(made[0])).desc.split("## Test steps")[0]));
-    const src = fs.readFileSync(path.join(__dirname, "../scripts/run-backlog-automation.js"), "utf8");
-    assert.ok(src.indexOf("await sweepFlowReviewSeries();") > 0 && src.indexOf("await sweepFlowReviewSeries();") < src.indexOf("await sweepScheduledTasks();"));
-  });
-
   console.log(`\n${passed} passed, ${failures.length} failed`);
   if (failures.length) { console.log(failures.map((f) => ` - ${f}`).join("\n")); process.exit(1); }
 })();

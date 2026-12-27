@@ -89,7 +89,6 @@ const cardState = require("../functions/card-state");
 const scheduleTime = require("../functions/schedule-time");
 // The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY).
 const weekly = require("../functions/weekly-visibility");
-const flowReview = require("../functions/flow-review");
 const visibilityCore = require("../functions/visibility-core");
 // The weekly blog post (lwxXgb1dPU9d3v2Yifrj): the same kind of series, on PH Website.
 const weeklyBlog = require("../functions/weekly-blog");
@@ -2243,16 +2242,6 @@ async function sweepScheduledTasks(now = Date.now()) {
   for (const series of all) {
     try { await sweepScheduledTask(series, now); } catch (err) { console.error(`[scheduled-task] ${series.id}: ${err.message}`); }
   }
-}
-// The weekly flow review (ZLGjnoYj8TVAQkIzn6Qz) is a task like those, made once here so it is
-// in the Scheduled panel from the release that ships it. A record that exists, a removed one
-// too, is left as it is.
-async function sweepFlowReviewSeries(now = Date.now()) {
-  const path = `scheduleSeries/${flowReview.SERIES_ID}`;
-  if (await getDocOrNull(path) || !(await getDocOrNull(`projects/${flowReview.PROJECT_ID}`))) return false;
-  const made = await createItem(flowReview.SERIES_ID, flowReview.series(now), "scheduleSeries");
-  if (made) console.log(`[flow-review] ${flowReview.NAME}: added to the schedule`);
-  return made;
 }
 async function sweepScheduledTask(series, now) {
   const seriesPath = `scheduleSeries/${series.id}`;
@@ -11308,11 +11297,6 @@ async function main() {
   }
   // Before the scheduler, as the weekly check is: it makes and moves the run tickets that step starts.
   try {
-    await sweepFlowReviewSeries();
-  } catch (err) {
-    console.error(`[flow-review] sweep failed: ${err.message}`);
-  }
-  try {
     await sweepScheduledTasks();
   } catch (err) {
     console.error(`[scheduled-task] sweep failed: ${err.message}`);
@@ -11617,7 +11601,7 @@ module.exports = {
   sweepScheduledBuilds, sweepWeeklyVisibility, sweepWeeklyBlog,
   silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
   // test/scheduled-tasks.test.js — recurring tasks made over MCP
-  sweepScheduledTasks, sweepFlowReviewSeries,
+  sweepScheduledTasks,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,
   // test/preview-build-state.test.js — "Rebuilding test link…" until the bundle includes the ticket

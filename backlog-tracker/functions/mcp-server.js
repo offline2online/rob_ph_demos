@@ -1078,7 +1078,6 @@ function modelChoiceFields(choice) {
 }
 const testRounds = require("./test-rounds");
 const rework = require("./rework-log");
-const flowMetrics = require("./flow-metrics");
 // Hidden-from-website rule shared with the export, the live feed and the
 // Support Inbox (3HabqHlC4WwL137CYTv1).
 const faqFeed = require("./faq-feed");
@@ -1101,21 +1100,6 @@ const STATUS_LABELS = {
 };
 const TITLE_MAX = 70;
 const MAX_READ_DOCS = 1500;
-const FLOW_WEEKS_MAX = 12;
-// The tickets this caller may see that changed column in the last `weeks`, archived ones
-// included: every ticket with a send-back, an arrival or a deploy in that time is one.
-async function recentlyMoved(session, { projectId, weeks }) {
-  const snap = await db().collection("backlogItems").where("statusEnteredAt", ">", new Date(Date.now() - weeks * flowMetrics.WEEK_MS))
-    .orderBy("statusEnteredAt", "desc").limit(MAX_READ_DOCS).get();
-  const email = session && session.email, seeAll = membership.seesAll(session);
-  const items = [];
-  snap.forEach((doc) => {
-    const d = doc.data() || {};
-    if (projectId && d.projectId !== projectId) return;
-    if (seeAll || membership.ownsTicket(d, email) || membership.routedTo(d, email)) items.push({ id: doc.id, ...d });
-  });
-  return { items, truncated: snap.size >= MAX_READ_DOCS };
-}
 
 // ── FAQ / Help Center write limits ───────────────────────────────────────
 // Mirrors firestore.rules' isValidPendingRevision / the faqArticles create-
@@ -2127,8 +2111,6 @@ function itemDetail(id, d, projects) {
       route: s.route || null, triageMinutes: s.triageMinutes ?? null, action: s.action || null, minutes: s.minutes ?? null,
       summary: [rework.routeText(s), rework.outcomeText(s)].filter(Boolean).join(" · "),
     })),
-    // Where its time went, stage by stage, in Sydney time (flow-metrics.js).
-    flow: flowMetrics.flowOut({ id, ...d }),
     // Read-only window onto the deployment train. An agent can see where a
     // ticket is in the pipeline; nothing here is writable through MCP.
     train: {
@@ -3005,7 +2987,7 @@ const TOOLS = [
   },
   {
     name: "get_pipeline_health",
-    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, and any Routine whose sessions do not start (kind routine, with the likely cause and what to check), oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included; and flowLast7Days: Ready for Dev to Ready for Testing against the 60 minute target (get_flow_metrics has the rest).",
+    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, and any Routine whose sessions do not start (kind routine, with the likely cause and what to check), oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -3021,9 +3003,7 @@ const TOOLS = [
       if (a.projectId) q = q.where("projectId", "==", a.projectId);
       const snap = await q.limit(MAX_READ_DOCS).get();
       const items = [];
-      // The week's flow and rework are of the tickets that changed column this week, read
-      // apart: past the read limit above, they were counted from only some of them.
-      const week = new Map((await recentlyMoved(session, { projectId: a.projectId, weeks: 1 })).items.map((i) => [i.id, i]));
+      const reworkLogs = [];
       let read = 0;
       const seeAll = membership.seesAll(session);
       snap.forEach((doc) => {
@@ -3031,7 +3011,7 @@ const TOOLS = [
         const d = doc.data() || {};
         if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
         // Before the archived ones are left out: a ticket reworked this week may have shipped since.
-        week.set(doc.id, { id: doc.id, ...d });
+        reworkLogs.push(testRounds.loopState(d).sendBacks);
         if ((d.status || "backlog") === "archived") return;
         items.push({ id: doc.id, ...d });
       });
@@ -3062,41 +3042,14 @@ const TOOLS = [
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,
         waitingOn: e.waitingOn, since: e.since, ageHours: hours(e.ageMs), overdue: e.warn, nextAction: e.action,
       }));
-      const out = { generatedAt: new Date(now).toISOString(), trains, needsAttention, reworkLast7Days: rework.weeklyRework([...week.values()].map((d) => testRounds.loopState(d).sendBacks), now), flowLast7Days: flowMetrics.flowSummary(flowMetrics.flowReport([...week.values()], { now, weeks: 1 })), thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
+      const out = { generatedAt: new Date(now).toISOString(), trains, needsAttention, reworkLast7Days: rework.weeklyRework(reworkLogs, now), thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
       if (read >= MAX_READ_DOCS) { out.truncated = true; out.note = `Only the first ${MAX_READ_DOCS} tickets were read. Pass projectId to narrow the read.`; }
       return textResult(out);
     },
   },
   {
-    name: "get_flow_metrics",
-    description: "Read-only. Where tickets' time goes, over the last 7 days: Ready for Dev to Ready for Testing (median and 90th percentile, in minutes) against the 60 minute target, for all, standard and complex tickets; queue, lead and cycle time, first-pass yield and rework rate; hours in each stage and who it waits on (a person, the automation, or the build itself), with the slowest; every ticket that missed the target and what took longest; send-backs and rework hours by cause; and a week-by-week trend. The same figures as the board's Flow page. Every time is Sydney time. One ticket's own stages are in get_backlog_item's flow.",
-    scope: "board.read",
-    inputSchema: {
-      type: "object",
-      properties: {
-        projectId: { type: "string", description: "Restrict to one project (from list_projects). Default: every project." },
-        weeks: { type: "integer", minimum: 1, maximum: FLOW_WEEKS_MAX, description: `Weeks of trend, this week included. Default ${flowMetrics.TREND_WEEKS}.` },
-      },
-      additionalProperties: false,
-    },
-    async run(args, session) {
-      const a = args || {};
-      if (a.projectId !== undefined && typeof a.projectId !== "string") return toolError("projectId must be a string.");
-      const weeks = a.weeks === undefined ? flowMetrics.TREND_WEEKS : a.weeks;
-      if (!Number.isInteger(weeks) || weeks < 1 || weeks > FLOW_WEEKS_MAX) return toolError(`weeks is a whole number from 1 to ${FLOW_WEEKS_MAX}.`);
-      if (a.projectId) {
-        const project = (await loadProjectsById()).get(a.projectId);
-        if (!project || !membership.canSeeProject(project, session)) return toolError(`No project with id ${a.projectId}. Call list_projects first.`);
-      }
-      const { items, truncated } = await recentlyMoved(session, { projectId: a.projectId, weeks });
-      const out = flowMetrics.reportOut(flowMetrics.flowReport(items, { weeks }));
-      if (truncated) { out.truncated = true; out.note = `Only the ${MAX_READ_DOCS} tickets that moved last were read, so the oldest weeks may be incomplete.`; }
-      return textResult(out);
-    },
-  },
-  {
     name: "get_backlog_item",
-    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). reworkLog lists every time it was sent back: the cause, the route the advisor took and its minutes, what was done and how long until it landed again. flow is the time it spent in each stage and what each waited on, in Sydney time. dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
+    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). reworkLog lists every time it was sent back: the cause, the route the advisor took and its minutes, what was done and how long until it landed again. dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
     scope: "board.read",
     inputSchema: {
       type: "object",

@@ -126,17 +126,10 @@ function sendBackFromFailureReason(item, who) {
 }
 // The cause a lastFailureReason names: its own (`cause`, and a review's
 // `causes`, one per finding: the most serious wins), else the one a person's
-// category maps to (likelyCause).
+// category maps to. null when it names none: shown as "Not recorded".
 function reasonCause(r, by) {
-  return rework.worstCause([r.cause, ...(Array.isArray(r.causes) ? r.causes : [])]) || likelyCause({ by, category: r.category, summary: r.summary || r.text });
-}
-// Every send-back has a cause. The board, the rules, boardApi and MCP refuse one that
-// names none; if one still gets here (an old tab, a session on old instructions), this
-// is the best reading of what it does say, and "code wrong" when it says nothing.
-function likelyCause({ by, category, summary, line, text } = {}) {
-  if (category === "main is broken" || category === "flaky") return "unrelated-test";
-  if (by === "tests") return testCause(summary || line || text);
-  return rework.causeKey(category) || rework.CATEGORY_CAUSES[category] || "code-wrong";
+  const named = rework.worstCause([r.cause, ...(Array.isArray(r.causes) ? r.causes : [])]);
+  return named || (by === "person" ? rework.CATEGORY_CAUSES[r.category] || null : null);
 }
 // What a failed train test was about, from its one-line summary: a test that
 // names a document, or a generated copy left out of the patch, says so itself.
@@ -221,7 +214,7 @@ function recordSendBack(item, entry) {
   // it (the board's Failed testing writes the note with the same `at`): store
   // what the notes say, so the card is not read from notes again.
   // A note holds no cause, so the entry read from it takes this one's.
-  const e = sendBackEntry({ ...entry, cause: rework.causeKey(entry.cause) || likelyCause(entry) });
+  const e = sendBackEntry(entry);
   const i = s.sendBacks.findIndex((x) => timeMs(x.at) === timeMs(entry.at));
   if (i >= 0) {
     const had = s.sendBacks[i];

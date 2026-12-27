@@ -652,14 +652,7 @@ What the train changes:
   `public/js/rework-log.js`; after editing it run
   `scripts/gen-rework-log-cjs.sh` (its copy is `functions/rework-log.js`).
   `scripts/backfill-test-rounds.js` stores the fields on older cards.
-  REQUIREMENTS.md → "Testing rounds". Every send-back has to name its cause (27 Dec 2026).
-  **Ticket flow** (27 Dec 2026, `ZLGjnoYj8TVAQkIzn6Qz`): `onBacklogItemStage` records when a
-  ticket enters each stage (`stages`); `public/js/flow-metrics.js` (copy:
-  `functions/flow-metrics.js`, made by `scripts/gen-flow-metrics-cjs.sh`) turns that into
-  build time against the 1 hour target, waits and rework; `public/js/flow-view.js` draws the
-  Flow page (⋮ menu) and each ticket's "time in each stage"; `get_flow_metrics` and
-  `scripts/flow-report.js` give agents the same. `functions/flow-review.js` is the weekly
-  review in the Scheduled panel. REQUIREMENTS.md → "Ticket flow".
+  REQUIREMENTS.md → "Testing rounds".
   **The advisor takes every send-back first** (23 Dec 2026, `ugWwh1Mvgc0QqSA56lRn`):
   a sent-back card is held, its commits still on the train, while an advisor
   session (`notifyOnProjectTriage`, `=== TRIAGE REQUEST ===`) picks a route:
@@ -710,8 +703,7 @@ What the train changes:
   - **Failed testing now also captures a structured reason**
     (XJoASicLGefL5c9fronl): alongside the free-text explanation, a fixed
     category (`FAILURE_REASON_CATEGORIES` in `public/js/app.js`, e.g.
-    "Wrong / unexpected behavior", "Visual or layout issue") and its cause
-    are required and stored on
+    "Wrong / unexpected behavior", "Visual or layout issue") is stored on
     the card as `lastFailureReason` and shown as a badge on the Backlog
     card. `ROUTINE_INSTRUCTIONS.md`'s "For each Backlog item found" step 2
     tells a re-fired investigation to read it before starting, so a

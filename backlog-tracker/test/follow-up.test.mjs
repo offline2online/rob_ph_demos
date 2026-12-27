@@ -14,14 +14,14 @@ const at = new Date("2026-10-19T10:00:00Z");
 assert.equal(DEFAULT_FAILED_TESTING_CHOICE, FAILED_TESTING_CHOICES.SEND_BACK);
 
 // Send back: exactly the write failTestingNow used to build inline.
-const sb = sendBackFields({ category: "Other", cause: "ticket-unclear", text: "broken", at });
+const sb = sendBackFields({ category: "Other", text: "broken", at });
 assert.equal(sb.status, "backlog");
 assert.equal(sb.revertRequested, true);
 // A failed ticket is rebuilt automatically once its commits are off the train...
 assert.equal(sb.rebuildAfterRevert, true);
 // ...unless the tester only wants it off the release.
 assert.equal(sendBackFields({ category: NO_REBUILD_CATEGORY, text: "not this release", at }).rebuildAfterRevert, false);
-assert.deepEqual(sb.lastFailureReason, { category: "Other", cause: "ticket-unclear", text: "broken", action: "failed-testing", at });
+assert.deepEqual(sb.lastFailureReason, { category: "Other", text: "broken", action: "failed-testing", at });
 assert.deepEqual(sb.note, { author: "viewer", text: "Failed testing [Other]: broken", at });
 
 // Follow-up.
@@ -89,5 +89,5 @@ const withWho = sendBackFields({ category: "Other", text: "broken", at, who: "te
 assert.equal(withWho.lastFailureReason.who, "tester@example.com");
 for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks"]) assert.ok(!(f in withWho), `${f} is never a browser write`);
 assert.ok(!("who" in sb.lastFailureReason), "no who when none given");
-assert.match(app, /sendBackFields\(\{ category: result\.category, cause: result\.cause, text: trimmed, at, who:/, "the board passes the cause and the tester's email");
+assert.match(app, /sendBackFields\(\{ category, text: trimmed, at, who:/, "the board passes the tester's email");
 console.log("follow-up.test.mjs: ok");

@@ -610,10 +610,7 @@ service cloud.firestore {
         // Approval routing (5IrenAlxufZqgRYWz2Dn): who signs the ticket off
         // and who deploys it, kept by the onBacklogItemApprovalRouting
         // trigger. Never a browser's: they grant read and approval.
-        "routedApproverEmail", "routedDeployOwnerEmail",
-        // When the ticket entered each stage (ZLGjnoYj8TVAQkIzn6Qz): one trigger
-        // writes it (functions/index.js, stampFlowStage), so no timing can be made up.
-        "stages"];
+        "routedApproverEmail", "routedDeployOwnerEmail"];
     }
     // The 1,000-expression limit: rules evaluate a function call, and an argument
     // handed to a function, again at EVERY use. Only `let` evaluates once. So each
@@ -764,21 +761,14 @@ service cloud.firestore {
             && d.get("schedulePaused", false) is bool
             && (d.get("ownerEmail", null) == null || d.ownerEmail == callerEmail())));
     }
-    // A send-back always says why, whoever writes it: a person's Failed testing or
-    // Eject, a review kick-back, any session (23 and 27 Dec 2026). And a ticket goes
-    // back from Ready for Testing or Approved to Backlog only as a send-back.
-    // Keep in step with CAUSES in public/js/rework-log.js.
-    function sendBackCauseOk(changed) {
-      let d = request.resource.data;
-      let r = d.get("lastFailureReason", null);
-      return changed.hasAny(["lastFailureReason"])
-        ? (r is map
-            ? r.get("cause", "") in ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-unclear", "ticket-conflict", "unrelated-test", "pipeline-fault"]
-            : !movedBack(d.status, resource.data.status))
-        : !movedBack(d.status, resource.data.status);
-    }
-    function movedBack(now, was) {
-      return now == "backlog" && was in ["ready-for-testing", "ready-to-publish"];
+    // A review kick-back always says why (23 Dec 2026): the review session
+    // writes as the automation user, so this is where a missing cause is
+    // refused. Keep in step with CAUSES in public/js/rework-log.js.
+    function reviewCauseOk() {
+      return !incoming().diff(resource.data).affectedKeys().hasAny(["lastFailureReason"])
+        || !(incoming().lastFailureReason is map)
+        || incoming().lastFailureReason.get("action", "") != "review-kickback"
+        || incoming().lastFailureReason.get("cause", "") in ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-conflict", "unrelated-test"];
     }
     // The caller's standing on a ticket, worked out once per write with a single read
     // of their consoleUsers row: "all" is seesAll(), "" is whoever isEditor() refuses
@@ -799,7 +789,7 @@ service cloud.firestore {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let me = callerEmail();
       let standing = itemWriterStanding();
-      return standing != "" && itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed) && scheduleByOk(changed) && sendBackCauseOk(changed)
+      return standing != "" && itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed) && scheduleByOk(changed)
         && (standing == "all" || (approvalRoutingOk(me) && productOwnerFlagOk() && itemScopeUpdateOk(changed, me)));
     }
     // What a person may file: no pipeline or approval field, and unless they are an
@@ -827,7 +817,7 @@ service cloud.firestore {
         && (isBoardAutomation() ? isAutomationAccount() : itemHumanCreateOk());
       allow update: if releaseFixByAdminOk(incoming().diff(resource.data).affectedKeys());
       allow update: if isValidItemCommon()
-        && (isBoardAutomation() ? (isAutomationAccount() && sendBackCauseOk(incoming().diff(resource.data).affectedKeys())) : itemHumanUpdateOk());
+        && (isBoardAutomation() ? (isAutomationAccount() && reviewCauseOk()) : itemHumanUpdateOk());
 
       // The trash icon exists on Backlog cards only (root CLAUDE.md); a card
       // that reached a train or shipped is the audit trail and is archived,

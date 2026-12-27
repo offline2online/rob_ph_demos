@@ -1772,7 +1772,7 @@ own `readyToDeploy` is information, not permission.
      means the website shows the change.
    - PATCH that ticket (`updateMask.fieldPaths=deployRefusal`) with
      `{status: "open", reason: "<what is wrong, and what right looks like>",
-     cause: "<one of the causes in "The Review Batch flow">", at: <now>}`. The reason
+     cause: "<one of the five in "The Review Batch flow">", at: <now>}`. The reason
      is the rebuild's brief, so name the words, the page and the file. Do not set
      `blocked` on it, and do not flag the other tickets.
    - Report `deployRoutine.status: "error"` naming the ticket. The automation then
@@ -2382,19 +2382,15 @@ flag on those tickets before it presents them.
      (`processRevertFromTrain`). So write each finding for whoever has to fix it:
      the file, what is wrong, what right looks like and the test or document line
      that shows it.
-   - **`cause` is required** (23 Dec 2026); the board's rules refuse any
-     send-back without one (27 Dec 2026). It is exactly one of: `code-wrong` ("Code wrong":
+   - **`cause` is required** (23 Dec 2026); the board's rules refuse a
+     kick-back without one. It is exactly one of: `code-wrong` ("Code wrong":
      behaviour, a missed case, a failing test step), `docs-wrong` ("Docs
      wrong": only a document, its wording or the `[docs-impact]` note),
      `packaging-wrong` ("Packaging wrong": files missing, stale, extra or in
-     the wrong place), `ticket-unclear` ("Ticket unclear or changed": a comment
-     added after the build started, or a ticket that reads two ways),
-     `ticket-conflict` ("Conflict with another ticket"),
-     `unrelated-test` ("Unrelated test": it fails without this ticket too) or
-     `pipeline-fault` ("Pipeline or preview fault": a dead preview link, a fault of
-     the board or a deploy).
+     the wrong place), `ticket-conflict` ("Conflict with another ticket") or
+     `unrelated-test` ("Unrelated test": it fails without this ticket too).
      With several findings, `cause` is the most serious, in that order:
-     code wrong outranks the rest. The last three are recorded and never count
+     code wrong outranks the rest. The last two are recorded and never count
      towards the advisor taking over. Never write "Missing a case the ticket asked for" for
      a documents-only kick-back.
    - Second kick-back and later: write exactly the same PATCH. From the 2nd
@@ -2407,7 +2403,7 @@ flag on those tickets before it presents them.
      again.
    A kick-back also counts as a send-back in the ticket's testing rounds
    (`REQUIREMENTS.md` → "Testing rounds"): the automation records it from
-   `lastFailureReason` (`action: "review-kickback"`). Don't write `stages`, `testRound`, `sendBacks`, `sendBackCount`,
+   `lastFailureReason` (`action: "review-kickback"`). Don't write `testRound`, `sendBacks`, `sendBackCount`,
    `countedSendBacks`, `buildCount`, `reworkMinutes`, `triage`, `fixNote` or `advisorOwned` yourself.
    Deploy to Main stays a clean yes/no: it does only the light
    integration/drift check, and a ticket that breaks the combined train is
@@ -2662,36 +2658,6 @@ re-groom it if `desc` or `notes` look like they've changed since (there's
 no separate "last groomed at" timestamp to check this precisely against, so
 use judgment: if the existing summary still accurately describes the
 current `desc`, leave it as-is).
-
-## The weekly flow review (a scheduled ticket of this project) (27 Dec 2026)
-
-A default build fire whose ticket is titled "Weekly flow review: <date>" (Backlog Tracker &
-FAQs, Mondays 7:00 am Sydney). It reads the flow measures and files tickets; it changes no
-code. Rules of the measures: `backlog-tracker/REQUIREMENTS.md` → "Ticket flow".
-
-1. **Read the week**: `BOARD_API_KEY=<the password in BOARD ACCESS> node
-   backlog-tracker/scripts/flow-report.js > flow.json` (every project, six weeks). Keep it out
-   of the repo.
-2. **Name the top three causes of delay.** Start from `missedBecause` (minutes the tickets
-   over 1 hour lost to each), then `slowestBuild` and `rework.byCause`. For each, read the
-   worst tickets behind it (`missed`: their comments, `reworkLog` and context history) and say
-   what happened, not only which stage it was. Report `slowest` too when it waits on a person,
-   as a figure: people's time is not a fault to file.
-3. **File the fixes**: one Backlog ticket in this project per cause that has a fix (POST to
-   `backlogItems`: `projectId`, `status: "backlog"`, `type`, `title`, `category`,
-   `createdAt`, `updatedAt`, and a `desc` with Outcome, Test steps, Dependencies and Spec
-   reference filled in). The Outcome names the figure it moves and from what to what. First
-   list the open tickets and last week's: one that covers the cause gets a comment with the
-   new figures, never a second ticket. File nothing for a cause seen once with no pattern.
-   Do not send them to build.
-4. **Follow up**: for each fix that shipped since the last review, say whether its figure
-   moved.
-5. **Finish with nothing to deploy**: package `backlog-tracker/scripts/flow-report.js` with its
-   current content ("When there is nothing to build" → "Already built"), so the ticket reaches
-   Ready for Testing as no deployment required. `testSummary` is the review, at most 12 lines:
-   median and 90th percentile, standard and complex, against last week; the top three causes
-   with their minutes; the tickets filed or commented on; what last week's fixes did. Times in
-   Sydney time.
 
 ## The weekly visibility run (a differently-shaped fire)
 

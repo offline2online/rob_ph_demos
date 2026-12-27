@@ -39,17 +39,15 @@ test("the CommonJS copy is the ES module minus `export` (run scripts/gen-rework-
   assert.deepEqual(Object.keys(cjs).sort(), Object.keys(esm).sort());
 });
 
-test("seven causes, and every Failed testing category maps to one", () => {
-  assert.equal(esm.CAUSES.length, 7);
+test("five causes, and every Failed testing category maps to one", () => {
+  assert.equal(esm.CAUSES.length, 5);
   const list = (src, name) => [...new RegExp(`const ${name} = \\[([^\\]]*)\\]`).exec(src)[1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   const app = list(read("../public/js/app.js"), "FAILURE_REASON_CATEGORIES");
   assert.deepEqual(Object.keys(esm.CATEGORY_CAUSES), app);
   assert.deepEqual(list(read("../functions/mcp-server.js"), "FAILED_TESTING_CATEGORIES"), app);
   for (const c of app) assert.ok(esm.CAUSE_KEYS.includes(esm.CATEGORY_CAUSES[c]), c);
-  // The dialogs fill the cause in from the category, except for "Other": the person says.
-  assert.match(read("../public/js/app.js"), /const CAUSE_FOR = \{ \.\.\.CATEGORY_CAUSES, Other: "" \};/);
   const rules = /"cause", ""\) in \[([^\]]*)\]/.exec(read("../firestore.rules"))[1];
-  assert.deepEqual([...rules.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort(), [...esm.CAUSE_KEYS].sort(), "the rules hold the same ones");
+  assert.deepEqual([...rules.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort(), [...esm.CAUSE_KEYS].sort(), "the rules hold the same five");
   assert.equal(esm.causeKey("Docs wrong"), "docs-wrong");
   assert.equal(esm.causeKey("something else"), null);
 });
@@ -60,19 +58,7 @@ test("Test steps 1 and 2: a review for documents only is docs wrong; code and do
   assert.doesNotMatch(rejectionSummaryHTML({ ...fresh(), sendBacks: [docs], sendBackCount: 1 }), /Missing a case/);
   const both = sendBack(fresh(), kickback(1, { cause: "docs-wrong", causes: ["docs-wrong", "code-wrong"] })).sendBacks[0];
   assert.equal(both.cause, "code-wrong");
-});
-
-test("no writer can leave a send-back without a cause (ZLGjnoYj8TVAQkIzn6Qz)", () => {
-  const recorded = (entry) => tr.recordSendBack(fresh(), { at: T(1), line: "x", ...entry }).sendBacks[0].cause;
-  assert.equal(recorded({ by: "review" }), "code-wrong", "nothing said: the most serious");
-  assert.equal(recorded({ by: "review", category: "Docs wrong" }), "docs-wrong", "its category names one");
-  assert.equal(recorded({ by: "tests", category: "tests", summary: "board-docs.json is out of step" }), "docs-wrong", "read from the failing test");
-  for (const category of ["flaky", "main is broken"]) assert.equal(recorded({ by: "tests", category }), "unrelated-test");
-  assert.equal(recorded({ by: "automation", cause: "bad luck" }), "code-wrong", "off the list");
-  assert.equal(sendBack(fresh(), kickback(1)).sendBacks[0].cause, "code-wrong");
-  assert.equal(tr.refusedBuild({ id: "n", status: "backlog" }, { at: T(1), line: "x" }).sendBacks[0].cause, "code-wrong");
-  // The two causes the old unrecorded ones needed: one counts, a fault of the board's own does not.
-  assert.deepEqual([esm.causeCounts("ticket-unclear"), esm.causeCounts("pipeline-fault")], [true, false]);
+  assert.equal(sendBack(fresh(), kickback(1)).sendBacks[0].cause, null, "no cause given: not guessed");
 });
 
 test("a person's Failed testing takes its category's cause; the train's test takes what the failure names", () => {
