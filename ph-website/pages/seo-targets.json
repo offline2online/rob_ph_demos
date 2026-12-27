@@ -1,5 +1,5 @@
 {
-  "about": "One primary buyer search per retail media, fuel and grocery page (14 Dec 2026, ticket tz5M5gWst5PQ1QM3X97Z). The deploy session writes title and description into SEOPress (seopress-update-post-title-description) and the same values into the Facebook and X fields (seopress-update-post-social-settings) for every page with source \"seopress\". Run Your Own RMN prints its own title, meta and Open Graph tags from code (operator.php), so it has source \"code\". tests/seo-targets.test.php keeps this file, ld.php's WebPage nodes and operator.php in step. Since 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, Search & AI) it also gives the omnichannel page (/personalisation/), the retail signage page (/digital-signage/), /ai-agents/ (no longer competing for omnichannel) and the hardware page (/amazon-signage/) one target each. Their titles are the ticket's, word for word, so two run past 60 characters; their H1s are set in Elementor by legacy-copy-v5.php. The home page stays the brand page and is not listed. Since 15 Dec 2026 (ticket HUjKekXDdgYX69DEh6wy) it also gives the six other industry pages (pharmacy, telco, pubs and hospitality, fashion, QSR, banking) one target each, \"<industry> digital signage\" with personalisation, in the title and one H2 (\"h2\", written in Elementor by tools/industry-search-pages.mjs); their slogan H1s stay. Five of those titles run past 60 characters, as the ticket's example does.",
+  "about": "One primary buyer search per retail media, fuel and grocery page (14 Dec 2026, ticket tz5M5gWst5PQ1QM3X97Z). The deploy session writes title and description into SEOPress (seopress-update-post-title-description) and the same values into the Facebook and X fields (seopress-update-post-social-settings) for every page with source \"seopress\". Run Your Own RMN prints its own title, meta and Open Graph tags from code (operator.php), so it has source \"code\". tests/seo-targets.test.php keeps this file, ld.php's WebPage nodes and operator.php in step. Since 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, Search & AI) it also gives the omnichannel page (/personalisation/), the retail signage page (/digital-signage/), /ai-agents/ (no longer competing for omnichannel) and the hardware page (/amazon-signage/) one target each. Their titles are the ticket's, word for word, so two run past 60 characters; their H1s are set in Elementor by legacy-copy-v5.php. The home page stays the brand page and is not listed. Since 15 Dec 2026 (ticket HUjKekXDdgYX69DEh6wy) it also gives the six other industry pages (pharmacy, telco, pubs and hospitality, fashion, QSR, banking) one target each, \"<industry> digital signage\" with personalisation, in the title and one H2 (\"h2\", written in Elementor by tools/industry-search-pages.mjs); their slogan H1s stay. Five of those titles run past 60 characters, as the ticket's example does. Since 27 Dec 2026 (ticket MnuJ1OTkT79uO25C6JV1, Search & AI) the Retail Media page targets \"retail media network software for retailers\" in its title and H1, and the White Label page's title and description also name \"physical stores\" (its H1 stays as it is: the longer one wraps to four lines at 1280 and fails the rendered layout check); both titles hold the search phrase word for word, so they run past 60 characters. tools/page-one-pages.mjs writes them.",
   "retiredUrl": {
     "from": "/retail-media-platform/",
     "to": "/white-label-retail-media-platform/",
@@ -10,19 +10,21 @@
       "path": "/industries/retail-media/",
       "postId": 9971,
       "source": "seopress",
-      "target": "in-store retail media network",
-      "title": "In-Store Retail Media Network Software | Personalisation Hub",
-      "description": "Launch an in-store retail media network on the screens you already own. Advertisers book campaigns themselves and your shopper data stays in your cloud.",
-      "h1": "Launch your own in-store retail media network."
+      "target": "retail media network software for retailers",
+      "secondary": ["in-store"],
+      "title": "Retail Media Network Software for Retailers | Personalisation Hub",
+      "description": "Retail media network software for retailers: sell advertising on the in-store screens you already own, and keep shopper data in your own cloud account.",
+      "h1": "Retail media network software for retailers."
     },
     {
       "path": "/white-label-retail-media-platform/",
       "postId": 3266,
       "source": "seopress",
       "target": "white label retail media platform",
-      "title": "White Label Retail Media Platform | Personalisation Hub",
-      "description": "A white label retail media platform under your own brand, self-hosted in your AWS account, with advertiser self-service and closed-loop measurement.",
-      "h1": "White label retail media platform, branded as your own"
+      "secondary": ["physical stores"],
+      "title": "White Label Retail Media Platform for Physical Stores | Personalisation Hub",
+      "description": "A white label retail media platform for physical stores: your own brand, self-hosted in your AWS account, with a built-in SSP and closed-loop measurement.",
+      "h1": "White Label Retail Media Platform"
     },
     {
       "path": "/run-your-own-rmn/",

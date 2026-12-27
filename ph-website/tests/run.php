@@ -802,6 +802,12 @@ ok( 0 === $siga_rc, 'signage-angles.test.php: ' . implode( ' ', $siga_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/signage-angle-pages.test.mjs' ) . ' 2>&1', $sigaj_out, $sigaj_rc );
 ok( 0 === $sigaj_rc, 'signage-angle-pages.test.mjs: ' . implode( ' ', $sigaj_out ) );
 
+/* Self-hosted vs SaaS retail media page (27 Dec 2026, ticket mn2m9o5Txj04fyRlISVq): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/self-hosted-retail-media.test.php' ) . ' 2>&1', $shrm_out, $shrm_rc );
+ok( 0 === $shrm_rc, 'self-hosted-retail-media.test.php: ' . implode( ' ', $shrm_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/self-hosted-retail-media-page.test.mjs' ) . ' 2>&1', $shrmj_out, $shrmj_rc );
+ok( 0 === $shrmj_rc, 'self-hosted-retail-media-page.test.mjs: ' . implode( ' ', $shrmj_out ) );
+
 /* Pubs & Hospitality page: the "Check-in" card, and no click and collect in the page's text (25 Dec 2026, ticket uFDGpcl8vUr1lWpDDqxW): own process, no WordPress */
 exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-checkin-card.test.mjs' ) . ' 2>&1', $hcc_out, $hcc_rc );
 ok( 0 === $hcc_rc, 'hospitality-checkin-card.test.mjs: ' . implode( ' ', $hcc_out ) );

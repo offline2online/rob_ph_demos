@@ -218,7 +218,7 @@ export function bankWrites(ids) {
 
 /* ------------------------------------------------------------------ WordPress REST (as ph-mcp) */
 
-async function wp(method, p, body) {
+export async function wp(method, p, body) {
   const auth = process.env.PH_WP_MCP_AUTH;
   if (!auth) throw new Error('PH_WP_MCP_AUTH is not set');
   for (let i = 0; ; i++) {
@@ -238,10 +238,10 @@ async function wp(method, p, body) {
     return JSON.parse(text);
   }
 }
-const readPage = (id) => wp('GET', `/wp/v2/pages/${id}?context=edit`);
-const dataOf = (page) => JSON.parse(page.meta._elementor_data || '[]');
+export const readPage = (id) => wp('GET', `/wp/v2/pages/${id}?context=edit`);
+export const dataOf = (page) => JSON.parse(page.meta._elementor_data || '[]');
 
-function elementorMeta(page, data) {
+export function elementorMeta(page, data) {
   const meta = {};
   for (const k of ['_elementor_edit_mode', '_elementor_template_type', '_elementor_page_settings']) {
     if (page.meta[k] !== undefined && !(Array.isArray(page.meta[k]) && !page.meta[k].length)) meta[k] = page.meta[k];
@@ -249,20 +249,20 @@ function elementorMeta(page, data) {
   return { ...meta, _elementor_data: JSON.stringify(data) };
 }
 /** A copy of a live page keeps its SEOPress fields too. */
-function copyMeta(page, data) {
+export function copyMeta(page, data) {
   const seo = Object.entries(page.meta).filter(([k, v]) => k.startsWith('_seopress_') && typeof v === 'string' && v !== '');
   return { ...Object.fromEntries(seo), ...elementorMeta(page, data) };
 }
-async function findPage(slug) {
+export async function findPage(slug) {
   const found = await wp('GET', `/wp/v2/pages?context=edit&status=draft,publish,future,pending,private&per_page=100&slug=${slug}`);
   return found.find((p) => p.slug === slug && !p.parent) || null;
 }
-async function faqSectionId() {
+export async function faqSectionId() {
   const found = await wp('GET', `/wp/v2/elementor_library?context=edit&status=publish&per_page=100&search=${encodeURIComponent(SECTION_TITLE)}`);
   const t = found.find((x) => x.title.raw === SECTION_TITLE);
   return t ? t.id : 0;
 }
-async function previewCopies(ticket) {
+export async function previewCopies(ticket) {
   const found = await wp('GET', `/wp/v2/pages?context=edit&status=draft&per_page=100&search=${encodeURIComponent('(preview ' + ticket + ')')}`);
   return found.filter((p) => p.status === 'draft' && p.title.raw.endsWith(`(preview ${ticket})`));
 }
