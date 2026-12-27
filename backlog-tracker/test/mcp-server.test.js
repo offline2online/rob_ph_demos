@@ -900,18 +900,19 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("backlogItems").set("aimed-only", { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Outcome.\nAimed at: Broadsign · retail-media-12", type: "feature", status: "published-live", mergedAt: new Date("2026-12-01T00:00:00Z") });
     const aimed = json(await run("get_visibility_summary", { industry: "retail-media" }));
     assert.deepStrictEqual(aimed.work.find((w) => w.id === "aimed-only").aimedAt, [{ competitors: ["Broadsign"], questions: ["retail-media-12"] }]);
-    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.checksLeft]), [["retail-media-12", [], 2]]);
+    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.verdict]), [["retail-media-12", [], "waiting"]]);
     env.store.col("backlogItems").delete("aimed-only");
     json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: [] }));
     assert.ok(!json(await run("get_visibility_summary", {})).work.some((w) => w.id === made.itemId));
-    // The fixes ticket's one setting.
+    // The fixes ticket's day and time.
     const series = env.store.col("scheduleSeries");
-    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, time: "09:00" });
+    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, weekday: "monday", time: "09:00", runs: "Mondays, 9:00 am, Sydney time" });
     assert.ok((await run("set_visibility_check_schedule", { fixesTime: "10:30" })).isError, "not before the automation has made the record");
     series.set("answer-engine-fixes", { projectId: "proj1", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false });
     const set = json(await run("set_visibility_check_schedule", { fixesTime: "10:30", fixesPaused: true }));
     assert.deepStrictEqual([set.answerEngineFixes.time, set.answerEngineFixes.paused, set.time, set.changed], ["10:30", true, "06:40", true]);
     assert.deepStrictEqual(series.get("answer-engine-fixes").frequency, { every: 1, weekday: "monday", time: "10:30" });
+    assert.strictEqual(json(await run("set_visibility_check_schedule", { fixesWeekday: "tuesday" })).answerEngineFixes.runs, "Tuesdays, 10:30 am, Sydney time");
     assert.ok((await run("set_visibility_check_schedule", { fixesTime: "02:30" })).isError);
     // Needs attention, for whoever sees every ticket.
     series.set("weekly-visibility", { projectId: "proj1", gapAlerts: { at: new Date(), groups: [{ slug: "retail-media", title: "Retail media: the gap to Broadsign widened", line: "30 pts behind in this check, Level in the check before (5 questions answered in both)" }] } });

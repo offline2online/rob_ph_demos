@@ -26,9 +26,10 @@
 // A recurring task is a series: one scheduleSeries/{id} document (frequency,
 // enabled, paused, its runs) that the panel, the next-run step and the
 // missed-week check all read (ticket 36KDXzYu1f8PehhD51rM, 22 Dec 2026).
-// A series that `follows` another ("Answer Engine fixes", ticket
-// VKGPBGfTuJgegLosCpiE) has a run after each of that one's that closed with
-// results, the same day: only the time in its frequency means anything.
+// The search and AI visibility check may run every day; then it runs overnight
+// (OVERNIGHT) and a run that has not ended by the morning is not started again
+// in working hours (ticket JxluuzDsK8nwNt897Cnh). "Answer Engine fixes" has its
+// own weekday, and waits for a check with results when none is new on that day.
 //
 // Plain ESM with no imports, no DOM and no Firebase. functions/schedule-time.js
 // is its generated CommonJS copy (scripts/gen-schedule-time-cjs.sh);
@@ -168,6 +169,9 @@ export function scheduleDuePlan(item, project, now = Date.now(), ctx = {}) {
   const series = ctx.series;
   if (series && !(item.weeklyCheck && item.weeklyCheck.extra) && (series.paused === true || toMs(series.resumedAt) > at)) return null;
   if (now < at) return null;
+  // An overnight run whose night is over: never started in working hours. Its own sweep records it as missed.
+  const over = item.weeklyCheck ? toMs(item.weeklyCheck.deadlineAt) : NaN;
+  if (Number.isFinite(over) && at < over && now > over) return { action: "drop", missed: true, reason: `Its scheduled start (${when}) was not reached by ${formatSydney(over)}, so this overnight run was not started.` };
   if (item.patchReady) return { action: "drop", reason: `Its scheduled start (${when}) came after it was already built, so nothing was started.` };
   if (ctx.building) return { action: "drop", reason: `Its scheduled start (${when}) came while it was already being built, so nothing more was started.` };
   if (now - at > SCHEDULE_STALE_MS) return { action: "drop", missed: true, reason: `The scheduled start (${when}) expired: it was held for over 24 hours, so it was not started. Set a new time or click Ready for Dev.` };
@@ -202,6 +206,12 @@ export function timeProblem(t) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || ""))) return "time is HH:MM, 24-hour, Sydney time (e.g. 06:40).";
   return String(t).startsWith("02:") ? "Pick a time outside 2:00 to 2:59 am: Sydney's clocks change then." : "";
 }
+// The nights a daily visibility check runs in, in Sydney time: it starts from `from` to `until` and is over
+// by `end`, before the working day, so it never competes with ticket builds for usage limits.
+export const OVERNIGHT = { from: "00:00", until: "04:59", end: "06:00", time: "00:30" };
+export const overnightProblem = (t) => timeProblem(t) || (t >= OVERNIGHT.from && t <= OVERNIGHT.until ? "" : "A daily check runs overnight: pick a time from 12:00 am to 4:59 am, Sydney time.");
+// When the night a run started in is over: OVERNIGHT.end on its Sydney day.
+export const nightEnd = (at) => sydneyWallToInstant(`${sydneyDay(at)}T${OVERNIGHT.end}`).ms;
 export function normaliseFrequency(f) {
   const d = f || {};
   const weekly = {
@@ -225,8 +235,8 @@ export function frequencyText(f) {
   if (n.unit === "month") return `Monthly on the ${ordinal(n.dayOfMonth)}, ${clock12(n.time)}`;
   return n.every === 1 ? `${capital(n.weekday)}s, ${clock12(n.time)}` : `Every ${n.every} weeks on ${capital(n.weekday)}, ${clock12(n.time)}`;
 }
-// How often a series runs, in words: one that follows another names no day.
-export const seriesOften = (s) => (s.follows ? `After each weekly check, ${clock12(normaliseFrequency(s.frequency).time)}` : frequencyText(s.frequency));
+// How often a series runs, in words.
+export const seriesOften = (s) => frequencyText(s.frequency);
 export const sydneyDay = (ms) => toSydneyInputValue(ms).slice(0, 10);
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
@@ -305,7 +315,8 @@ export function onceRun(item) {
   const bs = item.buildSession || {};
   return bs.status === "error" ? out("failed", bs.errorMessage ? String(bs.errorMessage).slice(0, 300) : "The build stopped with an error.") : out("completed");
 }
-const badRun = (run) => !!run && (run.state === "failed" || run.state === "missed");
+// A run to look at: it failed, was missed, or finished with something missing (`look` says what).
+export const badRun = (run) => !!run && (run.state === "failed" || run.state === "missed" || !!run.look);
 
 export function seriesOf(item, series) {
   if (!item) return null;
@@ -327,13 +338,13 @@ export function scheduleRows(projectId, items, series, now = Date.now()) {
     const waiting = cards.filter(scheduleWaiting).sort((a, b) => toMs(a.scheduledBuildAt) - toMs(b.scheduledBuildAt));
     const upcoming = waiting.find((i) => !(i.weeklyCheck && i.weeklyCheck.extra)) || null;
     const extra = waiting.some((i) => i.weeklyCheck && i.weeklyCheck.extra);
-    const runs = (Array.isArray(s.runs) ? s.runs : []).map((r) => ({ itemId: r.itemId, title: r.title || "", state: r.state, at: toMs(r.at), reason: r.reason || "", summary: r.summary || "" }));
+    const runs = (Array.isArray(s.runs) ? s.runs : []).map((r) => ({ itemId: r.itemId, title: r.title || "", state: r.state, at: toMs(r.at), reason: r.reason || "", summary: r.summary || "", ...(r.look ? { look: r.look } : {}) }));
     const paused = s.paused === true;
     const nextAt = paused ? NaN : upcoming ? toMs(upcoming.scheduledBuildAt) : toMs(s.nextRunAt);
     const lastRun = runs.find((r) => r.state !== "running") || null;
     rows.push({
       id: s.id, kind: "recurring", seriesId: s.id, itemId: upcoming ? upcoming.id : s.nextItemId || null, title: s.name || "", what: s.description || "",
-      often: seriesOften(s), follows: !!s.follows, frequency: normaliseFrequency(s.frequency), paused, nextAt: Number.isFinite(nextAt) ? nextAt : null,
+      often: seriesOften(s), seriesKind: s.kind || null, waitsForCheck: s.waitsForCheck === true, frequency: normaliseFrequency(s.frequency), paused, nextAt: Number.isFinite(nextAt) ? nextAt : null,
       flagged: !!(upcoming && upcoming.blocked && upcoming.blocked.reason),
       running: runs.some((r) => r.state === "running") || cards.some(buildRunning),
       starting: extra || toMs(s.runNowRequestedAt) > (toMs(s.runNowHandledAt) || 0),
@@ -373,8 +384,10 @@ export function scheduleRows(projectId, items, series, now = Date.now()) {
 export function nextRunText(row, now = Date.now()) {
   if (row.removed) return "None, its schedule was removed";
   if (row.paused) return row.heldAt ? `Paused, was ${formatSydney(row.heldAt)}` : "Paused";
-  if (row.nextAt == null) return row.kind === "once" ? "Not scheduled" : row.follows ? "After the next weekly check with results" : "Being set";
+  if (row.nextAt == null) return row.kind === "once" ? "Not scheduled" : row.waitsForCheck ? "After the next check with results" : "Being set";
   if (row.nextAt > now) return formatSydney(row.nextAt);
   return row.flagged ? `Was due ${formatSydney(row.nextAt)}, waiting for its flag to be cleared` : `Due ${formatSydney(row.nextAt)}, starting shortly`;
 }
-export const RUN_STATE_TEXT = { running: "Running now", completed: "Finished", failed: "Failed", missed: "Missed" };
+export const RUN_STATE_TEXT = { running: "Running now", completed: "Finished", failed: "Failed", missed: "Missed", look: "Needs a look" };
+// The state a run is shown in: one that finished with something missing needs a look.
+export const runShown = (run) => (run.state === "completed" && run.look ? "look" : run.state);

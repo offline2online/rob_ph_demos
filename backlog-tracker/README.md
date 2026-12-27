@@ -410,25 +410,30 @@ runs every day, every 1, 2 or 4 weeks on a weekday, or monthly on a day from 1 t
 with the instructions as its Outcome, and records how each run went. Full rules: `REQUIREMENTS.md` →
 "Recurring scheduled tasks over MCP".
 
-### The weekly visibility check schedules itself (22 Dec 2026)
+### The weekly visibility check schedules itself (22 Dec 2026), or runs every day (27 Dec 2026)
 
-The weekly search and AI visibility check is a ticket in this project that runs,
-closes itself and is followed by next week's (Mondays 6:40 am Sydney time).
+The search and AI visibility check is a ticket in this project that runs,
+closes itself and is followed by the next (Mondays 6:40 am Sydney time unless changed). Set to
+every day (Scheduled panel → Edit time or frequency, or `set_visibility_check_schedule {cadence:
+"daily"}`) it runs overnight, 12:30 am Sydney time, is over by 6:00 am and never starts in working
+hours. It only measures; the fixes stay weekly (below).
 A run's ticket is made only 24 hours before its start; until then it is the
 "next run" time on the task's row in the Scheduled panel, with no ticket in
 Backlog (23 Dec 2026; one made earlier is withdrawn and made again a day before).
 `sweepWeeklyVisibility` in the backlog automation keeps the chain
 (`functions/weekly-visibility.js`), so a failed, stalled, dropped or archived run
-only costs that week: the next ticket says "Last weekly check was missed" under
+only costs that run: the next ticket says "Last scheduled run was missed" under
 Needs attention, with the reason in its comments. It is a data run: no patch,
 test or release. An admin changes the day, time or frequency, pauses or
 stops it in the project's Scheduled panel, or with the MCP tool
 `set_visibility_check_schedule`. **It needs `www.google.com`**: the build
-environment refused that address on 22 Dec 2026 (the other AI engines, asked
-since 23 Dec 2026, need `chatgpt.com`, `www.perplexity.ai`, `gemini.google.com` and
-`copilot.microsoft.com`; one that is refused is reported and the run carries on), and until it is allowed
-(claude.ai/code → the environment → Network access → Allowed domains) each run
-records why nothing was checked. Its Routine also needs the PH Agent Console
+environment refused that address on 22 Dec 2026 and has read all 66 questions since 24 Dec 2026.
+**ChatGPT and Perplexity are read through their official APIs** and need `OPENAI_API_KEY` and
+`PERPLEXITY_API_KEY` as environment variables, and `api.openai.com` and `api.perplexity.ai` as allowed
+domains, of the environment the check's Routine runs in (claude.ai/code → the environment). Never
+put a key in code, a ticket or a comment. Without its key an engine stays "Not set up", and the run
+reads **Needs a look** in the Scheduled panel with the reason, the first time: that goes for any
+surface with no rows. Copilot has no official route, so it is not asked; Gemini is no longer checked. Its Routine also needs the PH Agent Console
 connector, the only way to save results. Full rules: `REQUIREMENTS.md` → "The weekly
 visibility check".
 
@@ -436,22 +441,22 @@ Until Google can be opened there, a check is recorded by hand: save the rows wit
 `record_visibility_check`, then click Run now on the check's row in the Scheduled
 panel. That run closes the check with the hand-recorded rows.
 
-### Answer Engine fixes: each check leaves a ticket, and reports on the last ones (23 Dec 2026)
+### Answer Engine fixes: one ticket a week, and each check reports on the last ones (23 Dec 2026)
 
-When a weekly check closes with results, `sweepAnswerEngineFixes` creates one build
-ticket in PH Website, "Answer Engine fixes: week of <date>", for 9:00 am Sydney time that
-day (`functions/answer-engine-fixes.js`). Its brief comes from the stored rows: three
+Once a week (Mondays 9:00 am Sydney time unless changed), `sweepAnswerEngineFixes` creates one build
+ticket in PH Website, "Answer Engine fixes: week of <date>", however often the check runs
+(`functions/answer-engine-fixes.js`). Its brief comes from the stored rows of every check since the last one: three
 questions per focus group, with the vendors named, the sources, our rank and the owner
 page. A ticket's target questions (`backlogItems.targetQuestionIds`: Edit item, or MCP) let
 later checks say whether it worked: the check's comment and Search & AI visibility →
 "Did last week's fixes work" show each question before and after, on Google's results only
 (`public/js/visibility-fixes.js`; its copy in `functions/` is made by
 `node test/visibility-fixes-copy.mjs --write`). The comment also lists answers waiting
-over seven days and fixes built but not live, and a gap that widened, this check against
-the one before over the questions answered in both, is under Needs attention for that check. A question whose live fix still waits for its two checks is not asked for again,
-nor is one that reads "Needs another approach": two unchanged checks counted from the first
-of its fixes, which another weekly ticket never restarts. It leaves that state when a check
-moves, or when a fix that is not a weekly ticket goes live. Time, pause and remove: PH Website's Scheduled panel. Full rules:
+over seven days and fixes built but not live, and a gap that widened, the last 7 days against
+the 7 before over the questions answered in both, is under Needs attention. A question whose live fix still waits for its 14 days of checks is not asked for again,
+nor is one that reads "Needs another approach": 14 unchanged days counted from the first
+of its fixes, which another weekly ticket never restarts. It leaves that state when a week
+moves, or when a fix that is not a weekly ticket goes live. Day, time, pause and remove: PH Website's Scheduled panel. Full rules:
 `REQUIREMENTS.md` → "The weekly fixes ticket".
 
 ### The weekly blog post schedules itself (23 Dec 2026)

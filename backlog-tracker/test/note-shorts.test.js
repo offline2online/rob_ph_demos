@@ -86,7 +86,7 @@ function short(text) {
   assert.ok(t.length <= 160 && t.split("\n").length === 2, `at most 160 characters, 2 lines (${t.length}): ${t}`);
   assert.match(t, /\nNext: .{8,}\.$/, `a whole next step: ${t}`);
   // A name or a reason may be cut; the sentence around it is always whole.
-  assert.ok(!/…\n/.test(t) || /^(?:Sent back automatically|This week's check|This extra run)/.test(t), `cut short: ${t}`);
+  assert.ok(!/…\n/.test(t) || /^(?:Sent back automatically|This week's check|Last night's check|This extra run)/.test(t), `cut short: ${t}`);
   assert.doesNotMatch(t, /\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b|claude-|https?:|\.(?:js|yml|json|md)\b|patchReady|patchFiles|mergeReady|integration branch `|\btrain\b/, `plain words: ${t}`);
   assert.ok(!stored || !ctx.needsShortening(stored.note), "never shortened again");
   return t;
@@ -305,11 +305,16 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
     ]);
   });
 
-  await test("the weekly check: missed, stopped part-way, finished", () => {
+  await test("the visibility check, weekly or daily: missed, stopped part-way, finished", () => {
+    const due = (item, p = {}, late = 1) => schedule.scheduleDuePlan({ status: "backlog", scheduledBuildAt: new Date(NOW), ...item }, p, NOW + late).reason;
     const result = { checkedAny: false, surfaces: weekly.SURFACES.map((surface) => ({ surface, checked: 0, of: 12 })), missed: [], runDate: "2026-12-21" };
     const why = "the session stopped before the run was finished and did not come back within its day";
     all([
-      [weekly.resultComment(result, [], [], why), /^This week's check was missed: the session stopped/, /next weekly check/],
+      [weekly.resultComment(result, [], [], why), /^This week's check was missed: the session stopped/, /the next check runs as planned/],
+      [weekly.resultComment(result, [], [], why, false, [], true), /^Last night's check was missed: the session stopped/, /the next check runs as planned/],
+      [weekly.resultComment(result, [], [], null, false, [], true), /^Nothing was checked last night/],
+      [weekly.resultComment({ ...result, checkedAny: true }, [], [], null, false, [], true), /^Daily check of 2026-12-21 finished\./],
+      [due({ weeklyCheck: { deadlineAt: new Date(NOW + 3600e3) } }, {}, 7200e3), /^Not started: it was still waiting when the night was over/],
       [weekly.resultComment(result, [], [], why, true), /^This extra run did not finish/],
       [weekly.resultComment(result, [], []), /^Nothing was checked this week/],
       [weekly.resultComment({ ...result, checkedAny: true }, [], []), /^Weekly check of 2026-12-21 finished\./],

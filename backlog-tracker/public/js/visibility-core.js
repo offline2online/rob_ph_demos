@@ -31,9 +31,13 @@
 // Ticket goHunyb85omM2rNY1m70: beside each group's fixed competitors, the vendors AI answers name
 // most are tracked too (trackedVendors, TOP_RULE; never one in EXCLUDED_VENDORS), and each group
 // has a target to beat (targetToBeat, targetQuestions) that the weekly optimisation run works from.
-// 23 Dec 2026: ChatGPT, Perplexity, Gemini and Copilot are checked beside Google's
+// 23 Dec 2026: other AI engines are checked beside Google's
 // AI answer. Shares are never mixed across engines: every named and cited share, the trend, the
 // ranking and the target to beat are Google's AI answer (ANSWER_SURFACE); `engines` holds each engine's own.
+// Ticket JxluuzDsK8nwNt897Cnh (27 Dec 2026): the check can run every day, so every figure that
+// used to count runs covers days (TOP_RULE.days, PERIOD_DAYS). Each row says how it was read
+// (ROUTES): an engine read through its API and the same engine read on its website are two series,
+// never one line. Gemini is retired (RETIRED_SURFACES): its stored rows are kept, and shown nowhere.
 
 // The nine website industries (personalisationhub.com/industries/<slug>/), the
 // same map as INDUSTRY_NAMES in funnel-core.js (test/visibility.test.mjs checks).
@@ -72,13 +76,34 @@ export const VIS_RETIRED_GROUPS = ["convenience", "grocery", "connected-experien
 // (claude, grok, ...), these only get a friendlier label.
 export const SURFACE_LABELS = { "google-web": "Google web", "google-ai-overview": "Google AI Overview", "web-search": "Web search",
   chatgpt: "ChatGPT", perplexity: "Perplexity", gemini: "Gemini", copilot: "Copilot" };
-export const KNOWN_SURFACES = Object.keys(SURFACE_LABELS);
-// The engine the headline figures are from, and every AI engine the weekly run asks, in the order shown.
+// No longer checked or shown (Rob, 27 Dec 2026: Google's AI answer covers Google). Rows stay stored under
+// their label; no new one is taken.
+export const RETIRED_SURFACES = ["gemini"];
+export const isRetiredSurface = (s) => RETIRED_SURFACES.includes(s);
+export const KNOWN_SURFACES = Object.keys(SURFACE_LABELS).filter((s) => !isRetiredSurface(s));
+// The engine the headline figures are from, and every AI engine shown, in the order shown.
 export const ANSWER_SURFACE = "google-ai-overview";
-export const AI_ENGINES = [ANSWER_SURFACE, "chatgpt", "perplexity", "gemini", "copilot"];
+export const AI_ENGINES = [ANSWER_SURFACE, "chatgpt", "perplexity", "copilot"];
+// The engines the check reads through their official API, and the ones with no official way to be read,
+// which get no rows from the check and say so on the page.
+export const API_ENGINES = ["chatgpt", "perplexity"];
+export const NO_ROUTE_ENGINES = ["copilot"];
+// How a row was read (the row says its route): through the engine's API, on its website signed out, or on its
+// website signed in, where the answer may be personal. Google is always read signed out.
+export const ROUTES = ["api", "site-signed-out", "site-signed-in"];
+export const DEFAULT_ROUTE = "site-signed-out";
+export const ROUTE_LABELS = { api: "API", "site-signed-out": "Site, signed out", "site-signed-in": "Site, signed in" };
+export const routeLabel = (v) => ROUTE_LABELS[v] || "";
+// The rows of 27 Dec 2026 were read from a person's browser before rows had a route.
+export const SITE_READING_DATE = "2026-12-27";
+export const SITE_READING_ROUTES = { chatgpt: "site-signed-out", perplexity: "site-signed-in", copilot: "site-signed-in" };
+// A row's route; one stored without it was read signed out, but for the readings of 27 Dec 2026.
+export const routeOf = (r) => (r && ROUTES.includes(r.route) ? r.route : (r && r.runDate === SITE_READING_DATE && SITE_READING_ROUTES[r.surface]) || DEFAULT_ROUTE);
+// An engine that hides part of its source list on its website ("+3"), so what shows is not the whole list.
+export const HIDES_SOURCES = ["perplexity"];
 const SURFACE_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-export const VIS_LIMITS = { text: 300, vendors: 30, vendor: 80, sources: 30, notes: 1000, rows: 500, location: 60, labels: 30, label: 80 };
+export const VIS_LIMITS = { text: 300, vendors: 30, vendor: 80, sources: 30, notes: 1000, rows: 500, location: 60, labels: 30, label: 80, model: 80 };
 export const BASELINE_DATE = "2026-12-12";
 
 export const isIndustrySlug = (v) => Object.prototype.hasOwnProperty.call(VIS_INDUSTRY_NAMES, String(v || ""));
@@ -103,7 +128,8 @@ export function isValidDate(v) {
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
-export const checkId = (runDate, surface, questionId) => `${runDate}_${surface}_${questionId}`;
+// An API reading has its own id, so it never replaces a reading of the engine's website on the same day.
+export const checkId = (runDate, surface, questionId, route = "") => `${runDate}_${surface}_${questionId}${route === "api" ? "_api" : ""}`;
 
 // The 12 Dec 2026 baseline: 8 buyer questions each for Fuel & Convenience and
 // Grocery & Supermarkets (the same questions as the PH Website ticket "Fuel &
@@ -385,7 +411,7 @@ export function normaliseCheck(id, d) {
     otherVendors: Array.isArray(x.otherVendors) ? x.otherVendors.map(str).filter(Boolean) : [],
     citedSources: Array.isArray(x.citedSources) ? x.citedSources.map(str).filter(Boolean) : [],
     sourceLabels: Array.isArray(x.sourceLabels) ? x.sourceLabels.map(str).filter(Boolean) : [],
-    notes: str(x.notes), ...(x.state === NOT_SHOWN ? { state: NOT_SHOWN } : {}),
+    notes: str(x.notes), route: routeOf(x), ...(x.model ? { model: str(x.model) } : {}), ...(x.state === NOT_SHOWN ? { state: NOT_SHOWN } : {}),
   };
 }
 // The state of an answer of Google's AI that did not show after two loads. Not the same as a question not
@@ -433,7 +459,8 @@ function cleanList(list, max, maxLen) {
   return out;
 }
 // record_visibility_check's input: {runDate, rows: [{questionId, surface, industry?,
-// siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?, notes?, state?}]} against the
+// siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?, notes?, state?, route?, model?,
+// sourcesRead?}]} against the
 // stored questions (a Map of id -> normalised question). Returns {errors, rows}:
 // rows are the documents to write, each with its id; nothing is written on an error.
 export function checkRowsFromInput(input, questionsById) {
@@ -470,6 +497,16 @@ export function checkRowsFromInput(input, questionsById) {
       if (surface !== ANSWER_SURFACE) bad.push(`state "${NOT_SHOWN}" is for Google's AI answer (${ANSWER_SURFACE}), not ${surface}.`);
       if (r.named != null || r.cited != null || siteRank != null || ["otherVendors", "citedSources", "sourceLabels"].some((k) => (r[k] || []).length)) bad.push(`a "${NOT_SHOWN}" row has no siteRank, named, cited, otherVendors, citedSources or sourceLabels.`);
     }
+    const google = GOOGLE_SURFACES.includes(surface), route = r.route == null || r.route === "" ? (google ? DEFAULT_ROUTE : "") : String(r.route);
+    if (isRetiredSurface(surface)) bad.push(`${surfaceLabel(surface)} is no longer checked.`);
+    else if (r.route != null && r.route !== "" && !ROUTES.includes(route)) bad.push(`route is one of ${ROUTES.join(", ")}.`);
+    else if (google && route !== DEFAULT_ROUTE) bad.push(`${surface} is read on Google signed out (route "${DEFAULT_ROUTE}"), not "${route}".`);
+    else if (!google && isSurface(surface) && !route) bad.push(`route is required for ${surface}: how the answer was read (${ROUTES.join(", ")}).`);
+    const model = String(r.model == null ? "" : r.model).trim().slice(0, VIS_LIMITS.model);
+    if (route === "api" && !model) bad.push("model is required for an API reading: the model name the API's reply gives.");
+    if (route !== "api" && model) bad.push("model is for an API reading only.");
+    if (r.sourcesRead != null && r.sourcesRead !== "" && !["all", "visible"].includes(r.sourcesRead)) bad.push('sourcesRead is "all" or "visible".');
+    if (HIDES_SOURCES.includes(surface) && route !== "api" && r.cited === false && r.sourcesRead !== "all") bad.push(`${surfaceLabel(surface)} hides part of its source list ("+3"): open the full list and send sourcesRead "all", or leave cited null (not checked).`);
     const sources = [];
     for (const s of Array.isArray(r.citedSources) ? r.citedSources : []) {
       const d = domainOf(s);
@@ -477,7 +514,7 @@ export function checkRowsFromInput(input, questionsById) {
       else if (!sources.includes(d)) sources.push(d);
     }
     if (bad.length) { errors.push(`${at}: ${bad.join(" ")}`); return; }
-    const id = checkId(runDate, surface, q.id);
+    const id = checkId(runDate, surface, q.id, route);
     if (seen.has(id)) { errors.push(`${at}: question ${q.id} on ${surface} is listed twice.`); return; }
     seen.add(id);
     rows.push({
@@ -486,7 +523,7 @@ export function checkRowsFromInput(input, questionsById) {
       otherVendors: cleanList(r.otherVendors, VIS_LIMITS.vendors, VIS_LIMITS.vendor),
       citedSources: sources.slice(0, VIS_LIMITS.sources),
       sourceLabels: cleanList(r.sourceLabels, VIS_LIMITS.labels, VIS_LIMITS.label),
-      notes: String(r.notes || "").trim().slice(0, VIS_LIMITS.notes), ...(isNotShown(r) ? { state: NOT_SHOWN } : {}),
+      notes: String(r.notes || "").trim().slice(0, VIS_LIMITS.notes), route, ...(model ? { model } : {}), ...(isNotShown(r) ? { state: NOT_SHOWN } : {}),
     });
   });
   return { errors, rows };
@@ -496,13 +533,14 @@ export function checkRowsFromInput(input, questionsById) {
 const pct = (n, of) => (of ? Math.round((n / of) * 1000) / 10 : null);
 // One run's three shares for one industry's rows.
 //   ranked: questions with a top-10 rank on any surface, of the questions with a ranking checked.
-//   named / cited: one engine's AI answers naming / citing the site, of its answers where it was checked.
-export function runShares(rows, engine = ANSWER_SURFACE) {
+//   named / cited: one engine's AI answers naming / citing the site, of its answers where it was checked;
+//   with a route, only those read that way.
+export function runShares(rows, engine = ANSWER_SURFACE, route = null) {
   const rankQ = new Map();
   let named = 0, namedOf = 0, cited = 0, citedOf = 0;
   for (const r of rows) {
     if (r.siteRank != null) rankQ.set(r.questionId, rankQ.get(r.questionId) || isTop10(r.siteRank));
-    if (engineOf(r) !== engine) continue;
+    if (engineOf(r) !== engine || (route && routeOf(r) !== route)) continue;
     if (r.named != null) { namedOf++; if (r.named) named++; }
     if (r.cited != null) { citedOf++; if (r.cited) cited++; }
   }
@@ -516,6 +554,24 @@ export function runShares(rows, engine = ANSWER_SURFACE) {
 export const METRICS = ["ranked", "named", "cited"];
 // The engine an AI answer came from; a stored row with no surface is Google's.
 const engineOf = (r) => r.surface || ANSWER_SURFACE;
+// ── Days, not runs ──────────────────────────────────────────────────────────
+export const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10);
+// Week against week: the length of one period wherever two are compared, and of the average a chart draws.
+export const PERIOD_DAYS = 7;
+// A list of rows by run date, {dates (oldest first), by: Map date -> rows}, worked out once per list: with a
+// check a day, every figure that looks back over days asks for the same dates again and again.
+const dayIndexes = new WeakMap();
+function daysOf(rows) {
+  let x = dayIndexes.get(rows);
+  if (!x || x.n !== rows.length) {
+    const by = new Map();
+    for (const r of rows) if (r.runDate) { const list = by.get(r.runDate); if (list) list.push(r); else by.set(r.runDate, [r]); }
+    const dates = [...by.keys()].sort(byDate);
+    x = { n: rows.length, by, dates, aiDates: dates.filter((d) => by.get(d).some(isAiRow)), rankings: new Map() };
+    dayIndexes.set(rows, x);
+  }
+  return x;
+}
 // ── PH vs competitors, and vendors also named (tickets 3HzORHZRWJdeNCzfWzxm,
 // 5IDmxJcEnQfQpBQBCDhF, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn) ───
 // Two lists of tracked vendors, each in the order shown. COMPETITORS: the vendors
@@ -590,9 +646,10 @@ export const VENDOR_SPELLINGS = {
   "Yodeck": ["Yodeck Digital Signage"],
 };
 // The rule for adding top performers (Rob, 22 Dec 2026): the top `top` vendors by share of AI
-// answers over the last `runs` runs, named in at least `minAnswers` of them, once those answers
-// cover at least `minQuestions` different questions (fewer is too thin to rank).
-export const TOP_RULE = { top: 5, runs: 4, minAnswers: 2, minQuestions: 5 };
+// answers over the `days` days up to the latest run, named in at least `minAnswers` of them, once those
+// answers cover at least `minQuestions` different questions (fewer is too thin to rank). 28 days holds the
+// four weekly runs it was before, or 28 daily ones: a fixed span of days is how share of voice is reported.
+export const TOP_RULE = { top: 5, days: 28, minAnswers: 2, minQuestions: 5 };
 const vendorList = (keys) => (keys || []).map((k) => VENDORS[k]).filter(Boolean);
 // A group's competitors and also-named vendors, each [{key, name, aliases}] in the order shown.
 export const competitorsFor = (slug) => vendorList((GROUP_VENDORS[slug] || {}).competitors);
@@ -611,7 +668,11 @@ export const vendorKey = (v) => String(v == null ? "" : v).normalize("NFKD").toL
 const FIXED_BY_KEY = new Map(Object.values(VENDORS).flatMap((v) => v.aliases.map((a) => [vendorKey(a), v])));
 const SPELLING_BY_KEY = new Map(Object.entries(VENDOR_SPELLINGS).flatMap(([name, others]) => [name, ...others].map((a) => [vendorKey(a), name])));
 const EXCLUDED_KEYS = new Set(EXCLUDED_VENDORS.map(vendorKey));
-export const isExcludedVendor = (v) => EXCLUDED_KEYS.has(vendorKey(v));
+const excludedCache = new Map(); // per spelling, as vendorCache
+export function isExcludedVendor(v) {
+  if (!excludedCache.has(v)) excludedCache.set(v, EXCLUDED_KEYS.has(vendorKey(v)));
+  return excludedCache.get(v);
+}
 // Keys a vendor from the data may not take: a fixed vendor's (a bare "Fusion" is not Fusion
 // Signage) and the names the runs and charts use for their own series.
 const RESERVED_KEYS = new Set([...Object.keys(VENDORS), "ph", "phcited", "answers", "rundate", "ranked", "named", "cited"]);
@@ -643,13 +704,15 @@ export const namesRival = (r) => namesCompetitor(r, COMPETITORS[0]);
 // answer: competitors {key: count} for the group's competitors only, and alsoNamed {key: count}
 // for its also-named vendors only (comps and also: competitorsFor / alsoNamedFor of the group).
 // broadsignNamed, onqNamed and criteoNamed are kept for one release whatever the lists
-// (DEPRECATED_NAMED_FIELDS). Surfaces where PH naming was checked (AI answers) first.
+// (DEPRECATED_NAMED_FIELDS). Surfaces where PH naming was checked (AI answers) first. Another engine than
+// Google has one entry per route, with the route on it.
 export function headToHeadCounts(rows, comps = COMPETITORS, also = ALSO_NAMED) {
   const by = new Map();
   const old = DEPRECATED_NAMED_FIELDS.map((k) => VENDORS[k]);
   for (const r of rows) {
     if (isNotShown(r)) continue;
-    const c = by.get(r.surface) || { surface: r.surface, answers: 0, brandNamed: 0, brandChecked: 0, brandCited: 0, brandCitedChecked: 0,
+    const route = isGoogleRow(r) ? "" : routeOf(r), key = `${r.surface}|${route}`;
+    const c = by.get(key) || { surface: r.surface, ...(route ? { route } : {}), answers: 0, brandNamed: 0, brandChecked: 0, brandCited: 0, brandCitedChecked: 0,
       competitors: Object.fromEntries(comps.map((k) => [k.key, 0])), alsoNamed: Object.fromEntries(also.map((k) => [k.key, 0])), old: Object.fromEntries(old.map((k) => [k.key, 0])) };
     c.answers++;
     if (r.named != null) { c.brandChecked++; if (r.named) c.brandNamed++; }
@@ -657,19 +720,19 @@ export function headToHeadCounts(rows, comps = COMPETITORS, also = ALSO_NAMED) {
     for (const k of comps) if (namesCompetitor(r, k)) c.competitors[k.key]++;
     for (const k of also) if (namesCompetitor(r, k)) c.alsoNamed[k.key]++;
     for (const k of old) if (namesCompetitor(r, k)) c.old[k.key]++;
-    by.set(r.surface, c);
+    by.set(key, c);
   }
   return [...by.values()].map((c) => {
     const { competitors, alsoNamed, old: flat, ...rest } = c;
     return { ...rest, brandNamed: c.brandChecked ? c.brandNamed : null, brandCited: c.brandCitedChecked ? c.brandCited : null,
       ...Object.fromEntries(Object.entries(flat).map(([k, n]) => [`${k}Named`, n])), competitors, alsoNamed };
-  }).sort((a, b) => (b.brandChecked > 0) - (a.brandChecked > 0) || surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
+  }).sort((a, b) => (b.brandChecked > 0) - (a.brandChecked > 0) || surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface) || ROUTES.indexOf(a.route) - ROUTES.indexOf(b.route));
 }
 // The latest run's counts and every run's, oldest first, against the lists given (history is
 // recomputed from the stored otherVendors, so a list edited later applies to every run).
 export function headToHead(rows, comps = COMPETITORS, also = ALSO_NAMED) {
-  const dates = [...new Set(rows.filter((r) => r.runDate).map((r) => r.runDate))].sort(byDate);
-  const history = dates.map((runDate) => ({ runDate, surfaces: headToHeadCounts(rows.filter((r) => r.runDate === runDate), comps, also) }));
+  const { dates, by } = daysOf(rows);
+  const history = dates.map((runDate) => ({ runDate, surfaces: headToHeadCounts(by.get(runDate), comps, also) }));
   const last = history[history.length - 1] || null;
   return { latestRun: last ? last.runDate : null, surfaces: last ? last.surfaces : [], history };
 }
@@ -708,14 +771,18 @@ export const isAiRow = (r) => r.named != null && Boolean(r.runDate) && engineOf(
 // Google's rows, its web results and its AI answer: every row but another engine's answer. A web results
 // row is Google's whatever its `named` holds: naming is not checked there, but a run may still send false.
 const GOOGLE_SURFACES = [ANSWER_SURFACE, "google-web", "web-search"];
-export const isGoogleRow = (r) => GOOGLE_SURFACES.includes(engineOf(r)) || (r.named == null && !AI_ENGINES.includes(r.surface));
+export const isGoogleRow = (r) => GOOGLE_SURFACES.includes(engineOf(r)) || (r.named == null && !AI_ENGINES.includes(r.surface) && !isRetiredSurface(r.surface));
 // A run with a figure in it for the engine it was measured for, or a search rank (runShares).
 export const hasFigures = (run) => METRICS.some((m) => run[m].of > 0);
-const aiDatesOf = (rows) => [...new Set(rows.filter(isAiRow).map((r) => r.runDate))].sort(byDate);
-// The AI answers of the last TOP_RULE.runs runs up to (and with) one: {dates, rows, questions, thin}.
+const aiDatesOf = (rows) => daysOf(rows).aiDates;
+// The AI answers of the TOP_RULE.days days up to (and with) the latest run, or the run `upTo`: {dates, rows,
+// questions, thin}.
 function rankWindow(rows, upTo) {
-  const dates = aiDatesOf(rows).filter((d) => !upTo || d <= upTo).slice(-TOP_RULE.runs);
-  const ai = rows.filter((r) => isAiRow(r) && dates.includes(r.runDate));
+  const { by, aiDates } = daysOf(rows);
+  const known = upTo ? aiDates.filter((d) => d <= upTo) : aiDates, last = known[known.length - 1];
+  const from = last ? addDays(last, 1 - TOP_RULE.days) : "";
+  const dates = known.filter((d) => d >= from);
+  const ai = dates.flatMap((d) => by.get(d).filter(isAiRow));
   const questions = new Set(ai.map((r) => r.questionId)).size;
   return { dates, rows: ai, questions, thin: questions < TOP_RULE.minQuestions };
 }
@@ -723,7 +790,12 @@ function rankWindow(rows, upTo) {
 // vendor once however often or however spelled it names it; excluded vendors are left out. Equal
 // counts go to the one named more in the latest run, then by name.
 export function rankVendors(rows, upTo) {
-  const w = rankWindow(rows, upTo);
+  const { rankings, aiDates } = daysOf(rows);
+  const key = (upTo ? aiDates.filter((d) => d <= upTo) : aiDates).slice(-1)[0] || "";
+  if (!rankings.has(key)) rankings.set(key, rankWindowVendors(rankWindow(rows, upTo)));
+  return rankings.get(key);
+}
+function rankWindowVendors(w) {
   const last = w.dates[w.dates.length - 1];
   const by = new Map();
   for (const r of w.rows) {
@@ -764,12 +836,13 @@ export function trackedVendors(slug, rows, upTo) {
   const dropped = [...seen.values()].filter((v) => !added.some((a) => a.key === v.key))
     .sort((a, b) => byDate(b.until, a.until) || a.name.localeCompare(b.name))
     .map(({ key, name, since, until }) => ({ key, name, since, until,
-      history: dates.map((runDate) => { const ai = rows.filter((r) => isAiRow(r) && r.runDate === runDate); return { runDate, n: ai.filter((r) => namesCompetitor(r, { key })).length, of: ai.length }; }) }));
+      history: dates.map((runDate) => { const ai = daysOf(rows).by.get(runDate).filter(isAiRow); return { runDate, n: ai.filter((r) => namesCompetitor(r, { key })).length, of: ai.length }; }) }));
   return { competitors: fixed.concat(added), dropped, ranking };
 }
-// The target to beat, over the same runs as the ranking: the tracked competitor AI answers name
+// The target to beat, over the same days as the ranking: the tracked competitor AI answers name
 // most (all of them when equal; [] when none is named), its share, PH's share and the gap in
-// points (negative when PH is ahead). provisional: too few questions to rank on. null with no answer.
+// points (negative when PH is ahead). previousGap: the same span of days ending a week earlier; null with no
+// answer that long ago. provisional: too few questions to rank on. null with no answer.
 export function targetToBeat(slug, rows, upTo) {
   const w = rankWindow(rows, upTo);
   if (!w.rows.length || !GROUP_VENDORS[slug]) return null;
@@ -778,12 +851,12 @@ export function targetToBeat(slug, rows, upTo) {
   const best = Math.max(0, ...counts.map((k) => k.n)), of = w.rows.length;
   const phN = w.rows.filter((r) => r.named).length;
   const leader = { n: best, of, share: pct(best, of) }, ph = { n: phN, of, share: pct(phN, of) };
-  const earlier = aiDatesOf(rows).filter((d) => d < w.dates[w.dates.length - 1]);
+  const last = w.dates[w.dates.length - 1], earlier = aiDatesOf(rows).filter((d) => d <= addDays(last, -PERIOD_DAYS));
   const before = earlier.length ? targetGap(slug, rows, earlier[earlier.length - 1]) : null;
   return { leaders: best ? counts.filter((k) => k.n === best).map(({ key, name }) => ({ key, name })) : [],
-    leader, ph, gap: points(leader.share, ph.share), previousGap: before, runs: w.dates, questions: w.questions, provisional: w.thin };
+    leader, ph, gap: points(leader.share, ph.share), previousGap: before, runs: w.dates, window: { days: TOP_RULE.days, from: addDays(last, 1 - TOP_RULE.days), to: last }, questions: w.questions, provisional: w.thin };
 }
-// Only the gap, so the previous run's does not work out every run before it.
+// Only the gap, so the earlier one's does not work out every run before it.
 function targetGap(slug, rows, upTo) {
   const w = rankWindow(rows, upTo);
   const counts = trackedVendors(slug, rows, upTo).competitors.filter((k) => !isExcludedVendor(k.name)).map((k) => w.rows.filter((r) => namesCompetitor(r, k)).length);
@@ -821,10 +894,11 @@ export function weekOf(date) {
 }
 const byDate = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // A group's runs, latest shares with the change against the previous run that checked the same
-// metric, and the weekly trend, with one engine's named and cited shares.
-function engineMeasures(rows, engine) {
-  const dates = [...new Set(rows.map((r) => r.runDate))].sort(byDate);
-  const runs = dates.map((date) => ({ date, ...runShares(rows.filter((r) => r.runDate === date), engine) }));
+// metric, the weekly trend and the daily one, with one engine's named and cited shares (read one way, with
+// a route).
+function engineMeasures(rows, engine, route = null) {
+  const { dates, by } = daysOf(rows);
+  const runs = dates.map((date) => ({ date, ...runShares(by.get(date), engine, route) }));
   const latest = {};
   const pts = (a, b) => Math.round((a - b) * 10) / 10;
   for (const m of METRICS) {
@@ -848,24 +922,51 @@ function engineMeasures(rows, engine) {
     weeks.set(w, cur);
   }
   const trend = [...weeks.values()].sort((a, b) => byDate(a.week, b.week)).map((w) => ({ week: w.week, ranked: w.ranked ?? null, named: w.named ?? null, cited: w.cited ?? null }));
-  return { runs, latest, trend };
+  return { runs, latest, trend, daily: dailyTrend(runs) };
 }
-// The engines of a group, each on its own: the five the weekly run asks, with nothing in them until a
-// run has reached one, then any other engine with an answer:
-// [{surface, name, latestRun, runs, latest, trend, vendorRuns}].
+// The daily trend: each run's shares and `average`, the same over the PERIOD_DAYS days up to it, counted from
+// the answers together so a day with few answers does not weigh as much as a full one. With a run a week the
+// average is the run itself. [{date, ranked, named, cited, average: {ranked, named, cited}}].
+export function dailyTrend(runs) {
+  const share = (r, m) => (r[m].of > 0 ? r[m].share : null);
+  return runs.filter(hasFigures).map((r) => {
+    const near = runs.filter((x) => x.date <= r.date && x.date > addDays(r.date, -PERIOD_DAYS));
+    const mean = (m) => (r[m].of > 0 ? pct(near.reduce((n, x) => n + x[m].n, 0), near.reduce((n, x) => n + x[m].of, 0)) : null);
+    return { date: r.date, ranked: share(r, "ranked"), named: share(r, "named"), cited: share(r, "cited"), average: { ranked: mean("ranked"), named: mean("named"), cited: mean("cited") } };
+  });
+}
+// The engines of a group, each on its own, and an engine read in two ways as two: Google's AI answer, then
+// for each other engine its API readings (there before the first one, as "not set up"), then its readings on
+// the website, one entry per route. An engine with no official route has an entry that says so.
+// [{key, surface, name, route, setUp, note, model, latestRun, runs, latest, trend, daily, vendorRuns}].
+//   setUp: false with no official route, or before the first API reading; note: why, as the page says it.
+//   model: the one the latest API reading names, else null.
 function enginesOf(rows, comps, also) {
-  const others = [...new Set(rows.filter((r) => r.named != null && !isGoogleRow(r)).map(engineOf))].filter((s) => !AI_ENGINES.includes(s)).sort();
-  return AI_ENGINES.concat(others).map((surface) => {
-    const vendorRuns = vendorShareRuns(rows, comps, also, surface);
-    return { surface, name: surfaceLabel(surface), latestRun: vendorRuns.length ? vendorRuns[vendorRuns.length - 1].runDate : null, ...engineMeasures(rows, surface), vendorRuns };
+  const read = new Map(); // engine -> the routes its answers were read by
+  for (const r of rows) if (r.named != null && !isGoogleRow(r)) { const s = engineOf(r); if (!read.has(s)) read.set(s, new Set()); read.get(s).add(routeOf(r)); }
+  const others = [...read.keys()].filter((s) => !AI_ENGINES.includes(s)).sort();
+  const list = AI_ENGINES.concat(others).flatMap((surface) => {
+    if (surface === ANSWER_SURFACE) return [{ surface, route: DEFAULT_ROUTE }];
+    const have = read.get(surface) || new Set(), routes = ROUTES.filter((x) => have.has(x) || (x === "api" && API_ENGINES.includes(surface)));
+    return [...(NO_ROUTE_ENGINES.includes(surface) ? [{ surface, route: null }] : []), ...routes.map((route) => ({ surface, route }))];
+  });
+  return list.map(({ surface, route }) => {
+    const mine = surface === ANSWER_SURFACE ? null : route || "none";
+    const vendorRuns = vendorShareRuns(rows, comps, also, surface, mine);
+    const setUp = route !== null && (route !== "api" || vendorRuns.length > 0);
+    const newest = route === "api" ? rows.filter((r) => engineOf(r) === surface && routeOf(r) === "api" && r.model).reduce((a, r) => (!a || r.runDate >= a.runDate ? r : a), null) : null;
+    return {
+      key: `${surface}|${route || ""}`, surface, name: surfaceLabel(surface), route, setUp, note: setUp ? "" : route === null ? "Not set up: no official route" : "Not set up: no API reading yet",
+      model: newest ? newest.model : null, latestRun: vendorRuns.length ? vendorRuns[vendorRuns.length - 1].runDate : null, ...engineMeasures(rows, surface, mine), vendorRuns,
+    };
   });
 }
 // One industry's runs, latest shares and trend (Google's AI answer: ANSWER_SURFACE), every engine's
 // own (engines), "named instead" and the question drill-down.
 export function industrySummary(slug, questions, checks) {
   const qs = questions.filter((q) => q.industry === slug).sort((a, b) => a.order - b.order || a.text.localeCompare(b.text));
-  const rows = checks.filter((r) => r.industry === slug && r.runDate);
-  const { runs, latest, trend } = engineMeasures(rows, ANSWER_SURFACE);
+  const rows = checks.filter((r) => r.industry === slug && r.runDate && !isRetiredSurface(r.surface));
+  const { runs, latest, trend, daily } = engineMeasures(rows, ANSWER_SURFACE);
   // Named instead: every vendor named in this industry's answers, with how many answers named it.
   // Google's (its web results too) only: the other engines' vendors are in their own head-to-head and trend.
   const vendors = new Map();
@@ -881,9 +982,10 @@ export function industrySummary(slug, questions, checks) {
   const orphanIds = [...new Set(rows.filter((r) => !known.has(r.questionId)).map((r) => r.questionId))];
   const allQs = qs.concat(orphanIds.map((id) => ({ id, industry: slug, text: (rows.find((r) => r.questionId === id) || {}).question || id, active: false, order: 1000 })));
   const questionRows = allQs.map((q) => {
-    const history = rows.filter((r) => r.questionId === q.id).sort((a, b) => byDate(b.runDate, a.runDate) || a.surface.localeCompare(b.surface));
-    const bySurface = new Map();
-    for (const r of history) if (!bySurface.has(r.surface)) bySurface.set(r.surface, r);
+    const history = rows.filter((r) => r.questionId === q.id).sort((a, b) => byDate(b.runDate, a.runDate) || a.surface.localeCompare(b.surface) || ROUTES.indexOf(routeOf(a)) - ROUTES.indexOf(routeOf(b)));
+    // Google's web results are one surface under two names: the check now records "google-web", older runs "web-search".
+    const bySurface = new Map(), slot = (r) => (WEB_SURFACES.includes(r.surface) ? WEB_SURFACES[0] : r.surface);
+    for (const r of history) if (!bySurface.has(slot(r))) bySurface.set(slot(r), r);
     const latestRows = [...bySurface.values()].sort((a, b) => surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
     // lastChecked: the newest run that checked it on Google, "" for none. Another engine's answer is not a check.
     const google = history.find(isGoogleRow);
@@ -892,7 +994,7 @@ export function industrySummary(slug, questions, checks) {
   const also = alsoNamedFor(slug);
   const tracked = trackedVendors(slug, rows), comps = tracked.competitors;
   const target = targetToBeat(slug, rows);
-  return { slug, name: industryLabel(slug), questions: qs.length, activeQuestions: qs.filter((q) => q.active).length, runs, latest, trend, namedInstead, questionRows,
+  return { slug, name: industryLabel(slug), questions: qs.length, activeQuestions: qs.filter((q) => q.active).length, runs, latest, trend, daily, namedInstead, questionRows,
     competitors: comps.map(({ aliases, ...k }) => k), droppedCompetitors: tracked.dropped, ranking: { ...tracked.ranking, vendors: tracked.ranking.vendors.slice(0, 10) },
     targetToBeat: target, targetQuestions: targetQuestions(questionRows, comps, target), alsoNamed: also.map(({ key, name }) => ({ key, name })), headToHead: headToHead(rows, comps, also),
     baselineDate: runs.length ? runs[0].date : null, vendorRuns: vendorShareRuns(rows, comps, also), engines: enginesOf(rows, comps, also),
@@ -902,12 +1004,12 @@ export function industrySummary(slug, questions, checks) {
 // was checked) that name Personalisation Hub, and that name each of the group's competitors
 // and also-named vendors (ticket QYFI58W1pVdzP0lvK08R; per group since CmyZ9LwO1iig8O16FmhS):
 // {runDate, answers, ph: {n, share}, <key>: {n, share}}. The page charts Personalisation Hub
-// and the competitors only. A run with no AI answer is left out.
-export function vendorShareRuns(rows, comps = COMPETITORS, also = ALSO_NAMED, engine = ANSWER_SURFACE) {
-  const dates = [...new Set(rows.filter((r) => r.runDate).map((r) => r.runDate))].sort(byDate);
+// and the competitors only. A run with no AI answer is left out. With a route, only the answers read that way.
+export function vendorShareRuns(rows, comps = COMPETITORS, also = ALSO_NAMED, engine = ANSWER_SURFACE, route = null) {
+  const { dates, by } = daysOf(rows);
   const out = [];
   for (const runDate of dates) {
-    const ai = rows.filter((r) => r.runDate === runDate && r.named != null && engineOf(r) === engine);
+    const ai = by.get(runDate).filter((r) => r.named != null && engineOf(r) === engine && (!route || routeOf(r) === route));
     if (!ai.length) continue;
     const ph = ai.filter((r) => r.named).length;
     const run = { runDate, answers: ai.length, ph: { n: ph, share: pct(ph, ai.length) } };
@@ -934,25 +1036,32 @@ export function buildVisibility(questions, checks, filterIndustry) {
 }
 // get_visibility_summary: per focus group (or the group asked for), the latest shares and changes, the trend,
 // the vendors named instead and the active questions where the site is absent
-// (or not checked yet), both on Google only, for the weekly blog routine's content gaps.
+// (or not checked yet), both on Google only, for the weekly blog routine's content gaps. What it lists per run
+// covers the last SUMMARY_RUN_DAYS days up to the group's latest run: the target's 28 days and the week before.
+export const SUMMARY_RUN_DAYS = 35;
 export function visibilitySummary(questions, checks, industry) {
   const v = buildVisibility(questions, checks, industry);
-  return v.industries.map((s) => ({
+  return v.industries.map((s) => {
+    const last = s.runs.length ? s.runs[s.runs.length - 1].date : "", from = last ? addDays(last, 1 - SUMMARY_RUN_DAYS) : "";
+    const recent = (list) => list.filter((x) => (x.runDate || x.date) >= from);
+    return {
     industry: s.slug, name: s.name, questions: s.questions, activeQuestions: s.activeQuestions,
     latestRun: s.runs.length ? s.runs[s.runs.length - 1].date : null,
     ranked: s.latest.ranked, named: s.latest.named, cited: s.latest.cited,
-    trend: s.trend,
+    trend: s.trend, daily: recent(s.daily),
     namedInstead: s.namedInstead.slice(0, 20),
     targetToBeat: s.targetToBeat, targetQuestions: s.targetQuestions,
-    competitors: s.competitors, droppedCompetitors: s.droppedCompetitors, ranking: s.ranking, alsoNamed: s.alsoNamed,
-    headToHead: s.headToHead,
-    engines: s.engines.map((e) => ({ surface: e.surface, name: e.name, latestRun: e.latestRun, named: e.latest.named, cited: e.latest.cited, trend: e.trend.filter((t) => t.named != null || t.cited != null).map(({ week, named, cited }) => ({ week, named, cited })), vendorRuns: e.vendorRuns })),
+    competitors: s.competitors, droppedCompetitors: s.droppedCompetitors.map((k) => ({ ...k, history: recent(k.history) })), ranking: s.ranking, alsoNamed: s.alsoNamed,
+    headToHead: { ...s.headToHead, history: recent(s.headToHead.history) },
+    engines: s.engines.map((e) => ({ surface: e.surface, name: e.name, route: e.route, setUp: e.setUp, note: e.note || null, model: e.model, latestRun: e.latestRun, named: e.latest.named, cited: e.latest.cited, trend: e.trend.filter((t) => t.named != null || t.cited != null).map(({ week, named, cited }) => ({ week, named, cited })),
+      daily: recent(e.daily).filter((t) => t.named != null || t.cited != null).map((t) => ({ date: t.date, named: t.named, cited: t.cited, average: { named: t.average.named, cited: t.average.cited } })), vendorRuns: recent(e.vendorRuns) })),
     absentQuestions: s.questionRows.filter((q) => q.active && q.absent).map((q) => ({ id: q.id, text: q.text, location: q.location, latest: q.latest.map(resultView) })),
     notShownQuestions: s.questionRows.filter((q) => q.active && answerNotShown(q.history)).map((q) => ({ id: q.id, text: q.text, location: q.location })),
     uncheckedQuestions: s.questionRows.filter((q) => q.active && !q.lastChecked).map((q) => ({ id: q.id, text: q.text, location: q.location })),
-  }));
+    };
+  });
 }
-export const resultView = (r) => ({ ...(isNotShown(r) ? { state: NOT_SHOWN } : {}), runDate: r.runDate, surface: r.surface, siteRank: r.siteRank, named: r.named, cited: r.cited, otherVendors: r.otherVendors, citedSources: r.citedSources, sourceLabels: r.sourceLabels || [], notes: r.notes || null });
+export const resultView = (r) => ({ ...(isNotShown(r) ? { state: NOT_SHOWN } : {}), runDate: r.runDate, surface: r.surface, route: routeOf(r), ...(r.model ? { model: r.model } : {}), siteRank: r.siteRank, named: r.named, cited: r.cited, otherVendors: r.otherVendors, citedSources: r.citedSources, sourceLabels: r.sourceLabels || [], notes: r.notes || null });
 
 // ── Scorecard and work status (ticket QYFI58W1pVdzP0lvK08R) ─────────────────
 // The groups' order everywhere a list is sorted: the focus groups in tab order, then the
@@ -1089,10 +1198,10 @@ export function visTabFromHash(hash) {
   const slug = decodeURIComponent(h.slice(VIS_TAB_ROUTE.length).split("/")[0] || "");
   return isFocusGroup(slug) ? slug : VIS_FOCUS_GROUPS[0];
 }
-// One group's live dates, oldest first: [{date, items: [{id, title}]}].
+// One group's live dates (Sydney days, as run dates are), oldest first: [{date, items: [{id, title}]}].
 export function workMarkers(work, slug) {
   const by = new Map();
-  for (const w of workForGroup(work, slug)) if (w.liveDate) by.set(w.liveDate, (by.get(w.liveDate) || []).concat([{ id: w.id, title: w.title }]));
+  for (const w of workForGroup(work, slug)) if (w.liveOn) by.set(w.liveOn, (by.get(w.liveOn) || []).concat([{ id: w.id, title: w.title }]));
   return [...by.entries()].sort((a, b) => byDate(a[0], b[0])).map(([date, items]) => ({ date, items }));
 }
 // A time axis over the dates given (YYYY-MM-DD) for a chart w wide: x(date). One date sits in the middle.

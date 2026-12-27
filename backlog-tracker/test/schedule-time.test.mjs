@@ -290,6 +290,18 @@ await test("frequency: every day and monthly on a day up to 28; a unit that is n
   assert.deepStrictEqual([row.often, row.ownerEmail, row.nextAt, row.frequency.unit], ["Every day, 7:00 am", "ada@ph.example", at("2026-12-25T07:00"), "day"]);
 });
 
+await test("overnight: a daily check's times, when its night is over, and a start missed by then", () => {
+  assert.deepStrictEqual(["00:00", "00:30", "04:59"].map(st.overnightProblem), ["", "", ""]);
+  for (const t of ["05:00", "09:00", "23:59"]) assert.match(st.overnightProblem(t), /runs overnight: pick a time from 12:00 am to 4:59 am/);
+  assert.match(st.overnightProblem("02:30"), /clocks change/);
+  const at = st.sydneyWallToInstant("2026-12-28T00:30").ms, end = st.nightEnd(at);
+  assert.strictEqual(st.formatSydney(end), "Mon 28 Dec 2026, 6:00 am AEDT");
+  const item = { status: "backlog", scheduledBuildAt: at, weeklyCheck: { deadlineAt: end } };
+  assert.strictEqual(st.scheduleDuePlan(item, {}, end).action, "fire");
+  const late = st.scheduleDuePlan(item, {}, end + 1000);
+  assert.deepStrictEqual([late.action, late.missed], ["drop", true]);
+  assert.strictEqual(st.scheduleDuePlan({ ...item, scheduledBuildAt: end + 3600e3 }, {}, end + 7200e3).action, "fire", "a later time a person gave it is their choice");
+});
 await test("wiring: the job runs the sweep before it flushes build requests", () => {
   const src = read("scripts/run-backlog-automation.js");
   const main = src.slice(src.indexOf("await sweepScheduledBuilds();"));

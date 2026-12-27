@@ -636,6 +636,21 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-leg[aria-pressed="true"] > span, .vis-leg.is-on > span { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .vis-legend .vis-pill { margin-left: 0; }
 .vis-engines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ap-s1); margin-bottom: var(--ap-s2); }
+/* Each engine's own trend, side by side (JxluuzDsK8nwNt897Cnh). */
+.vis-engs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--ap-s2) var(--ap-s3); }
+.vis-eng { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.vis-eng-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 24px; }
+.vis-eng-head h5 { margin: 0; font-size: 14px; font-weight: 600; }
+.vis-eng .vis-warn { align-self: flex-start; font-size: 13px; }
+.vis-eng-figures { display: flex; flex-wrap: wrap; gap: 4px var(--ap-s2); font-size: 13px; font-variant-numeric: tabular-nums; }
+.vis-eng-figure { display: inline-flex; align-items: center; gap: 6px; }
+.vis-eng-figure b, .vis-eng-name { color: var(--text); }
+.vis-eng-figure b { font-weight: 600; }
+.vis-mini { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0 10px; margin: 8px 6px 0 0; }
+.vis-mini .vis-plot { height: 96px; }
+.vis-mini-scale { display: flex; flex-direction: column; justify-content: space-between; margin: -8px 0; font-size: 11px; line-height: 16px; text-align: right; color: var(--text-muted); }
+.vis-mini-axis { grid-column: 2; display: flex; justify-content: space-between; margin-top: 8px; font-size: 11px; color: var(--text-muted); }
+.vis-chart.is-dense .vis-dot .vis-marker { width: 6px; height: 6px; opacity: .45; }
 .vis-plot-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) 16px 132px; gap: 0 6px; margin-top: 10px; }
 .vis-scale { position: relative; display: flex; flex-direction: column; justify-content: space-between; height: 236px; margin: -8px 0; font-size: 11px; line-height: 16px; text-align: right; color: var(--text-muted); }
 .vis-plot { position: relative; height: 220px; }

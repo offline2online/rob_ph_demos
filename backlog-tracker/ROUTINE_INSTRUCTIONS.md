@@ -133,7 +133,7 @@ investigate-and-fix run, or vice versa:
   Testing' flow (a differently-shaped fire)"** further down and follow only
   that section. It builds nothing, reviews nothing and moves nothing.
 - `text` starts with `=== WEEKLY VISIBILITY RUN ===` → this is the weekly
-  search and AI visibility check: a data run, not a build. Do the board access
+  or daily search and AI visibility check: a data run, not a build. Do the board access
   part of Setup, then skip straight to **"The weekly visibility run"** below
   and follow only that section.
 - `text` starts with `=== WEEKLY BLOG RUN ===` → this is the weekly blog post
@@ -2730,13 +2730,16 @@ code. Rules of the measures: `backlog-tracker/REQUIREMENTS.md` → "Ticket flow"
 ## The weekly visibility run (a differently-shaped fire)
 
 (Ticket `mtJeb2vTSrLvt3oFeniY`, 22 Dec 2026.) A fire whose `text` starts with
-`=== WEEKLY VISIBILITY RUN ===` runs the weekly search and AI visibility check
-on its own ticket. It writes check rows and its own report, nothing else: no
-code, `patchFiles`, `patchReady`, status, new ticket or Staff Kanban ticket. The
-automation writes the result comment, closes the ticket, creates next week's and,
-when anything was checked, the "Answer Engine fixes: week of <date>" ticket in PH
-Website. A run made with Run now may be there to close a check a person recorded by
-hand: if Google cannot be opened, report as step 6 says, with `"done"`, and the
+`=== WEEKLY VISIBILITY RUN ===` runs the search and AI visibility check, weekly or (27 Dec
+2026, ticket `JxluuzDsK8nwNt897Cnh`) every night,
+on its own ticket. **It only measures**: it writes check rows and its own report, nothing else: no
+code, `patchFiles`, `patchReady`, status, new ticket, Staff Kanban ticket, website change or
+proposed question. The
+automation writes the result comment, closes the ticket and creates the next run's; the "Answer
+Engine fixes" ticket is a weekly one of its own. A daily run is over at 6:00 am Sydney time: when
+the fire text gives that time, stop then, save what you have and report (step 7). Never go on into
+working hours. A run made with Run now may be there to close a check a person recorded by
+hand: if Google cannot be opened, report as step 7 says, with `"done"`, and the
 automation closes the check with those rows.
 
 1. **Heartbeat first**, then as the fire text says.
@@ -2749,14 +2752,15 @@ automation closes the check with those rows.
    this session".
 3. **Confirm Google can be reached, once**: open one question's search with the
    preinstalled Chromium. If the network refuses `www.google.com`, or Google
-   answers with a robot check, stop there: go to step 6 with that reason, exact
-   error included, for every question (but first try the other AI engines, last
-   in step 4: they are separate sites). Do not retry question by question, use a
-   proxy or another address, solve or avoid a robot check, or sign in.
+   answers with a robot check, stop there: go to step 7 with that reason, exact
+   error included, for every question (but first ask the other AI engines, step 5:
+   they are separate services). Do not retry question by question, use a
+   proxy or another address, solve or avoid a robot check, or sign in. **No session ever
+   tries to get past a robot check**, on any site: it reports it and stops.
 4. **Check each question** in a fresh signed-out browser context, with its
    `text` as the search, set to its `location` (Google's `gl` country; none when
    null), as in the 15 Dec 2026 baseline:
-   - surface `web-search`: personalisationhub.com's position in the first 20
+   - surface `google-web` (`web-search` before 27 Dec 2026): personalisationhub.com's position in the first 20
      organic results (open page 2 when it is not on page 1) as `siteRank`, 1 to 20,
      or `"none"`; `named` and `cited` null. 11 to 20 shows as page 2, not as ranked.
    - surface `google-ai-overview`: `named`, `cited`, `otherVendors`,
@@ -2766,7 +2770,7 @@ automation closes the check with those rows.
      visibility over MCP" to `notes`.
    - **Never invent a result.** Record only what you read on the page. A page
      that did not open gets no row: keep the question id, surface and reason for
-     step 6. An AI answer that does not show is loaded once more; if it does not
+     step 7. An AI answer that does not show is loaded once more; if it does not
      show then either, save its row with `state: "not-shown"` and leave `named`,
      `cited`, `siteRank`, `otherVendors`, `citedSources` and `sourceLabels` out (23 Dec 2026,
      ticket `VKGPBGfTuJgegLosCpiE`). It is neither `named: false` nor
@@ -2776,36 +2780,50 @@ automation closes the check with those rows.
      checks begin part-way, stop and report the rest unchecked.
    - Start each row's `notes` with how it was checked ("Google, signed out,
      Australia").
-   - **Then the other AI engines** (23 Dec 2026), one engine at a time once Google
-     is done: surfaces `chatgpt` (chatgpt.com), `perplexity` (www.perplexity.ai),
-     `gemini` (gemini.google.com) and `copilot` (copilot.microsoft.com). Google
-     refused in step 3 does not stop them: try each once.
-     - Signed out where the engine allows it, in a fresh context; never sign in,
-       and never try to get past a robot check. A new chat per question, the
-       question's exact `text` and no follow-up. These have no country setting: say
-       in `notes` where a located question was asked from.
-     - Record `named`, `cited`, `otherVendors`, `citedSources` and `sourceLabels`
-       under that engine's own surface, `siteRank` null. Shares are never mixed
-       across engines, so a row under the wrong name corrupts two of them. Never
-       record another source (an API, the WebSearch tool, another engine, what you
-       know yourself) under an engine's name.
-     - An engine you cannot reach, that needs a sign-in or that stops part-way has
-       no rows for the questions it did not answer, and one reason (step 6). It
-       never makes the run fail.
-     - These engines never hold the report back. Save every Google row before you
-       start them: once each question has a row on both Google surfaces, the week
-       counts as completed even if you are stopped, or break, part-way through them.
-5. **Save as you go** with `record_visibility_check`, in batches of about 10
-   questions (or one call per AI engine: the whole run is at most 396 rows and a call
+   - `route` on both is `site-signed-out`.
+5. **Then ChatGPT and Perplexity, through their official APIs only** (27 Dec 2026), once every Google
+   row is saved. Google refused in step 3 does not stop them. Never open chatgpt.com, perplexity.ai or
+   copilot.microsoft.com: they answer an automated session with a robot check. Copilot has no official
+   route: do not ask it, and record nothing for it. Gemini is no longer checked.
+   - **The keys** are environment variables of this session: `OPENAI_API_KEY` and
+     `PERPLEXITY_API_KEY`. Test only that one is there, `[ -n "$OPENAI_API_KEY" ]`. Never print, echo or
+     log one, never write one in a file, ticket, comment or report, never list the environment, no `set -x`. Give it to
+     `curl` on standard input, so it is on no command line:
+     `printf 'Authorization: Bearer %s' "$OPENAI_API_KEY" | curl -sS -H @- -H 'Content-Type: application/json' -d @body.json <url>`.
+   - **ChatGPT** (surface `chatgpt`): `POST https://api.openai.com/v1/responses` with `model`, `input` (the
+     question's exact `text`), `tools: [{"type": "web_search"}]`, `tool_choice: "required"` and
+     `include: ["web_search_call.action.sources"]`. A located question adds the tool's `user_location:
+     {"type": "approximate", "country": "AU"}`. The sources are the answer's `url_citation` annotations
+     and the search call's `sources`.
+   - **Perplexity** (surface `perplexity`): `POST https://api.perplexity.ai/chat/completions` with `model:
+     "sonar"` and the question as the one user message; web search is always on. A located question adds
+     `web_search_options: {"user_location": {"country": "AU"}}`. The full source list is the reply's
+     `search_results` (or `citations`).
+   - **The model** stays the same from run to run, so a trend is one engine's: use the one in
+     `get_visibility_summary` → `engines` → that engine's `route: "api"` entry → `model`. With none yet, or when the
+     API says it is gone, use the provider's current general chat model that takes web search (`GET
+     /v1/models`), and say in the first row's `notes` that it changed. Put the `model` the reply names on every row.
+   - One new request per question, no follow-up and no system message. Record `named`, `cited`,
+     `otherVendors`, `citedSources` under that engine's own surface with `route: "api"`, `siteRank` null.
+     **`cited` comes from the full source list**; when a reply has none, leave it null (not checked),
+     never false. Never record another source (another engine, the WebSearch tool, what you know
+     yourself) under an engine's name.
+   - **Fails once, reported once.** A key that is not there, a 401 or 403, or a host the network refuses: no
+     rows for that engine, one entry in `weeklyCheck.unreachedEngines` with the exact reason
+     ("OPENAI_API_KEY is not set in the check's environment"; "HTTP 401 from api.openai.com: <its
+     message, without any key>"), and on to the next. Do not try it again question by question. A 429 or a 5xx on one
+     question may be tried once more after a pause. It never makes the run fail, but a surface with
+     no rows marks the run "Needs a look" in the Scheduled panel, with your reason.
+   - These engines never hold the report back: once each question has a row on both Google surfaces, the
+     run counts as completed even if you are stopped, or break, part-way through them.
+6. **Save as you go** with `record_visibility_check`, in batches of about 10
+   questions (or one call per AI engine: the whole run is at most 264 rows and a call
    takes 500), all with the `runDate` in the fire text. It is the Sydney day the
    run first started and stays the same after midnight and after a restart; rows
    under any other date are not counted. Re-sending a row replaces it. If the
    heartbeat shows you are a restarted run, skip what `get_visibility_summary`
-   already shows for that date. Then add content gaps as proposed
-   questions, as `MCP.md` → "Answer Engine over MCP" → "Fed by search" says, with
-   `why` ("Content gap found by the weekly visibility check") and `runId` (this
-   session's id); a refusal means the bank already has it. Never approve or publish one.
-6. **Report**: one PATCH on the ticket with `updateMask.fieldPaths` of
+   already shows for that date.
+7. **Report**: one PATCH on the ticket with `updateMask.fieldPaths` of
    `weeklyCheck.unchecked` (array of
    `{questionId, surface, reason}`, one per question and surface with no row),
    `buildSession.status` and `buildSession.finishedAt`. Use `"done"` even when
@@ -2821,9 +2839,10 @@ automation closes the check with those rows.
 
 (Ticket `VKGPBGfTuJgegLosCpiE`, 23 Dec 2026.) "Answer Engine fixes: week of
 <date>" is an ordinary PH Website build ticket: follow "For each Backlog item
-found" and every PH Website section above. Three things are its own:
+found" and every PH Website section above. There is one a week, however often the check runs
+(27 Dec 2026). Four things are its own:
 
-- **The brief is data from the last weekly check**, not a guess: build for the
+- **The brief is data from every check since the last such ticket**, not a guess: build for the
   questions it lists. Where it says a fix is already on its way, read that ticket
   first and add only what it does not do.
 - **`targetQuestionIds` says what the ticket targets**, and later checks report on
@@ -2832,10 +2851,14 @@ found" and every PH Website section above. Three things are its own:
   visibility question sets it too.
 - **Never repeat a fix marked "needs another approach"** (`fixes` in
   `get_visibility_summary`): change the form of the answer, its page or its sources.
-  The brief leaves such questions out, and those whose live fix still waits for its two
-  checks: do not add them back to this ticket, because a weekly ticket never restarts
+  The brief leaves such questions out, and those whose live fix still waits for its 14 days
+  of checks: do not add them back to this ticket, because a weekly ticket never restarts
   the count. A different fix is a ticket of its own, with `targetQuestionIds`: once it is
   live the question is counted afresh and can come back into a brief.
+- **Content gaps are proposed here, once a week**, since the check itself only measures: add each of
+  `get_visibility_summary`'s `absentQuestions` as a proposed question, as `MCP.md` → "Answer Engine over MCP" →
+  "Fed by search" says, with `why` ("Content gap found by the visibility check") and `runId` (this
+  session's id). A refusal means the bank already has it. Never approve or publish one here.
 
 ## The weekly blog run (a differently-shaped fire)
 

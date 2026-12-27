@@ -2049,6 +2049,26 @@ const scenarios = [
       w = await lastWrite("scheduleSeries/weekly", ++n);
       assert.deepStrictEqual(w.frequency, { every: 2, weekday: "friday", time: "09:15" });
       await c.waitText(row("weekly"), "Every 2 weeks on Friday, 9:15 am");
+      // JxluuzDsK8nwNt897Cnh: every day, overnight only; the weekday goes, a daytime is refused, and back to a week.
+      await menu("weekly", "edit");
+      await c.page.selectOption("#dialog-field-0", "day");
+      assert.ok(await c.page.locator("#dialog-field-1").isHidden(), "no weekday for a daily check");
+      assert.strictEqual(await c.page.inputValue("#dialog-field-2"), "00:30", "a night time to start from");
+      await c.page.fill("#dialog-field-2", "09:15");
+      await c.click("#dialog-ok", "Save");
+      await c.waitText("#dialog-fields", "A daily check runs overnight: pick a time from 12:00 am to 4:59 am, Sydney time.");
+      await c.page.fill("#dialog-field-2", "00:45");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/edit-daily-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "friday", time: "00:45", unit: "day" });
+      await c.waitText(row("weekly"), "Every day, 12:45 am");
+      await menu("weekly", "edit");
+      await c.page.selectOption("#dialog-field-0", "1");
+      await c.page.fill("#dialog-field-2", "06:40");
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "friday", time: "06:40", unit: "week" });
       await menu("weekly", "hold-on");
       w = await lastWrite("scheduleSeries/weekly", ++n);
       assert.strictEqual(w.paused, true);
@@ -5699,7 +5719,7 @@ const scenarios = [
       assert.match(await c.text(row("q-new", "ai")), /#4 · Named, not cited/);
       // Another AI engine's later answer is in the question's drawer with its own date, and changes nothing of Google's.
       await c.click(`${G} [data-qb-open="q-new"]`, "the tracked question");
-      assert.match(await c.text("#qb-drawer [data-qb-ai-detail]"), /Google AI Overview\s*Named, not cited[\s\S]*ChatGPT\s*Not named, not cited · checked 22 Dec 2026[\s\S]*checked 15 Dec 2026/);
+      assert.match(await c.text("#qb-drawer [data-qb-ai-detail]"), /Google AI Overview\s*Named, not cited[\s\S]*ChatGPT\s*Site, signed out\s*Not named, not cited · checked 22 Dec 2026[\s\S]*checked 15 Dec 2026/);
       await c.page.keyboard.press("Escape");
       assert.strictEqual((await c.text(row("home-01", "ai"))).trim(), "Not tracked");
       // Test steps 3 and 4: filters combine and stay in the URL.
@@ -6003,19 +6023,17 @@ const scenarios = [
       await unfold(c, "vis-surfaces", "vis-scorecard");
       const cell = (s, k) => c.text(`#funnel-vis [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((x) => x.trim());
       assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("chatgpt", "ph"), await cell("chatgpt", "engagis")], ["0 of 1", "1 of 1", "2 of 2", "1 of 2"], "a line each");
-      // One engine at a time: Google's first, then ChatGPT's own, then one no run has reached.
+      // One engine at a time: Google's first, then ChatGPT's own.
       const share = (m) => c.text(`#funnel-vis [data-vis-tile-metric="${m}"] .vis-tile-share`).then((x) => x.trim());
       const pressed = () => c.page.$$eval("#funnel-vis [data-vis-engine]", (els) => els.map((e) => `${e.textContent}${e.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join());
-      assert.strictEqual(await pressed(), "Google AI Overview*,ChatGPT,Perplexity,Gemini,Copilot");
+      assert.strictEqual(await pressed(), "Google AI Overview*,ChatGPT · Site, signed out", "only engines with answers to show");
       assert.deepStrictEqual([await share("ranked"), await share("named")], ["0%", "0%"], "14 is not in the top 10");
-      await c.click('#funnel-vis [data-vis-engine="chatgpt"]', "ChatGPT");
-      await until(async () => (await pressed()).includes("ChatGPT*"), "ChatGPT to be chosen", 3000);
-      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visEngine), "chatgpt", "the button keeps the focus");
+      await c.click('#funnel-vis [data-vis-engine="chatgpt|site-signed-out"]', "ChatGPT");
+      await until(async () => (await pressed()).includes("ChatGPT · Site, signed out*"), "ChatGPT to be chosen", 3000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visEngine), "chatgpt|site-signed-out", "the button keeps the focus");
       assert.deepStrictEqual([await share("named"), await share("cited")], ["100%", "50%"]);
       assert.match(await c.page.getAttribute('#funnel-vis [data-vis-h2h] .vis-dot[data-line="ph"]', "title"), /100% \(2 of 2 answers\)/);
       assert.deepStrictEqual([await card("ph"), await card("leader")], ["Personalisation Hub 0% 0 of 1", "Broadsign 100% 1 of 1"], "the cards stay Google's");
-      await c.click('#funnel-vis [data-vis-engine="copilot"]', "Copilot");
-      await until(async () => /Not checked yet/.test(await c.text("#funnel-vis [data-vis-h2h]")), "an engine no run has reached", 3000);
       assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       // Page 2 in the grid and the panel; source labels beside the cited sources.
       await until(async () => /Page 2 \(#14\)/.test(await c.text(visCell("retail-media-01", "ph"))), "page 2 in the grid", 8000);
@@ -6027,6 +6045,75 @@ const scenarios = [
       assert.match(await c.text("#vis-drawer [data-vis-history]"), /Cited: yodeck\.com, Digital Signage Today, Capterra/);
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
       if (process.env.SHOTS) { await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-panel-${c.width}.png` }); await c.page.keyboard.press("Escape"); await c.page.evaluate(() => document.querySelector("#funnel-vis .vis-engines").scrollIntoView({ block: "center" })); await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-${c.width}.png` }); }
+    },
+  },
+  {
+    // JxluuzDsK8nwNt897Cnh: a check a day. Every engine has its own trend and says how it was read; ChatGPT's API readings
+    // and the reading of its website on 27 Dec 2026 are two trends; Copilot has no official route; stored Gemini rows are
+    // nowhere; and a run in which an engine had no answers needs a look in the Scheduled panel, which says why.
+    name: "Conversion Funnel: Search & AI visibility - a trend per AI engine with its reading route, not set up, no Gemini, and a run that needs a look",
+    seed: () => {
+      const q = (n) => `retail-media-0${n}`, days = Array.from({ length: 20 }, (_, i) => new Date(Date.parse("2026-12-24T00:00:00Z") + i * 86400000).toISOString().slice(0, 10));
+      const row = (runDate, surface, n, named, more = {}) => [`${runDate}_${surface}_${q(n)}${more.route === "api" ? "_api" : ""}`, { runDate, surface, questionId: q(n), industry: "retail-media", siteRank: null, named, cited: false, otherVendors: ["Broadsign"], citedSources: [], ...more }];
+      const s = seed({
+        visibilityQuestions: Object.fromEntries([1, 2].map((n) => [q(n), { industry: "retail-media", text: `Media question ${n}`, active: true, order: n }])),
+        visibilityChecks: Object.fromEntries([
+          ...days.flatMap((d, i) => [row(d, "google-ai-overview", 1, i % 2 === 0), row(d, "google-ai-overview", 2, false)]),
+          ...days.slice(5, 18).flatMap((d) => [row(d, "chatgpt", 1, true, { route: "api", model: "gpt-x", cited: true }), row(d, "chatgpt", 2, false, { route: "api", model: "gpt-x" })]),
+          // Stored before rows had a route.
+          row("2026-12-27", "chatgpt", 1, false), row("2026-12-27", "perplexity", 1, true, { cited: null }), row("2026-12-27", "copilot", 1, false), row("2026-12-27", "gemini", 1, true, { otherVendors: ["Gemini Only Vendor"] }),
+        ]),
+      });
+      s.docs.scheduleSeries = { "weekly-visibility": { projectId: PID, kind: "visibility", name: "Search and AI visibility check", description: "Asks every question.", frequency: { every: 1, weekday: "monday", time: "00:30", unit: "day" }, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0),
+        runs: [{ itemId: "n1", title: "Search and AI visibility check: 12 Jan 2027", state: "completed", at: t(T0), reason: "", summary: "Google web search: 2 of 2 questions checked", look: "ChatGPT: no rows. OPENAI_API_KEY is not set in the check's environment\nPerplexity: no rows. HTTP 401 from api.perplexity.ai" }] } };
+      s.user = { email: "admin@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const squash = async (sel) => (await c.text(sel)).replace(/\s+/g, " ").trim();
+      await c.boardReady();
+      c.at("the run that needs a look");
+      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
+      assert.ok(await c.page.locator(`${btn} .sched-badge-warn`).count(), "amber after the first such run");
+      await c.click(btn, "the Scheduled icon");
+      const row = '.sched-row[data-row-id="weekly-visibility"]';
+      await c.visible(row, "the check's row");
+      const text = await squash(row);
+      assert.match(text, /Every day, 12:30 am/); assert.match(text, /Needs a look/); assert.doesNotMatch(text, /Finished/);
+      assert.deepStrictEqual(await c.page.$$eval(`${row} .sched-reason`, (els) => els.map((e) => e.textContent)), ["ChatGPT: no rows. OPENAI_API_KEY is not set in the check's environment", "Perplexity: no rows. HTTP 401 from api.perplexity.ai"]);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/vis-needs-look-${c.width}.png` });
+      await c.click("#sched-close", "close the panel");
+      c.at("a trend per engine");
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      const trends = '#funnel-vis [data-vis-engine-trends="retail-media"]';
+      await c.visible(trends, "the engines' trends");
+      const card = (k) => `${trends} [data-vis-engine-card="${k}"]`;
+      assert.deepStrictEqual(await c.page.$$eval(`${trends} [data-vis-engine-card]`, (els) => els.map((e) => [e.dataset.visEngineCard, (e.querySelector("[data-vis-route]") || {}).textContent || ""])), [
+        ["google-ai-overview|site-signed-out", "Site, signed out"], ["chatgpt|api", "API"], ["chatgpt|site-signed-out", "Site, signed out"], ["perplexity|api", "API"], ["perplexity|site-signed-in", "Site, signed in"], ["copilot|", ""], ["copilot|site-signed-in", "Site, signed in"]]);
+      assert.deepStrictEqual([await squash(`${card("copilot|")} [data-vis-engine-note]`), await squash(`${card("perplexity|api")} [data-vis-engine-note]`)], ["Not set up: no official route", "Not set up: no API reading yet"]);
+      // The API's points and the website's one are in two charts, on the same dates.
+      const points = (k) => c.page.$$eval(`${card(k)} .vis-dot`, (els) => [...new Set(els.map((e) => e.dataset.visRun))]);
+      assert.deepStrictEqual([(await points("chatgpt|api")).length, (await points("chatgpt|api"))[0], await points("chatgpt|site-signed-out")], [13, "2026-12-29", ["2026-12-27"]]);
+      assert.match(await squash(`${card("chatgpt|api")} [data-vis-engine-figure="named"]`), /Named 50% 1 of 2/);
+      assert.match(await squash(`${card("perplexity|site-signed-in")} [data-vis-engine-figure="cited"]`), /Cited – Not checked/);
+      assert.match(await squash(`${card("chatgpt|api")} [data-vis-engine-silent]`), /No answers since 10 Jan 2027/);
+      assert.strictEqual(await c.page.getAttribute(`${card("chatgpt|api")} [data-vis-route]`, "title"), "Model: gpt-x");
+      assert.strictEqual(await c.page.locator(`${trends} polyline`).count() >= 4, true, "a line for each engine with several runs");
+      // The headline is Google's alone, over 28 days: 10 of its 40 answers.
+      assert.match(await squash('#funnel-vis [data-vis-tab="retail-media"] [data-vis-card-row="ph"]'), /25% 10 of 40/);
+      assert.doesNotMatch(await c.text("#funnel-page"), /Gemini/, "a retired engine is nowhere");
+      await c.click('#funnel-vis [data-vis-engine="chatgpt|api"]', "ChatGPT's API readings");
+      await until(async () => (await c.page.$$eval('#funnel-vis [data-vis-h2h] .vis-dot[data-line="ph"]', (els) => els.length)) === 13, "its own runs only", 3000);
+      c.at("the route in the question's panel");
+      await c.click('#funnel-vis [data-vis-question="retail-media-01"]', "open the question");
+      assert.match(await squash('#vis-drawer [data-vis-answer="chatgpt"]'), /ChatGPT API 10 Jan 2027/);
+      assert.match(await squash('#vis-drawer [data-vis-answer="perplexity"]'), /Site, signed in 27 Dec 2026 Named, citation not checked/);
+      assert.match(await squash("#vis-drawer [data-vis-history]"), /ChatGPT · Site, signed out/);
+      assert.doesNotMatch(await c.text("#vis-drawer"), /Gemini/);
+      await c.click("#vis-drawer-close", "close it");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+      if (process.env.SHOTS) { await c.page.locator(trends).screenshot({ path: `${process.env.SHOTS}/vis-engine-trends-${c.width}.png` }); await unfold(c, "vis-scorecard"); await c.page.locator('#funnel-vis [data-vis-detail]').screenshot({ path: `${process.env.SHOTS}/vis-detail-${c.width}.png` }); }
     },
   },
   {
@@ -6272,7 +6359,7 @@ const scenarios = [
         visibilityChecks: Object.fromEntries([
           ai("2026-12-15", 1), web("2026-12-15", 1, "none"), ai("2026-12-15", 2),
           ai("2026-12-23", 1, { named: true, cited: true }), web("2026-12-23", 1, 5), ai("2026-12-23", 2),
-          ai("2026-12-28", 1, { named: true, cited: true }), web("2026-12-28", 1, 3), ai("2026-12-28", 2), ai("2026-12-28", 3, { named: null, cited: null, otherVendors: [], state: "not-shown" }),
+          ai("2026-12-31", 1, { named: true, cited: true }), web("2026-12-31", 1, 3), ai("2026-12-31", 2), ai("2026-12-31", 3, { named: null, cited: null, otherVendors: [], state: "not-shown" }),
         ]),
       });
       s.docs.backlogItems.live = { projectId: PID, title: "Alternatives pages", desc: "x", type: "feature", category: "PH Website", status: "published-live", mergedAt: t(Date.parse("2026-12-16T02:00:00Z")), targetQuestionIds: [q(1), q(2)], createdAt: t(T0 + 20), updatedAt: t(T0 + 20) };
@@ -6283,7 +6370,7 @@ const scenarios = [
       s.docs.backlogItems.line = { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Aimed at: Broadsign · retail-media-04", type: "feature", category: "PH Website", status: "ready-for-testing", createdAt: t(T0 + 23), updatedAt: t(T0 + 23) };
       const at = Date.now() - 3600000;
       s.docs.scheduleSeries = {
-        "answer-engine-fixes": { projectId: PID, kind: "answer-engine-fixes", follows: "weekly-visibility", name: "Answer Engine fixes", description: "After each weekly check.", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false, nextItemId: "aef", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] },
+        "answer-engine-fixes": { projectId: PID, kind: "answer-engine-fixes", name: "Answer Engine fixes", description: "Once a week.", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false, nextItemId: "aef", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] },
         "weekly-visibility": { projectId: "elsewhere", kind: "visibility", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, updatedAt: t(T0), syncedAt: t(T0), runs: [],
           gapAlerts: { at: t(at), groups: [{ slug: "retail-digital-signage", title: "Digital signage for retail: the gap to Engagis widened", line: "40 pts behind in this check, 20 pts behind in the check before (5 questions answered in both). Questions lost: retail-digital-signage-01", lost: ["retail-digital-signage-01"], runDate: "2026-12-28" }] } },
       };
@@ -6300,17 +6387,18 @@ const scenarios = [
       const row = '.sched-row[data-row-id="answer-engine-fixes"]';
       await c.visible(row, "the Answer Engine fixes row");
       const text = await squash(row);
-      assert.match(text, /After each weekly check, 9:00 am/); assert.ok(text.includes(st.formatSydney(SCHEDULE_AT)), text);
+      assert.match(text, /Mondays, 9:00 am/); assert.ok(text.includes(st.formatSydney(SCHEDULE_AT)), text);
       assert.strictEqual(await c.page.locator('.sched-row[data-row-id="aef"]').count(), 0, "its ticket has no second row");
       await c.click(`${row} .sched-menu-btn`, "its menu");
-      await c.click(`${row} [data-act="edit"]`, "Edit time");
-      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "one setting");
-      await c.page.fill("#dialog-field-0", "10:30");
+      await c.click(`${row} [data-act="edit"]`, "Edit day or time");
+      assert.strictEqual(await c.page.locator("#dialog-field-2").count(), 0, "a day and a time, never how often: it stays weekly");
+      await c.page.selectOption("#dialog-field-0", "tuesday");
+      await c.page.fill("#dialog-field-1", "10:30");
       await shot("fixes-edit");
       await c.click("#dialog-ok", "Save");
       const w = (await c.waitWrites(1)).find((x) => x.path === "scheduleSeries/answer-engine-fixes");
-      assert.deepStrictEqual(w.data.frequency, { every: 1, weekday: "monday", time: "10:30" });
-      await c.waitText(row, "After each weekly check, 10:30 am");
+      assert.deepStrictEqual(w.data.frequency, { every: 1, weekday: "tuesday", time: "10:30" });
+      await c.waitText(row, "Tuesdays, 10:30 am");
       await shot("fixes-panel");
 
       c.at("target questions in Edit item");
@@ -6348,7 +6436,7 @@ const scenarios = [
       assert.deepStrictEqual(await c.page.$$eval(`${fixes} [data-vis-fixed]`, (els) => els.map((e) => [e.dataset.visFixed, e.dataset.visVerdict])), [["retail-media-02", "another-approach"], ["retail-media-01", "better"]]);
       const cell = (id, k) => squash(`${fixes} [data-vis-fixed="${id}"] [data-vis-fixed-${k}]`);
       assert.strictEqual(await cell("retail-media-01", "before"), "Not in top 10, not named, not cited, leader Broadsign 15 Dec 2026");
-      assert.strictEqual(await cell("retail-media-01", "after"), "#5, named, cited, leader Broadsign 23 Dec 2026 Latest: #3, named, cited, leader Broadsign 28 Dec 2026");
+      assert.strictEqual(await cell("retail-media-01", "after"), "#5, named, cited, leader Broadsign 23 Dec 2026 Latest: #3, named, cited, leader Broadsign 31 Dec 2026");
       assert.strictEqual(await cell("retail-media-02", "verdict"), "Needs another approach");
       assert.strictEqual(await cell("retail-media-02", "again"), "Again: Answer Engine fixes: week of 23 Dec 2026 Live 24 Dec 2026");
       assert.strictEqual(await c.page.locator(`${fixes} [data-vis-fixed-again]`).count(), 1, "only the question fixed twice");

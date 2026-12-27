@@ -194,14 +194,15 @@ blog post".
 ```
 {
   projectId: string, kind: "visibility", name: string, description: string,
-  frequency: { every: 1 | 2 | 4 /* weeks */, weekday: "monday" …, time: "HH:MM" /* Sydney */ },
+  frequency: { every: 1 | 2 | 4 /* weeks */, weekday: "monday" …, time: "HH:MM" /* Sydney */, unit?: "day" | "week" },
+                                // unit "day": every day; the visibility check then runs overnight, 00:00 to 04:59
   enabled: boolean,             // false: the schedule was removed
   paused: boolean, pausedAt: timestamp | null, resumedAt: timestamp | null,
   runNowRequestedAt: timestamp | null,
   updatedAt: timestamp, updatedByEmail: string | null,   // the last change by a person or their agent
   // Automation only:
   runNowHandledAt: timestamp | null, nextItemId: string | null, nextRunAt: timestamp | null,
-  runs: [{ itemId, title, state: "running" | "completed" | "missed", at: timestamp, reason, summary }], // newest first, last 60
+  runs: [{ itemId, title, state: "running" | "completed" | "missed", at: timestamp, reason, summary, look? }], // newest first, last 60; look: what a finished run is missing, a line per surface with no rows and why
   syncedAt: timestamp | null, createdAt: timestamp   // syncedAt < updatedAt: the change is not taken up yet
 }
 ```
@@ -227,7 +228,7 @@ automation gave the upcoming ticket), `createdByEmail`, `createdVia: "mcp"` and,
 once removed, `removedAt` and `removedByEmail`. Its `frequency` always names its
 `unit`: `"week"` (the shape above), `"day"` (`every` 1) or `"month"` (`every` 1 and
 `dayOfMonth` 1 to 28). A frequency with no `unit` is weeks, which is how the two
-series above are stored. From a browser, an admin changes the same fields as for
+series above were first stored. From a browser, an admin changes the same fields as for
 any series; a task with an owner is changed only by that owner, though any admin
 may switch it off (`enabled: false` alone); its name, instructions and model are
 changed over MCP only. A run's `state` may also be `"failed"`. See "Recurring
@@ -235,14 +236,16 @@ scheduled tasks over MCP".
 
 `scheduleSeries/weekly-visibility` also holds `gapAlerts: {at, groups: [{slug, title,
 line, runDate, lost: [question ids]}]}`, the focus groups whose gap to the leader
-widened in the last check against the one before, for Needs attention (server-written).
+widened in the last 7 days against the 7 before, for Needs attention (server-written).
 
-**A series that follows another** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE).
-`scheduleSeries/answer-engine-fixes` has `kind: "answer-engine-fixes"`, `follows:
-"weekly-visibility"` and PH Website's `projectId`. It has the same fields, of which
-only `frequency.time` means anything (`every` and `weekday` keep the shape), plus two of
-the automation's own: `plannedAt`, the start it gave the upcoming ticket, and
-`lastCheckItemId`, the last weekly check it took up. See "The weekly fixes ticket".
+**The weekly fixes** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE; its own weekday since 27 Dec
+2026, ticket JxluuzDsK8nwNt897Cnh). `scheduleSeries/answer-engine-fixes` has `kind:
+"answer-engine-fixes"` and PH Website's `projectId`. It has the same fields (`every` is always
+1), plus the automation's own: `plannedAt`, the start of the next ticket or of the one waiting;
+`plannedFor`, the day and time that was worked out from; `lastPlanDay`, the Sydney day of the last
+scheduled start taken up; `lastCheckItemId` and `lastRunDate`, the last check taken up and its
+date; `waitsForCheck`, true while its time has come and no new check has closed with results. An
+earlier record's `follows` is set to null by the first pass. See "The weekly fixes ticket".
 
 ### `releaseGroups/{groupId}` — projects that ship in one deployable (Flow 9/9, 16 Nov 2026)
 ```
@@ -350,11 +353,13 @@ copy `public/js/release-groups.js`).
   scheduleSeriesId?: string,    // 36KDXzYu1f8PehhD51rM — the recurring task (scheduleSeries/{id}) this ticket is a run of. Pipeline field (automation only)
   weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check". kind "blog" (lwxXgb1dPU9d3v2Yifrj) marks a weekly blog run, with its own states and fields: see "The weekly blog post"
     kind: "visibility", catchUp: boolean, extra?: true /* a "Run now" run */, at: timestamp,   // the planned start
+    daily?: boolean, deadlineAt?: timestamp | null,   // JxluuzDsK8nwNt897Cnh — a daily run, and when its night is over (6:00 am Sydney time): never started after it
     dueAt?: timestamp,      // the start time the ticket had when the scheduler took it (a person may have moved it); the 24 hours count from it
     startedAt?: timestamp,  // its first session's start, never changed by a restart; its Sydney day is the run's date
     state: "open" | "completed" | "missed" | "cancelled", settledAt?: timestamp, missedReason?: string | null,
     unchecked?: [{ questionId: string, surface: string, reason: string }],   // the session's report
-    runDate?: string | null, result?: { surfaces: [{ surface: string, checked: number, of: number }], missedCount: number }
+    runDate?: string | null, result?: { surfaces: [{ surface: string, checked: number, of: number }], engines: [same], missedCount: number },
+    needsLook?: [{ surface: string, reason: string }]   // every surface the run should have read that has no rows at all
   },
   contractReview?: {            // ZmEWDC40NYOiojehfPjk — set when a ticket this one builds after (dependsOnItemIds) changed an interface contract on landing; cleared (null) when this ticket's own patch lands. Pipeline field (automation only). See "Owner scoping and contract-change review"
     status: "needs-review", upstreamItemId: string, upstreamTitle: string | null,
@@ -1067,14 +1072,14 @@ a tester or approver. `needsAttention()` and `waitingOnMe()` in
 `card-state.js`; the same list is `get_pipeline_health` over MCP, which also
 returns the last 7 days' rework by cause.
 
-It also lists each focus group whose gap to its leader **widened** in the last
-search and AI visibility check against the one before, with both gaps and the questions
+It also lists each focus group whose gap to its leader **widened** in the last 7 days of
+search and AI visibility checks against the 7 days before, with both gaps and the questions
 lost (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE; `gapAttention` in `card-state.js`, from
 the series record's `gapAlerts`). Both figures are over the questions Google's AI answered
-in both checks: one not shown or not checked in either is in neither. Open goes to that
+in both weeks: one not shown or not checked in either is in neither. Open goes to that
 group's tab of Search & AI visibility. An unchanged or improved week lists nothing, so an
-entry lasts one check unless the gap widens again; it also goes when none of the group's
-AI answers showed in the next check. The gap over the last four checks is the target to
+entry goes once the two weeks are level again; it also goes when none of the group's
+AI answers showed in the next check. The gap over 28 days is the target to
 beat, and never decides this. Rules: "The weekly fixes ticket". Shown to whoever may open the
 Conversion Funnel; over MCP to an admin.
 
@@ -6453,10 +6458,17 @@ generated copy), the page in `public/js/schedule-panel.js`.
     never sooner than that many weeks, even when the day is changed. A weekly
     task whose day changes runs on the next chosen day.
   - A one-off ticket cannot be turned into a recurring task here.
-  - *A task that follows another* (the weekly fixes ticket, in PH Website's panel) reads
-    "After each weekly check, 9:00 am", and "After the next weekly check with
-    results" while it has no ticket. Its one setting is the time. *Run now* starts its
-    waiting ticket, and is off while there is none: it has no check to work from.
+  - *The visibility check* (27 Dec 2026, ticket JxluuzDsK8nwNt897Cnh) can also run **every day,
+    overnight**: Edit time or frequency offers it beside every 1, 2 or 4 weeks. Its time is then
+    12:00 am to 4:59 am Sydney time (`OVERNIGHT` in `schedule-time.js`; 12:30 am to start from) and
+    the weekday goes.
+  - *The weekly fixes ticket* (PH Website's panel) stays weekly: Edit day or time has its weekday
+    and time only. "After the next check with results": its time has come and no new check has
+    closed yet. *Run now* starts its waiting ticket or, with none, makes an extra one from the
+    checks since the last; with no new check it makes nothing.
+- **A run to look at.** Beside Failed and Missed, a finished run in which a surface returned no
+  rows reads **Needs a look**, with a line per surface and its exact reason, and turns the icon's
+  badge amber, on the first such run (`look`, `badRun`, `runShown`; `needsLook` over MCP).
 - **Who.** The rule for scheduling a ticket: an agent ticket's schedule is its
   owner's alone (`scheduleByOk` now also refuses an admin moving, pausing or
   resuming it); any other ticket, whoever may edit it. A recurring task's tickets
@@ -6548,7 +6560,22 @@ complete, it schedules a new ticket for the following week." Rules in
 `functions/weekly-visibility.js`; `sweepWeeklyVisibility`
 (`scripts/run-backlog-automation.js`) applies them on every automation run.
 
-- **One ticket a week** in this project, "Weekly search and AI visibility check:
+- **Every day, overnight** (27 Dec 2026, ticket JxluuzDsK8nwNt897Cnh), or every 1, 2 or 4 weeks.
+  An admin chooses in the Scheduled panel or with `set_visibility_check_schedule`
+  (`cadence: "daily"`). A daily run:
+  - starts between 12:00 am and 4:59 am Sydney time (default 12:30 am: that day is the run's
+    date, and a usage window it opens has passed by the working day), the same wall-clock time
+    through daylight saving;
+  - is over at 6:00 am (`weeklyCheck.deadlineAt`). One that has not started is missed; one still
+    going is closed with what it saved, completed when every question has a row on both of
+    Google's surfaces, else missed. **Nothing starts it after that**: not the scheduler
+    (`scheduleDuePlan`), a usage limit that lifts, nor a silent session (`nightOver`). There is no
+    catch-up run; the next is the next night's. So it never competes with ticket builds;
+  - only measures: it changes nothing on the website, and the fixes stay weekly ("The weekly
+    fixes ticket").
+  A time a person gives the run's ticket after 6:00 am, and Run now, are their choice: those have the
+  usual 24 hours.
+- **One ticket a run** in this project, "Search and AI visibility check:
   <date>", marked `weeklyCheck` and started by `scheduledBuildAt`. Default
   Monday 6:40 am Sydney time, the same wall-clock time through daylight saving.
   How often, on, and paused are its series record, `scheduleSeries/weekly-visibility`,
@@ -6580,22 +6607,40 @@ complete, it schedules a new ticket for the following week." Rules in
 - **The first ticket is a catch-up run**, created by the first automation run
   after release and due 20 minutes later (the deploy finishes first).
 - **The run** (`fireText`, `ROUTINE_INSTRUCTIONS.md` → "The weekly visibility
-  run") checks every active focus-group question on `web-search` and
-  `google-ai-overview`, never-checked questions first, and records rows with
+  run") checks every active focus-group question on `google-web` (runs before 27 Dec 2026
+  recorded it as `web-search`; both count as one surface) and
+  `google-ai-overview`, signed out, never-checked questions first, and records rows with
   `record_visibility_check`. It gets no skills, tests or patch instructions, and
   a patch on such a ticket is never landed.
-- **Then the other AI engines, each on its own** (23 Dec 2026): `chatgpt`,
-  `perplexity`, `gemini` and `copilot` (`AI_ENGINES` in `weekly-visibility.js`),
-  one at a time after Google, the exact question with no follow-up, signed out
-  where the engine allows it. They are not required: an engine the run cannot
+- **Then ChatGPT and Perplexity, through their official APIs** (`AI_ENGINES` in
+  `weekly-visibility.js`, `API_ENGINES` in `visibility-core.js`; 27 Dec 2026), each with web search
+  on, one request per question with its exact text. The run's session makes the calls itself with
+  the keys in its environment, `OPENAI_API_KEY` and `PERPLEXITY_API_KEY`; they are never in code,
+  tickets, comments or output, and the session only tests that they are there. Rows carry `route:
+  "api"` and the `model` the reply names. Never their websites: from the build environment
+  chatgpt.com, perplexity.ai and copilot.microsoft.com never answered in six tries on 27 Dec 2026,
+  and **a session never tries to get past a robot check**, Google's included: it stops and reports it.
+  They are not required: an engine the run cannot
   reach, or not for every question, has no rows for what it did not answer and one
-  reason in `weeklyCheck.unreachedEngines` (`[{surface, reason}]`), and never makes
-  the week a missed one. Nor do they stand in for Google: a run that reached only
-  other engines keeps their rows and is still a missed week. The result comment has
+  reason in `weeklyCheck.unreachedEngines` (`[{surface, reason}]`), tried once and not question by
+  question, and never makes
+  the run a missed one. Nor do they stand in for Google: a run that reached only
+  other engines keeps their rows and is still missed. The result comment has
   a line per engine with its own counts. Nor do they hold the report back: a run with
   a row for every question on both of Google's surfaces is completed, even if it was
-  still on the other engines when its 24 hours ended or it ended in an error
+  still on the other engines when its time ended or it ended in an error
   (`finalOutcome`); its comment says so. Another source is never recorded under an engine's name.
+- **Copilot is not set up: no official route.** It gets no rows from the check, and the page and
+  the comment say so. Its website answers only signed in, and a free account stopped after 14
+  questions. Microsoft's grounded answers (Azure's Bing grounding, the Microsoft 365 Copilot API) are
+  another model's answer or one tied to a tenant's own data, so they are not recorded as Copilot's.
+- **Gemini is out** (Rob, 27 Dec 2026: Google's AI answer covers Google). It is not asked or shown,
+  and `record_visibility_check` refuses it (`RETIRED_SURFACES`); its stored rows are kept.
+- **Never silently empty.** A run in which a surface it should read (Google's two, ChatGPT,
+  Perplexity) has no rows at all **needs a look** in the Scheduled panel, on the first such run, with
+  the surface and the exact reason, whether a key is missing or refused or a host blocked
+  (`needsLook` in `runResult`). A session that gives no reason is named as well. A good Google run
+  stays a completed one.
 - **Never an invented result.** A question that could not be opened has no row and a
   reason. An answer of Google's AI that did not show after two loads has a row with `state:
   "not-shown"` and no result (23 Dec 2026): it counts as checked, is listed apart
@@ -6608,29 +6653,29 @@ complete, it schedules a new ticket for the following week." Rules in
   per surface, change per group since the run before, reasons), then straight to
   Merged to Main as `noDeploymentRequired`, never through Ready for Testing or
   the train; the finished run before it is archived. No Staff Kanban ticket.
-- **A missed week** is a run that checked nothing on Google, was archived or moved,
+- **A missed run** is one that checked nothing on Google, was archived or moved,
   or, without a row for every question on both of Google's surfaces, reported an error
-  or had not finished 24 hours after its time (stalled, flagged, or dropped by the
-  scheduler). It is archived with the reason and a
+  or had not finished 24 hours after its time, or by 6:00 am for a daily one (stalled, flagged, or
+  dropped by the scheduler). It is archived with the reason and a
   count of any results it saved first (they are kept), and the
-  next ticket carries `startNotice {kind: "weekly-missed"}` ("Last weekly check
+  next ticket carries `startNotice {kind: "weekly-missed"}` ("Last scheduled run
   was missed", Needs attention) with the count of misses in a row and the latest
-  reason, also as a comment. A missed week is not run again.
-- **The 24 hours count from the time the run was really due**: the later of its
+  reason, also as a comment. A missed run is not run again.
+- **The 24 hours** (any run but a daily one) **count from the time the run was really due**: the later of its
   planned time and any time a person gave it on the card. The scheduler clears
   `scheduledBuildAt` when it starts a ticket, so it writes that time to
   `weeklyCheck.dueAt` in the same step. They never count from the last start: a
   silent run is started again every few minutes and would never be missed. A run
   first started late in that day still gets three hours from its first start.
 - **A Claude usage limit is not a miss.** The run stops with the tag and starts
-  again when the limit lifts ("Claude usage limits"), within the same 24 hours. A closing
+  again when the limit lifts ("Claude usage limits"), within the same 24 hours, or the same night. A closing
   release does not hold its restart.
 - **At most one upcoming ticket, made 24 hours before its start.** The automation
   creates it, never the session, only when no run is open and the planned start
   is 24 hours away or less (`nextDue`), with an id made from the planned day and a
   create-only write, so repeating the step creates nothing. Before that the run
-  is only `nextRunAt` on the series record, which the panel shows. A "Last weekly
-  check was missed" notice goes on the ticket when it is made. A deleted ticket is
+  is only `nextRunAt` on the series record, which the panel shows. A "Last scheduled
+  run was missed" notice goes on the ticket when it is made. A deleted ticket is
   replaced; switching the check off is how it stops. If the automation was away
   for the whole day before a planned start, the ticket is still made, late, and
   the usual rules start it or record it as missed, so no week is skipped silently
@@ -6638,7 +6683,9 @@ complete, it schedules a new ticket for the following week." Rules in
 - **It holds up nothing**: it joins no build lane, a closing release does not
   hold it (`scheduleDuePlan`), and a whole-column Ready for Dev click leaves an
   upcoming run alone.
-- **Google access (open, 22 Dec 2026).** The build session's network settings
+- **Google access.** On 24 Dec 2026 the run read all 66 questions from its own environment; this
+  is the route it keeps. If Google starts showing a robot check, the run reports it and stops.
+  Earlier (22 Dec 2026), the build session's network settings
   refused `www.google.com`. Options: (1) allow `www.google.com` in the build
   environment, the only one that continues the 15 Dec baseline unattended,
   though Google may still show a robot check to a cloud address; (2) a person
@@ -6656,29 +6703,37 @@ complete, it schedules a new ticket for the following week." Rules in
 
 ## The weekly fixes ticket
 
-Ticket VKGPBGfTuJgegLosCpiE (Rob, 23 Dec 2026): "a closed loop, so that every week
+**Once a week, whatever the check's cadence** (27 Dec 2026, ticket JxluuzDsK8nwNt897Cnh): one ticket on
+its own weekday and time, from every check since the last one. Everything below that compares does so
+over days, never over a number of checks. Ticket VKGPBGfTuJgegLosCpiE (Rob, 23 Dec 2026): "a closed loop, so that every week
 the AI answers improve and Personalisation Hub closes on, then beats, the leading
 vendor." Rules and texts: `functions/answer-engine-fixes.js`; before and after, and the
 gaps: `public/js/visibility-fixes.js` (generated copy `functions/visibility-fixes.js`, made
 by `test/visibility-fixes-copy.mjs`), shared by the page, the MCP tools and the check's
 comment. `sweepAnswerEngineFixes` (`scripts/run-backlog-automation.js`) runs at the end
-of every weekly check pass.
+of every check pass.
 
-- **One ticket after each weekly check that closed with results**, in PH Website:
-  "Answer Engine fixes: week of <the check's date>". It starts the same day at the
-  series' time (default 9:00 am Sydney time) or at once when that has passed, so never
-  more than 24 hours ahead. It is an ordinary build ticket (`scheduleSeriesId`, never
+- **One ticket a week**, in PH Website:
+  "Answer Engine fixes: week of <the last check's date>", for the series' weekday and time (default
+  Mondays, 9:00 am Sydney time). It is made as soon as that day's check has closed with results, or at
+  the time itself from the checks there are; while a check is going at that time, once it closes. With no
+  check since the last ticket it waits for the next one and is made then (`waitsForCheck`). Never two
+  scheduled ones in one Monday-to-Sunday week, also when the weekday is changed. It is an ordinary build ticket (`scheduleSeriesId`, never
   `weeklyCheck`): it is built, tested, approved and shipped like any other.
 - **Only one upcoming.** None is made while one waits, while the series is paused or
   off, or for a check that was missed or checked nothing. The id is the check's date, the
   write is create-only, and the series remembers the check it took up, so repeating
   the step makes nothing and a pass that stopped half way is finished by the next.
-- **Changing the time** moves the upcoming ticket on its own day, or starts it at once
+- **Changing the day or time** plans the next one afresh. A changed time also moves the upcoming ticket on its own day, or starts it at once
   when the new time has passed; a time a person gave the ticket itself is left alone.
   *Paused*: nothing starts or is made; on resume a ticket whose time passed starts then.
   *Removed*: the upcoming ticket is archived. In PH Website's Scheduled panel, or with
-  `set_visibility_check_schedule` (`fixesTime`, `fixesPaused`, `fixesEnabled`).
-- **The brief is written from the stored rows**, not by a person. For each focus group,
+  `set_visibility_check_schedule` (`fixesWeekday`, `fixesTime`, `fixesPaused`, `fixesEnabled`).
+- **The brief is written from the stored rows of every check since the last ticket** (at most 28
+  days; `lastRunDateOf`), not by a person. A question's answers are taken together (`answersOf`):
+  "named in 1 of 7", each vendor with how many answers name it, the sources used most. A competitor
+  counts when these answers name it more often than Personalisation Hub, and Personalisation Hub is
+  named when at least half of them do. One check reads as that answer. For each focus group,
   its leader and gap, then three questions, furthest behind first: the AI answer names
   the leader and not Personalisation Hub; then it cites the site and does not name it;
   then the site ranks 4 to 10. When these are fewer than three, others in which
@@ -6688,14 +6743,14 @@ of every weekly check pass.
   published before approved before proposed) or "no page answers this". It asks for an
   answer-first section per question, with sourced statements only.
   - A question an open fix already targets comes after the others and names that fix.
-  - A question whose live fix still waits for its two checks is left out, and the next
+  - A question whose live fix still waits for its 14 days is left out, and the next
     question by gap takes its place. A group with none left has none in the brief, and
     with none in any group no ticket is made.
   - A question that needs another approach is left out until it leaves that state.
   - "Ranks 4 to 10" is page 1 only; a place on page 2 (11 to 20) is not close to the top.
 - **Google's results only.** The ticket, its brief, the gaps, the alerts and the fix
   results read `web-search` (or `google-web`) and `google-ai-overview` rows. ChatGPT,
-  Perplexity, Gemini and Copilot change none of them, and `not-shown` is a state of
+  Perplexity and Copilot change none of them, and `not-shown` is a state of
   Google's AI answer only (`record_visibility_check` refuses it for another surface).
 - **Fixes carry their targets**: `backlogItems.targetQuestionIds`. In Edit item it is
   Target questions (ids split by commas or spaces; an unknown one is refused); over MCP,
@@ -6708,50 +6763,57 @@ of every weekly check pass.
   tickets of 24 Dec 2026, which named theirs only in their descriptions, get the field.
 - **Did the fixes work** (`fixResults`). For every active question of a focus group that a
   live fix targets, counted from the first of its fixes with no movement between them (its
-  chain, below): *before*, the last check on or before the
-  Sydney day that fix went live; *after*, the first one since; and the latest, when there
-  is a later one. Each is the site's rank, named, cited, and the leader: the first vendor
-  the answer names (never an excluded one). Ranks are compared within the top 10: page 2 and
-  not ranked are the same place, so a move between them is no change. The result compares before with the latest:
-  Better, Worse, Leader changed, Not moved yet, Waiting for the next check.
-  **Needs another approach**: Personalisation Hub is still not named and the last two AI
-  checks since are both the same as before in all four. Shown under Search & AI
+  chain, below): *before*, the last 7 days of checks up to the
+  Sydney day that fix went live; *after*, the first 7 days since; and the latest 7, when they
+  are later. Each is the middle rank of the week, in how many of its answers Personalisation Hub is
+  named and cited, and the leader: the vendor those answers name first most often (never an excluded
+  one). Ranks are compared within the top 10: page 2 and
+  not ranked are the same place, so a move between them is no change; a share of answers has moved
+  when it changed by 25 points or more, so one stray answer in a daily week is not a change.
+  **The result waits until 14 days after the fix went live**, with at least two checks in them
+  (`VERDICT_DAYS`, `VERDICT_CHECKS`), then compares before with the latest week:
+  Better, Worse, Leader changed or Not moved yet; until then Waiting for 14 days of checks, with the days to go.
+  **Needs another approach**: Personalisation Hub is still not named and nothing moved in those 14
+  days: the latest week and the last two whole weeks since are the same as before in all four. Shown under Search & AI
   visibility → "Did last week's fixes work" (admins, who read every ticket) and in the
-  check's comment. With no check before the fix, the first one since stands in for it.
+  check's comment. With no check before the fix, the first week since stands in for it and the 14 days
+  start after it.
   A check counts when Google's AI answer showed; a question that has never had an AI answer
-  is counted by its rank. An answer that did not show leaves the count where it was.
+  is counted by its rank. An answer that did not show leaves the count where it was. With a check a
+  week, the result comes with the first check 14 days on or later.
 - **A chain of fixes** (`chainOf`). Fixes of the same question that go live with no movement
-  between them count as one: before is the last check before the first of them, and the
-  unchanged checks are counted from that first fix. So a later fix, another weekly
-  "Answer Engine fixes" ticket above all, never starts the count again. When a check
+  between them count as one: before is the last week before the first of them, and the
+  14 days are counted from that first fix. So a later fix, another weekly
+  "Answer Engine fixes" ticket above all, never starts the count again. When a whole week
   since the first fix moved, the next fix to go live starts a new chain. The panel, the
   comment and `fixes` name the first fix and list the later ones ("Again", "fixed again").
-- **How a question leaves "needs another approach".** Either a check shows it moved
+- **How a question leaves "needs another approach".** Either a week shows it moved
   (rank within the top 10, named, cited or leader), or a fix that is not a ticket of the
   weekly "Answer Engine fixes" series (`scheduleSeriesId`) targets it and goes live after
-  it was marked: that fix starts a new chain, and so a new count of two checks. Until
+  it was marked: that fix starts a new chain, and so a new count of 14 days. Until
   then it stays out of every brief. A fix filed but not live yet changes nothing, nor does
   another weekly ticket.
 - **The target to beat** (`gapReport`, from Google's AI answers only): per group the
-  leader, its share, ours and the gap, over the last four checks together, and labelled so
+  leader, its share, ours and the gap, over the 28 days up to the last check together, and labelled so
   in the comment and the brief. It is what to beat, never what "widened" is decided from: each
   new check moves it, also one with the same answers.
-- **The gap, week on week** (`checkAgainstLast`): the gap in this check and in the check
-  before it, both over the questions answered in both. A question not shown or not checked
-  in either is in neither figure. The check before is the last earlier day Google's AI
+- **The gap, week on week** (`weekAgainstLast`): the gap in the last 7 days of checks and in the 7
+  before, both over the questions answered in both, each question with the share of its answers in
+  that week. A question not shown or not checked
+  in either is in neither figure. The week before ends at the last day, at least 7 days earlier, on which Google's AI
   answer was checked for the group, also when none showed; then there is nothing to
-  compare. The gap is from the competitor named most in that check to Personalisation Hub,
-  with the same tracked competitors both times. It **widened** when this check's gap is the
-  larger of the two, and only then: an unchanged or improved week lists nothing, and an
-  entry lasts one check unless the gap widens again.
-  *Questions lost*, over the same questions: the answer named Personalisation Hub in the
-  check before and no longer does, or now names a leader, and not Personalisation Hub, where
+  compare. The gap is from the competitor named most in these 7 days to Personalisation Hub,
+  with the same tracked competitors both times. It **widened** when the first gap is the
+  larger by at least one question's worth, and only then: with a check a week that is any wider gap, and
+  with a check a day one stray answer is not. An unchanged or improved week lists nothing.
+  *Questions lost*, over the same questions: the answers named Personalisation Hub in the
+  week before and no longer do, or now names a leader, and not Personalisation Hub, where
   it did not. When a leader gained without a question being lost, the line names the
   questions where it is now named beside Personalisation Hub. The comment gives both
   figures for every group; Needs attention gives them for a group that widened
   (`gapAlerts`), while it is the latest check's: a later check on Google in which no answer of
   the group showed, or none was checked, takes it away too.
-- **Nothing waits unseen.** The comment of every weekly check, a missed one too, lists
+- **Nothing waits unseen.** The comment of every check, a missed one too, lists
   the answers proposed or with a waiting change for more than seven days,
   each with why (held for a competitor's name or no source, not fact checked, failed,
   sent back), and PH Website's tickets that are built but not live, with their state and
@@ -6763,7 +6825,8 @@ of every weekly check pass.
   with the ticket's name. The week after week cases in `answer-engine-fixes.test.js` run up to
   eight checks through the real sweep, each fixes ticket going live 1, 3 or 6 days later; the
   gap's cases run there too (one loss then unchanged weeks, an answer not shown and back, a
-  gain after a loss, the oldest check leaving the last four).
+  gain after a loss, the oldest check leaving the 28 days). Cases with a check every night run there too:
+  one ticket a week, the brief over seven checks, a changed weekday, a week with no check.
 
 ## The weekly blog post
 
@@ -9371,18 +9434,40 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     null for none, which is Google with no location), createdAt, updatedAt,
     createdByEmail, updatedByEmail}`: members read; editors create and update on the page
     (`firestore.rules` → `isVisibilityQuestion`); never deleted, deactivated
-    instead. `visibilityChecks/{runDate_surface_questionId}` `{runDate, surface,
+    instead. `visibilityChecks/{runDate_surface_questionId}` (an API reading's id ends in `_api`) `{runDate, surface,
     questionId, industry, question (the text when checked), siteRank (1-20,
     "none", or null when the surface has no ranking), named, cited (true, false,
     or null when not checked), otherVendors[], citedSources[] (domains),
-    sourceLabels[] (optional source names, below), notes,
+    sourceLabels[] (optional source names, below), notes, route (how it was read, below),
+    model? (the model an API reading's reply names),
     recordedAt, recordedByEmail}`: members read; written only by the MCP tool
     `record_visibility_check` (rules deny clients). Surfaces are an open list:
     `google-web`, `google-ai-overview`, `web-search`, `chatgpt`, `perplexity`,
-    `gemini`, `copilot`, or any lower-case slug.
-  - **AI engines, never mixed (23 Dec 2026):** the weekly run asks five AI engines
-    (`AI_ENGINES` in `visibility-core.js`): Google's AI answer
-    (`google-ai-overview`), ChatGPT, Perplexity, Gemini and Copilot. Every named and
+    `copilot`, or any lower-case slug. `gemini` is retired (27 Dec 2026): stored rows are kept
+    under their name, no new one is taken, and they are shown and counted nowhere
+    (`RETIRED_SURFACES`). `google-web` and `web-search` are Google's web results under two names:
+    a question's latest result is the newer of the two.
+  - **How each answer was read (27 Dec 2026, ticket JxluuzDsK8nwNt897Cnh):** `route` is `api`
+    (the engine's official API), `site-signed-out` or `site-signed-in` (its website; signed in, the
+    answer can be personal). It is required for every engine other than Google, which is always read
+    signed out; a stored row without one was read signed out. **Two ways of reading one engine are
+    two trends, never joined**, on the page, in `engines` and in the head-to-head counts, and one
+    reading never replaces the other on the same day. The rows of 27 Dec 2026 were read from a
+    person's browser: `visibilityReadingRoutes`, a step run once like the seed steps below, writes
+    `site-signed-out` on ChatGPT's and `site-signed-in` on Perplexity's and Copilot's, and touches no
+    other row (`SITE_READING_ROUTES`; they read right before it has run too).
+  - **Cited must be checkable (27 Dec 2026):** `cited: false` rests on the full source list. An API's
+    reply has it. Perplexity's website hides part of it ("+3"), so a website reading of it with
+    `cited: false` is refused unless `sourcesRead` is "all"; otherwise `cited` stays null, and the page reads
+    "citation not checked".
+  - **Days, not runs (27 Dec 2026):** the check may run every day, so whatever counted the last runs
+    covers days: the target to beat and the added vendors 28 days (`TOP_RULE.days`: the four weekly
+    runs they were, or 28 daily ones), the gap and the before and after of a fix 7 days against 7
+    (`PERIOD_DAYS`), a fix's result 14 days ("The weekly fixes ticket"). A rolling span of days is how share of
+    voice is usually reported. `get_visibility_summary` lists what it gives per run (`daily`, `vendorRuns`,
+    `history`) for the last 35 days; `trend`, a point a week, goes back to the first run.
+  - **AI engines, never mixed (23 Dec 2026):** the page shows Google's AI answer
+    (`google-ai-overview`), ChatGPT, Perplexity and Copilot (`AI_ENGINES` in `visibility-core.js`). Every named and
     cited share, the trend, ranking, competitors added from the data, target to
     beat, Fix next, Named instead, question scores and category cards count
     **Google's AI answer only** (`ANSWER_SURFACE`), so a new engine never moves them.
@@ -9392,10 +9477,15 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     never checked", the Not checked chip, Last checked) read Google's rows only, its web
     results and its AI answer (`isGoogleRow`): **not checked means not checked on
     Google**, and another engine's answer neither makes a gap nor closes one. A
-    `web-search` or `google-web` row is always Google's, whatever its `named` holds. On the page, buttons above "PH
-    vs competitors" choose the engine for that chart, the scorecard and the weekly
-    trend (Google's first); one no run has reached reads "Not checked yet". The
-    question's side panel shows the latest answer of every engine.
+    `web-search` or `google-web` row is always Google's, whatever its `named` holds. On the page, **Trend by AI engine** has one small chart per engine and per way it was
+    read, on the same dates and scale, so engines compare without sharing a line: its route as a label (the model
+    on hover), its latest named and cited shares, a point per run and the 7-day average as the line.
+    An engine with no reading says why: "Not set up: no API reading yet" (ChatGPT, Perplexity, until
+    their key is there), "Not set up: no official route" (Copilot); one that had API answers and has
+    none in the latest check says since when. Help is in the info tooltip, never under a chart. Buttons above "PH
+    vs competitors" choose the engine for that chart, the scorecard and the daily
+    trend (Google's first, then each with answers, named with its route). The
+    question's side panel shows the latest answer of every engine and how it was read.
   - **Page 2 (23 Dec 2026):** `siteRank` takes 1 to 20. 11 to 20 is page 2 and
     reads "Page 2 (#14)" in the grid, the side panel and Support › Answer Engine, so progress shows before
     the top 10. **Ranked still counts 1 to 10 only** (`isTop10`), and a question on
@@ -9569,14 +9659,14 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     scenario).** Every figure still comes from `visibility-core.js`, which the MCP
     tools share. Top to bottom:
     1. **Summary.** The date of the last check, with an amber warning when it is
-       more than 7 days old (`STALE_DAYS`, local calendar days; a category whose own
+       more than 7 days old (`STALE_DAYS`, Sydney calendar days; a category whose own
        last check is older than that is named even when another's is fresh; a run that
        reached only other AI engines does not count as a check), and
        "n questions never checked" (on Google), a button that filters the grid to them. One
        card per category: PH's and the leader's share of AI answers, each with
-       its "n of m", the gap, and its change against the previous run's gap:
+       its "n of m", the gap, and its change against the gap a week earlier:
        "Closing", "Widening", "Now level", "Now ahead", "Lead growing", "Lead
-       shrinking" or "No change" (nothing with one run). A card reads
+       shrinking" or "No change" (nothing with no answer that long ago). A card reads
        `targetToBeat` only, so it matches `get_visibility_summary`; its tooltip
        names every tied leader and the runs covered. For the selected category:
        **Share of AI answers**, PH ranked with the five vendors named most over
@@ -9612,8 +9702,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
          The website's own questions and answers are in Support › Answer Engine,
          which the section's heading links to once.
     3. **Detail** of the selected category: PH vs competitors by run, always open,
-       then folded away Latest run by surface, Scorecard and weekly trend, Named
-       instead, and Search & AI work.
+       then folded away Latest run by surface, Scorecard and daily trend, Named
+       instead, and Search & AI work. Above them, whether the fixes worked, then Trend by AI
+       engine.
   - **Vendor colours (ticket fNGyjYNDMveisTEYYA2Z; `vendorColours`):** each vendor has
     one colour and one marker, the same on every card, bar, line, legend and
     column. PH is always the brand teal `#169bc2`, a circle and the heaviest line.
@@ -9635,7 +9726,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `list_visibility_questions` lists the focus groups first, in tab order. The
     page's **Industry filter** selects the Retail media tab when set to Retail
     media and otherwise leaves the tabs as they are. The other filters and the
-    date range do not apply (runs are weekly checks, not GA4 days).
+    date range do not apply (runs are checks, not GA4 days).
   - **Location (ticket pSj52cjm5d0YOBMvfnPN):** a question may carry a
     `location`, the country the weekly rankings run sets Google to for it (until
     then every run was Google, signed out, with no location). It shows beside the
@@ -9697,8 +9788,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Top performers added from the data (ticket goHunyb85omM2rNY1m70; Rob, 22 Dec
     2026: track PH against the vendors that perform best in AI answers).** After
     every run each focus group's vendors are ranked by share of AI answers (rows
-    where `named` was checked, Google's AI answer only) over the last four runs
-    that have an AI answer (a run where none showed does not use up a place). The
+    where `named` was checked, Google's AI answer only) over the 28 days up to the last run
+    with an AI answer. The
     top 5, named in at least two of those answers, are tracked beside the fixed
     competitors, everywhere a competitor is counted (`TOP_RULE`, `rankVendors`,
     `trackedVendors` in `visibility-core.js`):
@@ -9730,11 +9821,11 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     current leader (the tracked competitor AI answers name most;
     all of them when equal), its share of AI answers, PH's share and the gap in
     points ("60 pts behind", "Level", "20 pts ahead"), each share with "n of m"
-    and the runs covered. It reads the same four-run window as the ranking, so
+    and the runs covered. It reads the same 28 days as the ranking, so
     PH's share can differ from the scorecard's, which is the latest run only (the
     tooltip says so). It shows while a group is too thin to rank too
     (`provisional`). `targetToBeat` in the summary holds the same numbers and the
-    previous run's gap (`previousGap`), and `targetQuestions` lists where to work
+    gap over the 28 days that ended a week earlier (`previousGap`), and `targetQuestions` lists where to work
     first: active questions whose latest AI answer names a tracked competitor and
     not PH, those naming a leader first.
   - **Optimisation follows the gap (ticket goHunyb85omM2rNY1m70):** the weekly
@@ -9776,14 +9867,15 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     or "(also named)" suffix. One run shows "Baseline only"; no AI answer reads
     "Not checked yet".
   - **Scorecard (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** in the
-    folded Scorecard and weekly trend part, the latest run on its own: In top 10, Named in AI answers and Cited in AI answers, with the
+    folded Scorecard and daily trend part, the latest run on its own: In top 10, Named in AI answers and Cited in AI answers, with the
     latest share, "n of m", the change in
     points against the baseline (the first run that checked that metric; "Baseline"
     while the latest run is the baseline) and against the previous run, green up
     and red down ("–" with nothing to compare).
-  - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Weekly trend
-    chart plots every run from the baseline on a time axis (the runs are the
-    weekly checks), the three shares as teal lines told apart by marker, dash and the name at their end, the baseline as a dashed vertical
+  - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Daily trend
+    chart plots every run from the baseline on a time axis, a point per run and, as the line, the
+    average of the 7 days up to each (all answers together; with a run a week it goes through the
+    points; from 12 runs on the points are small, behind the line, and the PH vs competitors chart does the same), the three shares as teal lines told apart by marker, dash and the name at their end, the baseline as a dashed vertical
     line, and each search and AI work live date (below) on or after the baseline
     as a flagged vertical marker, hover for the tickets; a group with one run
     shows its single point and "Baseline only".
@@ -9794,7 +9886,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     tag field, so the title prefix is the marker). Per ticket: the title (a link
     to the card), the industries and topics its title names ("All" when none:
     site-wide work), its column (Backlog, Ready for Testing, Approved, Deployed)
-    and the day it went live (`mergedAt`, UTC; with no `mergedAt`, the day it
+    and the Sydney day it went live (`liveOn`, from `mergedAt`; with no `mergedAt`, the day it
     entered Deployed, `statusEnteredAt`), and what it is aimed at. An archived ticket is listed only
     if it went live; live tickets first, newest first, then Approved, Ready for
     Testing, Backlog (`workFromItems`). A live date is drawn on the trend chart
@@ -9825,7 +9917,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     integrations seen as weaker), `[vendor-size]` (a small vendor against larger,
     venture-backed SaaS vendors). `OBJECTION_TAGS` in `visibility-core.js` holds
     them; `record_visibility_check` describes them; `MCP.md` → "Search & AI
-    visibility over MCP" is the guidance the weekly check follows. No tag or
+    visibility over MCP" is the guidance the check follows. No tag or
     guidance names a vendor. Nothing counts them yet.
   - **Editing:** editors get **Add question** (the three focus groups only,
     defaulting to the open tab, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
@@ -9835,9 +9927,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     panel carries an Inactive pill. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
   - **MCP, per engine (23 Dec 2026):** `get_visibility_summary` returns `engines` per
-    group, `[{surface, name, latestRun, named, cited, trend, vendorRuns}]`, the five
-    in order and then any other engine with an answer (`latestRun` null for one no
-    run has reached); a question's `latest` rows carry `sourceLabels`.
+    group, `[{surface, name, route, setUp, note, model, latestRun, named, cited, trend, daily, vendorRuns}]`, one entry per
+    way each was read: Google's, ChatGPT, Perplexity, Copilot, then any other engine with an answer (`latestRun` null for one no
+    run has reached); a question's `latest` rows carry `sourceLabels` and `route`.
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
     `record_visibility_check` (editor), `set_visibility_check_schedule` (admin; see
     "The weekly visibility check"): `MCP.md` → "Search & AI visibility over
@@ -11915,7 +12007,7 @@ Personalisation Hub named and cited in AI answers).
   them) open the section too and turn into `#question-bank`.
 - "The bank" below is its stored set of questions.
 
-**What waits is listed every week** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE): the weekly
+**What waits is listed with every check** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE): the
 search and AI visibility check's comment names every question proposed, or with a change
 waiting, for more than seven days, and why. See "The weekly fixes ticket".
 
@@ -11988,9 +12080,10 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   `site-questions-import.json` in functions/ from the live pages (`--check` compares
   it with the site). The import is the only writer of published entries that is
   not refused for equal questions: the duplicate report shows what it found.
-- **Fed by search:** the weekly rankings run adds `get_visibility_summary`'s
+- **Fed by search:** the weekly "Answer Engine fixes" build adds `get_visibility_summary`'s
   `absentQuestions` (source visibility) and new buyer questions (source
-  search-query) with `upsert_site_question`, as proposed.
+  search-query) with `upsert_site_question`, as proposed. The visibility check itself only
+  measures (27 Dec 2026).
 - **The page (`#question-bank`, 22 Dec 2026, ticket YXo5CdmxpcsFtLGyk5gn; until
   then a read-only section of Promote › Conversion Funnel).** Rob, 22 Dec 2026: the
   questions get their own section to view and manage every one, see which page it

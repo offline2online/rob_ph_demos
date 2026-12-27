@@ -11,26 +11,27 @@
 //   3. The detail (#funnel-vis-more) of the selected category: whether the fixes that went live
 //      worked, before and after (visibility-fixes.js; Google's results only), then, for one AI engine at a time (Google's AI
 //      answer first; every figure above is Google's only, never mixed): PH vs competitors by run, then folded
-//      away the latest run by surface, the scorecard and weekly trend, the vendors named instead and
-//      the search and AI work.
+//      away the latest run by surface, the scorecard and daily trend, the vendors named instead and
+//      the search and AI work. Before that choice, every engine's own trend side by side, each with how its answers
+//      were read (its API, or its website signed out or in): two ways of reading one engine are two trends.
 // Figures come from visibility-core.js, which the MCP tools share; colours, scores and rows from
 // visibility-view-core.js. A vendor's colour and marker are the same everywhere, and a line is told
 // apart by its marker and the label at its end too, never by colour alone. Criteo is tracked as
 // "also named" (ticket 38mva3bjPKMWj7lIuTKV): never a line, a column, a leader or a bar.
 // Editors add, edit and deactivate questions; firestore.rules refuses anyone else. The results are
-// written by the weekly agent check over MCP (record_visibility_check), never on the page.
+// written by the agent check, daily or weekly, over MCP (record_visibility_check), never on the page.
 // No explanatory copy: help is in the info tooltips.
 import { collection, doc, onSnapshot, addDoc, updateDoc, serverTimestamp, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
 import { loadAgGrid } from "./docs-grid.js";
 import { ListFilter, ListFloatingFilter, HelpHeader, PlainHeader } from "./grid-filters.js";
 import {
-  normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, ANSWER_SURFACE, VIS_FOCUS_GROUPS, isFocusGroup, industrySlugOf, industryLabel, surfaceLabel, vendorOf,
+  normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, ANSWER_SURFACE, DEFAULT_ROUTE, VIS_FOCUS_GROUPS, isFocusGroup, industrySlugOf, industryLabel, surfaceLabel, routeLabel, isGoogleRow, vendorOf,
   fmtShare, fmtPoints, resultText, METRICS, TOP_RULE, VENDORS, alsoNamedFor, competitorCount, alsoNamedCount, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, vendorNames, gapText,
   WORK_QUERIES, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, visTabFromHash, visTabHash,
 } from "./visibility-core.js";
 import { fixResults, sameSnapshot, snapshotText, VERDICTS } from "./visibility-fixes.js";
-import { PH, SCORE_HELP, NOT_CHECKED, NOT_SHOWN_TEXT, NOBODY, vendorColours, gridRows, gridVendors, nullsLast, phSort, rankedBars, gapTrend, trendSide, checkStatus, STALE_DAYS, endLabels, samePoints } from "./visibility-view-core.js";
+import { PH, SCORE_HELP, NOT_CHECKED, NOT_SHOWN_TEXT, NOBODY, vendorColours, gridRows, gridVendors, nullsLast, phSort, rankedBars, gapTrend, trendSide, checkStatus, todaySydney, STALE_DAYS, endLabels, samePoints, engineTitle, engineChoices, engineSilentSince, averageLine, DENSE_RUNS } from "./visibility-view-core.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const tip = (text) => `<span class="material-symbols-outlined funnel-info" tabindex="0" role="img" aria-label="${esc(text)}" title="${esc(text)}">info</span>`;
@@ -40,16 +41,18 @@ const fmtDate = (d) => { if (!d) return ""; const x = new Date(`${d}T00:00:00Z`)
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const nOf = (x) => `${x.n} of ${x.of}`;
 
-const HELP = "Whether personalisationhub.com ranks in search, and whether AI answers name Personalisation Hub, for the questions buyers ask about Retail media, Omni-channel personalisation and Digital signage for retail. AI answers here are Google's; each other engine has its own figures in the category's detail, never mixed. A weekly agent check records the results. Select a category to see its detail and filter the questions to it.";
+const HELP = "Whether personalisationhub.com ranks in search, and whether AI answers name Personalisation Hub, for the questions buyers ask about Retail media, Omni-channel personalisation and Digital signage for retail. AI answers here are Google's; each other engine has its own figures in the category's detail, never mixed. An agent check records the results. Select a category to see its detail and filter the questions to it.";
 const TILE_LABELS = { ranked: "In top 10", named: "Named in AI answers", cited: "Cited in AI answers" };
-const SCORE_CARD_HELP = `The latest run on its own: the share of questions in the top 10, and of AI answers naming and citing Personalisation Hub, with the change in points against the baseline (the first run that checked it) and the previous run. The category cards take the last ${TOP_RULE.runs} runs together, so they can differ.`;
-const WINDOW_HELP = `The last ${TOP_RULE.runs} runs together`;
-const ENGINE_HELP = "The AI engine the comparison, scorecard and weekly trend below are for. Each engine is counted on its own; In top 10 is always web search.";
+const SCORE_CARD_HELP = `The latest run on its own: the share of questions in the top 10, and of AI answers naming and citing Personalisation Hub, with the change in points against the baseline (the first run that checked it) and the previous run. The category cards take ${TOP_RULE.days} days together, so they can differ.`;
+const WINDOW_HELP = `The ${TOP_RULE.days} days up to the latest run together`;
+const LINE_HELP = "Points are single runs; a line is the average of the 7 days up to each.";
+const ENGINE_HELP = "The AI engine the comparison, scorecard and daily trend below are for. Each engine is counted on its own; In top 10 is always web search.";
+const ENGINE_TRENDS_HELP = `The share of each AI engine's answers naming and citing Personalisation Hub, on the same dates and the same scale. ${LINE_HELP} API: read through the engine's official interface with web search on, which can differ from what its app shows. Site: read on its website; signed in, an answer can be personal. Two ways of reading an engine are two trends, never joined.`;
 const FIX_HELP = "Questions whose latest AI answer names a competitor and not Personalisation Hub: those naming a leader first, then those naming the most competitors.";
 const GRID_HELP = `One row per tracked question. ${SCORE_HELP} Losing: a competitor is named and Personalisation Hub is not. ${NOT_CHECKED}: no run has Google's AI answer for it yet. ${NOT_SHOWN_TEXT}: Google showed no AI answer in the last check; it counts in no share.`;
 const TREND_HELP = "Personalisation Hub's distance from the best competitor's score, against the question's run before. – with one run.";
-const WORK_HELP = "Agent tickets doing search and AI work for this area: titles starting \"Search & AI:\", \"SEO\" or \"Answer Engine fixes:\", and tickets with target questions or an \"Aimed at:\" line, that name it, or name no area (site-wide), and the competitor and question each is aimed at. Each live date is marked on the weekly trend.";
-const FIXES_HELP = "Each question a website fix targeted, once the fix is live: its last check before that day, the first one after it, and the latest. Leader: the vendor Google's AI answer names first. Needs another approach: still not named, and nothing moved in two checks, counted from the first fix, so the same fix is not asked for again. It ends when a check moves, or when a fix that is not a weekly Answer Engine fixes ticket goes live.";
+const WORK_HELP = "Agent tickets doing search and AI work for this area: titles starting \"Search & AI:\", \"SEO\" or \"Answer Engine fixes:\", and tickets with target questions or an \"Aimed at:\" line, that name it, or name no area (site-wide), and the competitor and question each is aimed at. Each live date is marked on the daily trend.";
+const FIXES_HELP = "Each question a website fix targeted, once the fix is live: the last 7 days of checks before that day, the first 7 after it, and the latest 7. The result is given after 14 days. Leader: the vendor Google's AI answers name first most often. Needs another approach: still not named, and nothing moved in 14 days, counted from the first fix, so the same fix is not asked for again. It ends when a week moves, or when a fix that is not a weekly Answer Engine fixes ticket goes live.";
 // The three measures of Personalisation Hub's own trend: one brand colour, told apart by marker, dash and label.
 const METRIC_LINES = { ranked: { marker: "quad", dash: "2 5" }, named: { marker: "disc", dash: "" }, cited: { marker: "tri", dash: "8 5" } };
 const SHOW = ["losing", "unchecked", "inactive"];
@@ -69,7 +72,8 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   let questions = [], checks = [], loaded = { q: false, c: false };
   let unsubs = [], bound = false;
   let industry = "";
-  let engine = ANSWER_SURFACE; // the AI engine the detail shows
+  const GOOGLE = `${ANSWER_SURFACE}|${DEFAULT_ROUTE}`;
+  let engine = GOOGLE; // the AI engine the detail shows, and how it was read
   // The selected category (a focus group), the page filter it last followed, and whether a tab route
   // in the URL still has to scroll the section into view once the data is there.
   let tab = VIS_FOCUS_GROUPS[0], lastFilter = null, scrollPending = false;
@@ -308,18 +312,18 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     return `<span class="funnel-delta ${c > 0 ? "up" : c < 0 ? "down" : ""}" ${attr} title="${esc(title)}">${esc(fmtPoints(c))}</span>`;
   }
   // Lines over a time axis, 0 to 100%, one per series: {key, name, colour, marker, dash?, width?,
-  // points: [{date, value, title}]}, drawn in order (the first one last, on top). HTML around a
+  // points: [{date, value, title}], line?: [{date, value}] (the points themselves without it)}, drawn in order (the first one last, on top). HTML around a
   // stretched SVG, so text and markers keep their size on a phone. Each line has its marker, its
   // name at its end and a legend item; lines on the same spot have their markers side by side.
   // under: SVG drawn behind the lines, given the axis.
   function plotHtml({ id, label, series, dates, axisLabel, under = () => "", over = () => "", legendMore = "" }) {
     const axis = timeAxis(dates, 100);
     const at = samePoints(series), one = axis.from === axis.to;
-    const last = series.map((s) => { const p = s.points.filter((x) => x.value != null).pop(); return { key: s.key, last: p ? p.value : null }; });
+    const last = series.map((s) => { const p = (s.line || s.points).filter((x) => x.value != null).pop(); return { key: s.key, last: p ? p.value : null }; });
     const ends = endLabels(last, PLOT_H, LABEL_GAP);
     const style = (s) => `style="--vc:${s.colour}"`;
     const legend = `<ul class="funnel-ai-legend vis-legend" aria-label="Lines">${series.map((s) => `<li data-vis-vendor-line="${esc(s.key)}"><button type="button" class="vis-leg vis-c" data-vis-line="${esc(s.key)}" aria-pressed="false" ${style(s)}>${markerSvg(s.marker)}<span>${esc(s.name)}</span></button>${s.pill || ""}</li>`).join("")}${legendMore}</ul>`;
-    const lines = series.slice().reverse().map((s) => seriesLines(s.points, axis.x, 100).map((p) => `<polyline class="vis-c" data-line="${esc(s.key)}" points="${p}" ${style(s)}${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`).join("")).join("");
+    const lines = series.slice().reverse().map((s) => seriesLines(s.line || s.points, axis.x, 100).map((p) => `<polyline class="vis-c" data-line="${esc(s.key)}" points="${p}" ${style(s)}${s.dash ? ` stroke-dasharray="${s.dash}"` : ""}/>`).join("")).join("");
     const marks = series.slice().reverse().map((s) => s.points.filter((p) => p.value != null).map((p) => {
       const same = at.get(`${p.date}|${p.value}`), i = same.indexOf(s.key), n = same.length;
       // Side by side: centred on the point, or inwards at either end of the axis.
@@ -328,7 +332,8 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     }).join("")).join("");
     const names = series.map((s) => { const e = ends.get(s.key); return e ? `<span class="vis-end" data-line="${esc(s.key)}" style="top:${e.top.toFixed(1)}px">${esc(s.short || s.name)}</span>` : ""; }).join("");
     const ties = series.map((s) => { const e = ends.get(s.key); return e ? `<line class="vis-c" data-line="${esc(s.key)}" x1="0" y1="${e.y.toFixed(1)}" x2="16" y2="${e.top.toFixed(1)}" ${style(s)}/>` : ""; }).join("");
-    return `<div class="vis-chart" data-vis-chart="${esc(id)}">${legend}<div class="vis-plot-row">`
+    const dense = new Set(series.flatMap((s) => s.points.map((p) => p.date))).size >= DENSE_RUNS;
+    return `<div class="vis-chart${dense ? " is-dense" : ""}" data-vis-chart="${esc(id)}">${legend}<div class="vis-plot-row">`
       + `<div class="vis-scale" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>`
       + `<div class="vis-plot" role="img" aria-label="${esc(label)}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false"><line class="vis-rule" x1="0" y1="0" x2="100" y2="0"/><line class="vis-rule" x1="0" y1="50" x2="100" y2="50"/><line class="vis-rule" x1="0" y1="100" x2="100" y2="100"/>${under(axis)}${lines}</svg>${over(axis)}${marks}</div>`
       + `<svg class="vis-ties" width="16" height="${PLOT_H}" viewBox="0 0 16 ${PLOT_H}" preserveAspectRatio="none" aria-hidden="true" focusable="false">${ties}</svg><div class="vis-ends" aria-hidden="true">${names}</div></div>`
@@ -361,7 +366,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     const row = (key, name, x, cls) => `<span class="vis-card-row ${cls}" data-vis-card-row="${cls}"><span class="vis-card-name">${key ? markOf(key) : ""}<span>${esc(name)}</span></span><b>${esc(fmtShare(x.share))}</b><span class="vis-of">${esc(nOf(x))}</span></span>`;
     const body = t
       ? row(PH.key, PH.name, t.ph, "ph") + row(t.leaders.length ? t.leaders[0].key : "", lead, t.leader, "leader")
-        + `<span class="vis-card-foot"><span data-vis-card-gap>${esc(gapText(t.gap))}</span>${moved ? `<span class="funnel-delta ${side > 0 ? "up" : side < 0 ? "down" : ""}" data-vis-card-trend title="${esc(`Previous run: ${gapText(t.previousGap)}`)}">${esc(moved)}</span>` : ""}`
+        + `<span class="vis-card-foot"><span data-vis-card-gap>${esc(gapText(t.gap))}</span>${moved ? `<span class="funnel-delta ${side > 0 ? "up" : side < 0 ? "down" : ""}" data-vis-card-trend title="${esc(`A week earlier: ${gapText(t.previousGap)}`)}">${esc(moved)}</span>` : ""}`
         + (t.provisional ? `<span class="vis-pill" data-vis-target-provisional title="${esc(`Answers to ${plural(t.questions, "question")} so far; ${TOP_RULE.minQuestions} are needed to rank vendors`)}">Provisional</span>` : "") + `</span>`
       : `<span class="vis-none">Not checked yet</span>`;
     const said = t ? ` title="${esc(`${t.leaders.length ? `${vendorNames(t.leaders)}: ${nOf(t.leader)} AI answers` : "No competitor named"}. ${t.runs.length > 1 ? `${t.runs.length} runs, ${fmtDate(t.runs[0])} to ${fmtDate(t.runs[t.runs.length - 1])}` : `1 run, ${fmtDate(t.runs[0])}`}.`)}"` : "";
@@ -550,11 +555,13 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   // ── The side panel: one question ─────────────────────────────────────────
   const part = (label, html, help = "") => `<section class="qb-part"><h3>${esc(label)}${help ? tip(help) : ""}</h3>${html}</section>`;
   const vendorChip = (name) => { const v = vendorOf(name); return `<span class="vis-named" data-vis-named="${esc(name)}">${markOf(v ? v.key : "")}${esc(name)}</span>`; };
+  const routePill = (route, model = "") => pill(`data-vis-route="${esc(route)}"`, routeLabel(route), model ? `Model: ${model}` : "");
   const pill = (attr, text, title = "") => `<span class="vis-pill" ${attr}${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</span>`;
   function answerHtml(r) {
     const site = (d) => `<a href="${esc(`https://${d}`)}" target="_blank" rel="noopener">${esc(d)}</a>`;
+    const other = !isGoogleRow(r), unsure = other && r.named != null && r.cited == null;
     const rows = [["Vendors named", r.otherVendors.length ? r.otherVendors.map(vendorChip).join("") : `<span class="vis-none">None</span>`], ["Cited sources", [r.citedSources.map(site).join(", "), r.sourceLabels.map((s) => `<span class="vis-pill" data-vis-source-label title="Source name shown without a domain">${esc(s)}</span>`).join("")].filter(Boolean).join(" ") || `<span class="vis-none">None recorded</span>`]];
-    return `<div class="vis-answer" data-vis-answer="${esc(r.surface)}"><div class="vis-answer-head"><b>${esc(surfaceLabel(r.surface))}</b><span class="vis-of">${esc(fmtDate(r.runDate))}</span></div><div>${esc(resultText(r))}</div>`
+    return `<div class="vis-answer" data-vis-answer="${esc(r.surface)}"><div class="vis-answer-head"><b>${esc(surfaceLabel(r.surface))}</b>${other ? routePill(r.route, r.model) : ""}<span class="vis-of">${esc(fmtDate(r.runDate))}</span></div><div>${esc(resultText(r))}${unsure ? ", citation not checked" : ""}</div>`
       + rows.map(([k, h]) => `<div class="vis-answer-row"><span class="vis-of">${k}</span><div>${h}</div></div>`).join("") + (r.notes ? `<div class="vis-hist-more">${esc(r.notes)}</div>` : "") + `</div>`;
   }
   function questionHtml(r) {
@@ -564,7 +571,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       const list = [PH.key, ...r.tracked].map((k) => ({ k, name: k === PH.key ? PH.name : names.get(k), s: r.scores[k] })).sort((a, b) => b.s.score - a.s.score);
       out.push(part("Scores", `<ul class="vis-scores">${list.map((x) => `<li data-vis-panel-score="${esc(x.k)}">${markOf(x.k)}<span>${esc(x.name)}</span><span class="vis-of">${esc(scoreText(x.s))}</span><b>${x.s.score}</b></li>`).join("")}</ul>`, SCORE_HELP));
     }
-    out.push(part("History", r.history.length ? `<ul class="vis-hist" data-vis-history="${esc(r.id)}">${r.history.map((h) => `<li><span class="vis-hist-date">${esc(fmtDate(h.runDate))}</span><span class="vis-hist-surface">${esc(surfaceLabel(h.surface))}</span><b>${esc(resultText(h))}</b>`
+    out.push(part("History", r.history.length ? `<ul class="vis-hist" data-vis-history="${esc(r.id)}">${r.history.map((h) => `<li><span class="vis-hist-date">${esc(fmtDate(h.runDate))}</span><span class="vis-hist-surface">${esc(isGoogleRow(h) ? surfaceLabel(h.surface) : `${surfaceLabel(h.surface)} · ${routeLabel(h.route)}`)}</span><b>${esc(resultText(h))}</b>`
       + (h.otherVendors.length ? `<span class="vis-hist-more">Named: ${esc(h.otherVendors.join(", "))}</span>` : "") + (h.citedSources.length || h.sourceLabels.length ? `<span class="vis-hist-more">Cited: ${esc(h.citedSources.concat(h.sourceLabels).join(", "))}</span>` : "") + (h.notes ? tip(h.notes) : "") + `</li>`).join("")}</ul>` : `<span class="vis-none">No runs yet</span>`));
     return out.join("");
   }
@@ -617,20 +624,45 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   }
   // One engine's figures in the shape the detail draws: its own shares, runs and trend, never another's.
   const engineView = (v) => {
-    const e = v.engines.find((x) => x.surface === engine) || v.engines[0];
+    const e = v.engines.find((x) => x.key === engine) || v.engines[0];
     return { ...v, engine: e, latest: e.latest, runs: e.runs, vendorRuns: e.vendorRuns, droppedCompetitors: e.surface === ANSWER_SURFACE ? v.droppedCompetitors : [] };
   };
-  const enginesHtml = (v) => `<div class="vis-engines" role="group" aria-label="AI engine">${v.engines.map((e) => `<button type="button" class="qb-chip" data-vis-engine="${esc(e.surface)}" aria-pressed="${e.surface === v.engine.surface}">${esc(e.name)}</button>`).join("")}${tip(ENGINE_HELP)}</div>`;
-  const enginePill = (v) => pill("data-vis-engine-name", v.engine.name);
+  const enginesHtml = (v) => `<div class="vis-engines" role="group" aria-label="AI engine">${engineChoices(v.engines).map((e) => `<button type="button" class="qb-chip" data-vis-engine="${esc(e.key)}" aria-pressed="${e.key === v.engine.key}">${esc(engineTitle(e))}</button>`).join("")}${tip(ENGINE_HELP)}</div>`;
+  const enginePill = (v) => pill("data-vis-engine-name", engineTitle(v.engine));
+  // Every engine's own trend, one small chart each on the same dates and scale, so they compare without
+  // sharing a line. One with no answers says what is missing.
+  const ENGINE_METRICS = ["named", "cited"];
+  function engineTrendsHtml(v) {
+    const dates = v.engines.flatMap((e) => e.runs.filter((r) => ENGINE_METRICS.some((m) => r[m].of > 0)).map((r) => r.date));
+    const axis = timeAxis(dates, 100), latestCheck = v.engines[0].latestRun || "";
+    const card = (e) => {
+      const runs = e.runs.filter((r) => ENGINE_METRICS.some((m) => r[m].of > 0));
+      const head = `<div class="vis-eng-head"><h5>${esc(e.name)}</h5>${e.route ? routePill(e.route, e.model) : ""}</div>`;
+      if (!runs.length) return `<li class="vis-eng" data-vis-engine-card="${esc(e.key)}">${head}<span class="vis-none" data-vis-engine-note>${esc(e.note || "Not checked yet")}</span></li>`;
+      const silent = engineSilentSince(e, latestCheck);
+      const figure = (m) => { const x = e.latest[m]; return `<span class="vis-eng-figure vis-c" style="--vc:${PH.colour}" data-vis-engine-figure="${m}">${markerSvg(METRIC_LINES[m].marker)}<span class="vis-eng-name">${m === "named" ? "Named" : "Cited"}</span><b>${esc(fmtShare(x.share))}</b><span class="vis-of">${esc(x.of ? nOf(x) : NOT_CHECKED)}</span></span>`; };
+      const said = runs.map((r) => `${fmtDate(r.date)}: ${ENGINE_METRICS.map((m) => `${m} ${fmtShare(r[m].of ? r[m].share : null)}`).join(", ")}`).join("; ");
+      const plot = ENGINE_METRICS.map((m) => {
+        const points = runs.map((r) => ({ date: r.date, n: r[m].n, of: r[m].of, share: r[m].share }));
+        const line = seriesLines(averageLine(points), axis.x, 100).map((p) => `<polyline class="vis-c" points="${p}" style="--vc:${PH.colour}"${METRIC_LINES[m].dash ? ` stroke-dasharray="${METRIC_LINES[m].dash}"` : ""}/>`).join("");
+        const marks = points.filter((p) => p.of).map((p) => `<span class="vis-dot vis-c" data-vis-run="${esc(p.date)}" title="${esc(`${m === "named" ? "Named" : "Cited"}, ${fmtDate(p.date)}: ${fmtShare(p.share)} (${nOf(p)} answers)`)}" style="--vc:${PH.colour};--n:0;left:${axis.x(p.date)}%;top:${100 - p.share}%">${markerSvg(METRIC_LINES[m].marker)}</span>`).join("");
+        return { line, marks };
+      });
+      return `<li class="vis-eng" data-vis-engine-card="${esc(e.key)}">${head}${silent ? `<span class="vis-warn" data-vis-engine-silent>${icon("warning")}<span>${esc(`No answers since ${fmtDate(silent)}`)}</span></span>` : ""}<div class="vis-eng-figures">${ENGINE_METRICS.map(figure).join("")}</div>`
+        + `<div class="vis-chart vis-mini${runs.length >= DENSE_RUNS ? " is-dense" : ""}"><div class="vis-mini-scale" aria-hidden="true"><span>100%</span><span>0%</span></div><div class="vis-plot" role="img" aria-label="${esc(`${engineTitle(e)} for ${v.name}, by run: ${said}`)}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" focusable="false">${[0, 50, 100].map((y) => `<line class="vis-rule" x1="0" y1="${y}" x2="100" y2="${y}"/>`).join("")}${plot.map((p) => p.line).join("")}</svg>${plot.map((p) => p.marks).join("")}</div>`
+        + `<div class="vis-mini-axis" aria-hidden="true"><span>${esc(fmtDate(axis.from))}</span>${axis.from === axis.to ? "" : `<span>${esc(fmtDate(axis.to))}</span>`}</div></div></li>`;
+    };
+    return `<div class="vis-part" data-vis-engine-trends="${esc(v.slug)}"><div class="vis-part-head"><h4 id="funnel-vis-engines-title">Trend by AI engine</h4>${tip(ENGINE_TRENDS_HELP)}</div><ul class="vis-engs" aria-labelledby="funnel-vis-engines-title">${v.engines.map(card).join("")}</ul></div>`;
+  }
   // PH vs competitors: per run, the share of AI answers naming Personalisation Hub and each of the
   // category's competitors, the fixed ones and those added from the data (marked "From data").
   function headToHeadHtml(v) {
     const comps = v.competitors, runs = v.vendorRuns;
     const aliases = competitorAliasText(comps.filter((k) => k.source === "fixed").map((k) => VENDORS[k.key]));
     const rule = v.ranking.thin ? `Vendors are added from the data once answers to ${TOP_RULE.minQuestions} questions are recorded.`
-      : `From data: in the top ${TOP_RULE.top} by share of AI answers over the last ${TOP_RULE.runs} runs, named in at least ${TOP_RULE.minAnswers}.`;
+      : `From data: in the top ${TOP_RULE.top} by share of AI answers over ${TOP_RULE.days} days, named in at least ${TOP_RULE.minAnswers}.`;
     const info = comps.length
-      ? `Per run, the share of AI answers naming Personalisation Hub, and naming ${competitorNames(comps)}.${aliases ? ` ${aliases}` : ""} ${rule} Tap a name to highlight its line.`
+      ? `Per run, the share of AI answers naming Personalisation Hub, and naming ${competitorNames(comps)}.${aliases ? ` ${aliases}` : ""} ${rule} ${LINE_HELP} Tap a name to highlight its line.`
       : "Competitors not set. Per run, the share of AI answers naming Personalisation Hub.";
     let body = `<span class="vis-none">Not checked yet</span>`;
     if (runs.length) {
@@ -638,8 +670,9 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
         key: k.key, name: k.name, colour: lookOf(k.key).colour, marker: lookOf(k.key).marker,
         pill: k.source === "data" && k.since ? `<span class="vis-pill" data-vis-from-data title="${esc(`In the top ${TOP_RULE.top} since ${fmtDate(k.since)}`)}">From data</span>` : "",
         points: runs.map((r) => ({ date: r.runDate, value: r[k.key] ? r[k.key].share : null, title: r[k.key] ? `${k.name}, ${fmtDate(r.runDate)}: ${fmtShare(r[k.key].share)} (${r[k.key].n} of ${r.answers} answers)` : "" })),
+        line: averageLine(runs.map((r) => ({ date: r.runDate, n: r[k.key] ? r[k.key].n : 0, of: r[k.key] ? r.answers : 0 }))),
       }));
-      const label = `${v.engine.name} answers naming ${comps.length ? "each vendor" : "Personalisation Hub"} for ${v.name}, by run: ${runs.map((r) => `${fmtDate(r.runDate)}: ${series.map((l) => `${l.name} ${fmtShare(r[l.key] ? r[l.key].share : null)}`).join(", ")}`).join("; ")}`;
+      const label = `${engineTitle(v.engine)} answers naming ${comps.length ? "each vendor" : "Personalisation Hub"} for ${v.name}, by run: ${runs.map((r) => `${fmtDate(r.runDate)}: ${series.map((l) => `${l.name} ${fmtShare(r[l.key] ? r[l.key].share : null)}`).join(", ")}`).join("; ")}`;
       body = plotHtml({ id: "h2h", label, series, dates: runs.map((r) => r.runDate) }) + droppedHtml(v);
     }
     return `<div class="vis-part vis-h2h" data-vis-h2h="${esc(v.slug)}" data-vis-competitors="${comps.length ? "set" : "none"}"><div class="vis-part-head"><h4 id="funnel-vis-h-${esc(v.slug)}"><span data-vis-h2h-title>${esc(h2hTitle(comps))}</span></h4>${tip(info)}${runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</div>${body}</div>`;
@@ -651,7 +684,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     const ofChecked = (n, of) => (n == null ? NOT_CHECKED : `${n} of ${of}`);
     return `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-h2h-table" aria-label="${esc(`Latest run, ${fmtDate(h.latestRun)}, per surface`)}"><thead><tr><th scope="col" class="funnel-ind-name-col">${esc(`Latest run · ${fmtDate(h.latestRun)}`)}</th><th scope="col">Answers</th>`
       + `<th scope="col">PH named</th><th scope="col">PH cited</th>` + comps.map((k) => `<th scope="col">${esc(k.name)}</th>`).join("") + `</tr></thead><tbody>`
-      + h.surfaces.map((c) => `<tr data-vis-h2h-surface="${esc(c.surface)}"><th scope="row" class="funnel-ind-name-col">${esc(surfaceLabel(c.surface))}</th><td>${esc(String(c.answers))}</td>`
+      + h.surfaces.map((c) => `<tr data-vis-h2h-surface="${esc(c.surface)}"><th scope="row" class="funnel-ind-name-col"${c.route ? ` data-vis-h2h-route="${esc(c.route)}"` : ""}>${esc(surfaceLabel(c.surface))}${c.route ? routePill(c.route) : ""}</th><td>${esc(String(c.answers))}</td>`
         + `<td data-vis-h2h-cell="ph">${esc(ofChecked(c.brandNamed, c.brandChecked))}</td><td data-vis-h2h-cell="ph-cited">${esc(ofChecked(c.brandCited, c.brandCitedChecked))}</td>`
         + comps.map((k) => `<td data-vis-h2h-cell="${esc(k.key)}">${esc(`${competitorCount(c, k.key)} of ${c.answers}`)}</td>`).join("") + `</tr>`).join("")
       + `</tbody></table></div>` + alsoNamedHtml(h, alsoNamedFor(v.slug));
@@ -672,20 +705,21 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     return `<div class="vis-tile" data-vis-tile="${esc(v.slug)}"><div class="vis-part-head"><h5 id="funnel-vis-score-${esc(v.slug)}">Scorecard</h5>${tip(SCORE_CARD_HELP)}${enginePill(v)}</div>`
       + `<table class="vis-tile-table" aria-labelledby="funnel-vis-score-${esc(v.slug)}"><thead><tr><th scope="col"><span class="funnel-sr">Measure</span></th><th scope="col">Latest</th><th scope="col">Of</th><th scope="col">vs baseline</th><th scope="col">vs previous</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   }
-  // Personalisation Hub's three measures over every run from the baseline, with each search and AI work live date marked.
+  // The daily trend: Personalisation Hub's three measures over every run from the baseline, with each search and AI work live date marked.
   function trendHtml(v) {
     const runs = v.runs.filter((r) => METRICS.some((m) => r[m].of > 0));
     if (!runs.length) return "";
     const base = runs[0].date;
     const marks = workMarkers(work, v.slug).filter((m) => m.date >= base);
     const series = METRICS.map((m) => ({ key: m, name: TILE_LABELS[m], short: TILE_LABELS[m].replace(" in AI answers", ""), colour: PH.colour, ...METRIC_LINES[m],
-      points: runs.map((r) => ({ date: r.date, value: r[m].of > 0 ? r[m].share : null, title: `${TILE_LABELS[m]}, ${fmtDate(r.date)}: ${fmtShare(r[m].share)} (${nOf(r[m])})` })) }));
+      points: runs.map((r) => ({ date: r.date, value: r[m].of > 0 ? r[m].share : null, title: `${TILE_LABELS[m]}, ${fmtDate(r.date)}: ${fmtShare(r[m].share)} (${nOf(r[m])})` })),
+      line: averageLine(runs.map((r) => ({ date: r.date, n: r[m].n, of: r[m].of }))) }));
     const label = `Trend for ${v.name} from the baseline, ${fmtDate(base)}: ${runs.map((r) => `${fmtDate(r.date)}: ${METRICS.map((m) => `${TILE_LABELS[m]} ${fmtShare(r[m].of > 0 ? r[m].share : null)}`).join(", ")}`).join("; ")}`
       + (marks.length ? `. Work went live: ${marks.map((m) => `${fmtDate(m.date)} (${m.items.map((i) => i.title).join("; ")})`).join("; ")}` : "");
     const under = (axis) => `<line class="vis-base" data-vis-baseline="${esc(base)}" x1="${axis.x(base)}" y1="0" x2="${axis.x(base)}" y2="100"/>`;
     const over = (axis) => marks.map((m) => `<span class="vis-mark" data-vis-mark="${esc(m.date)}" style="left:${axis.x(m.date)}%" title="${esc(`Went live ${fmtDate(m.date)}: ${m.items.map((i) => i.title).join("; ")}`)}"></span>`).join("");
     const legendMore = `<li><span class="vis-swatch-base" aria-hidden="true"></span><span>Baseline</span></li>${marks.length ? `<li><span class="vis-swatch-mark" aria-hidden="true"></span><span>Work went live</span></li>` : ""}`;
-    return `<div class="vis-trend" data-vis-trend="${esc(v.slug)}"><div class="vis-part-head"><h5>Weekly trend</h5>${tip("Personalisation Hub's own results, every run from the baseline (the first run), 0 to 100%. Flags mark search and AI work going live; hover one for the tickets.")}${enginePill(v)}${runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</div>`
+    return `<div class="vis-trend" data-vis-trend="${esc(v.slug)}"><div class="vis-part-head"><h5>Daily trend</h5>${tip("Personalisation Hub's own results, every run from the baseline (the first run), 0 to 100%. Points are single runs; a line is the average of the 7 days up to each. Flags mark search and AI work going live; hover one for the tickets.")}${enginePill(v)}${runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</div>`
       + plotHtml({ id: "trend", label, series, dates: runs.map((r) => r.date).concat(marks.map((m) => m.date)), axisLabel: `Baseline ${fmtDate(base)}`, under, over, legendMore }) + `</div>`;
   }
   function vendorsHtml(v) {
@@ -710,7 +744,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     return list.length
       ? `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-work-table" aria-label="Search and AI work"><thead><tr><th scope="col" class="funnel-ind-name-col">Ticket</th><th scope="col">Area</th><th scope="col">Aimed at</th><th scope="col">Column</th><th scope="col">Live</th></tr></thead><tbody>`
         + list.map((w) => `<tr data-vis-work-item="${esc(w.id)}"><th scope="row" class="funnel-ind-name-col"><a class="vis-work-link" href="#item-${esc(w.id)}">${esc(w.title)}</a></th>`
-          + `<td>${esc(w.groups.length ? w.groups.map(industryLabel).join(", ") : "All")}</td><td class="vis-aims" data-vis-work-aimed>${aimedHtml(w)}</td><td data-vis-work-column>${esc(w.column)}</td><td data-vis-work-live>${esc(w.liveDate ? fmtDate(w.liveDate) : "–")}</td></tr>`).join("")
+          + `<td>${esc(w.groups.length ? w.groups.map(industryLabel).join(", ") : "All")}</td><td class="vis-aims" data-vis-work-aimed>${aimedHtml(w)}</td><td data-vis-work-column>${esc(w.column)}</td><td data-vis-work-live>${esc(w.liveOn ? fmtDate(w.liveOn) : "–")}</td></tr>`).join("")
         + `</tbody></table></div>`
       : `<span class="vis-none" data-vis-work-state="empty">No search and AI work yet</span>`;
   }
@@ -721,12 +755,12 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     if (workState === "unavailable") body = `<span class="vis-none" data-vis-fixes-state="unavailable">Shown to admins</span>`;
     else if (workState === "loading") body = "";
     else {
-      const list = fixResults(questions, checks, work).filter((r) => r.industry === v.slug);
+      const list = fixResults(questions, checks, work, todaySydney()).filter((r) => r.industry === v.slug);
       const cell = (s) => (s ? `${esc(snapshotText(s).replace(/^./, (c) => c.toUpperCase()))}<span class="vis-aim vis-of">${esc(fmtDate(s.date))}</span>` : "–");
       body = list.length
         ? `<div class="funnel-ind-scroll"><table class="funnel-ind-table vis-table vis-work-table vis-fixes-table" aria-labelledby="funnel-vis-fixes-title"><thead><tr><th scope="col" class="funnel-ind-name-col">Question</th><th scope="col">Result</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Fix</th></tr></thead><tbody>`
           + list.map((r) => `<tr data-vis-fixed="${esc(r.id)}" data-vis-verdict="${r.verdict}"><th scope="row" class="funnel-ind-name-col"><button type="button" class="vis-work-link vis-fixed-open" data-vis-open="${esc(r.id)}" aria-haspopup="dialog">${esc(r.text)}</button></th>`
-            + `<td><span class="funnel-delta ${VERDICT_SIDE[r.verdict] || ""}" data-vis-fixed-verdict>${esc(VERDICTS[r.verdict])}</span></td>`
+            + `<td><span class="funnel-delta ${VERDICT_SIDE[r.verdict] || ""}" data-vis-fixed-verdict>${esc(VERDICTS[r.verdict])}</span>${r.verdict === "waiting" && r.daysLeft ? `<span class="vis-aim vis-of" data-vis-fixed-left>${esc(`${plural(r.daysLeft, "day")} to go`)}</span>` : ""}</td>`
             + `<td class="vis-aims" data-vis-fixed-before>${cell(r.before)}</td><td class="vis-aims" data-vis-fixed-after>${cell(r.after)}${r.latest && !sameSnapshot(r.after, r.latest) ? `<span class="vis-aim">Latest: ${esc(snapshotText(r.latest))}<span class="vis-aim vis-of">${esc(fmtDate(r.latest.date))}</span></span>` : ""}</td>`
             + `<td class="vis-aims"><a class="vis-work-link" href="#item-${esc(r.fix.id)}">${esc(r.fix.title)}</a><span class="vis-aim vis-of">Live ${esc(fmtDate(r.liveOn))}</span>${r.again.map((x) => `<span class="vis-aim" data-vis-fixed-again="${esc(x.id)}">Again: <a class="vis-work-link" href="#item-${esc(x.id)}">${esc(x.title)}</a><span class="vis-aim vis-of">Live ${esc(fmtDate(x.liveOn))}</span></span>`).join("")}</td></tr>`).join("")
           + `</tbody></table></div>`
@@ -736,9 +770,9 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   }
   function detailHtml(all) {
     const v = engineView(all);
-    return `<div data-vis-detail="${esc(v.slug)}">${fixesHtml(v)}${enginesHtml(v)}${headToHeadHtml(v)}<div class="vis-folds">`
+    return `<div data-vis-detail="${esc(v.slug)}">${fixesHtml(v)}${engineTrendsHtml(v)}${enginesHtml(v)}${headToHeadHtml(v)}<div class="vis-folds">`
       + folds.html("vis-surfaces", "Latest run by surface", surfacesHtml(v), { help: tip("The latest run's answers on each surface: how many named and cited Personalisation Hub, and named each competitor.") })
-      + folds.html("vis-scorecard", "Scorecard and weekly trend", `<div class="vis-two">${scorecardHtml(v)}${trendHtml(v)}</div>`)
+      + folds.html("vis-scorecard", "Scorecard and daily trend", `<div class="vis-two">${scorecardHtml(v)}${trendHtml(v)}</div>`)
       + folds.html("vis-instead", "Named instead", vendorsHtml(v), { help: tip("Vendors named in AI answers to this area's questions, by how many answers named them, over every run.") })
       + folds.html("vis-work", "Search & AI work", `<div data-vis-work>${workHtml(v.slug)}</div>`, { help: tip(WORK_HELP) }) + `</div></div>`;
   }

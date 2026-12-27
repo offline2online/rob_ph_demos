@@ -3506,8 +3506,8 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .sched-panel .options-menu-item:disabled { color: var(--text-muted); cursor: default; }
 .sched-state { font-weight: 600; }
 .sched-state-completed { color: var(--success); }
-.sched-state-failed, .sched-state-missed { color: #ad6800; }
-:root[data-theme="dark"] :is(.sched-state-failed, .sched-state-missed) { color: #faad14; }
+.sched-state-failed, .sched-state-missed, .sched-state-look { color: #ad6800; }
+:root[data-theme="dark"] :is(.sched-state-failed, .sched-state-missed, .sched-state-look) { color: #faad14; }
 .sched-reason { display: block; margin-top: 2px; font-size: 13px; }
 .sched-flag { font-size: 13px; }
 .sched-past-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--primary-text); font: inherit; font-size: 13px; cursor: pointer; }

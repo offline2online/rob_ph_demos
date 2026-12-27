@@ -197,14 +197,15 @@ const SHORTS = [
   [/^The scheduled start \(.+?\) was cleared without starting a build/, () => ["Not started: only this agent ticket's owner can schedule it.", "its owner sets a time."]],
   [/^Its scheduled start \(.+?\) is due, but the ticket is flagged/, () => ["Its scheduled start is due, but the ticket is blocked.", "it starts by itself once the block is cleared."]],
   [/^Its scheduled start \(.+?\) is due, but the project's release is closing/, () => ["Its scheduled start is due, but this release is closing.", "it starts by itself once the release has merged."]],
+  [/^Its scheduled start \(.+?\) was not reached by/, () => ["Not started: it was still waiting when the night was over.", "the next night's run starts by itself."]],
   [/^Its scheduled start \(/, () => ["Its scheduled start came after it was already being built.", "nothing to do."]],
   // ── Other tickets, weekly check ─────────────────────────────────────────
   [/^Needs review: upstream contract changed\. "(.+?)", which this ticket builds after/s, (t, m, x) => [`Needs review: ${x.fit(m[1], 45)}, which this builds after, changed something it relies on.`, "its next build adapts to it."]],
   [/^This build changed an interface contract/, (t) => { const n = /Flagged (\d+) dependent/.exec(t); return [`This changed something ${n ? n[1] : "some"} other ticket${n && n[1] === "1" ? " relies" : "s rely"} on.`, "each is reviewed by its own next build."]; }],
-  [/^This week's check was missed: ([^\n]+?)\.(?=\s|$)/, (t, m, x) => [`This week's check was missed: ${x.fit(x.plain(m[1]), 70)}.`, "the next weekly check runs as planned."]],
+  [/^(This week's|Last night's) check was missed: ([^\n]+?)\.(?=\s|$)/, (t, m, x) => [`${m[1]} check was missed: ${x.fit(x.plain(m[2]), 66)}.`, "the next check runs as planned."]],
   [/^This extra run did not finish: ([^\n]+?)\.(?=\s|$)/, (t, m, x) => [`This extra run did not finish: ${x.fit(x.plain(m[1]), 70)}.`, "the scheduled runs are not affected."]],
-  [/^((?:Weekly|Extra) check of \S+ finished)\. /, (t, m) => [`${m[1]}.`, "the results are on Search & AI visibility."]],
-  [/^Nothing was checked (in this extra run|this week)/, (t, m) => [`Nothing was checked ${m[1]}, so no result was recorded.`, "the next weekly check runs as planned."]],
+  [/^((?:Weekly|Daily|Extra) check of \S+ finished)\. /, (t, m) => [`${m[1]}.`, "the results are on Search & AI visibility."]],
+  [/^Nothing was checked (in this extra run|this week|last night)/, (t, m) => [`Nothing was checked ${m[1]}, so no result was recorded.`, "the next check runs as planned."]],
   [/^The last (.+? missed)\. Latest reason: /, (t, m) => [`The last ${m[1]}.`, "this one runs at its scheduled time."]],
 ];
 

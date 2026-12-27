@@ -587,7 +587,7 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
     const at = toMillis(notice.at);
     const bs = it.buildSession || {};
     if (at && !(toMillis(bs.heartbeatAt) > at) && !(toMillis(bs.reportedAt) > at)) {
-      if (notice.kind === "weekly-missed") return result("start-notice", "Last weekly check was missed · reason in the comments", "decision", at, now);
+      if (notice.kind === "weekly-missed") return result("start-notice", "Last scheduled run was missed · reason in the comments", "decision", at, now);
       const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself" : "Build not started · tried again by itself";
       return result("start-notice", line, "automation", at, now, notice.kind === "fable-wait" ? { threshold: "backlog-blocked" } : {});
     }
@@ -866,10 +866,10 @@ function needsAttention(items, projects, now = Date.now()) {
   return out;
 }
 
-// The focus groups whose gap to the leading vendor widened at the last weekly search and AI
+// The focus groups whose gap to the leading vendor widened in the last 7 days of the search and AI
 // visibility check (ticket VKGPBGfTuJgegLosCpiE), as entries for the same list. series:
 // scheduleSeries/weekly-visibility, whose gapAlerts are written when a check is recorded or closes; a
-// check in which the gap does not widen empties them.
+// check after which the gap is no longer wider than the week before empties them.
 function gapAttention(series, now = Date.now()) {
   const alerts = series && series.gapAlerts;
   if (!alerts || !Array.isArray(alerts.groups)) return [];

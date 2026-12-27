@@ -1425,8 +1425,9 @@ async function putUsageCap(id, cap) {
   if (!res.ok) throw new Error(`PATCH ${USAGE_LIMITS_DOC} failed: ${res.status} ${await res.text()}`);
 }
 // A closing release holds a build's restart, but not a weekly check run: it changes data, not code.
-// Nor one that fixes the release itself.
-const waitsForTrain = async (item, project) => !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) && await heldByRelease(item, project);
+// Nor one that fixes the release itself. A daily check whose night is over is never started again: its own
+// sweep closes it (JxluuzDsK8nwNt897Cnh).
+const waitsForTrain = async (item, project, now = Date.now()) => weekly.nightOver(item, now) || !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) && await heldByRelease(item, project);
 async function sweepUsageLimits(now = Date.now()) {
   const caps = await getUsageCaps();
   const save = async (id, cap) => { if (cap) caps[id] = cap; else delete caps[id]; await putUsageCap(id, cap); };
@@ -2101,8 +2102,8 @@ async function sweepScheduledBuilds(now = Date.now()) {
   }
 }
 
-// ── The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ───────
-// One ticket a week that runs a check and closes itself; the rules are in
+// ── The search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ──────────────
+// One ticket a week, or a night (JxluuzDsK8nwNt897Cnh), that runs a check and closes itself; the rules are in
 // functions/weekly-visibility.js. Every run of this job: settle what ended
 // (finished, failed, stalled, dropped or archived), then make sure the next run is
 // planned: a time on the series record, and a ticket from 24 hours before its start
@@ -2153,16 +2154,18 @@ async function settleWeeklyRun(card, outcome, now, lastClosedAt = 0) {
       ...(final.endedEarly ? [`Google was checked in full, so this run counts, although ${final.endedEarly.replace(/\.$/, "")}.`] : []),
       ...(await more(questions, checks, result.checkedAny ? result.runDate : null)),
     ];
-    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra, after);
+    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra, after, !!card.weeklyCheck.daily);
     if (result.checkedAny) await saveGapAlerts(questions, checks, now);
     if (action === "finish" && !result.checkedAny) reason = `${result.engineAny ? "Google could not be checked" : "nothing could be checked"}. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
   }
-  if (text == null) text = [weekly.missedText(reason, !!card.weeklyCheck.extra), ...(await more([], [], null))].join("\n");
+  if (text == null) text = [weekly.missedText(reason, !!card.weeklyCheck.extra, !!card.weeklyCheck.daily), ...(await more([], [], null))].join("\n");
   const completed = action === "finish" && result.checkedAny;
+  // Each surface with no rows, on the first run it happens in. A missed run's own reason already says it for Google.
+  const needsLook = result ? result.needsLook.filter((x) => completed || !weekly.SURFACES.includes(x.surface)) : [];
   const ended = {
     state: completed ? "completed" : "missed", settledAt: stamp,
     missedReason: completed ? null : reason,
-    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length, notShownCount: result.notShown.length } } : {}),
+    ...(result ? { runDate: result.runDate, needsLook, result: { surfaces: result.surfaces, engines: result.engines.filter((e) => e.checked).map(({ surface, checked, of }) => ({ surface, checked, of })), missedCount: result.missed.length, notShownCount: result.notShown.length } } : {}),
   };
   const notes = await appendNote(card, text);
   await patchItem(card.id, {
@@ -2185,6 +2188,8 @@ async function sweepWeeklyVisibility(now = Date.now()) {
     series = await getDocOrNull(seriesPath);
     if (!series) throw new Error("the series record could not be read back");
   }
+  const words = weekly.seriesText(series);
+  if (words.name) { await patchDocFields(seriesPath, words); Object.assign(series, words); }
   const settings = weekly.settingsFrom(series);
   const cards = await runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -2216,9 +2221,10 @@ async function sweepWeeklyVisibility(now = Date.now()) {
     h.card.scheduledBuildAt = h.at;
   }
   for (const m of plan.move) {
-    const notes = await appendNote(m.card, `${m.resumed ? "The weekly check was resumed after this run's time had passed" : "The weekly check's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
-    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at) }), title: weekly.titleFor(m.at, !!m.card.weeklyCheck.catchUp), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
-    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at } });
+    const notes = await appendNote(m.card, `${m.resumed ? "The visibility check was resumed after this run's time had passed" : "The visibility check's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
+    const cadence = weekly.cadenceOf(m.at, settings);
+    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at), ...cadence }), title: weekly.titleFor(m.at, !!m.card.weeklyCheck.catchUp), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at, ...cadence } });
   }
   // Run now: before the next-run step, so it never stands in for the scheduled run.
   const asked = weekly.runNowPlan(cards, series, now);
@@ -2333,7 +2339,8 @@ async function sweepScheduledTask(series, now) {
 }
 
 // ── "Answer Engine fixes: week of <date>" (VKGPBGfTuJgegLosCpiE) ───────────
-// After a weekly check closes with results: one build ticket in PH Website, due the same morning.
+// Once a week, on its own day and time: one build ticket in PH Website, from every check since the last one
+// (JxluuzDsK8nwNt897Cnh: the check may run every day, the fixes never do).
 // The rules and the brief are in functions/answer-engine-fixes.js. The series record names the last
 // check it took up (lastCheckItemId), so a pass that stops half way is finished by the next one and
 // a check is never taken up twice; the ticket's id is its check's date and the write is create-only.
@@ -2346,42 +2353,46 @@ async function sweepAnswerEngineFixes(checkCards, now) {
     series = await getDocOrNull(seriesPath);
     if (!series) throw new Error("the series record could not be read back");
   }
+  const save = async (fields) => { await patchDocFields(seriesPath, fields); Object.assign(series, fields); };
+  const words = answerFixes.recordText(series);
+  if (words.name) await save(words);
   const tickets = await runQuery({
     from: [{ collectionId: "backlogItems" }],
     where: { fieldFilter: { field: { fieldPath: "scheduleSeriesId" }, op: "EQUAL", value: { stringValue: answerFixes.SERIES_ID } } },
   });
-  const plan = answerFixes.sweepPlan(tickets, series, now);
+  const plan = answerFixes.sweepPlan(tickets, series, now, checkCards);
+  const { weekday, time } = plan.settings, planKey = `${weekday} ${time}`;
   if (plan.cancel) {
     const notes = await appendNote(plan.upcoming, "Answer Engine fixes was switched off, so this ticket was archived before it started.");
     await patchItem(plan.upcoming.id, { scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
     Object.assign(plan.upcoming, { scheduledBuildAt: null, status: "archived" });
   } else if (plan.move) {
-    const notes = await appendNote(plan.upcoming, `${plan.resumed ? "Answer Engine fixes was resumed after this ticket's time had passed" : "The time of Answer Engine fixes was changed"}: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.`);
+    const notes = await appendNote(plan.upcoming, plan.runNow ? `Run now was clicked: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.` : `${plan.resumed ? "Answer Engine fixes was resumed after this ticket's time had passed" : "The time of Answer Engine fixes was changed"}: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.`);
     await patchItem(plan.upcoming.id, { scheduledBuildAt: new Date(plan.move), notes, updatedAt: new Date(now).toISOString() });
-    await patchDocFields(seriesPath, { plannedAt: new Date(plan.move) });
+    await save({ plannedAt: new Date(plan.move), plannedFor: planKey });
     plan.upcoming.scheduledBuildAt = plan.move;
   }
-  // The latest check closed with results since this began, not taken up yet.
-  const closed = checkCards.filter((c) => c.weeklyCheck.state === "completed" && timeMs(c.weeklyCheck.settledAt) >= (timeMs(series.createdAt) || 0) - 1)
-    .sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
-  if (closed && closed.id !== series.lastCheckItemId) {
-    const why = !plan.settings.enabled ? "switched off" : plan.settings.paused ? "paused" : plan.upcoming && !plan.cancel ? `${plan.upcoming.id} is already upcoming` : now - timeMs(closed.weeklyCheck.settledAt) > scheduleTime.SCHEDULE_STALE_MS ? "the check closed over 24 hours ago" : "";
-    let made = null;
-    if (!why) {
-      const { questions, checks } = await loadVisibility();
-      const { work, entryDocs } = await loadFixesContext();
-      const next = answerFixes.ticketFor({ runDate: closed.weeklyCheck.runDate, time: plan.settings.time, questions, checks, entries: entryDocs.map((d) => siteQuestionsCore.normaliseEntry(d.id, d)), work, now });
-      if (next) {
-        // The planned time first: if this stops here, the ticket is made by the next pass.
-        await patchDocFields(seriesPath, { plannedAt: next.fields.scheduledBuildAt });
-        if (await createItem(next.id, next.fields)) made = next;
-      }
-      if (made) tickets.push({ id: made.id, ...made.fields });
-      console.log(`[answer-engine-fixes] ${closed.id}: ${made ? `created ${made.id}, starts ${scheduleTime.formatSydney(made.at)}` : next ? `${next.id} already exists` : "no question needs a fix"}`);
-    } else console.log(`[answer-engine-fixes] ${closed.id}: no ticket, ${why}`);
-    await patchDocFields(seriesPath, { lastCheckItemId: closed.id });
+  if (plan.make) {
+    const { check, at, extra } = plan.make, runDate = check.weeklyCheck.runDate;
+    const { questions, checks } = await loadVisibility();
+    const { work, entryDocs } = await loadFixesContext();
+    const next = answerFixes.ticketFor({ runDate, since: answerFixes.lastRunDateOf(tickets, series), time, at, questions, checks, entries: entryDocs.map((d) => siteQuestionsCore.normaliseEntry(d.id, d)), work, now });
+    const made = next && await createItem(next.id, next.fields) ? next : null;
+    if (made) tickets.push({ id: made.id, ...made.fields });
+    console.log(`[answer-engine-fixes] ${check.id}: ${made ? `created ${made.id}, starts ${scheduleTime.formatSydney(made.at)}` : next ? `${next.id} already exists` : "no question needs a fix"}`);
+    // Taken up. A scheduled one also uses up its week: the later of the day it was planned for and today's.
+    const day = scheduleTime.sydneyDay(Math.max(now, at));
+    await save({ lastCheckItemId: check.id, lastRunDate: runDate, ...(extra ? {} : { lastPlanDay: day, plannedAt: new Date(at), plannedFor: planKey }) });
   }
-  await syncSeries(seriesPath, series, answerFixes.seriesState(tickets, series, now), now);
+  if (plan.runNow) {
+    if (!plan.make && !plan.upcoming) console.log("[answer-engine-fixes] run now: no check with results since the last ticket, nothing created");
+    await save({ runNowHandledAt: new Date(plan.runNow) });
+  }
+  // The next start, on the record until its ticket is made. The start of a ticket still waiting stays there: it is how a change of time finds it.
+  const after = answerFixes.sweepPlan(tickets, series, now, checkCards);
+  if (after.plan && (timeMs(series.plannedAt) !== after.plan.at || series.plannedFor !== after.plan.key)) await save({ plannedAt: new Date(after.plan.at), plannedFor: after.plan.key });
+  if (Boolean(series.waitsForCheck) !== after.waits) await save({ waitsForCheck: after.waits });
+  await syncSeries(seriesPath, series, answerFixes.seriesState(tickets, series, now, after), now);
 }
 // The four fixes made before tickets had the field, once; a ticket that already has targets keeps them.
 async function setFirstFixTargets() {
@@ -2426,7 +2437,7 @@ async function saveGapAlerts(questions, checks, now) {
 // Writes the automation's half of the record only when it changed, or to say a
 // person's change has been taken up (syncedAt; it never touches updatedAt).
 async function syncSeries(seriesPath, series, state, now) {
-  const plain = (s) => JSON.stringify([s.nextItemId || null, timeMs(s.nextRunAt) || 0, (s.runs || []).map((r) => [r.itemId, r.title, r.state, timeMs(r.at) || 0, r.reason || "", r.summary || ""])]);
+  const plain = (s) => JSON.stringify([s.nextItemId || null, timeMs(s.nextRunAt) || 0, (s.runs || []).map((r) => [r.itemId, r.title, r.state, timeMs(r.at) || 0, r.reason || "", r.summary || "", r.look || ""])]);
   if (plain(state) === plain(series) && timeMs(series.syncedAt) >= timeMs(series.updatedAt)) return;
   // The moment of the change this pass read, not this pass's clock: a change made since still shows as pending.
   await patchDocFields(seriesPath, { ...state, syncedAt: new Date(Math.max(timeMs(series.updatedAt) || 0, timeMs(series.syncedAt) || 0)) });

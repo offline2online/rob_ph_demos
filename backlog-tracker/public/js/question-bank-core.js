@@ -2,7 +2,7 @@
 // the bank (site-questions-core.js), the console's Help Centre articles and the weekly search and AI
 // checks (visibility-core.js). Pure: no page, no database (tested in test/question-bank-core.test.mjs).
 import { answerLinks, gateOf, isWaiting, marksOf, matchesCheck, ownerQueue, pageLabel, questionKey, GATE_LABELS, MARK_LABELS } from "./site-questions-core.js";
-import { VIS_FOCUS_GROUPS, VIS_TOPICS, industryLabel, answerText, rankText, isGoogleRow, isNotShown } from "./visibility-core.js";
+import { VIS_FOCUS_GROUPS, VIS_TOPICS, industryLabel, answerText, rankText, isGoogleRow, isNotShown, isRetiredSurface, routeOf } from "./visibility-core.js";
 
 const SITE = "https://personalisationhub.com";
 export const NO_PAGE = "none"; // the Web page filter's value for a question with no page
@@ -64,10 +64,11 @@ export function visibilityIndex(questions, checks) {
     if (!had || c.runDate > had[0].runDate) map.set(key, [c]);
     else if (c.runDate === had[0].runDate) had.push(c);
   };
-  // Google's rows: the latest run per question. Another engine's: the latest run per question and engine.
+  // Google's rows: the latest run per question. Another engine's: the latest run per question, engine and way of reading it.
   for (const c of checks) {
+    if (isRetiredSurface(c.surface)) continue;
     if (isGoogleRow(c)) keepLatest(google, c.questionId, c);
-    else keepLatest(engines, `${c.questionId}|${c.surface}`, c);
+    else keepLatest(engines, `${c.questionId}|${c.surface}|${routeOf(c)}`, c);
   }
   const others = [...engines.values()].flat().sort((a, b) => a.surface.localeCompare(b.surface));
   // One still being checked answers for a wording before one that is switched off.
