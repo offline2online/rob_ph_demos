@@ -11,6 +11,7 @@
 const { BUILTIN_BY_ID, builtInFor, occasionTemplateId, FALLBACK_OCCASION } = require("./builtins");
 const { seasonOfPromotion, cleanActivation } = require("./seasonal");
 const { effectiveContent } = require("./inherit");
+const { masterFor, typeIdOf, typeOf, DEFAULT_TYPE } = require("./business-types");
 
 const PUBLISHED_SCHEMA_VERSION = 1;
 
@@ -88,14 +89,17 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt) {
       ...(p.schedule && p.schedule.type === "annual" ? { schedule: { type: "annual", from: p.schedule.from, to: p.schedule.to } } : {}),
       // The master template's sections, except those this pharmacy manages
       // itself (src/inherit.js); the pharmacy's own content when the
-      // promotion has no master.
-      content: withoutSeason(effectiveContent(p.master, content[p.id], detached[p.id])),
+      // promotion has no master. The master is the one of the pharmacy's
+      // business type (src/business-types.js).
+      content: withoutSeason(effectiveContent(masterFor(p, typeIdOf(pharmacy)), content[p.id], detached[p.id])),
     };
   }
   return {
     schemaVersion: PUBLISHED_SCHEMA_VERSION,
     storeCode: pharmacy.storeCode,
     name: pharmacy.name,
+    // What the screen calls the location where it has to ("Practice logo"); left out for a Pharmacy, the default.
+    ...(typeIdOf(pharmacy) === DEFAULT_TYPE ? {} : { businessLabel: typeOf(pharmacy).label }),
     colours: { primary: pharmacy.colours.primary, accent: pharmacy.colours.accent },
     logo: mediaUrl(pharmacy.logo),
     // Token values set by hand on the pharmacy (Admin → Settings → Tokens): text only, by name.

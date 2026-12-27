@@ -324,6 +324,19 @@ record also has `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. F
   after every write, so a change to the master never reaches a live store. The master is only where a new pharmacy
   starts and what the editor's **Copy from master** copies.
 
+**Business types** (REQUIREMENTS.md item 45): a location's optional `"businessType"` is `dentist` or `medical-centre`;
+none means Pharmacy (`pharmacy` is accepted in a write and stored as none). The list is
+`pharmacy-screen/config-api/src/business-types.js`, served by `GET /api/admin/business-types` (`[{id, name, label,
+noun}]`). Every library service has a `businessType` (none stored: `pharmacy`). A promotion's optional
+`"typeMasters": { "dentist": {…}, "medical-centre": {…} }` holds the other types' masters, in the shape of `master`
+below, which stays Pharmacy's; a type with none saved uses its starting master from that file, and promotion reads
+return every type's filled in. Send one type to change it, or `null` for it to go back to its starting master. The
+location's sections resolve against its type's master. A change of `businessType` answers 409 `services-in-use`
+(`details: {services, promotions}`) while the old type's services are on its screens, until sent with
+`"confirmServices": true`; content sent with a newly added slot whose `svc` is another type's service answers 400.
+The published screen config carries `"businessLabel"` ("Practice", "Medical centre") for these types only, used for
+the logo placeholder. All dentist and medical centre copy needs advertising review before go-live (AHPRA, TGA).
+
 Master template: a promotion's optional `master` holds the default content (the same shape as one entry of
 `content` above) that every pharmacy inherits section by section; a pharmacy's optional
 `"detached": { "<promotion id>": ["greeting", "slots", "close", "footer", "headlines", "address", "occasions"] }`

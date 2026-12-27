@@ -93,7 +93,7 @@ test('loads the pharmacies, promotions and a live preview from the server', asyn
   assert.equal(opts.length, 5);
   assert.match(opts[0], /Beaumaris Pharmacy · VIC-MP-001/);
   // Promo preview offers the master template first, then the same pharmacies.
-  assert.deepEqual(await page.$$eval('#pvSel option', (o) => o.map((x) => x.textContent)), ['Master template', ...opts]);
+  assert.deepEqual(await page.$$eval('#pvSel option', (o) => o.map((x) => x.textContent)), ['Master template', 'Master template · Dentist', 'Master template · Medical centre', ...opts]);
   assert.deepEqual(await page.$$eval('#dpTabs button', (b) => b.map((x) => x.textContent.replace(/^(sell|campaign|schedule|celebration)/, ''))), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal']);
   assert.equal(await page.$$eval('#tl button', (b) => b.length), 5);
   await page.click('#playBtn'); // pause
@@ -229,8 +229,8 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
   assert.equal(await page.isVisible('#pvSel'), true);
   assert.match(await page.textContent('#toolbar'), /Promo preview/);
   const pv = await page.$$eval('#pvSel option', (o) => o.map((x) => x.value));
-  assert.deepEqual(pv, ['__master', ...(await page.$$eval('#storeSel option', (o) => o.map((x) => x.value)))]);
-  assert.equal(pv.length, 6);
+  assert.deepEqual(pv, ['__master', '__master:dentist', '__master:medical-centre', ...(await page.$$eval('#storeSel option', (o) => o.map((x) => x.value)))]);
+  assert.equal(pv.length, 8);
   // picking a pharmacy in Promo preview switches the content and the preview
   await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-003');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
@@ -598,8 +598,9 @@ test('scenes: add from the whole service library, reorder, durations, delete', a
   await own(page);
   const before = await page.$$eval('#slotList .slot', (s) => s.length);
   await page.click('#addSlot');
-  // every service in the library, for every pharmacy: no "offered by" filter or labels
-  const services = (await api('GET', '/api/admin/services')).body;
+  // every pharmacy service in the library, for every pharmacy: no "offered by" filter or labels
+  const services = (await api('GET', '/api/admin/services')).body.filter((s) => s.businessType === 'pharmacy');
+  assert.equal(services.length, 28);
   assert.ok(services.some((s) => !s.offeredBy.includes('VIC-MP-003')));
   assert.equal(await page.$$eval('#svcList .svc', (b) => b.length), services.length);
   assert.equal(await page.$('#svcMine'), null);
@@ -1251,8 +1252,8 @@ test('pharmacy view: admin/?store=<code> shows only that pharmacy\'s promotions,
   // An unknown store code is refused.
   await signInAt('/admin/?store=NOPE-1');
   await page.waitForSelector('#gateBlocked:not([hidden])');
-  assert.match(await page.textContent('#gateBlocked'), /No pharmacy has the store code NOPE-1/);
-  assert.match(await page.textContent('#gateTitle'), /Pharmacy not found/);
+  assert.match(await page.textContent('#gateBlocked'), /No location has the store code NOPE-1/);
+  assert.match(await page.textContent('#gateTitle'), /Location not found/);
   assert.equal(await page.isHidden('#app'), true);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -2018,4 +2019,105 @@ test('landscape wording: the orientation tabs show and edit each wording separat
   assert.equal(await text('.s-sub'), 'No fuss. Just ask in store.');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+// ── Business type (REQUIREMENTS.md item 45) ──
+const pickerTexts = async (page, q = '') => {
+  if (await page.isHidden('#svcPick')) await page.click('#addSlot');
+  await page.fill('#svcQ', q);
+  return page.$$eval('#svcList .svc b', (l) => l.map((e) => e.textContent));
+};
+const services = async () => (await api('GET', '/api/admin/services')).body;
+
+test('Business type: existing pharmacies are Pharmacy; a new dentist and medical centre get their own content, services and labels', async () => {
+  const { ctx, page, errors } = await open();
+  await page.click('#setBtn');
+  assert.equal(await page.inputValue('#sType'), 'pharmacy');
+  assert.deepEqual(await page.$$eval('#sType option', (o) => o.map((x) => x.textContent)), ['Pharmacy', 'Dentist', 'Medical centre']);
+  const library = await services();
+  for (const [type, name, code, label] of [['dentist', 'Example Dental', 'DEN-E2E', 'Practice'], ['medical-centre', 'Example Medical', 'MED-E2E', 'Medical centre']]) {
+    if (await page.isHidden('#settingsView')) await page.click('#setBtn');
+    await page.click('#addBtn');
+    await page.selectOption('#sType', type);
+    assert.equal((await page.textContent('#detailsCard .sect')).trim(), `${label} details`);
+    assert.equal((await page.textContent('#detailsCard label:has(#sName) > span')).trim(), `${label} name * \${StoreName}`);
+    await page.fill('#sName', name);
+    await page.fill('#sCode', code);
+    await settle(page);
+    const rec = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === code);
+    assert.equal(rec.businessType, type);
+    await page.click('#setBtn');
+    assert.equal(await page.textContent('#screen .s-mark'), `${label} logo`);
+    for (const tab of ['Morning', 'Afternoon']) {
+      await page.click(`#dpTabs button:has-text("${tab}")`);
+      const body = await page.$eval('#dpBody', (b) => b.textContent + [...b.querySelectorAll('input')].map((i) => i.value).join(' ') + [...b.querySelectorAll('[title]')].map((i) => i.title).join(' '));
+      assert.doesNotMatch(body, /pharmac/i, `${type} ${tab}`);
+      const mine = library.filter((s) => s.businessType === type);
+      assert.deepEqual((await page.$$eval('#slotList .slot-h .hint', (l) => l.map((e) => e.textContent.replace('· ', '')))).filter((l) => !mine.some((s) => s.label === l)), []);
+    }
+    assert.equal(await page.textContent('#dpBody .inh[data-sec="slots"] .inh-act'), `edit${`Edit for this ${label.toLowerCase()}`}`);
+    await page.click('#dpBody .inh-act[data-sec="slots"]');
+    await settle(page);
+    assert.deepEqual((await pickerTexts(page)).sort(), library.filter((s) => s.businessType === type).map((s) => s.headline).sort());
+    assert.ok(await page.$$eval('#svcList .svccat', (l) => l.length) > 1, 'grouped by category');
+    if (type === 'dentist') assert.deepEqual(await pickerTexts(page, 'flu'), []);
+    // Adding one saves.
+    await pickerTexts(page);
+    await page.click('#svcList .svc:not([aria-pressed="true"])');
+    await settle(page);
+    assert.equal((await api('GET', `/api/admin/pharmacies/${rec.id}`)).body.content['seed-promotion-afternoon'].slots.length, 4);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Business type: changing it asks first while its services are in use, and keeps the location\'s own content', async () => {
+  const { body: rec } = await api('POST', '/api/admin/pharmacies', { body: { storeCode: 'TYPE-E2E', name: 'Example Corner Store', colours: { primary: '#0a7d5a', accent: '#f2a900' } } });
+  const { ctx, page, errors } = await open();
+  await page.selectOption('#pvSel', rec.id);
+  await page.waitForFunction((id) => window.pharmacyAdmin.state.cur.id === id, rec.id);
+  await page.click('#dpBody .inh-act[data-sec="greeting"]');
+  await settle(page);
+  await page.fill('#dit', 'Our own first line');
+  await settle(page);
+  await page.click('#setBtn');
+  await page.selectOption('#sType', 'dentist');
+  await page.waitForSelector('#typeDlg[open]');
+  assert.match(await page.textContent('#typeDlg'), /Change Example Corner Store to Dentist\?.*Pharmacy services are in use in Morning, Afternoon: Blood pressure/s);
+  await page.click('#typeCancel');
+  await page.waitForFunction(() => !document.querySelector('#sType').disabled);
+  assert.equal(await page.inputValue('#sType'), 'pharmacy');
+  assert.equal((await api('GET', `/api/admin/pharmacies/${rec.id}`)).body.businessType, undefined);
+  await page.selectOption('#sType', 'dentist');
+  await page.click('#typeOk');
+  await page.waitForFunction(() => !document.querySelector('#sType').disabled && document.querySelector('#sType').value === 'dentist');
+  assert.equal((await api('GET', `/api/admin/pharmacies/${rec.id}`)).body.businessType, 'dentist');
+  await page.click('#setBtn');
+  assert.equal(await page.inputValue('#dit'), 'Our own first line');
+  assert.match(await page.textContent('#slotList'), /Check-up and clean/);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Business type: each type has its own master template; a store user has no Business type and the server refuses one', async () => {
+  const { ctx, page, errors } = await open();
+  await page.selectOption('#pvSel', '__master:medical-centre');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.businessType === 'medical-centre');
+  assert.equal(await page.textContent('#masterTx'), 'Default content for every medical centre');
+  await page.fill('#dit', 'Edited for medical centres');
+  await settle(page);
+  const p = (await api('GET', '/api/admin/promotions')).body.find((x) => x.promoId === 'morning');
+  assert.equal(p.typeMasters['medical-centre'].introTitle, 'Edited for medical centres');
+  assert.notEqual(p.master.introTitle, 'Edited for medical centres');
+  assert.equal(p.typeMasters.dentist.introTitle, 'Three ways we can help');
+  await page.click('#dpTabs button:has-text("Sales Promos")');
+  await page.fill('#slB0', 'ONLY MEDICAL');
+  await settle(page);
+  const sale = (await api('GET', '/api/admin/promotions')).body.find((x) => x.promoId === 'sale');
+  assert.equal(sale.typeMasters['medical-centre'].sale.brands[0], 'ONLY MEDICAL');
+  assert.notEqual(sale.master.sale.brands[0], 'ONLY MEDICAL');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  const store = await api('PATCH', '/api/admin/pharmacies/seed-pharmacy-vic-mp-004', { token: 'dev-store', body: { businessType: 'dentist' } });
+  assert.equal(store.status, 403);
 });

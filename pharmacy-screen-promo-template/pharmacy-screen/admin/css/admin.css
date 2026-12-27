@@ -628,8 +628,8 @@ button.outline:hover{background:var(--primary-tint)}
 .bce-done{padding:0 20px;font-weight:500}
 /* Results: the Pharmacy drop-down leads the controls; a long pharmacy name narrows it rather than the row. */
 #hqStore{min-width:min(220px,100%)}
-#bcDelDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
-#bcDelDlg::backdrop{background:rgba(0,0,0,.45)}
+#bcDelDlg,#typeDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
+#bcDelDlg::backdrop,#typeDlg::backdrop{background:rgba(0,0,0,.45)}
 button.primary.danger{background:var(--err);border-color:var(--err)}
 button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 

@@ -139,6 +139,12 @@
   </div>
 </section>
 
+<dialog id="typeDlg" aria-labelledby="typeTitle">
+  <div class="dlg-h"><h2 id="typeTitle">Change business type?</h2></div>
+  <div class="dlg-b"><span id="typeTx"></span><span id="typeTx2"></span></div>
+  <div class="dlg-f"><span style="margin-right:auto"></span><button type="button" id="typeCancel">Cancel</button><button type="button" class="primary" id="typeOk">Change type</button></div>
+</dialog>
+
 <dialog id="htmlDlg" aria-labelledby="hdTitle">
   <div class="dlg-h"><h2 id="hdTitle">Template</h2><button type="button" class="text" id="hdClose" aria-label="Close"><span class="ms">close</span></button></div>
   <div class="tmeta">
@@ -172,14 +178,14 @@
 <div class="wrap" id="app" hidden>
   <div class="edcol">
     <div class="toolbar" id="toolbar">
-      <label class="f pick"><span>Promo preview <span class="ms help" id="pvHelp" title="The pharmacy whose content you are editing and previewing. Add pharmacies and set their details and branding in Settings.">info</span></span><select id="pvSel"></select></label>
-      <button id="setBtn" aria-pressed="false" title="Pharmacies, their details and branding, and the Personalisation Hub API settings"><span class="ms">settings</span><span id="setTx" class="tlb">Settings</span></button>
+      <label class="f pick"><span>Promo preview <span class="ms help" id="pvHelp" title="The location whose content you are editing and previewing, or a business type's master template. Add locations and set their details and branding in Settings.">info</span></span><select id="pvSel"></select></label>
+      <button id="setBtn" aria-pressed="false" title="Locations, their details and branding, and the Personalisation Hub API settings"><span class="ms">settings</span><span id="setTx" class="tlb">Settings</span></button>
     </div>
 
     <div id="contentView">
     <div class="card promo-mod">
-      <div class="sect">Promotions <span class="tag" id="promoShared" title="Promotions are shared by all pharmacies. Personalisation Hub Core schedules which one plays, using its promo ID.">shared by all pharmacies</span>
-        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" title="Puts every section of every promotion back to the master template. This pharmacy's own changes are discarded.">info</span></span></div>
+      <div class="sect">Promotions <span class="tag" id="promoShared" title="Promotions are shared by all locations. Personalisation Hub Core schedules which one plays, using its promo ID.">shared by all locations</span>
+        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" data-say title="Puts every section of every promotion back to the master template. This pharmacy's own changes are discarded.">info</span></span></div>
       <div class="promo-bar">
         <div class="tabscroll" id="dpScroll">
           <button type="button" class="tsarrow" id="dpPrev" tabindex="-1" aria-label="Scroll promotions left" hidden><span class="ms">chevron_left</span></button>
@@ -191,7 +197,7 @@
       <!-- Active / Inactive for this pharmacy (REQUIREMENTS.md item 37): the same state as the switch on Promo
            Performance's rows, for Sales Promos, Morning, Afternoon and their clones only. Not on the master template,
            which has no screens. -->
-      <div class="pm-state" id="pmState" hidden><button type="button" role="switch" class="ph-switch" id="pmActive" aria-checked="false" aria-labelledby="pmActiveLbl"></button><span id="pmActiveLbl">Active</span><span class="hint" id="pmActiveSince"></span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Active" aria-describedby="pmActiveTip">info</span><span class="infotip" id="pmActiveTip" role="tooltip">Switch on when this promotion is running on this pharmacy's screens. Active promotions are listed on Promo Performance; inactive ones keep their counts. Personalisation Hub still schedules what plays.</span></span></div>
+      <div class="pm-state" id="pmState" hidden><button type="button" role="switch" class="ph-switch" id="pmActive" aria-checked="false" aria-labelledby="pmActiveLbl"></button><span id="pmActiveLbl">Active</span><span class="hint" id="pmActiveSince"></span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Active" aria-describedby="pmActiveTip">info</span><span class="infotip" id="pmActiveTip" role="tooltip" data-say>Switch on when this promotion is running on this pharmacy's screens. Active promotions are listed on Promo Performance; inactive ones keep their counts. Personalisation Hub still schedules what plays.</span></span></div>
       <div id="newPromo" class="slot" hidden>
         <div class="slot-h">New promotion</div>
         <div class="grid3">
@@ -215,37 +221,38 @@
       </div>
       <div id="dpBody" style="display:grid;gap:12px"></div>
       <span class="hint" id="dpHint">Use ${Suburb} in any line to insert the suburb. In headlines, Enter adds a line break.</span>
-      <details id="cfgBox"><summary>Remote config for this pharmacy</summary><pre class="json" id="cfgJson"></pre></details>
+      <details id="cfgBox"><summary data-say>Remote config for this pharmacy</summary><pre class="json" id="cfgJson"></pre></details>
     </div>
     </div>
 
     <div id="settingsView" hidden>
     <div class="card" id="pharmaciesCard">
-      <div class="sect">Pharmacies <span class="ms help" title="Add a pharmacy here, then set its details and branding below. Each pharmacy's promotion content is edited on the promotions page, picked with Promo preview.">info</span></div>
+      <div class="sect">Locations <span class="ms help" title="Add a location here, then set its business type, details and branding below. Each location's promotion content is edited on the promotions page, picked with Promo preview.">info</span></div>
       <div class="toolbar phbar">
-        <label class="f pick"><span>Pharmacy</span><select id="storeSel"></select></label>
-        <button type="button" id="addBtn" class="primary"><span class="ms">add</span>Add pharmacy</button>
-        <button type="button" id="resetBtn" class="text" title="Restore this pharmacy's sample content"><span class="ms">restart_alt</span><span class="tlb">Reset</span></button>
+        <label class="f pick"><span>Location</span><select id="storeSel"></select></label>
+        <button type="button" id="addBtn" class="primary"><span class="ms">add</span>Add location</button>
+        <button type="button" id="resetBtn" class="text" data-say title="Restore this pharmacy's sample content"><span class="ms">restart_alt</span><span class="tlb">Reset</span></button>
         <button type="button" id="delBtn" class="text" style="color:var(--err)"><span class="ms">delete</span><span id="delTx">Delete</span></button>
       </div>
     </div>
     <div class="card" id="detailsCard" style="margin-top:16px">
-      <div class="sect">Pharmacy details</div>
+      <div class="sect" data-say>Pharmacy details</div>
       <!-- Screen device ID first: its store details are read live from Personalisation Hub (editor.js "Screen device ID"). -->
       <div class="devrow" id="sDevRow">
         <label class="f" for="sDev"><span>Screen device ID</span></label>
         <div class="devpick"><input id="sDev" placeholder="Paste a device ID" autocomplete="off" spellcheck="false" aria-describedby="sDevHelp sDevInfo"><button type="button" id="sDevCheck" title="Read this device's store details from Personalisation Hub again"><span class="ms">refresh</span><span class="tlb">Check</span></button></div>
-        <span class="hint" id="sDevHelp">Paste the Personalisation Hub device ID of one of this pharmacy's screens. Its store details are then read live from Personalisation Hub.</span>
+        <span class="hint" id="sDevHelp" data-say>Paste the Personalisation Hub device ID of one of this pharmacy's screens. Its store details are then read live from Personalisation Hub.</span>
         <div id="sDevInfo" class="devinfo" role="status" aria-live="polite"></div>
       </div>
       <div class="grid2">
-        <label class="f"><span>Pharmacy name * <code class="tok" id="sNameTok" title="On screens ${StoreName} is the store name from the Location API. This name is shown only when the store has none there.">${StoreName}</code></span><input id="sName" placeholder="e.g. Brighton Pharmacy"></label>
+        <label class="f"><span><span data-say>Pharmacy name *</span> <code class="tok" id="sNameTok" title="On screens ${StoreName} is the store name from the Location API. This name is shown only when the store has none there.">${StoreName}</code></span><input id="sName" placeholder="e.g. Brighton Pharmacy"></label>
         <label class="f"><span>Store code *</span><input id="sCode" placeholder="e.g. VIC-MP-006" autocapitalize="characters"></label>
       </div>
       <span class="hint" id="codeErr" style="color:var(--err)" hidden></span>
+      <div class="grid2"><label class="f"><span>Business type <span class="ms help" title="Decides which master template and which services this location gets. Its own content is kept when it changes.">info</span></span><select id="sType"></select></label></div>
     </div>
     <div class="card" id="tokensCard" style="margin-top:16px">
-      <div class="sect">Tokens <span class="ms help" title="The tokens this pharmacy's promotions and templates use, including the master template's. Leave a token blank to show the store's own data. Type a value to show it on this pharmacy's screens instead. ${StoreName} is the store name from the Location API (the Pharmacy name above when it has none), and ${CloseTime} and ${OpenTime} are today's hours, filled in live, so they are not listed.">info</span></div>
+      <div class="sect">Tokens <span class="ms help" data-say title="The tokens this pharmacy's promotions and templates use, including the master template's. Leave a token blank to show the store's own data. Type a value to show it on this pharmacy's screens instead. ${StoreName} is the store name from the Location API (the Pharmacy name above when it has none), and ${CloseTime} and ${OpenTime} are today's hours, filled in live, so they are not listed.">info</span></div>
       <div class="grid2" id="tokList"></div>
       <span class="hint" id="tokEmpty" hidden>No promotion or template uses a token yet.</span>
     </div>

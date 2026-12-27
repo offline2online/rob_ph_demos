@@ -12,7 +12,7 @@
 //   content[<promotion id>].season     the old Season pick (before 23 Nov 2026); kept, no longer published
 //   detached[<promotion id>]           includes "occasions"
 //
-// The master (promotion.master, promotion.templateId) is only where that
+// The master (promotion.master, or the pharmacy's business type's; promotion.templateId) is only where that
 // starts from: ownSeasonal() copies it into a pharmacy that has not got its
 // own yet. The service runs it on every pharmacy BEFORE a write is applied
 // (so an edit to the master finds every store already holding what it played)
@@ -25,6 +25,7 @@
 
 const { BUILTIN_BY_ID, OCCASIONS } = require("./builtins");
 const { effectiveContent } = require("./inherit");
+const { masterFor, typeIdOf } = require("./business-types");
 
 const SEASON_IDS = OCCASIONS.map(([id]) => id);
 const SECTION = "occasions";
@@ -62,7 +63,7 @@ function ownSeasonal(pharmacy, promotions) {
     const next = { ...own };
     if (!hasCopy) {
       // What this pharmacy plays now: the master's seasonal copy (or its own, where there is no master).
-      const playing = effectiveContent(p.master, own, det.filter((s) => s !== SECTION));
+      const playing = effectiveContent(masterFor(p, typeIdOf(pharmacy)), own, det.filter((s) => s !== SECTION));
       if (isObj(playing.occasions)) next.occasions = copy(playing.occasions);
     }
     if (!SEASON_IDS.includes(next.season)) next.season = fallback;

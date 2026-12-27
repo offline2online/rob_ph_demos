@@ -1,9 +1,9 @@
 // The admin editor's API client. Every read and write goes to the server: the config API (config-api/,
 // /api/admin/**) and the PH API settings and Location API proxy (ph-proxy/, /api/settings/**, /api/device/**).
-// Nothing is kept in browser storage. Both APIs answer errors as {error: {code, message}}.
+// Nothing is kept in browser storage. Both APIs answer errors as {error: {code, message, details?}}.
 
 export class ApiError extends Error {
-  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  constructor(status, code, message, details) { super(message); this.status = status; this.code = code; this.details = details; }
 }
 
 export function createClient({ apiBase = '', getToken }) {
@@ -27,7 +27,7 @@ export function createClient({ apiBase = '', getToken }) {
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (!res.ok) {
       const e = (data && data.error) || {};
-      throw new ApiError(res.status, String(e.code || res.status), e.message || `The server answered ${res.status}.`);
+      throw new ApiError(res.status, String(e.code || res.status), e.message || `The server answered ${res.status}.`, e.details);
     }
     return data;
   }
@@ -59,6 +59,7 @@ export function createClient({ apiBase = '', getToken }) {
     setBackground: (id, orientation, blob) => req('PUT', `/api/admin/templates/${enc(id)}/backgrounds/${orientation}`, { body: blob, contentType: blob.type }),
     removeBackground: (id, orientation) => req('DELETE', `/api/admin/templates/${enc(id)}/backgrounds/${orientation}`),
     // service library
+    listBusinessTypes: () => req('GET', '/api/admin/business-types'),
     listServices: () => req('GET', '/api/admin/services'),
     // PH API settings (write-only token) and the Location API, through the proxy
     getPhApi: () => req('GET', '/api/settings/ph-api').then((r) => r.settings),

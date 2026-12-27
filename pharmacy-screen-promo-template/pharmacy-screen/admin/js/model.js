@@ -1,11 +1,11 @@
 // Admin editor data model. No DOM: runs under `node --test` (test/admin-model.test.mjs).
 //
 // The editor works on the config API's records (config-api/README.md → "Data model"):
-//   pharmacy  {id, storeCode, name, colours {primary, accent}, logo {url} | null, content {<promotion record id>: {...}},
+//   pharmacy  {id, storeCode, name, businessType? (none: pharmacy), colours {primary, accent}, logo {url} | null, content {<promotion record id>: {...}},
 //              detached? {<promotion record id>: [master section id, …]}, tokens? {<token name>: text}, version}
-//   promotion {id, name, promoId, templateId, schedule? {type 'annual', from 'MM-DD', to 'MM-DD'}, master? {...}, version}
+//   promotion {id, name, promoId, templateId, schedule? {type 'annual', from 'MM-DD', to 'MM-DD'}, master? {...}, typeMasters? {<business type id>: {...}}, version}
 //   template  {id, name, kind 'promotion-scenes' | 'opening-hours' | 'occasion' | 'sale', occasion?, builtIn, html, css, backgrounds {portrait, landscape}}
-//   service   {id, label, icon, category, headline, accent, line1, line2, offeredBy [store codes]}
+//   service   {id, businessType, label, icon, category, headline, accent, line1, line2, offeredBy [store codes]}
 // and maps them to the shape the shared render engine (../js/render.js) takes, so the live preview draws
 // exactly what a screen draws.
 
@@ -56,6 +56,23 @@ export const baseOfTemplate = (templates, id) => {
 };
 
 export const clone = (v) => JSON.parse(JSON.stringify(v));
+
+// ── business types (REQUIREMENTS.md item 45) ──
+// The list is the config API's (config-api/src/business-types.js, GET /api/admin/business-types): {id, name, label, noun}.
+// `rec` below is a pharmacy (location), a service or the master template; one with no businessType is a Pharmacy.
+export const PHARMACY = 'pharmacy';
+export const typeIdOf = (rec) => (rec && rec.businessType) || PHARMACY;
+export const typeOf = (types, rec) => (types || []).find((t) => t.id === typeIdOf(rec)) || { id: PHARMACY, name: 'Pharmacy', label: 'Pharmacy', noun: 'pharmacy' };
+/** The master template `rec` inherits for promotion `p`: its business type's (the API fills in each type's starting one). */
+export const masterFor = (p, rec) => (p ? (typeIdOf(rec) !== PHARMACY && p.typeMasters && p.typeMasters[typeIdOf(rec)]) || p.master : undefined);
+/** The library services a location can add: its own business type's. */
+export const servicesFor = (services, rec) => (services || []).filter((s) => typeIdOf(s) === typeIdOf(rec));
+/** Wording written for a pharmacy, for this type: "this pharmacy's own" → "this practice's own". Lower case only
+ *  (`label` also changes "Pharmacy name"), so a store's name in the text is left alone. */
+export const inType = (text, type, { label = false } = {}) => {
+  const t = String(text).replace(/\bpharmacy\b/g, type.noun);
+  return label ? t.replace(/\bPharmacy\b/g, type.label) : t;
+};
 const S = (label, icon, title, sub, line1, line2) => ({ label, icon, title, sub, line1, line2 });
 // Each default carries its landscape (in-store) wording too: render.js landscapeContent.
 const CLOSE = () => ({ title: 'Walk in today', sub: 'Speak directly with a pharmacist', line1: 'We look forward to seeing you', line2: 'Trusted local care', landscape: LANDSCAPE_CLOSE() });
@@ -76,9 +93,10 @@ const NEW_CONTENT = {
   occasions: () => defaultContent('occasion'),
 };
 
-/** Starting content for one promotion of a new pharmacy: the promotion's master template when it has one. */
-export function newContentFor(promotion, base) {
-  if (promotion && promotion.master && typeof promotion.master === 'object') return ensureContent(promotion.master, base);
+/** Starting content for one promotion of a new pharmacy (`rec`: its business type): the master template when there is one. */
+export function newContentFor(promotion, base, rec) {
+  const master = masterFor(promotion, rec);
+  if (master && typeof master === 'object') return ensureContent(master, base);
   const make = NEW_CONTENT[promotion && promotion.promoId];
   const c = make ? make() : defaultContent(base);
   return ensureContent(c, base);
@@ -113,9 +131,9 @@ export function ensureContent(content, base) {
 }
 
 /** Content for every promotion of a new pharmacy, keyed by promotion record id. */
-export function newPharmacyContent(promotions, templates) {
+export function newPharmacyContent(promotions, templates, rec) {
   const out = {};
-  for (const p of promotions || []) out[p.id] = newContentFor(p, baseOfTemplate(templates, p.templateId));
+  for (const p of promotions || []) out[p.id] = newContentFor(p, baseOfTemplate(templates, p.templateId), rec);
   return out;
 }
 
@@ -185,7 +203,7 @@ export function ownSeasonal(ph, promotions) {
     const det = detachedOf(ph, p.id);
     const hasCopy = isObj(own.occasions) && (OCCASION_IDS.includes(own.season) || det.includes('occasions'));
     if (!hasCopy) {
-      const playing = effectiveContent(p.master, own, det.filter((s) => s !== 'occasions'));
+      const playing = effectiveContent(masterFor(p, ph), own, det.filter((s) => s !== 'occasions'));
       if (isObj(playing.occasions)) own.occasions = playing.occasions;
     }
     if (!OCCASION_IDS.includes(own.season)) own.season = fallback;
@@ -261,6 +279,7 @@ export function renderConfig({ pharmacies = [], promotions = [], templates = [] 
       storeCode: ph.storeCode, name: ph.name,
       brand: { p: (ph.colours && ph.colours.primary) || '#0f1050', a: (ph.colours && ph.colours.accent) || '#5ee6b0' },
       logo: mediaUrl(ph.logo),
+      businessLabel: ph.businessLabel || '',
       content: Object.fromEntries(promotions.filter((p) => ph.content && ph.content[p.id]).map((p) => [p.promoId, ph.content[p.id]])),
       tokens: cleanTokens(ph.tokens),
     })),
@@ -404,7 +423,7 @@ export function fillPlan(ph, record, pharmacies = []) {
   else if (storeCode === 'wrong') refusal = `This device belongs to ${label}, not this pharmacy.`;
   else if (storeCode === 'fill') {
     const other = (pharmacies || []).find((p) => p.id !== (ph && ph.id) && normStoreCode(p.storeCode) === s.code);
-    if (other) refusal = `This device belongs to ${label}, which is already set up here as ${other.name || 'another pharmacy'}. Pick that pharmacy instead.`;
+    if (other) refusal = `This device belongs to ${label}, which is already set up here as ${other.name || 'another location'}. Pick that location instead.`;
   }
   return { summary: s, name, storeCode, suburb, handSuburb, logo: s.logo ? 'live' : 'none', refusal };
 }
@@ -516,7 +535,7 @@ export function storeFromQuery(search) {
 export function storeCodeError(code, pharmacies, selfId) {
   if (!code) return 'Add a store code. The Location API returns it for this pharmacy’s screens.';
   if (!isStoreCode(code)) return 'Store codes are 2-32 letters, digits and hyphens, e.g. VIC-MP-006.';
-  return (pharmacies || []).some((p) => p.id !== selfId && p.storeCode === code) ? `Store code ${code} is already used by another pharmacy.` : '';
+  return (pharmacies || []).some((p) => p.id !== selfId && p.storeCode === code) ? `Store code ${code} is already used by another location.` : '';
 }
 
 /** A library service as a new scene slot. */
@@ -547,10 +566,10 @@ export function serviceToSlot(s) {
 }
 export const blankSlot = () => S('New service', 'medical_services', 'New promotion', 'Accent line', 'Line 1', 'Line 2');
 
-/** The service library filtered by search text and, optionally, to services this store offers. Grouped by category. */
-export function filterServices(services, { q = '', storeCode = '', mine = true } = {}) {
+/** The services of `type` (a business type id) filtered by search text and, optionally, to services this store offers. Grouped by category. */
+export function filterServices(services, { q = '', storeCode = '', mine = true, type = PHARMACY } = {}) {
   const t = String(q).trim().toLowerCase();
-  const list = (services || []).filter((s) => (!mine || (s.offeredBy || []).includes(storeCode)) && (!t || `${s.label} ${s.headline} ${s.category}`.toLowerCase().includes(t)));
+  const list = (services || []).filter((s) => typeIdOf(s) === type && (!mine || (s.offeredBy || []).includes(storeCode)) && (!t || `${s.label} ${s.headline} ${s.category}`.toLowerCase().includes(t)));
   const cats = [...new Set(list.map((s) => s.category || 'Other'))];
   return cats.map((c) => ({ category: c, services: list.filter((s) => (s.category || 'Other') === c) }));
 }
@@ -632,7 +651,7 @@ export function usedTokens(ph, promotions, templates) {
     const base = baseOfTemplate(templates, p.templateId);
     // What the screen plays (js/render.js resolvePromotion): the effective content, or the template's defaults
     // where it does not fit the template.
-    let c = effectiveContent(p.master, ph && ph.content && ph.content[p.id], detachedOf(ph, p.id));
+    let c = effectiveContent(masterFor(p, ph), ph && ph.content && ph.content[p.id], detachedOf(ph, p.id));
     if (base === 'hours' ? !Array.isArray(c.headlines) : base === 'scenes' && !Array.isArray(c.slots)) c = defaultContent(base);
     let copy;
     if (base === 'sale') {
@@ -725,7 +744,7 @@ export function slotService(slot, services = []) {
  * is none (render.js). A promotion with nothing to promote (Closed, Seasonal) adds nothing.
  */
 export function promotedItems(ph, promotions = [], templates = [], services = [], { all = false } = {}) {
-  const out = new Map();
+  const out = new Map(), library = servicesFor(services, ph);
   const note = (promoKind, itemId, name, icon, p, sku = {}) => {
     const key = `${promoKind}:${itemId}`;
     if (!out.has(key)) out.set(key, { promoKind, itemId, name, icon, featuredIn: [], sku: sku.sku || '', rrp: typeof sku.rrp === 'number' ? sku.rrp : null, category: sku.category || '' });
@@ -736,11 +755,11 @@ export function promotedItems(ph, promotions = [], templates = [], services = []
     if (!ph || (!all && !promotionState(ph, p).active)) continue;
     const base = baseOfTemplate(templates, p.templateId);
     if (base !== 'scenes' && base !== 'sale') continue;
-    const d = effectiveContent(p.master, ph.content && ph.content[p.id], detachedOf(ph, p.id));
+    const d = effectiveContent(masterFor(p, ph), ph.content && ph.content[p.id], detachedOf(ph, p.id));
     if (base === 'scenes') {
       const slots = Array.isArray(d.slots) && d.slots.length ? d.slots : defaultContent('scenes').slots;
       for (const slot of slots) {
-        const s = slotService(slot, services || []);
+        const s = slotService(slot, library);
         if (s) note('service', s.itemId, s.name, s.icon, p, { sku: s.sku, category: s.category });
       }
     } else {

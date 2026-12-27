@@ -713,7 +713,7 @@ test('the site root with ?store= (the PH Experience URL) keeps its query through
     assert.deepEqual(errors, [], token);
     await ctx.close();
   }
-  // ${StoreCode} left unresolved (opened outside Personalisation Hub), or a store code no pharmacy has: Pharmacy not
+  // ${StoreCode} left unresolved (opened outside Personalisation Hub), or a store code no pharmacy has: Location not
   // found, and no editor, whoever opens it.
   const cases = [['dev-admin', '/?store=${StoreCode}'], ['dev-store', '/?store=${StoreCode}'], ['dev-admin', '/?store=NO-SUCH-STORE']];
   for (const [token, path] of cases) {
@@ -725,8 +725,8 @@ test('the site root with ?store= (the PH Experience URL) keeps its query through
     await page.fill('#gateTokenIn', token);
     await page.click('#gateToken button[type=submit]');
     await page.waitForSelector('#gateBlocked:not([hidden])', { timeout: 20000 });
-    assert.equal(await page.textContent('#gateTitle'), 'Pharmacy not found', `${token} ${path}`);
-    assert.match(await page.textContent('#gateBlockedTx'), path.includes('$') ? /no store code.*Personalisation Hub/ : /No pharmacy has the store code NO-SUCH-STORE/);
+    assert.equal(await page.textContent('#gateTitle'), 'Location not found', `${token} ${path}`);
+    assert.match(await page.textContent('#gateBlockedTx'), path.includes('$') ? /no store code.*Personalisation Hub/ : /No location has the store code NO-SUCH-STORE/);
     assert.equal(await page.isHidden('#app'), true, `${token} ${path}: no editor`);
     assert.equal(await page.isHidden('#perfView'), true);
     assert.deepEqual(errors, []);

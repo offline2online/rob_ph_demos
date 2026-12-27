@@ -41,7 +41,7 @@ Personalisation Hub API. **Back to promotions** returns.
 
 ## Add a pharmacy
 
-1. Open **Settings** and click **Add pharmacy** in the *Pharmacies* section.
+1. Open **Settings** and click **Add location** in the *Pharmacies* section.
 2. Enter the **Pharmacy name** and the **Store code**. Screens show the store name from Personalisation Hub's
    Location API as `${StoreName}`; the Pharmacy name is shown only when Personalisation Hub has no store name. The store code
    must be exactly the store's `store_code` in Personalisation Hub (e.g. `VIC-MP-006`): that is how a screen
@@ -58,7 +58,7 @@ device ID.
    ([DEPLOYMENT.md](DEPLOYMENT.md) → "Register screens in PH"). Nothing else is needed: the campaign URL is the
    same for every pharmacy.
 
-In Settings, switch pharmacies with the *Pharmacies* picker; the promotions page's **Promo preview** drop-down
+In Settings, switch pharmacies with the *Locations* picker; the promotions page's **Promo preview** drop-down
 lists the same pharmacies and follows it. **Delete** asks you to click again to confirm. **Reset** puts a
 launch pharmacy (VIC-MP-001 Beaumaris, 002 Aspendale, 003 Edithvale, 004 Ocean Grove, 005 the test pharmacy) back to
 its sample content, logo and colours. New pharmacies are added one at a time as above.
@@ -84,9 +84,29 @@ On a pharmacy, each section of a promotion says where it comes from:
 
 Name, store code, logo and colours are always each pharmacy's own.
 
+## Business type
+
+Each location is a **Pharmacy**, a **Dentist** or a **Medical centre**: Settings → the location's details → **Business
+type** (administrators only). Existing pharmacies are Pharmacy. The type decides:
+
+- **Its master template.** Promo preview lists **Master template** (pharmacies), **Master template · Dentist** and
+  **Master template · Medical centre**. A new location starts with its type's Morning, Afternoon, Closed and Seasonal.
+- **Its services.** Add promotion lists only that type's services.
+- **The wording** of its settings: Pharmacy, Practice or Medical centre.
+
+To add a dentist or medical centre: **Add location**, pick the Business type, then fill in its name and store code.
+
+Changing the type of a location keeps its own content (everything marked "Managed separately", its seasonal copy and
+its sale). Sections "Inherited from master" switch to the new type's master template. If services of the old type are
+on its screens you are asked first, with their names; check that content afterwards.
+
+**The dentist and medical centre copy needs advertising review before go-live** (AHPRA for dental and medical services,
+TGA for therapeutic goods). Sales Promos starts with the same sale for every type: replace it before scheduling it
+for a dentist or medical centre.
+
 ## Branding and logo
 
-In **Settings** → *Branding*, for the pharmacy picked in *Pharmacies*:
+In **Settings** → *Branding*, for the pharmacy picked in *Locations*:
 
 - **Primary** and **Accent** colours: the brand panel, text and highlights. Icon tiles use a brighter version
   of the primary automatically.
@@ -173,12 +193,12 @@ shows and edits the portrait wording again, and the preview, the experience URL 
 Morning and Afternoon come with in-store wording ("Our services", "Speak to your pharmacist", "Ask us this
 morning", …). A service from the library brings its own landscape wording where it has some.
 
-**Add promotions from the service library**: click **Add promotion** under the scenes. The picker lists all 28
-ready-made services (vaccinations, blood pressure checks, …), grouped by category and searchable, each with its
+**Add promotions from the service library**: click **Add promotion** under the scenes. The picker lists the
+ready-made services for this location's business type (28 for a pharmacy, 12 each for a dentist and a medical centre), grouped by category and searchable, each with its
 SKU (`PHS-` and a short code, such as PHS-FLU-VACC: set by head office, the same at every pharmacy, and kept when a
 service is renamed). Pick one to
 add it with its copy and icon, then adjust the copy for this pharmacy. **Blank promotion** adds an empty scene.
-Service copy needs TGA advertising review before go-live.
+Service copy needs advertising review before go-live (TGA; AHPRA for dental and medical services).
 
 - **Reorder** scenes by dragging, or with the up/down buttons.
 - **Delete** a scene (click again to confirm; one you have just added deletes with one click).
@@ -451,7 +471,7 @@ drop-down and no Settings. An administrator opening such a link lands first on t
 `https://<site>?store=VIC-MP-002` (the Experience URL set in Personalisation Hub's CTA Settings), goes to the same
 place: it opens that store's Promo Performance, for a store user or an administrator. A store code no pharmacy has, or
 a link opened outside Personalisation Hub (its store code still reads `${StoreCode}`), shows
-"Pharmacy not found"; the link without a store code opens [Brand Campaigns](#brand-campaigns), with Manage templates to the full editor.
+"Location not found"; the link without a store code opens [Brand Campaigns](#brand-campaigns), with Manage templates to the full editor.
 
 In the pharmacy view:
 
@@ -513,12 +533,12 @@ to get a new one.
 
 **Settings** (the cog beside Promo preview) shows:
 
-- **Pharmacies**: the pharmacy picker, **Add pharmacy**, **Reset** and **Delete** ("Add a pharmacy" above).
-- **Pharmacy details**: **Screen device ID** first, then name and store code. Paste the Personalisation Hub device
+- **Locations**: the location picker, **Add location**, **Reset** and **Delete** ("Add a pharmacy" above).
+- **Pharmacy details** (Practice or Medical centre details for those types): **Screen device ID** first, then name, store code and **Business type** (above). Paste the Personalisation Hub device
   ID of one of the pharmacy's screens (or type it and press Enter; **Check** reads it again). Its store details
   appear under the field, marked "Live from Personalisation Hub" with the time they were read: store name, store
   code, address, phone, timezone, today's opening hours and logo. An empty name and store code are filled in for
-  you, so a new pharmacy can be added from its device ID alone (**Add pharmacy** puts you in that field). A name you
+  you, so a new pharmacy can be added from its device ID alone (**Add location** puts you in that field). A name you
   typed, or a `${Suburb}` you set by hand, that differs from Personalisation Hub's is never overwritten: click
   **Use Personalisation Hub's** beside it to take Personalisation Hub's (for the suburb, that clears your value so
   the store's own suburb shows). Opening hours, suburb and logo are always read live, never copied. The ID is

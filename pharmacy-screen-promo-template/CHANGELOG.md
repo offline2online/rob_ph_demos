@@ -8,6 +8,17 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Added
+
+- **Business types: Pharmacy, Dentist and Medical centre.** Settings has a **Business type** per location (administrators
+  only). It decides the location's master template, the services Add promotion offers and the wording (Pharmacy,
+  Practice, Medical centre). 24 new library services (12 dental, 12 medical) and Morning, Afternoon, Closed and Seasonal
+  masters for the two new types. Existing locations are Pharmacy and their records, masters and screens are unchanged;
+  the next seed run only adds the services. Changing a type keeps the location's own content and asks first when the
+  old type's services are in use. **The new copy needs advertising review before go-live** (AHPRA for dental and medical
+  services, TGA for therapeutic goods). Settings now says Locations and Add location, as types can be mixed
+  (`config-api/src/business-types.js`, [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "Business types").
+
 ### Changed
 
 - **The launch pharmacies are the five stores that signed up.** Beaumaris Pharmacy (VIC-MP-001), Aspendale Pharmacy

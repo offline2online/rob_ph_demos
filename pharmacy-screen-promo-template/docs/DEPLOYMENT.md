@@ -103,7 +103,7 @@ Check it: `curl https://<site>/api/health` answers `{"ok":true}`, and the Screen
    give them the admin claim there.
 2. **Set the PH API** (below): Admin → Settings → base URL and token.
 3. **Load the launch data** once: `npm run seed:aws -- --region ap-southeast-2` (five pharmacies, the five
-   default promotions, the 28-service library; `--stack-name` if you changed it; `--reset` puts seeded records
+   default promotions, the service library for pharmacies, dentists and medical centres; `--stack-name` if you changed it; `--reset` puts seeded records
    back to the fixtures). It never overwrites edits without `--reset`.
 4. **Register screens and set the campaign URL** in PH (below).
 5. Run [TEST-CHECKLIST.md](TEST-CHECKLIST.md).

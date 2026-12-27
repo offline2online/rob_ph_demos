@@ -15,7 +15,7 @@
 //     pharmacies/{id}/promotions/{promotionId}/state
 //     promotions, promotions/{id}
 //     templates, templates/{id}, templates/{id}/clone, templates/{id}/backgrounds/{orientation}
-//     services, services/{id}
+//     services, services/{id}, business-types
 //     audit
 //     brand-campaigns, brand-campaigns/{id}, brand-campaigns/{id}/thumbnail     Promo Performance (store users read)
 //     promo-taps, promo-taps/undo, promo-totals, promo-series, promo-records    Promo Performance (store users: own store)
@@ -26,6 +26,7 @@
 const crypto = require("node:crypto");
 const { ApiError, bad } = require("./validate");
 const { createConfigService } = require("./service");
+const { BUSINESS_TYPES } = require("./business-types");
 const { createRateLimiter } = require("./rate-limit");
 const { createVideoJobs } = require("./video/jobs");
 const { createPromoPerformance } = require("./promo-performance");
@@ -168,6 +169,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", "/api/admin/templates/{id}/backgrounds/{orientation}", (r) => svc.setBackground(r.actor, r.params.id, r.params.orientation, r.headers["content-type"], r.body), { raw: true });
   route("DELETE", "/api/admin/templates/{id}/backgrounds/{orientation}", (r) => svc.removeBackground(r.actor, r.params.id, r.params.orientation));
 
+  route("GET", "/api/admin/business-types", () => BUSINESS_TYPES, STORE);
   route("GET", "/api/admin/services", () => svc.listServices(), STORE);
   route("POST", "/api/admin/services", ({ actor, json }) => created(svc.createService(actor, json())));
   route("GET", "/api/admin/services/{id}", ({ params }) => svc.getService(params.id));

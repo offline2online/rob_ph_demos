@@ -1,0 +1,163 @@
+"use strict";
+
+// Business types (src/business-types.js, REQUIREMENTS.md item 45), through the API on seeded data: existing pharmacies
+// unchanged, a dentist's and a medical centre's own masters and services, changing type, and who may do it.
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createConfigApi } = require("../src/api");
+const { createMemoryStore } = require("../src/adapters/memory-store");
+const { createMemoryBlobs } = require("../src/adapters/blobs");
+const { createStaticAuth } = require("../src/adapters/auth");
+const { seedConfig } = require("../../seed/seed");
+
+const COLOURS = { primary: "#0a7d5a", accent: "#f2a900" };
+const PHARMACY_WORDS = /pharmac|medicine|script|medscheck|websterpak/i;
+
+async function setup() {
+  let tick = 0;
+  const store = createMemoryStore(), blobs = createMemoryBlobs();
+  const now = () => new Date(Date.UTC(2026, 11, 28, 0, 0, tick++)).toISOString();
+  await seedConfig({ store, blobs, now });
+  const api = createConfigApi({ store, blobs, now, auth: createStaticAuth({ hq: { uid: "hq", admin: true }, shop: { uid: "s", admin: false, stores: ["DEN-1", "VIC-MP-001"] } }) });
+  const call = (method, path, body, as = "hq") => api.handle({ method, path, query: {}, headers: { authorization: `Bearer ${as}`, "content-type": "application/json" }, body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)) });
+  const ok = async (...a) => { const r = await call(...a); assert.ok(r.status < 300, `${a[0]} ${a[1]} -> ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
+  const add = (businessType, storeCode = "DEN-1") => ok("POST", "/api/admin/pharmacies", { storeCode, name: "Example location", colours: COLOURS, businessType });
+  const screen = async (code) => ok("GET", `/api/screens/${code}`);
+  return { store, call, ok, add, screen };
+}
+const PH = "/api/admin/pharmacies/", MORNING = "seed-promotion-morning", AFTERNOON = "seed-promotion-afternoon";
+const slot = (svc, label = "x") => ({ label, icon: "face", title: "t", sub: "", line1: "", line2: "", svc });
+
+test("the list of types, and every seeded pharmacy and service with its type", async () => {
+  const { ok } = await setup();
+  const types = await ok("GET", "/api/admin/business-types", undefined, "shop");
+  assert.deepEqual(types.map((t) => [t.id, t.name, t.label]), [["pharmacy", "Pharmacy", "Pharmacy"], ["dentist", "Dentist", "Practice"], ["medical-centre", "Medical centre", "Medical centre"]]);
+  for (const p of await ok("GET", "/api/admin/pharmacies")) assert.equal(p.businessType, undefined, "a pharmacy's record keeps its shape");
+  const n = {};
+  for (const s of await ok("GET", "/api/admin/services")) n[s.businessType] = (n[s.businessType] || 0) + 1;
+  assert.deepEqual(n, { pharmacy: 28, dentist: 12, "medical-centre": 12 });
+});
+
+test("a service stored before business types is a Pharmacy one", async () => {
+  const { store, ok } = await setup();
+  await store.transaction(async (tx) => { const { businessType, ...old } = await tx.get("services", "seed-service-flu"); tx.set("services", "seed-service-flu", old); });
+  assert.equal((await ok("GET", "/api/admin/services")).find((s) => s.id === "seed-service-flu").businessType, "pharmacy");
+});
+
+for (const [type, label, thanks] of [["dentist", "Practice", "for supporting your local dental practice"], ["medical-centre", "Medical centre", "for supporting your local medical centre"]]) {
+  test(`a new ${type} starts with its own Morning, Afternoon, Closed and Seasonal, with no pharmacy wording`, async () => {
+    const { add, screen, ok } = await setup();
+    const before = await screen("VIC-MP-001");
+    await add(type);
+    const s = await screen("DEN-1");
+    assert.equal(s.businessLabel, label);
+    for (const id of ["morning", "afternoon", "closed", "occasions"]) assert.doesNotMatch(JSON.stringify(s.promotions[id].content), PHARMACY_WORDS, id);
+    assert.equal(s.promotions.occasions.content.occasions.fallback.beats[1].text, thanks);
+    assert.equal(s.promotions.closed.content.headlines[0], "Sorry, we're closed");
+    // The slots are that type's library services, word for word.
+    const lib = new Map((await ok("GET", "/api/admin/services")).map((x) => [x.id, x]));
+    for (const id of ["morning", "afternoon"]) {
+      assert.equal(s.promotions[id].content.slots.length, 3);
+      for (const x of s.promotions[id].content.slots) {
+        const v = lib.get(x.svc);
+        assert.equal(v.businessType, type);
+        assert.deepEqual([x.label, x.icon, x.title, x.sub, x.line1, x.line2, x.landscape], [v.label, v.icon, v.headline, v.accent, v.line1, v.line2, v.landscape]);
+      }
+    }
+    // Beaumaris's screens, and the pharmacies' masters, are as they were.
+    assert.deepEqual(await screen("VIC-MP-001"), before);
+    assert.equal(before.businessLabel, undefined);
+  });
+}
+
+test("a promotion head office adds never gives another type pharmacy copy, on either template", async () => {
+  const { add, ok, screen } = await setup();
+  await add("dentist");
+  for (const [promoId, templateId] of [["weekend", "builtin-promotion-scenes"], ["late", "builtin-opening-hours"]]) await ok("POST", "/api/admin/promotions", { name: promoId, promoId, templateId, master: { slots: [slot("", "Scripts")], headlines: ["Your pharmacist"] } });
+  const s = await screen("DEN-1");
+  for (const id of ["weekend", "late"]) {
+    assert.doesNotMatch(JSON.stringify(s.promotions[id].content), PHARMACY_WORDS);
+    assert.ok(s.promotions[id].content.slots.length && s.promotions[id].content.headlines.length);
+  }
+});
+
+test("editing one type's master reaches its locations only; null puts its starting master back", async () => {
+  const { add, ok, call, screen } = await setup();
+  await add("dentist"); await add("medical-centre", "MED-1");
+  const was = { ph: await screen("VIC-MP-001"), med: (await screen("MED-1")).promotions, den: (await screen("DEN-1")).promotions.morning.content };
+  const p = await ok("PATCH", `/api/admin/promotions/${MORNING}`, { typeMasters: { dentist: { ...was.den, greeting: "Hello from head office" } } });
+  assert.equal(p.master.greeting, "Good morning,<br>${Suburb}");
+  assert.equal((await screen("DEN-1")).promotions.morning.content.greeting, "Hello from head office");
+  assert.deepEqual((await screen("MED-1")).promotions, was.med);
+  assert.deepEqual((await screen("VIC-MP-001")).promotions, was.ph.promotions);
+  await ok("PATCH", `/api/admin/promotions/${MORNING}`, { typeMasters: { dentist: null } });
+  assert.deepEqual((await screen("DEN-1")).promotions.morning.content, was.den);
+  for (const typeMasters of [{ pharmacy: {} }, { vet: {} }, []]) assert.equal((await call("PATCH", `/api/admin/promotions/${MORNING}`, { typeMasters })).status, 400);
+});
+
+test("only services of the location's own type can be added", async () => {
+  const { add, call, ok } = await setup();
+  const d = await add("dentist");
+  const put = (id, svc, as) => call("PUT", `${PH}${id}/content/${MORNING}`, { greeting: "Hi", slots: [slot(svc)] }, as);
+  assert.equal((await put(d.id, "seed-service-dent-implants", "shop")).status, 200);
+  const no = await put(d.id, "seed-service-flu", "shop");
+  assert.equal(no.status, 400);
+  assert.match(no.body.error.message, /Flu vaccine is a Pharmacy service, so it cannot be added to a Dentist template/);
+  assert.equal((await put("seed-pharmacy-vic-mp-001", "seed-service-dent-implants")).status, 400);
+  assert.equal((await put("seed-pharmacy-vic-mp-001", "seed-service-flu")).status, 200);
+  assert.equal((await call("PATCH", `/api/admin/promotions/${MORNING}`, { typeMasters: { dentist: { slots: [slot("seed-service-mc-gp")] } } })).status, 400);
+  assert.equal((await call("POST", "/api/admin/services", { label: "Vet", businessType: "vet" })).status, 400);
+  assert.equal((await ok("POST", "/api/admin/services", { label: "Night guards", businessType: "dentist" })).businessType, "dentist");
+});
+
+test("changing type asks first when the old type's services are in use, and keeps the location's own content", async () => {
+  const { call, ok, screen } = await setup();
+  const id = "seed-pharmacy-vic-mp-001";
+  const mine = { ...(await ok("GET", PH + id)).content[MORNING], slots: [slot("seed-service-flu", "Flu vaccine")] };
+  await ok("PUT", `${PH}${id}/content/${MORNING}`, mine);
+  await ok("PATCH", PH + id, { detached: { [MORNING]: ["slots"] } });
+  const before = await ok("GET", PH + id);
+
+  const ask = await call("PATCH", PH + id, { businessType: "dentist" });
+  assert.equal(ask.status, 409);
+  assert.equal(ask.body.error.code, "services-in-use");
+  assert.ok(ask.body.error.details.services.includes("Flu vaccine"));
+  assert.deepEqual(ask.body.error.details.promotions.sort(), ["Afternoon", "Morning"]);
+  assert.deepEqual(await ok("GET", PH + id), before, "nothing changed");
+
+  const after = await ok("PATCH", PH + id, { businessType: "dentist", confirmServices: true });
+  assert.equal(after.businessType, "dentist");
+  assert.equal(after.confirmServices, undefined);
+  assert.deepEqual(after.content[MORNING], before.content[MORNING]);
+  const s = (await screen("VIC-MP-001")).promotions;
+  assert.deepEqual(s.morning.content.slots, mine.slots, "its own slots still play");
+  assert.equal(s.morning.content.introTitle, "Three ways we can help", "what it inherits is the dentist master");
+  assert.doesNotMatch(JSON.stringify(s.afternoon.content), PHARMACY_WORDS);
+  assert.equal(s.occasions.content.occasions.fallback.beats[1].text, "for supporting your local dental practice");
+  assert.deepEqual(s.occasions.content.occasions.easter, before.content["seed-promotion-occasions"].occasions.easter);
+  // What it kept can still be edited; and it can go back.
+  await ok("PUT", `${PH}${id}/content/${MORNING}`, { ...mine, slots: [{ ...mine.slots[0], title: "Edited" }] }, "shop");
+  const back = await ok("PATCH", PH + id, { businessType: "pharmacy", confirmServices: true });
+  assert.equal(back.businessType, undefined);
+  assert.deepEqual((await screen("VIC-MP-001")).promotions.afternoon.content, (await screen("VIC-MP-004")).promotions.afternoon.content);
+});
+
+test("own content of a promotion with no master stays on the screens after a change of type", async () => {
+  const { ok, screen } = await setup();
+  const p = await ok("POST", "/api/admin/promotions", { name: "Local", promoId: "local", templateId: "builtin-promotion-scenes" });
+  const id = "seed-pharmacy-vic-mp-003"; // Ocean Grove, VIC-MP-004
+  await ok("PUT", `${PH}${id}/content/${p.id}`, { greeting: "Our own hello", slots: [slot("", "Something of ours")] });
+  await ok("PATCH", PH + id, { businessType: "medical-centre", confirmServices: true });
+  const c = (await screen("VIC-MP-004")).promotions.local.content;
+  assert.equal(c.greeting, "Our own hello");
+  assert.equal(c.slots[0].label, "Something of ours");
+});
+
+test("a store user cannot set the business type; an unknown one is refused for anyone", async () => {
+  const { add, call, ok } = await setup();
+  const d = await add("dentist");
+  for (const body of [{ businessType: "pharmacy" }, { businessType: "pharmacy", confirmServices: true }, { detached: {}, businessType: "medical-centre" }]) assert.equal((await call("PATCH", PH + d.id, body, "shop")).status, 403);
+  assert.equal((await ok("GET", PH + d.id)).businessType, "dentist");
+  assert.equal((await call("PATCH", PH + d.id, { businessType: "vet" })).status, 400);
+});

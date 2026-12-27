@@ -459,6 +459,8 @@ export function storeModel(campaignData, config) {
     special: parseSpecialHours(Array.isArray(info.special_hours) ? info.special_hours : info.specialHours),
     brand: { p: (ph.brand && ph.brand.p) || '#0f1050', a: (ph.brand && ph.brand.a) || '#5ee6b0' },
     // The store logo from the Location API (PH-181; the proxy returns it at store_info.logo_url) wins over the config logo.
+    // The location's own label where it is not a pharmacy (config-api/src/business-types.js).
+    label: ph.businessLabel || 'Pharmacy',
     logo: safeUrl(info.logo_url) || safeUrl(data.logo_url) || ph.logo || null,
     content: ph.content || {},
     tokens,
@@ -592,7 +594,7 @@ const safeUrl = (u) => (/^(data:image\/(png|webp|jpeg|gif|svg\+xml);base64,|http
 const ico = (n, big) => `<div class="s-ico${big ? ' big' : ''}"><span class="ms">${esc(n)}</span></div>`;
 function logoHtml(store) {
   const src = safeUrl(store.logo);
-  return src ? `<img src="${esc(src)}" alt="${esc(store.name)}">` : '<div class="s-mark">Pharmacy logo</div>';
+  return src ? `<img src="${esc(src)}" alt="${esc(store.name)}">` : `<div class="s-mark">${esc(store.label || 'Pharmacy')} logo</div>`;
 }
 
 const ymdOfToday = (t) => `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;

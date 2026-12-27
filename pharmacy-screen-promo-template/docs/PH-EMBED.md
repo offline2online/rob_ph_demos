@@ -46,7 +46,7 @@ Retail Admin keeps passing `?store=<store code>` in the iframe URL. It says whic
 The Experience URL may be the site root, `https://<site>?store=${StoreCode}`: the root redirect to `/admin/` keeps
 the query string (Firebase Hosting and the AWS CloudFront router alike), so it lands on that store's Promo
 Performance, for a store user or an administrator. Opened outside PH, `${StoreCode}` arrives unresolved and the page
-says "Pharmacy not found" rather than opening the editor.
+says "Location not found" rather than opening the editor.
 
 **Retail Admin's link is named Promo Performance** (it was "Display Promotions" until 4 Dec 2026): set the CTA Name
 of the Retail Admin left-hand nav item that frames the editor (Company Settings → Retail Settings → CTA Settings →

@@ -204,7 +204,7 @@ the proxy and the config read. The Location API proxy the screen calls lives bes
 the config read in `config-api/` (see their READMEs).
 
 The config store is loaded with the same launch data by the seed in `seed/` (five pharmacies, the three default
-promotions, the built-in templates and the 28-service library; see its README). Its tests check its fixtures
+promotions, the built-in templates and the service library; see its README). Its tests check its fixtures
 against `fixtures/config.json`, so the two cannot drift apart silently.
 
 | File | What it holds |
