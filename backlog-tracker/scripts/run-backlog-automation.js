@@ -84,6 +84,14 @@ const routineStarts = require("../functions/routine-starts");
 const contractReview = require("../functions/contract-review");
 // Late arrivals, the deploy queue, shared files between trains (wPoSOXfp8Em06Vzp3Cz7).
 const deployQueue = require("../functions/deploy-queue");
+// Who owns which path (2WFBsUXFivYcDuOvTRXA): the build backstop, the record a
+// release updates, and the other trains synced when one lands.
+const ownership = require("../functions/ownership");
+const ownershipSteps = require("./ownership-automation").createOwnershipSteps({
+  allProjects: () => allProjectsForOverlap(), appendNote, patchItem, createItem, runQuery, getProject, patchProject, patchTrainProjects, trainProjectsById,
+  getDocOrNull, patchDocFields, getDeployQueue, deploySessionWorking, syncTrainWithMain, trainFilesVsMain, trainConflictKey, remoteBranchExists,
+  dispatchTrainTests, commitOnTrain, scrubSecrets: (t) => scrubSecrets(t),
+});
 const cardState = require("../functions/card-state");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("../functions/schedule-time");
@@ -2852,8 +2860,9 @@ async function sweepBuildQueue(nowMs = Date.now()) {
       const plan = buildOrder.queueReleasePlan(w, pred, nowMs, { releaseFix });
       if (!plan.release) continue;
       const stamp = new Date().toISOString();
-      if (w.blocked && w.blocked.reason) {
-        // Held for something else meanwhile: just drop the queue marker.
+      if ((w.blocked && w.blocked.reason) || (w.queuedAfter.crossProject && !w.queuedAfter.requested)) {
+        // Held for something else meanwhile, or marked at intake and never sent
+        // to build: just drop the queue marker.
         await patchItem(w.id, { queuedAfter: null, updatedAt: stamp });
         continue;
       }
@@ -3939,7 +3948,7 @@ const CONSOLE_TEST_WORKFLOW = TRAIN_TEST_WORKFLOWS[0].workflow;
 // starts nothing either: it held each DSP deploy ~16 minutes for the console
 // and Staff Kanban suites on 23 Oct 2026, testing nothing they read.
 function trainTestsFor(paths) {
-  const changed = (paths || []).filter((p) => typeof p === "string" && !isGeneratedOutput(p) && p !== VERSION_JS);
+  const changed = (paths || []).filter((p) => typeof p === "string" && !isGeneratedOutput(p) && p !== VERSION_JS && !ownership.GENERATED_FILES.includes(p));
   // A board-docs.json (any project's) is checked by the console tests: its
   // validator lives in test:train-lock, and a bad manifest must not reach main.
   const manifestChanged = changed.some((p) => p.split("/").pop() === "board-docs.json");
@@ -5995,6 +6004,13 @@ function tryAutoResolveTrainMergeConflict(conflicted) {
     conflicted = conflicted.filter((p) => p !== VERSION_JS);
     if (!conflicted.length) return { resolved: true, detail: v.detail };
   }
+  // The ownership record: both sides added lines (scripts/ownership-automation.js).
+  const recorded = ownershipSteps.resolveRecordConflict(conflicted);
+  if (recorded.length) {
+    notes.push(`conflicted on the ownership record (${recorded.join(", ")}): merged line by line and regenerated`);
+    conflicted = conflicted.filter((p) => !recorded.includes(p));
+    if (!conflicted.length) return { resolved: true, detail: notes.join("; ") };
+  }
   const pkg = conflicted.filter(isPackageJsonPath);
   if (pkg.length) {
     const r = tryAutoResolvePackageJsonConflict(pkg);
@@ -6709,7 +6725,7 @@ function trainTipsConflict(branchA, branchB) {
 }
 
 async function allProjectsForOverlap() {
-  const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(["name", "deployBranch", "repoFolder", "ownedPaths", "archived", "releaseGroupId"]) });
+  const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(["name", "deployBranch", "repoFolder", "ownedPaths", "archived", "releaseGroupId", "finalised"]) });
   // Each project as its train sees it: a grouped project builds on its group's branch.
   const out = [];
   for (const p of projects) out.push(p && p.releaseGroupId ? await withGroup(p) : p);
@@ -7264,6 +7280,7 @@ async function processApplyPatch(item) {
   // replaying a stale commit.
   let sha = null;
   let changedPaths = [];
+  let landedPaths = []; // the same with both sides of a rename (ownershipSteps.stagedPaths)
   let testVersion = null;
   let docsImpactWaivers = [];
   let attempt = 0;
@@ -7313,6 +7330,31 @@ async function processApplyPatch(item) {
     testVersion = readAppVersion();
     run("git", ["add", "-A"]);
     changedPaths = stagedChangedPaths();
+
+    // The backstop (2WFBsUXFivYcDuOvTRXA): intake is a prediction. A patch that
+    // changes a file another project owns and does not share stops here, and that
+    // part becomes a ticket there, which this one waits for. What the advisor puts
+    // back unchanged landed once already, so it is not judged again.
+    if (!reland) {
+      const stray = await ownershipSteps.strayIn(project, ownershipSteps.stagedPaths());
+      if (stray) {
+        await ownershipSteps.refile(item, project, stray, headSha());
+        discardWorkingTree();
+        return;
+      }
+      const badRecord = ownershipSteps.keepInStep(changedPaths);
+      if (badRecord) {
+        discardWorkingTree();
+        const plan = selfHealPlan(item, project, "Not built: the ownership record it hands over cannot be read.", { ignoreLock: await fixesRelease(item, project) });
+        console.log(`[apply-patch] ${item.id}: ${badRecord}`);
+        const notes = await appendNote(item, `Not built: its ownership record has a mistake (${badRecord}). ${plan.sentence}`);
+        await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: badRecord }), ...plan.fields });
+        if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+        return;
+      }
+      changedPaths = stagedChangedPaths();
+    }
+    landedPaths = ownershipSteps.stagedPaths();
 
     // Put back "with identical added and removed lines", or not at all.
     if (reland && reland.exact) {
@@ -7555,6 +7597,8 @@ async function processApplyPatch(item) {
     revertBlockedBy: [],
     sharedWith: overlap.sharedWith,
     foreignPaths: overlap.foreignPaths,
+    // What it really touched; the release records it (ownershipSteps.recordOnTrain).
+    landedPaths: [...new Set([...(Array.isArray(item.landedPaths) ? item.landedPaths : []), ...landedPaths])].slice(0, 500),
     buildAfterTrain: false,
     ...spentFix,
     // This build was the review an upstream contract change asked for.
@@ -9210,6 +9254,8 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
   }
   if (held.length) followUpReasons.push(`${project.id}: ${held.length} patch(es) held for the next release can land now`);
   if (queueAfter && queueAfter.entries.length) followUpReasons.push(`${project.id}: merged — the deploy queue moves on`);
+  // The other open trains take this release now, not at their own deploy.
+  await ownershipSteps.syncOpenTrains(project, deployBranch);
 }
 
 // Uses up the Deploy to Main click(s) this run acts on: each member project's
@@ -9724,6 +9770,7 @@ async function processDeployTrain(project, opts = {}) {
   } else {
     console.log(`[deploy-train] ${project.id}: couldn't read a bumpable APP_VERSION off main — deploying without a version bump`);
   }
+  await ownershipSteps.recordOnTrain(project, onTrain);
   pushTrain(deployBranch);
   // The exact commit that has to pass CI and be merged. GitHub takes a few
   // seconds to register a push on the PR; until it does, `gh pr view` still
@@ -9736,7 +9783,7 @@ async function processDeployTrain(project, opts = {}) {
   let gateTested = [];
   try {
     const since = pushedHead === gate.head ? [] : run("git", ["diff", "--name-only", gate.head, pushedHead]).split("\n").filter(Boolean);
-    if (since.every((p) => p === VERSION_JS)) gateTested = (gate.tested || []).map((w) => workflowDisplayName(w));
+    if (since.every((p) => p === VERSION_JS || ownership.isRecordFile(p))) gateTested = (gate.tested || []).map((w) => workflowDisplayName(w));
   } catch (err) {
     console.log(`[deploy-train] ${project.id}: couldn't compare the gate's head with the pushed head (${scrubSecrets(err.message)}) — waiting for every PR check`);
   }
@@ -11037,6 +11084,7 @@ function trainConflictKey(deployBranch) {
 // new tips) if it still conflicts. Nothing changed, nothing is retried.
 async function resumeConflictedTrain(project) {
   const deployBranch = project.deployBranch;
+  if (deployBranch && ownershipSteps.parkedBySync(project)) { await ownershipSteps.retryParked(project); return; }
   if (!deployBranch || !project.trainLocked) return;
   const key = trainConflictKey(deployBranch);
   if (!key || key === project.trainConflictAt) return;
@@ -11488,6 +11536,7 @@ async function main() {
   dispatchFollowUpRun();
 
   await syncDocsWhenMainMoves();
+  await ownershipSteps.publishWhenMainMoves();
 
   await recordPipelineHealth("success");
 
@@ -11571,6 +11620,8 @@ module.exports = {
   syncTrainWithMain, rebasePatchFilesOnto, unionMergeConflicts, unionInsertedLines, unionInsertedListNames, unionMergeNote, UNION_MARKER_SIZE,
   // test/docs-sync.test.js, test/docs-sync-all.test.js
   syncDocsAfterMerge, gitDocsIo, syncDocsWhenMainMoves,
+  // test/ownership-automation.test.js — the backstop, the record and the other trains
+  ownershipSteps,
   // test/train-checks.test.js — a train merges only once e2e-quick passed
   trainChecksState, rollupState, REQUIRED_TRAIN_CHECKS, approveHeldRuns, withoutGateTestedChecks, workflowDisplayName,
   // test/train-resume.test.js — GitHub-side cancellations re-run; red trains resume when green

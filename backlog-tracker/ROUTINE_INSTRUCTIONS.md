@@ -485,6 +485,33 @@ on the card. So, in a default build fire:
   instead of rediscovering it. `dependsOnItemIds` is filled from the
   Dependencies section at intake (ids, and exact titles of open tickets),
   so when you complete that section, name a dependency by its ticket id.
+- **Change only files your project owns or shares (code ownership, 26 Dec
+  2026).** `.github/CODEOWNERS` names the one project that owns each path, with
+  `shared:` for the others that may change it. Look up every file you change
+  before you package. A patch that changes another project's file does **not**
+  land: the automation files that part as a ticket on the owning project, with
+  your diff, and holds this ticket until that part reaches Ready for Testing;
+  then this ticket is built again. So leave such a file out and say in your
+  `[build]` note what the owner has to change. Not stopped: shared paths, paths
+  nobody owns, and another project's tests on their own. If a path should be
+  shared for good, that is a change to `.github/CODEOWNERS` on Backlog Tracker &
+  FAQs (then run `node backlog-tracker/scripts/gen-code-owners.js`), not
+  something to work around.
+  - **Your ticket was split** (its Dependencies section says "Builds after <id>
+    … This ticket must not change that file"): build only the rest. The other
+    part is on its own project's train until that ships, so it is not in your
+    base (your fire lists it under "Landed on another project's release"): read
+    its ticket and commit for the names and shapes it adds, and do not copy its
+    files in.
+  - **Your ticket is a part** (its Outcome says "The <project> part of …"): change
+    only the paths it lists. When it says the change is already written, read
+    `GET $BOARD/backlogItems/<ITEM_ID>/pipeline/proposed` (with your automation
+    token; no other account can read it), apply `diff` with
+    `git apply -3`, check it against your base, test it and hand it over as this
+    ticket's `patchFiles`. `tooLarge: true` means the diff did not fit: write the
+    change from the description.
+  - Never remove the "Builds after" line from a Dependencies section you complete
+    or groom; add to it.
 - **A genuine dependency is a flag, not a parked card.** If this ticket
   cannot be built until another open ticket has landed (it needs code or a
   data model that ticket adds — not merely "related"), PATCH it with
@@ -1031,6 +1058,11 @@ job, because you are the one reading the code:
 - **Dependencies** — other tickets, services or data this needs, or `None`.
 - **Spec reference** — the REQUIREMENTS.md section(s), interface contract or
   doc this implements (`path → section`), or `None yet — new behaviour`.
+
+A ticket that named another project's file was already split when it was filed,
+and one heading for the same file as an earlier ticket elsewhere is queued
+behind it (`functions/ownership.js`; "Parallel builds" → "Change only files your
+project owns or shares"). Keep what it wrote under Dependencies.
 
 Rewrite the description with all four sections filled (keep the person's
 Outcome text exactly as written) and send it **in the same PATCH as

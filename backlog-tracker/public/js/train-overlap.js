@@ -81,19 +81,3 @@ export function deployQueuedHintHTML(project) {
   const note = (typeof project.trainNote === "string" && project.trainNote.trim()) || "Queued behind another project's deploy; starts by itself when that merges.";
   return `<div class="train-queued-hint"><span class="material-symbols-outlined train-locked-icon" aria-hidden="true">schedule</span><span>${escapeHTML(note)}</span></div>`;
 }
-
-// Owned paths, as typed on the Docs page: one repo-relative prefix per line.
-// Returns { paths } or { error }. An empty box means "use the default".
-export function parseOwnedPaths(text) {
-  const paths = [];
-  for (const raw of String(text || "").split(/[\n,]/)) {
-    const p = raw.trim();
-    if (!p) continue;
-    if (p.startsWith("/") || p.split("/").includes("..") || /\s/.test(p) || p.length > 200) {
-      return { error: `"${p}" is not a repo-relative path (no leading "/", no "..", no spaces).` };
-    }
-    if (!paths.includes(p)) paths.push(p);
-  }
-  if (paths.length > 30) return { error: "At most 30 owned paths." };
-  return { paths };
-}
