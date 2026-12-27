@@ -1056,6 +1056,24 @@ which is why the server instructions also say to read a project's start-here
 document first. Prompts are read-only and work for every role, viewer
 included; nothing is written, not even to `mcpAuditLog`.
 
+### Code ownership: a ticket may come back split
+
+`create_backlog_item` looks up
+the files the ticket names in the code ownership record (`.github/CODEOWNERS`).
+Where another project owns one and does not share it, that part is filed as a
+ticket there and the reply carries `splitInto`:
+`[{itemId, title, projectId, project, paths}]`; those tickets are also in
+`dependsOn`, and this ticket builds after them (a part names the ticket waiting
+for it in `requiredByItemIds`). Send both to build. Where an
+earlier open ticket in another project heads for the same files the reply carries
+`queuedAfter: {itemId, title, project, paths}`. Name the files you know in the
+description: a ticket that names none is checked only when it is built. A file you
+say not to change ("do not change X", "leave X as it is", "X stays as it is"), or
+only point at ("align with …", "see …"), splits nothing. A reply with both
+`splitInto` and `queuedAfter` means the ticket builds after its part and after the
+ticket ahead, whichever is later.
+[`REQUIREMENTS.md` → "Code ownership"](REQUIREMENTS.md).
+
 ### Ticket context: the agents' file, and short comments
 
 Every ticket has a context file for agents, apart from its comments

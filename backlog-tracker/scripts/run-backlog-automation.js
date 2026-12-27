@@ -85,6 +85,14 @@ const routineStarts = require("../functions/routine-starts");
 const contractReview = require("../functions/contract-review");
 // Late arrivals, the deploy queue, shared files between trains (wPoSOXfp8Em06Vzp3Cz7).
 const deployQueue = require("../functions/deploy-queue");
+// Who owns which path (2WFBsUXFivYcDuOvTRXA): the build backstop, the record a
+// release updates, and the other trains synced when one lands.
+const ownership = require("../functions/ownership");
+const ownershipSteps = require("./ownership-automation").createOwnershipSteps({
+  allProjects: () => allProjectsForOverlap(), appendNote, patchItem, createItem, runQuery, getProject, patchProject, patchTrainProjects, trainProjectsById,
+  getDocOrNull, patchDocFields, getDeployQueue, deploySessionWorking, syncTrainWithMain, trainFilesVsMain, trainConflictKey, remoteBranchExists,
+  dispatchTrainTests, commitOnTrain, scrubSecrets: (t) => scrubSecrets(t),
+});
 const cardState = require("../functions/card-state");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("../functions/schedule-time");
@@ -2716,6 +2724,49 @@ function dependencyMigration(item, titleById) {
     blocked: { reason: DEPENDENCY_REASON, note: dependencyNote(ids.map((id) => titleById[id] || "another ticket")), setBy: "dependency-migration", setAt: new Date().toISOString() },
   };
 }
+// ── A place behind another project's ticket (2WFBsUXFivYcDuOvTRXA) ─────────
+// Three writers share backlogItems.queuedAfter for a ticket the ownership check
+// queued behind another project's (crossProject): the Ready for Dev click, a
+// dependency release (sweepDependencyWaits, releaseDependents) and
+// sweepBuildQueue. The rule all of them keep: the mark goes only when the ticket
+// ahead has left Backlog and no earlier open ticket heads for the same paths, or
+// when a build that was asked for and is waiting on nothing else is let go.
+//
+// What the next-in-line lookup reads: once per sweep, and only when a mark moves.
+function queueLookup(backlog = null) {
+  let loaded = null;
+  return () => loaded || (loaded = (async () => ({
+    backlog: backlog || await runQuery({ from: [{ collectionId: "backlogItems" }], where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } } }),
+    projects: await allProjectsForOverlap(),
+    files: ownership.fileIndex(((await getDocOrNull("systemStatus/ownership").catch(() => null)) || {}).files || []),
+  }))());
+}
+// The ticket ahead (`goneId`) has left Backlog: the next earlier open ticket for
+// the same paths, as intake would find it, or null.
+// `carry`: the ticket ahead is still in Backlog (stuck, or the three hours are up),
+// so the wait is counted from when it began, not from now.
+async function nextQueuePlace(w, goneId, lookup, { carry = false, requested = !!w.queuedAfter.requested, skipStuck = true, nowMs = Date.now() } = {}) {
+  const { backlog, projects, files } = await lookup();
+  return ownership.placeInLine(w, backlog, { projects, files, gone: [goneId], requested, at: carry && requested ? w.queuedAfter.at : null, skipStuck, nowMs });
+}
+// A dependency wait has ended on ticket `w`. Does it still have a place behind
+// another project's ticket?
+//   → null: it had none, release it as before
+//   → { queuedAfter: mark }: still queued, so no build is requested; the three
+//     hours a queued ticket waits at most start now
+//   → { queuedAfter: null }: the ticket ahead has gone and nothing else is ahead
+async function placeAfterDependency(w, lookup) {
+  const q = w.queuedAfter;
+  if (!q || !q.itemId || !q.crossProject) return null;
+  const pred = await getItem(q.itemId).catch(() => undefined); // unread: treated as still open
+  const at = new Date();
+  if (pred === undefined || !buildOrder.leftBacklog(pred)) return { queuedAfter: { ...q, requested: true, at } };
+  const next = await nextQueuePlace(w, q.itemId, lookup, { requested: true });
+  return { queuedAfter: next ? { ...next, requested: true, at } : null };
+}
+// Not "Released: " or "Queue: ": the flow page reads those as a build starting.
+const stillQueuedNote = (mark) => `No longer waiting for its dependency. Queued: builds after "${mark.title || "another ticket"}"${mark.projectName ? ` (${mark.projectName})` : ""}.\nNext: it builds by itself when that ticket has landed.`;
+
 // Every run: release a waiter whose dependencies have all left Backlog (or
 // will never land: deleted, archived), say so when one waits behind a ticket
 // that is itself blocked on a person ("Waiting for X, which is blocked: …"),
@@ -2744,6 +2795,7 @@ async function sweepDependencyWaits() {
     return b && b.blocked && b.blocked.reason === DEPENDENCY_REASON && Array.isArray(b.dependsOnItemIds) ? b.dependsOnItemIds : [];
   };
   const titleOf = (id) => ((docCache[id] || backlogById.get(id) || {}).title) || "another ticket";
+  const lookup = queueLookup(backlog);
   const cycled = new Set();
   for (const w of backlog) {
     const ids = dependencyIdsOf(w);
@@ -2787,9 +2839,18 @@ async function sweepDependencyWaits() {
       // release
       const project = await getProject(w.projectId).catch(() => null);
       if (!project) continue;
+      // Also queued behind another project's ticket: the block goes, the place
+      // stays, and sweepBuildQueue starts the build when that ticket settles.
+      const place = await placeAfterDependency(w, lookup);
+      if (place && place.queuedAfter) {
+        const notes = await appendNote(w, stillQueuedNote(place.queuedAfter), { key: "build-queue" });
+        await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, queuedAfter: place.queuedAfter, notes, updatedAt: stamp });
+        console.log(`[dependency] ${w.id}: released by sweep, still queued behind ${place.queuedAfter.itemId}`);
+        continue;
+      }
       const held = await heldByRelease(w, project);
       const notes = await appendNote(w, plan.note || `Released: everything this ticket was waiting for has landed (${ids.map(titleOf).join("; ")}), so it is no longer blocked.`);
-      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(held ? { buildAfterTrain: true } : {}) });
+      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(place ? { queuedAfter: null } : {}), ...(held ? { buildAfterTrain: true } : {}) });
       if (!held) queueBuildRequest(project, w.id);
       console.log(`[dependency] ${w.id}: released by sweep`);
     } catch (err) {
@@ -2872,6 +2933,7 @@ async function releaseDependents(landed) {
     if (!projects.has(id)) projects.set(id, await getProject(id).catch(() => null));
     return projects.get(id);
   };
+  const lookup = queueLookup();
   for (const [projectId, { ids, project }] of landed) {
     projects.set(projectId, project);
     for (const landedId of ids) {
@@ -2903,13 +2965,22 @@ async function releaseDependents(landed) {
         if (!wProject) continue;
         const wasBlocked = !!(w.blocked && w.blocked.reason);
         if (!wasBlocked) continue; // never held (it fired after its dependency landed): nothing to release
+        // Also queued behind another project's ticket: as in sweepDependencyWaits.
+        const place = await placeAfterDependency(w, lookup);
+        if (place && place.queuedAfter) {
+          const stamp = new Date().toISOString();
+          const queuedNotes = await appendNote(w, stillQueuedNote(place.queuedAfter), { key: "build-queue" });
+          await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, queuedAfter: place.queuedAfter, notes: queuedNotes, updatedAt: stamp });
+          console.log(`[parallel] ${w.id}: released (waited on ${deps.join(", ")}), still queued behind ${place.queuedAfter.itemId}`);
+          continue;
+        }
         const locked = await heldByRelease(w, wProject);
         const notes = await appendNote(w,
           `Released: ${titles.join("; ")} ${deps.length === 1 ? "has" : "have"} reached Ready for Testing, so this ticket is no longer blocked. ` +
           (locked
             ? `This project's train is closing (an approval locked it), so the build starts by itself as soon as that train has merged.`
             : `A build was requested for it automatically; this card will say when it starts.`));
-        await patchItem(w.id, { blocked: null, blockedClearedAt: new Date().toISOString(), notes, updatedAt: new Date().toISOString(), ...(locked ? { buildAfterTrain: true } : {}) });
+        await patchItem(w.id, { blocked: null, blockedClearedAt: new Date().toISOString(), notes, updatedAt: new Date().toISOString(), ...(place ? { queuedAfter: null } : {}), ...(locked ? { buildAfterTrain: true } : {}) });
         if (!locked) queueBuildRequest(wProject, w.id);
         console.log(`[parallel] ${w.id}: released (waited on ${deps.join(", ")})${locked ? " — train locked, not rebuilt" : ""}`);
       }
@@ -2932,6 +3003,7 @@ async function sweepBuildQueue(nowMs = Date.now()) {
     where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
   });
   const byId = new Map(backlog.map((b) => [b.id, b]));
+  const lookup = queueLookup(backlog);
   for (const w of backlog.filter((x) => x.queuedAfter && x.queuedAfter.itemId)) {
     try {
       const predId = w.queuedAfter.itemId;
@@ -2942,8 +3014,31 @@ async function sweepBuildQueue(nowMs = Date.now()) {
       const plan = buildOrder.queueReleasePlan(w, pred, nowMs, { releaseFix });
       if (!plan.release) continue;
       const stamp = new Date().toISOString();
-      if (w.blocked && w.blocked.reason) {
-        // Held for something else meanwhile: just drop the queue marker.
+      const cross = !!w.queuedAfter.crossProject;
+      const gone = buildOrder.leftBacklog(pred);
+      const held = !!(w.blocked && w.blocked.reason);
+      // Held on a dependency as well: its place stays while the ticket ahead is
+      // still in Backlog, however slow or stuck. Nothing waits on the queue yet;
+      // the three hours start when the dependency lands.
+      const heldOnDependency = cross && held && w.blocked.reason === DEPENDENCY_REASON;
+      if (heldOnDependency && !gone) continue;
+      // Three in a line: whenever the ticket ahead no longer holds it (it left
+      // Backlog, or is stuck there), the place moves to the next earlier open
+      // ticket for the same paths that does, if there is one. A same-area mark gets
+      // the same walk: the click may have written it over a place behind another
+      // project's ticket that was stuck then and is moving now. Not a fix for the
+      // closing release, which waits for nothing else.
+      const next = cross ? await nextQueuePlace(w, predId, lookup, { carry: !gone, nowMs, skipStuck: !heldOnDependency })
+        : releaseFix ? null : await nextQueuePlace(w, predId, lookup, { carry: !gone, nowMs, requested: true });
+      if (next) {
+        const notes = held || !next.requested ? null : await appendNote(w, `Still queued: ${gone ? plan.why : `"${(pred && pred.title) || "the ticket ahead"}" is not moving`}, and "${next.title}"${next.projectName ? ` (${next.projectName})` : ""} is ahead for the same files.\nNext: it builds by itself when that ticket has landed.`, { key: "build-queue" });
+        await patchItem(w.id, { queuedAfter: next, updatedAt: stamp, ...(notes ? { notes } : {}) });
+        console.log(`[build-queue] ${w.id}: now behind ${next.itemId} (${plan.why})`);
+        continue;
+      }
+      if (held || (cross && !w.queuedAfter.requested)) {
+        // Held for something else meanwhile, or marked at intake and never sent
+        // to build: just drop the queue marker.
         await patchItem(w.id, { queuedAfter: null, updatedAt: stamp });
         continue;
       }
@@ -4029,7 +4124,7 @@ const CONSOLE_TEST_WORKFLOW = TRAIN_TEST_WORKFLOWS[0].workflow;
 // starts nothing either: it held each DSP deploy ~16 minutes for the console
 // and Staff Kanban suites on 23 Oct 2026, testing nothing they read.
 function trainTestsFor(paths) {
-  const changed = (paths || []).filter((p) => typeof p === "string" && !isGeneratedOutput(p) && p !== VERSION_JS);
+  const changed = (paths || []).filter((p) => typeof p === "string" && !isGeneratedOutput(p) && p !== VERSION_JS && !ownership.GENERATED_FILES.includes(p));
   // A board-docs.json (any project's) is checked by the console tests: its
   // validator lives in test:train-lock, and a bad manifest must not reach main.
   const manifestChanged = changed.some((p) => p.split("/").pop() === "board-docs.json");
@@ -6085,6 +6180,13 @@ function tryAutoResolveTrainMergeConflict(conflicted) {
     conflicted = conflicted.filter((p) => p !== VERSION_JS);
     if (!conflicted.length) return { resolved: true, detail: v.detail };
   }
+  // The ownership record: both sides added lines (scripts/ownership-automation.js).
+  const recorded = ownershipSteps.resolveRecordConflict(conflicted);
+  if (recorded.length) {
+    notes.push(`conflicted on the ownership record (${recorded.join(", ")}): merged line by line and regenerated`);
+    conflicted = conflicted.filter((p) => !recorded.includes(p));
+    if (!conflicted.length) return { resolved: true, detail: notes.join("; ") };
+  }
   const pkg = conflicted.filter(isPackageJsonPath);
   if (pkg.length) {
     const r = tryAutoResolvePackageJsonConflict(pkg);
@@ -6799,7 +6901,7 @@ function trainTipsConflict(branchA, branchB) {
 }
 
 async function allProjectsForOverlap() {
-  const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(["name", "deployBranch", "repoFolder", "ownedPaths", "archived", "releaseGroupId"]) });
+  const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(["name", "deployBranch", "repoFolder", "ownedPaths", "archived", "releaseGroupId", "finalised"]) });
   // Each project as its train sees it: a grouped project builds on its group's branch.
   const out = [];
   for (const p of projects) out.push(p && p.releaseGroupId ? await withGroup(p) : p);
@@ -7368,6 +7470,7 @@ async function processApplyPatch(item) {
   // replaying a stale commit.
   let sha = null;
   let changedPaths = [];
+  let landedPaths = []; // the same with both sides of a rename (ownershipSteps.stagedPaths)
   let testVersion = null;
   let docsImpactWaivers = [];
   let attempt = 0;
@@ -7417,6 +7520,31 @@ async function processApplyPatch(item) {
     testVersion = readAppVersion();
     run("git", ["add", "-A"]);
     changedPaths = stagedChangedPaths();
+
+    // The backstop (2WFBsUXFivYcDuOvTRXA): intake is a prediction. A patch that
+    // changes a file another project owns and does not share stops here, and that
+    // part becomes a ticket there, which this one waits for. What the advisor puts
+    // back unchanged landed once already, so it is not judged again.
+    if (!reland) {
+      const stray = await ownershipSteps.strayIn(project, ownershipSteps.stagedPaths());
+      if (stray) {
+        await ownershipSteps.refile(item, project, stray, headSha());
+        discardWorkingTree();
+        return;
+      }
+      const badRecord = ownershipSteps.keepInStep(changedPaths);
+      if (badRecord) {
+        discardWorkingTree();
+        const plan = selfHealPlan(item, project, "Not built: the ownership record it hands over cannot be read.", { ignoreLock: await fixesRelease(item, project) });
+        console.log(`[apply-patch] ${item.id}: ${badRecord}`);
+        const notes = await appendNote(item, `Not built: its ownership record has a mistake (${badRecord}). ${plan.sentence}`);
+        await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: badRecord }), ...plan.fields });
+        if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+        return;
+      }
+      changedPaths = stagedChangedPaths();
+    }
+    landedPaths = ownershipSteps.stagedPaths();
 
     // Put back "with identical added and removed lines", or not at all.
     if (reland && reland.exact) {
@@ -7659,6 +7787,8 @@ async function processApplyPatch(item) {
     revertBlockedBy: [],
     sharedWith: overlap.sharedWith,
     foreignPaths: overlap.foreignPaths,
+    // What it really touched; the release records it (ownershipSteps.recordOnTrain).
+    landedPaths: [...new Set([...(Array.isArray(item.landedPaths) ? item.landedPaths : []), ...landedPaths])].slice(0, 500),
     buildAfterTrain: false,
     ...spentFix,
     // This build was the review an upstream contract change asked for.
@@ -9314,6 +9444,8 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
   }
   if (held.length) followUpReasons.push(`${project.id}: ${held.length} patch(es) held for the next release can land now`);
   if (queueAfter && queueAfter.entries.length) followUpReasons.push(`${project.id}: merged — the deploy queue moves on`);
+  // The other open trains take this release now, not at their own deploy.
+  await ownershipSteps.syncOpenTrains(project, deployBranch);
 }
 
 // Uses up the Deploy to Main click(s) this run acts on: each member project's
@@ -9828,6 +9960,7 @@ async function processDeployTrain(project, opts = {}) {
   } else {
     console.log(`[deploy-train] ${project.id}: couldn't read a bumpable APP_VERSION off main — deploying without a version bump`);
   }
+  await ownershipSteps.recordOnTrain(project, onTrain);
   pushTrain(deployBranch);
   // The exact commit that has to pass CI and be merged. GitHub takes a few
   // seconds to register a push on the PR; until it does, `gh pr view` still
@@ -9840,7 +9973,7 @@ async function processDeployTrain(project, opts = {}) {
   let gateTested = [];
   try {
     const since = pushedHead === gate.head ? [] : run("git", ["diff", "--name-only", gate.head, pushedHead]).split("\n").filter(Boolean);
-    if (since.every((p) => p === VERSION_JS)) gateTested = (gate.tested || []).map((w) => workflowDisplayName(w));
+    if (since.every((p) => p === VERSION_JS || ownership.isRecordFile(p))) gateTested = (gate.tested || []).map((w) => workflowDisplayName(w));
   } catch (err) {
     console.log(`[deploy-train] ${project.id}: couldn't compare the gate's head with the pushed head (${scrubSecrets(err.message)}) — waiting for every PR check`);
   }
@@ -11141,6 +11274,7 @@ function trainConflictKey(deployBranch) {
 // new tips) if it still conflicts. Nothing changed, nothing is retried.
 async function resumeConflictedTrain(project) {
   const deployBranch = project.deployBranch;
+  if (deployBranch && ownershipSteps.parkedBySync(project)) { await ownershipSteps.retryParked(project); return; }
   if (!deployBranch || !project.trainLocked) return;
   const key = trainConflictKey(deployBranch);
   if (!key || key === project.trainConflictAt) return;
@@ -11597,6 +11731,7 @@ async function main() {
   dispatchFollowUpRun();
 
   await syncDocsWhenMainMoves();
+  await ownershipSteps.publishWhenMainMoves();
 
   await recordPipelineHealth("success");
 
@@ -11630,7 +11765,7 @@ module.exports = {
   // test/stats-check-sweep.test.js — the statistics page's weekly source check
   weeklyStatsCheck,
   // test/self-heal.test.js — rebuild, wait for the release, or ask a person
-  dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue, getDependency,
+  dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue, stillQueuedNote, getDependency,
   // test/contract-review.test.js — contract-change review flags
   contractChangeOf, flagContractDependents,
   patchFilesFromCommit,
@@ -11680,6 +11815,8 @@ module.exports = {
   syncTrainWithMain, rebasePatchFilesOnto, unionMergeConflicts, unionInsertedLines, unionInsertedListNames, unionMergeNote, UNION_MARKER_SIZE,
   // test/docs-sync.test.js, test/docs-sync-all.test.js
   syncDocsAfterMerge, gitDocsIo, syncDocsWhenMainMoves,
+  // test/ownership-automation.test.js — the backstop, the record and the other trains
+  ownershipSteps,
   // test/train-checks.test.js — a train merges only once e2e-quick passed
   trainChecksState, rollupState, REQUIRED_TRAIN_CHECKS, approveHeldRuns, withoutGateTestedChecks, workflowDisplayName,
   // test/train-resume.test.js — GitHub-side cancellations re-run; red trains resume when green

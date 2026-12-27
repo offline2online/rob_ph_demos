@@ -597,6 +597,12 @@ service cloud.firestore {
         // ticket shares with another project's live train, and the files it
         // changed that another project owns. Written by the automation only.
         "sharedWith", "foreignPaths",
+        // Code ownership (2WFBsUXFivYcDuOvTRXA): the intake check and the parts
+        // it split off, the ticket a part came from and the ones that wait for
+        // it, the last build stopped for changing another project's file, and
+        // every path a ticket landed, which the release writes into the
+        // ownership record. The server's and the automation's only.
+        "ownershipCheck", "splitFrom", "requiredByItemIds", "ownershipStray", "landedPaths",
         // Contract-change review (16 Nov 2026, ZmEWDC40NYOiojehfPjk): set on a
         // dependent when its upstream ticket's build changed an interface
         // contract, cleared when the dependent's own patch lands. The
@@ -658,13 +664,14 @@ service cloud.firestore {
     // Testing to Approved for Deployment, as itself and at request.time;
     // approvedVia (how a non-browser route approved) is never a browser's.
     // An approval without them — an old open tab — is still allowed.
-    function approvalFieldsOk(changed) {
+    // `me` is callerEmail(), which itemHumanUpdateOk has already worked out.
+    function approvalFieldsOk(changed, me) {
       let d = request.resource.data;
       return !changed.hasAny(["approvedVia"])
         && (!changed.hasAny(["approvedByEmail", "approvedAt"])
           || (resource.data.status == "ready-for-testing"
             && d.status == "ready-to-publish"
-            && d.approvedByEmail == callerEmail()
+            && d.approvedByEmail == me
             && d.approvedAt == request.time));
     }
     // Approve for Deployment (Ready for Testing → Approved) is the ticket's
@@ -804,7 +811,7 @@ service cloud.firestore {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let me = callerEmail();
       let standing = itemWriterStanding();
-      return standing != "" && itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed) && scheduleByOk(changed) && sendBackCauseOk(changed)
+      return standing != "" && itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed, me) && scheduleByOk(changed) && sendBackCauseOk(changed)
         && (standing == "all" || (approvalRoutingOk(me) && productOwnerFlagOk() && itemScopeUpdateOk(changed, me)));
     }
     // What a person may file: no pipeline or approval field, and unless they are an
@@ -848,6 +855,16 @@ service cloud.firestore {
       // write; nobody's tab needs to read them either.
       match /patchParts/{partId} {
         allow read, write: if isAutomationAccount();
+      }
+
+      // What is kept off the card because every open tab listens to it: a landed
+      // patch's files (patch, functions/patch-offload.js) and the diff of a part
+      // re-filed from another project's build (proposed,
+      // scripts/ownership-automation.js). The build session reads the diff as the
+      // automation user; only the server writes here, and the server skips rules.
+      match /pipeline/{docId} {
+        allow read: if isAutomationAccount();
+        allow write: if false;
       }
 
       // The words of the pages a ticket's statements rest on, for the session that

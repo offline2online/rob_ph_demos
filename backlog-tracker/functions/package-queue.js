@@ -17,8 +17,10 @@ function itemOutcome(item) {
   if (item.patchReady) return "pending";
   // Build order (ZE8h8cfaezOb0eTsRjSH): the click held it for a dependency or
   // queued it behind a same-area ticket. It starts by itself later, so the
-  // batch neither waits for it nor counts it as a failure.
-  if (item.queuedAfter && item.queuedAfter.itemId && !(item.blocked && item.blocked.reason)) return "deferred";
+  // batch neither waits for it nor counts it as a failure. A mark intake made and
+  // no click has taken up (crossProject, not requested) defers nothing yet.
+  const q = item.queuedAfter;
+  if (q && q.itemId && !(q.crossProject && !q.requested) && !(item.blocked && item.blocked.reason)) return "deferred";
   if (item.blocked && item.blocked.setBy === "build-order") return "deferred";
   const session = item.buildSession || {};
   if (session.status === "error") return "failed";

@@ -12,6 +12,7 @@
 // Run with:  node test/build-order.test.js
 "use strict";
 const assert = require("assert");
+require("./code-owners-fixture"); // before anything that loads functions/ownership.js
 const Module = require("module");
 process.env.FIRE_SPACING_MS = "0";
 
@@ -72,7 +73,8 @@ function makeFakeDb(seed) {
     };
   }
   return {
-    collection: (name) => ({ doc: (id) => docRef(name, id), where: (f, op, v) => query(name, [[f, op, v]]) }),
+    collection: (name) => ({ doc: (id) => docRef(name, id), where: (f, op, v) => query(name, [[f, op, v]]), get: () => query(name, []).get() }),
+    runTransaction: (fn) => fn({ get: (ref) => ref.get(), set: (ref, data) => ref.set(data), update: (ref, data) => ref.update(data) }),
     getAll: (...refs) => Promise.all(refs.map((r) => r.get())),
     __state: state, __writes: writes, __ref: docRef,
   };
@@ -326,6 +328,23 @@ const SECRETS = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", 
     assert.strictEqual(bo.builtOnBlock([]), "");
   });
 
+  await test("the fire does not call a part on another project's train 'in your base' until that train ships", async () => {
+    const deps = {
+      A: { title: "Own", status: "ready-for-testing", projectId: "p1", deployCommit: "a".repeat(40) },
+      B: { title: "Split part", status: "ready-for-testing", projectId: "p2", deployCommit: "b".repeat(40) },
+      C: { title: "Shipped part", status: "published-live", projectId: "p2", deployCommit: "c".repeat(40) },
+    };
+    const item = { projectId: "p1", dependsOnItemIds: ["A", "B", "C"] };
+    const text = bo.builtOnBlock(bo.landedDependencies(item, deps));
+    const [base, elsewhere] = text.split("Landed on another project's release, so not in your base until that release ships");
+    assert.ok(base.includes("Already landed and in your base") && base.includes("- A: Own") && base.includes("- C: Shipped part") && !base.includes("Split part"), text);
+    assert.ok(elsewhere.includes("- B: Split part (ready-for-testing, commit bbbbbbbbbbbb)"), text);
+    const alone = bo.builtOnBlock(bo.landedDependencies({ ...item, dependsOnItemIds: ["B"] }, deps));
+    assert.ok(!/already landed and in your base/i.test(alone), alone);
+    // A release group's projects share one train, so its commit is in the base.
+    assert.ok(!bo.landedDependencies(item, deps, ["p1", "p2"]).some((d) => d.otherTrain));
+  });
+
   // ── Through the real Ready for Dev trigger ───────────────────────────────
   await test("Ready for Dev with A and B (B after A): only A starts; B is held 'Waiting for: Ticket A'", async () => {
     const db = makeFakeDb({
@@ -379,6 +398,75 @@ const SECRETS = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", 
     const D = db.__state.backlogItems.D;
     assert.strictEqual(D.queuedAfter.itemId, "A");
     assert.ok(!D.blocked, "queued is not blocked: no Answer button");
+  });
+
+  await test("Ready for Dev: a ticket intake queued behind another project's waits for that one, then builds", async () => {
+    const mark = { itemId: "Z", title: "Ticket Z", crossProject: true, projectId: "p2", projectName: "Other", paths: ["CLAUDE.md"], at: new Date(0) };
+    const run = async (z) => {
+      const db = makeFakeDb({ backlogItems: { A: t("A"), B: t("B", { queuedAfter: mark }), Z: t("Z", { projectId: "p2", ...z }) }, projects: { p1: { name: "Backlog Tracker & FAQs" } } });
+      const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+      try { await click(loadIndex(db, SECRETS), "p1", ["A", "B"]); } finally { global.fetch = realFetch; }
+      return { ids: stub.ids(), B: db.__state.backlogItems.B };
+    };
+    const waiting = await run({});
+    assert.deepStrictEqual(waiting.ids, ["A"]);
+    assert.deepStrictEqual([waiting.B.queuedAfter.itemId, waiting.B.queuedAfter.requested, waiting.B.blocked], ["Z", true, undefined]);
+    const landed = await run({ status: "ready-for-testing" });
+    assert.deepStrictEqual(landed.ids, ["A", "B"]);
+    assert.strictEqual(landed.B.queuedAfter, null);
+  });
+
+  await test("Ready for Dev: a held ticket keeps its place behind another project's ticket; a same-area mark on it still goes", async () => {
+    const mark = { itemId: "Z", title: "Ticket Z", crossProject: true, projectId: "p2", projectName: "Other", paths: ["CLAUDE.md"], at: new Date(0) };
+    const run = async (queuedAfter, z = {}) => {
+      const db = makeFakeDb({ backlogItems: { L: t("L"), A: t("A", { dependsOnItemIds: ["L"], queuedAfter }), Z: t("Z", { projectId: "p2", ...z }) }, projects: { p1: { name: "Backlog Tracker & FAQs" } } });
+      const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+      try { await click(loadIndex(db, SECRETS), "p1", ["A"]); } finally { global.fetch = realFetch; }
+      return { ids: stub.ids(), A: db.__state.backlogItems.A };
+    };
+    const both = await run(mark);
+    assert.deepStrictEqual([both.ids, both.A.blocked.reason], [[], "waiting-on-dependency"]);
+    assert.deepStrictEqual([both.A.queuedAfter.itemId, both.A.queuedAfter.crossProject, both.A.queuedAfter.requested, both.A.queuedAfter.paths], ["Z", true, true, ["CLAUDE.md"]], "the click asked for the build");
+    // The ticket ahead is stuck on a question: a held ticket is not waiting on the queue yet, so its place stays.
+    const stuck = await run(mark, { blocked: { reason: "waiting-on-input" } });
+    assert.strictEqual(stuck.A.queuedAfter.itemId, "Z");
+    // It has landed: nothing to queue behind.
+    const landed = await run(mark, { status: "ready-for-testing" });
+    assert.deepStrictEqual([landed.ids, landed.A.blocked.reason, landed.A.queuedAfter], [[], "waiting-on-dependency", null]);
+    // A same-area mark: the lane is worked out again at the next click.
+    const lane = await run({ itemId: "Z", title: "Ticket Z", at: new Date(0) });
+    assert.deepStrictEqual([lane.ids, lane.A.blocked.reason, lane.A.queuedAfter], [[], "waiting-on-dependency", null]);
+    // The plan itself: held, with its place, and not queued as well.
+    const A = t("A", { dependsOnItemIds: ["L"], queuedAfter: mark });
+    const plan = bo.planBuildOrder([A], { depsById: { L: t("L") }, aheadById: { Z: t("Z", { projectId: "p2" }) } });
+    assert.deepStrictEqual([plan.fire, plan.queued, plan.held.length, plan.held[0].cross.itemId, plan.held[0].cross.requested], [[], [], 1, "Z", true]);
+    assert.strictEqual(bo.crossProjectPlace({ queuedAfter: { ...mark, requested: true } }, t("Z")).at, mark.at, "a second click does not move the time");
+  });
+
+  await test("a stored mark is whole: every field a mark can carry, null where it has none", () => {
+    const at = new Date(0);
+    const all = { itemId: "Z", title: "Z", at, crossProject: true, requested: true, projectId: "p2", projectName: "Other", paths: ["CLAUDE.md"] };
+    assert.deepStrictEqual(bo.wholeMark(all), all);
+    assert.deepStrictEqual(bo.wholeMark({ itemId: "A", title: "A", at }), { itemId: "A", title: "A", at, crossProject: null, requested: null, projectId: null, projectName: null, paths: null });
+    assert.deepStrictEqual([bo.wholeMark(null), bo.wholeMark(undefined), bo.wholeMark({})], [null, null, null]);
+    // A field intake adds to a mark and this list does not know would leak again.
+    const made = require("../functions/ownership").crossProjectQueue({ id: "W", projectId: "p1", createdAt: new Date(2), paths: ["CLAUDE.md"] }, [t("Z", { projectId: "p2", createdAt: new Date(1), ownershipCheck: { paths: ["CLAUDE.md"] } })]);
+    assert.strictEqual(made.itemId, "Z");
+    assert.deepStrictEqual(Object.keys(made).filter((k) => !(k in bo.wholeMark(made))), []);
+  });
+
+  await test("intake: the trigger splits a ticket that needs another project's file, and never touches a structured one twice", async () => {
+    const PH = "ezm0maxN6hmtogaW5M2P", BT = "oTcLAbnhUUO2S7NkbsuV";
+    const db = makeFakeDb({ backlogItems: { W: t("W", { projectId: PH, desc: desc({ outcome: "The home page shows a new field from backlog-tracker/functions/triage.js." }) }) }, projects: { [PH]: { name: "PH Website", repoFolder: "ph-website" }, [BT]: { name: "Backlog Tracker & FAQs" } } });
+    const mod = loadIndex(db, SECRETS);
+    const event = () => ({ params: { itemId: "W" }, data: { after: { data: () => db.__state.backlogItems.W, ref: db.__ref("backlogItems", "W") } } });
+    await mod.onBacklogItemDependencies(event());
+    const [part] = db.__state.backlogItems.W.dependsOnItemIds;
+    assert.deepStrictEqual([db.__state.backlogItems[part].projectId, db.__state.backlogItems[part].requiredByItemIds], [BT, ["W"]]);
+    const n = db.__writes.length;
+    await mod.onBacklogItemDependencies(event());
+    assert.strictEqual(Object.keys(db.__state.backlogItems).length, 2);
+    assert.strictEqual(db.__writes.slice(n).filter((w) => w.data.ownershipCheck).length, 0);
   });
 
   // ── Through the real intake trigger ──────────────────────────────────────

@@ -157,10 +157,13 @@ export function passesTrainLock(item, project, trainItems) {
 // Sent to build, being built, or built and waiting to land. A fix nobody has sent
 // to build is fixing nothing yet; one with a flag is listed for that flag. One queued
 // behind a patch that is held for the next release is going nowhere: that patch waits
-// for this release, and this release for the fix. `all`: releaseTickets(items, ctx).
+// for this release, and this release for the fix. Nor is one intake marked behind another
+// project's ticket and nobody has sent (crossProject, not requested).
+// `all`: releaseTickets(items, ctx).
 function fixUnderWay(i, all) {
-  const ahead = i.queuedAfter && i.queuedAfter.itemId ? all.find((x) => x && x.id === i.queuedAfter.itemId) : null;
-  const queued = !!(i.queuedAfter && i.queuedAfter.itemId) && !(ahead && ahead.patchReady && ahead.buildAfterTrain);
+  const q = i.queuedAfter && i.queuedAfter.itemId ? i.queuedAfter : null;
+  const ahead = q ? all.find((x) => x && x.id === q.itemId) : null;
+  const queued = !!q && !(q.crossProject && !q.requested) && !(ahead && ahead.patchReady && ahead.buildAfterTrain);
   return !!(i.patchReady || i.buildAfterTrain || i.scheduledBuildAt || i.rebuildRequestedAt || i.usageLimit || i.revertRequested || queued
     || (i.blocked && i.blocked.reason) || (i.lastFire && i.lastFire.status === "retrying") || building(i));
 }
