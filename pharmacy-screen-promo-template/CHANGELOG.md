@@ -23,15 +23,8 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   offer, or Service spotlight with a service of the location's business type. Images are PNG, JPEG or WebP up to 20 MB,
   with a crop frame per orientation; one image alone is shown whole over a blurred copy in the other. Text is plain, takes
   tokens and shrinks to fit. Rename, Duplicate and Delete under the three dots, at most 20 per location, 10 seconds each.
-  Saving is a draft and changes no screen. Download MP4 works for them. New store collection
+  Drafts only: no screen, published config or campaign URL changes. Download MP4 works for them. New store collection
   `ownTemplates` and endpoints under `/api/admin/pharmacies/{id}/templates`; no new setting, dependency or permission.
-- **A location launches its own templates and sees what is live (REQUIREMENTS.md item 50).** **Launch** puts the saved version
-  on the location's screens in portrait, landscape or both, with schedules if wanted; **Update on screens** sends later
-  changes and **Take off screens** stops it. One standing campaign, `promo=own`, plays them in turn, one per play, also after a
-  page reload and offline; with none live the Fallback plays. **An administrator adds that campaign once per orientation in
-  Personalisation Hub, 11 seconds** ([docs/USER-GUIDE.md](docs/USER-GUIDE.md) → "Set up the campaign once"). On your screens
-  lists own templates as Live now, Scheduled, Ended or Off. New store collection `ownLaunches`, `own` in the published screen
-  config, and `own` is reserved as a promo ID; no new setting, dependency or permission. Existing campaign URLs are unchanged.
 - **Uploads for these templates are checked by content and stripped of metadata** on the server (`config-api/src/image.js`).
 - **Text effects on a location's own templates (REQUIREMENTS.md item 49).** Each text block has an Effect (None, Fade, Slide in,
   Pop or Typewriter; Fade unless changed) and an Order; the timing is worked out, with all copy on screen within 3 seconds.

@@ -12,7 +12,6 @@
 import { saleCopy, saleSeconds, saleDatePassed as saleDatePassedOn, defaultContent, occasionCopy, OCCASIONS, OCCASION_IDS, DEFAULT_OCCASION, DEFAULT_HTML, footerConfig, beatSeconds, defaultHeadlineSeconds, sceneSeconds, fmtMonthDay, seasonDates, liveOccasion, occasionOf, LANDSCAPE_INTRO, LANDSCAPE_CLOSE } from '../../js/render.js';
 import { storeDate, storeNow, parseOpeningHours, weeklyRows } from '../../js/hours.js';
 import { DATA_TOKENS, isSettableToken, tokensIn, cleanTokens } from '../../js/tokens.js';
-import { OWN_PROMO } from '../../js/own-rotation.js';
 
 export const BUILTIN_SCENES = 'builtin-promotion-scenes';
 export const BUILTIN_HOURS = 'builtin-opening-hours';
@@ -520,7 +519,6 @@ export const slug = (v) => String(v || '').toLowerCase().trim().replace(/[^a-z0-
 export function promoIdError(id, promotions, selfId) {
   if (!id) return 'Add a promo ID.';
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) return 'Use lower-case letters, digits and hyphens.';
-  if (id === OWN_PROMO && !(promotions || []).some((p) => p.id === selfId && p.promoId === id)) return `Promo ID ${id} plays the templates locations make themselves. Choose another.`;
   const other = (promotions || []).find((p) => p.id !== selfId && p.promoId === id);
   return other ? `Promo ID ${id} is already used by another promotion.` : '';
 }

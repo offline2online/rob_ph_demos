@@ -18,7 +18,6 @@ import { geom } from '../../js/fit-text.js';
 import { nowInStateOn, storeDate } from '../../js/hours.js';
 import { createSchedules } from './schedules.js';
 import { createOwnTemplates } from './own-templates.js';
-import { OWN_PROMO } from '../../js/own-rotation.js';
 
 const $ = (id) => document.getElementById(id);
 const pref = {
@@ -110,13 +109,6 @@ function content(id = S.dpTab) {
 }
 
 const previewCode = () => S.cur.storeCode || 'NEW';
-
-/** Location `ph`'s store as its screens have it, for the state of its schedules: its own data read from Personalisation
- *  Hub, else sample hours. Null when it cannot be worked out. */
-function storeOf(ph) {
-  const live = liveFor(ph), code = ph.storeCode || 'NEW';
-  try { return storeModel(M.campaignForPreview(live ? live.data : null, code, ph.name), M.renderConfig({ pharmacies: [{ ...ph, content: {} }], promotions: [], templates: [] })); } catch (e) { return null; }
-}
 
 function previewModel() {
   // The master template previews its ${Suburb} / ${StoreName} / ${Phone} tokens as written (M.previewPharmacy).
@@ -289,7 +281,7 @@ function setOrient(o) {
   orient = o; pref.set('orient', o);
   document.querySelectorAll('#orTabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.or === o));
   document.querySelector('.wrap').classList.toggle('isLand', o === 'landscape');
-  renderUrl(); if (own) own.refresh(); lastKey = '';
+  renderUrl(); lastKey = '';
   // A promotion-scenes promotion's copy fields edit the wording of the orientation shown (landscape: in-store).
   if (S.cur && S.promotions.length && !isHours() && !isOcc() && !isSale()) keepPlace('#dpBody', renderDp);
   requestAnimationFrame(() => { fit(); lastKey = ''; });
@@ -1077,12 +1069,8 @@ const ownOpen = () => !!(own && own.open);
 function renderOwnTemplates() {
   if (!own) {
     own = createOwnTemplates({
-      card: $('ownCard'), form: $('ownForm'), api, copyText,
-      info: () => (S.cur && S.cur.id && !S.cur.isMaster ? {
-        pharmacyId: S.cur.id, sampleHours: !liveFor(S.cur), store: () => storeOf(S.cur),
-        // One standing campaign, set up by an administrator.
-        campaignUrl: me && me.admin === true && !S.lock ? M.templateUrl(screenPage(), OWN_PROMO, orient) : '',
-      } : null),
+      card: $('ownCard'), form: $('ownForm'), api,
+      info: () => (S.cur && S.cur.id && !S.cur.isMaster ? { pharmacyId: S.cur.id } : null),
       services: () => M.filterServices(S.services, { mine: false, type: M.typeIdOf(S.cur) }),
       onChange: (what) => {
         ver++;
@@ -1428,7 +1416,7 @@ function readDevice(id) {
   return p;
 }
 
-function liveChanged() { ver++; lastKey = ''; if (schedules) schedules.drawState(); if (own) own.drawStates(); renderDevInfo(); renderTokens(); renderPill(); applyLocks(); renderLogo(); }
+function liveChanged() { ver++; lastKey = ''; if (schedules) schedules.drawState(); renderDevInfo(); renderTokens(); renderPill(); applyLocks(); renderLogo(); }
 
 /** Read the saved device's store data again (a pharmacy picked, or Check). */
 async function refreshLive(ph) {
@@ -2047,7 +2035,7 @@ async function main() {
     else showBlocked('The editor could not load', e.message, { signOut: session.signOut });
     return;
   }
-  const [pharmacies, promotions, templates, services, types] = await Promise.all([api.listPharmacies(), api.listPromotions(), api.listTemplates(), api.listServices(), api.listBusinessTypes(), loadSample(), reloadOwn()]);
+  const [pharmacies, promotions, templates, services, types] = await Promise.all([api.listPharmacies(), api.listPromotions(), api.listTemplates(), api.listServices(), api.listBusinessTypes(), loadSample()]);
   S.pharmacies = pharmacies; S.promotions = M.orderPromotions(promotions); S.templates = templates; S.services = services; S.types = types;
   S.dpTab = S.promotions[0] && S.promotions[0].id;
   // Pharmacy view: admin/?store=<store code> (or ?storeCode=) opens the editor locked to that one pharmacy.
@@ -2118,25 +2106,11 @@ function openOverview(only = null) {
     promotions: () => S.promotions,
     templates: () => S.templates,
     iconOf: tabIcon,
-    onLoad: () => Promise.all([reloadStates(), reloadOwn()]).then(readClocks),
+    onLoad: reloadStates,
     onSetState: savePromotionState,
-    onEdit: (storeId, promotionId, templateId) => openEditor(storeId, promotionId, templateId).catch(Save.fail),
-    ownTemplates: (s) => (ownAll.find((x) => x.pharmacyId === s.id) || { templates: [] }).templates,
-    storeOf,
+    onEdit: (storeId, promotionId) => openEditor(storeId, promotionId).catch(Save.fail),
   });
   showOverview();
-  readClocks();
-}
-
-/** Every location's own templates and what each has on its screens. */
-let ownAll = [];
-async function reloadOwn() { ownAll = await api.listAllOwnTemplates(); }
-/** A schedule runs on the store's own clock and hours: read them, once, for the locations that have one launched. */
-function readClocks() {
-  for (const { pharmacyId, templates } of ownAll) {
-    const ph = S.pharmacies.find((p) => p.id === pharmacyId);
-    if (ph && ph.device && !liveFor(ph) && templates.some((t) => t.launch && t.schedules.length)) readDevice(ph.device).then((r) => { if (r.ok) overview.drawStates(); });
-  }
 }
 
 /** The stores as they are now on the server: their switches and names, stores added or deleted elsewhere. An answer
@@ -2166,8 +2140,8 @@ function showOverview() {
   scrollTo(0, 0);
 }
 
-/** The editor, on a store's promotion or own template (Edit) or as it was last (Manage templates). */
-async function openEditor(storeId, promotionId, templateId) {
+/** The editor, on a store's promotion (Edit) or as it was last (Manage templates). */
+async function openEditor(storeId, promotionId) {
   overview.hide();
   document.title = $('pageTitle').textContent = S.lock ? 'Display Promotions' : 'Pharmacy Screen Template';
   $('ovInfo').hidden = true; $('ovBack').hidden = false;
@@ -2181,10 +2155,6 @@ async function openEditor(storeId, promotionId, templateId) {
   if (promotionId && S.promotions.some((p) => p.id === promotionId)) {
     if ($('contentView').hidden) $('setBtn').click(); // left on Settings
     selectPromo(promotionId);
-  }
-  if (templateId && own) {
-    if ($('contentView').hidden) $('setBtn').click();
-    await own.openTemplate(templateId);
   }
   renderActiveSwitch(); // it may have changed on the overview
   requestAnimationFrame(() => { fit(); lastKey = ''; });

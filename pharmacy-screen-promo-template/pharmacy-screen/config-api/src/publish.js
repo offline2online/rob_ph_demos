@@ -15,9 +15,6 @@ const { masterFor, typeIdOf, typeOf, DEFAULT_TYPE } = require("./business-types"
 const { PH_CORE, canHaveSchedules, publicSchedule } = require("./schedules/contract");
 
 const PUBLISHED_SCHEMA_VERSION = 1;
-// The standing campaign that plays the templates a location launched itself (promo=own, js/own-rotation.js). Never a
-// promotion's promo ID.
-const OWN_PROMO_ID = "own";
 
 function mediaUrl(m) {
   return m && typeof m.url === "string" ? m.url : null;
@@ -78,23 +75,11 @@ function schedulesOf(p, set) {
   return set.schedules && set.schedules.length ? { schedules: set.schedules.map(publicSchedule) } : {};
 }
 
-// The templates this location launched (src/own-templates.js), in the order it launched them, for promo=own: the copy made
-// at launch, never the draft. Its design holds only what normaliseDesign() lets through. Schedules as for a promotion.
-function ownOf(launches, scheduleSets) {
-  if (!launches || !launches.length) return {};
-  return {
-    own: launches.map((l) => {
-      const set = scheduleSets.find((x) => x.templateId === l.id);
-      return { id: l.id, orientations: l.orientations, design: l.design, ...(set && set.schedules && set.schedules.length ? { schedules: set.schedules.map(publicSchedule) } : {}) };
-    }),
-  };
-}
-
 // pharmacy: a stored pharmacy record (with id); promotions: every promotion
 // (with id); templates: every custom template (with id). Returns the public
 // document for pharmacy.storeCode. scheduleSets: this pharmacy's own schedules,
-// one record per template (src/schedules/). launches: its own templates on its screens (ownOf).
-function buildScreenConfig(pharmacy, promotions, templates, publishedAt, scheduleSets = [], launches = []) {
+// one record per template (src/schedules/).
+function buildScreenConfig(pharmacy, promotions, templates, publishedAt, scheduleSets = []) {
   const templatesById = new Map(templates.map((t) => [t.id, t]));
   const content = pharmacy.content || {};
   const detached = pharmacy.detached || {};
@@ -132,9 +117,8 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt, schedul
     // Token values set by hand on the pharmacy (Admin → Settings → Tokens): text only, by name.
     ...(tokensOf(pharmacy) ? { tokens: tokensOf(pharmacy) } : {}),
     promotions: promos,
-    ...ownOf(launches, scheduleSets),
     publishedAt,
   };
 }
 
-module.exports = { buildScreenConfig, publishedSeason, PUBLISHED_SCHEMA_VERSION, OWN_PROMO_ID };
+module.exports = { buildScreenConfig, publishedSeason, PUBLISHED_SCHEMA_VERSION };
