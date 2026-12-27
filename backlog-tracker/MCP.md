@@ -192,7 +192,7 @@ mis-edited collection can never lock everyone out.
 
 ## What the agent can and can't do
 
-**Can — read:** `whoami`, `get_pipeline_health`, `list_projects`, `list_backlog_items`,
+**Can — read:** `whoami`, `get_pipeline_health`, `get_flow_metrics`, `list_projects`, `list_backlog_items`,
 `list_ace_opportunities`, `get_ace_opportunity` (AWS ACE opportunities, see "AWS ACE opportunities over MCP"),
 `get_backlog_item`, `get_ready_for_testing_board`,
 `get_approved_for_deployment_board`, `get_project_docs`,
@@ -328,6 +328,18 @@ of the tickets it names is cleared. `get_backlog_item` returns `releaseFix`.
 release, or send the refused ticket back. See `REQUIREMENTS.md` → "A fix for the
 closing release".
 
+### Where the time goes: `get_flow_metrics`
+
+ZLGjnoYj8TVAQkIzn6Qz, 27 Dec 2026. Read-only, viewers too; optional `projectId`, and `weeks`
+of trend, 1 to 12, default 6. It returns the
+board's Flow page for the last 7 days: `all`, `standard` and `complex` (`built`,
+`withinTarget`, `missed`, `buildMinutes`, `queueMinutes`, `leadMinutes` and `cycleMinutes`
+as `{median, p90}`, `firstPassYieldPercent`, `reworkRatePercent`); `stages` (hours, median and
+`waitsOn`), `slowest` and `slowestBuild` (before Ready for Testing); `missed`, each ticket over
+the 60 minute target with `why`; `missedBecause`; `rework` by cause; and `trend`. Every time
+carries Sydney's offset. `get_backlog_item`'s `flow` is one ticket's stages. Definitions:
+REQUIREMENTS.md → "Ticket flow".
+
 ### Staff Kanban: criteria, attachments, bulk upload, API contracts
 
 **Acceptance criteria — `acceptanceCriteria` and `kanban_check_criteria`.** A ticket has a checklist of up to 50 items of at most 500 characters. `kanban_create_task` and `kanban_update_task` take `acceptanceCriteria` as an array of strings or `{text, done}` (an update replaces the list, and an item whose text is unchanged keeps its id and its tick unless you give `done`; `[]` clears it). `kanban_get_task` returns `acceptanceCriteria: [{id, text, done}]` and the list and get results carry `criteriaTotal` / `criteriaDone`. `kanban_check_criteria` (`key`, `ids`, `done`) ticks or unticks items by id without resending the list, in one transaction, and returns the new counts; an unknown id is refused and nothing is written. Each add, edit, removal, tick and untick writes an activity line. More than 50 items, an empty item or one over 500 characters is refused. The board shows the checklist in the ticket's modal and "AC n/m" on the card; the card (`kanbanCards`) carries the counts only. Storage detail: the checklist is saved as strings `<id>\t<0|1>\t<text>` so `firestore.rules` can check it whole (KB-TASK-12).
@@ -377,7 +389,7 @@ train's state line (what it waits for, on whom), `stuckReason`,
 every ticket or train waiting on a person (`waitingOn` tester, approver or
 decision) or past its threshold, and Routines not starting (`kind: "routine"`), oldest first, each with `id`, `line`,
 `waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy); and
-`reworkLast7Days` (send-backs, rework by cause). Every
+`reworkLast7Days` and `flowLast7Days` (the week). Every
 `list_backlog_items` summary also carries `state`, `stateLine`, `waitingOn`
 (`nobody`, `tester`, `approver`, `decision`, `automation`, `another ticket`,
 `another project`), `ageHours` (time in that state) and `overdue`. The lines
@@ -787,9 +799,9 @@ logged to `mcpAuditLog` under the caller's email.**
   first").
   `category` is one of the board's
   failure categories, default `Other`. **`cause` is required** (23 Dec 2026):
-  `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-conflict` or
-  `unrelated-test`; a call without one is refused, listing the five. The last
-  two are recorded uncounted. `get_pipeline_health` returns the last 7 days'
+  `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-unclear`,
+  `ticket-conflict`, `unrelated-test` or `pipeline-fault`; without one it is
+  refused. The last three are uncounted. `get_pipeline_health` returns the last 7 days'
   send-backs and rework by cause as `reworkLast7Days` (REQUIREMENTS.md →
   "Send-back causes and the rework log"). It refuses the whole call if a ticket
   is in neither column, already marked for revert, needs no deployment, or its

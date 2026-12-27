@@ -119,7 +119,7 @@ async function test(name, fn) {
   });
   process.chdir(home);
 
-  await test("boardApi refuses a review kick-back without a cause, naming the five, and passes the rest on", async () => {
+  await test("boardApi refuses any send-back without a cause, naming them, and passes the rest on", async () => {
     const boardApi = loadBoardApi();
     const docs = "/v1/projects/backlog-tracker-e4ed2/databases/(default)/documents";
     const call = async (method, p, body) => {
@@ -132,7 +132,7 @@ async function test(name, fn) {
     const reason = (r) => ({ fields: fields({ lastFailureReason: r }) });
     const commit = (r) => ({ writes: [{ update: { name: `${docs.slice(4)}/backlogItems/c1`, ...reason(r) } }] });
     const { CAUSE_KEYS } = require("../functions/rework-log.js");
-    for (const r of [{ action: "review-kickback", text: "x" }, { action: "review-kickback", cause: "bad" }]) {
+    for (const r of [{ action: "review-kickback", text: "x" }, { action: "review-kickback", cause: "bad" }, { action: "failed-testing" }, { text: "x" }]) {
       for (const [method, p, body] of [["PATCH", "/backlogItems/c1", reason(r)], ["POST", ":commit", commit(r)]]) {
         const got = await call(method, p, body);
         assert.deepStrictEqual([got.status, got.sent], [400, 0], `${method} ${JSON.stringify(r)}`);
@@ -140,7 +140,7 @@ async function test(name, fn) {
       }
     }
     const ok = { action: "review-kickback", cause: "docs-wrong" };
-    for (const [method, p, body] of [["PATCH", "/backlogItems/c1", reason(ok)], ["POST", ":commit", commit(ok)], ["PATCH", "/backlogItems/c1", reason({ action: "failed-testing" })], ["PATCH", "/backlogItems/c1", reason(null)], ["GET", "/backlogItems/c1", undefined]]) {
+    for (const [method, p, body] of [["PATCH", "/backlogItems/c1", reason(ok)], ["POST", ":commit", commit(ok)], ["PATCH", "/backlogItems/c1", reason({ action: "failed-testing", cause: "ticket-unclear" })], ["PATCH", "/backlogItems/c1", reason(null)], ["GET", "/backlogItems/c1", undefined]]) {
       assert.deepStrictEqual(await call(method, p, body).then((g) => [g.status, g.sent]), [200, 1], `${method} ${p}`);
     }
   });

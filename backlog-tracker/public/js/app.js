@@ -29,10 +29,13 @@ import { clearFirestoreLocalCache } from "./local-cache.js";
 import { INTAKE_SECTIONS, missingSections, applyAnswers } from "./ticket-intake.js";
 import { FAILED_TESTING_CHOICES, DEFAULT_FAILED_TESTING_CHOICE, sendBackFields, followUpWrites } from "./follow-up.js";
 import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js";
+import { CAUSES, CATEGORY_CAUSES, formatMinutes } from "./rework-log.js";
+import { flowReport } from "./flow-metrics.js";
+import { ticketFlowHTML, flowTilesHTML, flowGroupsHTML, flowStagesHTML, flowTrendHTML, flowSectionTitle } from "./flow-view.js";
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock } from "./card-state.js";
+import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock, sydneyTime } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
@@ -350,6 +353,8 @@ function openDialog({ title, message, fields, okLabel, cancelLabel, danger, show
     dialogOkBtn.classList.toggle("btn-danger", !!danger);
     dialogOkBtn.classList.toggle("btn-primary", !danger);
     const gate = requireText ? dialogFieldsEl.querySelector(".dialog-field-input") : null;
+    dialogFieldList = fields || [];
+    wireDialogFields();
     const syncGate = () => { dialogOkBtn.disabled = !!gate && gate.value !== requireText; };
     if (gate) gate.addEventListener("input", syncGate);
     syncGate();
@@ -365,7 +370,46 @@ function submitDialog() {
   if (!fieldEls.length) { closeDialogWith(true); return; }
   const result = {};
   fieldEls.forEach((el) => { result[el.dataset.fieldId] = el.type === "checkbox" ? el.checked : el.value; });
+  if (!dialogFieldsOk(result)) return;
   closeDialogWith(result);
+}
+// Optional on a field: `problem(value, result)` says what is wrong with its answer ("" for
+// nothing), and OK then keeps the dialog open and says it under the field; `fills: {id, with}`
+// sets another field from this one's value; `showWhen(result)` hides one that does not apply.
+let dialogFieldList = [];
+const dialogValues = () => Object.fromEntries([...dialogFieldsEl.querySelectorAll(".dialog-field-input")].map((el) => [el.dataset.fieldId, el.type === "checkbox" ? el.checked : el.value]));
+const dialogFieldEl = (id) => dialogFieldsEl.querySelector(`[data-field-id="${id}"]`);
+function wireDialogFields() {
+  const show = () => { const r = dialogValues(); for (const f of dialogFieldList) if (f.showWhen) dialogFieldEl(f.id).parentElement.hidden = !f.showWhen(r); };
+  for (const f of dialogFieldList) {
+    const el = dialogFieldEl(f.id);
+    el.addEventListener(f.type === "select" ? "change" : "input", () => {
+      if (f.fills) { dialogFieldEl(f.fills.id).value = f.fills.with[el.value] || ""; if (el.value) setDialogProblem(f.fills.id, ""); }
+      setDialogProblem(f.id, "");
+      show();
+    });
+  }
+  show();
+}
+function setDialogProblem(id, message) {
+  const el = dialogFieldEl(id), was = el.parentElement.querySelector(".dialog-field-error");
+  if (was) was.remove();
+  el.toggleAttribute("aria-invalid", !!message);
+  if (!message) return;
+  const p = document.createElement("p");
+  p.className = "dialog-field-error"; p.setAttribute("role", "alert"); p.textContent = message;
+  el.parentElement.append(p);
+}
+function dialogFieldsOk(result) {
+  let first = null;
+  for (const f of dialogFieldList) {
+    if (!f.problem) continue;
+    const message = f.problem(result[f.id], result);
+    setDialogProblem(f.id, message);
+    if (message && !first) first = f.id;
+  }
+  if (first) dialogFieldEl(first).focus();
+  return !first;
 }
 dialogOkBtn.addEventListener("click", submitDialog);
 dialogCancelBtn.addEventListener("click", () => closeDialogWith(null));
@@ -608,6 +652,8 @@ let archiveProjectId = null;
 // every project) and view ("loops" or "retested") — see openTestingLoopsPage.
 let testingLoopsProjectId = null;
 let testingLoopsView = "loops";
+// The Flow page's project: null when closed, TESTING_LOOPS_ALL for every project.
+let flowProjectId = null;
 // The Builds by model page's project (null when closed) — see openBuildsByModelPage.
 let buildsByModelProjectId = null;
 let archiveSort = { field: "date", dir: "desc" };
@@ -756,6 +802,7 @@ function closeAllSubPages() {
   if (deniedPage) deniedPage.hidden = true;
   closeArchivePage();
   closeTestingLoopsPage();
+  closeFlowPage();
   closeBuildsByModelPage();
   closeArchivedProjectsPage();
   closeDocsPage();
@@ -1940,6 +1987,9 @@ function optionsMenuHTML(project) {
     </button>
     <button type="button" class="options-menu-item project-loops-btn" data-project-id="${escapeHTML(pid)}">
       Testing loops
+    </button>
+    <button type="button" class="options-menu-item project-flow-btn" data-project-id="${escapeHTML(pid)}">
+      Flow
     </button>
     <button type="button" class="options-menu-item project-models-btn" data-project-id="${escapeHTML(pid)}">
       Builds by model
@@ -4284,13 +4334,15 @@ function scheduleArchivedRefresh() {
 // never touches the cache. The SDK read stays only as the fallback for a
 // failed REST call (offline, or the test harness, which refuses REST).
 let archivedLoading = null;
+// What the Flow and Testing loops pages read of a ticket that has shipped, beyond what a card draws.
+const FLOW_FIELDS = ["stages", "sendBacks", "sendBackCount", "countedSendBacks", "testRound", "buildCount", "reworkMinutes", "statusEnteredAt", "model", "modelEscalatedAt", "preflight.model", "lastFire.requestedAt", "lastFire.at", "lastFire.status"];
 async function fetchArchivedItems() {
   if (SCOPED_BOARD) return archivedItems;
   try {
     const docs = await restRunQuery({
       from: [{ collectionId: "backlogItems" }],
       where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "archived" } } },
-      select: { fields: BACKLOG_ITEM_RENDER_FIELDS.map((f) => ({ fieldPath: f })) },
+      select: { fields: [...BACKLOG_ITEM_RENDER_FIELDS, ...FLOW_FIELDS].map((f) => ({ fieldPath: f })) },
     });
     return docs.map((d) => ({ id: d.name.split("/").pop(), ...restFields(d.fields) }));
   } catch (err) {
@@ -4307,6 +4359,7 @@ function loadArchivedItems() {
     render();
     if (archiveProjectId) renderArchivePage();
     if (testingLoopsProjectId) renderTestingLoopsPage();
+    if (flowProjectId) renderFlowPage();
     if (buildsByModelProjectId) renderBuildsByModelPage();
     if (archivedProjectsPage && !archivedProjectsPage.hidden) renderArchivedProjectsPage();
     if (typeof faqRevisionReviewPage !== "undefined" && faqRevisionReviewPage && !faqRevisionReviewPage.hidden) renderFaqRevisionReviewPage();
@@ -4470,6 +4523,7 @@ watchItems((snap, scopedRows) => {
   render();
   if (archiveProjectId) renderArchivePage();
   if (testingLoopsProjectId) renderTestingLoopsPage();
+    if (flowProjectId) renderFlowPage();
   if (buildsByModelProjectId) renderBuildsByModelPage();
   if (archivedProjectsPage && !archivedProjectsPage.hidden) renderArchivedProjectsPage();
   // The review page's "goes live when…" hint tracks the source tickets' status.
@@ -4828,6 +4882,19 @@ async function withWriteLock(key, fn) {
   try { await fn(); } finally { writesInFlight.delete(key); }
 }
 
+// What both send-back dialogs ask. Nothing goes back without a cause (ZLGjnoYj8TVAQkIzn6Qz):
+// the kind of miss fills it in, except "Other", and the person may change it.
+const CHOOSE_ONE = { value: "", label: "Choose one" };
+const CAUSE_FOR = { ...CATEGORY_CAUSES, Other: "" };
+function sendBackReasonFields(when = () => true) {
+  const need = (message) => (value, result) => (when(result) && !String(value || "").trim() ? message : "");
+  return [
+    { id: "category", label: "What kind of miss was this?", type: "select", options: [CHOOSE_ONE, ...FAILURE_REASON_CATEGORIES], problem: need("Choose what kind of miss this was."), fills: { id: "cause", with: CAUSE_FOR }, showWhen: when },
+    { id: "cause", label: "Cause", type: "select", options: [CHOOSE_ONE, ...CAUSES.map((c) => ({ value: c.key, label: c.label }))], problem: need("Choose a cause. A ticket is not sent back without one."), showWhen: when },
+    { id: "text", label: "Details", multiline: true, rows: 4, problem: (value) => (String(value || "").trim() ? "" : "Say what happened.") },
+  ];
+}
+
 async function failTesting(id) {
   const item = items.find((i) => i.id === id);
   if (!item || item.status !== "ready-for-testing") return;
@@ -4853,18 +4920,15 @@ async function failTestingNow(id, item) {
         { value: FAILED_TESTING_CHOICES.SEND_BACK, label: "Something's wrong — send it back" },
         { value: FAILED_TESTING_CHOICES.FOLLOW_UP, label: "It works, but I want something more" },
       ] },
-      { id: "category", label: "What kind of miss was this? (send it back only)", type: "select", options: FAILURE_REASON_CATEGORIES },
-      { id: "text", label: "Details", multiline: true, rows: 4 },
+      ...sendBackReasonFields((r) => r.choice === FAILED_TESTING_CHOICES.SEND_BACK),
     ],
     okLabel: "Failed testing",
   });
   if (result === null) return;
-  const trimmed = (result.text || "").trim();
-  if (!trimmed) return;
+  const trimmed = result.text.trim();
   if (result.choice === FAILED_TESTING_CHOICES.FOLLOW_UP) return fileFollowUp(item, trimmed);
-  const category = result.category || FAILURE_REASON_CATEGORIES[FAILURE_REASON_CATEGORIES.length - 1];
   const at = new Date();
-  const send = sendBackFields({ category, text: trimmed, at, who: (auth.currentUser && auth.currentUser.email) || "" });
+  const send = sendBackFields({ category: result.category, cause: result.cause, text: trimmed, at, who: (auth.currentUser && auth.currentUser.email) || "" });
   await updateDoc(doc(db, "backlogItems", id), {
     status: send.status,
     revertRequested: send.revertRequested,
@@ -4977,16 +5041,11 @@ async function ejectFromTrainNow(id, item) {
   const result = await showFieldDialog({
     title: "Eject from train",
     message: "Why eject this from the train? This reverts its commits off the branch and sends it back to Backlog so the rest of the train's tickets can still reach Deploy to Main — the existing PR/branch history stay linked, so a fresh Ready for Dev sweep re-patches it rather than starting over.",
-    fields: [
-      { id: "category", label: "What kind of miss was this?", type: "select", options: FAILURE_REASON_CATEGORIES },
-      { id: "text", label: "Details", multiline: true, rows: 4 },
-    ],
+    fields: sendBackReasonFields(),
     okLabel: "Eject from train",
   });
   if (result === null) return;
-  const trimmed = (result.text || "").trim();
-  if (!trimmed) return;
-  const category = result.category || FAILURE_REASON_CATEGORIES[FAILURE_REASON_CATEGORIES.length - 1];
+  const { category, cause } = result, trimmed = result.text.trim();
   await updateDoc(doc(db, "backlogItems", id), {
     status: "backlog",
     // Same hand-off failTesting uses — see processRevertFromTrain in
@@ -4995,7 +5054,7 @@ async function ejectFromTrainNow(id, item) {
     // the notes/board history); nothing in the automation branches on it.
     revertRequested: true,
     ejectedFromTrain: true,
-    lastFailureReason: { category, text: trimmed, action: "ejected-from-train", at: new Date(), ...(auth.currentUser && auth.currentUser.email ? { who: auth.currentUser.email } : {}) },
+    lastFailureReason: { category, cause, text: trimmed, action: "ejected-from-train", at: new Date(), ...(auth.currentUser && auth.currentUser.email ? { who: auth.currentUser.email } : {}) },
     notes: arrayUnion({ author: "viewer", text: `Ejected from train [${category}]: ${trimmed}`, at: new Date() }),
     updatedAt: serverTimestamp(),
   });
@@ -6102,6 +6161,8 @@ projectsRoot.addEventListener("click", async (e) => {
   if (archiveNavBtn) { closeAllOptionMenus(); openArchivePage(archiveNavBtn.dataset.projectId); return; }
   const loopsNavBtn = e.target.closest(".project-loops-btn");
   if (loopsNavBtn) { closeAllOptionMenus(); openTestingLoopsPage(loopsNavBtn.dataset.projectId); return; }
+  const flowNavBtn = e.target.closest(".project-flow-btn");
+  if (flowNavBtn) { closeAllOptionMenus(); openFlowPage(flowNavBtn.dataset.projectId); return; }
   const modelsNavBtn = e.target.closest(".project-models-btn");
   if (modelsNavBtn) { closeAllOptionMenus(); openBuildsByModelPage(modelsNavBtn.dataset.projectId); return; }
   const docsNavBtn = e.target.closest(".project-docs-btn");
@@ -6387,7 +6448,21 @@ function renderEiNotes() {
   // sent back and why (rejection-summary.js), so nobody reads every comment
   // to find out.
   document.getElementById("ei-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  renderTicketFlow("ei-flow", item);
   document.getElementById("ei-standing").innerHTML = ticketStandingHTML(item);
+}
+// Its time in each stage (flow-view.js), in both ticket dialogs. The ticket whose list
+// is open stays open through a redraw; another ticket's starts closed.
+let ticketFlowOpenId = null;
+function renderTicketFlow(boxId, item) {
+  const box = document.getElementById(boxId);
+  box.innerHTML = ticketFlowHTML(item, { expanded: !!item && ticketFlowOpenId === item.id });
+  const toggle = box.querySelector(".flow-toggle");
+  if (toggle) toggle.addEventListener("click", () => {
+    ticketFlowOpenId = ticketFlowOpenId === item.id ? null : item.id;
+    renderTicketFlow(boxId, item);
+    box.querySelector(".flow-toggle").focus();
+  });
 }
 // Where the ticket stands, first thing above its comments (9Gxdfdteegh4JzjnJ1La).
 function ticketStandingHTML(item) {
@@ -6878,6 +6953,7 @@ function renderQcNotes() {
     ? notes.slice().reverse().map(eiNoteRowHTML).join("")
     : '<p class="interface-row-empty">No comments yet.</p>';
   document.getElementById("qc-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  renderTicketFlow("qc-flow", item);
   document.getElementById("qc-standing").innerHTML = ticketStandingHTML(item);
   // The count in the title is read from the same array the card's badge
   // counts, so the two can't disagree.
@@ -8110,6 +8186,80 @@ function renderTestingLoopsPage() {
   document.getElementById("testing-loops-count").textContent = `${rows.length} ticket${rows.length === 1 ? "" : "s"}`;
   document.getElementById("testing-loops-week").innerHTML = weeklyReworkHTML(scoped);
   getTestingLoopsList().setRows(rows);
+}
+
+// ── Flow page (project ⋮ menu; ZLGjnoYj8TVAQkIzn6Qz) ─────────────────────
+// Read-only: Ready for Dev to Ready for Testing against the 1 hour target, the time in
+// each stage, the tickets that missed it, rework by cause and the weeks before. The
+// figures are flow-metrics.js's, the same get_flow_metrics returns over MCP. Routed:
+// "#flow" for every project, "#flow/<projectId>" for one.
+let flowMissedList = null;
+let flowReady = false; // the shipped tickets are in
+const FLOW_ROUTE = /^#flow(?:\/([^?/]+))?$/;
+function openFlowPage(pid) {
+  closeAllSubPages();
+  flowProjectId = pid || TESTING_LOOPS_ALL;
+  if (!flowReady) ensureArchivedItems().then(() => { flowReady = true; renderFlowPage(); });
+  document.getElementById("projects-root").hidden = true;
+  document.getElementById("board-page-header").hidden = true;
+  document.getElementById("flow-page").hidden = false;
+  setRouteHash(flowProjectId === TESTING_LOOPS_ALL ? "#flow" : `#flow/${encodeURIComponent(flowProjectId)}`, { replace: true });
+  updateTopbarTitle();
+  renderFlowPage();
+}
+function openFlowRouteFromHash(hash) {
+  if (!sectionAllowed("agent-board")) { showAccessDenied("agent-board"); return; }
+  const m = FLOW_ROUTE.exec(hash);
+  const pid = m[1] ? decodeURIComponent(m[1]) : TESTING_LOOPS_ALL;
+  if (document.getElementById("flow-page").hidden || flowProjectId !== pid) openFlowPage(pid);
+}
+function closeFlowPage() {
+  const page = document.getElementById("flow-page");
+  flowProjectId = null;
+  if (!page || page.hidden) return;
+  page.hidden = true;
+  document.getElementById("projects-root").hidden = false;
+  document.getElementById("board-page-header").hidden = false;
+}
+document.getElementById("flow-project").addEventListener("change", (e) => openFlowPage(e.target.value));
+function getFlowMissedList() {
+  const pad = (n) => String(n == null ? -1 : n).padStart(14, "0");
+  flowMissedList = flowMissedList || createDocsList(document.getElementById("flow-missed-grid"), {
+    id: "flow-missed", searchLabel: "Search title or cause", emptyText: "Every ticket built in the last 7 days made it within 1 hour.",
+    columns: [
+      { key: "title", header: "Ticket", flex: 1, minWidth: 220, text: (r) => `${r.title} ${projectName(r.projectId || GENERAL_PROJECT_ID)}`,
+        html: (r) => `<a class="archive-row-title" href="#item-${escapeHTML(r.id)}">${escapeHTML(r.title || r.id)}</a><p class="archive-row-desc">${flowProjectId === TESTING_LOOPS_ALL ? `${escapeHTML(projectName(r.projectId || GENERAL_PROJECT_ID))} · ` : ""}${r.complex ? "Complex" : "Standard"}${r.estimated ? " · estimated" : ""}</p>` },
+      { key: "minutes", header: "Ready for Dev → Testing", width: 190, text: (r) => pad(r.minutes), html: (r) => escapeHTML(formatMinutes(r.minutes)) },
+      { key: "why", header: "Took longest", flex: 1, minWidth: 220, text: (r) => r.why, html: (r) => `${escapeHTML(r.why)}${r.whyMinutes ? ` <span class="archive-row-desc">${escapeHTML(formatMinutes(r.whyMinutes))}</span>` : ""}` },
+      { key: "built", header: "Ready for Testing", width: 170, text: (r) => pad(r.builtAt), html: (r) => escapeHTML(sydneyTime(r.builtAt)) },
+    ],
+  });
+  return flowMissedList;
+}
+function renderFlowPage() {
+  if (!flowProjectId) return;
+  const all = flowProjectId === TESTING_LOOPS_ALL;
+  const select = document.getElementById("flow-project");
+  const options = [[TESTING_LOOPS_ALL, "All projects"], ...getRenderedProjects().map((p) => [p.id, p.name || p.id])];
+  if (!options.some(([id]) => id === flowProjectId)) options.push([flowProjectId, projectName(flowProjectId)]);
+  // Not while it is open: rebuilding the options would close it.
+  if (document.activeElement !== select || select.options.length !== options.length) select.innerHTML = options.map(([id, name]) => `<option value="${escapeHTML(id)}">${escapeHTML(name)}</option>`).join("");
+  select.value = flowProjectId;
+  document.getElementById("flow-missed-grid").hidden = !flowReady;
+  if (!flowReady) {
+    document.getElementById("flow-body").innerHTML = '<p class="flow-empty" role="status">Loading…</p>';
+    for (const id of ["flow-missed-title", "flow-tail"]) document.getElementById(id).innerHTML = "";
+    return;
+  }
+  const scoped = all ? allItems : allItems.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === flowProjectId);
+  const report = flowReport(scoped);
+  document.getElementById("flow-body").innerHTML = flowTilesHTML(report)
+    + flowSectionTitle("Ready for Dev to Ready for Testing", "groups") + flowGroupsHTML(report)
+    + flowSectionTitle("Time in each stage", "stages") + flowStagesHTML(report);
+  document.getElementById("flow-missed-title").innerHTML = flowSectionTitle("Over 1 hour", "missed");
+  getFlowMissedList().setRows(report.missed);
+  document.getElementById("flow-tail").innerHTML = flowSectionTitle("Rework by cause", "causes") + weeklyReworkHTML(scoped)
+    + flowSectionTitle("Week by week", "trend") + flowTrendHTML(report);
 }
 
 // ── Builds by model page (project ⋮ menu; Flow 8/9, CCPnRjXOH4YMsfy3C49r) ──
@@ -15245,6 +15395,7 @@ const ROUTE_TITLES = {
   "#concept-incubator": "Concept Incubator",
   "#staff-kanban": "Staff Kanban",
   "#testing-loops": "Retested tickets",
+  "#flow": "Flow",
   "#staff-kanban/report": "Release report",
   "#staff-kanban/settings": "Kanban settings",
 };
@@ -15412,6 +15563,7 @@ function applyRouteFromHash() {
   else if (hash.startsWith("#faq-article/")) openFaqArticleRouteFromHash(hash);
   else if (hash.startsWith("#docs/")) openDocsRouteFromHash(hash);
   else if (testingLoopsRoute(hash)) openTestingLoopsRouteFromHash(hash);
+  else if (FLOW_ROUTE.test(hash)) openFlowRouteFromHash(hash);
   else if (hash === "#staff-kanban" || hash.startsWith("#staff-kanban/") || hash.startsWith("#staff-kanban?")) openStaffKanbanRouteFromHash(hash);
   else if (conceptDetailId) closeConceptDetailPage();
   else if (docsOpenedByRoute && !docsPage.hidden) closeDocsPage();
@@ -15419,7 +15571,7 @@ function applyRouteFromHash() {
 }
 function anySubPageOpen() {
   const dash = document.getElementById("dashboard-page");
-  return !faqArticlesPage.hidden || !faqSettingsPage.hidden || !rolePage.hidden || !promotePage.hidden || !leadsPage.hidden || !prospectsPage.hidden || !funnelPage.hidden || !licencesPage.hidden || (supportPage && !supportPage.hidden) || (questionBankPage && !questionBankPage.hidden) || (documentationPage && !documentationPage.hidden) || (docReaderPage && !docReaderPage.hidden) || !faqArticleEditorPage.hidden || !skillsPage.hidden || !releasesPage.hidden || !conceptIncubatorPage.hidden || !staffKanbanPage.hidden || (dash && !dash.hidden);
+  return !faqArticlesPage.hidden || !faqSettingsPage.hidden || !rolePage.hidden || !promotePage.hidden || !leadsPage.hidden || !prospectsPage.hidden || !funnelPage.hidden || !licencesPage.hidden || (supportPage && !supportPage.hidden) || (questionBankPage && !questionBankPage.hidden) || (documentationPage && !documentationPage.hidden) || (docReaderPage && !docReaderPage.hidden) || !faqArticleEditorPage.hidden || !skillsPage.hidden || !releasesPage.hidden || !conceptIncubatorPage.hidden || !staffKanbanPage.hidden || (dash && !dash.hidden) || !!flowProjectId;
 }
 // popstate (back/forward) and hashchange (a typed-in or pasted #hash) both
 // need to re-sync the visible page — pushState/replaceState above never

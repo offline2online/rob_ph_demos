@@ -8,7 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, getDocs, collection, collectionGroup, setDoc, updateDoc, deleteDoc, serverTimestamp, writeBatch, arrayUnion } = require("firebase/firestore");
+const { doc, getDoc, getDocs, collection, collectionGroup, setDoc, updateDoc, deleteDoc, serverTimestamp, writeBatch, arrayUnion, deleteField } = require("firebase/firestore");
 
 const RULES = fs.readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8");
 
@@ -213,7 +213,7 @@ async function main() {
   await check("Editor can rename a project", "allow", () =>
     setDoc(doc(as(HUMAN), "projects/p1"), { name: "Renamed" }, { merge: true }));
   await check("Editor can reject a ticket (revertRequested)", "allow", () =>
-    setDoc(doc(as(HUMAN), "backlogItems/i1"), { status: "backlog", revertRequested: true }, { merge: true }));
+    setDoc(doc(as(HUMAN), "backlogItems/i1"), { status: "backlog", revertRequested: true, lastFailureReason: { category: "Other", cause: "code-wrong", text: "x" } }, { merge: true }));
   await check("Editor can read the board", "allow", () => getDoc(doc(as(HUMAN), "projects/p1")));
   // The owner is the claim, not the address: the same address with no claim
   // and no consoleUsers row is nobody.
@@ -815,7 +815,7 @@ async function main() {
   await check("A human editor can still edit a ticket's title/desc/category", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iLive"), { title: "Renamed", category: "HQ Admin" }, { merge: true }));
   await check("A human editor can still fail testing (revertRequested + status)", "allow", () =>
-    setDoc(doc(as(MEMBER), "backlogItems/i1"), { status: "backlog", revertRequested: true, lastFailureReason: { category: "bug" } }, { merge: true }));
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { status: "backlog", revertRequested: true, lastFailureReason: { category: "bug", cause: "code-wrong" } }, { merge: true }));
   await check("A human editor can file a follow-up", "allow", async () => {
     const db = as(MEMBER);
     const note = { author: "sam@ph.example", text: "Follow-up", at: new Date() };
@@ -1080,7 +1080,21 @@ async function main() {
   await check("A review kick-back with a cause saves", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({ cause: "docs-wrong", causes: ["docs-wrong"] }), { merge: true }));
   await check("The automation user can still edit a card that was kicked back", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { testSummary: "y" }, { merge: true }));
   await check("A human editor's Failed testing reason (with who) still saves", "allow", () =>
-    setDoc(doc(as(MEMBER), "backlogItems/i1"), { lastFailureReason: { category: "Other", text: "broken", action: "failed-testing", at: new Date(), who: "member@example.com" } }, { merge: true }));
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { lastFailureReason: { category: "Other", cause: "ticket-unclear", text: "broken", action: "failed-testing", at: new Date(), who: "member@example.com" } }, { merge: true }));
+  // Every send-back names its cause, whoever writes it (ZLGjnoYj8TVAQkIzn6Qz).
+  for (const [name, who] of [["A human editor", MEMBER], ["An admin", TEAM_ADMIN], ["A session", BOT]]) {
+    const from = (status) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "backlogItems/i1"), { status }, { merge: true }));
+    const back = (reason) => setDoc(doc(as(who), "backlogItems/i1"), { status: "backlog", revertRequested: true, ...(reason === undefined ? {} : { lastFailureReason: reason }) }, { merge: true });
+    for (const status of ["ready-for-testing", "ready-to-publish"]) {
+      await from(status);
+      await check(`${name} CANNOT send a ${status} ticket back without a cause`, "deny", () => back({ category: "Other", text: "broken", action: "failed-testing", cause: deleteField() }));
+      await check(`...nor with a cause off the list`, "deny", () => back({ category: "Other", text: "broken", cause: "bad luck" }));
+      await check(`...nor with no reason at all`, "deny", () => back(undefined));
+      await check(`...nor by clearing the reason`, "deny", () => back(null));
+    }
+    await check(`${name} can with one`, "allow", () => back({ category: "Other", text: "broken", action: "failed-testing", cause: "pipeline-fault" }));
+    if (who !== BOT) await check(`${name} CANNOT write a ticket's stage timings`, "deny", () => setDoc(doc(as(who), "backlogItems/i1"), { stages: [{ stage: "testing", at: "2026-12-27T00:00:00.000Z" }] }, { merge: true }));
+  }
   await check("A human editor can still edit a card that carries a testing round", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { title: "Edited in round 2" }, { merge: true }));
   // Build order (14 Nov 2026): a person sets "Builds after" (dependsOnItemIds);
@@ -1137,7 +1151,7 @@ async function main() {
   await check("The routed approver cannot edit the ticket's description", "deny", () =>
     setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { desc: "changed" }, { merge: true }));
   await check("The routed approver may send it back (Failed testing)", "allow", () =>
-    setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text: "x" } }, { merge: true }));
+    setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", cause: "code-wrong", text: "x" } }, { merge: true }));
   await check("A browser cannot write routedApproverEmail", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iUnrouted"), { routedApproverEmail: "sam@ph.example" }, { merge: true }));
   await check("The owner cannot un-flag Needs product owner test once it left Backlog", "deny", () =>
@@ -1475,7 +1489,7 @@ async function main() {
     edit: ["backlog", () => ({ title: "New title", desc: "New words", type: "bug", category: "Rules", updatedAt: serverTimestamp() })],
     "comment on": ["ready-for-testing", () => ({ notes: aNote(), updatedAt: serverTimestamp() })],
     approve: ["ready-for-testing", (who) => ({ status: "ready-to-publish", approvedByEmail: who.claims.email, approvedAt: serverTimestamp(), updatedAt: serverTimestamp() })],
-    fail: ["ready-for-testing", () => ({ status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text: "broken", action: "failed-testing" }, notes: aNote(), updatedAt: serverTimestamp() })],
+    fail: ["ready-for-testing", () => ({ status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", cause: "code-wrong", text: "broken", action: "failed-testing" }, notes: aNote(), updatedAt: serverTimestamp() })],
     schedule: ["backlog", (who) => ({ scheduledBuildAt: new Date(), scheduledBuildBy: who.claims.email, schedulePaused: false, updatedAt: serverTimestamp() })],
   };
   const writeFull = async (who, write, patch) => {

@@ -3612,12 +3612,12 @@ async function rpc(token, method, params, id = 1) {
     for (const id of ["mg1", "mg2"]) assert.strictEqual(env.store.col("backlogItems").get(id).status, "ready-to-publish");
   });
 
-  await test("fail_testing without a cause is refused, listing the five, and writes nothing", async () => {
+  await test("fail_testing without a cause is refused, listing them, and writes nothing", async () => {
     seedItem("nc1", { status: "ready-for-testing", deployCommit: "sha-nc1" });
     for (const extra of [{}, { category: "Other" }, { cause: "bad luck" }]) {
       const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["nc1"], reason: "x", ...extra });
       assert.strictEqual(res.body.result.isError, true, JSON.stringify(extra));
-      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "unrelated-test", "ticket-conflict"]) assert.ok(res.body.result.content[0].text.includes(c), c);
+      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-unclear", "ticket-conflict", "unrelated-test", "pipeline-fault"]) assert.ok(res.body.result.content[0].text.includes(c), c);
     }
     assert.strictEqual(env.store.col("backlogItems").get("nc1").status, "ready-for-testing");
   });
@@ -3632,6 +3632,26 @@ async function rpc(token, method, params, id = 1) {
     const docs = week.byCause.find((r) => r.cause === "docs-wrong");
     assert.deepStrictEqual([docs.sendBacks, docs.minutes, docs.hours], [2, 90, 1.5]);
     assert.deepStrictEqual([week.total.sendBacks, week.total.minutes], [2, 90]);
+  });
+
+  await test("get_flow_metrics, get_pipeline_health's flow and get_backlog_item's: where the time went, in Sydney time, for who may see it", async () => {
+    env.store.col("projects").set("flowproj", { name: "Flow Playground" });
+    const ago = (min) => new Date(Date.now() - min * 60000), stage = (s, min, more) => ({ stage: s, at: ago(min).toISOString(), ...more });
+    const put = (id, stages, more = {}) => env.store.col("backlogItems").set(id, { projectId: "flowproj", title: id, desc: "x", status: "ready-for-testing", createdAt: ago(900), statusEnteredAt: ago(5), stages, ...more });
+    put("fl-fast", [stage("backlog", 900), stage("starting", 200, { model: "standard" }), stage("building", 198), stage("testing", 160)]);
+    put("fl-slow", [stage("backlog", 900), stage("queued", 500), stage("starting", 200, { model: "advanced" }), stage("building", 198), stage("testing", 100)], { status: "archived", mergedAt: ago(5) });
+    const call = async (name, args, token = tokens.access_token) => JSON.parse((await rpc(token, "tools/call", { name, arguments: args })).body.result.content[0].text);
+    const out = await call("get_flow_metrics", { projectId: "flowproj", weeks: 2 });
+    assert.deepStrictEqual([out.all.built, out.all.missed, out.standard.buildMinutes.median, out.complex.buildMinutes.median], [2, 1, 40, 400], "an archived ticket counts");
+    assert.deepStrictEqual(out.missed.map((m) => [m.id, m.why]), [["fl-slow", "Queued behind another ticket"]]);
+    assert.strictEqual(out.trend.length, 2);
+    assert.ok(!/\dZ"/.test(JSON.stringify(out)), "no UTC time");
+    const health = await call("get_pipeline_health", { projectId: "flowproj" });
+    assert.deepStrictEqual(health.flowLast7Days, { targetMinutes: 60, medianMinutes: 220, p90Minutes: 400, missedTarget: 1, slowestStage: "Queued" });
+    const one = (await call("get_backlog_item", { itemId: "fl-slow" })).flow;
+    assert.deepStrictEqual([one.buildMinutes, one.complex, one.stages[1].stage, one.stages[1].waitedOn, one.stages[1].minutes], [400, true, "Queued", "automation", 300]);
+    for (const args of [{ weeks: 0 }, { weeks: 99 }, { projectId: "nope" }]) assert.strictEqual((await rpc(tokens.access_token, "tools/call", { name: "get_flow_metrics", arguments: args })).body.result.isError, true, JSON.stringify(args));
+    assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "get_flow_metrics").scope, "board.read");
   });
 
   await test("get_ready_for_testing_board returns testRound, sendBackCount and the last send-back, looping tickets first", async () => {
