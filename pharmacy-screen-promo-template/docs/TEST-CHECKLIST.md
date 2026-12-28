@@ -166,13 +166,6 @@ With `debug=1`, use the panel's test time (or `now=<day>-<HH:MM>`), on a store o
 | H64 | Image with headline and offer: set the headline's Effect to Typewriter and the offer's to Pop, then the offer's Order to First; then **Replay**; both orientations | The preview plays again at each change, the offer first; all copy is on by 3 seconds and stays; no line moves while the headline types, also with `${Suburb}` and a very long headline | ☐ | ☐ |
 | H65 | Turn on reduced motion on the computer and open the same template; then turn it off and Download MP4 | The copy simply shows, with no movement; the video plays the same effects as the preview | ☐ | ☐ |
 | H66 | Open a template saved before effects were added | Every text reads Fade, in the layout's order, with no changes to save | ☐ | ☐ |
-| H67 | A location with three local promos, all Active: open `<site>/pharmacy-screen.html?device=<its device ID>&promo=local-promo` and reload it a few times | Priority 1 plays every time | ☐ | ☐ |
-| H68 | With that screen open, switch 1 off, then 2, then 3; then move the third to the top and switch it on; then edit and save it | Within 15 seconds each time, with no reload: 2 plays, then 3, then the location's Fallback; then the third again; then its edit | ☐ | ☐ |
-| H69 | Two people change the order of the same location's promos at the same moment | Both see one whole order after a reload, with every promo once | ☐ | ☐ |
-| H70 | As a store user, call `PUT <site>/api/admin/pharmacies/<another pharmacy's id>/template-order` and `…/templates/<id>/state` | 403 | ☐ | ☐ |
-| H71 | Unplug the network and reload the local promo screen | The same promo plays, with its image | ☐ | ☐ |
-| H72 | Open `promo=own`; then, as an administrator, add a promotion with the code `local-promo` | "Promotion not found"; the code is refused as reserved | ☐ | ☐ |
-| H73 | After the one-off set-up ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign"), turn the **Local promo** segment on for one store, then off | The campaign plays that store's top active promo for its full 10 seconds, then stops coming round; other stores are not affected | ☐ | ☐ |
 
 ## I. On the PH player (Android 12)
 

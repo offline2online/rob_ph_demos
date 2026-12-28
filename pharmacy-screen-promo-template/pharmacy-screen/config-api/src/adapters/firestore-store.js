@@ -37,7 +37,7 @@ const PATHS = {
   // A location's schedules (src/schedules/). Server only: the rules deny every client.
   scheduleSets: ["config", "scheduleSets"],
   phCoreMockSchedules: ["config", "phCoreMockSchedules"],
-  // The templates a location makes itself (src/own-templates.js), Inactive ones included: server only.
+  // The templates a location makes itself (src/own-templates.js), drafts included: server only.
   ownTemplates: ["config", "ownTemplates"],
   // Promo Performance (src/promo-performance.js). Server only: the rules deny every client.
   brandCampaigns: ["config", "brandCampaigns"],

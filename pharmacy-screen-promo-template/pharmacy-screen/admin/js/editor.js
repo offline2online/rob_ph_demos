@@ -1078,7 +1078,7 @@ function renderOwnTemplates() {
         if (what !== 'open') return;
         $('rpBtn').hidden = !own.effects;
         document.querySelector('.promo-mod').hidden = ownOpen();
-        $('cpRow').hidden = !!S.lock || ownOpen(); $('cpField').hidden = true; // a location's own template has no campaign URL of its own
+        $('cpRow').hidden = !!S.lock || ownOpen(); $('cpField').hidden = true; // a draft has no campaign URL
         if (!ownOpen()) renderDp();
         dlMsg(''); replay();
       },

@@ -1,16 +1,11 @@
 "use strict";
 
-// The templates a location makes itself, its local promos (REQUIREMENTS.md items 48 and 50, docs/DATA-CONTRACT.md → "A
-// location's own templates"): pick a layout, fill it in, save it, put them in order and switch each on or off. The first
-// active one is in the location's published screen config (localPromoOf), which promo=local-promo plays. It is written in
-// the same transaction as the change, so there is no separate publish step. There are no schedules: Personalisation Hub
-// Core decides when the campaign plays.
+// The templates a location makes itself (REQUIREMENTS.md item 48, docs/DATA-CONTRACT.md → "A location's own templates"):
+// pick a layout, fill it in, save it as a draft. Nothing here reaches a screen: no published config is written.
 //
 // One record per location (collection ownTemplates, id = the pharmacy's id), so a store user's save reads and locks only
 // their own location's:
-//   { templates: [{id, version, name, active, design, createdAt, …}], media: {<image id>: {path, url, contentType, width, height, at}} }
-// The order of `templates` is the priority, the first highest, so there can be no ties and no gaps, and a new order is one
-// write. `active` is missing on one saved before local promos: Inactive.
+//   { templates: [{id, version, name, design, createdAt, …}], media: {<image id>: {path, url, contentType, width, height, at}} }
 // `design` is versioned data, never HTML:
 //   { schemaVersion: 1, layout, layoutVersion: 1, showLogo,
 //     images: {portrait: {imageId, crop: {x, y, w, h} | null} | null, landscape: …},
@@ -22,7 +17,6 @@
 // Who may do what: svc.getPharmacy refuses a store user another location (403) before anything else is read.
 
 const crypto = require("node:crypto");
-const { isDeepStrictEqual } = require("node:util");
 const { ApiError, bad, ORIENTATIONS } = require("./validate");
 const { typeIdOf, typeOf } = require("./business-types");
 const { cleanImage } = require("./image");
@@ -129,36 +123,17 @@ function normaliseDesign(body, { media, service, typeId, stored }) {
 
 const usedImages = (templates) => new Set(templates.flatMap((t) => ORIENTATIONS.map((o) => t.design.images && t.design.images[o] && t.design.images[o].imageId)).filter(Boolean));
 
-/** A saved design with the address and size its images are drawn with: what the API returns and a screen plays. */
-function drawnDesign(rec, t) {
-  const images = {};
-  for (const o of ORIENTATIONS) {
-    const im = t.design.images && t.design.images[o], m = im && rec.media[im.imageId];
-    images[o] = m ? { imageId: im.imageId, url: m.url, width: m.width, height: m.height, crop: im.crop } : null;
-  }
-  return { ...t.design, images };
-}
-
-/** The local promo a location's screens play, {id, design}: the first active one; null when none is. rec: its record. */
-function localPromoOf(rec) {
-  const t = rec && (rec.templates || []).find((x) => x.active === true);
-  return t ? { id: t.id, design: drawnDesign({ media: {}, ...rec }, t) } : null;
-}
-
-/** Whether a saved template has everything its layout needs to play. */
-function isComplete(rec, t) {
-  const layout = LAYOUT_BY_ID.get(t.design.layout);
-  if (!layout) return false;
-  const { images } = drawnDesign(rec, t);
-  return (layout.image !== "required" || Boolean(images.portrait || images.landscape))
-    && layout.blocks.every((b) => !b.required || Boolean(((t.design.text || {})[b.id] || {}).text));
-}
-
 function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOString(), log = () => {} }) {
   const imageView = (id, m) => ({ imageId: id, url: m.url, width: m.width, height: m.height });
-  /** A template as the API returns it. priority: its place in the order, 1 the highest. */
-  const view = (rec, t) => ({ ...t, active: t.active === true, priority: rec.templates.indexOf(t) + 1, design: drawnDesign(rec, t) });
-  const listView = (rec) => ({ limit: MAX_TEMPLATES, seconds: SECONDS, layouts: LAYOUTS, templates: rec.templates.map((t) => view(rec, t)) });
+  /** A template as the API returns it: its images with the address and size they are drawn with. */
+  function view(rec, t) {
+    const images = {};
+    for (const o of ORIENTATIONS) {
+      const im = t.design.images && t.design.images[o], m = im && rec.media[im.imageId];
+      images[o] = m ? { ...imageView(im.imageId, m), crop: im.crop } : null;
+    }
+    return { ...t, status: "draft", design: { ...t.design, images } };
+  }
 
   async function read(actor, pharmacyId) {
     const pharmacy = await svc.getPharmacy(pharmacyId, actor);
@@ -172,13 +147,11 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
   };
 
   const sha = (v) => `sha256:${crypto.createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16)}`;
-  const forAudit = (t) => (t ? { name: t.name, active: t.active === true, layout: t.design.layout, design: sha(t.design) } : null);
+  const forAudit = (t) => (t ? { name: t.name, layout: t.design.layout, design: sha(t.design) } : null);
 
   /**
    * One change to a location's record, all or nothing, with its audit entry. fn({rec, pharmacy, tx, at}) edits `rec` in
-   * place and returns {result(rec), action, before, after, entityId}, or {result(rec), unchanged: true} to write nothing;
-   * `audit` {before, after} replaces the entry's view of before and after. Images no saved template uses any more go with
-   * it, and when what the location's screens play has changed, its published config is written with it.
+   * place and returns {result(rec), action, before, after, entityId}. Images no saved template uses any more go with it.
    */
   async function change(actor, pharmacyId, fn) {
     await svc.getPharmacy(pharmacyId, actor);
@@ -187,27 +160,21 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
     const result = await store.transaction(async (tx) => {
       const pharmacy = await tx.get("pharmacies", pharmacyId);
       if (!pharmacy) throw new ApiError(404, "not-found", `Pharmacy ${pharmacyId} does not exist`);
-      const [stored, screen] = await Promise.all([tx.get(COLLECTION, pharmacyId), tx.get("screens", pharmacy.storeCode)]);
+      const stored = await tx.get(COLLECTION, pharmacyId);
       const rec = { templates: [], media: {}, ...stored };
       const had = usedImages(rec.templates);
       const out = await fn({ rec, pharmacy, tx, at });
-      if (out.unchanged) return out.result(rec);
       const used = usedImages(rec.templates);
       const pending = Object.keys(rec.media).filter((id) => !used.has(id)).sort((a, b) => rec.media[b].at.localeCompare(rec.media[a].at));
       const drop = pending.filter((id, i) => had.has(id) || i >= MAX_PENDING || Date.parse(at) - Date.parse(rec.media[id].at) > PENDING_MS);
       gone = drop.map((id) => rec.media[id].path);
       for (const id of drop) delete rec.media[id];
       tx.set(COLLECTION, pharmacyId, rec);
-      const plays = localPromoOf(rec);
-      if (screen && !isDeepStrictEqual(screen.localPromo || null, plays)) {
-        const { localPromo: _was, ...rest } = screen;
-        tx.set("screens", pharmacy.storeCode, { ...rest, ...(plays ? { localPromo: plays } : {}), publishedAt: at });
-      }
       if (out.action) {
-        const { before, after } = out.audit || { before: forAudit(out.before), after: forAudit(out.after) };
+        const before = forAudit(out.before), after = forAudit(out.after);
         tx.set("audit", `${at.replace(/[^0-9]/g, "")}-${store.newId()}`, {
           at, actorUid: actor.uid, actorEmail: actor.email || null, action: out.action, entity: "own-template", entityId: out.entityId, pharmacyId,
-          changedFields: ["name", "active", "layout", "design", "order"].filter((k) => !isDeepStrictEqual((before || {})[k], (after || {})[k])), before, after,
+          changedFields: ["name", "layout", "design"].filter((k) => (before || {})[k] !== (after || {})[k]), before, after,
         });
       }
       return out.result(rec);
@@ -228,9 +195,8 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
     const service = typeof sid === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sid) ? await tx.get("services", sid) : null;
     return normaliseDesign(body, { media: rec.media, service, typeId: typeIdOf(pharmacy), stored });
   }
-  // A new one is Inactive and has the lowest priority.
   const added = (actor, rec, at, name, design) => {
-    const t = { id: store.newId(), version: 1, name, active: false, design, createdAt: at, createdBy: actor.uid, updatedAt: at, updatedBy: actor.uid };
+    const t = { id: store.newId(), version: 1, name, design, createdAt: at, createdBy: actor.uid, updatedAt: at, updatedBy: actor.uid };
     rec.templates.push(t);
     return t;
   };
@@ -238,7 +204,7 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
   return {
     async list(actor, pharmacyId) {
       const { rec } = await read(actor, pharmacyId);
-      return listView(rec);
+      return { limit: MAX_TEMPLATES, seconds: SECONDS, layouts: LAYOUTS, templates: rec.templates.map((t) => view(rec, t)) };
     },
     async get(actor, pharmacyId, id) {
       const { rec } = await read(actor, pharmacyId);
@@ -249,8 +215,7 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
       const t = added(actor, at.rec, at.at, nameOf(isObj(body) ? body.name : ""), await designOf(body && body.design, at, null));
       return { action: "create", entityId: t.id, before: null, after: t, result: (rec) => view(rec, t) };
     }),
-    // {name} renames; {design} replaces the design; both together is the editor's Save, which changes the screen
-    // when this is the one that plays.
+    // {name} renames; {design} replaces the design; both together is the editor's Save.
     update: (actor, pharmacyId, id, body, version) => change(actor, pharmacyId, async (at) => {
       if (!isObj(body) || (body.name === undefined && body.design === undefined)) throw bad("Send a name or a design");
       const t = find(at.rec, id), before = { ...t };
@@ -265,28 +230,6 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
       assertRoom(rec);
       const t = added(actor, rec, at, `${src.name.slice(0, NAME_MAX - 7)} (copy)`, structuredClone(src.design));
       return { action: "duplicate", entityId: t.id, before: null, after: t, result: (r) => view(r, t) };
-    }),
-    // {active}: switch it on or off. Its version stays, so a form open on it can still be saved.
-    setState: (actor, pharmacyId, id, body) => change(actor, pharmacyId, async ({ rec }) => {
-      if (!isObj(body) || typeof body.active !== "boolean") throw bad("active must be true or false");
-      const t = find(rec, id), before = { ...t }, result = (r) => view(r, t);
-      if ((t.active === true) === body.active) return { unchanged: true, result };
-      if (body.active && !isComplete(rec, t)) throw new ApiError(409, "template-incomplete", `${t.name} is not complete. Fill in what is missing and save it, then switch it on.`);
-      t.active = body.active;
-      return { action: body.active ? "activate" : "deactivate", entityId: id, before, after: t, result };
-    }),
-    // {order: [every template's id, highest priority first]}. A list that is not exactly the location's templates (one was
-    // added or deleted meanwhile) is refused, so nothing is lost or guessed.
-    reorder: (actor, pharmacyId, body) => change(actor, pharmacyId, async ({ rec }) => {
-      const order = isObj(body) ? body.order : null;
-      if (!Array.isArray(order) || !order.every((x) => typeof x === "string")) throw bad("order must be a list of template ids");
-      const was = rec.templates.map((t) => t.id);
-      if (order.length !== was.length || new Set(order).size !== order.length || !was.every((id) => order.includes(id))) {
-        throw new ApiError(409, "order-out-of-date", "The local promos have changed since this list was opened. Reload the page and try again.");
-      }
-      if (isDeepStrictEqual(order, was)) return { unchanged: true, result: listView };
-      rec.templates = order.map((id) => find(rec, id));
-      return { action: "reorder", entityId: pharmacyId, audit: { before: { order: was }, after: { order } }, result: listView };
     }),
     remove: (actor, pharmacyId, id, version) => change(actor, pharmacyId, async ({ rec }) => {
       const t = find(rec, id);
@@ -316,4 +259,4 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
 /** Every stored image of a location's record, for when the location is deleted. */
 const mediaPathsOf = (rec) => Object.values((rec && rec.media) || {}).map((m) => m.path);
 
-module.exports = { createOwnTemplates, mediaPathsOf, localPromoOf, LAYOUTS, EFFECTS, MAX_TEMPLATES, MAX_UPLOAD_BYTES, SECONDS, SCHEMA_VERSION, COLLECTION };
+module.exports = { createOwnTemplates, mediaPathsOf, LAYOUTS, EFFECTS, MAX_TEMPLATES, MAX_UPLOAD_BYTES, SECONDS, SCHEMA_VERSION, COLLECTION };

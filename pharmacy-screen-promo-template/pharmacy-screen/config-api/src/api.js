@@ -15,8 +15,8 @@
 //     pharmacies/{id}/promotions/{promotionId}/state
 //     pharmacies/{id}/templates/{templateId}/schedules[/{scheduleId}], .../schedules-manager
 //                                                    a location's schedules (store users: own store)
-//     pharmacies/{id}/templates[/{templateId}], .../duplicate, .../state, pharmacies/{id}/template-order,
-//     pharmacies/{id}/template-images                the templates a location makes itself (store users: own store)
+//     pharmacies/{id}/templates[/{templateId}], .../duplicate, pharmacies/{id}/template-images
+//                                                    the templates a location makes itself (store users: own store)
 //     promotions, promotions/{id}
 //     templates, templates/{id}, templates/{id}/clone, templates/{id}/backgrounds/{orientation}
 //     services, services/{id}, business-types
@@ -169,8 +169,8 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", `${SCHEDULES}/{scheduleId}`, (r) => schedules.update(r.actor, r.params.id, r.params.templateId, r.params.scheduleId, r.json(), v(r)), STORE);
   route("DELETE", `${SCHEDULES}/{scheduleId}`, (r) => schedules.remove(r.actor, r.params.id, r.params.templateId, r.params.scheduleId, v(r)), STORE);
   route("PUT", `${SCHEDULES}-manager`, ({ actor, params: p, json }) => schedules.setManagedBy(actor, p.id, p.templateId, json()));
-  // The templates a location makes itself, its local promos (src/own-templates.js): the first active one is what
-  // promo=local-promo plays there. A store user reads and changes only their own location's; an administrator any.
+  // The templates a location makes itself (src/own-templates.js): drafts, never published. A store user reads and
+  // changes only their own location's; an administrator any.
   const OWN = "/api/admin/pharmacies/{id}/templates";
   route("GET", OWN, ({ actor, params: p }) => own.list(actor, p.id), STORE);
   route("POST", OWN, ({ actor, params: p, json }) => created(own.create(actor, p.id, json())), STORE);
@@ -178,8 +178,6 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PATCH", `${OWN}/{templateId}`, (r) => own.update(r.actor, r.params.id, r.params.templateId, r.json(), v(r)), STORE);
   route("DELETE", `${OWN}/{templateId}`, (r) => own.remove(r.actor, r.params.id, r.params.templateId, v(r)), STORE);
   route("POST", `${OWN}/{templateId}/duplicate`, ({ actor, params: p }) => created(own.duplicate(actor, p.id, p.templateId)), STORE);
-  route("PUT", `${OWN}/{templateId}/state`, ({ actor, params: p, json }) => own.setState(actor, p.id, p.templateId, json()), STORE);
-  route("PUT", "/api/admin/pharmacies/{id}/template-order", ({ actor, params: p, json }) => own.reorder(actor, p.id, json()), STORE);
   route("POST", "/api/admin/pharmacies/{id}/template-images", ({ actor, params: p, body }) => created(own.upload(actor, p.id, body)), { store: true, raw: true });
   route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { raw: true });
   route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id));
