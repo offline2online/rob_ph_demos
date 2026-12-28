@@ -2,7 +2,7 @@
   {
     "id": 10063,
     "title": "PH Industry Enhancements",
-    "version": "1.9.52",
+    "version": "1.9.53",
     "folder": "ph-industry-enhancements",
     "live": {
       "matchesRepo": false,
@@ -76,12 +76,12 @@
         "self-hosted-retail-media.php": 18268
       },
       "fileMatchesRepo": {
-        "main.php": true,
+        "main.php": false,
         "ld.php": true,
         "md.php": true,
         "llms.php": true,
         "enhance.js": true,
-        "enhance.css": true,
+        "enhance.css": false,
         "footer.css": true,
         "nav.css": true,
         "site.js": true,
@@ -138,7 +138,8 @@
         "security-claim.php": true,
         "signage-platforms.php": true,
         "signage-angles.php": true,
-        "self-hosted-retail-media.php": true
+        "self-hosted-retail-media.php": true,
+        "answer-layouts.php": false
       }
     },
     "files": [
@@ -199,8 +200,10 @@
       },
       {
         "name": "enhance.css",
-        "bytes": 19442,
-        "sha256": "79bb1b57105539ff4c3f47cb6239a520c33f59cc1e5343eac6a21384d02046c0"
+        "bytes": 25334,
+        "sha256": "3c5aee5d93b680a3fbbb1291dd49d16c460f604fd04c6c144a3f315138c7dbaa",
+        "liveBytes": 19442,
+        "liveSha256": "79bb1b57105539ff4c3f47cb6239a520c33f59cc1e5343eac6a21384d02046c0"
       },
       {
         "name": "enhance.js",
@@ -296,8 +299,10 @@
       },
       {
         "name": "main.php",
-        "bytes": 9428,
-        "sha256": "c44eb75b01754eceed65ec87691f16faa3cc87c2fe90ade806c24a6ac31bbd48"
+        "bytes": 9839,
+        "sha256": "15f198001995f1b8671c560636e47cc697e2c33957b979a1b704f993afb83ff5",
+        "liveBytes": 9428,
+        "liveSha256": "c44eb75b01754eceed65ec87691f16faa3cc87c2fe90ade806c24a6ac31bbd48"
       },
       {
         "name": "md.php",
@@ -435,6 +440,11 @@
         "bytes": 179204,
         "sha256": "da75b300195eb2051426187c37e51bd9972a238bceea8c295f76fb2af9d4056f",
         "liveBytes": 58032
+      },
+      {
+        "name": "answer-layouts.php",
+        "bytes": 26215,
+        "sha256": "c2b494f2e1c2cf296fc659bdd0f33cc2e6a6760a0c0ae5d3af28858fe094c707"
       }
     ]
   },
