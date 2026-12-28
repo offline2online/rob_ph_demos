@@ -820,5 +820,9 @@ ok( 0 === $hqa_rc, 'hospitality-qr-answer.test.mjs: ' . implode( ' ', $hqa_out )
 exec( 'node ' . escapeshellarg( __DIR__ . '/features-industry-questions.test.mjs' ) . ' 2>&1', $fiq_out, $fiq_rc );
 ok( 0 === $fiq_rc, 'features-industry-questions.test.mjs: ' . implode( ' ', $fiq_out ) );
 
+/* The question layouts for the top half of a page, their review page and the check that enforces them (28 Dec 2026, ticket 4D9SNyNGOEJFy1ouasHn): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/answer-layouts.test.mjs' ) . ' 2>&1', $anl_out, $anl_rc );
+ok( 0 === $anl_rc, 'answer-layouts.test.mjs: ' . implode( ' ', $anl_out ) );
+
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );
