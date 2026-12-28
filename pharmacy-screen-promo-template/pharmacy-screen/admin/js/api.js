@@ -53,6 +53,13 @@ export function createClient({ apiBase = '', getToken }) {
     updateSchedule: (id, templateId, scheduleId, body, version) => req('PUT', `${schedulesPath(id, templateId)}/${enc(scheduleId)}`, { json: body, version }),
     deleteSchedule: (id, templateId, scheduleId, version) => req('DELETE', `${schedulesPath(id, templateId)}/${enc(scheduleId)}`, { version }),
     setSchedulesManager: (id, templateId, managedBy) => req('PUT', `${schedulesPath(id, templateId)}-manager`, { json: { managedBy } }),
+    // the templates a location makes itself (config-api/src/own-templates.js)
+    listOwnTemplates: (id) => req('GET', `/api/admin/pharmacies/${enc(id)}/templates`),
+    createOwnTemplate: (id, body) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates`, { json: body }),
+    updateOwnTemplate: (id, templateId, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { json: fields, version }),
+    duplicateOwnTemplate: (id, templateId) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/duplicate`),
+    deleteOwnTemplate: (id, templateId, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { version }),
+    uploadTemplateImage: (id, blob) => req('POST', `/api/admin/pharmacies/${enc(id)}/template-images`, { body: blob, contentType: blob.type || 'application/octet-stream' }),
     // promotions
     listPromotions: () => req('GET', '/api/admin/promotions'),
     createPromotion: (body) => req('POST', '/api/admin/promotions', { json: body }),

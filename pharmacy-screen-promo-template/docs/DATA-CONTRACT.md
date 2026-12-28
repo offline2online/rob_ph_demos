@@ -382,6 +382,51 @@ A location's schedules for one template, one record per pharmacy and template (i
 rules and its endpoints are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md). Deleting the pharmacy or the promotion deletes
 them. `phCoreMockSchedules` holds the mock Personalisation Hub Core provider's copy and is empty unless it is on.
 
+### A location's own templates (`ownTemplates`)
+
+The templates a location makes itself (REQUIREMENTS.md item 48), one record per pharmacy (id = the pharmacy's id), read
+and written only by the config API. They are drafts: nothing here is in the published screen config.
+
+```json
+{
+  "templates": [{
+    "id": "9f…", "version": 3, "name": "Summer smiles", "createdAt": "…", "createdBy": "…", "updatedAt": "…", "updatedBy": "…",
+    "design": {
+      "schemaVersion": 1, "layout": "image-headline", "layoutVersion": 1, "showLogo": true,
+      "images": { "portrait": { "imageId": "4c…", "crop": { "x": 0.1, "y": 0, "w": 0.6, "h": 1 } }, "landscape": null },
+      "text": { "headline": { "text": "Smile, ${Suburb}" }, "offer": { "text": "Book today" }, "smallPrint": { "text": "" } }
+    }
+  }],
+  "media": { "4c…": { "path": "pharmacyScreen/media/own/<pharmacy id>/4c….jpg", "url": "…", "contentType": "image/jpeg", "width": 3840, "height": 2560, "at": "…" } }
+}
+```
+
+| `layout` | Image | Text blocks (longest) |
+|---|---|---|
+| `full-image` | required | none; `showLogo` can be false (always true on the others) |
+| `image-headline` | required | `headline` (120) and `offer` (100) required, `smallPrint` (240) |
+| `service-spotlight` | optional | `headline` (120) required, `accent` (120), `line1`, `line2` (160); and `service: {id, icon, label}`, a library service of the location's business type (one already there stays if it leaves the library or the type changes) |
+
+- **Versioned**: `schemaVersion` is the shape of `design`, `layoutVersion` the layout's own. Each text block is an object, so
+  a block can gain settings later; a new layout is a new `layout` id. Saved templates are never rewritten for either. A
+  template's `layout` cannot be changed.
+- **`crop`** is the part of the image that shows, as fractions of it; `null` is its middle. It is applied when drawn, so the
+  image can be reframed. With one image only, the other orientation shows it whole over a blurred copy.
+- **Text** is plain: it is escaped when drawn, and line breaks become spaces. Tokens as in section 3; one with no value shows
+  as nothing.
+- **Every template plays 10 seconds.** At most 20 per location (409 `too-many-templates`).
+- **Images** in `media` that no saved template uses are removed: at once when replaced or when the last template using them is
+  deleted, after a day (or beyond 40) when they were uploaded and never saved. Deleting the pharmacy deletes them all.
+
+| Method | Path | |
+|---|---|---|
+| GET, POST | `/api/admin/pharmacies/{id}/templates` | `{limit, seconds, layouts, templates}` / create `{name, design}` |
+| GET, PATCH, DELETE | `…/templates/{templateId}` | read / `{name}`, `{design}` or both / delete; `If-Match` with its version |
+| POST | `…/templates/{templateId}/duplicate` | a copy named "… (copy)" |
+| POST | `/api/admin/pharmacies/{id}/template-images` | the image's bytes, at most 4 MB → `201 {imageId, url, width, height}` |
+
+Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
+
 ### Values managed in Personalisation Hub (`phFields`)
 
 Once a pharmacy's Screen device ID is verified, each value the Location API returns for the device is managed in
@@ -730,7 +775,7 @@ The schedule endpoints' errors are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.m
 
 400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` (built-in templates), 404
 `not-found` / `unknown-promo`, 405, 410 `retired` (logging and brand campaign
-writes, section 4; Transaction API settings once nothing waits, section 5a), 409 `duplicate-store-code` / `duplicate-promo-id` / `version-conflict`,
+writes, section 4; Transaction API settings once nothing waits, section 5a), 409 `duplicate-store-code` / `duplicate-promo-id` / `version-conflict` / `too-many-templates`,
 413 `too-large`, 415 `unsupported-media-type`; 409 `managed-in-personalisation-hub` for a logo upload on a
 pharmacy whose logo comes from Personalisation Hub (`phFields` includes `logo`). On AWS, a promotion or template edit that would republish more
 than about 90 pharmacies in one transaction is refused with `too-many-writes` before anything is written.

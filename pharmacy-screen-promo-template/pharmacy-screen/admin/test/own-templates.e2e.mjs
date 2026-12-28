@@ -1,0 +1,296 @@
+// The templates a location makes itself (js/own-templates.js) end to end: the real editor in Chromium against the real
+// config API, in memory (admin/tools/dev-server.mjs).
+//
+//   cd pharmacy-screen-promo-template/pharmacy-screen/admin && npm run test:own
+
+import test, { before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { startDevServer } from '../tools/dev-server.mjs';
+import { MAX_FILE_BYTES } from '../js/image-prep.js';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require('playwright');
+const { png, jpeg } = require('../../config-api/test/images.js');
+const STORE = 'seed-pharmacy-vic-mp-003', // the seed's id for VIC-MP-004, dev-store's own store
+   OTHER = 'seed-pharmacy-vic-mp-001';
+let dev, browser;
+
+const api = async (method, path, { token = 'dev-admin', body } = {}) => {
+  const r = await fetch(dev.base + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, body: await r.json().catch(() => null) };
+};
+const at = (id) => `/api/admin/pharmacies/${id}/templates`;
+
+before(async () => {
+  dev = await startDevServer({ quiet: true });
+  assert.equal((await api('PUT', '/api/settings/ph-api', { body: { baseUrls: ['https://ph-primary.example'], token: 'ph-own-test-Zq7W1234' } })).status, 200);
+  browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+});
+after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
+
+async function open(token = 'dev-store', { viewport = { width: 1280, height: 1000 }, pharmacy } = {}) {
+  const ctx = await browser.newContext({ viewport });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`${dev.base}/admin/`);
+  await page.fill('#gateTokenIn', token);
+  await page.click('#gateToken button[type=submit]');
+  await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready);
+  await page.click('#ovManage');
+  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
+  if (pharmacy) await page.selectOption('#pvSel', pharmacy);
+  await page.waitForSelector('#owNew:not([disabled])');
+  return { ctx, page, errors };
+}
+const file = (name, buffer, mimeType = 'image/png') => ({ name, mimeType, buffer });
+const begin = async (page, layout, name) => { await page.click('#owNew'); await page.click(`[data-l=${layout}]`); await page.fill('#owfName', name); };
+const add = async (page, side, f) => { await page.setInputFiles(`#owfF-${side}`, f); await page.waitForSelector(`#owfS-${side} img`); };
+const save = async (page) => { await page.click('#owfSave'); await page.waitForFunction(() => document.getElementById('owfState').textContent === 'No changes to save.'); };
+const turn = async (page, o) => { await page.click(`#orTabs [data-or=${o}]`); await page.waitForFunction((x) => document.getElementById('screen').classList.contains('land') === (x === 'landscape'), o); };
+const names = (page) => page.$$eval('.ow-nm', (e) => e.map((x) => x.textContent));
+const menu = async (page, name, act) => { await page.click(`.ow-row:has(.ow-nm:text-is("${name}")) .pf-dots`); await page.click(`.ow-row:has(.ow-nm:text-is("${name}")) [role=menuitem][data-act=${act}]`); };
+/** The preview's pictures: [class, drawn proportions / the file's own], and whether they reach every edge of their box. */
+const pictures = (page) => page.$$eval('#screen .ow-img img', (list) => list.map((im) => {
+  const b = im.getBoundingClientRect(), p = im.parentElement.getBoundingClientRect(), e = 1;
+  return { cls: im.className, stretch: +((im.offsetWidth / im.offsetHeight) / (im.naturalWidth / im.naturalHeight)).toFixed(2), fills: b.left <= p.left + e && b.top <= p.top + e && b.right >= p.right - e && b.bottom >= p.bottom - e, inside: b.left >= p.left - e && b.top >= p.top - e && b.right <= p.right + e && b.bottom <= p.bottom + e };
+}));
+
+test('a store user makes a Full-screen image template from one photo; nothing is stretched either way up', async () => {
+  const { ctx, page, errors } = await open();
+  await begin(page, 'full-image', 'Poster');
+  await turn(page, 'portrait');
+  assert.equal(await page.isVisible('.promo-mod'), false, 'the form takes the place of the promotions');
+  await page.click('#owfSave');
+  await page.waitForSelector('#owfErr:not([hidden])');
+  assert.equal(await page.textContent('#owfErr'), 'Add an image');
+  await add(page, 'portrait', file('photo.png', png(400, 300)));
+  await page.waitForFunction(() => document.querySelector('#screen .ow-fit')?.naturalWidth);
+  assert.deepEqual(await pictures(page), [{ cls: 'ow-fit', stretch: 1, fills: true, inside: false }]);
+
+  // Zoom, then move with the keys and by dragging: the preview follows, and the frame never shows past the image's edge.
+  await page.locator('#owfS-portrait input[type=range]').fill('2');
+  const left = () => page.$eval('#screen .ow-fit', (e) => parseFloat(e.style.left));
+  const a = await left();
+  await page.focus('#owfS-portrait .ow-crop');
+  await page.keyboard.press('ArrowLeft');
+  await page.waitForFunction((v) => parseFloat(document.querySelector('#screen .ow-fit').style.left) < v, a);
+  const box = await page.locator('#owfS-portrait .ow-crop').boundingBox();
+  await page.mouse.move(box.x + 20, box.y + 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 2000, box.y + 20, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForFunction(() => parseFloat(document.querySelector('#screen .ow-fit').style.left) === 0);
+  assert.deepEqual(await pictures(page), [{ cls: 'ow-fit', stretch: 1, fills: true, inside: false }]);
+
+  // Landscape has no image of its own: the portrait one, whole, over a blurred copy.
+  await turn(page, 'landscape');
+  await page.waitForFunction(() => document.querySelectorAll('#screen .ow-img img').length === 2);
+  const [blur, whole] = await pictures(page);
+  assert.deepEqual([blur.cls, blur.stretch, blur.fills], ['ow-blur', 1, true]);
+  assert.deepEqual([whole.cls, whole.stretch, whole.inside], ['ow-fit', 1, true]);
+
+  assert.equal(await page.locator('#screen .ow-logo').count(), 1);
+  await page.uncheck('#owfLogo');
+  await page.waitForFunction(() => !document.querySelector('#screen .ow-logo'));
+  assert.match(await page.textContent('#tlTime'), /\/ 10\.0s · 1 scene$/);
+  await save(page);
+  await page.click('#owfBack');
+  assert.deepEqual(await names(page), ['Poster']);
+  assert.equal(await page.isVisible('.promo-mod'), true);
+
+  // Opened again it is as it was saved.
+  await page.click('.ow-open');
+  assert.equal(await page.isChecked('#owfLogo'), false);
+  assert.equal(await page.inputValue('#owfS-portrait input[type=range]'), '2');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a very long headline shrinks and stays in its area; tokens show the location\'s own values', async () => {
+  const { ctx, page } = await open();
+  await begin(page, 'image-headline', 'Long');
+  await add(page, 'portrait', file('a.jpg', jpeg, 'image/jpeg'));
+  await page.fill('#owf-headline', 'Hello ${Suburb} from ${StoreName}');
+  await page.fill('#owf-offer', 'Call ${Phone}');
+  await page.waitForFunction(() => /^Hello .* from .*Pharmacy$/.test(document.querySelector('#screen .ow-h')?.textContent) && /\d/.test(document.querySelector('#screen .ow-o')?.textContent));
+  const suburb = (await api('GET', `/api/device/${(await api('GET', `/api/admin/pharmacies/${STORE}`)).body.device}/campaign_data`)).body.data.store_info.address_info.suburb;
+  assert.ok(suburb && (await page.textContent('#screen .ow-h')).startsWith(`Hello ${suburb} from `));
+
+  await page.fill('#owf-headline', 'W'.repeat(60) + ' <b>and</b> ' + 'then some more '.repeat(4));
+  await page.fill('#owf-smallPrint', 'Terms apply. '.repeat(18));
+  for (const o of ['landscape', 'portrait']) {
+    await turn(page, o);
+    await page.waitForFunction(() => /<b>/.test(document.querySelector('#screen .ow-h').textContent));
+    const r = await page.evaluate(() => { const c = document.querySelector('.ow-copy'), i = c.querySelector('.ow-in'); return [i.offsetHeight <= c.clientHeight + 1, [...i.children].every((x) => x.scrollWidth <= c.clientWidth + 1), i.querySelectorAll('b').length]; });
+    assert.deepEqual(r, [true, true, 0], o);
+  }
+  await ctx.close();
+});
+
+test('Service spotlight offers the location\'s own type of services and fills them in', async () => {
+  assert.equal((await api('PATCH', `/api/admin/pharmacies/${OTHER}`, { body: { businessType: 'dentist', confirmServices: true } })).status, 200);
+  const { ctx, page } = await open('dev-admin', { pharmacy: OTHER });
+  await begin(page, 'service-spotlight', 'Check-ups');
+  const offered = await page.$$eval('#owfSvc option:not([disabled])', (o) => o.map((x) => x.textContent));
+  const dental = (await api('GET', '/api/admin/services')).body.filter((s) => s.businessType === 'dentist').map((s) => s.label);
+  assert.deepEqual([...offered].sort(), dental.sort());
+  await page.selectOption('#owfSvc', { label: 'Check-up and clean' });
+  assert.equal(await page.inputValue('#owf-headline'), 'Check-up and clean');
+  await page.fill('#owf-line1', 'Our own words');
+  await page.waitForFunction(() => document.querySelector('#screen .ow-ico .ms')?.textContent === 'dentistry' && document.querySelector('#screen [data-block=line1]').textContent === 'Our own words');
+  assert.equal(await page.getAttribute('#dlBtn', 'title'), 'Save this template first to download its video.');
+  assert.equal(await page.isVisible('#cpRow'), false, 'a draft has no campaign URL');
+  await save(page);
+  assert.match(await page.getAttribute('#dlBtn', 'title'), /^Download this template/);
+  await ctx.close();
+});
+
+test('a file that is not an image, and one that is too large, are refused with a clear message', async () => {
+  const { ctx, page } = await open();
+  await begin(page, 'full-image', 'Refused');
+  const refused = async (f, re) => {
+    await page.setInputFiles('#owfF-portrait', f);
+    await page.waitForFunction((s) => new RegExp(s).test(document.querySelector('#owfS-portrait .err').textContent), re);
+    assert.equal(await page.locator('#owfS-portrait img').count(), 0);
+  };
+  await refused(file('photo.png', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>')), 'not a PNG, JPEG or WebP image');
+  await refused(file('photo.png', Buffer.concat([png(10, 10), Buffer.alloc(MAX_FILE_BYTES)])), 'This image is 20\\.1 MB\\. Choose one up to 20 MB\\.');
+  await refused(file('photo.jpg', jpeg.subarray(0, 30), 'image/jpeg'), 'could not be opened|damaged');
+  // A large picture is made smaller before it is sent, not refused.
+  await add(page, 'portrait', file('wide.png', png(5000, 2500)));
+  assert.equal(await page.$eval('#owfS-portrait img', async (im) => { await im.decode(); return im.naturalWidth; }), 3840);
+  await ctx.close();
+});
+
+test('rename, duplicate and delete; delete and unsaved changes ask first', async () => {
+  const { ctx, page } = await open();
+  const start = (await names(page)).length;
+  await begin(page, 'full-image', 'Mine');
+  await add(page, 'landscape', file('a.png', png(40, 30)));
+  await page.click('#owfBack');
+  await page.click('#owLeave [data-close]');
+  assert.equal(await page.inputValue('#owfName'), 'Mine');
+  await page.click('#ovBack');
+  await page.waitForSelector('#owLeave[open]');
+  await page.click('#owLeave [data-close]');
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'editor');
+  await save(page);
+  await page.click('#owfBack');
+
+  await menu(page, 'Mine', 'rename');
+  await page.fill('#owNameIn', ' ');
+  await page.click('#owNameOk');
+  await page.waitForSelector('#owNameErr:not([hidden])');
+  assert.equal(await page.textContent('#owNameErr'), 'Enter a name');
+  await page.fill('#owNameIn', 'Ours');
+  await page.click('#owNameOk');
+  await page.waitForSelector('.ow-nm:text-is("Ours")');
+  await menu(page, 'Ours', 'duplicate');
+  await page.waitForSelector('.ow-nm:text-is("Ours (copy)")');
+  await menu(page, 'Ours', 'delete');
+  assert.equal(await page.textContent('#owDelT'), 'Delete Ours?');
+  await page.click('#owDel [data-close]');
+  assert.equal((await names(page)).length, start + 2);
+  await menu(page, 'Ours', 'delete');
+  await page.click('#owDelOk');
+  await page.waitForFunction(() => ![...document.querySelectorAll('.ow-nm')].some((e) => e.textContent === 'Ours'));
+  assert.equal((await names(page)).length, start + 1);
+
+  // Changes thrown away on purpose.
+  await page.click('.ow-row:has(.ow-nm:text-is("Ours (copy)")) .ow-open');
+  await page.fill('#owfName', 'Not kept');
+  await page.click('#owfBack');
+  await page.click('#owLeaveOk');
+  assert.ok((await names(page)).includes('Ours (copy)'));
+  await ctx.close();
+});
+
+test('Add location, a Business type change, Reset and Delete ask before they throw an unsaved template away', async () => {
+  const { ctx, page, errors } = await open('dev-admin', { pharmacy: STORE });
+  const cur = () => page.evaluate(() => { const c = window.pharmacyAdmin.state.cur; return [c.id, c.businessType || 'pharmacy']; });
+  const saved = async () => { const { businessType, content } = (await api('GET', `/api/admin/pharmacies/${STORE}`)).body; return { businessType, content }; };
+  const was = await cur(), before = await saved();
+  assert.equal(was[0], STORE);
+  await begin(page, 'image-headline', 'Half done');
+  await page.fill('#owf-headline', 'Typed, not saved');
+  await page.click('#setBtn');
+
+  const keep = async (what, ask) => {
+    await ask();
+    await page.waitForSelector('#owLeave[open]');
+    await page.click('#owLeave [data-close]');
+    await page.waitForSelector('#owLeave:not([open])', { state: 'attached' });
+    await page.evaluate(() => window.pharmacyAdmin.flush());
+    assert.deepEqual(await cur(), was, what);
+    assert.deepEqual([await page.inputValue('#sType'), await page.inputValue('#storeSel')], [was[1], STORE], what);
+    assert.deepEqual([await page.inputValue('#owfName'), await page.inputValue('#owf-headline')], ['Half done', 'Typed, not saved'], what);
+    assert.deepEqual(await saved(), before, `${what}: nothing is saved`);
+  };
+  const add = () => page.click('#addBtn'), type = () => page.selectOption('#sType', 'dentist');
+  await keep('Add location', add);
+  await keep('Business type', type);
+  await keep('Reset', () => page.click('#resetBtn'));
+  await keep('Delete', async () => { await page.click('#delBtn'); await page.click('#delBtn'); });
+  await page.click('#setBtn');
+  assert.equal(await page.isVisible('#ownForm'), true, 'the form is still there to go on with');
+
+  // Discard goes on with what was asked for.
+  await page.click('#setBtn');
+  await type();
+  await page.click('#owLeaveOk');
+  await page.waitForFunction(() => document.getElementById('typeDlg').open || window.pharmacyAdmin.state.cur.businessType === 'dentist');
+  if (await page.$eval('#typeDlg', (d) => d.open)) await page.click('#typeOk');
+  await page.waitForFunction((id) => { const c = window.pharmacyAdmin.state.cur; return c.id === id && c.businessType === 'dentist' && !document.getElementById('owfName'); }, STORE);
+  assert.equal((await saved()).businessType, 'dentist');
+  await page.waitForFunction(() => !document.getElementById('sType').disabled);
+  await page.click('#setBtn');
+  await page.waitForSelector('#owNew:not([disabled])');
+  await begin(page, 'full-image', 'Another');
+  await page.click('#setBtn');
+  await add();
+  await page.click('#owLeaveOk');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.id === null);
+  assert.equal(await page.locator('#owfName').count(), 0);
+  // The new location has its own templates as soon as it is saved.
+  await page.fill('#sName', 'New location');
+  await page.fill('#sCode', 'VIC-NW-001');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.id);
+  await page.click('#setBtn');
+  await page.waitForSelector('#owNew:not([disabled])');
+  assert.equal(await page.textContent('#owCount'), 'No templates yet.');
+  assert.equal((await api('PATCH', `/api/admin/pharmacies/${STORE}`, { body: { businessType: 'pharmacy', confirmServices: true } })).status, 200);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('another store\'s user cannot reach them; an administrator can, and not on the master template', async () => {
+  const mine = (await api('GET', at(STORE))).body.templates;
+  assert.ok(mine.length);
+  assert.equal((await api('GET', at(OTHER), { token: 'dev-store' })).status, 403);
+  assert.equal((await api('GET', at(STORE), { token: 'dev-viewer' })).status, 403);
+  const { ctx, page } = await open('dev-admin', { pharmacy: STORE });
+  await page.waitForFunction((n) => document.querySelectorAll('.ow-row').length === n, mine.length);
+  await page.click('.ow-open');
+  await page.fill('#owfName', 'By head office');
+  await page.selectOption('#pvSel', '__master');
+  await page.click('#owLeave [data-close]');
+  await page.waitForFunction((id) => document.getElementById('pvSel').value === id, STORE); // the location stays when the changes are kept
+  await page.selectOption('#pvSel', '__master');
+  await page.click('#owLeaveOk');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.isMaster);
+  assert.deepEqual([await page.isVisible('#ownCard'), await page.isVisible('#ownForm'), await page.isVisible('.promo-mod')], [false, false, true]);
+  await ctx.close();
+});
+
+test('nothing runs past the frame, from a phone to a wide screen', async () => {
+  for (const width of [390, 760, 1163]) {
+    const { ctx, page } = await open('dev-store', { viewport: { width, height: 900 } });
+    await page.click('.ow-open');
+    await page.waitForSelector('#owfS-landscape');
+    for (const sel of ['#ownForm', 'body']) assert.ok(await page.$eval(sel, (e) => e.scrollWidth <= e.clientWidth + 1), `${sel} at ${width}`);
+    await ctx.close();
+  }
+});
