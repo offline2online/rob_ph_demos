@@ -42,7 +42,8 @@
 <div id="stView" class="st" hidden>
   <section class="card sc" id="stOwn" aria-labelledby="owH" hidden></section>
   <section class="card sc" aria-labelledby="stH">
-    <div class="sc-head"><h2 class="sect" id="stH">Morning and Afternoon <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Morning and Afternoon" aria-describedby="stTip">info</span><span class="infotip" id="stTip" role="tooltip">Head office makes these. Edit one to add your own services or change the wording: only your screens change. What you leave alone keeps following head office. Personalisation Hub decides when they play.</span></span></h2></div>
+    <div class="sc-head"><h2 class="sect" id="stH">Morning and Afternoon <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Morning and Afternoon" aria-describedby="stTip">info</span><span class="infotip" id="stTip" role="tooltip" data-say>Head office makes these. Edit one to add your own services or change the wording: only this pharmacy's screens change. What you leave alone keeps following head office. Personalisation Hub decides when they play.</span></span></h2>
+      <label class="f st-type"><span>Business type <span class="ms help" data-say title="Decides which services this pharmacy can add, and the HQ default for the sections it has not changed. What it changed itself is kept.">info</span></span><select id="stType"></select></label></div>
     <div class="st-cards" id="stCards"></div>
   </section>
   <div class="pf-err" id="stErr" role="alert" hidden></div>
@@ -79,7 +80,7 @@
 
 <dialog id="typeDlg" aria-labelledby="typeTitle">
   <div class="dlg-h"><h2 id="typeTitle">Change business type?</h2></div>
-  <div class="dlg-b"><span id="typeTx"></span><span id="typeTx2"></span></div>
+  <div class="dlg-b" id="typeTx"></div>
   <div class="dlg-f"><span style="margin-right:auto"></span><button type="button" id="typeCancel">Cancel</button><button type="button" class="primary" id="typeOk">Change type</button></div>
 </dialog>
 

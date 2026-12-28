@@ -59,6 +59,17 @@ export const typeOf = (types, rec) => (types || []).find((t) => t.id === typeIdO
 export const masterFor = (p, rec) => (p ? (typeIdOf(rec) !== PHARMACY && p.typeMasters && p.typeMasters[typeIdOf(rec)]) || p.master : undefined);
 /** The library services a location can add: its own business type's. */
 export const servicesFor = (services, rec) => (services || []).filter((s) => typeIdOf(s) === typeIdOf(rec));
+/** The names of the library services of another business type in `content`'s slots: what a location kept when its type
+ *  changed. As on the server (config-api/src/service.js servicesInUse), a slot without an id is a service by its label. */
+export function otherTypeServices(content, services, rec) {
+  const key = (v) => String(v || '').trim().toLowerCase(), mine = servicesFor(services, rec);
+  const names = ((content && content.slots) || []).map((x) => {
+    const same = (s) => (x.svc ? s.id === x.svc : key(s.label) === key(x.label));
+    const s = !mine.some(same) && (services || []).find(same);
+    return s ? s.label : '';
+  });
+  return [...new Set(names.filter(Boolean))];
+}
 /** Wording written for a pharmacy, for this type: "this pharmacy's own" → "this practice's own". Lower case only
  *  (`label` also changes "Pharmacy name"), so a store's name in the text is left alone. */
 export const inType = (text, type, { label = false } = {}) => {

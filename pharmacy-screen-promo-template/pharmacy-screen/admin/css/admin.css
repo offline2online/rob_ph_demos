@@ -463,7 +463,10 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .st>.pf-err{max-width:900px;margin:16px auto 0}
 .sc-head .infowrap .ms{padding:14px;margin:-14px}
 .st-cards{container:stc/inline-size;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
-.st-card{display:flex;align-items:center;gap:12px;min-width:0;border:1px solid var(--border);border-radius:8px;padding:12px 4px 12px 12px}
+.st-card{display:flex;align-items:center;align-content:flex-start;flex-wrap:wrap;gap:12px;min-width:0;border:1px solid var(--border);border-radius:8px;padding:12px 4px 12px 12px}
+.st-card>.inh-alert{flex:1 1 100%;min-width:0;margin-right:8px;font-size:12px}
+.st-card>.inh-alert>span:not(.ms){min-width:min(180px,100%);overflow-wrap:anywhere}
+.st-type{flex:0 1 200px}
 .st-card .thumb{width:90px}
 .st-tx{flex:1 1 0;min-width:0;display:grid;gap:6px;justify-items:start}
 .st-tx h3{margin:0;font-size:14px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

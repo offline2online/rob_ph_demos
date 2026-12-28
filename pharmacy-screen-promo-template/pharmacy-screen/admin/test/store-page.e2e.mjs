@@ -87,7 +87,8 @@ test('a store user lands on Local promos, then Morning and Afternoon, and nothin
     assert.deepEqual(await page.$$eval('#stOwn button', (b) => b.filter((x) => x.offsetParent).map((x) => x.lastChild.textContent)), ['New local promo']);
     // No switch, schedule or URL on Morning and Afternoon, no other template, and no claim that anything is playing.
     assert.equal(await page.locator('#stCards [role=switch]').count(), 0);
-    const text = await page.textContent('#stView');
+    // Not the previews: out of hours they say "Closed now".
+    const text = await page.$eval('#stView', (v) => { const c = v.cloneNode(true); c.querySelectorAll('.thumb').forEach((x) => x.remove()); return c.textContent; });
     assert.doesNotMatch(text, /Closed|Seasonal|Christmas|Sales Promos|promo=|On your screens|now playing|is playing/);
     assert.match(await page.textContent('#owTip'), /Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments/);
     for (const id of ['#tlView', '#app', '#ovBack', '#toolbar']) assert.equal(await page.isHidden(id), true, id);
@@ -398,6 +399,174 @@ test('a dentist is offered dental services only', async () => {
   assert.equal((await api('PATCH', `/api/admin/pharmacies/${OTHER}`, { body: { businessType: 'pharmacy', confirmServices: true, detached: {} } })).status, 200);
 });
 
+// ── Business type (REQUIREMENTS.md item 45): the location sets its own ──
+const typeOf = async (id = STORE) => (await api('GET', `/api/admin/pharmacies/${id}`)).body.businessType || 'pharmacy';
+/** The location as it was seeded: a pharmacy with nothing of its own. */
+const asSeeded = async () => assert.equal((await api('PATCH', at, { body: { businessType: 'pharmacy', confirmServices: true, detached: {} } })).status, 200);
+const settled = (page, type) => page.waitForFunction((t) => { const s = document.getElementById('stType'); return !s.disabled && s.value === t && !document.getElementById('typeDlg').open; }, type);
+const pick = async (page, type) => { await page.focus('#stType'); await page.selectOption('#stType', type); await page.waitForSelector('#typeDlg[open]'); };
+const pills = (page) => page.$$eval('.st-card .pill', (p) => p.map((x) => x.textContent));
+const cardShows = (page, n, text) => page.waitForFunction(([i, t]) => document.querySelectorAll('.st-card .thumb')[i].textContent.includes(t), [n, text]);
+
+test('a store user changes its business type: the HQ default, the services, the wording and HQ Admin follow; no other location does', async () => {
+  await promos(); await asSeeded();
+  const other = await onScreen('VIC-MP-001'), library = (await api('GET', '/api/admin/services')).body;
+  const { page, close } = await open();
+  assert.deepEqual(await page.$$eval('#stType option', (o) => o.map((x) => x.textContent)), ['Pharmacy', 'Dentist', 'Medical centre']);
+  assert.equal(await page.inputValue('#stType'), 'pharmacy');
+  assert.match(await page.textContent('#stTip'), /only this pharmacy's screens/);
+
+  for (const [type, name, noun, first] of [['dentist', 'Dentist', 'practice', 'Check-up and clean'], ['medical-centre', 'Medical centre', 'medical centre', 'GP appointments']]) {
+    const was = await typeOf();
+    await pick(page, type);
+    assert.match(await page.textContent('#typeDlg'), new RegExp(`Change .* to ${name}\\?.* services are in use in Morning, Afternoon: .*The rest switches to the ${name} HQ default`, 's'));
+    await page.click('#typeCancel');
+    await settled(page, was);
+    assert.equal(await typeOf(), was, 'Cancel changes nothing');
+    await pick(page, type);
+    await page.click('#typeOk');
+    await settled(page, type);
+    assert.equal(await typeOf(), type);
+    await cardShows(page, 0, first);
+    assert.deepEqual(await pills(page), ['HQ default', 'HQ default']);
+    assert.equal(await page.locator('.st-card .inh-alert').count(), 0);
+    assert.match(await page.textContent('#stTip'), new RegExp(`only this ${noun}'s screens`));
+    assert.equal(await page.evaluate(() => document.activeElement.id || document.activeElement.outerHTML.slice(0, 200)), 'stType', 'the focus stays');
+
+    // Only its services: in Service spotlight, and in Morning, where two of them are saved.
+    const mine = library.filter((s) => s.businessType === type).map((s) => s.id).sort();
+    await page.click('#owNew');
+    await page.click('[data-l=service-spotlight]');
+    assert.deepEqual((await page.$$eval('#owfSvc option:not([disabled])', (o) => o.map((x) => x.value))).sort(), mine);
+    await page.click('#owfBack');
+    await editCard(page, 'Morning');
+    assert.match(await page.getAttribute('.inh[data-sec=greeting] .help', 'title'), new RegExp(`for this ${noun}`));
+    await page.click('.inh[data-sec=slots] .inh-act');
+    await flush(page);
+    const had = await page.$$eval('#slotList .slot', (l) => l.length);
+    assert.equal(had, 3);
+    for (let i = 2; i > 0; i--) { await page.click(`#slotList .slot[data-i="${i}"] .del`); await page.click(`#slotList .slot[data-i="${i}"] .del`); }
+    const used = (await onScreen()).promotions.morning.content.slots.map((s) => s.svc), add = mine.filter((id) => !used.includes(id)).slice(0, 2);
+    for (const id of add) {
+      await page.click('#addSlot');
+      assert.deepEqual((await page.$$eval('#svcList .svc', (l) => l.map((x) => x.dataset.id))).sort(), mine);
+      await page.click(`#svcList .svc[data-id="${id}"]`);
+    }
+    await flush(page);
+    assert.deepEqual((await onScreen()).promotions.morning.content.slots.map((s) => s.svc).slice(1), add);
+    await page.click('#restoreBtn');
+    await page.click('#restoreBtn');
+    await flush(page);
+    await page.click('#ovBack');
+    await page.waitForFunction(() => window.pharmacyAdmin.view === 'store');
+  }
+  assert.deepEqual([await onScreen('VIC-MP-001'), await typeOf(OTHER)], [other, 'pharmacy']);
+
+  // HQ Admin shows the same value; changed back there, the store's page follows.
+  const hq = await page.context().newPage();
+  await hq.goto(`${dev.base}/admin/`);
+  await hq.fill('#gateTokenIn', 'dev-admin');
+  await hq.click('#gateToken button[type=submit]');
+  await hq.click('#tlSet');
+  await hq.selectOption('#storeSel', STORE);
+  await hq.waitForFunction((id) => window.pharmacyAdmin.state.cur.id === id, STORE);
+  assert.equal(await hq.inputValue('#sType'), 'medical-centre');
+  await hq.selectOption('#sType', 'pharmacy');
+  await hq.click('#typeOk');
+  await hq.waitForFunction(() => !document.getElementById('sType').disabled && document.getElementById('sType').value === 'pharmacy');
+  assert.equal(await typeOf(), 'pharmacy');
+  await hq.close();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await settled(page, 'pharmacy');
+  await cardShows(page, 0, 'Blood pressure');
+  await close();
+});
+
+test('its own pharmacy services: named before the change, kept after it, and easy to give back', async () => {
+  await promos(); await asSeeded();
+  const morning = (await onScreen()).promotions.morning.content;
+  const flu = { label: 'Flu vaccine', icon: 'vaccines', title: 'Flu vaccine', sub: '', line1: '', line2: '', svc: 'seed-service-flu' };
+  assert.equal((await api('PUT', `${at}/content/${MORNING}`, { body: { ...morning, slots: [flu] } })).status, 200);
+  assert.equal((await api('PATCH', at, { body: { detached: { [MORNING]: ['slots'] } } })).status, 200);
+  const before = await onScreen();
+  const { page, close } = await open();
+  assert.equal(await page.locator('.st-card .inh-alert').count(), 0, 'its own type\'s services need no word');
+  await pick(page, 'dentist');
+  assert.match(await page.textContent('#typeTx'), /Flu vaccine/);
+  // The page comes back into view while it asks: nothing is read again under the question.
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(LATE * 3);
+  assert.equal(await page.inputValue('#stType'), 'dentist');
+  await page.keyboard.press('Escape');
+  await settled(page, 'pharmacy');
+  const { publishedAt: _a, ...now } = await onScreen(), { publishedAt: _b, ...then } = before;
+  assert.deepEqual(now, then, 'Cancel changes nothing');
+  await pick(page, 'dentist');
+  await page.click('#typeOk');
+  await settled(page, 'dentist');
+  assert.deepEqual((await onScreen()).promotions.morning.content.slots.map((s) => s.label), ['Flu vaccine']);
+  assert.deepEqual(await pills(page), ['Your version', 'HQ default']);
+  await cardShows(page, 1, 'Emergency appointments');
+  assert.deepEqual(await page.$$eval('.st-card', (c) => c.map((x) => !!x.querySelector('.inh-alert'))), [true, false]);
+  assert.match(await page.textContent('.st-card .inh-alert'), /services from your old business type: Flu vaccine\./);
+  for (const width of [1210, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('.st-card .inh-alert, .st-card .inh-alert button, #stType')].filter((e) => { const r = e.getBoundingClientRect(), c = (e.closest('.st-card') || document.getElementById('stView')).getBoundingClientRect(); return r.left < c.left || r.right > c.right || r.bottom > c.bottom + 0.5 || (e.matches('button,select') && r.height < 43.5); }).map((e) => e.className || e.id)), [], `${width}`);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth), false, `${width}`);
+  }
+  // Use the HQ default says what goes; Cancel keeps it.
+  await page.click('.st-card .inh-alert button');
+  assert.match(await page.textContent('#typeDlg'), /Use the HQ default for Morning\?.*Everything you changed in Morning is discarded/s);
+  await page.click('#typeCancel');
+  assert.deepEqual(await pills(page), ['Your version', 'HQ default']);
+  await page.locator('.st-card').first().locator('.pf-dots').click();
+  await page.click('.st-card [role=menuitem][data-act=default]');
+  await page.click('#typeOk');
+  await page.waitForFunction(() => ![...document.querySelectorAll('.st-card .pill')].some((p) => p.textContent === 'Your version'));
+  await flush(page);
+  assert.equal(await page.locator('.st-card .inh-alert').count(), 0);
+  await cardShows(page, 0, 'Check-up and clean');
+  assert.deepEqual((await onScreen()).promotions.morning.content.slots.map((s) => s.svc), ['seed-service-dent-checkup', 'seed-service-dent-children', 'seed-service-dent-gum']);
+  await close();
+  await asSeeded();
+});
+
+test('a change of business type that is refused is put back; an edit that could not be saved asks before it is lost', async () => {
+  await promos(); await asSeeded();
+  const { page, ctx, close } = await open();
+  let down = true;
+  await ctx.route('**/api/admin/pharmacies/*', (r) => (down && r.request().method() === 'PATCH' ? r.abort() : r.fallback()));
+  await page.selectOption('#stType', 'dentist');
+  await page.waitForFunction(() => /Not saved/.test(document.getElementById('saveState').textContent));
+  await settled(page, 'pharmacy');
+  down = false;
+  // An edit to Morning is refused, and so is reading the location again: it is on this page only.
+  await editCard(page, 'Morning');
+  await page.click('.inh[data-sec=greeting] .inh-act');
+  await flush(page);
+  down = true;
+  await ctx.route('**/api/admin/pharmacies/**', (r) => (down ? r.abort() : r.fallback()));
+  await page.fill('#dit', 'Only here');
+  await flush(page);
+  await page.click('#ovBack');
+  await page.waitForSelector('#stErr:not([hidden])');
+  down = false;
+  await pick(page, 'dentist');
+  assert.match(await page.textContent('#typeDlg'), /Discard your changes\?.*Your last changes to Morning could not be saved/s);
+  await page.click('#typeCancel');
+  await settled(page, 'pharmacy');
+  assert.equal(await page.evaluate((id) => window.pharmacyAdmin.state.cur.content[id].introTitle, MORNING), 'Only here');
+  await pick(page, 'dentist');
+  await page.click('#typeOk');
+  await page.waitForFunction(() => document.getElementById('typeDlg').open && /to Dentist/.test(document.getElementById('typeTitle').textContent));
+  await page.click('#typeOk');
+  await settled(page, 'dentist');
+  assert.equal(await typeOf(), 'dentist');
+  assert.doesNotMatch(await page.textContent('#saveState'), /Not saved/);
+  await close();
+  await asSeeded();
+});
+
 test('a half-finished promo asks before it is left', async () => {
   await promos(['A']);
   const { page, close } = await open();
@@ -418,7 +587,7 @@ test('a half-finished promo asks before it is left', async () => {
 test('the server: another location is refused, and so is any head office template but Morning and Afternoon', async () => {
   const as = (method, path, body) => api(method, path, { token: 'dev-store', body });
   const other = `/api/admin/pharmacies/${OTHER}`;
-  for (const [method, path, body] of [['GET', `${other}/templates`], ['PUT', `${other}/template-order`, { order: [] }], ['PUT', `${other}/content/${MORNING}`, {}], ['PATCH', other, { detached: {} }],
+  for (const [method, path, body] of [['GET', `${other}/templates`], ['PUT', `${other}/template-order`, { order: [] }], ['PUT', `${other}/content/${MORNING}`, {}], ['PATCH', other, { detached: {} }], ['PATCH', other, { businessType: 'dentist', confirmServices: true }],
     ['PUT', `${at}/content/seed-promotion-christmas`, {}], ['PUT', `${at}/content/seed-promotion-sale`, {}], ['PATCH', at, { detached: { 'seed-promotion-closed': [] } }], ['PUT', `${at}/promotions/${AFTERNOON}/state`, { active: false }]]) {
     assert.equal((await as(method, path, body)).status, 403, `${method} ${path}`);
   }
