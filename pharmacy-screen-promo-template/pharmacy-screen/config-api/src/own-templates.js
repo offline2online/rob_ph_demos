@@ -1,7 +1,7 @@
 "use strict";
 
 // The templates a location makes itself (REQUIREMENTS.md item 48, docs/DATA-CONTRACT.md → "A location's own templates"):
-// pick a layout, fill it in, save it as a draft; then launch it to the location's screens (item 50).
+// pick a layout, fill it in, save it as a draft. Nothing here reaches a screen: no published config is written.
 //
 // One record per location (collection ownTemplates, id = the pharmacy's id), so a store user's save reads and locks only
 // their own location's:
@@ -14,13 +14,6 @@
 //                                                      saved before effects: neither, read as Fade in the layout's order
 // A layout added later is one more entry in LAYOUTS and its drawing in js/own-templates.js; saved designs are not touched.
 //
-// What is on the screens is a copy, in its own record (collection ownLaunches, id = the pharmacy's id), so a saved draft
-// changes no screen until it is launched, or sent with Update on screens:
-//   { templates: [{id, orientations, design, launchedAt, launchedBy, updatedAt, updatedBy}] }   in the order launched
-// `design` there carries its images' addresses and sizes, ready to publish (src/publish.js, promo=own). Launches go
-// through service.js write(): published and audit-logged in the same transaction. An image stays while the draft or the
-// launched copy uses it. Schedules are src/schedules/'s, by the template's id, and take effect as they are saved.
-//
 // Who may do what: svc.getPharmacy refuses a store user another location (403) before anything else is read.
 
 const crypto = require("node:crypto");
@@ -28,7 +21,6 @@ const { ApiError, bad, ORIENTATIONS } = require("./validate");
 const { typeIdOf, typeOf } = require("./business-types");
 const { cleanImage } = require("./image");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
-const { setIdOf } = require("./schedules/contract");
 
 const SCHEMA_VERSION = 1;
 const MAX_TEMPLATES = 20;
@@ -42,7 +34,6 @@ const MAX_PENDING = 40;
 const NAME_MAX = 80;
 
 const COLLECTION = "ownTemplates";
-const LAUNCHES = "ownLaunches";
 
 // How a text block comes on (drawn and timed by js/own-templates.js, whose list has the same ids).
 const EFFECTS = Object.freeze(["none", "fade", "slide", "pop", "typewriter"]);
@@ -132,42 +123,22 @@ function normaliseDesign(body, { media, service, typeId, stored }) {
 
 const usedImages = (templates) => new Set(templates.flatMap((t) => ORIENTATIONS.map((o) => t.design.images && t.design.images[o] && t.design.images[o].imageId)).filter(Boolean));
 
-/** The same text for the same data, whatever order its keys come back from the store in. */
-const canonical = (v) => JSON.stringify(v, (_k, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
-
-function orientationsOf(body) {
-  const list = isObj(body) ? body.orientations : null;
-  if (!Array.isArray(list) || !list.length || !list.every((o) => ORIENTATIONS.includes(o))) throw bad("Choose portrait, landscape or both");
-  return ORIENTATIONS.filter((o) => list.includes(o));
-}
-
 function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOString(), log = () => {} }) {
   const imageView = (id, m) => ({ imageId: id, url: m.url, width: m.width, height: m.height });
-  /** A saved design with the address and size its images are drawn with: what the API returns and what a launch copies. */
-  function drawn(rec, t) {
+  /** A template as the API returns it: its images with the address and size they are drawn with. */
+  function view(rec, t) {
     const images = {};
     for (const o of ORIENTATIONS) {
       const im = t.design.images && t.design.images[o], m = im && rec.media[im.imageId];
       images[o] = m ? { ...imageView(im.imageId, m), crop: im.crop } : null;
     }
-    return { ...t.design, images };
+    return { ...t, status: "draft", design: { ...t.design, images } };
   }
-  /** A template's launch for the API, or null. pending: the saved design is not the one on the screens. */
-  function launchView(design, live) {
-    if (!live) return null;
-    return { orientations: live.orientations, launchedAt: live.launchedAt, updatedAt: live.updatedAt, pending: canonical(design) !== canonical(live.design) };
-  }
-  /** A template as the API returns it. `launches`: what the location has on its screens. */
-  function view(rec, launches, t) {
-    const design = drawn(rec, t), live = launches.find((x) => x.id === t.id);
-    return { ...t, status: live ? "launched" : "draft", launch: launchView(design, live), design };
-  }
-  const launchesOf = (row) => (row && row.templates) || [];
 
   async function read(actor, pharmacyId) {
     const pharmacy = await svc.getPharmacy(pharmacyId, actor);
-    const [rec, live] = await Promise.all([store.get(COLLECTION, pharmacyId), store.get(LAUNCHES, pharmacyId)]);
-    return { pharmacy, rec: { templates: [], media: {}, ...rec }, launches: launchesOf(live) };
+    const rec = await store.get(COLLECTION, pharmacyId);
+    return { pharmacy, rec: { templates: [], media: {}, ...rec } };
   }
   const find = (rec, id) => {
     const t = rec.templates.find((x) => x.id === id);
@@ -179,9 +150,8 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
   const forAudit = (t) => (t ? { name: t.name, layout: t.design.layout, design: sha(t.design) } : null);
 
   /**
-   * One change to a location's record, all or nothing, with its audit entry. fn({rec, launches, pharmacy, tx, at}) edits
-   * `rec` in place and returns {result(rec), action, before, after, entityId}. Images neither a saved template nor a
-   * launched one uses any more go with it.
+   * One change to a location's record, all or nothing, with its audit entry. fn({rec, pharmacy, tx, at}) edits `rec` in
+   * place and returns {result(rec), action, before, after, entityId}. Images no saved template uses any more go with it.
    */
   async function change(actor, pharmacyId, fn) {
     await svc.getPharmacy(pharmacyId, actor);
@@ -191,11 +161,10 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
       const pharmacy = await tx.get("pharmacies", pharmacyId);
       if (!pharmacy) throw new ApiError(404, "not-found", `Pharmacy ${pharmacyId} does not exist`);
       const stored = await tx.get(COLLECTION, pharmacyId);
-      const launches = launchesOf(await tx.get(LAUNCHES, pharmacyId));
       const rec = { templates: [], media: {}, ...stored };
       const had = usedImages(rec.templates);
-      const out = await fn({ rec, launches, pharmacy, tx, at });
-      const used = usedImages([...rec.templates, ...launches]);
+      const out = await fn({ rec, pharmacy, tx, at });
+      const used = usedImages(rec.templates);
       const pending = Object.keys(rec.media).filter((id) => !used.has(id)).sort((a, b) => rec.media[b].at.localeCompare(rec.media[a].at));
       const drop = pending.filter((id, i) => had.has(id) || i >= MAX_PENDING || Date.parse(at) - Date.parse(rec.media[id].at) > PENDING_MS);
       gone = drop.map((id) => rec.media[id].path);
@@ -232,64 +201,21 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
     return t;
   };
 
-  const schedulesIn = (sets, pharmacyId, id) => (sets.find((x) => x.id === setIdOf(pharmacyId, id)) || {}).schedules || [];
-  const forScreensAudit = (l) => (l ? { orientations: l.orientations, design: sha(l.design) } : null);
-
-  /**
-   * One change to what a location has on its screens, published and audit-logged in one transaction (service.js write).
-   * fn({t, was, at, design}) returns {action, next}: the launched copy as it will be, or null for off. A change that
-   * changes nothing writes nothing.
-   */
-  async function onScreens(actor, pharmacyId, id, version, fn) {
-    await svc.getPharmacy(pharmacyId, actor);
-    return svc.write(actor, (cfg) => {
-      if (!cfg.pharmacies.has(pharmacyId)) throw new ApiError(404, "not-found", `Pharmacy ${pharmacyId} does not exist`);
-      const rec = { templates: [], media: {}, ...cfg.ownTemplates };
-      const launches = launchesOf(cfg.ownLaunches.get(pharmacyId));
-      const t = find(rec, id), was = launches.find((x) => x.id === id) || null;
-      checkVersion(t, version);
-      const { action, next } = fn({ t, was, at: cfg.at, design: drawn(rec, t) });
-      const same = next && was ? canonical([next.orientations, next.design]) === canonical([was.orientations, was.design]) : !next && !was;
-      if (same) return { result: view(rec, launches, t) };
-      const after = next ? (was ? launches.map((x) => (x === was ? next : x)) : [...launches, next]) : launches.filter((x) => x !== was);
-      // Images only the version that has just gone used.
-      const used = usedImages([...rec.templates, ...after]);
-      const gone = [...usedImages(launches)].filter((im) => !used.has(im) && rec.media[im]);
-      const paths = gone.map((im) => rec.media[im].path);
-      for (const im of gone) delete rec.media[im];
-      return {
-        set: [[LAUNCHES, pharmacyId, { templates: after }], ...(gone.length ? [[COLLECTION, pharmacyId, rec]] : [])],
-        republish: [pharmacyId],
-        dropMedia: paths,
-        audit: { action, entity: "own-template", entityId: id, before: forScreensAudit(was), after: forScreensAudit(next), extra: { pharmacyId, templateName: t.name } },
-        result: view(rec, after, t),
-      };
-    }, { ownTemplatesOf: pharmacyId });
-  }
-
   return {
     async list(actor, pharmacyId) {
-      const [{ rec, launches }, sets] = await Promise.all([read(actor, pharmacyId), store.list("scheduleSets")]);
-      return { limit: MAX_TEMPLATES, seconds: SECONDS, layouts: LAYOUTS, templates: rec.templates.map((t) => ({ ...view(rec, launches, t), schedules: schedulesIn(sets, pharmacyId, t.id) })) };
-    },
-    /** Every location the person may see, with its templates and what each has on the screens, for On your screens. */
-    async overview(actor) {
-      const [pharmacies, recs, live, sets] = await Promise.all([svc.listPharmacies(actor), store.list(COLLECTION), store.list(LAUNCHES), store.list("scheduleSets")]);
-      return pharmacies.map(({ id }) => {
-        const rec = { templates: [], media: {}, ...recs.find((r) => r.id === id) }, launches = launchesOf(live.find((r) => r.id === id));
-        return { pharmacyId: id, templates: rec.templates.map((t) => ({ id: t.id, name: t.name, layout: t.design.layout, launch: launchView(drawn(rec, t), launches.find((x) => x.id === t.id)), schedules: schedulesIn(sets, id, t.id) })) };
-      }).filter((r) => r.templates.length);
+      const { rec } = await read(actor, pharmacyId);
+      return { limit: MAX_TEMPLATES, seconds: SECONDS, layouts: LAYOUTS, templates: rec.templates.map((t) => view(rec, t)) };
     },
     async get(actor, pharmacyId, id) {
-      const { rec, launches } = await read(actor, pharmacyId);
-      return view(rec, launches, find(rec, id));
+      const { rec } = await read(actor, pharmacyId);
+      return view(rec, find(rec, id));
     },
     create: (actor, pharmacyId, body) => change(actor, pharmacyId, async (at) => {
       assertRoom(at.rec);
       const t = added(actor, at.rec, at.at, nameOf(isObj(body) ? body.name : ""), await designOf(body && body.design, at, null));
-      return { action: "create", entityId: t.id, before: null, after: t, result: (rec) => view(rec, at.launches, t) };
+      return { action: "create", entityId: t.id, before: null, after: t, result: (rec) => view(rec, t) };
     }),
-    // {name} renames; {design} replaces the design; both together is the editor's Save. Neither changes a screen.
+    // {name} renames; {design} replaces the design; both together is the editor's Save.
     update: (actor, pharmacyId, id, body, version) => change(actor, pharmacyId, async (at) => {
       if (!isObj(body) || (body.name === undefined && body.design === undefined)) throw bad("Send a name or a design");
       const t = find(at.rec, id), before = { ...t };
@@ -297,38 +223,20 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
       if (body.name !== undefined) t.name = nameOf(body.name);
       if (body.design !== undefined) t.design = await designOf(body.design, at, t.design);
       Object.assign(t, { version: t.version + 1, updatedAt: at.at, updatedBy: actor.uid });
-      return { action: "update", entityId: id, before, after: t, result: (rec) => view(rec, at.launches, t) };
+      return { action: "update", entityId: id, before, after: t, result: (rec) => view(rec, t) };
     }),
-    duplicate: (actor, pharmacyId, id) => change(actor, pharmacyId, async ({ rec, launches, at }) => {
+    duplicate: (actor, pharmacyId, id) => change(actor, pharmacyId, async ({ rec, at }) => {
       const src = find(rec, id);
       assertRoom(rec);
       const t = added(actor, rec, at, `${src.name.slice(0, NAME_MAX - 7)} (copy)`, structuredClone(src.design));
-      return { action: "duplicate", entityId: t.id, before: null, after: t, result: (r) => view(r, launches, t) };
+      return { action: "duplicate", entityId: t.id, before: null, after: t, result: (r) => view(r, t) };
     }),
-    remove: (actor, pharmacyId, id, version) => change(actor, pharmacyId, async ({ rec, launches, tx }) => {
+    remove: (actor, pharmacyId, id, version) => change(actor, pharmacyId, async ({ rec }) => {
       const t = find(rec, id);
       checkVersion(t, version);
-      if (launches.some((x) => x.id === id)) throw new ApiError(409, "template-on-screens", `${t.name} is on your screens. Take it off the screens first, then delete it.`);
-      tx.delete("scheduleSets", setIdOf(pharmacyId, id));
       rec.templates = rec.templates.filter((x) => x !== t);
       return { action: "delete", entityId: id, before: t, after: null, result: () => ({ id, deleted: true }) };
     }),
-    // ── on the screens (item 50) ──
-    // Launch: the saved version goes on the screens in `orientations`. Already launched: only its orientations change,
-    // and the version on the screens stays.
-    launch: (actor, pharmacyId, id, body, version) => {
-      const orientations = orientationsOf(body);
-      return onScreens(actor, pharmacyId, id, version, ({ was, at, design }) => (was
-        ? { action: "change-orientation", next: { ...was, orientations, updatedAt: at, updatedBy: actor.uid } }
-        : { action: "launch", next: { id, orientations, design, launchedAt: at, launchedBy: actor.uid, updatedAt: at, updatedBy: actor.uid } }));
-    },
-    // Update on screens: the saved version replaces the one on the screens.
-    updateLaunch: (actor, pharmacyId, id, version) => onScreens(actor, pharmacyId, id, version, ({ t, was, at, design }) => {
-      if (!was) throw new ApiError(409, "not-launched", `${t.name} is not on your screens. Launch it first.`);
-      return { action: "update-on-screens", next: { ...was, design, updatedAt: at, updatedBy: actor.uid } };
-    }),
-    // Take off screens. The template and its schedules stay.
-    takeOff: (actor, pharmacyId, id) => onScreens(actor, pharmacyId, id, undefined, () => ({ action: "take-off-screens", next: null })),
     // An image for a template being filled in. It joins a template when that is saved, or goes after a day.
     async upload(actor, pharmacyId, buffer) {
       await svc.getPharmacy(pharmacyId, actor);
@@ -351,4 +259,4 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
 /** Every stored image of a location's record, for when the location is deleted. */
 const mediaPathsOf = (rec) => Object.values((rec && rec.media) || {}).map((m) => m.path);
 
-module.exports = { createOwnTemplates, mediaPathsOf, LAYOUTS, EFFECTS, MAX_TEMPLATES, MAX_UPLOAD_BYTES, SECONDS, SCHEMA_VERSION, COLLECTION, LAUNCHES };
+module.exports = { createOwnTemplates, mediaPathsOf, LAYOUTS, EFFECTS, MAX_TEMPLATES, MAX_UPLOAD_BYTES, SECONDS, SCHEMA_VERSION, COLLECTION };

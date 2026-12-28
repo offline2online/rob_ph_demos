@@ -85,10 +85,10 @@ button.text{border-color:transparent;background:none;color:var(--primary);paddin
 .cpwrap{position:relative;min-width:0}
 #cpUrl{max-width:100%;white-space:nowrap}
 .cptip{position:absolute;left:0;right:0;bottom:calc(100% + 6px);z-index:15;background:#262626;color:#fff;border-radius:6px;padding:6px 10px;font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere;word-break:break-all;opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .15s,transform .15s}
-.cpwrap:hover .cptip,.cpwrap button:focus-visible+.cptip{opacity:1;transform:none}
+.cpwrap:hover .cptip,#cpUrl:focus-visible+.cptip{opacity:1;transform:none}
 .cprow{display:flex;flex-wrap:nowrap;gap:12px;align-items:center;min-width:0}
 .cprow .cpwrap{flex:1 1 auto}
-.cprow .cpwrap button{min-width:0;max-width:100%;white-space:nowrap}.cprow #cpTx,.cprow #owCpTx{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cprow #cpUrl{min-width:0}.cprow #cpTx{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .cprow .pbdur{flex:none}
 /* Shown, selected, when the browser refuses to copy (a content frame without clipboard access): a read-only field
    (grey fill) holding the experience URL, for Ctrl+C / Cmd+C. */
@@ -474,25 +474,6 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .ow-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ow-row>.hint{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ow-row>.pill{flex:none}
-.ow-row>.ow-st{flex:0 1 auto}
-.ow-st{min-width:0;overflow:hidden;white-space:nowrap;cursor:help}
-.ow-st b,.pr-own b{font-weight:500}
-.ow-st .ow-more{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.ow-st .dot,.pr-own .dot{flex:none;background:var(--muted)}
-.ow-st .dot.on,.pr-own .dot.on{background:var(--ok)}
-.ow-st .dot.wait,.pr-own .dot.wait{background:var(--warn)}
-.ow-pend{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--warn)}
-.ow-topr{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;min-width:0}
-.ow-ors{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap}
-.ow-ors .chk{min-height:44px;font-size:14px}
-.ow-launch{width:min(720px,calc(100vw - 32px))}
-#owSched{position:relative}
-.ov-own{margin:8px 0 0;font-size:14px;font-weight:500;display:flex;align-items:center;gap:6px}
-.ov-own .infotip{left:0;right:auto;bottom:calc(100% + 4px)}
-.pr-own{display:inline-flex;align-items:center;justify-content:flex-end;gap:4px 6px;flex-wrap:wrap;min-width:0;text-align:right;padding:0 4px}
-.pr-own .ow-more{color:var(--muted);font-size:13px}
-@container pr (max-width:640px){.pr-own{max-width:180px}}
-@container pr (max-width:420px){.pr-own{max-width:130px}}
 .ow-row .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
 @container edcol (max-width:520px){.ow-row>.hint{display:none}}
 .ow-layout{justify-content:flex-start;text-align:left;gap:12px;min-height:60px;padding:8px 12px;border-radius:8px}

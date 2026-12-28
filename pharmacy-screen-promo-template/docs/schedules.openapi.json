@@ -374,7 +374,7 @@
         "name": "templateId",
         "in": "path",
         "required": true,
-        "description": "The template's id: a promotion (not one of the five standard ones) or a template the location made itself.",
+        "description": "The template's id. Not one of the five standard promotions.",
         "schema": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{1,64}$"
@@ -442,7 +442,7 @@
         }
       },
       "Conflict": {
-        "description": "409 version-conflict, too-many-schedules, managed-in-personalisation-hub, managed-in-this-app (a template the location made itself cannot be handed over) or schedules-not-supported",
+        "description": "409 version-conflict, too-many-schedules, managed-in-personalisation-hub or schedules-not-supported",
         "content": {
           "application/json": {
             "schema": {
