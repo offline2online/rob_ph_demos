@@ -239,6 +239,9 @@ details summary{cursor:pointer;color:var(--primary)}
    fits on one line (308px holds Pause with its name, the label and the icon). While a video is being made the button reads "Preparing video…" (an hourglass when narrow) and
    the line under the row says how far it has got, so the row itself never grows. */
 .controls>.dl{margin-left:auto}
+/* Replay (only while a location's own template with copy is open): its icon alone in a narrow column, where the row may take a second line. */
+@container pv (max-width:559px){#rpTx{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
+.controls:has(#rpBtn:not([hidden])){flex-wrap:wrap}
 .controls>.dl[aria-disabled=true]{opacity:.35;cursor:default}
 .controls>.dl[aria-disabled=true]:hover{border-color:var(--border);color:var(--text)}
 .controls>.dl[aria-busy=true]{opacity:1;cursor:progress}
@@ -481,6 +484,9 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 #ownForm .slot-h .infowrap{position:static}
 #ownForm .slot{position:relative}
 #ownForm .slot-h .infotip{left:12px;right:auto;top:40px;bottom:auto;max-width:min(360px,calc(100% - 24px));font-weight:400;white-space:normal}
+.ow-block{display:grid;gap:8px;min-width:0}
+.ow-block+.ow-block{border-top:1px solid var(--divider);padding-top:12px}
+.ow-fx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:360px}
 .ow-sides{display:grid;grid-template-columns:minmax(0,9fr) minmax(0,16fr);gap:12px 16px;align-items:start}
 @container edcol (max-width:420px){.ow-sides{grid-template-columns:minmax(0,1fr)}}
 .ow-side{display:grid;gap:8px;min-width:0}
