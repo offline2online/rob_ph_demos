@@ -144,6 +144,12 @@ UI (Playwright) cases get **one retry inside the run**; nothing else retries.
   `boundingBox()` first. The board still redraws after `open()` returns, and a
   card that is hidden or just replaced has no box ("Cannot read properties of
   null (reading 'x')", `ui/delete-icons.test.mjs`).
+- A case that presses a button by keyboard checks that the key reached that
+  button, and presses again only when it did not (`press` in
+  `ui/delete-icons.test.mjs`). An open Staff Kanban ticket reads its child
+  tickets and then draws them again, which can replace the button between
+  `focus()` and Enter: the key went to the page and nothing happened ("child
+  ticket of an epic", "timed out waiting for the error").
 - A touch pick-up (`pickUp` in `kanban-staff-board/test/lib/driver.mjs`)
   holds the finger down until the board has started the drag
   (`body.kb-drag-active`), not for a fixed time:

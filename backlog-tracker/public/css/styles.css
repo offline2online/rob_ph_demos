@@ -2015,6 +2015,8 @@ textarea.mirror-readonly, textarea[readonly] { background: var(--surface-2); col
 .sysmap-key.line-supply::before { border-color: #2e7d32; }
 .sysmap-key.line-loop::before { border-color: var(--primary); border-width: 4px 0 0; }
 .sysmap-scroll { overflow: hidden; }
+.intmap-frame { overflow-x: auto; }
+.intmap-scrolls .sysmap-svg { touch-action: pan-x pan-y; }
 .sysmap-zoom { display: inline-flex; gap: 2px; }
 .sysmap-svg { display: block; width: 100%; height: auto; min-height: 220px; touch-action: pan-y; cursor: grab; font-family: Roboto, "Helvetica Neue", Arial, sans-serif; }
 .sysmap-pii { fill: rgba(211, 47, 47, .06); stroke: #d32f2f; stroke-width: 2.5; stroke-dasharray: 10 6; }
@@ -2067,10 +2069,12 @@ textarea.mirror-readonly, textarea[readonly] { background: var(--surface-2); col
 .sysmap-key.s-step::before { border-radius: 50%; width: 10px; background: var(--primary); border-color: var(--primary); }
 .intmap-bridge rect { fill: #e8f6fa; stroke: var(--primary); stroke-dasharray: 5 4; }
 .intmap-fixed rect { fill: var(--tip-bg); }
+.intmap-link rect { stroke: var(--primary); }
+.sysmap-edge.intmap-dashed .sysmap-line { stroke-dasharray: 7 5; }
 .intmap-proc rect { fill: #fff; stroke: var(--primary); stroke-width: 2; }
 .intmap-proc-note { font-style: italic; fill: #5c6770; }
 .intmap-ace { fill: var(--primary); font-weight: 700; }
-.intmap-skill { fill: var(--primary); font-weight: 600; font-size: 9px; }
+.intmap-skill { fill: var(--primary); font-weight: 600; font-size: 10px; }
 .intmap-doc-tag { font-style: italic; }
 .intmap-doc-onepager rect { fill: #fff3d6; stroke: #e0a100; }
 .intmap-doc-pack rect { fill: #fde3ef; stroke: #d6336c; }
