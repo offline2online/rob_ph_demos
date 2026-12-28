@@ -24,50 +24,6 @@ const OWN_BLOCKS = {
   'image-headline': [['headline', 'h2', 'ow-h'], ['offer', 'p', 'ow-o'], ['smallPrint', 'p', 'ow-s']],
   'service-spotlight': [['headline', 'h2', 'ow-h'], ['accent', 'p', 'ow-o'], ['line1', 'p', 'ow-l'], ['line2', 'p', 'ow-l']],
 };
-
-// ---------- text effects: how each text block comes on ----------
-/** The ready-made effects, in the order offered (the config API keeps the same ids). Drawn in css/screen.css [data-fx]. */
-export const EFFECTS = [
-  { id: 'none', name: 'None' }, { id: 'fade', name: 'Fade' }, { id: 'slide', name: 'Slide in' }, { id: 'pop', name: 'Pop' }, { id: 'typewriter', name: 'Typewriter' },
-];
-/** All copy is on screen by this many seconds, whatever is picked. */
-export const COPY_BY = 2.9;
-const LEAD = 0.2; // before the first block
-const MOVE = { fade: 0.6, slide: 0.6, pop: 0.5 };
-const TYPE = { perChar: 0.045, min: 0.6, max: 2 };
-
-/** Every text block of a design's layout with its effect, in the order they appear: [{id, effect}]. An effect that is
- *  missing or not known is Fade; a block with no order keeps its place in the layout. */
-export function blockSequence(design) {
-  const text = design.text || {};
-  return (OWN_BLOCKS[design.layout] || []).map(([id], i) => {
-    const b = text[id] || {};
-    return { id, effect: EFFECTS.some((x) => x.id === b.effect) ? b.effect : 'fade', order: Number.isFinite(b.order) ? b.order : i + 1, i };
-  }).sort((a, b) => a.order - b.order || a.i - b.i).map(({ id, effect }) => ({ id, effect }));
-}
-/** When each block comes on, one after another: {<block>: {at, dur}} in seconds. `lengths`: the characters each block
- *  shows; one with none takes no time. None is there from the start and has no entry. The whole is made quicker when
- *  it would run past COPY_BY. */
-export function effectTiming(sequence, lengths) {
-  const moving = sequence.filter((b) => b.effect !== 'none' && lengths[b.id] > 0);
-  const durs = moving.map((b) => MOVE[b.effect] || Math.min(TYPE.max, Math.max(TYPE.min, lengths[b.id] * TYPE.perChar)));
-  const k = Math.min(1, (COPY_BY - LEAD) / durs.reduce((a, d) => a + d, 0)), out = {};
-  let at = LEAD;
-  moving.forEach((b, i) => { out[b.id] = { at, dur: durs[i] * k }; at += durs[i] * k; });
-  return out;
-}
-const charsOf = (text) => (typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter().segment(text)].map((x) => x.segment) : [...text]);
-/** Typewriter: each character in its own element, all laid out from the start, so typing only shows them and no line moves. */
-function layType(block, { at, dur }) {
-  const chars = charsOf(block.textContent);
-  block.replaceChildren(...chars.map((c, i) => {
-    const s = block.ownerDocument.createElement('span');
-    s.textContent = c;
-    s.style.animationDelay = `${(at + (dur * i) / chars.length).toFixed(3)}s`;
-    return s;
-  }));
-}
-
 const sizeOf = (orientation) => (orientation === 'landscape' ? [1920, 1080] : [1080, 1920]);
 
 /** The box a layout's image is drawn in, [left, top, width, height] in screen pixels. */
@@ -136,35 +92,24 @@ export function renderOwn(el, opts, u) {
   let panel = PANELS[d.layout] && PANELS[d.layout][orientation];
   // A service with no image has the whole screen.
   if (panel && d.service && !image) panel = [0, 0, W, H];
-  const blocks = (OWN_BLOCKS[d.layout] || []).map(([id, tag, cls]) => ({ id, tag, cls, t: T(d.text && d.text[id] && d.text[id].text) }));
-  const order = blockSequence(d), timing = effectTiming(order, Object.fromEntries(blocks.map((b) => [b.id, charsOf(b.t).length])));
-  const fx = (id) => (timing[id] ? ` data-fx="${order.find((b) => b.id === id).effect}" style="--at:${timing[id].at.toFixed(3)}s;--dur:${timing[id].dur.toFixed(3)}s"` : '');
-  const copy = blocks.map(({ id, tag, cls, t }) => (t ? `<${tag} class="${cls}" data-block="${id}"${fx(id)}>${t}</${tag}>` : '')).join('');
+  const copy = (OWN_BLOCKS[d.layout] || []).map(([id, tag, cls]) => { const t = T(d.text && d.text[id] && d.text[id].text); return t ? `<${tag} class="${cls}" data-block="${id}">${t}</${tag}>` : ''; }).join('');
   const icon = d.service ? `<div class="s-ico ow-ico"><span class="ms">${esc(d.service.icon)}</span></div>` : '';
   const markup = image + (panel
     ? `<div class="ow-panel${image ? '' : ' full'}" style="${px({ left: panel[0], top: panel[1], width: panel[2], height: panel[3] })}">${logoHtml}${icon}<div class="ow-copy"><div class="ow-in">${copy}</div></div></div>`
     : logoHtml);
 
   const cls = `screen own${land ? ' land' : ''}`;
-  const entering = el.classList.contains('enter');
   el.removeAttribute('style');
   const p = s.brand.p;
   for (const [k, v] of Object.entries({ '--s-p': p, '--s-p2': u.boost(p, 1.8), '--s-p3': u.tileTop(p), '--s-p4': u.boost(p, 1.15), '--s-a': s.brand.a })) el.style.setProperty(k, v);
   // The same picture again (the loop's next pass, a redraw): its elements are kept, so an image never blinks.
   const key = `${cls}\n${markup}`;
   const kept = drawn.get(el);
-  const same = kept && kept.key === key && kept.first === el.firstElementChild;
-  if (!same) {
+  if (!kept || kept.key !== key || kept.first !== el.firstElementChild) {
     el.innerHTML = markup;
-    for (const b of el.querySelectorAll('[data-fx=typewriter]')) layType(b, timing[b.dataset.block]);
     drawn.set(el, { key, first: el.firstElementChild });
-  } else if (opts.enter) {
-    // Played again: new copy elements, so their effects start over; the images are left as they are.
-    const inner = el.querySelector('.ow-in');
-    if (inner) inner.replaceWith(inner.cloneNode(true));
   }
-  // A redraw with nothing changed lets effects under way finish; any other shows the copy as it ends.
-  el.className = cls + (opts.enter || (same && entering) ? ' enter' : '');
+  el.className = cls;
   const G = { W, H, inside: () => true };
   const images = [...el.querySelectorAll('img')].map((x) => (x.decode ? x.decode().catch(() => {}) : null));
   return { G, fit: fitOwn(el), state, ready: Promise.all(images) };
