@@ -1,10 +1,6 @@
 // The player page: reads the campaign URL, gets the store's data and config live, and plays the promotion.
 //
-//   pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>
-//
-// The promo ID (the template's code) says exactly what plays; an unknown one shows an error, never another template.
-// The orientation is the screen's own shape (wider than tall: landscape), followed if it changes; orientation=portrait
-// or orientation=landscape overrides it.
+//   pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>&orientation=<portrait|landscape>
 //
 // Store data comes from the back-end proxy (GET /api/device/{device}/campaign_data, ph-proxy/), config from
 // the public config read (GET /api/screens/{store_code}, config-api/), both through js/live-data.js: polled
@@ -13,7 +9,8 @@
 //
 // Playback: the promotion plays once through and then stays on its last scene (an occasion: its last beat), fully
 // drawn, until the PH player loads the next campaign of its rotation. It plays from the start again when the page is
-// loaded again and when it becomes visible again after being hidden (visibilitychange, pageshow). The held scene still follows the store's clock and new data, redrawn in place.
+// loaded again, when it becomes visible again after being hidden (visibilitychange, pageshow), and when a season
+// changes at midnight. The held scene still follows the store's clock and new data, redrawn in place.
 //   loop=1             loop forever instead (the behaviour before), for a screen that shows this one campaign only
 //   capture=1          the MP4 export's frame capture (config-api/src/video/): draws the first scene and waits, with no
 //                      service worker, no polling after the first data and no clock ticks, until the renderer calls
@@ -26,17 +23,19 @@
 //   debug=1            show the debug panel: device, store code, last fetch, server used, test time override
 //   scene=<n>          hold on scene n (0-based) instead of playing the promotion (an occasion: beat n, held still)
 //   now=<day>-<HH:MM>  pretend the store's local time is this, e.g. now=fri-18:45 (the "Open today" bar)
-//   date=<YYYY-MM-DD>  pretend the store's date is this, e.g. date=2026-12-20 (which special opening hours apply;
-//                      MM-DD for this year). With now= too, the time
+//   occasion=<id>      a Seasonal promotion plays this season (christmas, fallback, …) whatever the date: the season the
+//                      editor's preview shows, for Download MP4
+//   date=<YYYY-MM-DD>  pretend the store's date is this, e.g. date=2026-12-20 (which season the Seasonal promotion
+//                      plays, and which special opening hours apply; MM-DD for this year). With now= too, the time
 //                      comes from now= and the weekday from the date.
 //
-// Scheduling: Personalisation Hub's campaign schedules decide when Morning, Afternoon, Sales Promos, Closed and the day
-// templates (Christmas, New Year's, …) play: each plays whenever its URL is opened, whatever the date. promo=sale's end
-// date is wording only ("Finishes Wednesday 2nd December").
+// Scheduling: Personalisation Hub's campaign schedules decide when Morning, Afternoon, Sales Promos and Closed play.
+// Only the Seasonal promotion carries a schedule here (each season's dates). promo=sale always plays the Sales Promos
+// template: its end date is wording only ("Finishes Wednesday 2nd December"), never when it plays.
 // Any other promotion can have schedules of the location's own (docs/SCHEDULE-CONTRACT.md): they restrict it, so outside
 // them this page plays the location's Fallback instead, and changes over on the minute. With none it always plays.
 
-import { storeModel, resolvePromotion, fallbackPlay, sequence, sceneName, renderScene, renderMessage, renderNotSetUp, ScreenError, storeStateFor } from './render.js';
+import { storeModel, resolvePromotion, fallbackPlay, sequence, sceneName, renderScene, renderMessage, renderNotSetUp, ScreenError, OCCASION_IDS, storeStateFor } from './render.js';
 import { parseTestTime, parseTestDate, storeNow, storeDate, storeClock, weekdayOf, ymdOf } from './hours.js';
 import { evaluateSchedules, storeInstant } from './schedule.js';
 import { auditScene } from './fit-text.js';
@@ -48,10 +47,11 @@ const flag = (k) => q.has(k) && !/^(0|false|no|off)$/i.test(q.get(k) || '');
 const params = {
   device: (q.get('device') || '').trim(),
   promo: (q.get('promo') || '').trim(),
-  orientation: /^(portrait|landscape)$/.test(q.get('orientation') || '') ? q.get('orientation') : '', // '': the screen's shape
+  orientation: q.get('orientation') === 'landscape' ? 'landscape' : 'portrait',
   hold: q.has('scene') ? Math.max(0, parseInt(q.get('scene'), 10) || 0) : null,
   now: q.get('now') || '',
   date: q.get('date') || '',
+  occasion: (q.get('occasion') || '').trim(),
   mock: flag('mockapi'),
   debug: flag('debug'),
   loop: flag('loop') || flag('capture'),
@@ -95,14 +95,11 @@ let testTime = null, started = false, fontsWaited = false, shown = '';
 // Playing once (no loop=1): held is set once the last scene's seconds are up; playStart (performance.now()) is when
 // the current run through began, so a redrawn occasion carries on from where it was.
 let held = false, playStart = 0;
-// The orientation drawn: the URL's, else the screen's own shape.
-const orientationNow = () => params.orientation || (innerWidth > innerHeight ? 'landscape' : 'portrait');
-let orientation = orientationNow();
 
-// The day templates' fonts and Christmas photo (css/occasion-fonts.css, css/occasion-media.css, most of the
-// screen's bytes) are loaded only when one of them (or the Fallback) plays, once; any other promotion never asks for them.
+// The Seasonal templates' fonts and Christmas photo (css/occasion-fonts.css, css/occasion-media.css, most of the
+// screen's bytes) are loaded only when a Seasonal promotion plays, once; any other promotion never asks for them.
 // The deploy rewrites these paths to the fingerprinted copies (scripts/deploy.mjs buildShell), and the service worker
-// keeps them on the device with the rest of the screen, so they still play offline.
+// keeps them on the device with the rest of the screen, so a Seasonal promotion still plays offline.
 const OCCASION_STYLESHEETS = ['css/occasion-fonts.css', 'css/occasion-media.css'];
 let occasionCss = null, occasionCssIn = false;
 function loadOccasionCss() {
@@ -119,22 +116,13 @@ function loadOccasionCss() {
 }
 
 function fit() {
-  const W = orientation === 'landscape' ? 1920 : 1080, H = orientation === 'landscape' ? 1080 : 1920;
+  const W = params.orientation === 'landscape' ? 1920 : 1080, H = params.orientation === 'landscape' ? 1080 : 1920;
   const k = Math.min(innerWidth / W, innerHeight / H);
   stage.style.width = W + 'px';
   stage.style.height = H + 'px';
   stage.style.transform = `translate(${(innerWidth - W * k) / 2}px,${(innerHeight - H * k) / 2}px) scale(${k})`;
 }
-/** The screen was resized or turned: with no orientation= in the URL, what is on it is redrawn for its new shape. */
-let redrawNotice = null; // redraws the message on screen
-addEventListener('resize', () => {
-  const was = orientation;
-  if (innerWidth && innerHeight) orientation = orientationNow();
-  fit();
-  if (orientation === was) return;
-  if (shown === 'scene' && play) show(scene, false);
-  else if (redrawNotice) redrawNotice();
-});
+addEventListener('resize', fit);
 
 const tzOf = () => (store && store.tz) || 'Australia/Melbourne';
 /** The test date (date=), as {y, m, d}, or null. */
@@ -151,7 +139,7 @@ function testNow(at = new Date()) {
   return t || undefined;
 }
 const nowForStore = (at = new Date()) => testNow(at) || storeNow(tzOf(), at);
-/** The store's date ({y, m, d}): which special opening hours apply. */
+/** The store's date ({y, m, d}): which season the Seasonal promotion plays, and the special opening hours that apply. */
 const todayForStore = (at = new Date()) => testDate(at) || storeDate(tzOf(), at);
 /**
  * The store's time and date read from ONE instant, so at the stroke of midnight the weekday and the date always agree
@@ -176,8 +164,8 @@ function scheduleOf(p) {
 }
 
 /** What promotion `promoId` plays now: itself, or the location's Fallback while its schedules keep it off. */
-function choose(promoId) {
-  const p = resolvePromotion(config, store, promoId, { today: todayForStore() });
+function choose(promoId, opts = {}) {
+  const p = resolvePromotion(config, store, promoId, { today: todayForStore(), ...opts });
   const s = scheduleOf(p);
   return s && s.state !== 'live' ? fallbackPlay(store, p) : p;
 }
@@ -203,7 +191,7 @@ function stateKey() {
 function clearTimers() { timers.forEach(clearTimeout); timers = []; }
 
 function show(i, enter) {
-  // A day template before its stylesheets are in (one the data switched to): drawn now, and again once they
+  // A Seasonal promotion before its stylesheets are in (one the data switched to): drawn now, and again once they
   // are, so its copy is fitted in its own fonts.
   if (play.base === 'occasion' && !occasionCssIn) {
     const p = play;
@@ -220,7 +208,7 @@ function show(i, enter) {
   if (occ) scene = 0;
   const at = occ && once ? (performance.now() - playStart) / 1000 : 0;
   const c = clockForStore();
-  last = renderScene(el, { store, play, orientation, scene, now: c.now, today: c.today, enter, loop: occ, once: occ && once, at });
+  last = renderScene(el, { store, play, orientation: params.orientation, scene, now: c.now, today: c.today, enter, loop: occ, once: occ && once, at });
   lastStateKey = stateKey();
   shown = 'scene';
   clearTimers();
@@ -235,7 +223,7 @@ function show(i, enter) {
   timers.push(setTimeout(() => show(scene + 1, true), t));
 }
 
-/** Play the promotion from its first scene (the page loaded or shown again, or its schedules started or stopped it). */
+/** Play the promotion from its first scene (the page loaded, shown again, or a new season). */
 function restart() {
   held = false;
   playStart = performance.now();
@@ -253,16 +241,14 @@ function message(title, detail, opts) {
   clearTimers();
   play = null;
   shown = 'message';
-  redrawNotice = () => renderMessage(el, orientation, title, detail, opts);
-  redrawNotice();
+  renderMessage(el, params.orientation, title, detail, opts);
 }
 
 function notSetUp(detail, logo) {
   clearTimers();
   play = null;
   shown = 'not-set-up';
-  redrawNotice = () => renderNotSetUp(el, { orientation, title: 'Screen not set up', detail, device: params.device, logo });
-  redrawNotice();
+  renderNotSetUp(el, { orientation: params.orientation, title: 'Screen not set up', detail, device: params.device, logo });
 }
 
 function fail(e) {
@@ -296,7 +282,8 @@ async function apply(s) {
   try {
     store = storeModel(s.campaign, s.config);
     config = s.config;
-    nextPlay = ownTemplate ? ownPlay(ownTemplate) : choose(params.promo);
+    const promoId = params.promo || ((s.config.promotions || [])[0] || {}).promoId || ((s.config.promotions || [])[0] || {}).id;
+    nextPlay = ownTemplate ? ownPlay(ownTemplate) : choose(promoId, params.occasion ? { occasion: params.occasion } : {});
   } catch (e) { ({ config, store } = before); fail(e); return; }
   const first = !started || shown !== 'scene';
   play = nextPlay;
@@ -340,10 +327,16 @@ function debugInfo(s) {
 
 // The "Open today" bar follows the store's clock (store_timezone): re-check at the turn of every minute.
 function minuteTick() {
-  // (A day template shows nothing that depends on the store's hours or date: no redraw, so its beats carry on.)
+  // (A season shows nothing that depends on the store's hours: no redraw, so its beats carry on, until its dates
+  // end or another season's begin: then the season for the new date plays from its first beat, with nobody needing
+  // to change anything.)
   // (Sales Promos has no schedule here: it plays whatever its end date, so nothing changes at midnight or noon.)
   if (changeOver()) {
     // done: it plays from its first scene
+  } else if (play && store && play.base === 'occasion' && playing && !params.occasion) {
+    let next = null;
+    try { next = choose(play.promoId); } catch (e) { next = null; }
+    if (next && next.occasion !== play.occasion) { play = next; restart(); }
   } else if (play && store && play.base !== 'occasion' && stateKey() !== lastStateKey) {
     // A new state or a new date: the opening hours template's headlines follow the special hours listed (render.js
     // resolvePromotion), so the promotion is resolved again before it is redrawn.
@@ -404,17 +397,19 @@ function createDebugPanelLazy() {
 
 // Hook for the overflow audit, the screen tests and the admin editor's tests.
 window.pharmacyScreen = {
-  // A scene drawn (not only chosen: the first one waits for the fonts, and a day template for its stylesheets), or a message.
+  // A scene drawn (not only chosen: the first one waits for the fonts, and a Seasonal one for its stylesheets), or a message.
   get ready() { return (!!play && shown === 'scene') || !!el.querySelector('.s-msg,.s-setup-body'); },
-  get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, orientation, scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld(), schedule: (scheduleOf(play) || { state: null }).state } : null; },
+  get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, auto: !!play.auto, scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld(), schedule: (scheduleOf(play) || { state: null }).state } : null; },
   get data() { return data ? JSON.parse(JSON.stringify({ storeCode: data.state.storeCode, deviceStatus: data.state.deviceStatus, configStatus: data.state.configStatus, fromCache: data.state.fromCache, lastStore: data.state.lastStore, lastConfig: data.state.lastConfig, view: screenView(data.state).kind })) : null; },
   promotions: () => (config ? config.promotions.map((p) => p.promoId || p.token || p.id) : []),
+  occasions: () => OCCASION_IDS.slice(),
   /** Stop playback and show one promotion's scene, exactly as it renders after its entrance (an occasion: beat i,
-   *  held still). promoId null: the store's Fallback, which no promo ID plays. */
-  show(promoId, i) {
+   *  held still). `occasion`: play that occasion on an occasion promotion (the copy-fit audit checks every one);
+   *  without it, what the screen plays on the store's date (an activation, the season by date, else the Fallback). */
+  show(promoId, i, occasion) {
     playing = false;
     clearTimers();
-    play = promoId === null ? fallbackPlay(store, { promo: null, promoId: '' }) : resolvePromotion(config, store, promoId, { today: todayForStore() });
+    play = resolvePromotion(config, store, promoId, { occasion, today: todayForStore() });
     show(i, false);
     return this.info;
   },

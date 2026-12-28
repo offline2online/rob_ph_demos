@@ -12,7 +12,7 @@ import { createOverview } from './overview.js';
 import { rt, pt, bindRichText, bindPlainText, tokenWording } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import * as M from './model.js';
-import { storeModel, resolvePromotion, sequence, sceneName, renderScene, renderMessage, saleCopy, saleFooter, saleFinishes, saleDateText, saleValue, cleanYmd, SALE_MAX_BRANDS, SALE_MAX_BRAND_LENGTH, DEFAULT_HTML, footerConfig, boost, tileTop, occasionOf, occasionFieldName, beatSeconds } from '../../js/render.js';
+import { storeModel, resolvePromotion, sequence, sceneName, renderScene, renderMessage, saleCopy, saleFooter, saleFinishes, saleDateText, saleValue, cleanYmd, SALE_MAX_BRANDS, SALE_MAX_BRAND_LENGTH, DEFAULT_HTML, footerConfig, boost, tileTop, occasionOf, occasionFieldName, beatSeconds, seasonDates, seasonDatesOf, fmtMonthDay, scheduledOccasion, activationUntil, activationOn, FALLBACK_OCCASION } from '../../js/render.js';
 import { esc, TEMPLATE_TOKENS } from '../../js/tokens.js';
 import { geom } from '../../js/fit-text.js';
 import { nowInStateOn, storeDate } from '../../js/hours.js';
@@ -66,8 +66,15 @@ const baseOf = (id = S.dpTab) => (promo(id) ? M.baseOfTemplate(S.templates, prom
 const isHours = (id = S.dpTab) => baseOf(id) === 'hours';
 const isOcc = (id = S.dpTab) => baseOf(id) === 'occasion';
 const isSale = (id = S.dpTab) => baseOf(id) === 'sale';
-/** The day template promotion `id` plays ('christmas', …), or ''. */
-const occId = (id = S.dpTab) => (promo(id) ? M.occasionOfTemplate(promo(id).templateId) : '');
+// A Seasonal promotion's "Currently active promotion" drop-down (23 Nov 2026). liveSeasonOf: what this pharmacy's
+// screens play today (M.seasonOf, as the screen works it out: a running "Activate on display", else the season whose
+// dates hold today, else the Fallback; the master template has no screens, so just its dates). seasonOf: what the
+// editor shows and edits, the one picked in the drop-down to preview (occPick, never saved), else the live one.
+// Picking one previews it here only; "Activate on display" is what changes the screens.
+const occPick = {};
+const occPickKey = (p) => `${S.cur ? (S.cur.isMaster ? 'master' : S.cur.id || 'new') : ''}|${p.id}`;
+const liveSeasonOf = (p = promo()) => M.seasonOf(p, S.cur && S.cur.content ? S.cur.content[p.id] : null);
+const seasonOf = (p = promo()) => occPick[occPickKey(p)] || liveSeasonOf(p);
 const tmpl = (id) => M.findTemplate(S.templates, id);
 const curT = () => tmpl(promo().templateId);
 /** Templates are shared by every pharmacy: read-only for built-ins, and for everything in the pharmacy view. */
@@ -86,17 +93,17 @@ tokenWording.of = (text) => say(text, { label: true });
 function content(id = S.dpTab) {
   const p = promo(id);
   const all = S.cur.content || (S.cur.content = {});
-  if (S.cur.isMaster && !all[p.id]) all[p.id] = masterOf(p) || M.clone((S.masterSrc && S.masterSrc.content && S.masterSrc.content[p.id]) || M.newContentFor({ promoId: p.promoId, templateId: p.templateId }, baseOf(id)));
+  if (S.cur.isMaster && !all[p.id]) all[p.id] = masterOf(p) || M.clone((S.masterSrc && S.masterSrc.content && S.masterSrc.content[p.id]) || M.newContentFor({ promoId: p.promoId }, baseOf(id)));
   const b = baseOf(id), c = all[p.id];
   const fits = b === 'sale' ? c && c.sale && Array.isArray(c.sale.brands) && c.sale.brands.length > 0 && !!cleanYmd(c.sale.endDate)
-    : b === 'occasion' ? c && Array.isArray(c.beats) && c.beats.length === occasionOf(occId(id)).beats.length
+    : b === 'occasion' ? c && c.occasions && M.OCCASION_CHOICES.every((o) => c.occasions[o.id] && Array.isArray(c.occasions[o.id].beats) && c.occasions[o.id].beats.length === occasionOf(o.id).beats.length)
     : b === 'hours' ? c && Array.isArray(c.headlines) && c.headlines.length >= 3 : c && Array.isArray(c.slots) && c.close && typeof c.greeting === 'string';
-  if (!fits) all[p.id] = c ? M.ensureContent(c, b, occId(id)) : M.newContentFor(p, b, S.cur);
+  if (!fits) all[p.id] = c ? M.ensureContent(c, b) : M.newContentFor(p, b, S.cur);
   const master = masterOf(p);
   if (!S.cur.isMaster && master) {
     // In place, so the editor's bindings keep pointing at this object.
     const det = M.detachedOf(S.cur, p.id), key = `${p.version}|${det.join(',')}`, syn = S.cur._syn || (S.cur._syn = {});
-    if (syn[p.id] !== key) { syn[p.id] = key; Object.assign(all[p.id], M.ensureContent(M.syncInherited(all[p.id], master, det), b, occId(id))); }
+    if (syn[p.id] !== key) { syn[p.id] = key; Object.assign(all[p.id], M.ensureContent(M.syncInherited(all[p.id], master, det), b)); }
   }
   return all[p.id];
 }
@@ -112,8 +119,9 @@ function previewModel() {
   // through the screen's own store mapping (storeModel); otherwise, and for the master template, sample data.
   const live = liveFor(S.cur);
   const store = storeModel(M.campaignForPreview(live ? live.data : null, previewCode(), ph.name), cfg);
-  // The location's own template being filled in, as it is in the form; else the selected promotion.
-  const play = ownOpen() ? own.play() : resolvePromotion(cfg, store, promo().promoId);
+  // The location's own template being filled in, as it is in the form; else the selected promotion (a Seasonal one
+  // previews the one in the Currently active promotion drop-down).
+  const play = ownOpen() ? own.play() : resolvePromotion(cfg, store, promo().promoId, isOcc() ? { occasion: seasonOf() } : {});
   return { cfg, store, play };
 }
 
@@ -319,7 +327,7 @@ function renderPlayback(tot) {
   $('pbTip').textContent = M.playbackHelp(n);
 }
 function screenPage() { return CONFIG.screenPage || new URL('../pharmacy-screen.html', location.href).href; }
-function urlText() { return M.templateUrl(screenPage(), promo() ? promo().promoId : ''); }
+function urlText() { return M.templateUrl(screenPage(), promo() ? promo().promoId : '', orient); }
 function renderJson() {
   if (!S.cur) return;
   const ph = { ...S.cur, storeCode: S.cur.storeCode };
@@ -490,7 +498,7 @@ function sectionEls(B) {
   const by = (id) => B.querySelector('#' + id);
   const up = (id, sel) => { const e = by(id); return e && e.closest(sel); };
   return { greeting: up('dg', '.slot'), slots: by('slotsSec'), close: up('cdur', '.slot'), footer: by('footSlot'),
-    headlines: by('hlSec'), address: up('cAddr', 'label'), beats: by('occList') };
+    headlines: by('hlSec'), address: up('cAddr', 'label'), occasions: by('occList') };
 }
 
 function decorateSections(B) {
@@ -501,6 +509,19 @@ function decorateSections(B) {
   for (const sec of M.sectionsForBase(baseOf())) {
     const el = els[sec];
     if (!el) continue;
+    if (sec === 'occasions') {
+      // Seasonal content is always the pharmacy's own; the master only reaches it when the pharmacy copies it.
+      const wrap = document.createElement('div');
+      wrap.className = 'inh own';
+      wrap.dataset.sec = sec;
+      wrap.innerHTML = `<div class="inh-bar"><span class="pill inh-pill"><span class="ms">storefront</span>${say("This pharmacy's own")}</span>
+        <span class="ms help" tabindex="0" role="img" aria-label="About seasonal content" title="The season, its copy and its dates are ${say("this pharmacy's own")}. Changes to the master template never reach its screens. Copy from master replaces this season's copy and dates with the master's as they are now.">info</span>
+        <button type="button" class="text" id="occCopyMaster" style="margin-left:auto;min-height:28px;padding:0 6px;white-space:nowrap" ${canEdit && masterOf(p).occasions ? '' : 'disabled'}><span class="ms">content_copy</span>${cmArm ? 'Click again to copy' : 'Copy from master'}</button></div>`;
+      el.replaceWith(wrap);
+      wrap.append(el);
+      wrap.querySelector('#occCopyMaster').onclick = copySeasonFromMaster;
+      continue;
+    }
     const own = det.has(sec), name = M.SECTION_NAMES[sec];
     const wrap = document.createElement('div');
     wrap.className = 'inh' + (own ? ' own' : '');
@@ -557,7 +578,10 @@ async function setSection(sec, on) {
  *  every section of every promotion back to the master template; available while any section is managed
  *  separately, and asks for a second click before it discards this pharmacy's own changes. */
 let rsArm = false;
-const ownSections = (ph) => Object.values((ph && ph.detached) || {}).some((l) => Array.isArray(l) && l.length);
+// Seasonal content is always the pharmacy's own and is not part of Restore to default: its own "Copy from master"
+// brings one season back, when the pharmacy asks.
+const ownSections = (ph) => Object.values((ph && ph.detached) || {}).some((l) => Array.isArray(l) && l.some((s) => s !== 'occasions'));
+const seasonalOnly = (detached) => Object.fromEntries(Object.entries(detached || {}).filter(([, l]) => Array.isArray(l) && l.includes('occasions')).map(([id]) => [id, ['occasions']]));
 function renderRestore() {
   $('restoreWrap').hidden = !S.lock; $('promoShared').hidden = !!S.lock;
   if (!S.lock || !S.cur) return;
@@ -573,10 +597,10 @@ async function restoreDefaults() {
   if (!rsArm) { rsArm = true; renderRestore(); setTimeout(() => { rsArm = false; renderRestore(); }, 4000); return; }
   rsArm = false;
   await Save.flush();
-  ph.detached = {};
+  ph.detached = seasonalOnly(ph.detached);
   S.note = null;
-  // Sales Promos has no sections (its copy is the pharmacy's own), so it is left as it is.
-  const ids = S.promotions.filter((p) => masterOf(p) && !isSale(p.id)).map((p) => p.id);
+  // Sales Promos has no sections (its copy is the pharmacy's own), so it is left as it is, like Seasonal.
+  const ids = S.promotions.filter((p) => masterOf(p) && !isOcc(p.id) && !isSale(p.id)).map((p) => p.id);
   for (const id of ids) content(id); // each inherited section takes the master's copy again
   ver++; lastKey = ''; scene = 0; elapsed = 0; renderDp(); renderJson(); renderRestore();
   const id = ph.id;
@@ -587,6 +611,19 @@ async function restoreDefaults() {
   });
 }
 
+/** Seasonal: put the master's copy, dates and timings of the season on screen into this pharmacy's own, as they are
+ *  now. The pharmacy's act, asked for twice; nothing else ever brings a master change to it. */
+let cmArm = false;
+function copySeasonFromMaster() {
+  const ph = S.cur, p = promo();
+  if (!ph || ph.isMaster || !ph.id || !isOcc() || !masterOf(p) || !masterOf(p).occasions) return;
+  if (!cmArm) { cmArm = true; renderDp(); setTimeout(() => { if (cmArm) { cmArm = false; renderDp(); } }, 4000); return; }
+  cmArm = false;
+  const id = seasonOf(p), from = masterOf(p).occasions[id];
+  if (from) { content().occasions[id] = M.clone(from); delete ph._syn; content(); }
+  changed();
+  scene = 0; elapsed = 0; lastKey = ''; renderDp(); renderJson();
+}
 $('restoreBtn').onclick = () => restoreDefaults().catch(Save.fail);
 
 /** Master view, promotion with no master saved yet: which pharmacy it starts from, and Save as master. */
@@ -641,7 +678,7 @@ function showMasterChrome(on) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-/** A day and month picker for one end of a promotion's Annual schedule ("MM-DD"). */
+/** A day and month picker for one end of a season's dates ("MM-DD"). */
 function monthDayPick(id, label, md) {
   const [m, d] = md.split('-').map(Number);
   return `<label class="f"><span>${label}</span><span class="mdpick"><select id="${id}d" aria-label="${label}: day">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${i + 1 === d ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
@@ -672,29 +709,71 @@ function drawSchedule(prefix, s, onChange) {
 }
 
 /**
- * A day template (Christmas, New Year's, …): one card per beat of the design (a main line, and a small label line where
- * the design has one), each with its own seconds on screen (the loop is their sum; at the defaults, an equal share of
- * the design's 12 s). It plays whenever its URL is opened, so nothing here is a date.
+ * A seasonal promotion: this pharmacy's dates and copy for the season the promotion is set to. The dates card says
+ * (in both views, as "Every year: <start> to <end>"; read-only in the pharmacy view) when the screen plays this season
+ * by itself each year (from and to, inclusive, in the store's time zone; Easter
+ * moves each year, so its dates are worked out: Good Friday to Easter Monday). Then one card per beat of the design (a
+ * main line, and a small label line where the design has one), each with its own seconds on screen (the loop is their
+ * sum; at the defaults, an equal share of the design's 12 s). The season itself is picked in the Season drop-down
+ * above (the pharmacy's own; what plays outside every season's dates); each season keeps its own copy and dates.
  */
 function renderOccasion(B, d) {
-  const occ = occasionOf(occId()), loop = () => loopText(M.loopSeconds(d, 'occasion', occ.id));
-  const field = (x, i, layout, key) => (key === 'label' ? pt(`o${i}label`, occasionFieldName(layout, 'label'), x.label) : rt(`o${i}text`, occasionFieldName(layout, 'text'), x.text));
-  B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loop()}</span>
-   <div id="occList" style="display:grid;gap:12px">${occ.beats.map((layout, i) => {
-    const x = d.beats[i], keys = layout.label ? (layout.label.pos === 'below' ? ['text', 'label'] : ['label', 'text']) : ['text'];
+  const occ = occasionOf(seasonOf());
+  const o = d.occasions[occ.id];
+  const f = pt; // every plain copy field has + Add token and its tokens used (rich-text.js)
+  const field = (layout, x, i, key) => (key === 'label' ? f(`o${i}label`, occasionFieldName(layout, 'label'), x.label) : rt(`o${i}text`, occasionFieldName(layout, 'text'), x.text));
+  if (occ.fallback) return renderFallback(B, occ, o, field);
+  const year = new Date().getFullYear(), r = seasonDates(occ.id, o, year), movable = occ.season && occ.season.easter && !seasonDatesOf(o).from;
+  const span = (from, to) => fmtMonthDay(from) + (to !== from ? ' to ' + fmtMonthDay(to) : '');
+  // Both views show the start and end dates as a yearly schedule ("Every year: 15 Dec to 27 Dec"). The admin view can
+  // change them; the pharmacy view shows them read-only (an administrator sets them, like the seconds on screen).
+  const datesHelp = `The screen plays ${occ.name} by itself from the start date to the end date every year, in the store's time zone. Outside every season's dates it plays the Fallback. Activate on display can start it early; it still ends on the end date.`;
+  const pickers = movable ? `<span class="hint" id="occEaster">Good Friday to Easter Monday, worked out each year</span>`
+    : `<div class="grid2">${monthDayPick('occFrom', 'Starts', r.from)}${monthDayPick('occTo', 'Ends', r.to)}</div>`;
+  const dates = `<div class="slot" id="occDates"><div class="slot-h">Dates<span class="ms help" title="${esc(datesHelp)}">info</span><span class="pill" id="occYearly" style="margin-left:auto;font-weight:400"><span class="ms" style="font-size:14px" aria-hidden="true">event_repeat</span><span>Every year:</span><span id="occWhen">${esc(span(r.from, r.to))}${movable ? ' this year' : ''}</span></span></div>
+    ${pickers}</div>`;
+  B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loopText(M.loopSeconds(o, undefined, occ.id))}</span>
+   <div id="occList" style="display:grid;gap:12px">${dates}${occ.beats.map((layout, i) => {
+    const x = o.beats[i], keys = layout.label ? (layout.label.pos === 'below' ? ['text', 'label'] : ['label', 'text']) : ['text'];
     return `<div class="slot" data-o="${i}"><div class="slot-h">Beat ${i + 1}${durInput(`o${i}dur`, beatSeconds(x, occ.beats.length))}</div>
-     <div class="stack">${keys.map((k) => field(x, i, layout, k)).join('')}</div></div>`;
+     <div class="stack">${keys.map((k) => field(layout, x, i, k)).join('')}</div></div>`;
   }).join('')}</div>`;
+  if (!movable) {
+    const setDates = () => {
+      o.from = readMonthDay('occFrom'); o.to = readMonthDay('occTo');
+      $('occWhen').textContent = span(o.from, o.to);
+      // An "Activate on display" of this season still ends on its (new) end date.
+      const a = d.activation;
+      if (a && a.occasion === occ.id) { const u = activationUntil(occ.id, d.occasions, M.storeToday()); if (u) a.until = u; }
+      relabelSeasons();
+      changed(); renderActivate();
+    };
+    ['occFromd', 'occFromm', 'occTod', 'occTom'].forEach((id) => { $(id).onchange = setDates; });
+  }
   occ.beats.forEach((layout, i) => {
-    const x = d.beats[i];
+    const x = o.beats[i];
     bindRt(`o${i}text`, (v) => { x.text = v; });
     if (layout.label) { $(`o${i}label`).oninput = (e) => { x.label = e.target.value; changed(); }; bindPlainText(`o${i}label`); }
     $(`o${i}dur`).oninput = (e) => {
       const v = M.clampDur(e.target.value);
       if (v === undefined) delete x.dur; else x.dur = v;
-      changed(); $('loopLen').textContent = loop();
+      changed(); $('loopLen').textContent = loopText(M.loopSeconds(o, undefined, occ.id));
     };
   });
+}
+
+/**
+ * The Fallback ("Thank you", what plays whenever no season is on): its copy, beat by beat, in the pharmacy's branding.
+ * It has no dates (a "When it plays" line says so instead) and fixed timings, exactly 7 s (2 + 3 + 2), so no seconds
+ * on screen can be set.
+ */
+function renderFallback(B, occ, o, field) {
+  const when = 'Plays whenever no season is on, in ' + say("this pharmacy's") + ' colours with its logo and name. A season takes over on its start date, or when activated on display, and the screens come back here after its end date.';
+  B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loopText(M.loopSeconds(o, undefined, occ.id))}</span>
+   <div id="occList" style="display:grid;gap:12px"><div class="slot" id="occDates"><div class="slot-h">When it plays<span class="ms help" title="${esc(when)}">info</span><span class="pill" style="margin-left:auto;font-weight:400"><span class="ms" style="font-size:14px" aria-hidden="true">event_busy</span><span>Whenever no season is on</span></span></div></div>
+   ${occ.beats.map((layout, i) => `<div class="slot" data-o="${i}"><div class="slot-h">Beat ${i + 1}<span class="hint" style="margin-left:auto">${occ.durs[i]} s</span></div>
+     <div class="stack">${field(layout, o.beats[i], i, 'text')}</div></div>`).join('')}</div>`;
+  occ.beats.forEach((_, i) => bindRt(`o${i}text`, (v) => { o.beats[i].text = v; }));
 }
 
 // ───────────────────────── Sales Promos (promo=sale) ─────────────────────────
@@ -825,32 +904,96 @@ $('dpPrev').onclick = () => tabsStep(-1);
 $('dpNext').onclick = () => tabsStep(1);
 $('dpTabs').addEventListener('scroll', tabsSync, { passive: true });
 new ResizeObserver(tabsActiveIntoView).observe($('dpTabs'));
-// The template drop-down: built-ins and custom templates. The sale and day templates are their own built-in promotions'
-// (the config API refuses them for any other), and the Fallback is no promotion's.
-function tplOptions(sel) {
+// The template drop-down: built-ins and custom templates. Seasonal templates are picked in the Season
+// drop-down of a seasonal promotion instead (occasionOptions); a new promotion can start as one (withOccasions).
+function tplOptions(sel, withOccasions) {
   const g = (lab, arr) => (arr.length ? `<optgroup label="${lab}">${arr.map((t) => `<option value="${esc(t.id)}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>` : '');
-  return g('Built-in', S.templates.filter((t) => t.builtIn && t.kind !== 'occasion' && t.kind !== 'sale')) + g('Custom', S.templates.filter((t) => !t.builtIn));
+  const occ = (t) => t.kind === 'occasion';
+  // The sale template is the Sales Promos promotion's own (the config API refuses it for any other promotion).
+  return g('Built-in', S.templates.filter((t) => t.builtIn && !occ(t) && t.kind !== 'sale')) + g('Custom', S.templates.filter((t) => !t.builtIn)) + (withOccasions ? g('Seasonal', S.templates.filter(occ)) : '');
 }
+// Each season shows its start and end dates after its name ("Christmas (15 Dec – 27 Dec)"), in both views: the dates
+// of the pharmacy (or master template) on screen, the same ones as its Dates card, so they follow a change there.
+const seasonOccasions = () => (S.cur && isOcc() ? content().occasions : null);
+function occasionOptions(sel) {
+  return M.OCCASION_CHOICES.map((o) => `<option value="${esc(o.templateId)}" ${o.templateId === sel ? 'selected' : ''}>${esc(occasionLabel(o.id))}</option>`).join('');
+}
+// A pharmacy's line for what its screens play now ends in " · on display".
+function occasionLabel(id) {
+  const live = S.cur && !S.cur.isMaster && isOcc() ? liveSeasonOf() : '';
+  return M.seasonOptionLabel(id, seasonOccasions()) + (id === live ? ' · on display' : '');
+}
+function relabelSeasons() {
+  for (const opt of $('pmTpl').options) { const id = M.occasionOfTemplate(opt.value); if (id) opt.textContent = occasionLabel(id); }
+}
+const dayText = (ymd) => { const [y, m, d] = String(ymd).split('-'); return `${fmtMonthDay(m + '-' + d)} ${y}`; };
+/**
+ * "Activate on display" beside the drop-down (a pharmacy's Seasonal promotion; not the master template, which has no
+ * screens): pushes the one picked in the drop-down to this pharmacy's screens. Shown as "On display" (disabled) when
+ * that is what they play already. Its tooltip says how long it runs.
+ */
+function renderActivate() {
+  const b = $('pmActivate'), p = promo();
+  const show = !!p && isOcc() && !!S.cur && !S.cur.isMaster;
+  b.hidden = !show;
+  if (!show) return;
+  const c = (S.cur.content && S.cur.content[p.id]) || {}, today = M.storeToday();
+  const sel = seasonOf(p), live = liveSeasonOf(p), name = occasionOf(sel).name, act = activationOn(c.activation, today);
+  const on = sel === live;
+  b.disabled = on;
+  b.innerHTML = on ? '<span class="ms">check_circle</span>On display' : '<span class="ms">cast</span>Activate on display';
+  const until = on ? (act ? act.until : '') : activationUntil(sel, c.occasions, today);
+  b.title = on ? `${name} is playing on ${say("this pharmacy's")} screens${until ? ` until ${dayText(until)}, then the schedule carries on` : ''}.`
+    : sel === FALLBACK_OCCASION ? `Put the Fallback on ${say("this pharmacy's")} screens now. It plays until ${occasionOf(live).name} would have ended (${dayText(until)}), then the schedule carries on.`
+    : `Put ${name} on ${say("this pharmacy's")} screens now. It plays until its end date, ${dayText(until)}, then the screens go back to the Fallback. Next year it starts on its own dates again.`;
+  relabelSeasons();
+}
+$('pmActivate').onclick = () => {
+  const p = promo();
+  if (!p || !isOcc() || !S.cur || S.cur.isMaster) return;
+  const c = content(), today = M.storeToday(), id = seasonOf(p);
+  // What the schedule plays anyway needs no activation; anything else runs to its end date (activationUntil).
+  const until = id === scheduledOccasion(c.occasions, today) ? '' : activationUntil(id, c.occasions, today);
+  if (until) c.activation = { occasion: id, until }; else delete c.activation;
+  delete occPick[occPickKey(p)];
+  changed(); renderActivate();
+};
 let pmArm = false;
 function renderPromoMeta() {
   renderActiveSwitch();
   renderSchedules();
   const x = promo();
-  // Pharmacy view: the grey promotion section (name, promo ID, template, promo= line) is not shown: it is shared by every
-  // location. Built-ins (Sales Promos, Christmas, New Year's, …) have no settings in either view: their name, promo ID and
-  // template are fixed, and they can't be deleted (the config API refuses both).
-  $('promoMeta').hidden = !x || !!S.lock || M.isBuiltInPromotion(x);
+  const occ = !!x && isOcc(x.id);
+  // Pharmacy view: the grey promotion section (name, promo ID, template, promo= line) is not shown on Morning,
+  // Afternoon, Closed or any other non-seasonal promotion; Seasonal keeps only its Season drop-down.
+  // Sales Promos is a built-in like Morning, Afternoon and Closed: no promotion settings in either view (its name, promo ID
+  // and template are fixed, and it can't be deleted; the config API refuses both).
+  $('promoMeta').hidden = !x || (!!S.lock && !occ) || isSale(x.id);
   if (!x) return;
-  $('pmName').value = x.name; $('pmToken').value = x.promoId; $('pmTpl').innerHTML = tplOptions(x.templateId);
-  $('pmName').readOnly = $('pmTpl').disabled = !!S.lock;
-  drawSchedule('pm', x.schedule, (sch) => { if (S.lock) return; const p = promo(); p.schedule = sch; savePromotion(p); });
+  $('pmName').value = x.name; $('pmToken').value = x.promoId; $('pmTpl').innerHTML = occ ? occasionOptions(M.occasionTemplateId(seasonOf(x))) : tplOptions(x.templateId);
+  // Pharmacy view: the promotion's name, promo ID and template are shared by every pharmacy, so read-only (and the
+  // section hidden, above). On the Seasonal promotion it shows only the Season drop-down, which can be changed.
+  const occOnly = !!S.lock && occ;
+  $('pmName').readOnly = $('pmToken').readOnly = !!S.lock; $('pmTpl').disabled = !!S.lock && !occ;
+  $('pmName').closest('label').hidden = $('pmToken').closest('label').hidden = $('pmUrl').hidden = occOnly;
+  // A seasonal promotion picks its season here (read-only built-ins: nothing to edit or clone).
+  // Seasonal: the drop-down keeps its width (css .occ-pick); in the pharmacy view it has the whole row (.occ-only).
+  const pick = $('pmTpl').closest('label');
+  pick.classList.toggle('occ-pick', occ); pick.classList.toggle('occ-only', occOnly);
+  pick.querySelector('span').textContent = occ ? 'Currently active promotion' : 'Template';
+  $('pmTpl').setAttribute('aria-label', occ ? 'Currently active promotion' : 'Template');
+  $('pmHtml').hidden = occ;
+  renderActivate();
+  // Schedule: not on Seasonal (its seasons have their own dates, in the Dates card).
+  $('pmSched').hidden = occ;
+  if (!occ) drawSchedule('pm', x.schedule, (sch) => { if (S.lock) return; const p = promo(); p.schedule = sch; savePromotion(p); });
   $('pmUrl').textContent = 'promo=' + x.promoId; $('pmErr').hidden = true; $('pmDel').hidden = !!S.lock || S.promotions.length < 2;
   pmArm = false; $('pmDelTx').textContent = 'Delete promotion';
 }
 // ───────────────────────── Active / Inactive (this pharmacy) ─────────────────────────
 // The switch above the promotion's settings, on a saved pharmacy (not the master template, which has no screens) in
-// both views, for Sales Promos, Morning, Afternoon and their clones only (M.hasActiveSwitch: Closed and the
-// day templates promote nothing). Same state, same endpoint as the switch on On your screens' rows
+// both views, for Sales Promos, Morning, Afternoon and their clones only (M.hasActiveSwitch: Closed promotes nothing
+// and Seasonal plays by its season's dates). Same state, same endpoint as the switch on On your screens' rows
 // (REQUIREMENTS.md item 37).
 
 /** Save Active / Inactive for promotion `promotionId` of pharmacy `phId`, after any write already queued on that
@@ -896,7 +1039,7 @@ $('pmActive').onclick = async () => {
 };
 
 // ───────────────────────── Schedules (this pharmacy) ─────────────────────────
-// js/schedules.js draws the section, for a saved pharmacy and any promotion but the standard ones.
+// js/schedules.js draws the section, for a saved pharmacy and any promotion but the five standard ones.
 
 let schedules = null, me = null;
 function scheduleInfo() {
@@ -967,13 +1110,26 @@ function savePromotion(p) {
 }
 $('pmHtml').onclick = () => openHtml();
 $('pmTpl').onchange = (e) => {
-  if (S.lock) return;
+  if (S.lock && !isOcc()) return; // the pharmacy view changes only the Seasonal promotion's season
   const p = promo();
+  if (isOcc()) {
+    // Currently active promotion: a preview only (nothing saved, the screens unchanged) until Activate on display.
+    occPick[occPickKey(p)] = M.occasionOfTemplate(e.target.value) || FALLBACK_OCCASION;
+    scene = 0; elapsed = 0; lastKey = ''; renderDp(); renderJson();
+    return;
+  }
   p.templateId = e.target.value;
   savePromotion(p);
   scene = 0; elapsed = 0; ver++; renderDp(); renderJson();
 };
 $('pmName').oninput = (e) => { if (S.lock) return; const p = promo(); p.name = e.target.value || 'Untitled'; savePromotion(p); renderPromoTabs(); lastKey = ''; };
+$('pmToken').oninput = (e) => {
+  if (S.lock) return;
+  const t = M.slug(e.target.value), er = M.promoIdError(t, S.promotions, S.dpTab);
+  showPmErr(er); $('pmUrl').textContent = 'promo=' + t;
+  if (!er) { promo().promoId = t; savePromotion(promo()); renderUrl(); renderPromoTabs(); ver++; }
+};
+$('pmToken').onblur = () => { $('pmToken').value = promo().promoId; };
 $('pmDel').onclick = async () => {
   if (S.lock) return;
   if (!pmArm) { pmArm = true; $('pmDelTx').textContent = 'Click again to delete for all locations'; setTimeout(() => { pmArm = false; $('pmDelTx').textContent = 'Delete promotion'; }, 4000); return; }
@@ -986,8 +1142,10 @@ $('pmDel').onclick = async () => {
   } catch (e) { showPmErr(e.message); }
 };
 let npTouched = false;
-$('newPromoBtn').onclick = () => { if (S.lock) return; $('npType').innerHTML = tplOptions(M.BUILTIN_SCENES); $('newPromo').hidden = false; $('npName').value = ''; $('npToken').value = ''; $('npErr').hidden = true; drawSchedule('np', null); npTouched = false; $('npName').focus(); };
+$('newPromoBtn').onclick = () => { if (S.lock) return; $('npType').innerHTML = tplOptions(M.BUILTIN_SCENES, true); $('newPromo').hidden = false; $('npName').value = ''; $('npToken').value = ''; $('npErr').hidden = true; drawSchedule('np', null); $('npSched').hidden = false; npTouched = false; $('npName').focus(); };
 $('npCancel').onclick = () => { $('newPromo').hidden = true; };
+// A seasonal template's dates are its seasons' own (the Dates card), so a new seasonal promotion has no Schedule.
+$('npType').onchange = (e) => { $('npSched').hidden = !!M.occasionOfTemplate(e.target.value); };
 $('npName').oninput = (e) => { if (!npTouched) $('npToken').value = M.slug(e.target.value); };
 $('npToken').oninput = () => { npTouched = true; };
 $('npCreate').onclick = async () => {
@@ -998,7 +1156,7 @@ $('npCreate').onclick = async () => {
   show(er); if (er) return;
   $('npCreate').disabled = true;
   try {
-    const schedule = readSchedule('np');
+    const schedule = $('npSched').hidden ? { type: 'none' } : readSchedule('np');
     const rec = await Save.queue('promo:new', () => api.createPromotion({ name, promoId: t, templateId: $('npType').value, ...(schedule.type === 'annual' ? { schedule } : {}) }));
     S.promotions.push(rec);
     $('newPromo').hidden = true;
@@ -1446,7 +1604,7 @@ function pollError(e) {
 async function downloadMp4() {
   if (dlBusy || dlBlocked()) return;
   const ph = S.cur, p = promo(), orientation = orient;
-  const body = { pharmacyId: ph.id, orientation, ...(ownOpen() ? { templateId: own.saved.id } : { promotionId: p.id }) };
+  const body = { pharmacyId: ph.id, orientation, ...(ownOpen() ? { templateId: own.saved.id } : { promotionId: p.id, ...(isOcc(p.id) ? { occasion: seasonOf(p) } : {}) }) };
   dlBusy = true; renderDl();
   try {
     if (Save.pending()) { dlMsg('Saving your changes first…'); await Save.flush(); }
@@ -1589,14 +1747,14 @@ $('logoIn').onchange = async (e) => {
 async function selectPharmacy(id) {
   await Save.flush();
   const rec = await api.getPharmacy(id);
-  S.cur = { ...rec, content: rec.content || {} };
+  S.cur = M.ownSeasonal({ ...rec, content: rec.content || {} }, S.promotions);
   S.note = null;
   if (!S.lock) pref.set('pharmacy', id); // the pharmacy view never changes the admin view's remembered pharmacy
   renderStoreSel(); loadStore();
 }
 function newDraft(businessType = M.PHARMACY) {
   // A new pharmacy starts with each promotion's master template and inherits every section of it.
-  return { id: null, businessType, storeCode: '', name: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: M.newPharmacyContent(S.promotions, S.templates, { businessType }) };
+  return M.ownSeasonal({ id: null, businessType, storeCode: '', name: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: M.newPharmacyContent(S.promotions, S.templates, { businessType }) }, S.promotions);
 }
 // ───────────────────────── Business type (REQUIREMENTS.md item 45) ─────────────────────────
 // Settings → the location's details. It decides which master template and which library services the location gets.
@@ -1847,7 +2005,7 @@ async function copyText(t) {
   ta.remove();
   return ok;
 }
-/** Copy experience URL: the URL of the promotion on the preview, the same for every location and both orientations. If the browser refuses to copy,
+/** Copy experience URL: the URL of the promotion and orientation on the preview. If the browser refuses to copy,
  *  the URL is shown selected in a read-only field under the button, for the keyboard shortcut. */
 let cpTimer = 0;
 $('cpUrl').onclick = async () => {

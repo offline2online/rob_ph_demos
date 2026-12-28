@@ -49,7 +49,7 @@ No cloud, no PH, no install for the first two:
 
 ```bash
 cd pharmacy-screen-promo-template/pharmacy-screen
-npm run serve        # http://localhost:8080/pharmacy-screen.html?mockapi=1&device=TEST&promo=morning
+npm run serve        # http://localhost:8080/pharmacy-screen.html?mockapi=1&device=TEST&promo=morning&orientation=portrait
 node admin/tools/dev-server.mjs   # everything on one origin, in memory, seeded:
                                   # http://localhost:8790/admin/  (access token dev-admin; dev-viewer = non-admin)
 ```

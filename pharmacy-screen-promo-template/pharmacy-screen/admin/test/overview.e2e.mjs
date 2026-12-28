@@ -15,7 +15,7 @@ const { chromium } = require('playwright');
 const { createLegacyWrites } = require('../../config-api/test/legacy-writes.js');
 
 const STORE = 'VIC-MP-004';
-const PROMOS = ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Christmas', "New Year's", 'Australia Day', "Valentine's Day", 'Easter', 'Anzac Day'];
+const PROMOS = ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal'];
 let dev, browser;
 const api = async (method, path, { token = 'dev-admin', body } = {}) => {
   const r = await fetch(dev.base + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -79,7 +79,7 @@ test('a store user lands on On your screens: only their own promotions, with ori
   assert.equal(await page.textContent('#pageTitle'), 'On your screens');
   assert.equal(await page.title(), 'On your screens');
   assert.deepEqual(await names(page), PROMOS);
-  assert.equal(await page.textContent('#ovCount'), '10 promotions · 3 active');
+  assert.equal(await page.textContent('#ovCount'), '5 promotions · 3 active');
   assert.equal(await page.isHidden('#ovStore'), true, 'no store drop-down');
   assert.equal(await page.locator('.ov-store h2').count(), 0);
   for (const name of PROMOS) assert.match(await row(page, name).locator('.pr-or').textContent(), /Portrait and landscape/, name);
@@ -89,7 +89,7 @@ test('a store user lands on On your screens: only their own promotions, with ori
   }
   // No switch: what decides it, never a claim that it is playing.
   assert.equal(await row(page, 'Closed').locator('.pr-acts').textContent().then((t) => t.includes('Set in Personalisation Hub')), true);
-  for (const name of PROMOS.slice(3)) assert.equal(await row(page, name).locator('.pr-set').textContent(), 'Set in Personalisation Hub', name);
+  assert.equal(await row(page, 'Seasonal').locator('.pr-set').textContent(), 'By season dates');
   assert.equal(await page.locator('.pr:has(.pr-set) [role=switch]').count(), 0);
   // The three dots hold Edit only.
   await row(page, 'Morning').locator('.pf-dots').click();
@@ -108,7 +108,7 @@ test('an administrator lands on every store; the drop-down picks one, and stays 
   const { ctx, page, errors } = await open({ token: 'dev-admin' });
   const all = await stores();
   assert.equal(await view(page), 'overview');
-  assert.equal(await page.textContent('#ovCount'), `${all.length} stores · ${all.length * 10} promotions · ${all.length * 3} active`);
+  assert.equal(await page.textContent('#ovCount'), `${all.length} stores · ${all.length * 5} promotions · ${all.length * 3} active`);
   assert.deepEqual(await page.$$eval('.ov-store h2', (h) => h.map((x) => x.textContent)), all.map((s) => `${s.name} · ${s.storeCode}`));
   assert.deepEqual(await page.$$eval('#ovStore option', (o) => o.map((x) => x.textContent)), ['All stores', ...all.map((s) => `${s.name} · ${s.storeCode}`)]);
   assert.equal(await page.inputValue('#ovStore'), 'all');
@@ -117,7 +117,7 @@ test('an administrator lands on every store; the drop-down picks one, and stays 
   await page.selectOption('#ovStore', og.id);
   assert.deepEqual(await page.$$eval('.ov-store h2', (h) => h.map((x) => x.textContent)), [`${og.name} · ${STORE}`]);
   assert.deepEqual(await names(page), PROMOS);
-  assert.equal(await page.textContent('#ovCount'), '1 store · 10 promotions · 3 active');
+  assert.equal(await page.textContent('#ovCount'), '1 store · 5 promotions · 3 active');
 
   // Edit opens that store on that promotion; back keeps the store.
   await edit(row(page, 'Afternoon'));
@@ -153,7 +153,7 @@ for (const delay of [0, 150]) test(`the switch: Inactive is saved, holds after a
   const { ctx, page, errors } = await open({ delay });
   await row(page, 'Morning').locator('[role=switch]').click();
   assert.equal(await row(page, 'Morning').locator('.pr-stl').textContent(), 'Inactive', 'at once');
-  assert.equal(await page.textContent('#ovCount'), '10 promotions · 2 active');
+  assert.equal(await page.textContent('#ovCount'), '5 promotions · 2 active');
   await waitState(STORE, id, false);
   await announced(page, 'marked inactive'); // the page has drawn the answer
   assert.equal(await row(page, 'Morning').locator('[role=switch]').evaluate((b) => b === document.activeElement), true, 'focus stays on the switch');
@@ -229,7 +229,7 @@ test('while a switch is being saved: an open three-dots menu stays open and its 
   assert.equal(await morning.locator('.pf-menu').isVisible(), true, 'the menu is still open');
   assert.equal(await morning.locator('[role=menuitem]').evaluate((b) => b === document.activeElement), true, 'focus stays in it');
   assert.equal(await morning.locator('.pr-stl').textContent(), 'Active');
-  assert.equal(await page.textContent('#ovCount'), '10 promotions · 3 active');
+  assert.equal(await page.textContent('#ovCount'), '5 promotions · 3 active');
   await morning.locator('[role=menuitem]').click();
   await inEditor(page);
   assert.equal(await editorSwitch(), 'true');

@@ -2,7 +2,7 @@
 //   - a scene's fitted copy is kept per content signature, so showing it again (the loop's next pass) sets the same
 //     sizes without running the fit loop, and changed content is fitted afresh;
 //   - the icon font, cut down to the editor's icons (tools/subset-icons.py), still draws them as icons;
-//   - the page asks for no day template stylesheet and no debug stylesheet while a Morning promotion plays.
+//   - the page asks for no Seasonal stylesheet and no debug stylesheet while a Morning promotion plays.
 //   npm run test:ui     (uses the sandbox's preinstalled Playwright/Chromium; CHROMIUM_PATH for another binary)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -92,7 +92,7 @@ test('the cut-down icon font draws the editor\'s icons and the screen\'s own as 
   } finally { await ctx.close(); }
 });
 
-test('a Morning promotion loads neither the day template stylesheets nor the debug panel\'s', async () => {
+test('a Morning promotion loads neither the Seasonal stylesheets nor the debug panel\'s', async () => {
   for (const k of Object.keys(hits)) delete hits[k];
   const { ctx, page } = await open('promo=morning&orientation=landscape');
   try {

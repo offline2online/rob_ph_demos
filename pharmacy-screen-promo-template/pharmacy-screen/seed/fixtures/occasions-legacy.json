@@ -1,5 +1,5 @@
 {
-  "_doc": "The season copy the seed wrote before the standalone designs (20 Nov 2026), under the Seasonal promotion's season ids. split-seasonal.js gives a record still holding exactly this copy the default copy (pharmacies.json); copy anyone edited is kept.",
+  "_doc": "The Occasions copy the seed wrote before the standalone designs (20 Nov 2026), per occasion. seed.js gives a pharmacy or promotion master it made, still holding exactly this copy for an occasion, the new default copy (pharmacies.json); copy anyone edited is kept. Equal to LEGACY_OCCASION_COPY in ../../js/render.js (seed/test/seed.test.js checks).",
   "occasions": {
     "christmas": {
       "scenes": [

@@ -3,8 +3,8 @@
 // Download MP4 (admin editor → under the preview): an asynchronous job, because a render takes longer than either
 // deployment lets one request run (Firebase Hosting's rewrites 60 s, API Gateway 30 s).
 //
-//   POST /api/admin/videos {pharmacyId, promotionId, orientation}   201 {id, status: "queued", …}
-//                          {pharmacyId, templateId, orientation}    one of the location's own templates
+//   POST /api/admin/videos {pharmacyId, promotionId, orientation, occasion?}   201 {id, status: "queued", …}
+//                          {pharmacyId, templateId, orientation}               one of the location's own templates
 //   GET  /api/admin/videos/{id}                                              {id, status, progress, fileName, url, error}
 //
 // status: queued → rendering → done (url: a short-lived download link) | failed (error: a plain message).
@@ -22,6 +22,7 @@
 // saved and the renderer hands it to the page it opens (render.js, js/player.js).
 
 const { ApiError, bad } = require("../validate");
+const { OCCASIONS } = require("../builtins");
 const { MAX_SECONDS, videoFileName } = require("./format");
 
 const JOBS = "videoJobs";
@@ -31,6 +32,7 @@ const LOCK_ID = "render";
 // limit, and timeoutSeconds 900 on Firebase's pharmacyScreenVideoWorker) and a margin, so a job that reads as failed
 // is never still rendering. The editor stops waiting after the same time.
 const LEASE_MS = 20 * 60 * 1000;
+const OCCASION_NAMES = new Map(OCCASIONS);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The job as the editor sees it: nothing about who asked or where the file is stored. */
@@ -66,11 +68,14 @@ function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () =>
     if (typeof body.pharmacyId !== "string" || !ID_RE.test(body.pharmacyId)) throw bad("pharmacyId is required");
     const isId = (v) => typeof v === "string" && ID_RE.test(v);
     if (body.templateId !== undefined ? !isId(body.templateId) : !isId(body.promotionId)) throw bad("promotionId or templateId is required");
+    const occasion = body.occasion === undefined || body.occasion === null || body.occasion === "" ? "" : String(body.occasion);
+    if (occasion && !OCCASION_NAMES.has(occasion)) throw bad(`occasion must be one of ${[...OCCASION_NAMES.keys()].join(", ")}`);
     const ph = await svc.getPharmacy(body.pharmacyId, actor);
     const template = body.templateId === undefined ? null : await own.get(actor, ph.id, body.templateId);
     const promo = template || (await svc.getPromotion(body.promotionId));
     if (!ph.device) throw new ApiError(409, "no-device", "Add this pharmacy's screen device ID in Settings first: the video uses its store's own name and opening hours from Personalisation Hub.");
     const q = new URLSearchParams({ device: ph.device, ...(template ? {} : { promo: promo.promoId }), orientation, capture: "1" });
+    if (occasion && !template) q.set("occasion", occasion);
     const job = {
       status: "queued",
       progress: 0,
@@ -79,8 +84,9 @@ function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () =>
       pharmacyName: ph.name,
       promotionId: template ? null : promo.id,
       ...(template ? { template: { id: template.id, name: template.name, design: template.design } } : {}),
-      promotionName: promo.name,
+      promotionName: occasion && !template ? `${promo.name} ${OCCASION_NAMES.get(occasion)}` : promo.name,
       orientation,
+      occasion: (!template && occasion) || null,
       // What the job rendered from: the records' versions when it was asked for.
       pharmacyVersion: ph.version ?? null,
       promotionVersion: promo.version ?? null,

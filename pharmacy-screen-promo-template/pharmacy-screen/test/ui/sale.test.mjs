@@ -9,7 +9,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { serve } from '../../tools/serve.mjs';
-import { trackRequests, answered } from './answered.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -129,12 +128,11 @@ test('after its end date the sale still plays (Personalisation Hub schedules it)
 test('left running past its end date, across 12:00 and midnight, the screen keeps playing the sale', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1080, height: 1920 } });
   const page = await ctx.newPage();
-  trackRequests(page);
   // 11:58 on Thursday 3 Dec 2026 in Melbourne (UTC+11): the day after the fixture's end date (2 Dec).
   await page.clock.install({ time: new Date('2026-12-03T00:58:00Z') });
   await page.goto(`${base}?mockapi=1&device=TEST&promo=sale&loop=1`);
   // Fake time in small steps with real time between them, so the mock data's fetches answer in time.
-  const run = async (ms) => { for (let t = 0; t < ms; t += 2000) { await page.clock.runFor(2000); await new Promise((r) => setTimeout(r, 30)); await answered(page); } };
+  const run = async (ms) => { for (let t = 0; t < ms; t += 2000) { await page.clock.runFor(2000); await new Promise((r) => setTimeout(r, 30)); } };
   for (let i = 0; i < 100 && !(await page.evaluate(() => !!(window.pharmacyScreen && window.pharmacyScreen.info))); i++) await run(2000);
   const now = () => page.evaluate(() => { const i = window.pharmacyScreen.info; return i && { promo: i.promo, base: i.base }; });
   assert.deepEqual(await now(), { promo: 'sale', base: 'sale' }, 'before 12:00');

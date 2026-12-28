@@ -45,8 +45,8 @@ bootstraps CDK in the account and region if needed, deploys the stack, creates t
 
 ```
   Admin      https://dxxxx.cloudfront.net/admin/
-  Screen     https://dxxxx.cloudfront.net/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1
-  Campaign   https://dxxxx.cloudfront.net/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning
+  Screen     https://dxxxx.cloudfront.net/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1
+  Campaign   https://dxxxx.cloudfront.net/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning&orientation=portrait
   API        https://dxxxx.cloudfront.net/api   (health: …/api/health)
 ```
 

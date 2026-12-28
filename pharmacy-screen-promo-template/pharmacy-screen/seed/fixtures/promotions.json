@@ -1,5 +1,5 @@
 {
-  "_doc": "Default promotions (requirement 9), one per template. templateId is a built-in from config-api/src/builtins.js. The six day templates (Christmas to Anzac Day) each have their own promo ID, which is also their template's; they and Sales Promos are built-ins that can't be deleted. masterFrom is the store code of the pharmacy whose fixture content is the promotion's master template, which every pharmacy inherits (requirement 23). Sales Promos (promo ID sale, 26 Nov 2026) is listed first, as in the editor's tabs: its master (given here, the Big Brand Sale copy) is the copy of every pharmacy that has not edited its own. A default promotion missing from an existing deployment is added by the seed.",
+  "_doc": "Default promotions (requirement 9). templateId is a built-in from config-api/src/builtins.js. Seasonal (promo ID occasions, kept so existing campaign URLs keep working) plays the season whose dates hold today, else the season its template names (Christmas when seeded; the admin editor's Season drop-down changes it). masterFrom is the store code of the pharmacy whose fixture content is the promotion's master template, which every pharmacy inherits (requirement 23). Sales Promos (promo ID sale, 26 Nov 2026) is listed first, as in the editor's tabs: it plays the built-in sale template, can't be deleted, and its master (given here, the Big Brand Sale copy) is the copy of every pharmacy that has not edited its own; it is added by the seed to an existing deployment like any missing default promotion.",
   "masterFrom": "VIC-MP-001",
   "promotions": [
     {
@@ -47,40 +47,10 @@
       "templateId": "builtin-opening-hours"
     },
     {
-      "key": "christmas",
-      "name": "Christmas",
-      "promoId": "christmas",
+      "key": "occasions",
+      "name": "Seasonal",
+      "promoId": "occasions",
       "templateId": "builtin-occasion-christmas"
-    },
-    {
-      "key": "new-years",
-      "name": "New Year's",
-      "promoId": "new-years",
-      "templateId": "builtin-occasion-new-years"
-    },
-    {
-      "key": "australia-day",
-      "name": "Australia Day",
-      "promoId": "australia-day",
-      "templateId": "builtin-occasion-australia-day"
-    },
-    {
-      "key": "valentines-day",
-      "name": "Valentine's Day",
-      "promoId": "valentines-day",
-      "templateId": "builtin-occasion-valentines-day"
-    },
-    {
-      "key": "easter",
-      "name": "Easter",
-      "promoId": "easter",
-      "templateId": "builtin-occasion-easter"
-    },
-    {
-      "key": "anzac-day",
-      "name": "Anzac Day",
-      "promoId": "anzac-day",
-      "templateId": "builtin-occasion-anzac-day"
     }
   ]
 }

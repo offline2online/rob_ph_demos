@@ -67,10 +67,11 @@ its sample content, logo and colours. New pharmacies are added one at a time as 
 
 The **Promo preview** drop-down's first entry, **Master template**, holds the default content of every promotion: the
 greeting, the promotion slots, the walk-in close, the Open today bar, the opening-hours headlines and address
-toggle, and the copy of Christmas, New Year's and the other day templates. Edit it like a pharmacy's content; the preview uses the default colours and shows the tokens as written, so
+toggle, and the seasonal copy. Edit it like a pharmacy's content; the preview uses the default colours and shows the tokens as written, so
 `${Suburb}`, `${StoreName}` and `${Phone}` appear in the copy exactly as typed ("Good morning, ${Suburb}",
 "Phone ${Phone}"); `${CloseTime}` / `${OpenTime}` show the sample hours' times. A pharmacy's preview fills them in. Every pharmacy uses it, including each one you add, so a change here reaches every
-screen that inherits it. A promotion with no master saved yet starts from a pharmacy's content (pick which one)
+screen that inherits it. Seasonal is the exception: the master's seasonal copy, dates and season are only where a
+new pharmacy starts and what **Copy from master** copies; a change to them reaches no live store ([Seasonal](#seasonal)). A promotion with no master saved yet starts from a pharmacy's content (pick which one)
 until you edit it or click **Save as master**.
 
 On a pharmacy, each section of a promotion says where it comes from:
@@ -89,14 +90,14 @@ Each location is a **Pharmacy**, a **Dentist** or a **Medical centre**: Settings
 type** (administrators only). Existing pharmacies are Pharmacy. The type decides:
 
 - **Its master template.** Promo preview lists **Master template** (pharmacies), **Master template · Dentist** and
-  **Master template · Medical centre**. A new location starts with its type's Morning, Afternoon, Closed and day templates.
+  **Master template · Medical centre**. A new location starts with its type's Morning, Afternoon, Closed and Seasonal.
 - **Its services.** Add promotion lists only that type's services.
 - **The wording** of its settings: Pharmacy, Practice or Medical centre.
 
 To add a dentist or medical centre: **Add location**, pick the Business type, then fill in its name and store code.
 
-Changing the type of a location keeps its own content (everything marked "Managed separately" and its
-sale). Sections "Inherited from master" switch to the new type's master template. If services of the old type are
+Changing the type of a location keeps its own content (everything marked "Managed separately", its seasonal copy and
+its sale). Sections "Inherited from master" switch to the new type's master template. If services of the old type are
 on its screens you are asked first, with their names; check that content afterwards.
 
 **The dentist and medical centre copy needs advertising review before go-live** (AHPRA for dental and medical services,
@@ -120,21 +121,20 @@ In **Settings** → *Branding*, for the pharmacy picked in *Locations*:
 
 Promotions are **shared by all pharmacies**: the tabs across the top. Each has a name, a **promo ID** (what the
 campaign URL's `promo=` names) and a template. The defaults, in tab order, are Sales Promos (`sale`), Morning
-(`morning`), Afternoon (`afternoon`), Closed (`closed`) and the [day templates](#christmas-new-years-and-the-other-day-templates):
-Christmas (`christmas`), New Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`),
-Easter (`easter`) and Anzac Day (`anzac-day`). Each pharmacy fills in its own
+(`morning`), Afternoon (`afternoon`), Closed (`closed`) and Seasonal (`occasions`). Each pharmacy fills in its own
 copy for each one. The editor opens on the first tab, Sales Promos.
 
-- **New promotion**: Name, Promo ID (lower-case letters, digits and hyphens, unique; it can't be changed later, and `local-promo` is reserved), Template, **Schedule** →
+- **New promotion**: Name, Promo ID (lower-case letters, digits and hyphens, unique), Template, **Schedule** →
   **Create promotion**. It appears for every pharmacy. Schedule is **No schedule** by default; choose **Annual**
-  to give it a start and an end date (day and month, inclusive) that repeat every year.
+  to give it a start and an end date (day and month, inclusive) that repeat every year. A Seasonal template has no
+  Schedule here: its seasons have their own dates (Dates card).
 - Change an existing promotion's **Schedule** under its promo ID and template (No schedule, or Annual with
   Starts / Ends). Personalisation Hub Core still decides when a campaign plays; the dates go out with the
   promotion's screen config.
-- Rename it in **Promotion name**. Its **Promo ID** is fixed, because campaign URLs in PH use it.
+- Rename it or change its promo ID in **Promotion name** / **Promo ID**. Changing a promo ID means changing
+  the campaign URL in PH too.
 - **Delete promotion** (click again to delete for all pharmacies).
-- **Copy experience URL** beside the preview gives the campaign URL for this promotion: one URL for every location, portrait and landscape
-  screens alike, as each screen picks its orientation from its own shape (if
+- **Copy experience URL** beside the preview gives the exact campaign URL for this promotion and orientation (if
   your browser does not allow copying, the URL appears selected under the button: press Ctrl+C, or Cmd+C on a Mac);
   **Playback duration** is the number of seconds to enter in the campaign.
 
@@ -147,8 +147,8 @@ can loop it instead: add `&loop=1` to the end of its campaign URL. The preview h
 ### Schedules for one pharmacy
 
 A promotion you added with **New promotion** has a **Schedules** section under its settings, for the pharmacy you are
-editing. A store user has it too, for their own store. Sales Promos, Morning, Afternoon, Closed and the day templates don't: they are
-scheduled in Personalisation Hub.
+editing. A store user has it too, for their own store. Sales Promos, Morning, Afternoon, Closed and Seasonal don't: they are
+scheduled in Personalisation Hub, or play by date.
 
 1. Select the promotion's tab, then **Add New Schedule**.
 2. Enter a **Name**, for example `Weekday lunch 12-2`.
@@ -175,7 +175,7 @@ colours and logo: **Scene 1: The brands** (the headline pops into the brand pane
 another, then the caption) and **Scene 2: The offer** (the brand colour fills the screen, then "UP TO", the offer
 counting up to its value, "OFF", the pulsing "SALE FINISHES" panel with the end date, and the brand list). The
 footer band shows the sale instead of the opening hours. Campaign URL:
-`…/pharmacy-screen.html?device=${UniqueDeviceID}&promo=sale`.
+`…/pharmacy-screen.html?device=${UniqueDeviceID}&promo=sale&orientation=portrait`.
 
 It is a built-in, like Morning, Afternoon and Closed: it has no promotion settings section (its name, promo ID and
 template are fixed) and it can't be deleted. Its copy is **each pharmacy's own**: a pharmacy that has not changed it
@@ -190,7 +190,7 @@ user changes their own.
 | **Footer band** | Its two lines are made from the headline, the offer and the end date ("BIG BRAND SALE · UP TO 30% OFF" / "Finishes Wednesday 2nd December", shown in capitals). Tick **Write my own** to type them yourself |
 
 **When it plays.** Personalisation Hub's campaign schedules decide when Sales Promos plays, as they do for
-every promotion. The end date is wording
+Morning, Afternoon and Closed; only Seasonal carries dates of its own here (each season's). The end date is wording
 only: it fills "Finishes …" in caption line 2, the panel and the footer, and never starts or stops the sale. A
 screen sent `promo=sale` plays the sale before, on and after its end date. If you choose a date that has already
 passed, a small hint under the date field says so ("This date has passed. The screen still plays whenever
@@ -225,13 +225,13 @@ Service copy needs advertising review before go-live (TGA; AHPRA for dental and 
 - **Reorder** scenes by dragging, or with the up/down buttons.
 - **Delete** a scene (click again to confirm; one you have just added deletes with one click).
 - **Timings**: each scene has its own seconds on screen (1–60). The timeline and Playback duration update as
-  you change them. The Closed headlines and every day template's beats have the same control.
+  you change them. The Closed headlines and every season beat have the same control.
 
 **Copy tips**
 
 - Headlines are rich text: bold, italic, regular weight, accent colour and line breaks.
 - **+ Add token**, on the right of the label of every field that takes copy (headlines, accent lines, Line 1 /
-  Line 2, service chip labels, the Open today bar messages and the day templates' lines), lists the tokens you can use: Store name, Suburb, Store
+  Line 2, service chip labels, the Open today bar messages and the seasonal lines), lists the tokens you can use: Store name, Suburb, Store
   code, State and Phone number. Pick one to insert it where the cursor is (e.g. `${StoreCode}`). They come from the
   pharmacy's store data. Copy that already uses `${LanguagesSpoken}` or `${LocalisedCopy}` still shows the value set
   for the pharmacy in **Settings → Tokens**, and nothing until one is set. It is there in the full editor and in
@@ -265,48 +265,60 @@ shown). A date drops off the list once it has passed. On a special day the "Open
 that day's hours: closed all day when it is marked closed, or its own times when it has them. The editor's preview
 and Download MP4 show the same.
 
-## Christmas, New Year's and the other day templates
+## Seasonal
 
-Christmas, New Year's, Australia Day, Valentine's Day, Easter and Anzac Day are six separate promotions, each with its own
-tab and its own campaign URL:
+The Seasonal promotion (`promo=occasions`) changes by itself through the year. Each season has dates, the same
+every year: Christmas 15–27 December, New Year's 28 December–5 January, Australia Day 26 January, Valentine's
+Day 14 February, Easter Good Friday to Easter Monday (Easter moves, so its dates are worked out each year) and
+Anzac Day 25 April. On those dates, in the store's time zone, the screens play that season, and at midnight
+they move on to the next season by themselves: nobody needs to change anything. To change a season's dates,
+pick the season and set **Starts** and **Ends** in its **Dates** card (above its beats). The card's header shows
+the schedule as it repeats, for example **Every year: 15 Dec to 27 Dec** (Easter: this year's Good Friday to
+Easter Monday).
 
-| Template | Campaign URL ends in |
-|---|---|
-| Christmas | `promo=christmas` |
-| New Year's | `promo=new-years` |
-| Australia Day | `promo=australia-day` |
-| Valentine's Day | `promo=valentines-day` |
-| Easter | `promo=easter` |
-| Anzac Day | `promo=anzac-day` |
+Outside every season's dates the screens play the **Fallback**: the pharmacy's brand colours fill the screen,
+"Thank you, ${Suburb}" slides up, "for supporting your local pharmacy" comes in beneath it, then the pharmacy's
+logo and name settle in at the bottom; exactly 7 seconds. A season takes over on its start date and the screens
+come back to the Fallback the day after its end date, so a screen is never empty. Which pharmacies show these
+promotions at all is set in Personalisation Hub: the campaign is targeted at the promotion store segment, and a
+pharmacy outside it shows none of them.
 
-**When they play.** Each plays whenever its campaign does, on any date. Set the dates in Personalisation Hub: one campaign
-per template, for example Christmas from 15 to 27 December. Nothing here picks one by date.
-
-**What they show.** Each is its own full-screen animation (Christmas: a lit tree; New Year's: fireworks; Australia Day: the
-flag; Valentine's Day: rising hearts; Easter: bouncing eggs; Anzac Day: a dawn glow and a poppy), with no logo, brand
-colours or Open today bar. Its copy plays as beats (Christmas has two, the others three); on the screen they play once and
-the last one stays. As installed the beats take 7 seconds (**Loop 7s**), so the campaign's playback duration is **8 seconds**.
-
-**Changing the copy.** For each beat: the **Main line**, the small label line where the design has one and, for an
-administrator, its seconds on screen (1–60). It works like Morning and Afternoon: a location shows **Inherited from master**
-until you choose **Edit for this pharmacy** (**Edit** in Retail Admin), and **Revert to master** goes back. An edit to the
-master template reaches every location of that business type that inherits it. Use `${Suburb}` in any line, and
-`${StoreName}` in Christmas and New Year's. A line that is too long is made smaller to fit. Anzac Day is commemorative:
-fades only.
-
-**The Fallback.** "Thank you, ${Suburb}, for supporting your local pharmacy", in the pharmacy's colours with its logo and
-name, is what a screen shows when there is nothing to play, for example outside a location's own schedule. It has no tab
-and no URL.
-
-**If you used Seasonal.** It became these six on 28 December 2026. Copy edited there is on the matching template, for the
-master and for each location. Season dates and **Activate on display** are gone, and so is `promo=occasions`: a screen sent
-that URL shows "Promotion not found".
+In place of Template, the Seasonal promotion has a **Currently active promotion** drop-down: Fallback, Christmas,
+New Year's, Australia Day, Valentine's Day, Easter, Anzac Day. It opens on what the pharmacy's screens play today
+(the line ends in **· on display**). Picking another one previews and edits it here only: the screens do not
+change. **Activate on display**, beside it, puts the one picked on that pharmacy's screens now. It is a one-off:
+a season activated early still ends on its scheduled end date (the button's tooltip says which day), then the
+screens go back to the Fallback, and next year it starts on its own dates again. Activating the Fallback during a
+season shows the Fallback until that season would have ended. The button reads **On display** when the one picked
+is already playing. The drop-down keeps one width, wide enough to read the whole line; in Retail Admin it has the
+row to itself, and on a narrow screen Activate on display goes below it. Activate on display and "· on display" go
+by the store's date (Melbourne time when the store's time zone is not known), as the screens do, not the date on
+your own computer. The master template has no screens, so it has no Activate on display. Each season's line
+shows its start and end dates in brackets after its
+name, for example **Christmas (15 Dec – 27 Dec)** (one date for a one-day season: **Australia Day (26 Jan)**;
+Easter shows this year's Good Friday to Easter Monday). They are the dates in the season's **Dates** card, and
+change as soon as you change them there. Dates changed in the **Dates** card are that pharmacy's schedule from
+then on, every year. The **Dates** card and **Activate on display** save to the pharmacy on
+screen: only that pharmacy's screens follow. With **Master template** on screen they change only the master, which
+is where a new pharmacy starts and reaches no live store. Each season is its own full-screen animation (Christmas: a lit tree; New Year's: fireworks;
+Australia Day: the flag; Valentine's Day: rising hearts; Easter: bouncing eggs; Anzac Day: a dawn glow and a
+poppy), with no logo, brand colours or Open today bar. Its copy plays as beats (Christmas has two, the others
+three), each for its own seconds on screen; on the screen they play once and the last one stays. As installed
+every season's beats take 7 seconds (the editor shows
+**Loop 7s**): for each beat each pharmacy edits its seconds on screen (1–60), the **Main
+line** and, where the design has one, the small label line. Set the campaign's playback duration to the one the
+editor shows beside Copy experience URL (**8 seconds** with the installed timings). Every season keeps its own copy and dates, so
+switching back and forth loses nothing. On a pharmacy the seasonal section reads **This pharmacy's own**: its season and every
+season's copy, dates and timings belong to that pharmacy, and nothing done to the master template reaches them.
+**Copy from master** (click twice) replaces the copy, dates and timings of the season on screen with the master's
+as they are now. **Restore to default** leaves seasonal content alone. Use `${Suburb}` in any line, and `${StoreName}` in Christmas and New
+Year's. A line that is too long is made smaller to fit. Anzac Day is commemorative: fades only.
 
 ## Templates
 
 A template is the layout a promotion uses. Built-ins: **Promotion scenes**, **Opening hours**, **Sales promo** and
-the six day templates. Built-ins are read-only; **Sales promo** and the day templates can't be cloned (they
-have no editable HTML: change their copy on their own tabs).
+the six seasonal templates. Built-ins are read-only; **Sales promo** and the seasonal templates can't be cloned (they
+have no editable HTML: change the sale's copy on the Sales Promos tab).
 
 1. Select the promotion and click **Edit HTML** beside its Template.
 2. On a built-in, click **Clone template**, and give the copy a **Template name**.
@@ -325,13 +337,14 @@ The page everyone lands on: which promotions are set up for a store's screens, a
 
 - **Store users** see their own store's promotions. **Administrators** see every store, one list per store; the
   **store drop-down** (All stores first) shows one of them.
-- **Each line** is a promotion, in the editor's order (Sales Promos, Morning, Afternoon, Closed, the day templates and
-  any other): its name, the orientations it plays in, its state, and three dots.
+- **Each line** is a promotion, in the editor's order (Sales Promos, Morning, Afternoon, Closed, Seasonal and any
+  other): its name, the orientations it plays in, its state, and three dots.
 - **Active / Inactive**: **Sales Promos, Morning and Afternoon** (and any promotion built from them) have a switch.
   Turn it to Inactive when the store stops running that promotion. The launch promotions start Active; a promotion
   head office adds later starts Inactive until it is switched on. The same switch is in the editor, above the
   promotion's content.
-- **Closed** and the **day templates** have no switch: they read **Set in Personalisation Hub**.
+- **Closed** and **Seasonal** have no switch. Closed reads **Set in Personalisation Hub**, and Seasonal **By season
+  dates**.
 - **Active is the store's own record of what it is running.** Personalisation Hub decides which promotion plays, and
   when, so this page never says that one is playing.
 - **Edit** (under the three dots) opens the editor on that promotion. **Manage templates** opens the editor: the
@@ -363,15 +376,23 @@ In the pharmacy view:
   that section again. Edits save as you type and reach that pharmacy's screens as usual.
 - **Restore to default**, at the top of the page in place of "shared by all pharmacies", puts every section of
   every promotion back to the master template ("Inherited from master") in one go. Click it twice: the second
-  click discards the pharmacy's own changes. It is greyed out while every section already inherits.
+  click discards the pharmacy's own changes. It is greyed out while every section already inherits. It leaves
+  Seasonal alone: the season, its copy and its dates stay this pharmacy's own.
 - **Timings are set by an administrator only.** No scene shows its seconds on screen (greeting, promotion slots,
-  walk-in close, opening-hours headlines, the day templates' beats); the screens play the timings set in the full editor.
+  walk-in close, opening-hours headlines, season beats); the screens play the timings set in the full editor.
 - **At most 3 promotion slots.** Add promotion is hidden once a promotion has 3 slots; delete one to add another.
+- **Seasonal is the pharmacy's own.** The Currently active promotion drop-down previews the Fallback or any
+  season, **Activate on display** puts it on this pharmacy's screens (until that season's end date), and the Dates
+  card sets when each season plays by itself every year. Both, and the
+  season's copy, belong to this pharmacy: changing them changes only its screens, and nothing an administrator
+  does to the master template changes them. **Copy from master** (click twice) replaces the copy and dates of
+  the season on screen with the master's as they are now.
 - **Sales Promos is the pharmacy's own.** Change its headline, brands, offer, caption, end date (date picker),
   panel label and footer; the scene seconds are set by an administrator.
-- **No promotion settings.** The promotion name, promo ID, template, **Edit HTML** and the `promo=` line are shared by every
-  pharmacy, so only an administrator changes them, in the full editor.
-- **Not shown**: the promotion name, promo ID and template section, scene timings, Promo preview, Settings (the pharmacy's details, tokens and branding, the other pharmacies and
+- **No promotion settings on Sales Promos, Morning, Afternoon or Closed.** The grey section with the promotion name, promo ID,
+  template, **Edit HTML** and the `promo=` line is not shown on any promotion but Seasonal: they are shared by
+  every pharmacy and only an administrator changes them, in the full editor.
+- **Not shown**: the promotion name, promo ID and template section (except the Currently active promotion drop-down and Activate on display), scene timings, Promo preview, Settings (the pharmacy's details, tokens and branding, the other pharmacies and
   the Personalisation Hub API settings), the master template, New promotion and Delete promotion, the
   "Use ${Suburb} in any line…" hint and "Remote config for this pharmacy" under the promotions, and **Copy experience
   URL** with the **Playback duration** and its info tooltip under the preview. An administrator sets the
@@ -416,7 +437,8 @@ to get a new one.
 
 - The video is exactly what that pharmacy's screens play: one full loop of the promotion from its first scene,
   with the store's **own** name, opening hours and suburb from Personalisation Hub (not the sample hours the
-  preview uses). The "Open today" bar shows the store's state at the moment the video is made.
+  preview uses). The "Open today" bar shows the store's state at the moment the video is made. A Seasonal
+  promotion plays the season shown in **Currently active promotion**.
 - It uses what is saved: any change still being saved is saved first.
 - The button is greyed out for the master template (pick a pharmacy) and for a pharmacy with no **Screen device
   ID** (add it in Settings → Pharmacy details).

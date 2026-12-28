@@ -21,7 +21,7 @@ function createSchedules({ store, svc, now = () => new Date().toISOString(), phC
       if (e instanceof ApiError && e.status === 404) throw new ApiError(404, "not-found", `Template ${templateId} does not exist`);
       throw e;
     });
-    if (!canHaveSchedules(template)) throw new ApiError(409, "schedules-not-supported", `${template.name} is scheduled by Personalisation Hub, so it has no schedules here.`);
+    if (!canHaveSchedules(template)) throw new ApiError(409, "schedules-not-supported", `${template.name} is scheduled by Personalisation Hub or by its own dates, so it has no schedules here.`);
     const ref = { pharmacyId, storeCode: pharmacy.storeCode, templateId };
     const set = await store.get("scheduleSets", setIdOf(pharmacyId, templateId));
     return { ref, managedBy: (set && set.managedBy) || APP };

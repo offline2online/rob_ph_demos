@@ -89,7 +89,7 @@ test("sw.js is stamped with every shell file and its hash; the same files give t
   for (const [f, hash] of Object.entries(files)) assert.equal(hash, sha16(readFileSync(join(a, f))), `${f}'s hash`);
   const assets = Object.keys(files).filter((f) => f !== "pharmacy-screen.html");
   assert.ok(assets.every((f) => f.startsWith(`${ASSETS_DIR}/`)));
-  assert.ok(assets.some((f) => /occasion-fonts\./.test(f)) && assets.some((f) => /\.jpg$/.test(f)), "the day templates' fonts and photo are kept on the device too (offline)");
+  assert.ok(assets.some((f) => /occasion-fonts\./.test(f)) && assets.some((f) => /\.jpg$/.test(f)), "the Seasonal fonts and photo are kept on the device too (offline)");
 });
 
 test("a one-line change to js/player.js changes the page and that one script only", () => {
@@ -141,7 +141,7 @@ test("the page preloads the whole static import graph of js/player.js", () => {
   })("player.js");
   assert.deepEqual(preloaded, [...graph].sort());
   assert.ok(!graph.has("debug-panel.js"), "the debug panel stays a dynamic import (debug=1 only)");
-  // The day templates' stylesheets and the debug panel's are not in the page: js/player.js and js/debug-panel.js load them.
+  // The Seasonal stylesheets and the debug panel's are not in the page: js/player.js and js/debug-panel.js load them.
   assert.doesNotMatch(page, /occasion-(fonts|media)\.css"|debug\.css"/);
   assert.match(readFileSync(join(SRC, "js", "player.js"), "utf8"), /'css\/occasion-fonts\.css', 'css\/occasion-media\.css'/);
 });

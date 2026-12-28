@@ -33,7 +33,7 @@ Then:
 3. `npm run seed:aws -- --region ap-southeast-2` loads the five launch pharmacies, five promotions (Sales Promos first) and the
    service library.
 4. In PH, register each screen to its store and set the campaign's Experience URL to the printed **Campaign**
-   URL (`…/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning`), with the playback
+   URL (`…/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning&orientation=portrait`), with the playback
    duration the editor shows.
 5. Work through [docs/TEST-CHECKLIST.md](docs/TEST-CHECKLIST.md).
 

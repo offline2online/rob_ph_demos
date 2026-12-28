@@ -12,7 +12,6 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { startDevServer } from '../../admin/tools/dev-server.mjs';
-import { trackRequests, answered } from '../ui/answered.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -52,7 +51,6 @@ async function screen(query, { landscape = false, clock = false, ctx = null } = 
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('response', async (res) => { if (res.url().includes('/api/')) { try { bodies.push(`screen ${res.url()} ${await res.text()}`); } catch {} } });
-  trackRequests(page);
   if (clock) await page.clock.install();
   await page.goto(`${dev.base}/pharmacy-screen.html?${query}`);
   await page.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready, null, { timeout: 20000 });
@@ -75,22 +73,19 @@ async function pass(page, ms) {
   for (let t = 0; t < ms; t += 2000) {
     await page.clock.runFor(Math.min(2000, ms - t));
     await new Promise((r) => setTimeout(r, 40));
-    await answered(page);
   }
 }
-
-const DAYS = ['christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day'];
 
 test('the screen on a mock device plays every promotion in both orientations, each scene fitting', async () => {
   let scenes = 0;
   for (const landscape of [false, true]) {
-    const { ctx, page, errors } = await screen(`device=${DEVICE}&promo=morning&scene=0&now=wed-12:00`, { landscape });
+    const { ctx, page, errors } = await screen(`device=${DEVICE}&orientation=${landscape ? 'landscape' : 'portrait'}&scene=0&now=wed-12:00`, { landscape });
     await page.evaluate(() => document.fonts.ready);
     const d = await page.evaluate(() => window.pharmacyScreen.data);
     assert.equal(d.storeCode, 'VIC-MP-002');
     assert.equal(d.view, 'ready');
     const promos = await page.evaluate(() => window.pharmacyScreen.promotions());
-    assert.deepEqual([...promos].sort(), ['sale', 'morning', 'afternoon', 'closed', ...DAYS].sort());
+    assert.deepEqual([...promos].sort(), ['afternoon', 'closed', 'morning', 'occasions', 'sale']);
     for (const promo of promos) {
       const info = await page.evaluate((p) => window.pharmacyScreen.show(p, 0), promo);
       assert.equal(info.store, 'VIC-MP-002');
@@ -110,15 +105,23 @@ test('the screen on a mock device plays every promotion in both orientations, ea
   assert.ok(dev.upstreamCalls.length > 0 && dev.upstreamCalls.every((c) => c.key === TOKEN), 'the proxy adds the saved token upstream');
 });
 
-test('day templates: each code plays its standalone design whatever the date, Christmas signing off with the store name; the old promo=occasions is an error', async () => {
-  const url = 'device=DEVICE-VIC-MP-001&promo=christmas&scene=1&now=wed-12:00&date=2026-07-01';
+// The Season drop-down: a pharmacy's season is its own (config-api/src/seasonal.js), saved with its content.
+// "Activate on display" as the editor saves it (content.activation); null clears it.
+async function setActivation(occasion, until = '2099-12-31', pharmacyId = 'seed-pharmacy-vic-mp-001') {
+  const { activation: _a, ...own } = (await api('GET', `/api/admin/pharmacies/${pharmacyId}`)).body.content['seed-promotion-occasions'] || {};
+  return api('PUT', `/api/admin/pharmacies/${pharmacyId}/content/seed-promotion-occasions`, { body: occasion ? { ...own, activation: { occasion, until } } : own });
+}
+
+test('Seasonal: promo=occasions plays the standalone Christmas design in its dates, signing off with the store name; outside every season the Fallback; Activate on display plays a season early and ends on its end date', async () => {
+  // date=: a day in Christmas's dates (whatever today is).
+  const url = 'device=DEVICE-VIC-MP-001&promo=occasions&orientation=portrait&scene=1&now=wed-12:00&date=2026-12-20';
   // Nothing at runtime leaves our own origin: fonts and the Christmas photo are self-hosted (no Google Fonts, no Unsplash).
   const outside = [];
   const ctx0 = await browser.newContext({ viewport: { width: 540, height: 960 } });
   ctx0.on('request', (r) => { if (!r.url().startsWith(dev.base) && !r.url().startsWith('data:')) outside.push(r.url()); });
   let s = await screen(url, { ctx: ctx0 });
   let info = await s.page.evaluate(() => window.pharmacyScreen.info);
-  assert.deepEqual([info.promo, info.occasion, info.scenes], ['christmas', 'christmas', ['Beat 1', 'Beat 2']]);
+  assert.deepEqual([info.promo, info.occasion, info.scenes], ['occasions', 'christmas', ['Beat 1', 'Beat 2']]);
   const name = (await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001')).body.name;
   await s.page.evaluate(() => window.pharmacyScreen.settled());
   assert.match(await screenText(s.page), new RegExp(`from the whole ${name} team`));
@@ -141,7 +144,7 @@ test('day templates: each code plays its standalone design whatever the date, Ch
   // seconds (Christmas 3 s + 4 s, 7 s, the last beat ending visible); reduced motion stills the decorations and the
   // beats still change.
   const ctx1 = await browser.newContext({ viewport: { width: 960, height: 540 }, reducedMotion: 'reduce' });
-  s = await screen('device=DEVICE-VIC-MP-001&promo=christmas&now=wed-12:00', { ctx: ctx1 });
+  s = await screen('device=DEVICE-VIC-MP-001&promo=occasions&orientation=landscape&now=wed-12:00&date=2026-12-20', { ctx: ctx1 });
   const motion = await s.page.evaluate(() => {
     const cs = (q) => getComputedStyle(document.querySelector('#screen ' + q));
     return { root: document.querySelector('#screen .occ').className, sparkle: cs('.gl i').animationName, photo: cs('.photo').animationName, beat: cs('.b1').animationName, loop: cs('.b1').animationDuration, gl: cs('.gl').display, gp: cs('.gp').display };
@@ -150,10 +153,12 @@ test('day templates: each code plays its standalone design whatever the date, Ch
   await s.ctx.close();
 
   // Every design under reduced motion: no decoration (or its ::before/::after) animates, the beats still do.
-  for (const id of DAYS) {
+  try {
+    for (const id of ['fallback', 'christmas', 'new-year', 'australia-day', 'valentines-day', 'easter', 'anzac-day']) {
+      assert.equal((await setActivation(id)).status, 200, id);
       for (const orientation of ['portrait', 'landscape']) {
         const ctx = await browser.newContext({ viewport: orientation === 'portrait' ? { width: 540, height: 960 } : { width: 960, height: 540 }, reducedMotion: 'reduce' });
-        s = await screen(`device=DEVICE-VIC-MP-001&promo=${id}&now=wed-12:00&date=2026-07-01`, { ctx });
+        s = await screen(`device=DEVICE-VIC-MP-001&promo=occasions&orientation=${orientation}&now=wed-12:00&date=2026-07-01`, { ctx });
         const still = await s.page.evaluate(() => {
           const occ = document.querySelector('#screen .occ');
           const moving = [];
@@ -171,12 +176,15 @@ test('day templates: each code plays its standalone design whatever the date, Ch
         assert.ok(still.beats.length >= 2 && still.beats.every((n) => n !== 'none'), `${id} ${orientation}: beats still change`);
         await s.ctx.close();
       }
+    }
+  } finally {
+    await setActivation(null);
   }
 
-  // The Fallback (no code plays it: shown here through the page's test hook), in the pharmacy's own colours with its logo, name and suburb.
+  // Outside every season's dates: the Fallback, in the pharmacy's own colours with its logo, name and suburb.
   for (const orientation of ['portrait', 'landscape']) {
-    s = await screen(`device=DEVICE-VIC-MP-001&promo=morning&scene=0&now=wed-12:00`, { landscape: orientation === 'landscape' });
-    info = await s.page.evaluate(() => window.pharmacyScreen.show(null, 2));
+    s = await screen(`device=DEVICE-VIC-MP-001&promo=occasions&orientation=${orientation}&scene=2&now=wed-12:00&date=2026-07-01`, { landscape: orientation === 'landscape' });
+    info = await s.page.evaluate(() => window.pharmacyScreen.info);
     assert.deepEqual([info.occasion, info.scenes], ['fallback', ['Beat 1', 'Beat 2', 'Beat 3']]);
     await s.page.evaluate(() => window.pharmacyScreen.settled());
     const text = await screenText(s.page);
@@ -192,20 +200,45 @@ test('day templates: each code plays its standalone design whatever the date, Ch
     await s.ctx.close();
   }
 
-  // Easter signs off with the suburb only.
-  s = await screen('device=DEVICE-VIC-MP-001&promo=easter&scene=0&now=wed-12:00');
-  assert.match(await screenText(s.page), /Happy Easter/);
-  for (let i = 0; i < 3; i++) {
-    const t = await s.page.evaluate(async (n) => { window.pharmacyScreen.show('easter', n); await window.pharmacyScreen.settled(); return document.getElementById('screen').innerText; }, i);
-    assert.ok(!t.includes(name), `Easter scene ${i + 1} has no store-name sign-off`);
-  }
-  await s.ctx.close();
-  // The old Seasonal code and a made-up one: the error state.
-  for (const code of ['occasions', 'halloween']) {
-    s = await screen(`device=DEVICE-VIC-MP-001&promo=${code}`);
-    assert.match(await screenText(s.page), /Promotion not found/i, code);
-    assert.equal(await s.page.evaluate(() => window.pharmacyScreen.info), null, code);
-    await s.ctx.close();
+  // Activate on display: Easter early, until Easter Monday 2027.
+  assert.equal((await setActivation('easter', '2027-03-29')).status, 200);
+  try {
+    for (const orientation of ['portrait', 'landscape']) {
+      s = await screen(url.replace('portrait', orientation).replace('scene=2', 'scene=0'), { landscape: orientation === 'landscape' });
+      info = await s.page.evaluate(() => window.pharmacyScreen.info);
+      assert.equal(info.occasion, 'easter');
+      assert.match(await screenText(s.page), /Happy Easter/);
+      for (let i = 0; i < 3; i++) {
+        const t = await s.page.evaluate(async (n) => { window.pharmacyScreen.show('occasions', n); await window.pharmacyScreen.settled(); return document.getElementById('screen').innerText; }, i);
+        assert.ok(!t.includes(name), `Easter scene ${i + 1} has no store-name sign-off`);
+        assert.deepEqual(await s.page.evaluate(() => window.pharmacyScreen.audit()), [], `Easter ${orientation} scene ${i + 1}`);
+      }
+      await s.ctx.close();
+    }
+    // Activated, Easter plays to its end date; the day after, the schedule again (the Fallback, then Anzac Day on its
+    // day), and the next year nothing is carried over: Christmas on its own dates.
+    for (const [date, want] of [['2026-12-20', 'easter'], ['2027-03-29', 'easter'], ['2027-03-30', 'fallback'], ['2027-04-25', 'anzac-day'], ['2027-12-20', 'christmas']]) {
+      s = await screen(`device=DEVICE-VIC-MP-001&promo=occasions&orientation=portrait&scene=0&now=wed-12:00&date=${date}`);
+      info = await s.page.evaluate(() => window.pharmacyScreen.info);
+      assert.equal(info.occasion, want, date);
+      assert.equal(info.auto, true, `${date}: picked by its dates`);
+      await s.ctx.close();
+    }
+    // A playing screen switches by itself at the store's midnight: 23:58 on 14 Dec in Melbourne (UTC+11) plays
+    // the Fallback (no season's dates, no activation), and two minutes later, 15 Dec, Christmas, without a reload.
+    assert.equal((await setActivation(null)).status, 200);
+    const cctx = await browser.newContext({ viewport: { width: 540, height: 960 } });
+    const cpage = await cctx.newPage();
+    await cpage.clock.install({ time: new Date('2026-12-14T12:58:00Z') });
+    await cpage.goto(`${dev.base}/pharmacy-screen.html?device=DEVICE-VIC-MP-001&promo=occasions&orientation=portrait`);
+    await cpage.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.info, null, { timeout: 20000 });
+    assert.equal(await cpage.evaluate(() => window.pharmacyScreen.info.occasion), 'fallback');
+    await cpage.evaluate(() => { window.__marker = 1; });
+    await pass(cpage, 3 * 60 * 1000);
+    assert.deepEqual(await cpage.evaluate(() => [window.pharmacyScreen.info.occasion, window.pharmacyScreen.info.auto, window.__marker]), ['christmas', true, 1]);
+    await cctx.close();
+  } finally {
+    await setActivation(null);
   }
 });
 
