@@ -98,7 +98,7 @@ test("a store user makes, changes, duplicates and deletes a template; nothing is
   assert.deepEqual(t.design, {
     schemaVersion: 1, layout: "image-headline", layoutVersion: 1, showLogo: true,
     images: { portrait: { ...im, crop: { x: 0.1, y: 0, w: 0.5, h: 0.5 } }, landscape: null },
-    text: { headline: { text: "Smile, ${Suburb} <b>now</b>" }, offer: { text: "Book today" }, smallPrint: { text: "" } },
+    text: { headline: { text: "Smile, ${Suburb} <b>now</b>", effect: "fade", order: 1 }, offer: { text: "Book today", effect: "fade", order: 2 }, smallPrint: { text: "", effect: "fade", order: 3 } },
   });
   assert.deepEqual([t.name, t.version, t.status], ["Summer", 1, "draft"]);
 
@@ -153,6 +153,16 @@ test("what a layout needs is asked for in plain words", async () => {
   assert.equal(t.design.showLogo, false);
   const swap = await s.call("PATCH", `${s.at()}/${t.id}`, { body: { design: { ...headline, text: { headline: { text: "Hi" }, offer: { text: "Yo" } } } } });
   assert.match(swap.message, /layout can't be changed/);
+});
+
+test("each text block keeps its effect and place; an unknown effect is stored as Fade and the order is always 1, 2, 3", async () => {
+  const s = await setup();
+  const { design } = await s.full();
+  const save = async (text) => (await s.made(s.at(), { name: "x", design: { ...design, layout: "image-headline", text } }, "dentist")).design.text;
+  const a = await save({ headline: { text: "Hi", effect: "typewriter", order: 3 }, offer: { text: "Yo", effect: "none", order: 1 }, smallPrint: { text: "", effect: "pop", order: 2 } });
+  assert.deepEqual(Object.values(a).map((b) => [b.effect, b.order]), [["typewriter", 3], ["none", 1], ["pop", 2]]);
+  const b = await save({ headline: { text: "Hi", effect: "<script>", order: 9 }, offer: { text: "Yo", effect: "constructor", order: 9 }, smallPrint: { order: "1", keyframes: [1] } });
+  assert.deepEqual(b, { headline: { text: "Hi", effect: "fade", order: 2 }, offer: { text: "Yo", effect: "fade", order: 3 }, smallPrint: { text: "", effect: "fade", order: 1 } });
 });
 
 test("Service spotlight takes only services of the location's business type, and keeps one the library lost", async () => {

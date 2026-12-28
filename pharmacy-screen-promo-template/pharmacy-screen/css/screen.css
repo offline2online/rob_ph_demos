@@ -209,6 +209,9 @@
 .sl-offer,.sl-rays{transition:opacity .22s ease-in}
 .leaving .sl-offer,.leaving .sl-rays{opacity:0}
 @keyframes slPop{0%{opacity:0;transform:scale(.6)}65%{opacity:1;transform:scale(1.08)}100%{opacity:1;transform:none}}
+@keyframes owSlide{from{opacity:0;transform:translateX(-120px)}to{opacity:1;transform:none}}
+@keyframes owPop{0%{opacity:0;transform:scale(.6)}65%{opacity:1;transform:scale(1.05)}100%{opacity:1;transform:none}}
+@keyframes owType{from,to{visibility:hidden}}
 @keyframes slFloat{0%,100%{transform:translateY(3px)}50%{transform:translateY(-3px)}}
 @keyframes slGrow{from{transform:var(--sl-from)}to{transform:none}}
 @keyframes slOut{from{opacity:1}to{opacity:0}}
@@ -278,3 +281,9 @@
 .ow-o{font-size:calc(64px*var(--k,1));line-height:1.15;font-weight:700;color:var(--s-a)}
 .ow-l{font-size:calc(48px*var(--k,1));line-height:1.2;font-weight:500}
 .ow-s{font-size:calc(30px*var(--k,1));line-height:1.3;color:rgba(255,255,255,.85)}
+/* text effects, timed by js/own-templates.js effectTiming (--at, --dur): transform and opacity only, except Typewriter,
+   which shows characters already in place one after another */
+.enter [data-fx=fade]{animation:fIn var(--dur) var(--at) ease-out backwards}
+.enter [data-fx=slide]{animation:owSlide var(--dur) var(--at) cubic-bezier(.2,.7,.2,1) backwards}
+.enter [data-fx=pop]{animation:owPop var(--dur) var(--at) ease-out backwards}
+.enter [data-fx=typewriter]>span{animation:owType 1ms backwards}
