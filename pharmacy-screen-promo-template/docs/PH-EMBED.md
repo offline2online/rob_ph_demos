@@ -70,7 +70,7 @@ templates** there opens the promotion editor. HQ Admin's **Pharmacy Promos** lin
 
 | PH session | Editor role | May do |
 |---|---|---|
-| HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **Templates**: every template, with its campaign URL to copy, New template, Duplicate and Delete. A card opens the editor (the master templates and all pharmacies) and **Settings** the rest (**← Templates** comes back). With `?store=<code>`, lands on that one pharmacy's On your screens, as the store sees it |
+| HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **Templates**: every template, and the Local promo campaign, with its campaign URL to copy, New template, Duplicate and Delete. A card opens the editor (the master templates and all pharmacies) and **Settings** the rest (**← Templates** comes back). With `?store=<code>`, lands on that one pharmacy's On your screens, as the store sees it |
 | Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | On your screens first: that store's promotions, each switched Active or Inactive. See that pharmacy only; edit its own copy of each promotion, choose which sections it manages itself, **Restore to default**. Nothing else: not the Templates page (its API answers `403`), not the master, not another store, not pharmacy details, logo, tokens or Settings |
 | Anything else, no session, or opened outside PH | None | "Access denied" |
 

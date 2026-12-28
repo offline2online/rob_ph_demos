@@ -63,7 +63,7 @@ test('every template has a card: a drawn preview, its name and code, and nothing
   const { ctx, page, errors } = await open();
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'library');
   assert.deepEqual([await page.textContent('#pageTitle'), await page.title(), await page.textContent('#tlCount')], ['Templates', 'Templates', '10 templates']);
-  assert.deepEqual(await page.$$eval('.tl-card', (c) => c.map((x) => [x.querySelector('.tl-name').textContent, x.querySelector('.tl-code').textContent])), BUILT_IN);
+  assert.deepEqual(await page.$$eval('.tl-card:not(.tl-local)', (c) => c.map((x) => [x.querySelector('.tl-name').textContent, x.querySelector('.tl-code').textContent])), BUILT_IN);
   // Never blank: each preview holds that template's own drawing, scaled to the card.
   for (const [name] of BUILT_IN) {
     const p = await card(page, name).locator('.tl-stage').evaluate((s) => ({ text: s.innerText.trim().length, w: s.clientWidth, drawn: Math.round(s.firstElementChild.getBoundingClientRect().width), cls: s.firstElementChild.className }));
@@ -72,7 +72,8 @@ test('every template has a card: a drawn preview, its name and code, and nothing
   }
   assert.match(await card(page, 'Christmas').locator('.tl-stage').innerText(), /Merry Christmas/);
   assert.equal(await page.isHidden('#tlFind'), true, 'no search for ten');
-  const text = await page.evaluate(() => document.getElementById('tlView').textContent + document.getElementById('titlebar').innerText);
+  // Local promo's own words are checked in its test below.
+  const text = await page.evaluate(() => { const v = document.getElementById('tlView').cloneNode(true); v.querySelector('.tl-local').remove(); return v.textContent + document.getElementById('titlebar').innerText; });
   assert.doesNotMatch(text, /\bactive\b|inactive|playing|promotion|schedule|VIC-MP/i);
   assert.equal(await page.locator('[role=switch]:visible, #ovView:visible').count(), 0);
   // The three dots: a built-in has no Delete.
@@ -112,6 +113,35 @@ test('Copy URL: one click copies the campaign URL, which plays on a test device;
     await page.waitForFunction((s) => document.getElementById('pbSecs').textContent === s, seconds[name]);
     await back(page);
   }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Local promo: the last card copies its campaign URL, which plays the location\'s top active promo; nothing to edit', async () => {
+  const { ctx, page, errors } = await open();
+  const local = page.locator('.tl-local');
+  assert.equal(await page.$eval('#tlList', (l) => l.lastElementChild.classList.contains('tl-local')), true);
+  assert.deepEqual([await local.locator('h2').textContent(), await local.locator('.tl-code').textContent(), await local.locator('.pbdur b').textContent()], ['Local promo', 'local-promo', '11s']);
+  assert.match(await local.locator('.infotip').textContent(), /^Each location's own top active promo plays\..*Experience URL.*11 seconds.*Local promo store segment/);
+  const stage = await local.locator('.tl-stage').evaluate((s) => ({ text: s.innerText, w: s.clientWidth, drawn: Math.round(s.firstElementChild.getBoundingClientRect().width) }));
+  assert.match(stage.text, /Each location's own promo/);
+  assert.ok(Math.abs(stage.w - stage.drawn) <= 1, JSON.stringify(stage));
+  assert.equal(await local.locator('.pf-dots, .tl-name, [data-act]:not([data-act=copy])').count(), 0);
+  for (const part of ['.tl-stage', 'h2', '.tl-code']) await local.locator(part).click();
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'library', 'clicking it opens nothing');
+  await local.locator('.tl-copy').click();
+  await local.locator('.tl-ctx:text-is("Copied")').waitFor();
+  const url = await page.evaluate(() => navigator.clipboard.readText());
+  assert.equal(url, `${dev.base}/pharmacy-screen.html?device=\${UniqueDeviceID}&promo=local-promo`);
+
+  // With none active, the location's Fallback; then its own promo.
+  assert.doesNotMatch((await plays(url)).text, /not found/i);
+  const of = '/api/admin/pharmacies/seed-pharmacy-vic-mp-001/templates';
+  const service = (await api('GET', '/api/admin/services')).body.find((s) => (s.businessType || 'pharmacy') === 'pharmacy').id;
+  const made = await api('POST', of, { body: { name: 'Ours', design: { layout: 'service-spotlight', showLogo: true, images: {}, service: { id: service }, text: { headline: { text: 'Our own promo' }, accent: { text: 'Today' } } } } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal((await api('PUT', `${of}/${made.body.id}/state`, { body: { active: true } })).status, 200);
+  assert.match((await plays(url)).text, /Our own promo/);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
@@ -256,6 +286,9 @@ test('more than 12 templates: a search by name; a template added elsewhere shows
   await page.waitForFunction(() => document.getElementById('tlCount').textContent === '13 templates');
   await page.fill('#tlQ', 'extra');
   assert.deepEqual([await names(page), await page.textContent('#tlCount')], [['Extra 1', 'Extra 2', 'Extra 3'], '3 of 13 templates']);
+  assert.equal(await page.locator('.tl-local').count(), 0, 'the search covers Local promo too');
+  await page.fill('#tlQ', 'local');
+  assert.deepEqual([await names(page), await page.locator('.tl-local').count()], [[], 1]);
   await page.fill('#tlQ', 'zzz');
   assert.match(await page.textContent('#tlList'), /No template has that name/);
   assert.deepEqual(errors, []);
@@ -290,12 +323,14 @@ for (const width of [1330, 1144, 954, 768, 390]) test(`layout at ${width}px: not
     return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, problems: [...new Set(problems)] };
   });
   assert.deepEqual(r, { overflow: 0, problems: [] });
-  for (const n of [0, 3, 12]) {
+  for (const n of [0, 3, 12, 13]) {
     const c = page.locator('.tl-card').nth(n);
-    await c.locator('.pf-dots').click();
     const inside = async (sel) => c.locator(sel).evaluate((e) => { const x = e.getBoundingClientRect(); return x.left >= 0 && x.right <= document.documentElement.clientWidth; });
-    assert.ok(await inside('.pf-menu'), 'the menu is inside the frame');
-    await page.keyboard.press('Escape');
+    if (n < 13) { // 13: Local promo, which has no menu
+      await c.locator('.pf-dots').click();
+      assert.ok(await inside('.pf-menu'), 'the menu is inside the frame');
+      await page.keyboard.press('Escape');
+    }
     await c.locator('.infowrap .ms').focus();
     assert.ok(await inside('.infotip'), 'the tooltip is inside the frame');
   }

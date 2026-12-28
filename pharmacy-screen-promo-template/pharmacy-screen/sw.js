@@ -31,7 +31,8 @@ const FIXTURE_CACHE = 'pharmacy-screen-fixtures';
 // cross-origin reads is stored opaque, which browsers count as several megabytes of quota each.
 const MEDIA_MAX = 40;
 // Our media's URLs end in the content's SHA-256 (config-api/src/service.js): the same URL is always the same image.
-const IMMUTABLE_URL = /[0-9a-f]{64}/i;
+// A location's own images (config-api/src/own-templates.js) get a new address with every upload.
+const IMMUTABLE_URL = /[0-9a-f]{64}|pharmacyScreen(\/|%2F)media(\/|%2F)own(\/|%2F)/i;
 
 // Unstamped, everything the page needs to start, relative to this file. test/offline-cache.test.mjs checks it lists
 // every file in js/ and css/, so a new module can't be left out. Stamped, the shell is FILES.

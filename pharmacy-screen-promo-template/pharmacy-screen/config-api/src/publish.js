@@ -12,6 +12,7 @@ const { BUILTIN_BY_ID, builtInFor } = require("./builtins");
 const { effectiveContent } = require("./inherit");
 const { masterFor, typeIdOf, typeOf, fallbackCopy, DEFAULT_TYPE } = require("./business-types");
 const { PH_CORE, canHaveSchedules, publicSchedule } = require("./schedules/contract");
+const { localPromoOf } = require("./own-templates");
 
 const PUBLISHED_SCHEMA_VERSION = 1;
 
@@ -64,8 +65,11 @@ function schedulesOf(p, set) {
 // pharmacy: a stored pharmacy record (with id); promotions: every promotion
 // (with id); templates: every custom template (with id). Returns the public
 // document for pharmacy.storeCode. scheduleSets: this pharmacy's own schedules,
-// one record per template (src/schedules/).
-function buildScreenConfig(pharmacy, promotions, templates, publishedAt, scheduleSets = []) {
+// one record per template (src/schedules/). own: the record of the templates it
+// made itself (src/own-templates.js); of those only the one its screens play is
+// published, as localPromo {id, design}, left out when none is active.
+function buildScreenConfig(pharmacy, promotions, templates, publishedAt, scheduleSets = [], own = null) {
+  const localPromo = localPromoOf(own);
   const templatesById = new Map(templates.map((t) => [t.id, t]));
   const content = pharmacy.content || {};
   const detached = pharmacy.detached || {};
@@ -102,6 +106,7 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt, schedul
     ...(tokensOf(pharmacy) ? { tokens: tokensOf(pharmacy) } : {}),
     ...fallbackOf(pharmacy),
     promotions: promos,
+    ...(localPromo ? { localPromo } : {}),
     publishedAt,
   };
 }

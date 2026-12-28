@@ -102,9 +102,10 @@ test('loads the pharmacies, promotions and a live preview from the server', asyn
   await page.click('#playBtn'); // pause
   await page.click('#tl button[data-i="0"]');
   assert.match(await headline(page), /^Good morning/);
-  // Head office's editor says nothing about active, schedules or making templates (REQUIREMENTS.md item 51).
+  // Head office's editor says nothing about active, schedules or making templates (REQUIREMENTS.md item 51). The open
+  // location's own local promos, in Your templates, do have a state (item 50).
   for (const id of ['#pmState', '#schedSec']) assert.equal(await page.isHidden(id), true, id);
-  assert.doesNotMatch(await page.innerText('#contentView'), /\bactive\b|\bschedules\b|annual|new promotion/i);
+  assert.doesNotMatch(await page.evaluate(() => { const v = document.getElementById('contentView'), own = document.getElementById('ownCard').innerText; return v.innerText.replace(own, ''); }), /\bactive\b|\bschedules\b|annual|new promotion/i);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

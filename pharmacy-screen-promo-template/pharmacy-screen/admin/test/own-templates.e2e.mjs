@@ -157,7 +157,7 @@ test('Service spotlight offers the location\'s own type of services and fills th
   await page.fill('#owf-line1', 'Our own words');
   await page.waitForFunction(() => document.querySelector('#screen .ow-ico .ms')?.textContent === 'dentistry' && document.querySelector('#screen [data-block=line1]').textContent === 'Our own words');
   assert.equal(await page.getAttribute('#dlBtn', 'title'), 'Save this template first to download its video.');
-  assert.equal(await page.isVisible('#cpRow'), false, 'a draft has no campaign URL');
+  assert.equal(await page.isVisible('#cpRow'), false, 'a local promo has no campaign URL of its own');
   await save(page);
   await page.waitForFunction(() => /^Download this template/.test(document.getElementById('dlBtn').title)); // drawn with the preview's next frame
   await ctx.close();
@@ -433,6 +433,32 @@ for (const delay of [0, 150]) test(`Add location, a Business type change, Reset 
   await page.waitForSelector('#owNew:not([disabled])');
   assert.equal(await page.textContent('#owCount'), 'No templates yet.');
   assert.equal((await api('PATCH', `/api/admin/pharmacies/${STORE}`, { body: { businessType: 'pharmacy', confirmServices: true } })).status, 200);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const delay of [0, 150]) test(`a new one is Inactive; one switched on reads Active and saving it changes what the screens play${delay ? ` (every answer ${delay} ms late)` : ''}`, async () => {
+  const { ctx, page, errors } = await open('dev-store', { delay });
+  const name = `Promo ${delay}`, pill = `.ow-row:has(.ow-nm:text-is("${name}")) .pill`;
+  await begin(page, 'full-image', name);
+  await add(page, 'portrait', file('photo.png', png(90, 160)));
+  await save(page);
+  assert.equal(await page.textContent('.ow-top .pill'), 'Inactive');
+  const { id, storeCode } = await page.evaluate(() => window.pharmacyAdmin.state.cur);
+  const call = async (method, path, body) => { const r = await fetch(dev.base + path, { method, headers: { authorization: 'Bearer dev-store', 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); assert.equal(r.status, 200, `${method} ${path}`); return r.json(); };
+  const t = (await call('GET', `/api/admin/pharmacies/${id}/templates`)).templates.find((x) => x.name === name);
+  await call('PUT', `/api/admin/pharmacies/${id}/templates/${t.id}/state`, { active: true });
+  // The form was open all along: it can still be saved, and the screens' config has the change at once.
+  await page.uncheck('#owfLogo');
+  await save(page);
+  const plays = (await call('GET', `/api/screens/${storeCode}`)).localPromo;
+  assert.deepEqual([plays.id, plays.design.showLogo], [t.id, false]);
+  await page.click('#owfBack');
+  assert.equal(await page.textContent(pill), 'Active');
+  await menu(page, name, 'delete');
+  await page.click('#owDelOk');
+  await page.waitForFunction((n) => ![...document.querySelectorAll('.ow-nm')].some((x) => x.textContent === n), name);
+  assert.ok(!('localPromo' in (await call('GET', `/api/screens/${storeCode}`))));
   assert.deepEqual(errors, []);
   await ctx.close();
 });

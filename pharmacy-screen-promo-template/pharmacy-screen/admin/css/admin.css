@@ -411,6 +411,9 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-url .infowrap{position:static}
 .tl-url .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
 .tl-url .infotip{left:-4px;right:0;width:auto;max-width:none;bottom:calc(100% + 4px)}
+.tl-local{cursor:default}
+.tl-local:hover{border-color:var(--border)}
+.tl-local h2{display:flex;align-items:center;min-height:44px;font-weight:500}
 .tl-body .cpfield{width:calc(100% - 8px)}
 #tlNew .ms.help{font-size:14px}
 

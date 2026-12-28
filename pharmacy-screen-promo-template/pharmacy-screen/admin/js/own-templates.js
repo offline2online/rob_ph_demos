@@ -30,10 +30,10 @@ function withEffects(design) {
 export function createOwnTemplates({ card, form, api, info, services, onChange }) {
   const L = { key: '', data: null, error: '' };
   let seq = 0;
-  let E = null; // the form: {pharmacyId, id, version, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
+  let E = null; // the form: {pharmacyId, id, version, active, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
   const $ = (id) => document.getElementById(id);
 
-  card.innerHTML = `<div class="sc-head"><h2 class="sect" id="owH">Your templates <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your templates" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Templates made for this location only. They are drafts: saving one does not put it on a screen. Each plays for 10 seconds.</span></span></h2>
+  card.innerHTML = `<div class="sc-head"><h2 class="sect" id="owH">Your templates <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your templates" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Templates made for this location only, highest priority first. The first Active one plays when Personalisation Hub plays the Local promo campaign, and saving it changes the screen. A new one is Inactive. Each plays for 10 seconds.</span></span></h2>
       <button type="button" id="owNew"><span class="ms">add</span>New template</button></div>
     <span class="hint" id="owCount" role="status"></span>
     <div class="pf-own ow-list" id="owList" hidden></div>
@@ -74,7 +74,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     $('owList').hidden = !n;
     $('owList').innerHTML = !d ? '' : d.templates.map((t) => `<div class="ow-row" data-id="${esc(t.id)}">
         <button type="button" class="ow-open" data-act="edit"><span class="ms" aria-hidden="true">${LAYOUT_ICON[t.design.layout] || 'dashboard'}</span><span class="ow-nm">${esc(t.name)}</span></button>
-        <span class="hint">${esc(layoutOf(t.design.layout).name)}</span><span class="pill">Draft</span>
+        <span class="hint">${esc(layoutOf(t.design.layout).name)}</span><span class="pill">${t.active ? 'Active' : 'Inactive'}</span>
         <div class="pf-more"><button type="button" class="pf-dots" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(t.name)}" title="More actions"><span class="ms">more_horiz</span></button>
           <div class="pf-menu" role="menu" hidden>${[['edit', 'edit_square', 'Edit'], ['rename', 'edit_note', 'Rename'], ['duplicate', 'content_copy', 'Duplicate'], ['delete', 'delete', 'Delete']].map(([act, icon, label]) => `<button type="button" role="menuitem" data-act="${act}"${act === 'duplicate' && n >= d.limit ? ' disabled' : ''}><span class="ms">${icon}</span>${label}</button>`).join('')}</div></div>
       </div>`).join('');
@@ -191,7 +191,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   addEventListener('beforeunload', (e) => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
   function start(t) {
-    E = { pharmacyId: L.key, id: t.id, version: t.version, name: t.name, design: withEffects(t.design), busy: new Set(), saving: false, errors: {} };
+    E = { pharmacyId: L.key, id: t.id, version: t.version, active: !!t.active, name: t.name, design: withEffects(t.design), busy: new Set(), saving: false, errors: {} };
     E.base = stateOf();
     drawForm(); draw();
     onChange('open');
@@ -247,7 +247,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   function drawForm() {
     const l = layoutOf(E.design.layout), d = E.design;
     const svc = l.service ? serviceField() : '';
-    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>Your templates</button><span class="pill">Draft</span></div>
+    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>Your templates</button><span class="pill">${E.active ? 'Active' : 'Inactive'}</span></div>
       <div class="sect"><span>${esc(l.name)}</span></div>
       <label class="f"><span><i class="req">*</i> Name</span><input id="owfName" maxlength="80" autocomplete="off" value="${esc(E.name)}"></label>
       ${svc}
@@ -257,7 +257,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
       ${l.blocks.length ? `<div class="stack">${l.blocks.map((b) => `<div class="ow-block">${pt(`owf-${b.id}`, `${b.required ? '<i class="req">*</i> ' : ''}${esc(b.label)}`, d.text[b.id].text)}
         <div class="ow-fx"><label class="f"><span>Effect</span><select id="owfFx-${b.id}" aria-label="${esc(b.label)} effect">${EFFECTS.map((x) => `<option value="${x.id}">${x.name}</option>`).join('')}</select></label>
           <label class="f"><span>Order</span><select id="owfOr-${b.id}" aria-label="${esc(b.label)} order"></select></label></div></div>`).join('')}</div>` : ''}
-      <div class="ow-bar"><span class="hint" id="owfState" role="status"></span><span class="hint err" id="owfErr" role="alert" hidden></span><button type="button" id="owfCancel">Cancel</button><button type="button" class="primary" id="owfSave">Save draft</button></div>`;
+      <div class="ow-bar"><span class="hint" id="owfState" role="status"></span><span class="hint err" id="owfErr" role="alert" hidden></span><button type="button" id="owfCancel">Cancel</button><button type="button" class="primary" id="owfSave">Save</button></div>`;
     $('owfBack').onclick = async () => { if (await leave()) close(); };
     $('owfName').oninput = (e) => { E.name = e.target.value; changed(); };
     if (l.logoOptional) $('owfLogo').onchange = (e) => { d.showLogo = e.target.checked; changed(); };
@@ -308,7 +308,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     try {
       const t = at.id ? await api.updateOwnTemplate(at.pharmacyId, at.id, body, at.version) : await api.createOwnTemplate(at.pharmacyId, body);
       if (L.key === at.pharmacyId) take(t);
-      Object.assign(at, { id: t.id, version: t.version, saving: false });
+      Object.assign(at, { id: t.id, version: t.version, active: t.active, saving: false });
       if (E !== at) return;
       // Anything typed while it was being saved is kept, and still to be saved.
       if (stateOf() === sent) { Object.assign(at, { name: t.name, design: withEffects(t.design) }); at.base = stateOf(); const was = document.activeElement && document.activeElement.id; drawForm(); changed(); if (was && $(was)) $(was).focus(); }

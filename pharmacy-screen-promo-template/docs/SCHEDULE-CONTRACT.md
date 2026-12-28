@@ -12,8 +12,8 @@ schedules work. PH Core can take them over later behind the same contract, with 
 ## What it applies to
 
 A schedule belongs to one **location** and one **template** (`pharmacyId` + `templateId`). Today a template is any
-promotion an administrator adds with New template. Templates a location makes itself use the same contract with their
-own ids once they exist.
+promotion an administrator adds with New template. Templates a location makes itself (its local promos) have no
+schedules: PH Core alone decides when the campaign that plays them runs (REQUIREMENTS.md item 50).
 
 It never applies to **Sales Promos, Morning, Afternoon, Closed or the day templates (Christmas, New Year's, …)**. PH Core schedules
 those. The API answers `409 schedules-not-supported` for them. A promotion's own

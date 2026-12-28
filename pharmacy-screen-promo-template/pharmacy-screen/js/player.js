@@ -18,7 +18,7 @@
 //   capture=1          the MP4 export's frame capture (config-api/src/video/): draws the first scene and waits, with no
 //                      service worker, no polling after the first data and no clock ticks, until the renderer calls
 //                      window.pharmacyScreen.capture(), which plays one loop (as loop=1) from the first scene under
-//                      the renderer's stepped clock. A location's own template is a draft no public address serves:
+//                      the renderer's stepped clock. A location's own template may be one no public address serves (Inactive):
 //                      the renderer hands it to the page it opens (window.pharmacyScreenTemplate, read only here)
 //
 // Testing parameters (not used by the PH player):
@@ -35,13 +35,16 @@
 // date is wording only ("Finishes Wednesday 2nd December").
 // Any other promotion can have schedules of the location's own (docs/SCHEDULE-CONTRACT.md): they restrict it, so outside
 // them this page plays the location's Fallback instead, and changes over on the minute. With none it always plays.
+// promo=local-promo plays the location's highest-priority active local promo (js/own-templates.js), the one its config
+// carries, and changes over by itself when that is another one; with none active, the location's Fallback. It never
+// rotates and has no schedule here.
 
 import { storeModel, resolvePromotion, fallbackPlay, sequence, sceneName, renderScene, renderMessage, renderNotSetUp, ScreenError, storeStateFor } from './render.js';
 import { parseTestTime, parseTestDate, storeNow, storeDate, storeClock, weekdayOf, ymdOf } from './hours.js';
 import { evaluateSchedules, storeInstant } from './schedule.js';
 import { auditScene } from './fit-text.js';
-import { ownPlay } from './own-templates.js';
-import { parseServers, createLiveClient, createMockClient, createScreenData, screenView } from './live-data.js';
+import { ownPlay, ownImageUrl, loadOwnImages, LOCAL_PROMO_ID } from './own-templates.js';
+import { parseServers, createLiveClient, createMockClient, createScreenData, screenView, CONFIG_POLL_MS, LOCAL_PROMO_POLL_MS } from './live-data.js';
 
 const q = new URLSearchParams(location.search);
 const flag = (k) => q.has(k) && !/^(0|false|no|off)$/i.test(q.get(k) || '');
@@ -95,6 +98,7 @@ let testTime = null, started = false, fontsWaited = false, shown = '';
 // Playing once (no loop=1): held is set once the last scene's seconds are up; playStart (performance.now()) is when
 // the current run through began, so a redrawn occasion carries on from where it was.
 let held = false, playStart = 0;
+let nextImages = []; // a local promo's images, loaded and waiting to be drawn (nextLocalImage)
 // The orientation drawn: the URL's, else the screen's own shape.
 const orientationNow = () => params.orientation || (innerWidth > innerHeight ? 'landscape' : 'portrait');
 let orientation = orientationNow();
@@ -220,7 +224,8 @@ function show(i, enter) {
   if (occ) scene = 0;
   const at = occ && once ? (performance.now() - playStart) / 1000 : 0;
   const c = clockForStore();
-  last = renderScene(el, { store, play, orientation, scene, now: c.now, today: c.today, enter, loop: occ, once: occ && once, at });
+  last = renderScene(el, { store, play, orientation, scene, now: c.now, today: c.today, enter, loop: occ, once: occ && once, at, images: nextImages });
+  nextImages = [];
   lastStateKey = stateKey();
   shown = 'scene';
   clearTimers();
@@ -281,8 +286,24 @@ async function fontsReady() {
   if (!fontsIn) fonts.then(() => { if (play) show(scene, false); });
 }
 
+/** Which local promo a play is ('' for anything else): another one starts from its beginning. */
+const localId = (p) => (p && p.base === 'own' && p.promoId === LOCAL_PROMO_ID ? p.template.id : '');
+
+/** A local promo about to replace what is on screen: its image first, for up to 3 s, so the screen shows no gap. The
+ *  loaded elements themselves are drawn (show): a new one would have to load it again in some browsers. */
+function nextLocalImage(cfg) {
+  if (params.promo !== LOCAL_PROMO_ID || shown !== 'scene') return null;
+  const next = ((cfg.pharmacies || [])[0] || {}).localPromo;
+  const side = el.classList.contains('land') ? 'landscape' : 'portrait', url = next ? ownImageUrl(next.design, side) : '';
+  if (!url || [...el.querySelectorAll('img')].some((x) => x.getAttribute('src') === url)) return null;
+  const images = loadOwnImages(next.design, side);
+  return Promise.race([Promise.all(images.map((x) => x.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 3000))]).then(() => images);
+}
+
 /** Render what the data says, called only when it changed. */
+let applying = 0;
 async function apply(s) {
+  const mine = ++applying;
   const v = screenView(s);
   if (v.kind === 'invalid') return message('Invalid screen URL', 'This screen’s campaign URL has no valid device ID.');
   if (v.kind === 'not-set-up') {
@@ -291,7 +312,13 @@ async function apply(s) {
   }
   if (v.kind === 'offline') return message('Screen data could not load', 'No server answered. The screen will keep trying.', { badge: 'Offline · retrying' });
   if (v.kind !== 'ready') return;
-  const before = { config, store }, wasOff = !!(play && play.offSchedule);
+  const image = nextLocalImage(s.config);
+  if (image) {
+    const images = await image;
+    if (mine !== applying) return; // newer data came meanwhile
+    nextImages = images;
+  }
+  const before = { config, store }, wasOff = !!(play && play.offSchedule), wasLocal = localId(play);
   let nextPlay;
   try {
     store = storeModel(s.campaign, s.config);
@@ -308,8 +335,8 @@ async function apply(s) {
     if (params.capture) show(0, false); // drawn still, so fonts and images are in before capture() plays it
     else if (params.hold === null) restart();
     else show(params.hold, true);
-  } else if (!!play.offSchedule !== wasOff && playing) {
-    restart(); // its schedules changed, or the store's hours they follow
+  } else if ((!!play.offSchedule !== wasOff || localId(play) !== wasLocal) && playing) {
+    restart(); // its schedules changed, or the store's hours they follow; or another local promo plays now
   } else {
     // New data for the same screen: redraw the current scene in place, playback carries on.
     show(scene, false);
@@ -371,6 +398,7 @@ function start() {
     client,
     device: params.device,
     storage,
+    configPollMs: params.promo === LOCAL_PROMO_ID ? LOCAL_PROMO_POLL_MS : CONFIG_POLL_MS,
     onUpdate: (s, changed) => {
       if (changed) apply(s);
       if (panel) panel.then((p) => p && p.update(debugInfo(s)));
@@ -408,6 +436,8 @@ window.pharmacyScreen = {
   get ready() { return (!!play && shown === 'scene') || !!el.querySelector('.s-msg,.s-setup-body'); },
   get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, orientation, scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld(), schedule: (scheduleOf(play) || { state: null }).state } : null; },
   get data() { return data ? JSON.parse(JSON.stringify({ storeCode: data.state.storeCode, deviceStatus: data.state.deviceStatus, configStatus: data.state.configStatus, fromCache: data.state.fromCache, lastStore: data.state.lastStore, lastConfig: data.state.lastConfig, view: screenView(data.state).kind })) : null; },
+  /** promo=local-promo: the id of the local promo on screen; null for the Fallback and any other promotion. */
+  get localPromo() { return localId(play) || null; },
   promotions: () => (config ? config.promotions.map((p) => p.promoId || p.token || p.id) : []),
   /** Stop playback and show one promotion's scene, exactly as it renders after its entrance (an occasion: beat i,
    *  held still). promoId null: the store's Fallback, which no promo ID plays. */

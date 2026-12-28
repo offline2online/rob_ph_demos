@@ -1,4 +1,4 @@
-// The templates a location makes itself (REQUIREMENTS.md item 48): how each layout is drawn, and the geometry of its
+// The templates a location makes itself, its local promos (REQUIREMENTS.md items 48 and 50): how each layout is drawn, and the geometry of its
 // images, shared by the screen (js/render.js) and the editor's preview and crop frame (admin/js/own-templates.js).
 //
 // A template is data, never HTML: {name, design: {layout, showLogo, images, service, text}} as the config API returns it
@@ -7,6 +7,9 @@
 
 import { esc, fill, applyStoreName, applyTokens, timeTokens, cleanTokens } from './tokens.js';
 import { fmtShort } from './hours.js';
+
+/** The promo ID that plays a location's highest-priority active local promo: the one the config API publishes for it. */
+export const LOCAL_PROMO_ID = 'local-promo';
 
 /** How long each template plays, in seconds. */
 export const OWN_SECONDS = 10;
@@ -120,7 +123,33 @@ function imageHtml(design, orientation, url) {
 /** A location's own template as something the render engine plays (js/render.js renderScene, sequence). */
 export const ownPlay = (template) => ({ base: 'own', promo: null, promoId: null, template: { id: template.id || null, name: template.name || '' }, content: template.design });
 
-/** Draw it. `u`: the render engine's helpers {boost, tileTop, safeUrl, storeStateFor}. */
+/** The address of the image a design shows in this orientation (the other way up's when it has none of its own), or ''. */
+export function ownImageUrl(design, orientation) {
+  const images = (design && design.images) || {}, im = images[orientation] || images[orientation === 'landscape' ? 'portrait' : 'landscape'];
+  return (im && im.url) || '';
+}
+
+/** Start loading it: an element for each layer imageHtml draws, to hand to renderOwn as `opts.images`. */
+export function loadOwnImages(design, orientation) {
+  const url = ownImageUrl(design, orientation);
+  if (!url) return [];
+  return Array.from({ length: design.images[orientation] ? 1 : 2 }, () => Object.assign(new Image(), { src: url }));
+}
+
+/** New markup asks for its images again, and some browsers then show nothing until they are in: put elements that
+ *  already hold the same image in their place. */
+function reuseImages(el, loaded) {
+  for (const x of el.querySelectorAll('.ow-img img')) {
+    const i = loaded.findIndex((y) => y.getAttribute('src') === x.getAttribute('src'));
+    if (i < 0) continue;
+    const [im] = loaded.splice(i, 1);
+    for (const a of ['class', 'alt', 'style']) im.setAttribute(a, x.getAttribute(a));
+    x.replaceWith(im);
+  }
+}
+
+/** Draw it. `u`: the render engine's helpers {boost, tileTop, safeUrl, storeStateFor}. `opts.images`: its images, already
+ *  loaded (loadOwnImages). */
 export function renderOwn(el, opts, u) {
   const { store: s, play } = opts, d = play.content, orientation = opts.orientation === 'landscape' ? 'landscape' : 'portrait';
   const land = orientation === 'landscape', [W, H] = sizeOf(orientation);
@@ -155,7 +184,9 @@ export function renderOwn(el, opts, u) {
   const kept = drawn.get(el);
   const same = kept && kept.key === key && kept.first === el.firstElementChild;
   if (!same) {
+    const loaded = [...(opts.images || []), ...el.querySelectorAll('.ow-img img')];
     el.innerHTML = markup;
+    reuseImages(el, loaded);
     for (const b of el.querySelectorAll('[data-fx=typewriter]')) layType(b, timing[b.dataset.block]);
     drawn.set(el, { key, first: el.firstElementChild });
   } else if (opts.enter) {

@@ -19,11 +19,14 @@ class ApiError extends Error {
 const bad = (message, details) => new ApiError(400, "invalid-request", message, details);
 const { SECTION_IDS } = require("./inherit");
 const { TYPE_IDS, DEFAULT_TYPE } = require("./business-types");
+const { RESERVED_CODES } = require("./builtins");
 
 const STORE_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
 // A Personalisation Hub device ID, as the PH API proxy accepts it (ph-proxy/src/location-proxy.js).
 const DEVICE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const PROMO_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+// Plays each location's own local promo (src/own-templates.js, js/own-templates.js), so no promotion can have it.
+const LOCAL_PROMO_ID = "local-promo";
 const COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
 const TEMPLATE_KINDS = ["promotion-scenes", "opening-hours"];
 const ORIENTATIONS = ["portrait", "landscape"];
@@ -160,6 +163,7 @@ function normaliseStoreCode(value) {
 function normalisePromoId(value) {
   const v = str(value, "promoId", { max: 40 }).toLowerCase();
   if (!PROMO_ID_RE.test(v)) throw bad("promoId must be 1-40 characters: lower-case letters, digits and hyphens (it is used as promo=<id> in the screen URL)");
+  if (RESERVED_CODES.includes(v)) throw new ApiError(409, "reserved-promo-id", `Code ${v} is reserved, so choose another`);
   return v;
 }
 
@@ -528,6 +532,7 @@ module.exports = {
   SLOT_TOKENS,
   TEMPLATE_KINDS,
   ORIENTATIONS,
+  LOCAL_PROMO_ID,
   isPlainObject,
   normaliseStoreCode,
   normaliseDevice,

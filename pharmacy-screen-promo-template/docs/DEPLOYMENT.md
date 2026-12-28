@@ -182,6 +182,26 @@ Rolling back to an earlier version brings manual logging back with its history a
 6. A screen that shows **"Screen not set up"** with a device ID at the bottom is not registered to a store in PH,
    or its store has no pharmacy in the editor. "Invalid screen URL" means the campaign URL lost `device=`.
 
+## Set up the Local promo campaign
+
+Once per Personalisation Hub, by an administrator. After that a location needs nobody: it makes its promos here and turns the
+campaign on for itself.
+
+1. **Store segment**: add a store segment named **Local promo**, make it **variable** (a location can turn it on and off
+   itself), and assign it to the stores that may play local promos.
+2. **Campaign**: create one campaign with web content (Creative tab → Experience URL). Its URL is on the **Local promo**
+   card of the editor's Templates page (**Copy URL**):
+   ```
+   https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=local-promo
+   ```
+   Keep `${UniqueDeviceID}` as written. The URL is the same for every location and for portrait and landscape
+   screens: the screen follows its own shape.
+3. **Playback duration**: 11 seconds (a local promo plays for 10).
+4. **Targeting**: the **Local promo** store segment. Save and activate. Its schedule here is the only one local promos have.
+5. **Each location** turns it on or off in Retail Admin → Store Info → Store Segments.
+
+A location in the segment with no active local promo shows its branded Fallback, so switch a promo on before the segment.
+
 ## Upgrade
 
 1. Get the new release (a tag, or the Shared Drive zip: check it with its `.sha256`, see
