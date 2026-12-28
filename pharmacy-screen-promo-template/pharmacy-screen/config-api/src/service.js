@@ -26,8 +26,7 @@ const {
   normaliseStoreCode,
   ORIENTATIONS,
 } = require("./validate");
-const { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, SALE_TEMPLATE_ID, SALE_PROMO_ID, builtInFor, isBuiltInId, builtInView, FALLBACK_OCCASION } = require("./builtins");
-const { ownSeasonal, seasonOfPromotion } = require("./seasonal");
+const { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, BUILTIN_PROMOTIONS, PERMANENT_CODES, RESERVED_CODES, builtInFor, isBuiltInId, builtInView } = require("./builtins");
 const { SECTIONS, effectiveContent } = require("./inherit");
 const { DEFAULT_TYPE, typeIdOf, typeOf, masterFor, withTypeMasters } = require("./business-types");
 const { buildScreenConfig } = require("./publish");
@@ -133,18 +132,6 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         scheduleSets: new Map(scheduleSets.map((r) => [r.id, r])),
         at,
       };
-      // Seasonal content is each pharmacy's own (src/seasonal.js): before the
-      // write is applied every pharmacy takes what it plays now, so a change to
-      // a Seasonal promotion's master or season below reaches no store.
-      const seasonal = new Set();
-      for (const [id, ph] of cfg.pharmacies) {
-        const own = ownSeasonal(ph, promotions);
-        if (own) {
-          cfg.pharmacies.set(id, own);
-          seasonal.add(id);
-        }
-      }
-
       const out = mutate(cfg);
       const sets = out.set || [];
       const dels = out.del || [];
@@ -159,28 +146,10 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       for (const [c, id, rec] of sets) if (next[c]) next[c].set(id, { ...rec, id });
       for (const [c, id] of dels) if (next[c]) next[c].delete(id);
 
-      // And after it: a new pharmacy, a new Seasonal promotion, or a pharmacy
-      // whose seasonal content was cleared (Restore to default) starts from the
-      // master as it is now.
-      const started = [];
-      for (const [id, ph] of next.pharmacies) {
-        const own = ownSeasonal(ph, [...next.promotions.values()]);
-        if (own) {
-          next.pharmacies.set(id, own);
-          seasonal.add(id);
-          started.push(id);
-        }
-      }
-
       for (const [c, id, rec] of sets) tx.set(c, id, stripId(rec));
       for (const [c, id] of dels) tx.delete(c, id);
-      for (const id of seasonal) if (next.pharmacies.has(id)) tx.set("pharmacies", id, stripId(next.pharmacies.get(id)));
-      // The caller gets the record as it was stored.
-      if (out.result && out.result.id && seasonal.has(out.result.id) && sets.some(([c, id]) => c === "pharmacies" && id === out.result.id)) {
-        out.result = { ...next.pharmacies.get(out.result.id) };
-      }
 
-      const toPublish = out.republish === "all" ? [...next.pharmacies.keys()] : [...(out.republish || []), ...started];
+      const toPublish = out.republish === "all" ? [...next.pharmacies.keys()] : out.republish || [];
       const promos = [...next.promotions.values()];
       const customs = [...next.templates.values()];
       const allSchedules = [...next.scheduleSets.values()];
@@ -238,9 +207,9 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     }
   }
 
-  function assertPromoIdFree(cfg, promoId, exceptId) {
+  function assertPromoIdFree(cfg, promoId) {
     for (const p of cfg.promotions.values()) {
-      if (p.promoId === promoId && p.id !== exceptId) throw conflict("duplicate-promo-id", `Promo ID ${promoId} is already used by the promotion "${p.name}"`);
+      if (p.promoId === promoId) throw conflict("duplicate-promo-id", `Code ${promoId} is already used by ${p.name}`);
     }
   }
 
@@ -330,7 +299,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   // `data` (the location with its new type) with everything that was its own still playing:
   //   - a promotion that had no master played the location's own content, so where the new type has a master, those
   //     sections become managed separately;
-  //   - its Seasonal copy is its own already; only the Fallback line nobody edited, which names the kind of business,
+  //   - its own Fallback copy keeps its edited lines; the line nobody edited, which names the kind of business,
   //     follows the type.
   // Sections it inherits follow the new type's master.
   function keepOwnContent(cfg, stored, data) {
@@ -339,17 +308,14 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     for (const p of cfg.promotions.values()) {
       const own = content[p.id];
       if (!own) continue;
-      if (seasonOfPromotion(p)) {
-        const lines = own.occasions && own.occasions[FALLBACK_OCCASION] && own.occasions[FALLBACK_OCCASION].beats;
-        const from = typeOf(stored).thanks, to = typeOf(data).thanks;
-        const beats = Array.isArray(lines) ? lines.map((b) => (b && b.text === from ? { ...b, text: to } : b)) : [{ text: "Thank you, ${Suburb}" }, { text: to }, { text: "${StoreName}" }];
-        if (own.occasions) content[p.id] = { ...own, occasions: { ...own.occasions, [FALLBACK_OCCASION]: { ...own.occasions[FALLBACK_OCCASION], beats } } };
-      } else if (!masterFor(p, was) && masterFor(p, is)) {
+      if (!masterFor(p, was) && masterFor(p, is)) {
         const sections = Object.keys(SECTIONS).filter((s) => SECTIONS[s].some((k) => own[k] !== undefined));
         if (sections.length) detached[p.id] = sections;
       }
     }
-    return normalisePharmacy({ content, detached }, data);
+    const from = typeOf(stored).thanks, to = typeOf(data).thanks;
+    const fallback = data.fallback && { beats: data.fallback.beats.map((b) => (b.text === from ? { text: to } : b)) };
+    return normalisePharmacy({ content, detached }, fallback ? { ...data, fallback } : data);
   }
 
   async function createPharmacy(actor, body, opts) {
@@ -491,34 +457,59 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     return withTypeMasters(withId(id, rec));
   }
 
-  // The Sales Promos promotion (promo ID `sale` on the sale template, src/builtins.js) is a built-in: it can't be
-  // deleted, and its promo ID and template stay as they are; the sale template is reserved for it.
-  const isSalePromotion = (p) => Boolean(p) && p.promoId === SALE_PROMO_ID && p.templateId === SALE_TEMPLATE_ID;
-  function assertSaleTemplate(data, stored) {
-    if (stored && isSalePromotion(stored) && !isSalePromotion(data)) {
-      throw conflict("builtin-promotion", "Sales Promos is a built-in promotion: its promo ID and template can't be changed");
+  // Sales Promos and the six day templates (src/builtins.js BUILTIN_PROMOTIONS) are built in: each has its own code
+  // and its own template, reserved for each other, and can't be deleted. Any other promotion picks from the rest.
+  const isBuiltInPromotion = (p) => Boolean(p) && BUILTIN_PROMOTIONS.get(p.promoId) === p.templateId;
+  function assertTemplateForCode(data, stored) {
+    if (stored && isBuiltInPromotion(stored) && !isBuiltInPromotion(data)) {
+      throw conflict("builtin-promotion", `${stored.name} is a built-in promotion: its code and design can't be changed`);
     }
-    if (data.templateId === SALE_TEMPLATE_ID && data.promoId !== SALE_PROMO_ID) {
-      throw bad(`The ${BUILTIN_BY_ID.get(SALE_TEMPLATE_ID).name} template is used only by the Sales Promos promotion (promo ID ${SALE_PROMO_ID})`);
+    const t = BUILTIN_BY_ID.get(data.templateId);
+    // A template copied from one of them (createPromotion `from`) keeps the design it was copied with.
+    const copied = Boolean(data.basedOn) && (!stored || stored.templateId === data.templateId);
+    if (t && (t.kind === OCCASION_KIND || t.kind === SALE_KIND) && !isBuiltInPromotion(data) && !copied) {
+      const code = [...BUILTIN_PROMOTIONS].find(([, id]) => id === t.id);
+      throw bad(code ? `The ${t.name} template is used only by the promotion with code ${code[0]}` : `The ${t.name} template is what screens show when there is nothing to play, so no promotion can use it`);
     }
+    // A new promotion can't take a built-in's code for another design.
+    if (!stored && BUILTIN_PROMOTIONS.has(data.promoId) && !isBuiltInPromotion(data)) throw conflict("reserved-promo-id", `Code ${data.promoId} is kept for a built-in template`);
   }
 
+  // What a new template copies from `src` (New template, Duplicate): its design and every business type's master, written
+  // out in full, since a type's starting master can depend on the code. A design with HTML of its own is copied too, so
+  // editing one template never changes the other; its background images are shared until either is replaced.
+  function copyOf(cfg, actor, src, name) {
+    const design = cfg.templates.get(src.templateId);
+    const id = design ? store.newId() : src.templateId;
+    const { master, typeMasters } = withTypeMasters(src);
+    return {
+      fields: { templateId: id, ...(master ? { master } : {}), ...(typeMasters ? { typeMasters } : {}) },
+      basedOn: src.basedOn || src.promoId,
+      set: design ? [["templates", id, stamp(normaliseTemplate({ name, kind: design.kind, basedOn: src.templateId, html: design.html, css: design.css }, { backgrounds: design.backgrounds || {} }), actor, cfg.at)]] : [],
+    };
+  }
+
+  // {name, promoId, templateId, …}, or {name, promoId, from: <promotion id>} to start as a copy of another one.
   async function createPromotion(actor, body, opts) {
     return write(actor, (cfg) => {
       // A promotion an administrator creates starts Inactive for every pharmacy until the pharmacy marks it Active
       // (Promo Performance, the editor's switch). The seed (opts.id, never sent over HTTP) creates the launch
       // promotions, which stay Active.
       const seeded = Boolean(opts && opts.id !== undefined);
-      const data = normalisePromotion(body, seeded ? {} : { startsInactive: true });
+      const from = body && !seeded ? body.from : undefined;
+      if (from !== undefined && !cfg.promotions.has(from)) throw bad("The template to start from no longer exists. Reload the page.");
+      const copy = from === undefined ? null : copyOf(cfg, actor, cfg.promotions.get(from), body.name);
+      const data = normalisePromotion(copy ? { name: body.name, promoId: body.promoId, ...copy.fields } : body, seeded ? {} : { startsInactive: true, ...(copy ? { basedOn: copy.basedOn } : {}) });
+      if (RESERVED_CODES.includes(data.promoId)) throw conflict("reserved-promo-id", `Code ${data.promoId} is reserved, so choose another`);
       assertPromoIdFree(cfg, data.promoId);
-      assertTemplateExists(cfg, data.templateId);
-      assertSaleTemplate(data, null);
+      if (!copy) assertTemplateExists(cfg, data.templateId);
+      assertTemplateForCode(data, null);
       const id = newRecordId(cfg, "promotions", opts);
       const rec = stamp(data, actor, cfg.at);
       return {
-        set: [["promotions", id, rec]],
+        set: [...(copy ? copy.set : []), ["promotions", id, rec]],
         republish: "all",
-        audit: { action: "create", entity: "promotion", entityId: id, before: null, after: rec },
+        audit: { action: "create", entity: "promotion", entityId: id, before: null, after: rec, ...(copy ? { extra: { copiedFrom: from } } : {}) },
         result: withTypeMasters(withId(id, rec)),
       };
     });
@@ -534,9 +525,10 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       for (const typeId of fields.master ? [DEFAULT_TYPE, ...Object.keys(fields.typeMasters || {})] : Object.keys(fields.typeMasters || {})) {
         assertServicesOfType(cfg, typeId, [masterFor(data, typeId)], [masterFor(stored, typeId)]);
       }
-      assertPromoIdFree(cfg, data.promoId, id);
       assertTemplateExists(cfg, data.templateId);
-      assertSaleTemplate(data, stored);
+      assertTemplateForCode(data, stored);
+      // The code is in the campaign URLs Personalisation Hub plays, so it is fixed once created.
+      if (data.promoId !== stored.promoId) throw conflict("promo-id-fixed", `A promotion's code can't be changed once created (this one is ${stored.promoId})`);
       const rec = stamp(data, actor, cfg.at, stored);
       return {
         set: [["promotions", id, rec]],
@@ -555,7 +547,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       const stored = cfg.promotions.get(id);
       if (!stored) throw notFound("Promotion", id);
       checkVersion(stored, expectedVersion);
-      if (isSalePromotion(stored)) throw conflict("builtin-promotion", "Sales Promos is a built-in promotion and can't be deleted");
+      if (PERMANENT_CODES.includes(stored.promoId)) throw conflict("builtin-promotion", `${stored.name} is a built-in template and can't be deleted`);
       return {
         del: [["promotions", id], ...scheduleSetsOf(cfg, (x) => x.templateId === id)],
         republish: "all",
@@ -600,7 +592,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       const src = isBuiltInId(sourceId) ? BUILTIN_BY_ID.get(sourceId) : cfg.templates.get(sourceId) && withId(sourceId, cfg.templates.get(sourceId));
       if (!src) throw notFound("Template", sourceId);
       if (src.kind === SALE_KIND) throw bad(`${src.name} is the Sales Promos template: it has no editable HTML to clone. Edit the sale's copy on the Sales Promos tab.`);
-      if (src.kind === OCCASION_KIND) throw bad(`${src.name} is a seasonal template: it has no editable HTML to clone. Preview it in the Seasonal promotion's Currently active promotion drop-down.`);
+      if (src.kind === OCCASION_KIND) throw bad(`${src.name} has no editable HTML to clone. Edit its copy on its own tab.`);
       const name = body && body.name !== undefined ? body.name : `${src.name} (copy)`;
       // The clone shares the source's background objects until either is
       // replaced; a shared object is only deleted once nothing points at it.

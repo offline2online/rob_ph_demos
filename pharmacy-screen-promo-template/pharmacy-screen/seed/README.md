@@ -5,9 +5,9 @@ fixtures as mock data for local runs and tests.
 
 | What | Where | Count |
 |---|---|---|
-| Launch pharmacies: store code, name, primary/accent colours, logo, morning/afternoon/closed/occasions content (each season's beats with their seconds on screen, 7 s a loop) | `fixtures/pharmacies.json`, logos in `fixtures/logos/<store code>.webp.b64` (base64 of the transparent WebP the seed uploads: the white, reversed logo the screen shows on the brand colours). Aspendale's and Edithvale's source artwork sits beside them: `<name>-pharmacy-logo.svg` (full colour), `-logo-reversed.svg` (white, for dark backgrounds: the one their WebP is drawn from), `-icon.svg` and `-icon-reversed.svg` (the emblem alone) | 5: VIC-MP-001 Beaumaris Pharmacy, VIC-MP-002 Aspendale Pharmacy, VIC-MP-003 Edithvale Pharmacy, VIC-MP-004 Ocean Grove Terrace Pharmacy, VIC-MP-005 O'Brien's Pharmacy (the test pharmacy). New pharmacies are added one at a time in the admin editor, not here |
-| Default promotions | `fixtures/promotions.json` | 4: Morning (`promo=morning`), Afternoon (`promo=afternoon`), Closed (`promo=closed`), Seasonal (`promo=occasions`, on Christmas; a promotion the seed made earlier as Occasions is renamed Seasonal on the next run) |
-| Built-in templates "Promotion scenes", "Opening hours" and the six occasions (Christmas, New Year's, Australia Day, Valentine's Day, Easter, Anzac Day) | `fixtures/templates.json` (description only: they are read-only and live in code, `../config-api/src/builtins.js`, so the seed checks them and writes nothing) | 8 |
+| Launch pharmacies: store code, name, primary/accent colours, logo, morning/afternoon/closed content and the six day templates' (each one's beats with their seconds on screen, 7 s a loop) | `fixtures/pharmacies.json`, logos in `fixtures/logos/<store code>.webp.b64` (base64 of the transparent WebP the seed uploads: the white, reversed logo the screen shows on the brand colours). Aspendale's and Edithvale's source artwork sits beside them: `<name>-pharmacy-logo.svg` (full colour), `-logo-reversed.svg` (white, for dark backgrounds: the one their WebP is drawn from), `-icon.svg` and `-icon-reversed.svg` (the emblem alone) | 5: VIC-MP-001 Beaumaris Pharmacy, VIC-MP-002 Aspendale Pharmacy, VIC-MP-003 Edithvale Pharmacy, VIC-MP-004 Ocean Grove Terrace Pharmacy, VIC-MP-005 O'Brien's Pharmacy (the test pharmacy). New pharmacies are added one at a time in the admin editor, not here |
+| Default promotions | `fixtures/promotions.json` | 10: Sales Promos (`sale`), Morning (`morning`), Afternoon (`afternoon`), Closed (`closed`), Christmas (`christmas`), New Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`), Easter (`easter`), Anzac Day (`anzac-day`) |
+| Built-in templates "Promotion scenes", "Opening hours", "Sales promo", the six day templates and the Fallback | `fixtures/templates.json` (description only: they are read-only and live in code, `../config-api/src/builtins.js`, so the seed checks them and writes nothing) | 10 |
 | Service library: copy, icon, category, SKU (`PHS-…`, item 42; a stored service without one is given it on a re-run), offered-by store codes (the launch pharmacies it was researched from; every service is offered to every location of its `businessType` in the editor) | `fixtures/services.json` (field names are the config API's: `headline` is the prototype's title, `accent` its sub line) | 52: 28 pharmacy, 12 dentist, 12 medical centre |
 | Mock Location API `campaign_data` per device (`store_location`, `store_info.opening_hours[]`, `store_info.address_info`) | `../fixtures/campaign-data.json`, shared with the screen page; each pharmacy's `device` names its entry (`DEVICE-VIC-MP-001` …) | 5 launch devices + test devices |
 
@@ -43,13 +43,24 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   label), counts as already there and is left exactly as it is: a re-run makes no duplicates and writes
   nothing, not even an audit entry.
 - **A default promotion added after launch reaches existing stores.** When a run creates a default promotion
-  (Occasions, on a store seeded before it existed), each pharmacy the seed made (fixed id) gets its fixture
+  (Sales Promos, on a store seeded before it existed), each pharmacy the seed made (fixed id) gets its fixture
   content for that promotion if it has none; nothing else on it changes, and hand-made pharmacies are left as
   they are. The next run is a no-op.
-- **Old Occasions copy is upgraded.** A pharmacy, or a default promotion's master, that the seed made and that
-  still holds an occasion's old default copy (`fixtures/occasions-legacy.json`, the three-scene copy from before
-  the standalone designs) gets that occasion's new default copy from the fixtures. Copy anyone edited is kept.
-  The next run is a no-op.
+- **Seasonal becomes the six day templates (28 Dec 2026).** On a store that still has the Seasonal promotion
+  (`promo=occasions`), a run, plain or `--reset`, first splits it (`split-seasonal.js`), one step at a time:
+  1. the six promotions are created, each with the masters saved on Seasonal for that season, by business type (none saved:
+     the fixture's);
+  2. each location's edited copy, its seconds on screen included, becomes its own on the matching template (managed
+     separately). Copy equal to its type's master, or still the default nobody edited, is inherited. An edited Fallback goes
+     to `pharmacy.fallback`;
+  3. Seasonal is deleted. What a location stored under it stays on its record, unpublished. A copy head office made of a day
+     template (`basedOn`) is not Seasonal and is left alone.
+
+  Season dates, the Season pick and Activate on display are not carried. Copy still in the three-scene shape from before the
+  standalone designs is converted (never edited, `fixtures/occasions-legacy.json`: the default copy), and seeded copy with no
+  seconds gets the ones below. A template or copy already there is never written over, so a run that stopped part-way is
+  finished by the next, and one after that writes nothing. Any other promotion on a season's design is removed too, with a
+  warning; if another promotion already has one of the six codes, that template is not added, with a warning.
 - **Landscape wording (28 Nov 2026).** Morning and Afternoon in the fixtures carry landscape (in-store) wording
   (`landscape` on the intro, each slot and the close; `docs/DATA-CONTRACT.md` §4), and the library's come-in lines
   have theirs (`services.json` `landscape`). On a re-run, a seeded promotion master, a seeded pharmacy's content
@@ -92,10 +103,10 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
 - **Sales Promos (26 Nov 2026).** On an existing deployment a re-run adds the Sales Promos default promotion like any
   missing one, with its master from `promotions.json` (the Big Brand Sale copy); no pharmacy's content is written for
   it, and nothing else changes.
-- **Season timings.** Every season's beats carry their seconds on screen (`dur`), as set on the live master on
+- **Beat timings.** Every day template's beats carry their seconds on screen (`dur`), as set on the live master on
   21 Nov 2026; each loop totals 7 s, so the playback duration is 8 s:
 
-  | Season | Seconds per beat |
+  | Template | Seconds per beat |
   |---|---|
   | Christmas | 3, 4 |
   | New Year's | 2, 2, 3 |
@@ -104,14 +115,10 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   | Easter | 2, 3, 2 |
   | Anzac Day | 3, 2, 2 |
 
-  A pharmacy, or a default promotion's master, that the seed made and whose season is still on the old default
-  timings (no `dur` on any of its beats, the same number of beats) gets these seconds on a plain re-run; only `dur`
-  is written, so its lines and dates stay. A season with a `dur` on any beat (someone set it in the editor) is kept
-  as it is, and so is anything made by hand. The next run is a no-op. The screen's default for a beat with no
-  `dur` (its share of the design's 12 s loop, `../js/render.js`) is unchanged.
+  The screen's default for a beat with no `dur` (its share of the design's 12 s loop, `../js/render.js`) is unchanged.
 - **Never overwrites edits unless `--reset`.** With `--reset`, a seeded record that differs from the fixture
   is put back (pharmacy name, colours, logo and its content for the default promotions; promotion name,
-  promo ID and template, so Occasions goes back to Christmas; service copy). Content for other promotions and records the seed doesn't know about
+  promo ID and template; service copy). Content for other promotions and records the seed doesn't know about
   are never touched. A second `--reset` changes nothing.
 - **Master template.** `fixtures/promotions.json`'s `masterFrom` (`VIC-MP-001`, Beaumaris) names the pharmacy
   whose fixture content becomes each default promotion's `master`, so every pharmacy inherits Beaumaris's
@@ -124,9 +131,8 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
 - Pharmacy content is keyed by promo ID in the fixtures and stored under each promotion's record id, as the
   API stores it.
 
-`test/seed.test.js` covers the ticket's test steps (empty store → 5 / 5 / 10 / 52; a store seeded with the old launch list gets the five signed-up stores, Beaumaris and the test pharmacy untouched, with Promo Performance showing Ocean Grove's history under VIC-MP-004 and nothing from a removed store, and a re-run or `--reset` moving nothing; a run that stopped after the recode finishes the move; `--reset` with VIC-MP-004 held by a hand-made pharmacy completes; second run changes
-nothing; an edit survives a re-run, `--reset` restores it; a store seeded before Occasions gets it, then a re-run
-is a no-op; a store seeded with the old occasion copy gets the new defaults on seed-made records and keeps edited
-copy; every season's beats in the fixtures carry their seconds and total exactly 7; a store seeded before the
-season timings gets them, and timings or copy someone edited are kept) and checks the fixtures against the prototype data
+`test/seed.test.js` covers the ticket's test steps (empty store → 5 / 10 / 10 / 52; a store seeded with the old launch list gets the five signed-up stores, Beaumaris and the test pharmacy untouched, with Promo Performance showing Ocean Grove's history under VIC-MP-004 and nothing from a removed store, and a re-run or `--reset` moving nothing; a run that stopped after the recode finishes the move; `--reset` with VIC-MP-004 held by a hand-made pharmacy completes; second run changes
+nothing; an edit survives a re-run, `--reset` restores it; a store with Seasonal is
+split into the six day templates, edited copy and seconds kept, also after a run that stopped part-way; every day template's
+beats in the fixtures carry their seconds and total exactly 7) and checks the fixtures against the prototype data
 the screen page plays (`../fixtures/config.json`) and the mock Location API data.

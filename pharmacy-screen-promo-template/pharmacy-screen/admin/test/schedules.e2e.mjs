@@ -10,7 +10,7 @@ import { startDevServer } from '../tools/dev-server.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 let dev, browser, lunch;
-const OCEAN = 'seed-pharmacy-vic-mp-003', BEAU = 'seed-pharmacy-vic-mp-001';
+const OCEAN = 'seed-pharmacy-vic-mp-003', BEAU = 'seed-pharmacy-vic-mp-001', BEAU_VIEW = '/admin/?store=VIC-MP-001';
 // Tuesday 10 Nov 2026, 12.30pm in Melbourne; 11am; and the Sunday after.
 const TUE_1230 = '2026-11-10T01:30:00Z', TUE_1100 = '2026-11-10T00:00:00Z', SUN_1230 = '2026-11-15T01:30:00Z';
 
@@ -28,7 +28,7 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
 
-async function open({ token = 'dev-admin', path = '/admin/', now = TUE_1230, viewport = { width: 1280, height: 1000 }, tab = 'Lunch', pharmacy = OCEAN } = {}) {
+async function open({ token = 'dev-admin', path = '/admin/?store=VIC-MP-004', now = TUE_1230, viewport = { width: 1280, height: 1000 }, tab = 'Lunch' } = {}) {
   const ctx = await browser.newContext({ viewport });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
@@ -39,12 +39,8 @@ async function open({ token = 'dev-admin', path = '/admin/', now = TUE_1230, vie
   await page.fill('#gateTokenIn', token);
   await page.click('#gateToken button[type=submit]');
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready);
-  await page.click('#ovManage'); // everyone lands on On your screens
+  await page.click('#ovManage'); // from On your screens: the section is in the pharmacy view only
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
-  if (await page.isVisible('#pvSel')) {
-    await page.selectOption('#pvSel', pharmacy);
-    await page.waitForFunction((id) => window.pharmacyAdmin.state.cur.id === id, pharmacy);
-  }
   await page.click(`#dpTabs button:has-text("${tab}")`);
   if (tab === 'Lunch') await page.waitForSelector('#scCount:not(:text("Loading"))');
   return { ctx, page, errors };
@@ -59,7 +55,8 @@ async function fill(page, v) {
   if (v.end) await page.fill('#scEd', v.end);
   if (v.repeat) await page.selectOption('#scRep', v.repeat);
 }
-const save = async (page) => { await page.click('#scSave'); await page.waitForSelector('#scDlg', { state: 'hidden' }); };
+// Saved: the dialog closes, then the list is read again; Save is enabled once that has answered.
+const save = async (page) => { await page.click('#scSave'); await page.waitForSelector('#scDlg', { state: 'hidden' }); await page.waitForFunction(() => !document.getElementById('scSave').disabled); };
 const menu = async (page, name, act) => { await page.click(`#scBody tr:has-text("${name}") .pf-dots`); await page.click(`#scMenu [data-act=${act}]`); };
 
 test('a store user adds, edits and deletes their location\'s schedules; the state follows the store\'s clock', async () => {
@@ -120,7 +117,7 @@ test('a store user adds, edits and deletes their location\'s schedules; the stat
 test('handed to the mock Personalisation Hub: the same schedules and state, read-only; and back', async () => {
   const body = { name: 'Weekday lunch', mode: 'time-range', timeRange: { from: '12:00', to: '14:00' }, start: { date: '2026-11-02', time: '00:00' }, end: { date: '2027-06-30', time: '23:59' }, repeat: 'weekdays' };
   assert.equal((await api('POST', at(BEAU), { body })).status, 201);
-  const { ctx, page, errors } = await open({ pharmacy: BEAU, now: SUN_1230 });
+  const { ctx, page, errors } = await open({ path: BEAU_VIEW, now: SUN_1230 });
   const before = [await rows(page), await text(page, '#scState')];
   assert.equal(before[1], 'Scheduled from Mon 16 Nov 2026, 12pm');
   await page.selectOption('#scBy', 'ph-core');
@@ -128,11 +125,6 @@ test('handed to the mock Personalisation Hub: the same schedules and state, read
   assert.deepEqual([await rows(page), await text(page, '#scState')], before);
   assert.equal(await page.isVisible('#scAdd'), false);
   assert.equal(await page.$('#scBody .pf-dots'), null);
-  // Not on the master template, which has no location.
-  await page.selectOption('#pvSel', { label: 'Master template' });
-  await page.waitForSelector('#schedSec', { state: 'hidden' });
-  await page.selectOption('#pvSel', BEAU);
-  await page.waitForSelector('#scManaged:not([hidden])');
   await page.selectOption('#scBy', 'app');
   await page.waitForSelector('#scAdd:not([hidden])');
   assert.deepEqual(await rows(page), before[0]);
@@ -141,7 +133,7 @@ test('handed to the mock Personalisation Hub: the same schedules and state, read
 });
 
 test('someone else changed it first: the dialog says so and keeps what was typed', async () => {
-  const { ctx, page } = await open({ pharmacy: BEAU });
+  const { ctx, page } = await open({ path: BEAU_VIEW });
   await menu(page, 'Weekday lunch', 'edit');
   const s = (await api('GET', at(BEAU))).body.schedules[0];
   assert.equal((await api('PUT', `${at(BEAU)}/${s.id}`, { body: { ...s, name: 'Weekday lunch B' } })).status, 200);
@@ -155,7 +147,7 @@ test('someone else changed it first: the dialog says so and keeps what was typed
 
 test('fits a tablet and a phone: the table scrolls in its own box, the menu is not cut off, keyboard works', async () => {
   for (const width of [768, 390]) {
-    const { ctx, page } = await open({ pharmacy: BEAU, viewport: { width, height: 900 } });
+    const { ctx, page } = await open({ path: BEAU_VIEW, viewport: { width, height: 900 } });
     await page.evaluate(() => document.getElementById('schedSec').scrollIntoView({ block: 'center' }));
     // (A phone frame's own promotion slots already run a little wide, so this measures the section.)
     const over = await page.evaluate(() => { const s = document.getElementById('schedSec'); return Math.max(s.getBoundingClientRect().right - document.documentElement.clientWidth, s.scrollWidth - s.clientWidth); });

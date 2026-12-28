@@ -16,8 +16,8 @@ let dev, browser;
 before(async () => { dev = await startDevServer({ quiet: true, phEmbed: true }); browser = await chromium.launch(); });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
 
-// An HQ Admin session lands on On your screens; unless told not to (editor: false), host() then opens the template
-// editor with Manage templates, as most of these tests are about the editor.
+// An HQ Admin session lands on Templates; unless told not to (editor: false), host() then opens the template editor
+// from its first card, as most of these tests are about the editor.
 async function host(query, { ready = true, editor = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
   const page = await ctx.newPage();
@@ -26,8 +26,8 @@ async function host(query, { ready = true, editor = true } = {}) {
   await page.goto(`${dev.hostBase}/__ph-host.html?${query}`);
   const frame = page.frames().find((f) => f !== page.mainFrame()) || (await page.waitForEvent('frameattached'));
   if (ready) await frame.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  if (ready && editor && (await frame.evaluate(() => window.pharmacyAdmin.view)) === 'overview' && query.startsWith('as=hq')) {
-    await frame.click('#ovManage');
+  if (ready && editor && (await frame.evaluate(() => window.pharmacyAdmin.view)) === 'library') {
+    await frame.click('.tl-name');
     await frame.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   }
   return { ctx, page, frame, requests };
@@ -37,12 +37,12 @@ const blocked = async (frame) => {
   return { title: await frame.$eval('#gateTitle', (e) => e.textContent), text: await frame.$eval('#gateBlockedTx', (e) => e.textContent), signIn: await frame.$eval('#gateFirebase', (e) => !e.hidden) };
 };
 
-test('HQ Admin: lands on On your screens with no sign-in prompt; Manage templates opens the editor with every pharmacy', async () => {
+test('HQ Admin: lands on Templates with no sign-in prompt; a card opens the editor, with every pharmacy in Promo preview', async () => {
   const { ctx, frame, requests } = await host('as=hq', { editor: false });
   assert.equal(await frame.$eval('#gate', (e) => e.hidden), true);
-  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'overview');
-  assert.equal(await frame.textContent('#pageTitle'), 'On your screens');
-  await frame.click('#ovManage');
+  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'library');
+  assert.equal(await frame.textContent('#pageTitle'), 'Templates');
+  await frame.click('.tl-name');
   await frame.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   assert.equal((await frame.$$eval('#storeSel option', (o) => o.length)), 5);
   assert.equal(await frame.$eval('#toolbar', (e) => e.hidden), false);
@@ -127,8 +127,9 @@ test('the session renews from the parent before it runs out, and ends when PH si
     const n = dev.sessions.size;
     await frame.evaluate(() => window.pharmacyAdmin.flush());
     // Any API call asks for a token; with a short-lived one that means asking the parent again.
-    await frame.evaluate(() => document.querySelector('#storeSel').dispatchEvent(new Event('change', { bubbles: true })));
+    await frame.evaluate(() => { const e = document.querySelector('#pvSel'); e.value = 'seed-pharmacy-vic-mp-001'; e.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForFunction((b) => window.phHost.posts > b, before, { timeout: 10000 });
+    for (let i = 0; i < 100 && dev.sessions.size <= n; i++) await new Promise((r) => setTimeout(r, 50));
     assert.ok(dev.sessions.size > n, 'no new session was exchanged');
     assert.equal(await frame.$eval('#gate', (e) => e.hidden), true);
 
@@ -140,9 +141,9 @@ test('the session renews from the parent before it runs out, and ends when PH si
 });
 
 // The PH content frame is not given clipboard access, so the Clipboard API rejects every write in it: Copy experience
-// URL falls back to the copy command. Every promotion (Sales Promos, Morning, Afternoon, Closed and Seasonal in each season) and
-// both orientations copy the URL of what is on the preview.
-test('Copy experience URL copies the right URL in the PH frame: every promotion, season and orientation', async () => {
+// URL falls back to the copy command. Every promotion (Sales Promos, Morning, Afternoon, Closed and the six day templates) has one URL,
+// the same in both orientations, that copies the URL of what is on the preview.
+test('Copy experience URL copies the right URL in the PH frame: one per promotion, the same in both orientations', async () => {
   const { ctx, frame } = await host('as=hq');
   const page = new URL('../pharmacy-screen.html', frame.url()).href;
   await frame.evaluate(() => { document.addEventListener('copy', () => { window.__copied = String(getSelection()); }); });
@@ -157,28 +158,17 @@ test('Copy experience URL copies the right URL in the PH frame: every promotion,
   const check = async (promo, o, what) => {
     await frame.click(`#orTabs button[data-or="${o}"]`);
     const r = await copy();
-    const want = `${page}?device=\${UniqueDeviceID}&promo=${promo}&orientation=${o}`;
+    const want = `${page}?device=\${UniqueDeviceID}&promo=${promo}`;
     assert.deepEqual(r, { label: 'Copied', copied: want, field: false }, `${what} ${o}`);
     assert.equal(await frame.textContent('#cpTip'), want, `${what} ${o} tooltip`);
   };
-  // The tabs, in order: Sales Promos first (selected when the editor opens), then the other four defaults.
-  assert.deepEqual(await frame.$$eval('#dpTabs button', (b) => b.map((x) => x.textContent.replace(/^(sell|campaign|schedule|celebration)/, ''))), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal']);
+  // The tabs, in order: Sales Promos first (selected when the editor opens), then the other defaults.
+  assert.deepEqual(await frame.$$eval('#dpTabs button', (b) => b.map((x) => x.textContent.replace(/^(sell|campaign|schedule|celebration)/, ''))), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Christmas', "New Year's", 'Australia Day', "Valentine's Day", 'Easter', 'Anzac Day']);
   assert.equal(await frame.getAttribute('#dpTabs button:nth-child(1)', 'aria-selected'), 'true');
-  for (const [tab, promo] of [['Sales Promos', 'sale'], ['Morning', 'morning'], ['Afternoon', 'afternoon'], ['Closed', 'closed']]) {
+  for (const [tab, promo] of [['Sales Promos', 'sale'], ['Morning', 'morning'], ['Afternoon', 'afternoon'], ['Closed', 'closed'], ['Christmas', 'christmas'], ["New Year's", 'new-years'], ['Australia Day', 'australia-day'], ["Valentine's Day", 'valentines-day'], ['Easter', 'easter'], ['Anzac Day', 'anzac-day']]) {
     await frame.click(`#dpTabs button:has-text("${tab}")`);
     for (const o of ['portrait', 'landscape']) await check(promo, o, tab);
   }
-  // Seasonal: one URL for the Fallback and every season (the screen plays the season whose dates hold the store's
-  // date, else the Fallback).
-  await frame.click('#dpTabs button:has-text("Seasonal")');
-  const seasons = await frame.$$eval('#pmTpl option', (o) => o.map((x) => x.value));
-  assert.equal(seasons.length, 7, 'the Fallback and the six seasons');
-  const was = await frame.inputValue('#pmTpl');
-  for (const s of seasons) {
-    await frame.selectOption('#pmTpl', s);
-    for (const o of ['landscape', 'portrait']) await check('occasions', o, s);
-  }
-  await frame.selectOption('#pmTpl', was);
   await frame.evaluate(() => window.pharmacyAdmin.flush());
   await ctx.close();
 });
@@ -190,15 +180,15 @@ test('Copy experience URL: when the browser refuses to copy at all, the URL is s
   await frame.click('#orTabs button[data-or="landscape"]');
   await frame.click('#cpUrl');
   await frame.waitForSelector('#cpField:not([hidden])');
-  const want = `${new URL('../pharmacy-screen.html', frame.url()).href}?device=\${UniqueDeviceID}&promo=afternoon&orientation=landscape`;
+  const want = `${new URL('../pharmacy-screen.html', frame.url()).href}?device=\${UniqueDeviceID}&promo=afternoon`;
   assert.equal(await frame.inputValue('#cpField'), want);
   assert.match(await frame.textContent('#cpTx'), /^Press (Ctrl\+C|⌘C) to copy the URL below$/);
   assert.doesNotMatch(await frame.textContent('#cpTx'), /tooltip/);
   // Selected and focused, read-only.
   assert.deepEqual(await frame.$eval('#cpField', (e) => ({ focused: document.activeElement === e, sel: e.value.slice(e.selectionStart, e.selectionEnd), ro: e.readOnly })), { focused: true, sel: want, ro: true });
-  // The field follows the preview: switch orientation and it holds the portrait URL.
-  await frame.click('#orTabs button[data-or="portrait"]');
-  assert.equal(await frame.inputValue('#cpField'), want.replace('orientation=landscape', 'orientation=portrait'));
+  // The field follows the preview: another promotion, its URL.
+  await frame.click('#dpTabs button:has-text("Morning")');
+  assert.equal(await frame.inputValue('#cpField'), want.replace('promo=afternoon', 'promo=morning'));
   // The label goes back to "Copy experience URL".
   await frame.waitForFunction(() => document.getElementById('cpTx').textContent === 'Copy experience URL', null, { timeout: 6000 });
   await ctx.close();

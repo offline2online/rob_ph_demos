@@ -85,8 +85,8 @@ password), and prints:
 
 ```
   Admin      https://dxxxx.cloudfront.net/admin/
-  Screen     https://dxxxx.cloudfront.net/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1
-  Campaign   https://dxxxx.cloudfront.net/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning&orientation=portrait
+  Screen     https://dxxxx.cloudfront.net/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1
+  Campaign   https://dxxxx.cloudfront.net/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning
   API        https://dxxxx.cloudfront.net/api   (health: …/api/health)
 ```
 
@@ -164,18 +164,19 @@ Rolling back to an earlier version brings manual logging back with its history a
    and `VIC-MP-005`, the test pharmacy). Adding a pharmacy needs nothing else: [USER-GUIDE.md](USER-GUIDE.md).
 3. **Create the campaign** in PH with web content (Creative tab → Experience URL):
    ```
-   https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>&orientation=<portrait|landscape>
+   https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>
    ```
    Keep `${UniqueDeviceID}` exactly as written: the PH player swaps in each screen's own ID. The URL never
    carries a store code and is the same for every pharmacy. The editor's **Copy experience URL** button gives
-   the exact URL for the selected promotion and orientation.
+   the exact URL for the selected promotion: one per template, for portrait and landscape screens alike (the screen
+   picks its orientation from its own shape; add `&orientation=portrait` or `landscape` only to override it).
 4. **Playback duration**: enter the number the editor shows beside Copy experience URL ("Playback duration: N s",
    the promotion's length plus one second) so the last scene finishes. Save and activate.
-5. **Schedule** which promotion plays when (Sales Promos, morning, afternoon, closed, seasonal) in PH Core: one
+5. **Schedule** which promotion plays when (Sales Promos, morning, afternoon, closed, christmas, new-years, …) in PH Core: one
    campaign per promotion, each with its own campaign URL (step 3) and playback duration (step 4). Sales Promos is
    `promo=sale`, e.g.
-   `https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=sale&orientation=portrait`. The template
-   does no scheduling of its own, except that Seasonal plays the season whose dates hold the store's date.
+   `https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=sale`. The template
+   does no scheduling of its own: `promo=christmas` plays Christmas on any day its campaign is scheduled.
    Sales Promos plays whenever its campaign is scheduled, before, on and after its end date (the end date is
    wording only), so end the sale by ending its campaign schedule.
 6. A screen that shows **"Screen not set up"** with a device ID at the bottom is not registered to a store in PH,
