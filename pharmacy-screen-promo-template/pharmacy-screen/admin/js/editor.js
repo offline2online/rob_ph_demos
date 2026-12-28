@@ -8,7 +8,6 @@ import CONFIG from '../config.js';
 import { signIn, showBlocked, hideGate } from './auth.js';
 import { createClient } from './api.js';
 import { createSaveQueue } from './save-queue.js';
-import { createOverview } from './overview.js';
 import { createLibrary } from './library.js';
 import { rt, pt, bindRichText, bindPlainText, tokenWording } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
@@ -17,8 +16,8 @@ import { storeModel, resolvePromotion, sequence, sceneName, renderScene, renderM
 import { esc, TEMPLATE_TOKENS } from '../../js/tokens.js';
 import { geom } from '../../js/fit-text.js';
 import { nowInStateOn, storeDate } from '../../js/hours.js';
-import { createSchedules } from './schedules.js';
 import { createOwnTemplates } from './own-templates.js';
+import { createStorePage } from './store-page.js';
 
 const $ = (id) => document.getElementById(id);
 const pref = {
@@ -104,15 +103,19 @@ function content(id = S.dpTab) {
 
 const previewCode = () => S.cur.storeCode || 'NEW';
 
-function previewModel() {
+/** The location on screen as the render engine reads it: {cfg, store}. */
+function previewStore() {
   // The master template previews its ${Suburb} / ${StoreName} / ${Phone} tokens as written (M.previewPharmacy).
   const ph = { ...M.previewPharmacy(S.cur), storeCode: previewCode(), businessLabel: kind().label };
   const cfg = M.renderConfig({ pharmacies: [ph], promotions: S.promotions, templates: S.templates });
-  content();
   // A pharmacy with a Screen device ID previews its store's own data, read live from Personalisation Hub (liveFor),
   // through the screen's own store mapping (storeModel); otherwise, and for the master template, sample data.
   const live = liveFor(S.cur);
-  const store = storeModel(M.campaignForPreview(live ? live.data : null, previewCode(), ph.name), cfg);
+  return { cfg, store: storeModel(M.campaignForPreview(live ? live.data : null, previewCode(), ph.name), cfg) };
+}
+function previewModel() {
+  if (!ownOpen()) content();
+  const { cfg, store } = previewStore();
   // The location's own template being filled in, as it is in the form; else the selected promotion.
   const play = ownOpen() ? own.play() : resolvePromotion(cfg, store, promo().promoId);
   return { cfg, store, play };
@@ -157,7 +160,7 @@ function fit() {
 new ResizeObserver(fit).observe($('stage'));
 
 function renderScreen(force) {
-  if (!S.cur || !S.promotions.length) return;
+  if (!S.cur || (!S.promotions.length && !ownOpen())) return;
   // An occasion plays as one CSS loop: while playing it is drawn once (and again only when its copy, orientation or
   // promotion changes, restarting the loop and the timeline with it); paused, the selected beat is held still.
   const occLoop = !ownOpen() && isOcc() && playing;
@@ -258,6 +261,7 @@ $('dpBody').addEventListener('focusin', (e) => {
 
 function loop(now) {
   const dt = (now - last) / 1000; last = now;
+  if ($('app').hidden) { requestAnimationFrame(loop); return; }
   const s = seq();
   if (playing && s.length) { elapsed += dt; if (elapsed >= s[scene].t) { elapsed = 0; scene = (scene + 1) % s.length; if (ownOpen()) lastKey = ''; } } // its one scene plays again, effects too
   $('screen').classList.toggle('leaving', playing && s.length > 0 && elapsed > ((s[scene] && s[scene].t) || 2) - 0.25);
@@ -509,11 +513,11 @@ function decorateSections(B) {
     const wrap = document.createElement('div');
     wrap.className = 'inh' + (own ? ' own' : '');
     wrap.dataset.sec = sec;
-    wrap.innerHTML = `<div class="inh-bar"><span class="pill inh-pill"><span class="ms">${own ? 'edit_note' : 'account_tree'}</span>${own ? 'Managed separately' : 'Inherited from master'}</span>
-      <span class="ms help" title="${own ? `${esc(name)} is ${say("this pharmacy's own")}. Changes to the master template no longer reach it.` : S.lock ? `${esc(name)} comes from the master template. Choose Edit to change it for ${say('this pharmacy')}.` : `${esc(name)} comes from the master template. Edit it there, or manage it separately for ${say('this pharmacy')}.`}">info</span>
-      <button type="button" class="text inh-act" data-sec="${sec}" data-own="${own ? 1 : 0}" ${canEdit ? '' : `disabled title="${say('Add the pharmacy name and store code first')}"`}><span class="ms">${own ? 'undo' : 'edit'}</span>${own ? 'Revert to master' : S.lock ? 'Edit' : say('Edit for this pharmacy')}</button></div>`;
+    wrap.innerHTML = `<div class="inh-bar"><span class="pill inh-pill"><span class="ms">${own ? 'edit_note' : 'account_tree'}</span>${S.lock ? (own ? 'Your version' : 'HQ default') : own ? 'Managed separately' : 'Inherited from master'}</span>
+      <span class="ms help" title="${S.lock ? (own ? `${esc(name)} is ${say("this pharmacy's own")}. Changes head office makes no longer reach it.` : `${esc(name)} follows head office. Choose Edit to change it for ${say('this pharmacy')}.`) : own ? `${esc(name)} is ${say("this pharmacy's own")}. Changes to the master template no longer reach it.` : `${esc(name)} comes from the master template. Edit it there, or manage it separately for ${say('this pharmacy')}.`}">info</span>
+      <button type="button" class="text inh-act" data-sec="${sec}" data-own="${own ? 1 : 0}" ${canEdit ? '' : `disabled title="${say('Add the pharmacy name and store code first')}"`}><span class="ms">${own ? 'undo' : 'edit'}</span>${own ? (S.lock ? 'Use HQ default' : 'Revert to master') : S.lock ? 'Edit' : say('Edit for this pharmacy')}</button></div>`;
     if (own && S.note && S.note.promotionId === p.id && S.note.sec === sec) {
-      wrap.insertAdjacentHTML('beforeend', `<div class="inh-alert" role="status"><span class="ms">info</span><span><b>${esc(name)}</b> is now managed separately for ${esc(S.cur.name)}. Changes to the master template no longer reach it until you revert it to the master.</span><button type="button" class="text inh-x" aria-label="Dismiss"><span class="ms">close</span></button></div>`);
+      wrap.insertAdjacentHTML('beforeend', `<div class="inh-alert" role="status"><span class="ms">info</span><span>${S.lock ? `<b>${esc(name)}</b> is now your version. Changes head office makes no longer reach it until you choose Use HQ default.` : `<b>${esc(name)}</b> is now managed separately for ${esc(S.cur.name)}. Changes to the master template no longer reach it until you revert it to the master.`}</span><button type="button" class="text inh-x" aria-label="Dismiss"><span class="ms">close</span></button></div>`);
     }
     el.replaceWith(wrap);
     wrap.append(el);
@@ -557,30 +561,30 @@ async function setSection(sec, on) {
   });
 }
 
-/** Pharmacy view: "Restore to default" at the top of the page, in place of "shared by all pharmacies". It puts
- *  every section of every promotion back to the master template; available while any section is managed
- *  separately, and asks for a second click before it discards this pharmacy's own changes. */
+/** The store's page: "Restore to default" at the top of the editor, in place of "shared by all pharmacies". It puts every
+ *  section of Morning and Afternoon back to the HQ default; available while any section is the location's own, and asks for
+ *  a second click before it discards its changes. Its content of any other template is never touched. */
 let rsArm = false;
-const ownSections = (ph) => Object.values((ph && ph.detached) || {}).some((l) => Array.isArray(l) && l.length);
+const isOwn = (p) => ((S.cur && S.cur.detached && S.cur.detached[p.id]) || []).length > 0;
+const ownSections = () => S.promotions.some(isOwn);
 function renderRestore() {
   $('restoreWrap').hidden = !S.lock; $('promoShared').hidden = !!S.lock;
   if (!S.lock || !S.cur) return;
-  const any = ownSections(S.cur);
+  const any = ownSections();
   if (!any) rsArm = false;
   $('restoreBtn').disabled = !any || !S.cur.id;
-  $('restoreBtn').title = any ? '' : 'Every section already uses the master template';
+  $('restoreBtn').title = any ? '' : 'Every section already follows the HQ default';
   $('restoreTx').textContent = rsArm ? 'Click again to restore' : 'Restore to default';
 }
 async function restoreDefaults() {
   const ph = S.cur;
-  if (!S.lock || !ph.id || !ownSections(ph)) return;
+  if (!S.lock || !ph.id || !ownSections()) return;
   if (!rsArm) { rsArm = true; renderRestore(); setTimeout(() => { rsArm = false; renderRestore(); }, 4000); return; }
   rsArm = false;
   await Save.flush();
-  ph.detached = {};
+  const ids = S.promotions.filter(isOwn).map((p) => p.id);
+  ph.detached = Object.fromEntries(Object.entries(ph.detached).filter(([id]) => !ids.includes(id)));
   S.note = null;
-  // Sales Promos has no sections (its copy is the pharmacy's own), so it is left as it is.
-  const ids = S.promotions.filter((p) => masterOf(p) && !isSale(p.id)).map((p) => p.id);
   for (const id of ids) content(id); // each inherited section takes the master's copy again
   ver++; lastKey = ''; scene = 0; elapsed = 0; renderDp(); renderJson(); renderRestore();
   const id = ph.id;
@@ -811,8 +815,6 @@ function tplOptions(sel) {
   return g('Built-in', S.templates.filter((t) => t.builtIn && !fixedDesign(t))) + g('Custom', S.templates.filter((t) => !t.builtIn));
 }
 function renderPromoMeta() {
-  renderActiveSwitch();
-  renderSchedules();
   const x = promo();
   // Pharmacy view: the grey section (template name, code, design, promo= line) is not shown: it is shared by every
   // location. Sales Promos and the day templates have none in either view: their name, code and design are fixed.
@@ -824,85 +826,20 @@ function renderPromoMeta() {
   $('pmName').readOnly = !!S.lock; $('pmTpl').disabled = !!S.lock || fixed; $('pmHtml').hidden = fixed; // no HTML of its own
   $('pmUrl').textContent = 'promo=' + x.promoId; $('pmErr').hidden = true;
 }
-// ───────────────────────── Active / Inactive (this pharmacy) ─────────────────────────
-// Pharmacy view only (Personalisation Hub Core decides what is active, so head office's editor has none): the switch above
-// the content, for Sales Promos, Morning, Afternoon and their clones only (M.hasActiveSwitch: Closed and the
-// day templates promote nothing). Same state, same endpoint as the switch on On your screens' rows
-// (REQUIREMENTS.md item 37).
-
-/** Save Active / Inactive for promotion `promotionId` of pharmacy `phId`, after any write already queued on that
- *  pharmacy (the answer carries the record's new version, which later content saves send). */
-function savePromotionState(phId, promotionId, active) {
-  return Save.queue(`ph:${phId}`, async () => {
-    const rec = await api.setPromotionState(phId, promotionId, active);
-    for (const r of [S.pharmacies.find((p) => p.id === rec.id), S.cur && S.cur.id === rec.id ? S.cur : null]) {
-      if (!r) continue;
-      if (rec.promotionStates) r.promotionStates = rec.promotionStates; else delete r.promotionStates;
-      r.version = rec.version;
-    }
-    return rec;
-  });
-}
-
-function renderActiveSwitch() {
-  const x = promo(), show = !!S.lock && !!x && !!S.cur && !!S.cur.id && M.hasActiveSwitch(x, S.templates);
-  $('pmState').hidden = !show;
-  if (!show) return;
-  const st = M.promotionState(S.cur, x), since = M.sinceText(st.since);
-  $('pmActive').setAttribute('aria-checked', String(st.active));
-  $('pmActiveLbl').textContent = st.active ? 'Active' : 'Inactive';
-  $('pmActiveSince').textContent = since ? `since ${since}` : '';
-  if (schedules) schedules.drawState();
-}
-
-$('pmActive').onclick = async () => {
-  const x = promo(), ph = S.cur;
-  if (!S.lock || !x || !ph || !ph.id || !M.hasActiveSwitch(x, S.templates)) return;
-  const was = M.promotionState(ph, x), active = !was.active;
-  // Shown at once; put back if the server refuses it.
-  const keep = ph.promotionStates;
-  ph.promotionStates = { ...(keep || {}), [x.id]: { active, since: new Date().toISOString() } };
-  renderActiveSwitch();
-  try {
-    await savePromotionState(ph.id, x.id, active);
-  } catch (e) {
-    if (keep) ph.promotionStates = keep; else delete ph.promotionStates;
-    Save.fail(e);
-  }
-  if (S.cur === ph) renderActiveSwitch();
-};
-
-// ───────────────────────── Schedules (this pharmacy) ─────────────────────────
-// js/schedules.js draws the section, in the pharmacy view only, for any promotion but the standard ones.
-
-let schedules = null, me = null;
-function scheduleInfo() {
-  const x = promo(), ph = S.cur;
-  if (!S.lock || !x || !ph || !ph.id || !M.canHaveSchedules(x)) return null;
-  const live = liveFor(ph);
-  let store = null;
-  try { store = previewModel().store; } catch (e) { /* no preview: the list still shows, without its state */ }
-  return { pharmacyId: ph.id, templateId: x.id, name: x.name, admin: !!me && me.admin === true, store, sampleHours: !live,
-    // Only a promotion with an Active switch can be off here; any other is on whenever its campaign is.
-    activated: !M.hasActiveSwitch(x, S.templates) || M.promotionState(ph, x).active };
-}
-function renderSchedules() {
-  if (!schedules) schedules = createSchedules({ root: $('schedSec'), api, info: scheduleInfo });
-  schedules.refresh();
-}
-
 // ───────────────────────── The location's own templates ─────────────────────────
-// js/own-templates.js draws the list and the form, for a saved location (not a master template) in both views. While the
-// form is open it takes the place of the promotions, and the preview shows its template.
+// js/own-templates.js draws a location's local promos and the form of one, for a saved location (not a master template):
+// the list on the store's page (#stOwn), or above the promotions in the full editor. While the form is open it takes the
+// place of the promotions, and the preview shows the one in it.
 
-let own = null;
+let own = null, me = null;
 const ownOpen = () => !!(own && own.open);
 function renderOwnTemplates() {
   if (!own) {
     own = createOwnTemplates({
-      card: $('ownCard'), form: $('ownForm'), api,
+      card: $(S.lock ? 'stOwn' : 'ownCard'), form: $('ownForm'), api,
       info: () => (S.cur && S.cur.id && !S.cur.isMaster ? { pharmacyId: S.cur.id } : null),
       services: () => M.filterServices(S.services, { mine: false, type: M.typeIdOf(S.cur) }),
+      store: () => previewStore().store,
       onChange: (what) => {
         ver++;
         if (what === 'effect') return replay();
@@ -910,7 +847,7 @@ function renderOwnTemplates() {
         $('rpBtn').hidden = !own.effects;
         document.querySelector('.promo-mod').hidden = ownOpen();
         $('cpRow').hidden = !!S.lock || ownOpen(); $('cpField').hidden = true; // a location's own template has no campaign URL of its own
-        if (!ownOpen()) renderDp();
+        if (S.lock) { if (ownOpen()) showStoreEditor('Local promo'); else showStore(); } else if (!ownOpen()) renderDp();
         dlMsg(''); replay();
       },
     });
@@ -1199,7 +1136,7 @@ function readDevice(id) {
   return p;
 }
 
-function liveChanged() { ver++; lastKey = ''; if (schedules) schedules.drawState(); renderDevInfo(); renderTokens(); renderPill(); applyLocks(); renderLogo(); }
+function liveChanged() { ver++; lastKey = ''; drawStorePage(); renderDevInfo(); renderTokens(); renderPill(); applyLocks(); renderLogo(); }
 
 /** Read the saved device's store data again (a pharmacy picked, or Check). */
 async function refreshLive(ph) {
@@ -1351,13 +1288,13 @@ $('sDevCheck').onclick = () => { if (S.cur && $('sDev').value.trim() !== (S.cur.
 let dlBusy = false, dlKey = '';
 function dlBlocked() {
   if (!S.cur || S.cur.isMaster || !S.cur.id) return say('Pick a pharmacy to download its video.');
-  if (ownOpen() && !own.saved) return 'Save this template first to download its video.';
+  if (ownOpen() && !own.saved) return 'Save this local promo first to download its video.';
   if (!String(S.cur.device || '').trim()) return say("Add this pharmacy's screen device ID in Settings to download its video.");
   return '';
 }
 function renderDl() {
   const why = dlBlocked();
-  const tip = dlBusy ? 'Preparing video…' : why || `Download this ${ownOpen() ? 'template' : 'promotion'} as an MP4 (${orient}) for ${S.cur.name}. It uses the saved version.`;
+  const tip = dlBusy ? 'Preparing video…' : why || `Download this ${ownOpen() ? 'local promo' : 'promotion'} as an MP4 (${orient}) for ${S.cur.name}. It uses the saved version.`;
   const key = [dlBusy, tip].join('|');
   if (key === dlKey) return;
   dlKey = key;
@@ -1848,8 +1785,8 @@ async function main() {
     if (!mine) { showBlocked('Location not found', `No location has the store code ${lock}. Check the link, or open the admin page without a store code.`, { signOut: session.signOut }); return; }
     S.lock = lock;
     applyLock();
+    await openStore(mine.id);
     hideGate();
-    openOverview(mine.id);
     return;
   }
   hideGate();
@@ -1961,84 +1898,100 @@ async function openSettings() {
   scrollTo(0, 0);
 }
 
-// ───────────────────────── On your screens ─────────────────────────
-// js/overview.js draws the page a store user, and an administrator's ?store= link, land on: the one store the editor is
-// locked to. The editor loads the first time it is opened (Manage templates, or Edit on a row), and ← On your screens
-// comes back.
-
-let overview = null;
-const OVERVIEW_PAGE = { title: 'On your screens', tip: "The promotions set up for your screens. Switch one to Active while you are running it, and Inactive when you stop. Closed, Christmas, New Year's and the other day templates have no switch. Personalisation Hub decides which promotion plays, and when." };
-
-function openOverview(storeId) {
-  overview = createOverview({
-    store: () => S.pharmacies.find((p) => p.id === storeId),
-    promotions: () => S.promotions,
-    templates: () => S.templates,
-    iconOf: tabIcon,
-    onLoad: reloadStates,
-    onSetState: async (promotionId, active) => {
-      const rec = await savePromotionState(storeId, promotionId, active);
-      if ($('ovView').hidden) renderActiveSwitch(); // Edit was chosen while this was being saved
-      return rec;
-    },
-    onEdit: (promotionId) => openEditor(storeId, promotionId).catch(Save.fail),
-  });
-  showOverview();
-}
-
-/** The store as it is now on the server: its switches and name. An answer
- *  older than what this page saved meanwhile is ignored; the editor's open copy keeps its own content and version, so an
- *  edit in progress is never touched. */
-async function reloadStates() {
-  await Save.flush();
-  const fresh = await api.listPharmacies();
-  for (const rec of fresh) {
-    const row = S.pharmacies.find((p) => p.id === rec.id);
-    if (!row) { S.pharmacies.push(rec); continue; }
-    if ((rec.version || 0) < (row.version || 0)) continue;
-    Object.assign(row, rec);
-    for (const r of [row, S.cur && S.cur.id === rec.id ? S.cur : null]) {
-      if (!r) continue;
-      if (rec.promotionStates) r.promotionStates = rec.promotionStates; else delete r.promotionStates;
-    }
-  }
-}
-
-function showOverview() {
-  titleBar(OVERVIEW_PAGE);
-  overview.show();
-  scrollTo(0, 0);
-}
-
-/** The pharmacy view, on one of the store's promotions (Edit) or as it was last (Manage templates). */
-async function openEditor(storeId, promotionId) {
-  overview.hide(); titleBar(null);
-  if (!S.cur) {
-    try { await selectPharmacy(storeId); startPreview(); } catch (e) { showOverview(); throw e; }
-  }
-  if (promotionId && S.promotions.some((p) => p.id === promotionId)) selectPromo(promotionId);
-  renderActiveSwitch(); // it may have changed on the overview
-  requestAnimationFrame(() => { fit(); lastKey = ''; });
-  scrollTo(0, 0);
-}
-
 $('ovBack').onclick = async () => {
   if (!(await leaveEditor())) return;
-  if (library) { showLibrary(editing); if (!editing) $('tlSet').focus(); await library.refresh(); return; }
-  showOverview();
-  $('ovManage').focus();
-  await overview.refresh();
+  if (storePage) {
+    const id = S.dpTab;
+    showStore();
+    storePage.focus(id);
+    refreshStore();
+    return;
+  }
+  showLibrary(editing);
+  if (!editing) $('tlSet').focus();
+  await library.refresh();
 };
 
-/** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
- *  hidden: the Promo preview drop-down, Settings (other pharmacies, details, tokens, branding, the PH API), the
- *  master template, every scene timing (hideTimings), the ${Suburb} hint, the
- *  remote config, and Copy experience URL with the playback duration. "Restore to default"
- *  replaces "shared by all pharmacies" (renderRestore), and Add promotion stops at 3 slots (maxSlots). Every write
- *  handler checks S.lock as well. */
+// ───────────────────────── The store's page ─────────────────────────
+// Where a store user, and an administrator's ?store= link, land: Local promos (js/own-templates.js), then Morning and
+// Afternoon (js/store-page.js). Editing either shows the editor in its place, and the way back returns here.
+
+const STORE_TITLE = 'Display Promotions';
+let storePage = null;
+
+/** Morning and Afternoon only: every other head office template is out of this page, and its content is never touched. */
+async function openStore(id) {
+  S.promotions = M.storePromotions(S.promotions);
+  S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
+  await selectPharmacy(id);
+  storePage = createStorePage({ root: $('stCards'), promotions: () => S.promotions, isOwn, still: storeStill, onEdit: (promotionId) => { selectPromo(promotionId); showStoreEditor('Morning and Afternoon'); } });
+  document.fonts.addEventListener('loadingdone', () => { fontsIn++; drawStorePage(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshStore(); });
+  showStore();
+}
+let fontsIn = 0; // copy is fitted in the screen's own fonts: the stills are drawn again once they are in
+function storeStill(p) {
+  const c = content(p.id), { cfg, store } = previewStore(), T = tmpl(p.templateId);
+  return { icon: tabIcon(p), store: () => store, play: () => resolvePromotion(cfg, store, p.promoId),
+    key: JSON.stringify([c, T && [T.id, T.version], store.name, store.suburb, store.brand, store.logo, store.tokens, store.sessions, fontsIn]) };
+}
+function drawStorePage() {
+  if (!storePage || $('stView').hidden) return;
+  storePage.draw();
+  own.redraw();
+}
+function showStore() {
+  $('app').hidden = true;
+  $('stView').hidden = false;
+  $('ovBack').hidden = true;
+  document.title = $('pageTitle').textContent = STORE_TITLE;
+  drawStorePage();
+  scrollTo(0, 0);
+}
+/** The editor in place of the page: a local promo's form, which has its own way back, or Morning and Afternoon. */
+function showStoreEditor(title) {
+  $('stView').hidden = true;
+  $('app').hidden = false;
+  $('ovBack').hidden = ownOpen();
+  document.title = $('pageTitle').textContent = title;
+  startPreview();
+  scrollTo(0, 0);
+}
+/** What the server has now, when the page is shown again: another person's promos, or a head office change. Dropped when
+ *  the page has been left, or something was changed on it, while it was being read. */
+let refreshes = 0;
+async function refreshStore() {
+  if ($('stView').hidden) return;
+  const n = ++refreshes; // of two at once, the later one counts
+  const ph = S.cur, was = ph.version;
+  own.refresh(true);
+  try {
+    const [rec, promotions] = await Promise.all([api.getPharmacy(ph.id), api.listPromotions()]);
+    if (n !== refreshes || $('stView').hidden || S.cur !== ph || Save.pending() || ph.version !== was) return;
+    S.promotions = M.storePromotions(promotions);
+    if (!S.promotions.some((p) => p.id === S.dpTab)) S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
+    S.cur = { ...rec, content: rec.content || {} };
+    loadStore();
+    drawStorePage();
+    $('stErr').hidden = true;
+  } catch (e) {
+    if (n !== refreshes) return;
+    $('stErr').textContent = `The latest changes could not be loaded. ${e.message || ''}`.trim();
+    $('stErr').hidden = false;
+  }
+}
+
+/** The store's page: the administrator's controls are hidden: the Promo preview drop-down, Settings (other pharmacies,
+ *  details, tokens, branding, the PH API), the master template, creating or deleting promotions, every scene timing
+ *  (hideTimings), the ${Suburb} hint, the remote config, and Copy experience URL with the playback duration. "Restore to
+ *  default" replaces "shared by all pharmacies" (renderRestore), and Add promotion stops at 3 slots (maxSlots). Every
+ *  write handler checks S.lock as well, and the server refuses a store user the rest. */
 function applyLock() {
-  document.title = $('pageTitle').textContent = 'Display Promotions';
+  document.body.classList.add('store');
   $('toolbar').hidden = true; // Promo preview, the lock pill and Settings
+  $('promoSect').textContent = 'Templates';
+  $('ovBack').lastElementChild.textContent = STORE_TITLE;
+  $('ownCard').remove();
   $('settingsView').hidden = true;
   // Administrator-only page furniture: the ${Suburb} hint, the remote config, and Copy experience URL with the
   // playback duration and its tooltip (the campaign is set up by an administrator in the full editor).
@@ -2048,8 +2001,8 @@ function applyLock() {
 // Hook for the editor's end-to-end tests.
 window.pharmacyAdmin = {
   // Ready once the page it opens on is drawn.
-  get ready() { return !!((overview && overview.ready) || (library && library.ready)); },
-  get view() { return !$('tlView').hidden ? 'library' : !$('ovView').hidden ? 'overview' : 'editor'; },
+  get ready() { return !!(storePage || (library && library.ready)); },
+  get view() { return !$('tlView').hidden ? 'library' : !$('stView').hidden ? 'store' : 'editor'; },
   state: S, flush: () => Save.flush(), pending: () => Save.pending(),
 };
 

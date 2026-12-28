@@ -3,7 +3,8 @@
 //
 // A template is data, never HTML: {name, design: {layout, showLogo, images, service, text}} as the config API returns it
 // (config-api/src/own-templates.js; images carry their url, width and height). Its text is plain and escaped here.
-// A layout added later is one more entry in PANELS and OWN_BLOCKS, and in the config API's list.
+// A layout added later is one more entry in PANELS and OWN_BLOCKS, and in the config API's list. A Sales promo
+// ({layout: 'sales-promo', sale}) has neither: it plays the Sales Promos design.
 
 import { esc, fill, applyStoreName, applyTokens, timeTokens, cleanTokens } from './tokens.js';
 import { fmtShort } from './hours.js';
@@ -120,8 +121,14 @@ function imageHtml(design, orientation, url) {
   return `<div class="ow-img" style="${px({ left: box[0], top: box[1], width: bw, height: bh })}">${layers}</div>`;
 }
 
+// A Sales promo plays the Sales Promos design (js/render.js renderSale): its two scenes and the 0.65 s between them make 10 s.
+const SALE_SCENES = { s1: 3.5, s2: 5.85 };
+
 /** A location's own template as something the render engine plays (js/render.js renderScene, sequence). */
-export const ownPlay = (template) => ({ base: 'own', promo: null, promoId: null, template: { id: template.id || null, name: template.name || '' }, content: template.design });
+export function ownPlay({ id, name, design }) {
+  const play = { promo: null, promoId: null, template: { id: id || null, name: name || '' } };
+  return design.sale ? { ...play, base: 'sale', content: { sale: { ...design.sale, ...SALE_SCENES } } } : { ...play, base: 'own', content: design };
+}
 
 /** The address of the image a design shows in this orientation (the other way up's when it has none of its own), or ''. */
 export function ownImageUrl(design, orientation) {

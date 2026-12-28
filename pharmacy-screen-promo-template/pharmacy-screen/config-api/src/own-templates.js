@@ -15,6 +15,7 @@
 //   { schemaVersion: 1, layout, layoutVersion: 1, showLogo,
 //     images: {portrait: {imageId, crop: {x, y, w, h} | null} | null, landscape: …},
 //     service: {id, icon, label},                      Service spotlight only
+//     sale: {headline1, headline2, brands, lead, value, suffix, caption, endDate, panelLabel, footer?},   Sales promo only
 //     text: {<block>: {text, effect, order}} }         one object per text block, so a block can gain settings later;
 //                                                      saved before effects: neither, read as Fade in the layout's order
 // A layout added later is one more entry in LAYOUTS and its drawing in js/own-templates.js; saved designs are not touched.
@@ -23,7 +24,7 @@
 
 const crypto = require("node:crypto");
 const { isDeepStrictEqual } = require("node:util");
-const { ApiError, bad, ORIENTATIONS } = require("./validate");
+const { ApiError, bad, ORIENTATIONS, SALE_LIMITS, saleValue } = require("./validate");
 const { typeIdOf, typeOf } = require("./business-types");
 const { cleanImage } = require("./image");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
@@ -45,6 +46,9 @@ const COLLECTION = "ownTemplates";
 const EFFECTS = Object.freeze(["none", "fade", "slide", "pop", "typewriter"]);
 const DEFAULT_EFFECT = "fade";
 
+// A sale's wording: the longest each line may be, so ordinary wording fits the design in both orientations.
+const SALE_MAX = Object.freeze({ headline1: 24, headline2: 24, lead: 16, suffix: 16, caption: 80, panelLabel: 30, footer: 60 });
+
 // The layouts, in the order offered. The editor reads this list from the API (names, blocks, limits).
 const LAYOUTS = Object.freeze([
   { id: "full-image", version: 1, name: "Full-screen image", about: "One image that fills the screen.", image: "required", logoOptional: true, blocks: [] },
@@ -65,6 +69,8 @@ const LAYOUTS = Object.freeze([
       { id: "line2", label: "Line 2", max: 160 },
     ],
   },
+  // The Sales Promos design (js/render.js renderSale) with the location's own sale: two scenes, no image, no text blocks.
+  { id: "sales-promo", version: 1, name: "Sales promo", about: "Your brands, your offer and when it ends.", image: "none", sale: SALE_MAX, blocks: [] },
 ]);
 const LAYOUT_BY_ID = new Map(LAYOUTS.map((l) => [l.id, l]));
 
@@ -79,6 +85,24 @@ function line(value, label, { max, required = false }) {
   return v;
 }
 const nameOf = (value) => line(value, "Name", { max: NAME_MAX, required: true });
+
+/** The location's sale (Sales promo): the fields of a pharmacy's sale copy (validate.js saleValue), each filled in here or
+ *  refused, so a screen never falls back to another store's brands or date. Its scenes always last the design's seconds. */
+const SALE_TEXT = [["headline1", "Headline line 1"], ["headline2", "Headline line 2"], ["lead", "Lead-in"], ["suffix", "Suffix"], ["caption", "Caption"], ["panelLabel", "Panel label"]];
+function saleOf(body) {
+  const s = isObj(body) ? body : {}, out = {};
+  for (const [k, label] of SALE_TEXT) out[k] = line(s[k], label, { max: SALE_MAX[k], required: k === "headline1" });
+  out.brands = (Array.isArray(s.brands) ? s.brands : []).map((b) => line(b, "Brand", { max: SALE_LIMITS.brand })).filter(Boolean);
+  if (!out.brands.length) throw bad("Add at least one brand");
+  if (out.brands.length > SALE_LIMITS.brands) throw bad(`A sale can show up to ${SALE_LIMITS.brands} brands`);
+  if (!(Number.isInteger(s.value) && s.value >= 1 && s.value <= 99)) throw bad("Enter an offer value from 1 to 99");
+  out.value = s.value;
+  if (!s.endDate) throw bad("Pick an end date");
+  out.endDate = s.endDate;
+  if (isObj(s.footer) && s.footer.custom === true) out.footer = { custom: true, line1: line(s.footer.line1, "Footer line 1", { max: SALE_MAX.footer }), line2: line(s.footer.line2, "Footer line 2", { max: SALE_MAX.footer }) };
+  saleValue(out, "sale");
+  return out;
+}
 
 /** The part of an image shown, as fractions of it; null: as much of its middle as fits. */
 function cropOf(value, label) {
@@ -95,10 +119,10 @@ function normaliseDesign(body, { media, service, typeId, stored }) {
   if (!isObj(body)) throw bad("design must be an object");
   const layout = LAYOUT_BY_ID.get(body.layout);
   if (!layout) throw bad(`layout must be one of ${LAYOUTS.map((l) => l.id).join(", ")}`);
-  if (stored && stored.layout !== layout.id) throw bad("A template's layout can't be changed. Make a new template instead.");
+  if (stored && stored.layout !== layout.id) throw bad("A local promo's layout can't be changed. Make a new one instead.");
   const images = {};
   for (const o of ORIENTATIONS) {
-    const im = isObj(body.images) ? body.images[o] : null;
+    const im = layout.image !== "none" && isObj(body.images) ? body.images[o] : null;
     if (!im) { images[o] = null; continue; }
     const id = isObj(im) ? im.imageId : null;
     if (typeof id !== "string" || !Object.hasOwn(media, id)) throw bad(`The ${o} image is no longer here. Upload it again.`);
@@ -116,6 +140,7 @@ function normaliseDesign(body, { media, service, typeId, stored }) {
     if (typeof icon !== "string" || !/^[a-z0-9_]{1,60}$/.test(icon)) throw bad("icon must be a Material Symbols name");
     out.service = { id: s.id, icon, label: kept ? stored.service.label : service.label };
   }
+  if (layout.sale) out.sale = saleOf(body.sale);
   out.text = {};
   for (const b of layout.blocks) {
     const t = isObj(body.text) ? body.text[b.id] : null;
@@ -151,6 +176,7 @@ function isComplete(rec, t) {
   if (!layout) return false;
   const { images } = drawnDesign(rec, t);
   return (layout.image !== "required" || Boolean(images.portrait || images.landscape))
+    && (!layout.sale || Boolean(t.design.sale))
     && layout.blocks.every((b) => !b.required || Boolean(((t.design.text || {})[b.id] || {}).text));
 }
 
@@ -167,7 +193,7 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
   }
   const find = (rec, id) => {
     const t = rec.templates.find((x) => x.id === id);
-    if (!t) throw new ApiError(404, "not-found", "This template no longer exists. Reload the page.");
+    if (!t) throw new ApiError(404, "not-found", "This local promo no longer exists. Reload the page.");
     return t;
   };
 
@@ -217,11 +243,11 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
   }
 
   function assertRoom(rec) {
-    if (rec.templates.length >= MAX_TEMPLATES) throw new ApiError(409, "too-many-templates", `A location can have up to ${MAX_TEMPLATES} templates of its own. Delete one to make room.`);
+    if (rec.templates.length >= MAX_TEMPLATES) throw new ApiError(409, "too-many-templates", `A location can have up to ${MAX_TEMPLATES} local promos. Delete one to make room.`);
   }
   function checkVersion(t, expected) {
     if (expected === undefined || expected === null || expected === "") return;
-    if (Number(expected) !== t.version) throw new ApiError(409, "version-conflict", "Someone else changed this template. Reload the page and try again.");
+    if (Number(expected) !== t.version) throw new ApiError(409, "version-conflict", "Someone else changed this local promo. Reload the page and try again.");
   }
   async function designOf(body, { rec, pharmacy, tx }, stored) {
     const sid = isObj(body) && isObj(body.service) ? body.service.id : null;

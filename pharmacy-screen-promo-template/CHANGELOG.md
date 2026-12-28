@@ -24,7 +24,7 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   old type's services are in use. **The new copy needs advertising review before go-live** (AHPRA for dental and medical
   services, TGA for therapeutic goods). Settings now says Locations and Add location, as types can be mixed
   (`config-api/src/business-types.js`, [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "Business types").
-- **Your templates: a location makes its own (REQUIREMENTS.md item 48).** In the editor, a store user (or an administrator)
+- **A location makes its own templates (REQUIREMENTS.md item 48).** In the editor, a store user (or an administrator)
   picks a layout, fills it in with a live preview and saves it: Full-screen image, Image with headline and
   offer, or Service spotlight with a service of the location's business type. Images are PNG, JPEG or WebP up to 20 MB,
   with a crop frame per orientation; one image alone is shown whole over a blurred copy in the other. Text is plain, takes
@@ -43,22 +43,19 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   `PUT …/templates/{templateId}/state` and `PUT …/template-order`, a new `localPromo` in the published screen config, and the
   code `local-promo` is reserved. Templates already saved are Inactive. Needs a one-off set-up in Personalisation Hub
   ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "Set up the Local promo campaign"). No new setting, dependency or permission.
-- **Location-level schedules for a location's own templates**, in the pattern of Personalisation Hub's campaign Scheduling
-  tab. On any promotion other than Sales Promos, Morning, Afternoon, Closed and the day templates, a pharmacy (or an administrator)
-  adds schedules with a name, a mode (all day, a time range, or the store's opening hours), a start, an end and a repeat.
-  The promotion plays when any one matches; outside them the screen shows the pharmacy's branded Fallback. Times are on the
-  store's clock and handle daylight saving, ranges past midnight, special hours and closed days (`js/schedule.js`, shared by
-  the editor and the screen). Promotions with no schedule, and the standard ones, play exactly as before.
-- **The schedule contract**: `docs/SCHEDULE-CONTRACT.md` and `docs/schedules.openapi.json`, with the endpoints under
-  `/api/admin/pharmacies/{id}/templates/{templateId}/schedules`, the hand-over to Personalisation Hub Core and what it still
-  has to confirm. A mock Personalisation Hub Core provider is included, off by default (`PS_PH_CORE_SCHEDULES=mock`).
+- **A location's own page in Retail Admin (REQUIREMENTS.md item 52).** A store user lands on **Local promos** in priority order,
+  each with a preview, an Active / Inactive switch and Edit, Duplicate, Rename, Move up, Move down and Delete under three dots,
+  then **Morning and Afternoon**, a card each. The order changes by dragging or with Move up and Move down, and the first
+  Active one is marked **Plays first**. An administrator sees the same page with `?store=<code>`.
+- **Sales promo**, a fourth kind of local promo: the Sales Promos design with the location's own headline, brands, offer and end
+  date. New layout `sales-promo` with a `sale` object in a template's design; saved templates are unchanged.
 
 ### Changed
 
-- **Head office no longer sees what is active.** For administrators the per-store On your screens, the Active / Inactive
-  states and switches, the Annual schedule setting, the Schedules section, and New / Delete promotion in the editor are gone:
-  Personalisation Hub decides what is active, and when. A store user, and an administrator's `?store=` link, still land on On
-  your screens. An Annual schedule already stored is kept and published as before; no screen acts on it.
+- **No page shows what is active any more.** On your screens, the Active / Inactive switch on head office's templates, and New /
+  Delete promotion in the editor are gone: Personalisation Hub decides what is active, and when. Administrators land on
+  Templates, a store user on the store's own page. States already stored are kept; only an administrator can still change one,
+  through the API. A location switches its own local promos instead.
 - **Morning, Afternoon and Closed can't be deleted**, like Sales Promos and the day templates (`409 builtin-promotion`).
 - **Seasonal is now six templates, each with its own code and campaign URL (REQUIREMENTS.md items 3, 9, 11 and 23).**
   Christmas (`christmas`), New Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`),
@@ -77,22 +74,27 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   from its own shape, and follows a turned screen. `orientation=` still overrides it. A URL with no `promo` now shows
   "Promotion not found" instead of the first promotion.
 - **A promotion's code can't be changed once created** (`409 promo-id-fixed`), and `local-promo` is reserved.
-- **Everyone lands on On your screens; logging by hand and brand campaign management are retired (REQUIREMENTS.md item
-  47).** The PH Transaction API now monitors performance, so the app is about creating templates and seeing what is
-  active. On your screens lists a store's promotions with their orientation, the Active / Inactive switch where there is
-  one, and Edit under the three dots; administrators see every store, with a store drop-down, and Manage templates opens
-  the editor. It never says a promotion is playing: Personalisation Hub decides that. Gone from the editor: Log an
+- **Personalisation Hub Core schedules everything.** This app has no schedules any more: the Annual schedule on a promotion and
+  the per-location Schedules section are gone, with their API (`…/templates/{templateId}/schedules`, now 404), the mock
+  Personalisation Hub Core provider and its setting `PS_PH_CORE_SCHEDULES`, `docs/SCHEDULE-CONTRACT.md` and
+  `docs/schedules.openapi.json`. A schedule stored earlier is never read or published.
+- **A store user changes only their own local promos and their own version of Morning and Afternoon**, held to it on the server
+  (403 otherwise). Not shown to them any more: On your screens, Sales Promos, Closed, the day templates, templates head office adds, and
+  the Active / Inactive switch on Morning and Afternoon. What a location had stored for them is kept and still plays; an
+  administrator can change it.
+- **Logging by hand and brand campaign management are retired (REQUIREMENTS.md item 47).** The PH Transaction API now monitors
+  performance, so the app is about creating templates. Gone from the editor: Log an
   enquiry, Log a sale, Undo, tiles and counts, both Results tabs, records, streaks and confetti, Brand Campaigns, the
-  Activity log and its Excel export, and the SKU, RRP and category inputs (`admin/js/overview.js` replaces
+  Activity log and its Excel export, and the SKU, RRP and category inputs (the files
   `performance.js`, `results.js`, `brand-campaigns.js`, `hq-results.js`, `activity-log.js`, `celebrate.js` and
-  `xlsx.js`).
+  `xlsx.js` are deleted).
 - **The config API refuses new enquiries, sales, undos and brand campaign writes** with `410 retired`, on Firebase and
   AWS. Everything stored stays, with its read routes. SKUs, RRPs and categories already saved are kept and still accepted.
 - **The Transaction API sender finishes its work and then stops by itself.** A sale logged before the upgrade and still
   waiting is sent, or recorded as failed with its reason after about a day, now also when no token is saved. Settings
   shows the Transaction API section only until none wait. See docs/DEPLOYMENT.md → "Retiring the Transaction API sender"
   before upgrading.
-- **For Personalisation Hub's set-up**: rename the Retail Admin menu link from Promo Performance to On your screens
+- **For Personalisation Hub's set-up**: rename the Retail Admin menu link from Promo Performance to Display Promotions
   (docs/PH-EMBED.md). The link's address does not change.
 - **The launch pharmacies are the five stores that signed up.** Beaumaris Pharmacy (VIC-MP-001), Aspendale Pharmacy
   (VIC-MP-002, new), Edithvale Pharmacy (VIC-MP-003, new), Ocean Grove Terrace Pharmacy (now VIC-MP-004) and the test
@@ -123,10 +125,6 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Fixed
 
-- **The Active / Inactive switch on a slow connection.** Choosing Edit while a switch on On your screens was still being
-  saved left the editor's Active switch on the old state; it now follows as soon as the save is answered. That answer also
-  no longer closes a three-dots menu opened meanwhile (`admin/js/editor.js`, `admin/js/overview.js`). The switch's
-  end-to-end test waits for the page instead of the server, and also runs with every admin API answer 150 ms late.
 - **`seed --reset` stopped with "Store code VIC-MP-004 is already used by …"** when VIC-MP-004 belonged to a pharmacy
   the seed did not make: Ocean Grove's move to it was refused with a warning, but `--reset` then still tried to give
   it that code. `--reset` now leaves Ocean Grove on its current code, with a warning, as a plain run does, and carries

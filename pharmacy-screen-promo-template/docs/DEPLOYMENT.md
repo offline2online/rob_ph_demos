@@ -197,7 +197,7 @@ campaign on for itself.
    Keep `${UniqueDeviceID}` as written. The URL is the same for every location and for portrait and landscape
    screens: the screen follows its own shape.
 3. **Playback duration**: 11 seconds (a local promo plays for 10).
-4. **Targeting**: the **Local promo** store segment. Save and activate. Its schedule here is the only one local promos have.
+4. **Targeting**: the **Local promo** store segment. Save and activate. Local promos have no other schedule than this campaign's.
 5. **Each location** turns it on or off in Retail Admin → Store Info → Store Segments.
 
 A location in the segment with no active local promo shows its branded Fallback, so switch a promo on before the segment.

@@ -75,7 +75,7 @@ test('every template has a card: a drawn preview, its name and code, and nothing
   // Local promo's own words are checked in its test below.
   const text = await page.evaluate(() => { const v = document.getElementById('tlView').cloneNode(true); v.querySelector('.tl-local').remove(); return v.textContent + document.getElementById('titlebar').innerText; });
   assert.doesNotMatch(text, /\bactive\b|inactive|playing|promotion|schedule|VIC-MP/i);
-  assert.equal(await page.locator('[role=switch]:visible, #ovView:visible').count(), 0);
+  assert.equal(await page.locator('[role=switch]:visible, #stView:visible').count(), 0);
   // The three dots: a built-in has no Delete.
   await card(page, 'Christmas').locator('.pf-dots').click();
   assert.deepEqual(await page.$$eval('.pf-menu:not([hidden]) [role=menuitem]', (b) => b.map((x) => x.lastChild.textContent)), ['Edit', 'Duplicate']);
@@ -302,7 +302,7 @@ test('a store user never reaches this page, or its API', async () => {
   await page.fill('#gateTokenIn', 'dev-store');
   await page.click('#gateToken button[type=submit]');
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready);
-  assert.deepEqual([await page.evaluate(() => window.pharmacyAdmin.view), await page.isHidden('#tlView')], ['overview', true]);
+  assert.deepEqual([await page.evaluate(() => window.pharmacyAdmin.view), await page.isHidden('#tlView')], ['store', true]);
   await ctx.close();
   const body = { name: 'X', promoId: 'x', from: 'seed-promotion-easter' };
   for (const [method, path] of [['POST', ''], ['PATCH', '/seed-promotion-easter'], ['DELETE', '/seed-promotion-easter']]) assert.equal((await api(method, `/api/admin/promotions${path}`, { token: 'dev-store', body })).status, 403, method);

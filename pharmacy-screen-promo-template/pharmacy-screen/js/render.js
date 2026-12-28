@@ -91,10 +91,6 @@ export const occasionFieldName = (beat, key) => (key === 'label' ? (beat.label &
 /** One occasion's default copy: {beats: [{label?, text}]}, a label only on the beats whose design has one. */
 export const defaultOccasion = (id) => ({ beats: occasionOf(id).beats.map((b) => (b.label ? { label: b.label.value, text: b.text } : { text: b.text })) });
 
-const MD = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-/** "15 Dec", for a "MM-DD". */
-export const fmtMonthDay = (md) => { const m = MD.exec(md || ''); return m ? `${+m[2]} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[1] - 1]}` : ''; };
-
 /** One occasion's copy ({beats}) with any missing line filled from its defaults. The Fallback's timings are fixed, so
  *  its beats never carry seconds. */
 export function occasionCopy(id, saved) {
@@ -121,7 +117,7 @@ export function occasionCopy(id, saved) {
 // "YYYY-MM-DD" (a date picker in the editor); its wording ("Wednesday 2nd December") is generated from it, so the
 // weekday always agrees with the date. The end date is wording only (caption line 2, the panel, the footer): it never
 // decides when the sale plays. Personalisation Hub's campaign schedules decide that, so promo=sale always plays this
-// template, before, on and after its end date (resolvePromotion). No promotion has a schedule of its own here.
+// template, before, on and after its end date (resolvePromotion). Nothing here has a schedule.
 export const SALE_TRANSITION = 0.65;
 export const SALE_MAX_BRANDS = 6;
 export const SALE_MAX_BRAND_LENGTH = 30;
@@ -388,12 +384,9 @@ export function resolvePromotion(config, store, promoId, opts = {}) {
   return { promo, promoId: promoIdOf(promo), template, base, content, ...(base === 'hours' ? { droppedHeadline } : {}) };
 }
 
-/**
- * What a promotion plays while its location's schedules keep it off (js/schedule.js): the location's branded Fallback,
- * with its own copy where it has some (store.fallback), so the screen is never blank.
- */
-export function fallbackPlay(store, play) {
-  return { promo: play.promo, promoId: play.promoId, template: BUILTIN_TEMPLATES.find((t) => t.occasion === FALLBACK_OCCASION), base: 'occasion', occasion: FALLBACK_OCCASION, offSchedule: true, content: occasionCopy(FALLBACK_OCCASION, store.fallback) };
+/** The location's branded Fallback, with its own copy where it has some (store.fallback): for when there is nothing to play. */
+export function fallbackPlay(store, promoId) {
+  return { promo: null, promoId, template: BUILTIN_TEMPLATES.find((t) => t.occasion === FALLBACK_OCCASION), base: 'occasion', occasion: FALLBACK_OCCASION, content: occasionCopy(FALLBACK_OCCASION, store.fallback) };
 }
 
 /** The scenes of a promotion and their durations in seconds. */
@@ -417,7 +410,7 @@ export function sequence(play) {
 /** promo=local-promo: the location's highest-priority active local promo, the one published for it; with none, its Fallback. */
 export function localPromoPlay(store) {
   const t = store.localPromo;
-  return t ? { ...ownPlay(t), promoId: LOCAL_PROMO_ID } : fallbackPlay(store, { promo: null, promoId: LOCAL_PROMO_ID });
+  return t ? { ...ownPlay(t), promoId: LOCAL_PROMO_ID } : fallbackPlay(store, LOCAL_PROMO_ID);
 }
 
 export function sceneName(play, i) {

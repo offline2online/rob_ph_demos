@@ -64,7 +64,7 @@ const { CSP_HEADER, screenCsp, editorCsp } = require("./csp");
 // Firebase Hosting site), "/admin" gets its slash, and a directory URL serves
 // its index.html (an S3 origin behind Origin Access Control has no index
 // documents of its own). The redirect keeps the query string, so the PH
-// Experience URL <site>?store=<code> lands on that store's On your screens.
+// Experience URL <site>?store=<code> lands on that store's Display Promotions.
 // CloudFront hands the query over parsed (and still URL-encoded), so it is
 // put back together here.
 const SITE_ROUTER = `function handler(event) {

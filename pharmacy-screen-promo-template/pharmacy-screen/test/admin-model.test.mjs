@@ -279,6 +279,12 @@ test('pharmacy view: storeFromQuery reads ?store= or ?storeCode=, normalised lik
   assert.equal(M.storeFromQuery('?code=abc&state=x'), null);
 });
 
+test('the store page: Morning, then Afternoon, and no other head office template', () => {
+  const ids = (list) => M.storePromotions(list.map((promoId) => ({ promoId }))).map((p) => p.promoId);
+  assert.deepEqual(ids(['afternoon', 'christmas', 'closed', 'morning', 'sale', 'morning-2']), ['morning', 'afternoon']);
+  assert.deepEqual([ids(['sale']), M.storePromotions(null)], [[], []]);
+});
+
 test('master template preview: ${Suburb}, ${StoreName} and ${Phone} show as written; a pharmacy is unchanged', async () => {
   const { rich, fill, applyStoreName } = await import('../js/tokens.js');
   const master = { id: '', isMaster: true, name: 'Master template', storeCode: '', content: {} };
@@ -419,19 +425,6 @@ test('the preview of a pharmacy with live data uses the store\'s own hours, thro
   assert.equal(sample.suburb, '');
   assert.deepEqual(live.sessions.filter((x) => x.day === 'mon').map((x) => [x.open, x.close]), [['08:30', '19:00']]);
   assert.deepEqual(sample.sessions.filter((x) => x.day === 'mon').map((x) => [x.open, x.close]), [['09:00', '17:30']]);
-});
-
-test('Active / Inactive switch: only Sales Promos, Morning, Afternoon and clones of them have one; Closed and the day templates do not', () => {
-  const templates = [{ id: 'custom-scenes', kind: 'promotion-scenes' }, { id: 'custom-hours', kind: 'opening-hours' }, { id: 'custom-sale', kind: 'sale' }];
-  const has = (templateId) => M.hasActiveSwitch({ id: 'x', name: 'Any name', templateId }, templates);
-  assert.equal(has(M.BUILTIN_SALE), true, 'Sales Promos');
-  assert.equal(has(M.BUILTIN_SCENES), true, 'Morning, Afternoon');
-  assert.equal(has('custom-scenes'), true, 'a clone of Morning');
-  assert.equal(has('custom-sale'), true, 'a clone of Sales Promos');
-  assert.equal(has(M.BUILTIN_HOURS), false, 'Closed');
-  assert.equal(has('custom-hours'), false, 'a clone of Closed');
-  assert.equal(has(M.occasionTemplateId('christmas')), false, 'Christmas');
-  assert.equal(M.hasActiveSwitch(null, templates), false);
 });
 
 // ── stored SKU, RRP and category (REQUIREMENTS.md item 42) ──────────────

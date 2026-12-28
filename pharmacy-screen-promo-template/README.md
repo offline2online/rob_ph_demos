@@ -9,8 +9,7 @@ The default promotions, in the editor's tab order: **Sales Promos** (`promo=sale
 wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and the six day templates, each its own promotion with its own code: Christmas (`christmas`), New
 Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`), Easter (`easter`) and Anzac Day
 (`anzac-day`). The campaign URL names exactly which one plays; Personalisation Hub's campaign schedules decide when.
-A promotion added beyond those can also have schedules of a pharmacy's own, which restrict when it
-plays on that pharmacy's screens ([docs/SCHEDULE-CONTRACT.md](docs/SCHEDULE-CONTRACT.md)).
+A location also makes its own **local promos** (`promo=local-promo`) and its own version of Morning and Afternoon.
 See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [pharmacy-screen/README.md](pharmacy-screen/README.md).
 
 ## Handover package
@@ -24,7 +23,6 @@ New here? **[START-HERE.md](START-HERE.md)** is one page: deploy to AWS in one c
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Architecture, prerequisites, install, PH token and rotation, registering screens and the campaign URL, upgrade, rollback, uninstall |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) + [.env.example](.env.example) | Every setting, deploy option, environment variable and query parameter |
 | [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) | The Location API request and fields used, a full sample, promo IDs, template tokens, config schema, error states |
-| [docs/SCHEDULE-CONTRACT.md](docs/SCHEDULE-CONTRACT.md), [docs/schedules.openapi.json](docs/schedules.openapi.json) | A location's schedules: the schedule object, endpoints, errors, time zone rules, and the hand-over to Personalisation Hub Core |
 | [docs/TEST-CHECKLIST.md](docs/TEST-CHECKLIST.md) | Our environment first, then miPharmacy sign-off |
 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | The admin editor: pharmacies, branding, promotions, service library, copy and timings, templates |
 | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) | Instructions for coding and deployment agents |
@@ -65,7 +63,7 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 | Admin | https://rob-ph-demos-pharmacy-screen.web.app/admin/ |
 | API | https://rob-ph-demos-pharmacy-screen.web.app/api (health check: `/api/health`) |
 
-The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's On your screens). The API is served through the same Hosting site, which rewrites:
+The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's page). The API is served through the same Hosting site, which rewrites:
 
 | Path | Function |
 |---|---|
@@ -230,7 +228,7 @@ After the first deploy:
 
 1. Sign-in is from Personalisation Hub ([docs/PH-EMBED.md](docs/PH-EMBED.md)): give the functions' service
    account `roles/iam.serviceAccountTokenCreator` on itself once, and have the HQ Admin (Pharmacy Promos) and
-   Retail Admin (On your screens, formerly Promo Performance) pages hand their session to the editor ("What PH's iframe pages must do").
+   Retail Admin (Display Promotions, formerly Promo Performance) pages hand their session to the editor ("What PH's iframe pages must do").
    An HQ Admin user with role `ADMIN` is then an administrator, and a Retail Admin user is a store user for
    their own store; there is no role to grant by hand.
 2. The Firebase sign-in is the fallback while `PS_ADMIN_AUTH=ph+firebase`, for opening the editor where the PH page hands no session over: turn on Google sign-in once if it is off (Firebase console → Authentication → Sign-in method → Google; the deploy warns when it is), sign in at the admin URL once (it shows "Admin role required"), grant yourself the admin role with `cd pharmacy-screen/config-api && npm install && node scripts/set-admin-claim.js --project rob-ph-demos --email <your sign-in address>`, then sign out and in again to pick it up.

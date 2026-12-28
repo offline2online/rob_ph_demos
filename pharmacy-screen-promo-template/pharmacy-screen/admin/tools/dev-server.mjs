@@ -8,7 +8,7 @@
 // Sales still waiting in the outbox are sent to a mock PH Transaction API at https://transactions.dev.local (config-api/src/transaction-api.js),
 // in memory: any token of 8+ characters except "refused-token" is accepted; transactionApi.down = true answers 503.
 // Sign-in is a pasted access token: "dev-admin" (admin), "dev-viewer" (signed in, not an admin) or "dev-store"
-// (a store user for VIC-MP-004, as from Retail Admin: On your screens first).
+// (a store user for VIC-MP-004, as from Retail Admin: the store's own page).
 //
 // startDevServer({ phEmbed: true }) (or `node admin/tools/dev-server.mjs 8790 ph`) runs the editor as it runs
 // inside Personalisation Hub instead (auth.mode 'ph', docs/PH-EMBED.md), with a stand-in for each outside part:
@@ -17,8 +17,6 @@
 //       http://localhost:<port> (the PH origin here); the editor itself is framed from http://127.0.0.1:<port>.
 //   a mock PH auth API (the proxy's upstream) that knows the tokens in PH_TOKENS below
 //   /__identity   stands in for Identity Toolkit: swaps the server's session token for a bearer token
-// PS_PH_CORE_SCHEDULES=mock (or startDevServer({ phCoreSchedules: 'mock' })) turns on the mock Personalisation Hub Core
-// schedule provider, and with it the Schedules section's Managed by drop-down.
 // Data is lost when it stops.
 //
 //   node admin/tools/dev-server.mjs [port]     ->  http://localhost:8790/admin/
@@ -54,7 +52,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const USERS = {
   'dev-admin': { uid: 'dev-admin', email: 'admin@example.com', admin: true },
   'dev-viewer': { uid: 'dev-viewer', email: 'viewer@example.com', admin: false },
-  // A store user for one pharmacy, as a Retail Admin session makes one (lands on On your screens).
+  // A store user for one pharmacy, as a Retail Admin session makes one (lands on the store's page).
   'dev-store': { uid: 'dev-store', email: 'store@example.com', admin: false, stores: ['VIC-MP-004'] },
 };
 const DEV_CONFIG = `export default { apiBase: '', screenPage: '', auth: { mode: 'token' } };\n`;
@@ -107,7 +105,7 @@ async function devLaunch() {
 export const DEV_DEVICES = { beaumaris: '6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece', newStore: 'DEVICE-VIC-MP-006' };
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true, phCoreSchedules = process.env.PS_PH_CORE_SCHEDULES || '', apiDelayMs = +process.env.PS_DEV_API_DELAY_MS || 0 } = {}) {
+export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true, apiDelayMs = +process.env.PS_DEV_API_DELAY_MS || 0 } = {}) {
   const logLines = [];
   const log = (level, msg) => { logLines.push(`[config-api] [${level}] ${msg}`); if (!quiet) console.error(`[${level}] ${msg}`); };
   const store = createMemoryStore();
@@ -158,7 +156,7 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
       return { transaction_id: t.transaction_id, event_id: id, success: true };
     }) });
   };
-  const configApi = createConfigApi({ store, blobs, auth: { kind: 'dev', identify: whoIs }, log, video: videoConfig, phCoreSchedules, transactionApi: {
+  const configApi = createConfigApi({ store, blobs, auth: { kind: 'dev', identify: whoIs }, log, video: videoConfig, transactionApi: {
     secretStore: txSecrets.createEnvelopeSecretStore({ kms: txSecrets.localKmsProvider({ keyBase64: crypto.randomBytes(32).toString('base64'), env: {} }) }),
     defaultBaseUrl: 'https://transactions.dev.local',
     allowedHosts: ['transactions.dev.local'],

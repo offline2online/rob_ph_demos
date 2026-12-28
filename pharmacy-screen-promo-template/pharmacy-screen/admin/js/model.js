@@ -3,7 +3,7 @@
 // The editor works on the config API's records (config-api/README.md → "Data model"):
 //   pharmacy  {id, storeCode, name, businessType? (none: pharmacy), colours {primary, accent}, logo {url} | null, content {<promotion record id>: {...}},
 //              detached? {<promotion record id>: [master section id, …]}, tokens? {<token name>: text}, version}
-//   promotion {id, name, promoId, templateId, schedule? {type 'annual', from 'MM-DD', to 'MM-DD'}, master? {...}, typeMasters? {<business type id>: {...}}, version}
+//   promotion {id, name, promoId, templateId, master? {...}, typeMasters? {<business type id>: {...}}, version}
 //   template  {id, name, kind 'promotion-scenes' | 'opening-hours' | 'occasion' | 'sale', occasion?, builtIn, html, css, backgrounds {portrait, landscape}}
 //   service   {id, businessType, label, icon, category, headline, accent, line1, line2, offeredBy [store codes]}
 // and maps them to the shape the shared render engine (../js/render.js) takes, so the live preview draws
@@ -436,10 +436,6 @@ export function previewDataLabel({ live = null, master = false, hasDevice = fals
   return { live: false, label: 'Sample opening hours', tip: `${sample}${how} Each screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the promotion plays.` };
 }
 
-// A location's own schedules (js/schedules.js) are for any promotion but the standard ones, which Personalisation
-// Hub Core schedules (config-api/src/schedules/contract.js canHaveSchedules refuses them too).
-const STANDARD_PROMO_IDS = ['sale', 'morning', 'afternoon', 'closed'];
-export const canHaveSchedules = (p) => !!p && !STANDARD_PROMO_IDS.includes(p.promoId) && !occasionOfTemplate(p.templateId);
 /** A code suggested from a name: "Mother's Day" -> mothers-day. */
 export const slug = (v) => String(v || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
@@ -454,6 +450,11 @@ export function codeError(code, promotions) {
 }
 
 export const normStoreCode = (v) => String(v || '').toUpperCase().replace(/\s+/g, '');
+
+/** The head office templates a location edits its own version of, in the store's page (config-api/src/service.js
+ *  STORE_USER_PROMO_IDS refuses a store user any other). */
+const STORE_PROMO_IDS = ['morning', 'afternoon'];
+export const storePromotions = (promotions) => STORE_PROMO_IDS.map((id) => (promotions || []).find((p) => p.promoId === id)).filter(Boolean);
 
 /** The store code an `admin/?store=<code>` (or `?storeCode=<code>`) link opens the editor locked to (the pharmacy
  *  view), normalised like a typed store code; `store` wins if both are set. Null when the link has neither. */
@@ -617,35 +618,3 @@ export function setToken(ph, name, value) {
   if (v.trim()) all[name] = v; else delete all[name];
   return all;
 }
-
-// ── Active / Inactive (On your screens and the editor, REQUIREMENTS.md items 37 and 47) ──
-/**
- * Whether pharmacy `ph` says promotion `p` is running on its screens: {active, since}. What the pharmacy set
- * (`promotionStates`, written only by the config API's state endpoint), else Active, except a promotion created with
- * `startsInactive` (one an administrator added after Active / Inactive shipped), which starts Inactive. `since` is
- * when the pharmacy last changed it, or null if it never has.
- */
-export function promotionState(ph, p) {
-  const s = ph && ph.promotionStates && p && ph.promotionStates[p.id];
-  if (s && typeof s.active === 'boolean') return { active: s.active, since: s.since || null };
-  return { active: !(p && p.startsInactive === true), since: null };
-}
-/**
- * Whether promotion `p` has an Active / Inactive switch: only the promotions that promote something, Sales Promos
- * (the sale template) and those on the promotion-scenes template (Morning, Afternoon and any clone of them). Closed
- * and the day templates promote nothing, so they have none, and their state counts for nothing.
- */
-export function hasActiveSwitch(p, templates = []) {
-  if (!p) return false;
-  const base = baseOfTemplate(templates, p.templateId);
-  return base === 'scenes' || base === 'sale';
-}
-/** "3 Dec 2026" for a state's `since` (an ISO time), in the viewer's time zone; '' for none. */
-export function sinceText(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-/** The orientations a promotion plays in. Every template draws both; the screen's own shape picks one. */
-export const orientationsOf = (p) => (p ? ['portrait', 'landscape'] : []);

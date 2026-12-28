@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { fmtMonthDay, occasionCopy, storeModel, resolvePromotion, fallbackPlay, sequence, ScreenError, OCCASION_IDS } from '../js/render.js';
+import { occasionCopy, storeModel, resolvePromotion, sequence, ScreenError, OCCASION_IDS } from '../js/render.js';
 import { storeDate, parseTestDate } from '../js/hours.js';
 import { fromPublishedConfig } from '../js/live-data.js';
 
@@ -51,14 +51,13 @@ test('the store\'s date in its time zone, and the date= test parameter', () => {
   assert.deepEqual(parseTestDate('1-26', 2027), { y: 2027, m: 1, d: 26 });
   assert.equal(parseTestDate('2027-02-30'), null);
   assert.equal(parseTestDate('soon', 2027), null);
-  assert.equal(fmtMonthDay('12-15'), '15 Dec');
 });
 
 test('the Fallback: never empty, exactly 7 s in three beats, the location\'s own or its business type\'s copy', () => {
   const texts = (ph) => {
     const cfg = publish(ph), store = storeModel(campaign('VIC-MP-001'), cfg);
-    const play = fallbackPlay(store, resolvePromotion(cfg, store, 'christmas'));
-    assert.deepEqual([play.base, play.occasion, play.offSchedule], ['occasion', 'fallback', true]);
+    const play = resolvePromotion(cfg, store, 'local-promo'); // no local promo is active;
+    assert.deepEqual([play.base, play.occasion], ['occasion', 'fallback']);
     assert.deepEqual(sequence(play).map((x) => x.t), [2, 3, 2]);
     return play.content.beats.map((b) => b.text);
   };

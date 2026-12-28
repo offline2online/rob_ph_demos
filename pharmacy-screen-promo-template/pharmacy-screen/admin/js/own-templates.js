@@ -1,23 +1,34 @@
-// The templates a location makes itself (REQUIREMENTS.md item 48, docs/USER-GUIDE.md → "Your templates"): the list with
-// New template and, under three dots, Edit, Rename, Duplicate and Delete; and the form that fills one in. The page's own
-// preview shows the template being filled in as it is, saved or not (editor.js asks for play()).
+// A location's local promos, the templates it makes itself (REQUIREMENTS.md items 48, 50 and 52, docs/USER-GUIDE.md →
+// "Local promos"): the list in priority order, with the Active / Inactive switch, the order (dragging, or Move up and Move
+// down) and Edit, Duplicate, Rename and Delete under three dots; New local promo; and the form that fills one in. The
+// page's own preview shows the one being filled in as it is, saved or not (editor.js asks for play()).
 //
-//   createOwnTemplates({ card, form, api, info, services, onChange }) -> { refresh, reset, leave, open, play, saved }
+//   createOwnTemplates({ card, form, api, info, services, store, onChange }) -> { refresh, redraw, reset, leave, open, play, saved }
 //
-// info(): null for nothing to show (the master template, an unsaved location), else {pharmacyId, primary}.
+// info(): null for nothing to show (the master template, an unsaved location), else {pharmacyId}.
 // services(): the service library of the location's business type, grouped: [{category, services}].
-// onChange(what): 'draft' when the template on the preview changed, 'effect' when a text effect or its order did (the
-// preview plays again from the start), 'open' when the form opened or closed.
+// store(): the location as the render engine reads it (js/render.js storeModel), for the list's previews.
+// onChange(what): 'draft' when the one on the preview changed, 'effect' when a text effect or its order did (the preview
+// plays again from the start), 'open' when the form opened or closed.
 // The layouts, their text blocks and limits come from the server with the list, which decides what may be saved.
+//
+// A switch or a new order shows at once and is saved in turn, one write after another. When the server refuses one, the
+// list is read again, so it shows what is saved, with a message.
 
 import { esc } from '../../js/tokens.js';
+import { saleFooter, saleDatePassed, saleValue, cleanYmd, SALE_MAX_BRANDS, SALE_MAX_BRAND_LENGTH } from '../../js/render.js';
 import { ownPlay, ownImageBox, coverRect, cropView, cropFor, EFFECTS, blockSequence } from '../../js/own-templates.js';
 import { pt, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import { prepareImage } from './image-prep.js';
+import { createMenus, menuHtml } from './menus.js';
+import { drawThumb } from './thumb.js';
 
 const SIDES = [['portrait', 'Portrait', 'stay_current_portrait'], ['landscape', 'Landscape', 'stay_current_landscape']];
-const LAYOUT_ICON = { 'full-image': 'image', 'image-headline': 'art_track', 'service-spotlight': 'medical_services' };
+const LAYOUT_ICON = { 'full-image': 'image', 'image-headline': 'art_track', 'service-spotlight': 'medical_services', 'sales-promo': 'sell' };
+const iconOf = (t) => LAYOUT_ICON[t.design.layout] || 'dashboard';
+/** What a new Sales promo starts with: the design's own words, and nothing about whose sale it is, how much or until when. */
+const newSale = () => ({ headline1: 'BIG BRAND', headline2: 'SALE', brands: [''], lead: 'UP TO', value: null, suffix: 'OFF', caption: '', endDate: '', panelLabel: 'SALE FINISHES' });
 const MAX_ZOOM = 4;
 const clone = (v) => JSON.parse(JSON.stringify(v));
 /** A copy of a design with every text block's effect and order written out (a template saved before effects has neither). */
@@ -27,21 +38,23 @@ function withEffects(design) {
   return d;
 }
 
-export function createOwnTemplates({ card, form, api, info, services, onChange }) {
-  const L = { key: '', data: null, error: '' };
+export function createOwnTemplates({ card, form, api, info, services, store, onChange }) {
+  const L = { key: '', data: null, error: '' }; // data: the server's list, with changes still being saved in it
   let seq = 0;
   let E = null; // the form: {pharmacyId, id, version, active, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
   const $ = (id) => document.getElementById(id);
 
-  card.innerHTML = `<div class="sc-head"><h2 class="sect" id="owH">Your templates <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your templates" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Templates made for this location only, highest priority first. The first Active one plays when Personalisation Hub plays the Local promo campaign, and saving it changes the screen. A new one is Inactive. Each plays for 10 seconds.</span></span></h2>
-      <button type="button" id="owNew"><span class="ms">add</span>New template</button></div>
+  card.innerHTML = `<div class="sc-head"><h2 class="sect" id="owH">Local promos <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About local promos" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Promos made for this location only, highest priority first. The Active one nearest the top plays first. Your screens show it only while your Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments. Personalisation Hub then decides when it plays. Each lasts 10 seconds.</span></span></h2>
+      <button type="button" class="primary" id="owNew"><span class="ms">add</span>New local promo</button></div>
     <span class="hint" id="owCount" role="status"></span>
+    <div class="ow-empty" id="owEmpty" hidden><span class="ms" aria-hidden="true">campaign</span><b>No local promos yet</b><span class="hint">Make one from a photo, a service or a sale.</span></div>
     <div class="pf-own ow-list" id="owList" hidden></div>
     <span class="hint err" id="owErr" role="alert" hidden></span>
-    <dialog id="owPick" class="sc-dlg" aria-labelledby="owPickT"><div class="dlg-h"><h2 id="owPickT">New template</h2></div>
+    <span class="pf-sr" id="owLive" aria-live="polite"></span>
+    <dialog id="owPick" class="sc-dlg" aria-labelledby="owPickT"><div class="dlg-h"><h2 id="owPickT">New local promo</h2></div>
       <div class="dlg-b" id="owLayouts" role="group" aria-label="Pick a layout"></div>
       <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button></div></dialog>
-    <dialog id="owName" class="sc-dlg" aria-labelledby="owNameT"><form id="owNameForm" novalidate><div class="dlg-h"><h2 id="owNameT">Rename template</h2></div>
+    <dialog id="owName" class="sc-dlg" aria-labelledby="owNameT"><form id="owNameForm" novalidate><div class="dlg-h"><h2 id="owNameT">Rename local promo</h2></div>
       <div class="dlg-b"><label class="f"><span><i class="req">*</i> Name</span><input id="owNameIn" maxlength="80" autocomplete="off"></label><span class="hint err" id="owNameErr" role="alert" hidden></span></div>
       <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="owNameOk">Rename</button></div></form></dialog>
     <dialog id="owDel" class="sc-dlg" aria-labelledby="owDelT"><div class="dlg-h"><h2 id="owDelT"></h2></div>
@@ -50,7 +63,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   // Outside the form, which is hidden while Settings is open.
   const guard = document.createElement('dialog');
   guard.id = 'owLeave'; guard.className = 'sc-dlg'; guard.setAttribute('aria-labelledby', 'owLeaveT');
-  guard.innerHTML = `<div class="dlg-h"><h2 id="owLeaveT">Discard your changes?</h2></div><div class="dlg-b"><span>This template has changes that are not saved.</span></div>
+  guard.innerHTML = `<div class="dlg-h"><h2 id="owLeaveT">Discard your changes?</h2></div><div class="dlg-b"><span>This local promo has changes that are not saved.</span></div>
     <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Keep editing</button><button type="button" class="primary danger" id="owLeaveOk">Discard</button></div>`;
   document.body.append(guard);
   for (const d of [...card.querySelectorAll('dialog'), guard]) d.querySelector('[data-close]').onclick = () => d.close();
@@ -60,90 +73,174 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   const here = (key) => key === L.key && !!info();
 
   // ── the list ─────────────────────────────────────────────────────────
+  const menus = createMenus(card);
+  const shown = () => (L.data ? L.data.templates : []);
+  let html = '', drag = null; // drag: the row being moved, {id, row, y, to}
+  function rowHtml(t, i, list, first, full) {
+    const nm = esc(t.name), kind = esc(layoutOf(t.design.layout).name);
+    return `<div class="ow-row" data-id="${esc(t.id)}" role="listitem" aria-label="Priority ${i + 1}: ${nm}">
+        <span class="ow-drag" title="Drag to change the order" aria-hidden="true"><span class="ms">drag_indicator</span></span>
+        <span class="ow-no" aria-hidden="true">${i + 1}</span>
+        <div class="thumb" aria-hidden="true"></div>
+        <div class="ow-tx"><button type="button" class="ow-open" data-act="edit"><span class="ow-nm">${nm}</span></button>
+          <span class="ow-sub"><span class="hint">${kind}</span>${t === first ? '<span class="pill ow-first">Plays first</span>' : ''}</span></div>
+        <button type="button" role="switch" class="pr-switch" aria-checked="${t.active === true}" aria-label="${nm} active"><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${t.active ? 'Active' : 'Inactive'}</span></button>
+        ${menuHtml(`owm-${esc(t.id)}`, `More actions for ${nm}`, [['edit', 'edit_square', 'Edit'], ['duplicate', 'content_copy', 'Duplicate', full], ['rename', 'edit_note', 'Rename'], ['up', 'arrow_upward', 'Move up', !i], ['down', 'arrow_downward', 'Move down', i === list.length - 1], ['delete', 'delete', 'Delete']])}
+      </div>`;
+  }
   function draw() {
     const i = info(), d = L.data;
     card.hidden = !i || !!E;
     form.hidden = !i || !E;
-    if (!i) return;
-    closeMenu();
-    const n = d ? d.templates.length : 0;
-    $('owNew').disabled = !d || n >= d.limit;
-    $('owNew').title = d && n >= d.limit ? `You have ${d.limit} templates, the most a location can have. Delete one to make room.` : '';
-    $('owCount').innerHTML = d ? (n ? `<b>${n}</b> of ${d.limit} templates` : 'No templates yet.') : L.error ? '' : 'Loading…';
+    if (!i || drag) return; // a row being moved is drawn when it is let go
+    const list = shown(), n = list.length, full = !!d && n >= d.limit;
+    const empty = !!d && !n;
+    $('owEmpty').hidden = !empty;
+    (empty ? $('owEmpty') : card.querySelector('.sc-head')).append($('owNew')); // one button, where it is looked for
+    $('owNew').hidden = !d;
+    $('owNew').disabled = !d || full;
+    $('owCount').hidden = empty || (!d && !!L.error);
+    $('owCount').innerHTML = d ? `<b>${n}</b> of ${d.limit} local promos${full ? '. Delete one to make room for another.' : ''}` : 'Loading…';
     say($('owErr'), L.error);
     $('owList').hidden = !n;
-    $('owList').innerHTML = !d ? '' : d.templates.map((t) => `<div class="ow-row" data-id="${esc(t.id)}">
-        <button type="button" class="ow-open" data-act="edit"><span class="ms" aria-hidden="true">${LAYOUT_ICON[t.design.layout] || 'dashboard'}</span><span class="ow-nm">${esc(t.name)}</span></button>
-        <span class="hint">${esc(layoutOf(t.design.layout).name)}</span><span class="pill">${t.active ? 'Active' : 'Inactive'}</span>
-        <div class="pf-more"><button type="button" class="pf-dots" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(t.name)}" title="More actions"><span class="ms">more_horiz</span></button>
-          <div class="pf-menu" role="menu" hidden>${[['edit', 'edit_square', 'Edit'], ['rename', 'edit_note', 'Rename'], ['duplicate', 'content_copy', 'Duplicate'], ['delete', 'delete', 'Delete']].map(([act, icon, label]) => `<button type="button" role="menuitem" data-act="${act}"${act === 'duplicate' && n >= d.limit ? ' disabled' : ''}><span class="ms">${icon}</span>${label}</button>`).join('')}</div></div>
-      </div>`).join('');
+    const next = list.map((t, at) => rowHtml(t, at, list, list.find((x) => x.active), full)).join('');
+    if (next !== html) {
+      // Redrawn: the previews move with their rows, and the focus stays on the control it was on.
+      const was = document.activeElement && $('owList').contains(document.activeElement) ? document.activeElement : null;
+      const back = was && [was.closest('.ow-row').dataset.id, was.closest('.pf-more') ? '.pf-dots' : was.matches('.pr-switch') ? '.pr-switch' : '.ow-open'];
+      const thumbs = new Map([...$('owList').querySelectorAll('.ow-row')].map((r) => [r.dataset.id, r.querySelector('.thumb')]));
+      menus.close();
+      $('owList').innerHTML = html = next;
+      for (const r of $('owList').children) { const t = thumbs.get(r.dataset.id); if (t) r.querySelector('.thumb').replaceWith(t); }
+      const row = back && rowOf(back[0]);
+      if (row) row.querySelector(back[1]).focus({ preventScroll: true });
+    }
+    if (!card.offsetParent) return; // drawn while its page is hidden: redraw() when it shows
+    const s = n ? store() : null;
+    for (const t of list) {
+      drawThumb(rowOf(t.id).querySelector('.thumb'), { icon: iconOf(t), key: JSON.stringify([t.design, s && [s.name, s.suburb, s.phone, s.state, s.brand, s.logo, s.tokens], fonts]),
+        store: () => s, play: () => ownPlay(t) });
+    }
   }
+  const rowOf = (id) => $('owList').querySelector(`.ow-row[data-id="${CSS.escape(id)}"]`);
+  // Copy is fitted in the screen's own fonts: drawn again once they are in.
+  let fonts = 0;
+  document.fonts.addEventListener('loadingdone', () => { fonts++; if (!card.hidden) draw(); });
 
   /** Load the location on screen; `force` reads it again. */
   async function refresh(force = false) {
     const i = info(), key = i ? i.pharmacyId : '';
     if (key === L.key && !force) { draw(); return; }
-    const n = ++seq;
     if (key !== L.key) Object.assign(L, { key, data: null, error: '' });
     draw();
-    if (!i) return;
+    if (i) await read(key);
+  }
+  /** Read the list. An answer that something changed after, here or by opening another location, is dropped. */
+  async function read(key, message = '') {
+    const n = ++seq;
     try {
       const d = await api.listOwnTemplates(key);
-      if (n !== seq) return;
-      L.data = d; L.error = '';
+      if (n !== seq || writing) return;
+      L.data = d; L.error = message;
     } catch (e) {
-      if (n !== seq) return;
-      L.error = e.message;
+      if (n !== seq || writing) return;
+      L.error = message || e.message;
     }
     draw();
   }
 
-  let menu = null; // {btn, list}
-  function closeMenu(focus) {
-    if (!menu) return;
-    const { btn, list } = menu;
-    menu = null; list.hidden = true; btn.setAttribute('aria-expanded', 'false');
-    if (focus) btn.focus();
+  // ── the switch and the order ─────────────────────────────────────────
+  let chain = Promise.resolve(), writing = 0, refused = '';
+  /** Show a change at once and save it after the ones before it. failed: what to say when the server refuses it. */
+  function change(run, failed, done) {
+    const key = L.key;
+    seq++; // a read under way is older than this
+    L.error = '';
+    writing++;
+    draw();
+    chain = chain.then(async () => {
+      let message = '';
+      try { await run(key); } catch (e) { message = `${failed} ${e.message || ''}`.trim(); }
+      writing--;
+      if (!here(key)) { refused = ''; return; }
+      if (message) refused = message; else announce(done);
+      if (writing || !refused) return;
+      const why = refused;
+      refused = '';
+      await read(key, why); // back to what is saved
+    });
   }
-  document.addEventListener('click', (e) => { if (menu && !menu.btn.parentElement.contains(e.target)) closeMenu(); });
-  card.addEventListener('keydown', (e) => {
-    if (!menu) return;
-    if (e.key === 'Escape') { e.preventDefault(); closeMenu(true); }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+  function announce(message) { $('owLive').textContent = ''; setTimeout(() => { $('owLive').textContent = message; }, 30); }
+  function setState(t, active) {
+    L.data.templates = shown().map((x) => (x === t ? { ...t, active } : x));
+    change((key) => api.setOwnTemplateState(key, t.id, active), `${t.name} was not switched ${active ? 'on' : 'off'}.`, `${t.name} is ${active ? 'Active' : 'Inactive'}.`);
+  }
+  /** Put a promo at place `to` (0 is the highest priority). */
+  function move(id, to) {
+    const list = [...shown()], at = list.findIndex((x) => x.id === id);
+    if (at < 0 || to < 0 || to >= list.length || to === at) return;
+    const [t] = list.splice(at, 1);
+    list.splice(to, 0, t);
+    L.data.templates = list;
+    // The order as it is when its turn comes: a copy made meanwhile is in it.
+    change((key) => api.orderOwnTemplates(key, shown().map((x) => x.id)), 'The new order was not saved.', `${t.name} is now priority ${to + 1}.`);
+  }
+  $('owList').addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.ow-drag') || e.button || shown().length < 2) return;
     e.preventDefault();
-    const items = [...menu.list.querySelectorAll('button:not([disabled])')], at = items.indexOf(document.activeElement);
-    items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
+    menus.close();
+    const row = e.target.closest('.ow-row');
+    drag = { id: row.dataset.id, row, y: e.clientY, to: -1 };
+    row.setPointerCapture(e.pointerId);
+    row.classList.add('dragging');
   });
+  $('owList').addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    drag.row.style.transform = `translateY(${e.clientY - drag.y}px)`;
+    const others = [...$('owList').children].filter((r) => r !== drag.row);
+    const at = others.findIndex((r) => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+    drag.to = at < 0 ? others.length : at;
+    others.forEach((r, i) => { r.classList.toggle('before', i === drag.to); r.classList.toggle('after', drag.to === others.length && i === others.length - 1); });
+  });
+  const drop = (keep) => {
+    if (!drag) return;
+    const { id, row, to } = drag;
+    drag = null;
+    row.classList.remove('dragging'); row.style.transform = '';
+    for (const r of $('owList').children) r.classList.remove('before', 'after');
+    if (keep && to >= 0) move(id, to);
+    draw();
+  };
+  $('owList').addEventListener('pointerup', () => drop(true));
+  $('owList').addEventListener('pointercancel', () => drop(false));
+  document.addEventListener('keydown', (e) => { if (drag && e.key === 'Escape') drop(false); });
+
   $('owList').onclick = (e) => {
-    const row = e.target.closest('.ow-row'), dots = e.target.closest('.pf-dots'), act = e.target.closest('[data-act]');
-    if (!row) return;
-    if (dots) {
-      const same = menu && menu.btn === dots;
-      closeMenu();
-      if (!same) { menu = { btn: dots, list: dots.nextElementSibling }; menu.list.hidden = false; dots.setAttribute('aria-expanded', 'true'); menu.list.firstElementChild.focus(); }
-      return;
-    }
-    const t = act && L.data.templates.find((x) => x.id === row.dataset.id);
-    if (!t) return;
-    closeMenu();
-    ({ edit: () => start(t), rename: () => askName(t), duplicate: () => duplicate(t), delete: () => askDelete(t) })[act.dataset.act]();
+    const row = e.target.closest('.ow-row'), act = e.target.closest('[data-act]'), sw = e.target.closest('.pr-switch');
+    const at = row ? shown().findIndex((x) => x.id === row.dataset.id) : -1, t = shown()[at];
+    if (!t || !(act || sw)) return;
+    if (sw) { setState(t, !t.active); return; }
+    menus.close(true);
+    ({ edit: () => start(t), rename: () => askName(t), duplicate: () => duplicate(t), delete: () => askDelete(t), up: () => move(t.id, at - 1), down: () => move(t.id, at + 1) })[act.dataset.act]();
   };
 
   /** Take a saved template into the list. */
   function take(t) {
+    seq++;
     const at = L.data.templates.findIndex((x) => x.id === t.id);
     if (at < 0) L.data.templates.push(t); else L.data.templates[at] = t;
   }
 
-  async function duplicate(t) {
+  function duplicate(t) {
     const key = L.key;
-    try {
-      const copy = await api.duplicateOwnTemplate(key, t.id);
-      if (!here(key)) return;
-      take(copy); L.error = '';
-    } catch (e) { if (here(key)) L.error = e.message; }
-    draw();
+    chain = chain.then(async () => { // after the switches and orders before it
+      try {
+        const copy = await api.duplicateOwnTemplate(key, t.id);
+        if (!here(key)) return;
+        take(copy); L.error = '';
+      } catch (e) { if (here(key)) L.error = e.message; }
+      draw();
+    });
   }
 
   /** A dialog's one action: the button waits for it, the dialog closes when it worked, and says why when it did not. */
@@ -152,6 +249,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     const key = L.key;
     button.disabled = true;
     try {
+      await chain;
       const done = await run(key);
       if (here(key)) { done(); L.error = ''; }
       dialog.close();
@@ -180,7 +278,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     if (!b) return;
     $('owPick').close();
     const l = layoutOf(b.dataset.l);
-    start({ id: null, name: '', design: { layout: l.id, showLogo: true, images: { portrait: null, landscape: null }, ...(l.service ? { service: null } : {}), text: Object.fromEntries(l.blocks.map((x) => [x.id, { text: '' }])) } });
+    start({ id: null, name: '', design: { layout: l.id, showLogo: true, images: { portrait: null, landscape: null }, ...(l.service ? { service: null } : {}), ...(l.sale ? { sale: newSale() } : {}), text: Object.fromEntries(l.blocks.map((x) => [x.id, { text: '' }])) } });
   };
 
   // ── the form ─────────────────────────────────────────────────────────
@@ -204,8 +302,8 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     E = null;
     closePicker();
     form.innerHTML = '';
+    onChange('open'); // before the list is drawn: the page it is on may have been hidden
     draw();
-    onChange('open');
     if (!focus) return;
     const row = id && card.querySelector(`.ow-row[data-id="${CSS.escape(id)}"] .ow-open`);
     (row || $('owNew')).focus();
@@ -247,12 +345,13 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   function drawForm() {
     const l = layoutOf(E.design.layout), d = E.design;
     const svc = l.service ? serviceField() : '';
-    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>Your templates</button><span class="pill">${E.active ? 'Active' : 'Inactive'}</span></div>
+    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>Local promos</button><span class="pill">${E.active ? 'Active' : 'Inactive'}</span></div>
       <div class="sect"><span>${esc(l.name)}</span></div>
       <label class="f"><span><i class="req">*</i> Name</span><input id="owfName" maxlength="80" autocomplete="off" value="${esc(E.name)}"></label>
       ${svc}
-      <div class="slot"><div class="slot-h">${l.image === 'required' ? 'Image' : 'Image (optional)'} <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About images" aria-describedby="owfImgTip">info</span><span class="infotip" id="owfImgTip" role="tooltip">PNG, JPEG or WebP, up to 20 MB. Add one for each way your screens hang. With only one, the other shows it whole over a blurred background. Drag an image to choose the part that shows.</span></span></div>
-        <div class="ow-sides">${SIDES.map(([o]) => `<div class="ow-side" id="owfS-${o}"></div>`).join('')}</div></div>
+      ${l.sale ? saleFields() : ''}
+      ${l.image === 'none' ? '' : `<div class="slot"><div class="slot-h">${l.image === 'required' ? 'Image' : 'Image (optional)'} <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About images" aria-describedby="owfImgTip">info</span><span class="infotip" id="owfImgTip" role="tooltip">PNG, JPEG or WebP, up to 20 MB. Add one for each way your screens hang. With only one, the other shows it whole over a blurred background. Drag an image to choose the part that shows.</span></span></div>
+        <div class="ow-sides">${SIDES.map(([o]) => `<div class="ow-side" id="owfS-${o}"></div>`).join('')}</div></div>`}
       ${l.logoOptional ? `<label class="chk"><input type="checkbox" id="owfLogo" ${d.showLogo !== false ? 'checked' : ''}>Show logo</label>` : ''}
       ${l.blocks.length ? `<div class="stack">${l.blocks.map((b) => `<div class="ow-block">${pt(`owf-${b.id}`, `${b.required ? '<i class="req">*</i> ' : ''}${esc(b.label)}`, d.text[b.id].text)}
         <div class="ow-fx"><label class="f"><span>Effect</span><select id="owfFx-${b.id}" aria-label="${esc(b.label)} effect">${EFFECTS.map((x) => `<option value="${x.id}">${x.name}</option>`).join('')}</select></label>
@@ -271,7 +370,9 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     }
     drawEffects();
     if (l.service) bindService(l);
-    drawSides(); drawBar();
+    if (l.sale) bindSale(l.sale);
+    if (l.image !== 'none') drawSides();
+    drawBar();
     $('owfCancel').onclick = async () => {
       if (!(await leave())) return;
       const [name, design] = JSON.parse(E.base);
@@ -306,6 +407,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
     const body = { name: at.name, design: at.design }, sent = stateOf();
     at.saving = true; say($('owfErr'), ''); drawBar();
     try {
+      await chain; // a switch just before: the answer below has it
       const t = at.id ? await api.updateOwnTemplate(at.pharmacyId, at.id, body, at.version) : await api.createOwnTemplate(at.pharmacyId, body);
       if (L.key === at.pharmacyId) take(t);
       Object.assign(at, { id: t.id, version: t.version, active: t.active, saving: false });
@@ -340,6 +442,53 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
       $('owfSvc').focus();
     };
     $('owfIcon').onclick = (e) => { e.stopPropagation(); openPicker($('owfIcon'), d.service.icon, (icon) => { d.service = { ...d.service, icon }; drawForm(); changed(); $('owfIcon').focus(); }); };
+  }
+
+  // ── the sale (Sales promo) ───────────────────────────────────────────
+  function saleFields() {
+    const c = E.design.sale, n = c.brands.length, own = !!(c.footer && c.footer.custom), foot = saleFooter(shownSale(c));
+    const star = '<i class="req">*</i> ';
+    return `<div class="slot"><div class="slot-h">The brands</div><div class="stack">
+        <div class="grid2">${pt('owsHeadline1', `${star}Headline line 1`, c.headline1)}${pt('owsHeadline2', 'Headline line 2', c.headline2)}</div>
+        <div class="f" role="group" aria-labelledby="owsBr"><span id="owsBr">${star}Brands <span class="hint">(${n} of ${SALE_MAX_BRANDS})</span></span>
+          <div class="slbrands" id="owsBrands">${c.brands.map((b, i) => `<div class="slbrand" data-b="${i}"><input id="owsB${i}" value="${esc(b)}" maxlength="${SALE_MAX_BRAND_LENGTH}" autocomplete="off" aria-label="Brand ${i + 1}">
+            <button type="button" class="text mv" data-mv="-1" ${i ? '' : 'disabled'} title="Move up" aria-label="Move brand ${i + 1} up"><span class="ms">arrow_upward</span></button><button type="button" class="text mv" data-mv="1" ${i < n - 1 ? '' : 'disabled'} title="Move down" aria-label="Move brand ${i + 1} down"><span class="ms">arrow_downward</span></button>
+            <button type="button" class="text del" ${n > 1 ? '' : 'disabled'} title="Remove brand" aria-label="Remove brand ${i + 1}"><span class="ms">delete</span></button></div>`).join('')}</div>
+          <button type="button" id="owsAdd" ${n < SALE_MAX_BRANDS ? '' : 'disabled'}><span class="ms">add</span>Add brand</button></div>
+        ${pt('owsCaption', 'Caption', c.caption)}</div></div>
+      <div class="slot"><div class="slot-h">The offer</div><div class="stack">
+        <div class="grid3">${pt('owsLead', 'Lead-in', c.lead)}<label class="f"><span>${star}Offer</span><span class="slpct"><input type="number" id="owsValue" min="1" max="99" step="1" inputmode="numeric" value="${c.value ?? ''}" aria-label="Offer, per cent">%</span></label>${pt('owsSuffix', 'Suffix', c.suffix)}</div>
+        <div class="grid2"><label class="f"><span>${star}End date <span class="ms help" title="Shown in words on the screen, with its weekday. It changes only the wording: switch the promo off when the sale ends.">info</span></span><input type="date" id="owsEnd" value="${esc(c.endDate)}"></label>${pt('owsPanelLabel', 'Panel label', c.panelLabel)}</div>
+        <span class="hint warn" id="owsPast" role="status" hidden>This date has passed. The promo still plays while it is Active.</span></div></div>
+      <div class="slot"><div class="slot-h">Footer<label class="chk"><input type="checkbox" id="owsOwn" ${own ? 'checked' : ''}>Write my own</label></div><div class="stack">
+        ${own ? `${pt('owsFoot1', 'Line 1', c.footer.line1)}${pt('owsFoot2', 'Line 2', c.footer.line2)}` : `<label class="f"><span>Line 1</span><input id="owsFoot1" value="${esc(foot.line1)}" readonly></label><label class="f"><span>Line 2</span><input id="owsFoot2" value="${esc(foot.line2)}" readonly></label>`}</div></div>`;
+  }
+  /** The sale as the preview draws it: an offer not typed yet reads 0%. */
+  const shownSale = (c) => ({ ...c, value: c.value ?? 0 });
+  function bindSale(max) {
+    const c = E.design.sale;
+    const past = () => { const t = new Date(); $('owsPast').hidden = !c.endDate || !saleDatePassed(c, { y: t.getFullYear(), m: t.getMonth() + 1, d: t.getDate() }); };
+    const edit = (fn) => { fn(); if (!c.footer) { const x = saleFooter(shownSale(c)); $('owsFoot1').value = x.line1; $('owsFoot2').value = x.line2; } past(); changed(); };
+    const redraw = (fn, focus) => { fn(); drawForm(); changed(); $(focus).focus(); };
+    for (const k of ['headline1', 'headline2', 'caption', 'lead', 'suffix', 'panelLabel']) {
+      const id = `ows${k[0].toUpperCase()}${k.slice(1)}`;
+      $(id).maxLength = max[k];
+      $(id).oninput = (e) => edit(() => { c[k] = e.target.value; });
+      bindPlainText(id);
+    }
+    // Anything but a whole number from 1 to 99 is kept as typed: the server says what is wrong when it is saved.
+    $('owsValue').oninput = (e) => edit(() => { c.value = e.target.value === '' ? null : saleValue(e.target.value) ?? Number(e.target.value); });
+    $('owsEnd').onchange = (e) => edit(() => { c.endDate = cleanYmd(e.target.value); });
+    c.brands.forEach((_, i) => { $(`owsB${i}`).oninput = (e) => edit(() => { c.brands[i] = e.target.value; }); });
+    $('owsBrands').onclick = (e) => {
+      const row = e.target.closest('.slbrand'), mv = e.target.closest('.mv'), i = row ? +row.dataset.b : -1;
+      if (mv) { const j = i + +mv.dataset.mv; redraw(() => { [c.brands[i], c.brands[j]] = [c.brands[j], c.brands[i]]; }, `owsB${j}`); }
+      if (e.target.closest('.del') && c.brands.length > 1) redraw(() => c.brands.splice(i, 1), `owsB${Math.min(i, c.brands.length - 2)}`);
+    };
+    $('owsAdd').onclick = () => { if (c.brands.length < SALE_MAX_BRANDS) redraw(() => c.brands.push(''), `owsB${c.brands.length}`); };
+    $('owsOwn').onchange = (e) => redraw(() => { if (e.target.checked) { const x = saleFooter(shownSale(c)); c.footer = { custom: true, line1: x.line1.slice(0, max.footer), line2: x.line2.slice(0, max.footer) }; } else delete c.footer; }, 'owsOwn');
+    if (c.footer) for (const [id, k] of [['owsFoot1', 'line1'], ['owsFoot2', 'line2']]) { $(id).maxLength = max.footer; $(id).oninput = (e) => edit(() => { c.footer[k] = e.target.value; }); bindPlainText(id); }
+    past();
   }
 
   // ── the images and their crop frames ─────────────────────────────────
@@ -410,11 +559,13 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
 
   return {
     refresh, reset, leave,
+    /** Draw the list again: its page is shown, or what the previews show about the location changed. */
+    redraw: draw,
     get open() { return !!E; },
     /** Whether the open template has copy whose effects can be played again. */
     get effects() { return !!E && blockSequence(E.design).length > 0; },
     /** What the preview plays while the form is open. */
-    play: () => ownPlay({ id: E.id, name: E.name, design: E.design }),
+    play: () => ownPlay({ id: E.id, name: E.name, design: E.design.sale ? { ...E.design, sale: shownSale(E.design.sale) } : E.design }),
     /** The template as saved, for Download MP4; null while there is something to save. */
     get saved() { return E && E.id && !dirty() && !E.busy.size ? { id: E.id, name: E.name } : null; },
   };

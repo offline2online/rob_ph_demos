@@ -112,7 +112,6 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_SECRET_STORE` | What encrypts the PH Transaction API token (used only while sales logged before 28 Dec 2026 still wait to be sent): `gcp-kms` or `local` (Firebase; AWS always uses AWS KMS) | `gcp-kms` | `gcp-kms` | No | `.env.rob-ph-demos` |
 | `PS_TOKEN_KMS_KEY` | KMS key that wraps the Transaction API token's data key: the same key as `PH_TOKEN_KMS_KEY` (Cloud KMS key name, or AWS KMS key ARN); a different purpose string (encryption context) keeps the two tokens apart | None: a Transaction API token cannot be saved (`503 secret-store-not-configured`), and a sale still waiting is recorded as failed after about a day | `arn:aws:kms:ap-southeast-2:111122223333:key/…` | No (a key reference; only the functions' roles may use the key) | `.env.rob-ph-demos`; the CDK stack |
 | `PS_LOCAL_KMS_KEY` | Base64 of 32 random bytes, for `PS_SECRET_STORE=local` | None | `<base64 32 bytes>` | **Yes**. Emulators, the dev server and tests only: refused on Cloud Functions/Run and Lambda | Never in a deployment |
-| `PS_PH_CORE_SCHEDULES` | `mock` turns on the mock Personalisation Hub Core schedule provider, for trying the hand-over of a location's schedules ([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Ownership and hand-over). Its schedules are kept in this app's own store; nothing is sent to Personalisation Hub. Also read by the local dev server | None (off) | `mock` | No | Never set by a deploy; add it to the function by hand on a test environment only |
 | `PS_TRANSACTION_API_DEFAULT_BASE_URL` | The PH instance's address: the Transaction API address (Admin → Settings → Transaction API) until an administrator saves another | None (an administrator must save one) | `https://ph.mipharmacy.net` | No | `.env.rob-ph-demos`; the CDK stack (`--ph-api-base-url`, its first URL) |
 | `PS_TRANSACTION_API_ALLOWED_HOSTS` | Comma-separated hosts an administrator may save as the Transaction API address (the token is sent there). `.example.com` allows any host under it | The host of `PS_TRANSACTION_API_DEFAULT_BASE_URL` | `ph.mipharmacy.net,.personalisationhub.com` | No | Default; the CDK stack (`--ph-api-allowed-hosts`) |
 
@@ -217,12 +216,12 @@ promo, or its branded Fallback when none is active. One URL for every location, 
 
 ### Admin page (`admin/`)
 
-Typed into the editor's link to open the **pharmacy view**: the editor locked to one pharmacy
-([USER-GUIDE.md](USER-GUIDE.md) → "Pharmacy view"). Example: `https://<site>/admin/?store=VIC-MP-002`.
+Typed into the editor's link to open one location's own page
+([USER-GUIDE.md](USER-GUIDE.md) → "Your display promotions"). Example: `https://<site>/admin/?store=VIC-MP-002`.
 
 | Parameter | Meaning |
 |---|---|
-| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that pharmacy's On your screens, with the editor locked to that pharmacy behind Manage templates; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
+| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that location's own page (Local promos, then Morning and Afternoon), locked to that pharmacy, with the editor behind Edit; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
 | `storeCode` | Same as `store`; `store` wins if both are set |
 
 Set by the identity provider when it sends a signer-in back to the editor (AWS, OIDC authorization code + PKCE);

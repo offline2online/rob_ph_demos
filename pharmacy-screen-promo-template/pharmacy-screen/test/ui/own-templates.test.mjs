@@ -38,7 +38,7 @@ const draw = (design, orientation, store = {}) => page.evaluate(async ([design_,
 
 test('every layout holds the longest copy it accepts, both ways up', async () => {
   const COPY = { short: () => 'Hi', words: (n) => 'Longer wording here '.repeat(20).slice(0, n).trim(), one: (n) => 'W'.repeat(n) };
-  for (const l of LAYOUTS) for (const orientation of ['portrait', 'landscape']) for (const image of l.image === 'optional' ? [true, false] : [true]) for (const logo of [null, IMAGE.url]) for (const [kind, copy] of Object.entries(COPY)) {
+  for (const l of LAYOUTS.filter((x) => !x.sale)) for (const orientation of ['portrait', 'landscape']) for (const image of l.image === 'optional' ? [true, false] : [true]) for (const logo of [null, IMAGE.url]) for (const [kind, copy] of Object.entries(COPY)) {
     const design = { layout: l.id, images: { portrait: image ? { ...IMAGE, crop: null } : null, landscape: null }, ...(l.service ? { service: { id: 's', icon: 'dentistry', label: 'x' } } : {}), text: Object.fromEntries(l.blocks.map((b) => [b.id, { text: copy(b.max) }])) };
     const r = await draw(design, orientation, { logo });
     const what = `${l.id} ${orientation} ${kind}${image ? ' image' : ''}${logo ? ' logo' : ''}`;
@@ -46,6 +46,34 @@ test('every layout holds the longest copy it accepts, both ways up', async () =>
     assert.equal(r.kept, true, `${what}: drawn again unchanged, its elements stay`);
     assert.deepEqual(r.size, orientation === 'landscape' ? [1920, 1080] : [1080, 1920]);
   }
+});
+
+test('a Sales promo holds the longest copy it accepts, both scenes and both ways up, as plain text', async () => {
+  const max = LAYOUTS.find((l) => l.sale).sale, words = (n) => 'Longer wording here '.repeat(20).slice(0, n).trim();
+  const long = { ...Object.fromEntries(['headline1', 'headline2', 'lead', 'suffix', 'caption', 'panelLabel'].map((k) => [k, words(max[k])])), brands: Array(6).fill('W'.repeat(30)), value: 99, endDate: '2026-09-23' };
+  const own = { ...long, footer: { custom: true, line1: words(max.footer), line2: words(max.footer) } };
+  const short = { headline1: '<b>Hi</b>', headline2: '', brands: ['A'], lead: '', value: 1, suffix: '', caption: '', endDate: '2026-12-02', panelLabel: '' };
+  for (const [kind, sale] of [['long', long], ['own footer', own], ['short', short]]) for (const orientation of ['portrait', 'landscape']) for (const scene of [0, 1]) {
+    const r = await page.evaluate(async ([sale_, orientation_, scene_]) => {
+      const [{ renderScene }, { ownPlay }, { auditScene }] = await Promise.all([import('./js/render.js'), import('./js/own-templates.js'), import('./js/fit-text.js')]);
+      const el = document.getElementById('screen');
+      const store = { name: 'Bayside Dental', suburb: '', tz: 'Australia/Melbourne', phone: '', state: 'VIC', storeCode: 'VIC-DN-001', sessions: [], special: [], tokens: {}, brand: { p: '#0f1050', a: '#5ee6b0' }, logo: null };
+      const out = renderScene(el, { store, play: ownPlay({ name: 'x', design: { layout: 'sales-promo', sale: sale_ } }), orientation: orientation_, scene: scene_ });
+      return { problems: auditScene(el, out.G), tags: el.querySelectorAll('.sl h2 b').length };
+    }, [sale, orientation, scene]);
+    assert.deepEqual(r, { problems: [], tags: 0 }, `${kind} ${orientation} scene ${scene + 1}`);
+  }
+});
+
+test('Download MP4 films a Sales promo from its saved design, both scenes in 10 seconds', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1080, height: 1920 } }), film = await ctx.newPage();
+  await film.addInitScript(() => { window.pharmacyScreenTemplate = { id: 's', name: 'Sale', design: { layout: 'sales-promo', images: { portrait: null, landscape: null }, text: {}, sale: { headline1: 'WINTER', headline2: 'SALE', brands: ['ORAL-B'], lead: 'UP TO', value: 25, suffix: 'OFF', caption: '', endDate: '2037-01-31', panelLabel: 'ENDS' } } }; });
+  await film.goto(`http://127.0.0.1:${server.address().port}/pharmacy-screen.html?mockapi=1&device=TEST&capture=1`);
+  await film.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready);
+  assert.match(await film.textContent('#screen'), /WINTER.*ORAL-B/s);
+  assert.equal(await film.evaluate(() => window.pharmacyScreen.capture()), 10);
+  await film.waitForFunction(() => document.querySelector('#screen .sl-val')?.textContent === '25');
+  await ctx.close();
 });
 
 test('copy is plain text: markup shows as typed, tokens fill, one with no value leaves nothing behind', async () => {

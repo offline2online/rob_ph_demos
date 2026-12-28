@@ -30,18 +30,14 @@
 //                      MM-DD for this year). With now= too, the time
 //                      comes from now= and the weekday from the date.
 //
-// Scheduling: Personalisation Hub's campaign schedules decide when Morning, Afternoon, Sales Promos, Closed and the day
-// templates (Christmas, New Year's, …) play: each plays whenever its URL is opened, whatever the date. promo=sale's end
-// date is wording only ("Finishes Wednesday 2nd December").
-// Any other promotion can have schedules of the location's own (docs/SCHEDULE-CONTRACT.md): they restrict it, so outside
-// them this page plays the location's Fallback instead, and changes over on the minute. With none it always plays.
+// Scheduling: Personalisation Hub Core schedules every campaign; nothing here decides when one plays. Each promotion plays
+// whenever its URL is opened, whatever the date. promo=sale's end date is wording only ("Finishes Wednesday 2nd December").
 // promo=local-promo plays the location's highest-priority active local promo (js/own-templates.js), the one its config
 // carries, and changes over by itself when that is another one; with none active, the location's Fallback. It never
-// rotates and has no schedule here.
+// rotates.
 
 import { storeModel, resolvePromotion, fallbackPlay, sequence, sceneName, renderScene, renderMessage, renderNotSetUp, ScreenError, storeStateFor } from './render.js';
-import { parseTestTime, parseTestDate, storeNow, storeDate, storeClock, weekdayOf, ymdOf } from './hours.js';
-import { evaluateSchedules, storeInstant } from './schedule.js';
+import { parseTestTime, parseTestDate, storeNow, storeDate, weekdayOf, ymdOf } from './hours.js';
 import { auditScene } from './fit-text.js';
 import { ownPlay, ownImageUrl, loadOwnImages, LOCAL_PROMO_ID } from './own-templates.js';
 import { parseServers, createLiveClient, createMockClient, createScreenData, screenView, CONFIG_POLL_MS, LOCAL_PROMO_POLL_MS } from './live-data.js';
@@ -166,36 +162,8 @@ function clockForStore() {
   return { now: nowForStore(at), today: todayForStore(at) };
 }
 
-/** The schedule state of promotion `play` now, on the store's clock (the test clock too), or null when it has none. */
-function scheduleOf(p) {
-  const list = p && p.promo && p.promo.schedules;
-  if (!list || !list.length || !store || params.capture) return null;
-  let at = Date.now();
-  if (testNow() || testDate()) {
-    const c = clockForStore(), day = storeClock(c.now, c.today);
-    at = storeInstant(tzOf(), day.ymd, day.min);
-  }
-  // PH Core is playing this campaign, so it is activated: only the schedules decide.
-  return evaluateSchedules(list, store, at);
-}
-
-/** What promotion `promoId` plays now: itself, or the location's Fallback while its schedules keep it off. */
-function choose(promoId) {
-  const p = resolvePromotion(config, store, promoId, { today: todayForStore() });
-  const s = scheduleOf(p);
-  return s && s.state !== 'live' ? fallbackPlay(store, p) : p;
-}
-
-/** Its schedules start or stop the promotion: change over, from the first scene. True when it did. */
-function changeOver() {
-  if (!play || !store || shown !== 'scene' || !(play.promo && play.promo.schedules)) return false;
-  let next;
-  try { next = choose(play.promoId); } catch (e) { return false; }
-  if (!!next.offSchedule === !!play.offSchedule) return false;
-  play = next;
-  if (playing) restart(); else show(params.hold || 0, true);
-  return true;
-}
+/** What promotion `promoId` plays now, on the store's date. */
+const choose = (promoId) => resolvePromotion(config, store, promoId, { today: todayForStore() });
 
 function stateKey() {
   const c = clockForStore();
@@ -240,7 +208,7 @@ function show(i, enter) {
   timers.push(setTimeout(() => show(scene + 1, true), t));
 }
 
-/** Play the promotion from its first scene (the page loaded or shown again, or its schedules started or stopped it). */
+/** Play the promotion from its first scene (the page loaded or shown again, or another local promo plays now). */
 function restart() {
   held = false;
   playStart = performance.now();
@@ -287,7 +255,7 @@ async function fontsReady() {
 }
 
 /** Which local promo a play is ('' for anything else): another one starts from its beginning. */
-const localId = (p) => (p && p.base === 'own' && p.promoId === LOCAL_PROMO_ID ? p.template.id : '');
+const localId = (p) => (p && p.promoId === LOCAL_PROMO_ID && p.base !== 'occasion' ? p.template.id : '');
 
 /** A local promo about to replace what is on screen: its image first, for up to 3 s, so the screen shows no gap. The
  *  loaded elements themselves are drawn (show): a new one would have to load it again in some browsers. */
@@ -318,7 +286,7 @@ async function apply(s) {
     if (mine !== applying) return; // newer data came meanwhile
     nextImages = images;
   }
-  const before = { config, store }, wasOff = !!(play && play.offSchedule), wasLocal = localId(play);
+  const before = { config, store }, wasLocal = localId(play);
   let nextPlay;
   try {
     store = storeModel(s.campaign, s.config);
@@ -335,8 +303,8 @@ async function apply(s) {
     if (params.capture) show(0, false); // drawn still, so fonts and images are in before capture() plays it
     else if (params.hold === null) restart();
     else show(params.hold, true);
-  } else if ((!!play.offSchedule !== wasOff || localId(play) !== wasLocal) && playing) {
-    restart(); // its schedules changed, or the store's hours they follow; or another local promo plays now
+  } else if (localId(play) !== wasLocal && playing) {
+    restart(); // another local promo plays now, or none does
   } else {
     // New data for the same screen: redraw the current scene in place, playback carries on.
     show(scene, false);
@@ -360,18 +328,14 @@ function debugInfo(s) {
     storeTime: t,
     barState: store ? (({ now, today }) => storeStateFor(store, now, today))(clockForStore()).state : null,
     testTime: testNow() || null,
-    schedule: play ? scheduleOf(play) : null,
-    tz: tzOf(),
   };
 }
 
 // The "Open today" bar follows the store's clock (store_timezone): re-check at the turn of every minute.
 function minuteTick() {
   // (A day template shows nothing that depends on the store's hours or date: no redraw, so its beats carry on.)
-  // (Sales Promos has no schedule here: it plays whatever its end date, so nothing changes at midnight or noon.)
-  if (changeOver()) {
-    // done: it plays from its first scene
-  } else if (play && store && play.base !== 'occasion' && stateKey() !== lastStateKey) {
+  // (Sales Promos plays whatever its end date, so nothing changes at midnight or noon.)
+  if (play && store && play.base !== 'occasion' && stateKey() !== lastStateKey) {
     // A new state or a new date: the opening hours template's headlines follow the special hours listed (render.js
     // resolvePromotion), so the promotion is resolved again before it is redrawn.
     try { play = choose(play.promoId); } catch (e) { /* keep it */ }
@@ -424,7 +388,7 @@ function createDebugPanelLazy() {
   return import('./debug-panel.js').then(({ createDebugPanel }) => createDebugPanel(document, {
     onTestTime(t) {
       testTime = t;
-      if (!changeOver() && play && play.base !== 'occasion') show(scene, false);
+      if (play && play.base !== 'occasion') show(scene, false);
       if (data) panel.then((p) => p && p.update(debugInfo(data.state)));
     },
   })).catch(() => null);
@@ -434,7 +398,7 @@ function createDebugPanelLazy() {
 window.pharmacyScreen = {
   // A scene drawn (not only chosen: the first one waits for the fonts, and a day template for its stylesheets), or a message.
   get ready() { return (!!play && shown === 'scene') || !!el.querySelector('.s-msg,.s-setup-body'); },
-  get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, orientation, scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld(), schedule: (scheduleOf(play) || { state: null }).state } : null; },
+  get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, orientation, scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld() } : null; },
   get data() { return data ? JSON.parse(JSON.stringify({ storeCode: data.state.storeCode, deviceStatus: data.state.deviceStatus, configStatus: data.state.configStatus, fromCache: data.state.fromCache, lastStore: data.state.lastStore, lastConfig: data.state.lastConfig, view: screenView(data.state).kind })) : null; },
   /** promo=local-promo: the id of the local promo on screen; null for the Fallback and any other promotion. */
   get localPromo() { return localId(play) || null; },
@@ -444,7 +408,7 @@ window.pharmacyScreen = {
   show(promoId, i) {
     playing = false;
     clearTimers();
-    play = promoId === null ? fallbackPlay(store, { promo: null, promoId: '' }) : resolvePromotion(config, store, promoId, { today: todayForStore() });
+    play = promoId === null ? fallbackPlay(store, '') : resolvePromotion(config, store, promoId, { today: todayForStore() });
     show(i, false);
     return this.info;
   },

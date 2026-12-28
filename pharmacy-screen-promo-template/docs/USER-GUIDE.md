@@ -1,15 +1,14 @@
 # Admin user guide
 
 For the people who set up pharmacies and their screen content. The editor opens inside Personalisation Hub:
-**Pharmacy Promos** in HQ Admin and **On your screens** in Retail Admin. There is no separate sign-in: it
+**Pharmacy Promos** in HQ Admin and **Display Promotions** in Retail Admin. There is no separate sign-in: it
 uses your Personalisation Hub sign-in, and signing out of Personalisation Hub closes it.
 
 - **HQ Admin users with the `ADMIN` role are administrators**: they land on [Templates](#templates), every
   template there is, and open the full editor from there: everything in this guide.
-- **Retail Admin users are store users** for their own store: they land on [On your screens](#on-your-screens) for
-  that store, and **Manage templates** opens the [pharmacy view](#pharmacy-view) of that one pharmacy. They edit its
-  copy of each promotion, choose which sections it manages itself and can **Restore to default**. They cannot see
-  another pharmacy, the master template or Settings.
+- **Retail Admin users are store users** for their own store: they land on [their display promotions](#your-display-promotions),
+  where they make local promos and edit their own version of Morning and Afternoon. They cannot see another store, the
+  master template, head office's other templates or Settings.
 - Anyone else, or the editor's address (`https://<site>/admin/`) opened outside Personalisation Hub, sees
   "Access denied".
 
@@ -170,32 +169,11 @@ copy for each one. The editor opens on the template you clicked.
   your browser does not allow copying, the URL appears selected under the button: press Ctrl+C, or Cmd+C on a Mac);
   **Playback duration** is the number of seconds to enter in the campaign.
 
-Which promotion plays when is set in Personalisation Hub's scheduling, not here.
+When a promotion plays is scheduled in Personalisation Hub, never here.
 
 On a screen, a promotion plays once through and then stays on its last scene until the screen moves on to its
 next campaign; the next time it comes round, it plays from the start. A screen that shows only this one campaign
 can loop it instead: add `&loop=1` to the end of its campaign URL. The preview here always loops.
-
-### Schedules for one pharmacy
-
-In the [pharmacy view](#pharmacy-view), a template head office added has a **Schedules** section, for that pharmacy: a store
-user sees it for their own store, and an administrator on a `?store=` link. Head office's own editor has none. Sales Promos, Morning, Afternoon, Closed and the day templates don't: they are
-scheduled in Personalisation Hub.
-
-1. Select the promotion's tab, then **Add New Schedule**.
-2. Enter a **Name**, for example `Weekday lunch 12-2`.
-3. Choose the **Mode**: **All day**, **Specific time range** (enter From and To; a To earlier than From runs past midnight),
-   or **Store's opening hours**, which follows the store's special hours and closed days.
-4. Set the start and end date and time, and **Repeat**. **Weekly** repeats on the start date's weekday.
-5. **Save**. Screens follow it within about 20 seconds.
-
-- With several schedules, the promotion plays when any one of them matches.
-- Outside its schedules, the screen shows the pharmacy's Fallback ("Thank you") if Personalisation Hub plays the campaign.
-- With no schedule, it plays whenever its campaign does. A schedule never switches a promotion on.
-- Beside the count is its state now: **Live**, **Scheduled**, **Ended**, or **Off** (switched to Inactive), and when that next
-  changes. Times are the store's own.
-- To change or remove one, use its three dots: **Edit** or **Delete**.
-- **Managed by Personalisation Hub** means the schedules are shown here but changed there.
 
 ## Sales Promos
 
@@ -209,8 +187,8 @@ footer band shows the sale instead of the opening hours. Campaign URL:
 It is a built-in, like Morning, Afternoon and Closed: it has no promotion settings section (its name, promo ID and
 template are fixed) and it can't be deleted. Its copy is **each pharmacy's own**: a pharmacy that has not changed it
 shows the default (the Big Brand Sale, finishing Wednesday 2nd December); the first change makes it that pharmacy's,
-and no other pharmacy's copy changes. An administrator can change any pharmacy's; in the pharmacy view a store
-user changes their own.
+and no other pharmacy's copy changes. Administrators only: a store makes its own sale as a
+[local promo](#local-promos), **Sales promo**, with the same design.
 
 | Card | What you edit |
 |---|---|
@@ -264,7 +242,7 @@ Service copy needs advertising review before go-live (TGA; AHPRA for dental and 
   code, State and Phone number. Pick one to insert it where the cursor is (e.g. `${StoreCode}`). They come from the
   pharmacy's store data. Copy that already uses `${LanguagesSpoken}` or `${LocalisedCopy}` still shows the value set
   for the pharmacy in **Settings → Tokens**, and nothing until one is set. It is there in the full editor and in
-  the pharmacy view alike.
+  on the store's page alike.
 - Under each copy field, the tokens it uses are shown (e.g. `${Suburb}`), and change as you type.
 - `${Suburb}` becomes the store's suburb from Personalisation Hub. If a store has no suburb it disappears with
   the comma or line break before it.
@@ -318,13 +296,13 @@ the last one stays. As installed the beats take 7 seconds (**Loop 7s**), so the 
 
 **Changing the copy.** For each beat: the **Main line**, the small label line where the design has one and, for an
 administrator, its seconds on screen (1–60). It works like Morning and Afternoon: a location shows **Inherited from master**
-until you choose **Edit for this pharmacy** (**Edit** in Retail Admin), and **Revert to master** goes back. An edit to the
+until an administrator chooses **Edit for this pharmacy**, and **Revert to master** goes back. An edit to the
 master template reaches every location of that business type that inherits it. Use `${Suburb}` in any line, and
 `${StoreName}` in Christmas and New Year's. A line that is too long is made smaller to fit. Anzac Day is commemorative:
 fades only.
 
 **The Fallback.** "Thank you, ${Suburb}, for supporting your local pharmacy", in the pharmacy's colours with its logo and
-name, is what a screen shows when there is nothing to play, for example outside a location's own schedule. It has no tab
+name, is what a screen shows when there is nothing to play, for example when a location has no Active local promo. It has no tab
 and no URL.
 
 **If you used Seasonal.** It became these six on 28 December 2026. Copy edited there is on the matching template, for the
@@ -349,77 +327,40 @@ have no editable HTML: change their copy on their own tabs).
 Deleting a custom design moves the templates that used it back to the built-in of the same kind. A copy of Sales Promos or a
 day template keeps that design: it has no Edit HTML and its Design can't be changed.
 
-## On your screens
+## Your display promotions
 
-The page a store user lands on: which promotions are set up for the store's screens, and which ones it is running. An
-administrator sees it on a store's `?store=` link; their own page is [Templates](#templates).
+A store's own page. In Retail Admin it is **Display Promotions** in the left-hand menu. It has two parts:
+[Local promos](#local-promos), which the store makes itself, and [Morning and Afternoon](#morning-and-afternoon), which
+head office makes and the store can change for itself. Personalisation Hub decides when each plays.
 
-- **Each line** is a promotion, in the editor's order (Sales Promos, Morning, Afternoon, Closed, the day templates and
-  any other): its name, the orientations it plays in, its state, and three dots.
-- **Active / Inactive**: **Sales Promos, Morning and Afternoon** (and any promotion built from them) have a switch.
-  Turn it to Inactive when the store stops running that promotion. The launch promotions start Active; a promotion
-  head office adds later starts Inactive until it is switched on. The same switch is in the editor, above the
-  promotion's content.
-- **Closed** and the **day templates** have no switch: they read **Set in Personalisation Hub**.
-- **Active is the store's own record of what it is running.** Personalisation Hub decides which promotion plays, and
-  when, so this page never says that one is playing.
-- **Edit** (under the three dots) opens the editor on that promotion. **Manage templates** opens the editor: the
-  [pharmacy view](#pharmacy-view). **← On your screens** at the top comes back.
+An administrator sees the same page for a store with its code in the link: `https://<site>/admin/?store=VIC-MP-002` (or
+`?storeCode=`, or `https://<site>?store=VIC-MP-002`, the Experience URL in Personalisation Hub's CTA Settings). The link
+narrows what the page shows; it gives nobody access. A store user whose store it is not sees "Access denied"
+([PH-EMBED.md](PH-EMBED.md)); a code no location has, or a link opened outside Personalisation Hub (it still reads
+`${StoreCode}`), shows "Location not found".
 
-Performance is not shown here: it is read in Personalisation Hub. Until 28 December 2026 this page (Promo Performance)
-was also where staff logged enquiries and sales by hand, and head office managed brand campaigns and saw results. That
-has ended. What was logged is kept, but no page shows it ([DATA-CONTRACT.md](DATA-CONTRACT.md) → "Logged history").
+### Local promos
 
-## Pharmacy view
+They are in priority order, 1 at the top. Each has a small preview, its name, a switch and three dots.
 
-Add a store code to the editor's link to open it for **one pharmacy only**:
-`https://<site>/admin/?store=VIC-MP-002` (or `?storeCode=VIC-MP-002`). In Retail Admin, **Manage templates** on
-[On your screens](#on-your-screens) opens this view for you, for your own store. The page is titled
-**Display Promotions** and shows only that pharmacy's promotions and the live preview: there is no Promo preview
-drop-down and no Settings. An administrator opening such a link lands first on that pharmacy's
-[On your screens](#on-your-screens), as the store sees it; **Manage templates** opens this view, and
-**← On your screens** goes back. The link keeps working after a reload and after signing in again. The site's own address with a store code,
-`https://<site>?store=VIC-MP-002` (the Experience URL set in Personalisation Hub's CTA Settings), goes to the same
-place: it opens that store's On your screens, for a store user or an administrator. A store code no pharmacy has, or
-a link opened outside Personalisation Hub (its store code still reads `${StoreCode}`), shows
-"Location not found"; the link without a store code opens [Templates](#templates) for an administrator.
+- **Switch** a promo to **Active** to let it play, **Inactive** to stop it. The highest Active one is marked **Plays first**.
+- **Change the order** by dragging a promo by its handle, or with **Move up** and **Move down** under its three dots.
+- **Under the three dots**: Edit, Duplicate, Rename, Move up, Move down and Delete (asks first; it can't be undone).
+- A switch or a new order is saved at once. If it could not be saved, the list goes back and says why.
 
-In the pharmacy view:
+**Plays first** does not mean it is on your screens now: that needs your **Local promo** segment to be on. Turn it on in Retail
+Admin → **Store Info** → **Store Segments**.
 
-- **Its own content is editable.** **Edit** makes any inherited section its own; edit every line, add
-  promotions from the service library or blank, reorder and delete them, and **Revert to master** to inherit
-  that section again. Edits save as you type and reach that pharmacy's screens as usual.
-- **Restore to default**, at the top of the page in place of "shared by all pharmacies", puts every section of
-  every promotion back to the master template ("Inherited from master") in one go. Click it twice: the second
-  click discards the pharmacy's own changes. It is greyed out while every section already inherits.
-- **Timings are set by an administrator only.** No scene shows its seconds on screen (greeting, promotion slots,
-  walk-in close, opening-hours headlines, the day templates' beats); the screens play the timings set in the full editor.
-- **At most 3 promotion slots.** Add promotion is hidden once a promotion has 3 slots; delete one to add another.
-- **Sales Promos is the pharmacy's own.** Change its headline, brands, offer, caption, end date (date picker),
-  panel label and footer; the scene seconds are set by an administrator.
-- **No promotion settings.** The promotion name, promo ID, template, **Edit HTML** and the `promo=` line are shared by every
-  pharmacy, so only an administrator changes them, in the full editor.
-- **Not shown**: the promotion name, promo ID and template section, scene timings, Promo preview, Settings (the pharmacy's details, tokens and branding, the other pharmacies and
-  the Personalisation Hub API settings), the master template, the Templates page, the
-  "Use ${Suburb} in any line…" hint and "Remote config for this pharmacy" under the promotions, and **Copy experience
-  URL** with the **Playback duration** and its info tooltip under the preview. An administrator sets the
-  pharmacy's details, tokens and branding, and sets up the campaign, in the full editor.
+To make one:
 
-The link narrows what the editor shows; it does not give anyone access. An administrator can open the pharmacy
-view for any pharmacy. A Retail Admin user opens it for their own store, from On your screens, without the admin role, and a store code
-in the link that is not their store shows "Access denied" ([PH-EMBED.md](PH-EMBED.md)).
-
-## Your templates
-
-Every location can make its own templates, even if one is just an image. **Your templates** is at the top of the editor, for
-a store user and for an administrator with a location picked in Promo preview. Templates belong to that location only: no
-other store sees them. They are the location's **local promos**: see [Which one plays](#which-one-plays).
-
-1. Click **New template** and pick a layout:
+1. Click **New local promo** and pick a kind:
    - **Full-screen image**: one image, nothing else. Untick **Show logo** to leave the logo off.
    - **Image with headline and offer**: an image, a headline, an offer line and, if you need it, small print.
    - **Service spotlight**: pick one of your services; its icon and wording are filled in and you can change them. An image is
      optional.
+   - **Sales promo**: your headline, 1 to 6 **brands**, the **offer** (1 to 99 per cent) and the **end date**, in two scenes.
+     The end date is shown in words, with its weekday. It does not stop the promo: switch it off when the sale ends. The
+     footer is made from the rest; tick **Write my own** to change it.
 2. Give it a name and fill it in. The preview shows it as you go; use the Portrait and Landscape tabs to see both.
 3. **Images**: PNG, JPEG or WebP, up to 20 MB. Upload one for portrait and one for landscape, then drag the image in its frame,
    zoom, or use the arrow keys to choose the part that shows. With only one, the other way up shows it whole over a blurred
@@ -427,15 +368,16 @@ other store sees them. They are the location's **local promos**: see [Which one 
 4. **Text** is plain. **+ Add token** puts in the suburb, store name, phone number and so on. Long text shrinks to fit.
 5. **Effects**: under each text, pick how it comes on: **None**, **Fade**, **Slide in**, **Pop** or **Typewriter**, and its
    **Order** (First, Second…). The timing is worked out for you: all the text is on screen within 3 seconds and stays. Text with
-   None is there from the start. The preview plays again when you change one; **Replay** under it plays it once more.
-6. **Save**. A new template is Inactive; saving an Active one that is playing changes the screen. **Cancel** puts back what was last saved; leaving with unsaved changes asks first, and so
-   do Add location, a Business type change, Reset and Delete in Settings.
+   None is there from the start. The preview plays again when you change one; **Replay** under it plays it once more. (A Sales
+   promo has its own movement.)
+6. **Save**. A new one is Inactive, at the bottom; saving the one that plays changes the screen. **Cancel** puts back what was
+   last saved; leaving with unsaved changes asks first.
 
-Under the three dots on a template: **Edit**, **Rename**, **Duplicate** and **Delete** (asks first; it can't be undone). A
-location can have 20 templates. Each plays for 10 seconds, in the location's own logo and colours. A template's layout can't be
-changed: make a new one instead. An administrator can open any location's templates and use **Download MP4** on a saved one.
+A location can have 20 local promos. Each plays for 10 seconds, in the location's own logo and colours, and only on its own
+screens. The kind can't be changed afterwards: make a new one instead. An administrator can open any location's (a
+template, then the location in Promo preview) and use **Download MP4** on a saved one.
 
-### Which one plays
+#### Which one plays
 
 A location's local promos are in priority order, 1 at the top, and each is **Active** or **Inactive**. When Personalisation Hub
 plays the **Local promo** campaign, the location's screens show the highest one that is Active: the first, or if that is
@@ -448,6 +390,23 @@ Inactive the second, and so on. Only that one plays; they never take turns.
 - If the network drops, the same promo keeps playing.
 
 An administrator sets the campaign up once: [DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign".
+
+### Morning and Afternoon
+
+Head office makes them, and every location starts with the **HQ default**. To add your own services or change the wording:
+
+1. Choose **Edit** under the three dots on Morning or Afternoon.
+2. Each section says **HQ default** until you choose its **Edit**. It is then **Your version**, for your screens only.
+3. In the promotion slots, add services from your business type's catalogue (**Add promotion**), remove them, and move them up or
+   down. A template has at most 3. Every line can be edited, for landscape screens separately too.
+4. Changes save as you type and reach your screens within about 20 seconds. **← Display Promotions** goes back.
+
+- **A section you leave alone keeps following head office**: when they change it, your screens change.
+- **Use HQ default** on a section gives it back. **Restore to default** at the top (click twice) gives back everything in Morning
+  and Afternoon.
+- There is no switch: Personalisation Hub decides when they play. How long each scene shows is set by an administrator.
+- Head office's other templates (Closed, Christmas and so on) are not on this page. Anything your store had changed in them is
+  kept and still plays; ask head office to change it.
 
 ## Download MP4
 
@@ -469,7 +428,7 @@ to get a new one.
   120 seconds can't be downloaded; shorten its scenes.
 - The file plays on the Android 12 signage players: H.264 Main, 25 frames a second, no sound, a keyframe every 2
   seconds ([README.md](../README.md) → "Download MP4" has the full format).
-- Administrators only: the pharmacy view (`?store=`) has no Download MP4.
+- Administrators only, in the full editor: the store's page has no Download MP4.
 
 ## Settings
 

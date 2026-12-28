@@ -39,12 +39,10 @@ function withBeats(beats) {
   }
   return cfg;
 }
-/** Every day template at its default timings (no beat seconds set), and `off`, a promotion its schedule keeps off, so
- *  the screen has nothing to play and shows the Fallback. */
+/** Every day template at its default timings (no beat seconds set). */
 function defaults() {
   const cfg = copy(CONFIG);
   for (const c of Object.values(contentOf(cfg))) for (const b of c.beats || []) delete b.dur;
-  cfg.promotions.push({ id: 'off', name: 'Off', template: 't_scenes', schedules: [{ id: 's', mode: 'all-day', timeRange: null, start: { date: '2020-01-01', time: '00:00' }, end: { date: '2020-01-02', time: '00:00' }, repeat: 'daily' }] });
   return cfg;
 }
 
@@ -160,7 +158,7 @@ test('2. a day template: the beats play once, the last beat stays visible (defau
   await ctx.close();
 
   // The Fallback, with nothing to play: exactly 7 s, its three beats build up and all stay on screen.
-  ({ page, ctx, errors } = await open('promo=off', api));
+  ({ page, ctx, errors } = await open('promo=local-promo', api));
   s = await beatsAtEnd(page);
   assert.equal(s.root, 'occ occ-thankyou once');
   assert.deepEqual(s.timing.map((t) => [t.name, t.iterations]), [['tyB1Once', 1], ['tyB2Once', 1], ['tyB3Once', 1]]);
@@ -326,7 +324,7 @@ test('6. the Fallback shows the pharmacy\'s logo exactly as Morning and Afternoo
     const { page, ctx } = await open(`promo=${promo}&now=wed-12:00`, api);
     const scene = await logoOf(page, '#screen .s-logo img');
     await ctx.close();
-    const fb = await open('promo=off', api);
+    const fb = await open('promo=local-promo', api);
     const fallback = await logoOf(fb.page, '#screen .occ-thankyou .lg img');
     assert.deepEqual(fb.errors, []);
     await fb.ctx.close();

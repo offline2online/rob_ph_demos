@@ -1,4 +1,4 @@
-// The templates a location makes itself (js/own-templates.js) end to end: the real editor in Chromium against the real
+// A location's local promos (js/own-templates.js), making and editing one, end to end: the real editor in Chromium against the real
 // config API, in memory (admin/tools/dev-server.mjs).
 //
 //   cd pharmacy-screen-promo-template/pharmacy-screen/admin && npm run test:own
@@ -49,8 +49,12 @@ async function open(token = 'dev-store', { viewport = { width: 1280, height: 100
   await page.fill('#gateTokenIn', token);
   await page.click('#gateToken button[type=submit]');
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready);
-  if (await page.isVisible('#tlView')) { await page.click('#tlSet'); await page.waitForFunction(() => !!window.pharmacyAdmin.state.cur && !document.getElementById('settingsView').hidden); await page.click('#setBtn'); } else await page.click('#ovManage');
-  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
+  if (token !== 'dev-store') { // a store user lands on the list (test/store-page.e2e.mjs); an administrator opens the editor
+    await page.click('#tlSet');
+    await page.waitForFunction(() => !!window.pharmacyAdmin.state.cur && !document.getElementById('settingsView').hidden);
+    await page.click('#setBtn');
+    await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
+  }
   if (pharmacy && await page.evaluate((id) => window.pharmacyAdmin.state.cur.id !== id, pharmacy)) { // picking the one already open reads it again, with nothing to wait for
     await page.selectOption('#pvSel', pharmacy);
     await page.waitForFunction((id) => window.pharmacyAdmin.state.cur.id === id, pharmacy); // the one before stays until it is read
@@ -114,7 +118,7 @@ test('a store user makes a Full-screen image template from one photo; nothing is
   await save(page);
   await page.click('#owfBack');
   assert.deepEqual(await names(page), ['Poster']);
-  assert.equal(await page.isVisible('.promo-mod'), true);
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'store');
 
   // Opened again it is as it was saved.
   await page.click('.ow-open');
@@ -156,15 +160,15 @@ test('Service spotlight offers the location\'s own type of services and fills th
   assert.equal(await page.inputValue('#owf-headline'), 'Check-up and clean');
   await page.fill('#owf-line1', 'Our own words');
   await page.waitForFunction(() => document.querySelector('#screen .ow-ico .ms')?.textContent === 'dentistry' && document.querySelector('#screen [data-block=line1]').textContent === 'Our own words');
-  assert.equal(await page.getAttribute('#dlBtn', 'title'), 'Save this template first to download its video.');
+  assert.equal(await page.getAttribute('#dlBtn', 'title'), 'Save this local promo first to download its video.');
   assert.equal(await page.isVisible('#cpRow'), false, 'a local promo has no campaign URL of its own');
   await save(page);
-  await page.waitForFunction(() => /^Download this template/.test(document.getElementById('dlBtn').title)); // drawn with the preview's next frame
+  await page.waitForFunction(() => /^Download this local promo/.test(document.getElementById('dlBtn').title)); // drawn with the preview's next frame
   await ctx.close();
 });
 
 test('each text block has an effect and a place in the order; changing one plays the preview again', async () => {
-  const { ctx, page, errors } = await open();
+  const { ctx, page, errors } = await open('dev-admin', { pharmacy: STORE });
   await begin(page, 'full-image', 'No copy');
   assert.equal(await page.isVisible('#rpBtn'), false, 'a layout with no text has nothing to replay');
   await page.click('#owfCancel');
@@ -238,7 +242,7 @@ test('a file that is not an image, and one that is too large, are refused with a
 });
 
 test('rename, duplicate and delete; delete and unsaved changes ask first', async () => {
-  const { ctx, page } = await open();
+  const { ctx, page } = await open('dev-admin', { pharmacy: STORE });
   const start = (await names(page)).length;
   await begin(page, 'full-image', 'Mine');
   await add(page, 'landscape', file('a.png', png(40, 30)));
@@ -431,7 +435,7 @@ for (const delay of [0, 150]) test(`Add location, a Business type change, Reset 
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.id);
   await page.click('#setBtn');
   await page.waitForSelector('#owNew:not([disabled])');
-  assert.equal(await page.textContent('#owCount'), 'No templates yet.');
+  assert.equal(await page.isVisible('#owEmpty'), true);
   assert.equal((await api('PATCH', `/api/admin/pharmacies/${STORE}`, { body: { businessType: 'pharmacy', confirmServices: true } })).status, 200);
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -439,7 +443,7 @@ for (const delay of [0, 150]) test(`Add location, a Business type change, Reset 
 
 for (const delay of [0, 150]) test(`a new one is Inactive; one switched on reads Active and saving it changes what the screens play${delay ? ` (every answer ${delay} ms late)` : ''}`, async () => {
   const { ctx, page, errors } = await open('dev-store', { delay });
-  const name = `Promo ${delay}`, pill = `.ow-row:has(.ow-nm:text-is("${name}")) .pill`;
+  const name = `Promo ${delay}`, state = `.ow-row:has(.ow-nm:text-is("${name}")) .pr-stl`;
   await begin(page, 'full-image', name);
   await add(page, 'portrait', file('photo.png', png(90, 160)));
   await save(page);
@@ -454,7 +458,7 @@ for (const delay of [0, 150]) test(`a new one is Inactive; one switched on reads
   const plays = (await call('GET', `/api/screens/${storeCode}`)).localPromo;
   assert.deepEqual([plays.id, plays.design.showLogo], [t.id, false]);
   await page.click('#owfBack');
-  assert.equal(await page.textContent(pill), 'Active');
+  assert.equal(await page.textContent(state), 'Active');
   await menu(page, name, 'delete');
   await page.click('#owDelOk');
   await page.waitForFunction((n) => ![...document.querySelectorAll('.ow-nm')].some((x) => x.textContent === n), name);

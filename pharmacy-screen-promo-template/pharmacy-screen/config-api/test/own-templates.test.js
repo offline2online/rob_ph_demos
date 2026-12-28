@@ -97,7 +97,7 @@ test("a store user makes, changes, duplicates and deletes a template; an Inactiv
   const before = (await s.call("GET", "/api/screens/VIC-DN-001", { as: null })).body;
   const empty = (await s.call("GET", s.at())).body;
   assert.deepEqual([empty.limit, empty.seconds, empty.templates], [20, 10, []]);
-  assert.deepEqual(empty.layouts.map((l) => l.id), ["full-image", "image-headline", "service-spotlight"]);
+  assert.deepEqual(empty.layouts.map((l) => l.id), ["full-image", "image-headline", "service-spotlight", "sales-promo"]);
 
   const im = (await s.upload(images.jpeg)).body;
   assert.deepEqual(Object.keys(im).sort(), ["height", "imageId", "url", "width"]);
@@ -154,7 +154,7 @@ test("what a layout needs is asked for in plain words", async () => {
   assert.deepEqual(await post("x", headline), [400, "Enter a headline"]);
   assert.deepEqual(await post("x", { ...headline, text: { headline: { text: "Hi" } } }), [400, "Enter an offer line"]);
   assert.deepEqual(await post("x", { ...headline, text: { headline: { text: "H".repeat(121) } } }), [400, "Headline is longer than 120 characters"]);
-  assert.deepEqual(await post("x", { ...design, layout: "video" }), [400, "layout must be one of full-image, image-headline, service-spotlight"]);
+  assert.deepEqual(await post("x", { ...design, layout: "video" }), [400, "layout must be one of full-image, image-headline, service-spotlight, sales-promo"]);
   for (const crop of [{ x: 0.6, y: 0, w: 0.5, h: 1 }, { x: 0, y: 0, w: 0, h: 1 }, { x: "0", y: 0, w: 1, h: 1 }]) assert.equal((await post("x", { ...design, images: { portrait: { ...design.images.portrait, crop } } }))[0], 400);
   const t = await s.made(s.at(), { name: "x", design: { ...design, showLogo: false } }, "dentist");
   assert.equal(t.design.showLogo, false);
@@ -192,7 +192,7 @@ test("at most 20 templates a location, however they are made", async () => {
   let last;
   for (let i = 0; i < MAX_TEMPLATES; i++) last = await s.made(s.at(), { ...body, name: `T${i}` }, "dentist");
   for (const r of [await s.call("POST", s.at(), { body }), await s.call("POST", `${s.at()}/${last.id}/duplicate`)]) {
-    assert.deepEqual([r.status, r.message], [409, "A location can have up to 20 templates of its own. Delete one to make room."]);
+    assert.deepEqual([r.status, r.message], [409, "A location can have up to 20 local promos. Delete one to make room."]);
   }
   await s.call("DELETE", `${s.at()}/${last.id}`);
   assert.equal((await s.call("POST", s.at(), { body })).status, 201);
@@ -334,6 +334,29 @@ test("local promos: what is refused, and what the audit log keeps", async () => 
   assert.equal((await s.call("POST", `${s.at()}/${a}/schedules`, { body: { name: "x", mode: "all-day" } })).status, 404);
   const taken = await s.call("POST", "/api/admin/promotions", { as: "hq", body: { name: "Mine", promoId: "Local-Promo", templateId: "builtin-promotion-scenes" } });
   assert.deepEqual([taken.status, taken.body.error.code], [409, "reserved-promo-id"]);
+});
+
+test("Sales promo: the location's own headline, brands, offer and end date, checked; it plays like any other", async () => {
+  const s = await setup();
+  const sale = { headline1: "Winter", headline2: "Clearance", brands: [" Oral-B ", "", "Colgate"], lead: "UP TO", value: 25, suffix: "OFF", caption: "While stocks last", endDate: "2027-01-31", panelLabel: "SALE FINISHES" };
+  const post = (over = {}, name = "Sale") => s.call("POST", s.at(), { body: { name, design: { layout: "sales-promo", sale: { ...sale, ...over } } } });
+  for (const [over, message] of [
+    [{ headline1: " " }, "Enter a headline line 1"], [{ brands: [] }, "Add at least one brand"], [{ brands: ["", " "] }, "Add at least one brand"],
+    [{ brands: Array(7).fill("B") }, "A sale can show up to 6 brands"], [{ brands: ["B".repeat(31)] }, "Brand is longer than 30 characters"],
+    [{ value: undefined }, "Enter an offer value from 1 to 99"], [{ value: 100 }, "Enter an offer value from 1 to 99"], [{ value: "25" }, "Enter an offer value from 1 to 99"],
+    [{ endDate: "" }, "Pick an end date"], [{ endDate: "2027-02-30" }, "sale.endDate must be a date, YYYY-MM-DD"],
+  ]) { const r = await post(over); assert.deepEqual([r.status, r.message], [400, message]); }
+  assert.equal((await s.call("POST", s.at(), { body: { name: "x", design: { layout: "sales-promo" } } })).status, 400);
+
+  const made = await post({ s1: 60, brandDetails: { x: 1 }, footer: { custom: false, line1: "x" } });
+  assert.equal(made.status, 201, made.message);
+  assert.deepEqual([made.body.active, made.body.priority, made.body.design.images], [false, 1, { portrait: null, landscape: null }]);
+  assert.deepEqual(made.body.design.sale, { ...sale, brands: ["Oral-B", "Colgate"] }, "its scenes keep the design's own seconds, and nothing else is stored");
+  assert.equal((await s.call("PUT", `${s.at()}/${made.body.id}/state`, { body: { active: true } })).status, 200);
+  const plays = async () => (await s.call("GET", "/api/screens/VIC-DN-001", { as: null })).body.localPromo;
+  assert.deepEqual((await plays()).design.sale.brands, ["Oral-B", "Colgate"]);
+  await s.call("PATCH", `${s.at()}/${made.body.id}`, { body: { design: { layout: "sales-promo", sale: { ...sale, value: 50, footer: { custom: true, line1: "Ours", line2: "" } } } } });
+  assert.deepEqual([(await plays()).design.sale.value, (await plays()).design.sale.footer], [50, { custom: true, line1: "Ours", line2: "" }]);
 });
 
 test("a template saved before local promos is Inactive until it is switched on", async () => {

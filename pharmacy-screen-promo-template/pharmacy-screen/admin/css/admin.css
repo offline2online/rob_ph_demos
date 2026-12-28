@@ -336,9 +336,9 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .devsum #sDevSum{font-weight:500;overflow-wrap:anywhere;min-width:0}
 .devsum .help{font-size:14px;color:var(--muted);cursor:help}
 
-/* ---- On your screens (js/overview.js): the page a store user lands on ----
-   Sized by the content frame, never the window (PH's left menu is 70 px collapsed, 256 px expanded): the layout changes
-   by container query on the row (pr). Touch targets are at least 44 px. Explanations live in the info tooltip. */
+/* ---- The title bar, lists, menus and switches the landing pages share ----
+   Sized by the content frame, never the window (PH's left menu is 70 px collapsed, 256 px expanded). Touch targets
+   are at least 44 px. Explanations live in the info tooltip. */
 .titlebar{position:relative}
 .titlebar>.infowrap{position:static}
 .titlebar>.infowrap .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
@@ -351,7 +351,6 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .ov-head .count{margin:0}
 .ov-acts{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
 .ov-acts button{min-height:44px;padding:0 16px;font-weight:500;white-space:nowrap}
-.ov-list{display:grid;gap:24px;min-width:0}
 .pf-err{color:var(--err);background:rgba(255,77,79,.06);border:1px solid rgba(255,77,79,.35);border-radius:6px;padding:8px 12px}
 .pf-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .pf-more{position:relative;flex:none;display:flex}
@@ -360,9 +359,7 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-menu [role=menuitem]{border:0;background:none;justify-content:flex-start;min-height:44px;width:100%;padding:0 12px;white-space:nowrap;color:var(--text)}
 .pf-menu [role=menuitem]:hover:not([disabled]){background:var(--primary-tint);color:var(--primary)}
 .pf-menu [role=menuitem] .ms{font-size:18px}
-/* A promotion: its name, its orientations, its state (the Active / Inactive switch, whose whole button is
-   the 44 px target, or what decides it instead) and the three dots, on one line; the orientations go under the name when
-   the row is narrow. */
+/* A row's Active / Inactive switch: the whole button is the 44 px target. */
 .pf-own{border:1px solid var(--border);border-radius:8px;min-width:0}
 .pr-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
 .pr-switch:hover{color:var(--text)}
@@ -371,19 +368,6 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pr-switch[aria-checked="true"] .ph-switch::after{left:24px}
 .pr-switch:hover .ph-switch::before{opacity:.85}
 .pr-stl{min-width:56px;text-align:left}
-.pr-set{color:var(--muted);padding:0 4px;text-align:right}
-.pr{container:pr/inline-size;padding:8px 12px;min-width:0}
-.pr+.pr{border-top:1px solid var(--divider)}
-.pr-in{display:grid;grid-template-columns:minmax(0,1fr) 190px 250px;grid-template-areas:"name or acts";gap:4px 16px;align-items:center}
-@container pr (max-width:640px){.pr-in{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name acts" "or acts"}}
-.pr-name{grid-area:name;display:flex;align-items:center;gap:8px;min-width:0;font-weight:500}
-.pr-name>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pr-name .ms{font-size:18px;color:var(--muted)}
-.pr-or{grid-area:or;display:flex;align-items:center;gap:4px;min-width:0;color:var(--muted);font-size:13px}
-.pr-or .ms{font-size:16px}
-.pr-acts{grid-area:acts;display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
-.pr-acts .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
-@container pr (max-width:420px){.pr-set{max-width:120px;font-size:13px}}
 
 /* ---- Templates (js/library.js): the page an administrator lands on ----
    Cards in as many columns as the content frame holds. The preview is the screen's own 1920x1080 drawing, scaled to the
@@ -430,10 +414,6 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .ph-switch:focus-visible{outline:none}
 .ph-switch:focus-visible::before{outline:2px solid var(--primary);outline-offset:2px}
 .ph-switch[disabled]{cursor:not-allowed;opacity:.6}
-.pm-state{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
-.pm-state .infowrap{position:static}
-.pm-state{position:relative}
-.pm-state .infotip{left:0;right:auto;bottom:calc(100% + 4px);max-width:min(360px,100%)}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pf-delta.up{color:#73d13d}:root:not([data-theme="light"]) .pf-delta.down{color:#ff7875}}
 :root[data-theme="dark"] .pf-delta.up{color:#73d13d}:root[data-theme="dark"] .pf-delta.down{color:#ff7875}
 /* Settings → Transaction API (editor.js "Transaction API") */
@@ -456,29 +436,13 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-table td{color:var(--muted)}
 button.primary.danger{background:var(--err);border-color:var(--err)}
 button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
-/* Schedules (schedules.js): a location's schedules for a template. The menu sits outside the table's scroll box. */
+/* A card with its heading, tooltip and dialogs (own-templates.js, store-page.js). */
 .sc{position:relative;min-width:0;grid-template-columns:minmax(0,1fr)}
 .sc[hidden]{display:none}
 .sc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .sc-head h2{margin:0;justify-content:flex-start}
 .sc-head .infowrap{position:static}
 .sc-head .infotip{left:12px;right:auto;top:48px;bottom:auto;max-width:min(360px,calc(100% - 24px));letter-spacing:0;text-transform:none;font-weight:400;white-space:normal}
-.sc-line{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;min-width:0}
-.sc-state{display:inline-flex;align-items:center;gap:6px;cursor:help}
-.sc-state[hidden],.sc-line .lockmsg[hidden],.sc-by[hidden]{display:none}
-.sc-state b{font-weight:500}
-.sc-state .dot{width:8px;height:8px;border-radius:9999px;flex:none;background:var(--muted)}
-.sc-state .dot.on{background:var(--ok)}
-.sc-state .dot.wait{background:var(--warn)}
-.sc-by{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);white-space:nowrap}
-.sc-by select{width:auto}
-.sc-table{position:relative;background:var(--bg)}
-.sc-table table{min-width:620px}
-.sc-table th,.sc-table td{padding:6px 12px;vertical-align:middle}
-.sc-table .sc-act{width:48px;padding:0 4px}
-.sc-table .pf-dots{width:44px;min-height:44px;border-color:transparent;background:none}
-.sc-menu{min-width:160px}
-.sc-menu[hidden]{display:none}
 .sc-dlg{container-type:inline-size;border:none;border-radius:8px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 48px);background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
 .sc-dlg::backdrop{background:rgba(0,0,0,.45)}
 .sc-dlg .dlg-f>.hint{margin-right:auto}
@@ -486,16 +450,73 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .sc-dlg .bad{border-color:var(--err)}
 .sc-dlg .grid2[hidden]{display:none}
 @container (min-width:320px){.sc-dlg .grid2:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}
-/* Your templates (own-templates.js): the list, the layout picker, and the form with its crop frames and save bar. */
-.ow-row{display:flex;align-items:center;gap:12px;padding:0 4px 0 12px;min-height:52px;min-width:0}
+/* The store's page (index.html #stView): Local promos, then Morning and Afternoon. */
+.st[hidden]{display:none}
+.st>.card{width:100%;max-width:900px;margin:0 auto}
+.st>.card+.card{margin-top:16px}
+.st>.pf-err{max-width:900px;margin:16px auto 0}
+.sc-head .infowrap .ms{padding:14px;margin:-14px}
+.st-cards{container:stc/inline-size;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
+.st-card{display:flex;align-items:center;gap:12px;min-width:0;border:1px solid var(--border);border-radius:8px;padding:12px 4px 12px 12px}
+.st-card .thumb{width:90px}
+.st-tx{flex:1 1 0;min-width:0;display:grid;gap:6px;justify-items:start}
+.st-tx h3{margin:0;font-size:14px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st-card .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
+/* A still of the screen (thumb.js), scaled down by --th: its icon until it is drawn. */
+.thumb{position:relative;flex:none;width:45px;aspect-ratio:9/16;border-radius:4px;overflow:hidden;display:grid;place-items:center;background:var(--panel);box-shadow:inset 0 0 0 1px var(--border);color:var(--muted);user-select:none}
+.thumb>.ms{font-size:20px}
+.thumb>.screen{position:absolute;left:0;top:0;transform-origin:0 0;transform:scale(var(--th));visibility:hidden;pointer-events:none}
+.thumb.in>.screen{visibility:visible}
+.thumb>.screen *,.thumb>.screen *::before,.thumb>.screen *::after{animation:none!important;transition:none!important}
+/* Local promos (own-templates.js): the list, the layout picker, and the form with its crop frames and save bar. */
+#owNew{min-height:44px;padding:0 16px;font-weight:500}
+.ow-empty{display:grid;justify-items:center;gap:8px;padding:24px 12px;text-align:center;border:1px dashed var(--border);border-radius:8px}
+.ow-empty[hidden]{display:none}
+.ow-empty>.ms{font-size:32px;color:var(--muted)}
+.ow-empty #owNew{margin-top:8px}
+.ow-list{container:owl/inline-size;touch-action:pan-y}
+.ow-row{position:relative;display:grid;grid-template-columns:44px 18px auto minmax(0,1fr) auto 44px;grid-template-areas:"drag no thumb text state more";align-items:center;gap:0 10px;padding:8px 4px 8px 0;min-width:0;background:var(--bg)}
+.ow-row:first-child{border-radius:8px 8px 0 0}.ow-row:last-child{border-radius:0 0 8px 8px}
 .ow-row+.ow-row{border-top:1px solid var(--divider)}
-.ow-open{flex:1 1 0;min-width:0;min-height:44px;justify-content:flex-start;border:0;background:none;padding:0;font-weight:500}
-.ow-open .ms{color:var(--muted);flex:none}
+.ow-row.dragging{z-index:6;box-shadow:0 6px 16px rgba(0,0,0,.16);cursor:grabbing}
+.ow-row.before{box-shadow:inset 0 3px 0 var(--primary)}
+.ow-row.after{box-shadow:inset 0 -3px 0 var(--primary)}
+.ow-drag{grid-area:drag;display:grid;place-items:center;min-height:56px;color:var(--muted);cursor:grab;touch-action:none;user-select:none}
+.ow-no{grid-area:no;font-weight:500;text-align:center;font-variant-numeric:tabular-nums}
+.ow-row>.thumb{grid-area:thumb}
+.ow-tx{grid-area:text;min-width:0;display:grid;gap:2px}
+.ow-row>.pr-switch{grid-area:state}
+.ow-row>.pf-more{grid-area:more}
+.ow-open{width:100%;min-width:0;min-height:44px;justify-content:flex-start;border:0;background:none;padding:0;font-weight:500}
 .ow-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ow-row>.hint{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ow-row>.pill{flex:none}
+.ow-sub{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;min-width:0}
+.ow-first{border-color:var(--primary);color:var(--primary);background:var(--primary-tint);white-space:nowrap}
 .ow-row .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
-@container edcol (max-width:520px){.ow-row>.hint{display:none}}
+@container owl (max-width:520px){
+  .ow-row{grid-template-columns:44px 18px auto minmax(0,1fr) 44px;grid-template-areas:"drag no thumb text more" "drag no thumb state state";gap:0 6px}
+  .ow-row>.pr-switch{justify-self:start}
+  .ow-nm{white-space:normal;text-align:left;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}
+@container owl (max-width:260px){
+  .ow-row{grid-template-columns:44px 12px auto minmax(0,1fr) 44px;gap:0 4px}
+  .ow-row>.thumb{width:36px}
+  .ow-row .pr-switch{padding:0;gap:6px}.ow-row .pr-stl{min-width:0;font-size:13px}
+  .ow-first{padding:2px 6px}}
+@container stc (max-width:260px){.st-card{gap:8px}.st-card .thumb{width:64px}.st-tx>.pill{white-space:nowrap}}
+/* Opened for one store (editor.js applyLock), on a tablet or a phone: everything pressed is at least 44 px. */
+.store :is(button,select,input:not([type=checkbox],[type=range])){min-height:44px}
+.store .sect .restore button.text{min-height:44px}
+.store .tl button{min-height:0}
+.store :is(.rt-bar,.slot-h){flex-wrap:wrap}
+.store :is(.mv,.del,.inh-x,#playBtn,.rt-bar button){min-width:44px;justify-content:center}
+.store :is(.chk,.ow-zoom){min-height:44px}
+.store .ow-zoom input{min-height:44px}
+/* The Sales promo form. */
+#ownForm :is(.grid2,.grid3){align-items:end}
+#ownForm .slot-h .chk{margin-left:auto;font-weight:400;min-height:44px}
+#owsAdd{justify-self:start;min-height:44px}
+#ownForm .slbrand button{min-width:44px;min-height:44px;justify-content:center}
+#ownForm .slbrand .del{color:var(--err)}
+#owsPast{color:var(--warn)}
 .ow-layout{justify-content:flex-start;text-align:left;gap:12px;min-height:60px;padding:8px 12px;border-radius:8px}
 .ow-layout>.ms{font-size:24px;color:var(--primary);flex:none}
 .ow-layout .svct span{white-space:normal}
