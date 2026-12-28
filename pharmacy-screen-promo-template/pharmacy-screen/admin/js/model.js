@@ -3,13 +3,13 @@
 // The editor works on the config API's records (config-api/README.md → "Data model"):
 //   pharmacy  {id, storeCode, name, businessType? (none: pharmacy), colours {primary, accent}, logo {url} | null, content {<promotion record id>: {...}},
 //              detached? {<promotion record id>: [master section id, …]}, tokens? {<token name>: text}, version}
-//   promotion {id, name, promoId, templateId, schedule? {type 'annual', from 'MM-DD', to 'MM-DD'}, master? {...}, typeMasters? {<business type id>: {...}}, version}
+//   promotion {id, name, promoId, templateId, master? {...}, typeMasters? {<business type id>: {...}}, version}
 //   template  {id, name, kind 'promotion-scenes' | 'opening-hours' | 'occasion' | 'sale', occasion?, builtIn, html, css, backgrounds {portrait, landscape}}
 //   service   {id, businessType, label, icon, category, headline, accent, line1, line2, offeredBy [store codes]}
 // and maps them to the shape the shared render engine (../js/render.js) takes, so the live preview draws
 // exactly what a screen draws.
 
-import { saleCopy, saleSeconds, saleDatePassed as saleDatePassedOn, defaultContent, occasionCopy, OCCASIONS, OCCASION_IDS, DEFAULT_OCCASION, DEFAULT_HTML, footerConfig, beatSeconds, defaultHeadlineSeconds, sceneSeconds, fmtMonthDay, seasonDates, liveOccasion, occasionOf, LANDSCAPE_INTRO, LANDSCAPE_CLOSE } from '../../js/render.js';
+import { saleCopy, saleSeconds, saleDatePassed as saleDatePassedOn, defaultContent, occasionCopy, OCCASION_IDS, FALLBACK_OCCASION, DEFAULT_HTML, footerConfig, beatSeconds, defaultHeadlineSeconds, sceneSeconds, occasionOf, LANDSCAPE_INTRO, LANDSCAPE_CLOSE } from '../../js/render.js';
 import { storeDate, storeNow, parseOpeningHours, weeklyRows } from '../../js/hours.js';
 import { DATA_TOKENS, isSettableToken, tokensIn, cleanTokens } from '../../js/tokens.js';
 
@@ -18,31 +18,23 @@ export const BUILTIN_HOURS = 'builtin-opening-hours';
 // The Sales Promos promotion's template (config-api/src/builtins.js), reserved for promo ID `sale`.
 export const BUILTIN_SALE = 'builtin-sale';
 export const SALE_PROMO_ID = 'sale';
-// The six seasonal templates (config-api/src/builtins.js; internally "occasion"), picked by the Seasonal promotion's
-// Season drop-down.
+// The six day templates (config-api/src/builtins.js; internally "occasion"): each promotion's code is its occasion, so
+// they are built in and can't be deleted, like Sales Promos. The Fallback is an occasion too, but never a promotion.
 export const occasionTemplateId = (occasion) => 'builtin-occasion-' + occasion;
-export const BUILTIN_OCCASION = occasionTemplateId(DEFAULT_OCCASION);
-export const OCCASION_CHOICES = OCCASIONS.map((o) => ({ id: o.id, name: o.name, templateId: occasionTemplateId(o.id), signOff: o.beats.some((b) => /\$\{StoreName\}/.test(b.text)) }));
-/**
- * A season's line in the Season drop-down: its name, then its start and end dates this year in brackets, as in
- * "Christmas (15 Dec – 27 Dec)" (one date when it starts and ends on the same day: "Australia Day (26 Jan)").
- * The dates are the ones the screen uses (seasonDates): those saved on the season's copy in `occasions`
- * (content.occasions), else its defaults; Easter's are worked out for `year`.
- */
-export function seasonOptionLabel(id, occasions, year = new Date().getFullYear()) {
-  const o = OCCASIONS.find((x) => x.id === id);
-  if (!o) return '';
-  // The fallback has no dates: it plays whenever no season is on.
-  if (o.fallback) return o.name;
-  const r = seasonDates(id, occasions && occasions[id], year), from = fmtMonthDay(r.from), to = fmtMonthDay(r.to);
-  return from && to ? `${o.name} (${from}${to !== from ? ' – ' + to : ''})` : o.name;
-}
+export const DAY_CODES = OCCASION_IDS.filter((id) => id !== FALLBACK_OCCASION);
+/** Codes no promotion can be created with (config-api/src/builtins.js RESERVED_CODES). */
+export const RESERVED_CODES = ['local-promo'];
+/** Whether promotion `p` is built in: its code and design are fixed and it can't be deleted. */
+export const isBuiltInPromotion = (p) => !!p && (p.promoId === SALE_PROMO_ID ? p.templateId === BUILTIN_SALE : DAY_CODES.includes(p.promoId) && p.templateId === occasionTemplateId(p.promoId));
+/** Whether head office can delete it: not the ones every installation has (config-api/src/builtins.js PERMANENT_CODES). */
+export const PERMANENT_CODES = [SALE_PROMO_ID, 'morning', 'afternoon', 'closed', ...DAY_CODES];
+export const canDeletePromotion = (p) => !!p && !PERMANENT_CODES.includes(p.promoId);
 const RENDER_BUILTIN = { [BUILTIN_SCENES]: 't_scenes', [BUILTIN_HOURS]: 't_hours', [BUILTIN_SALE]: 't_sale', ...Object.fromEntries(OCCASION_IDS.map((id) => [occasionTemplateId(id), 't_occ_' + id])) };
 
 /** 'scenes', 'hours', 'occasion' or 'sale' for a template kind. */
 export const baseOfKind = (kind) => (kind === 'opening-hours' ? 'hours' : kind === 'occasion' ? 'occasion' : kind === 'sale' ? 'sale' : 'scenes');
 export const kindOfBase = (base) => (base === 'hours' ? 'opening-hours' : base === 'occasion' ? 'occasion' : base === 'sale' ? 'sale' : 'promotion-scenes');
-export const builtInForKind = (kind) => (kind === 'opening-hours' ? BUILTIN_HOURS : kind === 'occasion' ? BUILTIN_OCCASION : kind === 'sale' ? BUILTIN_SALE : BUILTIN_SCENES);
+export const builtInForKind = (kind) => (kind === 'opening-hours' ? BUILTIN_HOURS : kind === 'sale' ? BUILTIN_SALE : BUILTIN_SCENES);
 /** The occasion an occasion template plays ('christmas', …), or '' for any other template. */
 export const occasionOfTemplate = (id) => (OCCASION_IDS.find((o) => occasionTemplateId(o) === id) || '');
 
@@ -90,34 +82,32 @@ const NEW_CONTENT = {
     S('Scripts', 'prescriptions', 'Script on File', 'Reorder without the paper', 'We keep your scripts safe', 'Ask us how'),
     L(S('Advice', 'medical_services', 'Ask a pharmacist', 'Free health advice', 'No appointment needed', 'Talk to us on your way home'), { line2: 'Talk to us today' })], close: CLOSE() }),
   closed: () => ({ headlines: ["Sorry, we're closed", 'Serving ${Suburb}', 'Public Holidays:<br><span class="reg">Please call to confirm</span>'], showAddress: false }),
-  occasions: () => defaultContent('occasion'),
 };
 
 /** Starting content for one promotion of a new pharmacy (`rec`: its business type): the master template when there is one. */
 export function newContentFor(promotion, base, rec) {
+  const occasion = occasionOfTemplate(promotion && promotion.templateId);
   const master = masterFor(promotion, rec);
-  if (master && typeof master === 'object') return ensureContent(master, base);
+  if (master && typeof master === 'object') return ensureContent(master, base, occasion);
   const make = NEW_CONTENT[promotion && promotion.promoId];
-  const c = make ? make() : defaultContent(base);
-  return ensureContent(c, base);
+  const c = make ? make() : defaultContent(base, occasion);
+  return ensureContent(c, base, occasion);
 }
 
 /**
  * Content holding the fields its template needs. A promotion's content keeps the fields of both template
  * kinds once it has had both (scenes: greeting, slots, close, footer; opening hours: headlines, showAddress),
- * so switching a promotion's template and back loses nothing. Returns a new object.
+ * so switching a promotion's template and back loses nothing. `occasion`: which day template, for its default lines.
+ * Returns a new object.
  */
-export function ensureContent(content, base) {
+export function ensureContent(content, base, occasion) {
   const c = content && typeof content === 'object' ? clone(content) : {};
-  const def = defaultContent(base);
+  const def = defaultContent(base, occasion);
   if (base === 'sale') {
     // The sale copy (render.js saleCopy): every field there, missing ones from the defaults.
     c.sale = saleCopy(c.sale);
   } else if (base === 'occasion') {
-    // Every occasion's copy is kept, so switching occasion and back loses nothing. Each is {beats: [{label?, text}]}:
-    // copy saved in the old three-scene shape becomes beats (render.js occasionCopy: unedited, the new defaults).
-    if (!c.occasions || typeof c.occasions !== 'object' || Array.isArray(c.occasions)) c.occasions = {};
-    for (const id of OCCASION_IDS) c.occasions[id] = occasionCopy(id, c.occasions[id]);
+    c.beats = occasionCopy(occasion, c).beats;
   } else if (base === 'hours') {
     if (!Array.isArray(c.headlines) || !c.headlines.length) c.headlines = def.headlines;
     while (c.headlines.length < 3) c.headlines.push('');
@@ -148,19 +138,19 @@ export const MASTER_SECTIONS = {
   close: ['close'],
   headlines: ['headlines', 'headlineDurs'],
   address: ['showAddress'],
-  occasions: ['occasions'],
+  beats: ['beats'], // a day template's copy and seconds on screen
   footer: ['footer'],
 };
 const SECTION_OF_KEY = Object.fromEntries(Object.entries(MASTER_SECTIONS).flatMap(([s, keys]) => keys.map((k) => [k, s])));
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** The editor's name for each section, as its card reads. */
-export const SECTION_NAMES = { greeting: 'Greeting', slots: 'Promotion slots', close: 'Walk-in close', headlines: 'Headlines', address: 'Address', occasions: 'Seasonal copy and dates', footer: 'Open today bar' };
+export const SECTION_NAMES = { greeting: 'Greeting', slots: 'Promotion slots', close: 'Walk-in close', headlines: 'Headlines', address: 'Address', beats: 'Copy', footer: 'Open today bar' };
 
 /** The master sections a template kind shows, in the order the editor draws them. */
 // The sale's copy (content.sale) is in no section: a pharmacy's own copy, once saved, always wins, and the master only
 // supplies the copy of pharmacies that have none (so there is no Inherited / Managed separately bar on it).
-export const sectionsForBase = (base) => (base === 'hours' ? ['headlines', 'address'] : base === 'occasion' ? ['occasions'] : base === 'sale' ? [] : ['greeting', 'slots', 'close', 'footer']);
+export const sectionsForBase = (base) => (base === 'hours' ? ['headlines', 'address'] : base === 'occasion' ? ['beats'] : base === 'sale' ? [] : ['greeting', 'slots', 'close', 'footer']);
 
 /** What a pharmacy plays for one promotion: the master's sections, with its own copy of each detached section. */
 export function effectiveContent(master, own, detached) {
@@ -177,41 +167,10 @@ export function effectiveContent(master, own, detached) {
 export const localToday = (now = new Date()) => ({ y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate() });
 /**
  * Today's date at the store, as {y, m, d}: the date the screens go by (js/hours.js storeDate, the store's time zone,
- * Australia/Melbourne when it is not known, as on the screen). The editor uses it for "Activate on display" and for
- * what is on display, so an admin in another time zone, or near midnight, sees and sets what the screens play.
+ * Australia/Melbourne when it is not known, as on the screen). The editor uses it for
+ * the sale's end date hint, so an admin in another time zone, or near midnight, sees and sets what the screens play.
  */
 export const storeToday = (tz, now = new Date()) => storeDate(tz, now);
-/**
- * What a Seasonal promotion plays on `today` for this content (js/render.js liveOccasion, as the screen works it out):
- * a running "Activate on display" (content.activation), else the season whose dates hold today, else the fallback.
- * The old Season pick (content.season, before 23 Nov 2026) no longer counts. `p` is unused, kept for callers.
- */
-export const seasonOf = (p, ownContent, today = storeToday()) => liveOccasion(isObj(ownContent) ? ownContent : {}, today);
-
-/**
- * Seasonal content is each pharmacy's own (config-api/src/seasonal.js, which this mirrors): its season, and every
- * season's copy, dates and timings. A pharmacy that has not got its own yet takes what it plays now (the master's),
- * in place, exactly as the server does on the next write. Returns `ph`.
- */
-export function ownSeasonal(ph, promotions) {
-  if (!ph || ph.isMaster) return ph;
-  for (const p of promotions || []) {
-    const fallback = occasionOfTemplate(p.templateId);
-    if (!fallback) continue;
-    const all = ph.content || (ph.content = {});
-    const own = isObj(all[p.id]) ? all[p.id] : (all[p.id] = {});
-    const det = detachedOf(ph, p.id);
-    const hasCopy = isObj(own.occasions) && (OCCASION_IDS.includes(own.season) || det.includes('occasions'));
-    if (!hasCopy) {
-      const playing = effectiveContent(masterFor(p, ph), own, det.filter((s) => s !== 'occasions'));
-      if (isObj(playing.occasions)) own.occasions = playing.occasions;
-    }
-    if (!OCCASION_IDS.includes(own.season)) own.season = fallback;
-    if (!det.includes('occasions')) ph.detached = setDetached(ph, p.id, 'occasions', true);
-  }
-  return ph;
-}
-
 /** The sections pharmacy `ph` manages itself for promotion `promotionId`. */
 export const detachedOf = (ph, promotionId) => ((ph && ph.detached && ph.detached[promotionId]) || []).slice();
 
@@ -239,21 +198,11 @@ export function syncInherited(content, master, detached) {
   return content;
 }
 
-/** The default promotion's name before it was renamed Seasonal (20 Nov 2026), and its name now. */
-export const LEGACY_SEASONAL_NAME = 'Occasions';
-export const SEASONAL_NAME = 'Seasonal';
-/** A seasonal promotion still carrying the old default name shows (and is saved, on its next save) as Seasonal. */
-export function renameLegacy(p) {
-  if (p && p.name === LEGACY_SEASONAL_NAME && occasionOfTemplate(p.templateId)) p.name = SEASONAL_NAME;
-  return p;
-}
-
-/** Promotions in the order the editor shows them: the five defaults first (Sales Promos, Morning, Afternoon, Closed,
- *  Seasonal), then by creation. */
+/** Promotions in the order the editor shows them: the defaults first (Sales Promos, Morning, Afternoon, Closed,
+ *  then the day templates in calendar order from Christmas), then by creation. */
 export function orderPromotions(promotions) {
-  const rank = { sale: -1, morning: 0, afternoon: 1, closed: 2, occasions: 3 };
-  for (const p of promotions || []) renameLegacy(p);
-  return [...(promotions || [])].sort((a, b) => (rank[a.promoId] ?? 9) - (rank[b.promoId] ?? 9) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.name).localeCompare(String(b.name)));
+  const rank = { sale: -1, morning: 0, afternoon: 1, closed: 2, ...Object.fromEntries(DAY_CODES.map((c, i) => [c, 3 + i])) };
+  return [...(promotions || [])].sort((a, b) => (rank[a.promoId] ?? 99) - (rank[b.promoId] ?? 99) || String(a.createdAt || '').localeCompare(String(b.createdAt || '')) || String(a.name).localeCompare(String(b.name)));
 }
 
 const mediaUrl = (m) => (m && typeof m.url === 'string' ? m.url : null);
@@ -265,12 +214,7 @@ const mediaUrl = (m) => (m && typeof m.url === 'string' ? m.url : null);
 export function renderConfig({ pharmacies = [], promotions = [], templates = [] }) {
   const customs = templates.filter((t) => !t.builtIn && !RENDER_BUILTIN[t.id]);
   return {
-    // A Seasonal promotion plays the pharmacy's own season (seasonOf), where the config is one pharmacy's.
-    promotions: promotions.map((p) => {
-      const one = pharmacies.length === 1 && occasionOfTemplate(p.templateId) ? pharmacies[0] : null;
-      const tid = one ? occasionTemplateId(seasonOf(p, one.content && (one.content[p.id] || one.content[p.promoId]))) : p.templateId;
-      return { id: p.promoId, promoId: p.promoId, name: p.name, template: RENDER_BUILTIN[tid] || tid };
-    }),
+    promotions: promotions.map((p) => ({ id: p.promoId, promoId: p.promoId, name: p.name, template: RENDER_BUILTIN[p.templateId] || p.templateId })),
     templates: customs.map((t) => ({
       id: t.id, name: t.name, base: baseOfKind(t.kind), html: t.html || '', css: t.css || '',
       bgPortrait: mediaUrl(t.backgrounds && t.backgrounds.portrait), bgLandscape: mediaUrl(t.backgrounds && t.backgrounds.landscape),
@@ -492,38 +436,25 @@ export function previewDataLabel({ live = null, master = false, hasDevice = fals
   return { live: false, label: 'Sample opening hours', tip: `${sample}${how} Each screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the promotion plays.` };
 }
 
-// A promotion's schedule. "No schedule" is the default (Personalisation Hub Core decides when it plays); "Annual" adds a
-// start and an end date (month and day, inclusive) that repeat every year. A record without one has no schedule.
-export const SCHEDULE_TYPES = [{ id: 'none', name: 'No schedule' }, { id: 'annual', name: 'Annual' }];
-const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-export function scheduleOf(p) {
-  const s = p && p.schedule;
-  return s && s.type === 'annual' && MONTH_DAY.test(s.from) && MONTH_DAY.test(s.to) ? { type: 'annual', from: s.from, to: s.to } : { type: 'none' };
-}
-/** The dates a promotion switched to Annual starts with: today to the last day of the year. */
-export function defaultAnnual(now = new Date()) {
-  return { type: 'annual', from: String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0'), to: '12-31' };
-}
-// A location's own schedules (js/schedules.js) are for any promotion but the five standard ones, which Personalisation
-// Hub Core schedules or which play by date (config-api/src/schedules/contract.js canHaveSchedules refuses them too).
-const STANDARD_PROMO_IDS = ['sale', 'morning', 'afternoon', 'closed', 'occasions'];
-export const canHaveSchedules = (p) => !!p && !STANDARD_PROMO_IDS.includes(p.promoId) && !occasionOfTemplate(p.templateId);
-export const scheduleText = (s) => {
-  const x = scheduleOf({ schedule: s });
-  return x.type === 'annual' ? `Every year, ${fmtMonthDay(x.from)}${x.to !== x.from ? ' to ' + fmtMonthDay(x.to) : ''}` : 'No schedule';
-};
+/** A code suggested from a name: "Mother's Day" -> mothers-day. */
+export const slug = (v) => String(v || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
-export const slug = (v) => String(v || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-
-/** '' or why this promo ID can't be used (the config API checks the same, and uniqueness, on save). */
-export function promoIdError(id, promotions, selfId) {
-  if (!id) return 'Add a promo ID.';
-  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) return 'Use lower-case letters, digits and hyphens.';
-  const other = (promotions || []).find((p) => p.id !== selfId && p.promoId === id);
-  return other ? `Promo ID ${id} is already used by another promotion.` : '';
+/** '' or why a new template can't have this code (the config API checks the same on save). */
+export function codeError(code, promotions) {
+  if (!code) return 'Add a code.';
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(code)) return 'Use only lower-case letters, digits and hyphens, with no spaces.';
+  if (code.length > 40) return 'Use at most 40 characters.';
+  if (RESERVED_CODES.includes(code)) return `Code ${code} is reserved. Choose another.`;
+  const other = (promotions || []).find((p) => p.promoId === code);
+  return other ? `Code ${code} is already used by ${other.name}. Choose another.` : '';
 }
 
 export const normStoreCode = (v) => String(v || '').toUpperCase().replace(/\s+/g, '');
+
+/** The head office templates a location edits its own version of, in the store's page (config-api/src/service.js
+ *  STORE_USER_PROMO_IDS refuses a store user any other). */
+const STORE_PROMO_IDS = ['morning', 'afternoon'];
+export const storePromotions = (promotions) => STORE_PROMO_IDS.map((id) => (promotions || []).find((p) => p.promoId === id)).filter(Boolean);
 
 /** The store code an `admin/?store=<code>` (or `?storeCode=<code>`) link opens the editor locked to (the pharmacy
  *  view), normalised like a typed store code; `store` wins if both are set. Null when the link has neither. */
@@ -578,8 +509,9 @@ export function filterServices(services, { q = '', storeCode = '', mine = true, 
   return cats.map((c) => ({ category: c, services: list.filter((s) => (s.category || 'Other') === c) }));
 }
 
-/** The campaign URL Personalisation Hub plays. The player swaps ${UniqueDeviceID} for each screen's ID. */
-export const templateUrl = (screenPage, promoId, orientation) => `${screenPage}?device=\${UniqueDeviceID}&promo=${promoId}&orientation=${orientation === 'landscape' ? 'landscape' : 'portrait'}`;
+/** The campaign URL Personalisation Hub plays: one per template, the same for every location. The player swaps
+ *  ${UniqueDeviceID} for each screen's ID, and the screen picks portrait or landscape from its own shape. */
+export const templateUrl = (screenPage, promoId) => `${screenPage}?device=\${UniqueDeviceID}&promo=${promoId}`;
 
 /** Seconds each opening-hours headline shows: its own (headlineDurs[i]) or the default (2.7, 2.7, 2.6 for three). */
 export const headlineSeconds = (d) => { const n = (d.headlines || []).length || 1, durs = Array.isArray(d.headlineDurs) ? d.headlineDurs : []; return defaultHeadlineSeconds(n).map((t, i) => sceneSeconds(durs[i], t)); };
@@ -603,7 +535,9 @@ export const saleDatePassed = (content, today = storeToday()) => saleDatePassedO
  *  the last scene finishes before the player moves on. */
 export const playbackSeconds = (total) => Math.ceil(Math.round(((+total || 0) + 1) * 1000) / 1000);
 /** The setup tooltip beside "Playback duration". */
-export const playbackHelp = (n) => `To run this promotion, open the campaign's Creative tab, turn on Experience URL and paste this URL in. Set the playback duration to ${n} seconds, which is one second longer than the promotion so the last scene finishes. Then save and activate the campaign to put it live.`;
+export const playbackHelp = (n, what = 'promotion') => `To run this ${what}, open the campaign's Creative tab, turn on Experience URL and paste this URL in. Set the playback duration to ${n} seconds, which is one second longer than the ${what} so the last scene finishes. Then save and activate the campaign to put it live.`;
+/** The same beside the Local promo campaign's URL (docs/DEPLOYMENT.md → "Set up the Local promo campaign"). */
+export const localPromoHelp = (n) => `Each location's own top active promo plays. Locations make, order and switch on their promos themselves. One campaign serves them all: open its Creative tab, turn on Experience URL, paste this URL in, set the playback duration to ${n} seconds and target the Local promo store segment.`;
 /** Scene durations are 1-60 seconds; anything else falls back to the default. */
 export const clampDur = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(60, n)) : undefined; };
 
@@ -662,8 +596,7 @@ export function usedTokens(ph, promotions, templates) {
       const x = saleCopy(c.sale);
       copy = [x.headline1, x.headline2, x.brands, x.lead, x.suffix, x.caption, x.panelLabel, x.footer ? [x.footer.line1, x.footer.line2] : []];
     } else if (base === 'occasion') {
-      const occ = seasonOf(p, ph && ph.content && ph.content[p.id]), o = c.occasions && c.occasions[occ];
-      copy = [occasionCopy(occ, o)]; // an occasion has no Open today bar
+      copy = [occasionCopy(occasionOfTemplate(p.templateId), c)]; // no Open today bar
     } else if (base === 'hours') copy = [c.headlines];
     else copy = [c.greeting, c.introTitle, c.introSub, c.slots, c.close, footerOf(c)];
     const t = (templates || []).find((x) => x.id === p.templateId);
@@ -685,35 +618,3 @@ export function setToken(ph, name, value) {
   if (v.trim()) all[name] = v; else delete all[name];
   return all;
 }
-
-// ── Active / Inactive (On your screens and the editor, REQUIREMENTS.md items 37 and 47) ──
-/**
- * Whether pharmacy `ph` says promotion `p` is running on its screens: {active, since}. What the pharmacy set
- * (`promotionStates`, written only by the config API's state endpoint), else Active, except a promotion created with
- * `startsInactive` (one an administrator added after Active / Inactive shipped), which starts Inactive. `since` is
- * when the pharmacy last changed it, or null if it never has.
- */
-export function promotionState(ph, p) {
-  const s = ph && ph.promotionStates && p && ph.promotionStates[p.id];
-  if (s && typeof s.active === 'boolean') return { active: s.active, since: s.since || null };
-  return { active: !(p && p.startsInactive === true), since: null };
-}
-/**
- * Whether promotion `p` has an Active / Inactive switch: only the promotions that promote something, Sales Promos
- * (the sale template) and those on the promotion-scenes template (Morning, Afternoon and any clone of them). Closed
- * promotes nothing and Seasonal plays by its season's dates, so neither has one, and their state counts for nothing.
- */
-export function hasActiveSwitch(p, templates = []) {
-  if (!p) return false;
-  const base = baseOfTemplate(templates, p.templateId);
-  return base === 'scenes' || base === 'sale';
-}
-/** "3 Dec 2026" for a state's `since` (an ISO time), in the viewer's time zone; '' for none. */
-export function sinceText(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-/** The orientations a promotion plays in. Every template draws both; the campaign URL's `orientation` picks one. */
-export const orientationsOf = (p) => (p ? ['portrait', 'landscape'] : []);

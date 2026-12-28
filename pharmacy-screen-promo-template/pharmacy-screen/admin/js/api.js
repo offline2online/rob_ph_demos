@@ -33,7 +33,6 @@ export function createClient({ apiBase = '', getToken }) {
   }
 
   const enc = encodeURIComponent;
-  const schedulesPath = (id, templateId) => `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/schedules`;
   return {
     me: () => req('GET', '/api/admin/me'),
     // pharmacies
@@ -43,16 +42,18 @@ export function createClient({ apiBase = '', getToken }) {
     updatePharmacy: (id, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}`, { json: fields, version }),
     setContent: (id, promotionId, content, version) => req('PUT', `/api/admin/pharmacies/${enc(id)}/content/${enc(promotionId)}`, { json: content, version }),
     // Active / Inactive for one of the pharmacy's promotions (no version: the answer is the record with its new one)
-    setPromotionState: (id, promotionId, active) => req('PUT', `/api/admin/pharmacies/${enc(id)}/promotions/${enc(promotionId)}/state`, { json: { active } }),
     deletePharmacy: (id, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}`, { version }),
     setLogo: (id, blob) => req('PUT', `/api/admin/pharmacies/${enc(id)}/logo`, { body: blob, contentType: blob.type }),
     removeLogo: (id) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/logo`),
-    // a location's schedules for one of its templates (docs/SCHEDULE-CONTRACT.md)
-    listSchedules: (id, templateId) => req('GET', schedulesPath(id, templateId)),
-    createSchedule: (id, templateId, body) => req('POST', schedulesPath(id, templateId), { json: body }),
-    updateSchedule: (id, templateId, scheduleId, body, version) => req('PUT', `${schedulesPath(id, templateId)}/${enc(scheduleId)}`, { json: body, version }),
-    deleteSchedule: (id, templateId, scheduleId, version) => req('DELETE', `${schedulesPath(id, templateId)}/${enc(scheduleId)}`, { version }),
-    setSchedulesManager: (id, templateId, managedBy) => req('PUT', `${schedulesPath(id, templateId)}-manager`, { json: { managedBy } }),
+    // the templates a location makes itself (config-api/src/own-templates.js)
+    listOwnTemplates: (id) => req('GET', `/api/admin/pharmacies/${enc(id)}/templates`),
+    createOwnTemplate: (id, body) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates`, { json: body }),
+    setOwnTemplateState: (id, templateId, active) => req('PUT', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/state`, { json: { active } }),
+    orderOwnTemplates: (id, order) => req('PUT', `/api/admin/pharmacies/${enc(id)}/template-order`, { json: { order } }),
+    updateOwnTemplate: (id, templateId, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { json: fields, version }),
+    duplicateOwnTemplate: (id, templateId) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/duplicate`),
+    deleteOwnTemplate: (id, templateId, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { version }),
+    uploadTemplateImage: (id, blob) => req('POST', `/api/admin/pharmacies/${enc(id)}/template-images`, { body: blob, contentType: blob.type || 'application/octet-stream' }),
     // promotions
     listPromotions: () => req('GET', '/api/admin/promotions'),
     createPromotion: (body) => req('POST', '/api/admin/promotions', { json: body }),

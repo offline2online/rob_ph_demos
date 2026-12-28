@@ -6,7 +6,7 @@
 <title>Pharmacy Screen Template</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Figtree:wght@400;500;600;700;800&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap">
-<!-- The live preview draws the Seasonal templates with the screen's own self-hosted fonts and photo. -->
+<!-- The live preview draws the day templates with the screen's own self-hosted fonts and photo. -->
 <link rel="stylesheet" href="../css/occasion-fonts.css">
 <link rel="stylesheet" href="../css/occasion-media.css">
 <link rel="stylesheet" href="../css/screen.css">
@@ -14,17 +14,39 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span>On your screens</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About On your screens" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip">The promotions set up for your screens. Switch one to Active while you are running it, and Inactive when you stop. Closed and Seasonal have no switch. Personalisation Hub decides which promotion plays, and when.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span><span>Templates</span></button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip"></span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
 
-<!-- On your screens (js/overview.js): where everyone lands. A store user, and an administrator's ?store= link, see one
-     store; an administrator sees every store, with the store drop-down. Manage templates, or Edit on a row, opens the
-     editor below (#app); ← On your screens comes back. -->
-<section id="ovView" class="perf" hidden aria-labelledby="pageTitle">
-  <div class="ov-head"><p class="count" id="ovCount"></p><div class="ov-acts"><select id="ovStore" aria-label="Store" hidden></select><button type="button" class="primary" id="ovManage"><span class="ms">edit_square</span>Manage templates</button></div></div>
-  <div class="pf-err" id="ovErr" role="alert" hidden></div>
-  <div class="ov-list" id="ovList"></div>
-  <span class="pf-sr" id="ovLive" aria-live="polite"></span>
+<!-- Templates (js/library.js): where an administrator lands. A card, or Edit under its three dots, opens the editor below
+     (#app) on that template's master; ← Templates comes back. -->
+<section id="tlView" class="perf" hidden aria-labelledby="pageTitle">
+  <div class="ov-head"><p class="count" id="tlCount" role="status"></p><div class="ov-acts"><label class="tl-find" id="tlFind" hidden><span class="ms" aria-hidden="true">search</span><input type="search" id="tlQ" placeholder="Search by name" aria-label="Search templates by name" autocomplete="off"></label><button type="button" id="tlSet"><span class="ms">settings</span>Settings</button><button type="button" class="primary" id="tlAdd"><span class="ms">add</span>New template</button></div></div>
+  <div class="pf-err" id="tlErr" role="alert" hidden></div>
+  <div class="tl-list" id="tlList"></div>
+  <span class="pf-sr" id="tlLive" aria-live="polite"></span>
+  <dialog id="tlNew" class="sc-dlg" aria-labelledby="tlNewT"><form id="tlNewForm" novalidate>
+    <div class="dlg-h"><h2 id="tlNewT">New template</h2></div>
+    <div class="dlg-b">
+      <label class="f"><span><i class="req">*</i> Name</span><input id="tlName" maxlength="120" autocomplete="off" placeholder="e.g. Mother's Day" aria-describedby="tlNameErr"></label><span class="hint err" id="tlNameErr" role="alert" hidden></span>
+      <label class="f"><span><i class="req">*</i> Code <span class="ms help" title="Goes in the campaign URL as promo=<code>: lower-case letters, digits and hyphens. It can't be changed later.">info</span></span><input id="tlCode" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. mothers-day" aria-describedby="tlCodeErr"></label><span class="hint err" id="tlCodeErr" role="alert" hidden></span>
+      <label class="f" id="tlFromRow"><span>Start from <span class="ms help" title="A template: starts with a copy of its design and wording. A layout: starts with sample wording. The two are separate afterwards.">info</span></span><select id="tlFrom"></select></label>
+      <span class="hint err" id="tlNewErr" role="alert" hidden></span>
+    </div>
+    <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="tlCreate">Save</button></div></form></dialog>
+  <dialog id="tlDel" class="sc-dlg" aria-labelledby="tlDelT" aria-describedby="tlDelTx"><div class="dlg-h"><h2 id="tlDelT"></h2></div>
+    <div class="dlg-b"><span id="tlDelTx">Campaigns using its URL will stop working: their screens will show an error. It is deleted for every location, and this can't be undone.</span><span class="hint err" id="tlDelErr" role="alert" hidden></span></div>
+    <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="button" class="primary danger" id="tlDelOk">Delete</button></div></dialog>
 </section>
+
+<!-- A location's own page, where a store user and an administrator's ?store= link land: Local promos (js/own-templates.js)
+     first, then Morning and Afternoon (js/store-page.js). Edit opens the editor below (#app). -->
+<div id="stView" class="st" hidden>
+  <section class="card sc" id="stOwn" aria-labelledby="owH" hidden></section>
+  <section class="card sc" aria-labelledby="stH">
+    <div class="sc-head"><h2 class="sect" id="stH">Morning and Afternoon <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Morning and Afternoon" aria-describedby="stTip">info</span><span class="infotip" id="stTip" role="tooltip">Head office makes these. Edit one to add your own services or change the wording: only your screens change. What you leave alone keeps following head office. Personalisation Hub decides when they play.</span></span></h2></div>
+    <div class="st-cards" id="stCards"></div>
+  </section>
+  <div class="pf-err" id="stErr" role="alert" hidden></div>
+</div>
 
 <section id="gate" class="gate">
   <div class="card gate-card">
@@ -99,44 +121,28 @@
     </div>
 
     <div id="contentView">
+    <!-- This location's local promos (js/own-templates.js): the list (on the store's page for a store user, #stOwn), or the
+         form of the one being filled in, which takes the place of the promotions. Not on a master template. -->
+    <section class="card sc" id="ownCard" aria-labelledby="owH" hidden></section>
+    <section class="card sc" id="ownForm" aria-label="Local promo" hidden></section>
     <div class="card promo-mod">
-      <div class="sect">Promotions <span class="tag" id="promoShared" title="Promotions are shared by all locations. Personalisation Hub Core schedules which one plays, using its promo ID.">shared by all locations</span>
-        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" data-say title="Puts every section of every promotion back to the master template. This pharmacy's own changes are discarded.">info</span></span></div>
+      <div class="sect"><span id="promoSect">Promotions</span> <span class="tag" id="promoShared" title="Templates are shared by all locations. Personalisation Hub decides which one plays, using its code.">shared by all locations</span>
+        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" data-say title="Puts every section of Morning and Afternoon back to the HQ default. This pharmacy's own changes are discarded.">info</span></span></div>
       <div class="promo-bar">
         <div class="tabscroll" id="dpScroll">
           <button type="button" class="tsarrow" id="dpPrev" tabindex="-1" aria-label="Scroll promotions left" hidden><span class="ms">chevron_left</span></button>
           <div class="tabs" role="tablist" id="dpTabs" aria-label="Promotions"></div>
           <button type="button" class="tsarrow" id="dpNext" tabindex="-1" aria-label="Scroll promotions right" hidden><span class="ms">chevron_right</span></button>
         </div>
-        <button type="button" id="newPromoBtn"><span class="ms">add</span>New promotion</button>
-      </div>
-      <!-- Active / Inactive for this pharmacy (REQUIREMENTS.md item 37): the same state as the switch on On
-           your screens' rows, for Sales Promos, Morning, Afternoon and their clones only. Not on the master template,
-           which has no screens. -->
-      <div class="pm-state" id="pmState" hidden><button type="button" role="switch" class="ph-switch" id="pmActive" aria-checked="false" aria-labelledby="pmActiveLbl"></button><span id="pmActiveLbl">Active</span><span class="hint" id="pmActiveSince"></span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Active" aria-describedby="pmActiveTip">info</span><span class="infotip" id="pmActiveTip" role="tooltip" data-say>Switch on when this promotion is running on this pharmacy's screens. Personalisation Hub still schedules what plays.</span></span></div>
-      <div id="newPromo" class="slot" hidden>
-        <div class="slot-h">New promotion</div>
-        <div class="grid3">
-          <label class="f"><span>Name</span><input id="npName" placeholder="e.g. Weekend"></label>
-          <label class="f"><span>Promo ID</span><input id="npToken" placeholder="e.g. weekend"></label>
-          <label class="f"><span>Template</span><select id="npType"></select></label>
-        </div>
-        <div class="grid3" id="npSched"></div>
-        <span class="hint" id="npErr" style="color:var(--err)" hidden></span>
-        <div style="display:flex;gap:8px"><button type="button" class="primary" id="npCreate">Create promotion</button><button type="button" class="text" id="npCancel">Cancel</button></div>
       </div>
       <div class="slot" id="promoMeta">
         <div class="meta-row">
-          <label class="f"><span>Promotion name</span><input id="pmName"></label>
-          <label class="f"><span>Promo ID <span class="ms" style="font-size:14px;cursor:help" title="Personalisation Hub Core plays this promotion with promo=&lt;ID&gt; in the campaign URL.">info</span></span><input id="pmToken"></label>
-          <label class="f"><span>Template</span><span class="tplpick"><select id="pmTpl" autocomplete="off"></select><button type="button" id="pmHtml" title="Edit or clone this template"><span class="ms">code</span><span class="tlb">Edit HTML</span></button><button type="button" id="pmActivate" class="primary" hidden><span class="ms">cast</span>Activate on display</button></span></label>
+          <label class="f"><span>Template name</span><input id="pmName"></label>
+          <label class="f"><span>Code <span class="ms" style="font-size:14px;cursor:help" title="Personalisation Hub plays this template with promo=&lt;code&gt; in the campaign URL. It can't be changed once the template is created.">info</span></span><input id="pmToken" readonly></label>
+          <label class="f"><span>Design</span><span class="tplpick"><select id="pmTpl" autocomplete="off"></select><button type="button" id="pmHtml" title="Edit or clone this design"><span class="ms">code</span><span class="tlb">Edit HTML</span></button></span></label>
         </div>
-        <div class="grid3" id="pmSched"></div>
-        <div class="pm-row"><code class="pill" id="pmUrl" style="font:12px ui-monospace,Menlo,Consolas,monospace"></code><span class="hint" id="pmErr" style="color:var(--err)" hidden></span>
-          <button type="button" class="text" id="pmDel" style="color:var(--err);margin-left:auto"><span class="ms">delete</span><span id="pmDelTx">Delete promotion</span></button></div>
+        <div class="pm-row"><code class="pill" id="pmUrl" style="font:12px ui-monospace,Menlo,Consolas,monospace"></code><span class="hint" id="pmErr" style="color:var(--err)" hidden></span></div>
       </div>
-      <!-- This location's schedules for the promotion (js/schedules.js); not on the five standard promotions. -->
-      <section class="slot sc" id="schedSec" aria-labelledby="scH" hidden></section>
       <div id="dpBody" style="display:grid;gap:12px"></div>
       <span class="hint" id="dpHint">Use ${Suburb} in any line to insert the suburb. In headlines, Enter adds a line break.</span>
       <details id="cfgBox"><summary data-say>Remote config for this pharmacy</summary><pre class="json" id="cfgJson"></pre></details>
@@ -240,6 +246,7 @@
         <span class="pill" id="pvData">Sample opening hours</span>
         <span class="infowrap"><span class="ms" id="pvInfo" tabindex="0" role="img" aria-label="About the opening hours in the preview" aria-describedby="pvTip">info</span><span class="infotip" id="pvTip" role="tooltip">The preview uses sample opening hours (Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm). Each screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the promotion plays.</span></span>
       </div>
+      <button type="button" id="rpBtn" title="Replay the text effects" hidden><span class="ms">replay</span><span id="rpTx">Replay</span></button>
       <button type="button" id="dlBtn" class="dl" aria-disabled="true"><span class="ms" id="dlIc">download</span><span id="dlTx">Download MP4</span></button>
     </div>
     <span class="hint dlmsg" id="dlMsg" role="status" hidden></span>

@@ -4,7 +4,7 @@
 //
 // Each promotion may carry a `master` — the content every pharmacy uses for
 // that promotion by default (greeting, promotion slots, walk-in close, Open
-// today bar, opening-hours headlines, occasion copy). A pharmacy inherits every
+// today bar, opening-hours headlines, a day template's copy). A pharmacy inherits every
 // section of it unless its `detached[<promotion record id>]` lists the section,
 // in which case the pharmacy's own copy of that section is used and later
 // changes to the master no longer reach it. Branding (name, logo, colours) is
@@ -25,7 +25,7 @@ const SECTIONS = Object.freeze({
   close: ["close"],
   headlines: ["headlines", "headlineDurs"],
   address: ["showAddress"],
-  occasions: ["occasions"],
+  beats: ["beats"], // a day template's copy and seconds on screen (Christmas, New Year's, …)
   footer: ["footer"],
 });
 const SECTION_IDS = Object.keys(SECTIONS);

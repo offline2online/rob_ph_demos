@@ -15,6 +15,8 @@
 // CDN life (5 s); a change in PH's Location API within STORE_POLL_MS plus the proxy's cache (15 s).
 export const STORE_POLL_MS = 20000;
 export const CONFIG_POLL_MS = 15000;
+// A local promo switched, reordered or edited reaches the screen within 15 s, the CDN's 5 s included.
+export const LOCAL_PROMO_POLL_MS = 10000;
 export const REQUEST_TIMEOUT_MS = 8000;
 export const CACHE_PREFIX = 'pharmacy-screen:last:';
 
@@ -122,15 +124,17 @@ export function fromPublishedConfig(pub) {
         templates.push({ id: templateId, name: t.name || '', base: t.kind === 'opening-hours' ? 'hours' : 'scenes', html: t.html || '', css: t.css || '', bgPortrait: bg.portrait || '', bgLandscape: bg.landscape || '' });
       }
     }
-    // This location's schedules for it, followed by the player (js/schedule.js); none: it plays whenever its campaign does.
-    promotions.push({ id: promoId, promoId, name: p.name || promoId, template: templateId, ...(Array.isArray(p.schedules) && p.schedules.length ? { schedules: p.schedules } : {}) });
+    promotions.push({ id: promoId, promoId, name: p.name || promoId, template: templateId });
     content[promoId] = p.content && typeof p.content === 'object' ? p.content : {};
   }
   const colours = (pub && pub.colours) || {};
   return {
     pharmacies: [{ storeCode: String((pub && pub.storeCode) || ''), name: (pub && pub.name) || '', brand: { p: colours.primary || '#0f1050', a: colours.accent || '#5ee6b0' }, logo: (pub && pub.logo) || null, businessLabel: String((pub && pub.businessLabel) || ''), content,
+      ...(pub && pub.fallback && typeof pub.fallback === 'object' ? { fallback: pub.fallback } : {}),
       // Token values set by hand on the pharmacy (Admin → Settings → Tokens).
-      tokens: pub && pub.tokens && typeof pub.tokens === 'object' && !Array.isArray(pub.tokens) ? pub.tokens : {} }],
+      tokens: pub && pub.tokens && typeof pub.tokens === 'object' && !Array.isArray(pub.tokens) ? pub.tokens : {},
+      // The local promo its screens play (promo=local-promo); left out when none is active.
+      ...(pub && pub.localPromo && typeof pub.localPromo === 'object' ? { localPromo: pub.localPromo } : {}) }],
     promotions,
     templates,
   };

@@ -40,13 +40,15 @@ Saving, replacing and removing the token need the admin role and are audit-logge
 |---|---|---|
 | Store data poll (Location API through the proxy) | Every 20 s, one request in flight; at once when the page is shown again or the network returns | `pharmacy-screen/js/live-data.js` `STORE_POLL_MS` |
 | Config poll (published screen config) | Every 15 s, one request in flight, answered `304` with no body while nothing changed | `live-data.js` `CONFIG_POLL_MS` |
+| Config poll on `promo=local-promo` | Every 10 s, so that with the 5 s public config cache a change to a local promo shows within 15 s | `live-data.js` `LOCAL_PROMO_POLL_MS` |
+| Local promos | At most 20 a location, 10 s each; the highest-priority active one plays, never in turns | `config-api/src/own-templates.js`, `js/render.js` `localPromoPlay` |
 | Request timeout per server (screen) | 8 s | `live-data.js` |
 | "Last 30 minutes" bar state | 30 minutes before close | `pharmacy-screen/js/hours.js` `LAST_MINUTES` |
 | Screen update check (service worker) | Every 30 minutes, and on every page load | `pharmacy-screen/js/player.js` |
 | Screen file caching | `assets/` (fingerprinted scripts, stylesheets, fonts, photo): `public, max-age=31536000, immutable`; the page, `sw.js` and everything else: `no-cache` | `firebase.json`, `aws/infra/stack.js` |
-| Playback (screen) | Once through, then the last scene stays (still following the store's clock and new data) until the next campaign loads; from the first scene again when the page is loaded or shown again, or a season changes at midnight; `loop=1` loops forever. The editor's preview always loops | `pharmacy-screen/js/player.js` |
+| Playback (screen) | Once through, then the last scene stays (still following the store's clock and new data) until the next campaign loads; from the first scene again when the page is loaded or shown again; `loop=1` loops forever. The editor's preview always loops | `pharmacy-screen/js/player.js` |
 | Public config cache | 5 s (`Cache-Control: public, max-age=5`, with an `ETag`) | `config-api/src/api.js` |
-| Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS) | `config-api/src/service.js` |
+| Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS); images for a location's own templates PNG/JPEG/WebP ≤ 20 MB in the editor, which sends at most 4 MB | `config-api/src/service.js`, `config-api/src/own-templates.js` |
 | Logged history day and week | The enquiries and sales logged until 28 Dec 2026 read back on Australia/Sydney calendar days (daylight saving followed); a week starts Monday 00:00; counters hold 56 days by day and everything to date | `config-api/src/promo-performance.js` |
 | Transaction API retries | Every 5 minutes while a sale logged before 28 Dec 2026 still waits: backoff 1, 2, 4 … minutes, at most an hour; recorded as failed after 30 attempts (about a day) | `config-api/src/transaction-api.js` |
 
@@ -99,7 +101,7 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_TABLE` | DynamoDB table name (AWS) | None (required on AWS) | `PharmacyScreen-Config…` | No | The CDK stack |
 | `PS_REGION` | Cloud Functions region (Firebase). Must match the region in `firebase.json`'s rewrites | `australia-southeast1` | `australia-southeast1` | No | `.env.rob-ph-demos` |
 | `PS_MIN_INSTANCES` | Instances kept warm (Firebase). `0` scales to zero, with a cold start after idle; above `0` is a monthly cost whether or not screens call it, so only with the owner's yes | `0` | `1` | No | Default (`.env.rob-ph-demos` to change it) |
-| `PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN` | `GET /api/screens/**` requests per client address per minute, per instance; past it `429` with `Retry-After` (`0` = no limit). Answers the CDN serves from cache are not counted. Sizing: a screen asks every 15 s (4 a minute), so 600 fits about 150 screens behind one shared address (a pharmacy group's head-office firewall); raise it for more | `600` | `600` | No | Default |
+| `PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN` | `GET /api/screens/**` requests per client address per minute, per instance; past it `429` with `Retry-After` (`0` = no limit). Answers the CDN serves from cache are not counted. Sizing: a screen asks every 15 s (4 a minute), so 600 fits about 150 screens behind one shared address (a pharmacy group's head-office firewall); raise it for more. On `promo=local-promo` a screen asks every 10 s (6 a minute) | `600` | `600` | No | Default |
 | `PS_TRUSTED_PROXY_HOPS` | `X-Forwarded-For` entries, from the right, added by our own platform: the address the screen read's limit counts (Firebase; as `PH_TRUSTED_PROXY_HOPS`) | `1` | `1` | No | Default |
 | `PS_ORIGIN_VERIFY_SECRET_ARN` | ARN of the Secrets Manager secret holding the value CloudFront adds to every API request (AWS). Both functions read it at run time and answer `403` to a request without that value (`503` if the secret cannot be read); it also decides whether the viewer address is trusted. Also used by `PhApi` | None (no check) | `arn:aws:secretsmanager:ap-southeast-2:…:secret:OriginVerify…` | No (a reference; only the two functions' roles may read the secret) | The CDK stack |
 | `PS_OIDC_ISSUER` | OIDC issuer URL (AWS) | None (required on AWS) | `https://cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_AbC…` | No | The CDK stack (Cognito, or `--oidc-issuer`); also used by `PhApi` |
@@ -110,7 +112,6 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_SECRET_STORE` | What encrypts the PH Transaction API token (used only while sales logged before 28 Dec 2026 still wait to be sent): `gcp-kms` or `local` (Firebase; AWS always uses AWS KMS) | `gcp-kms` | `gcp-kms` | No | `.env.rob-ph-demos` |
 | `PS_TOKEN_KMS_KEY` | KMS key that wraps the Transaction API token's data key: the same key as `PH_TOKEN_KMS_KEY` (Cloud KMS key name, or AWS KMS key ARN); a different purpose string (encryption context) keeps the two tokens apart | None: a Transaction API token cannot be saved (`503 secret-store-not-configured`), and a sale still waiting is recorded as failed after about a day | `arn:aws:kms:ap-southeast-2:111122223333:key/…` | No (a key reference; only the functions' roles may use the key) | `.env.rob-ph-demos`; the CDK stack |
 | `PS_LOCAL_KMS_KEY` | Base64 of 32 random bytes, for `PS_SECRET_STORE=local` | None | `<base64 32 bytes>` | **Yes**. Emulators, the dev server and tests only: refused on Cloud Functions/Run and Lambda | Never in a deployment |
-| `PS_PH_CORE_SCHEDULES` | `mock` turns on the mock Personalisation Hub Core schedule provider, for trying the hand-over of a location's schedules ([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Ownership and hand-over). Its schedules are kept in this app's own store; nothing is sent to Personalisation Hub. Also read by the local dev server | None (off) | `mock` | No | Never set by a deploy; add it to the function by hand on a test environment only |
 | `PS_TRANSACTION_API_DEFAULT_BASE_URL` | The PH instance's address: the Transaction API address (Admin → Settings → Transaction API) until an administrator saves another | None (an administrator must save one) | `https://ph.mipharmacy.net` | No | `.env.rob-ph-demos`; the CDK stack (`--ph-api-base-url`, its first URL) |
 | `PS_TRANSACTION_API_ALLOWED_HOSTS` | Comma-separated hosts an administrator may save as the Transaction API address (the token is sent there). `.example.com` allows any host under it | The host of `PS_TRANSACTION_API_DEFAULT_BASE_URL` | `ph.mipharmacy.net,.personalisationhub.com` | No | Default; the CDK stack (`--ph-api-allowed-hosts`) |
 
@@ -172,7 +173,10 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PORT` | `config-api` dev server (`npm run dev`) | `8787` |
 | `PS_DEV_ADMIN_TOKEN` | `config-api` dev server: the access token that is an admin | `dev-admin` |
 | `PS_DEV_VIEWER_TOKEN` | `config-api` dev server: a signed-in non-admin | `dev-viewer` |
+| `PS_DEV_API_DELAY_MS` | Local dev server and the browser tests that use it: every API answer arrives this many milliseconds late, as on a slow connection (the tests must pass with `150`) | 0 |
 | `CHROMIUM_PATH` | Browser tests, the copy-fit audit and the dev server's Download MP4: Chromium binary | Playwright's own |
+| `API_DELAY_MS` | The Templates page's browser test (`admin/test/library.e2e.mjs`): holds back every admin API answer by this many milliseconds, to show that no test depends on timing | `0` |
+| `PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` | Local promo browser test only, which sets it itself: lets Playwright answer the service worker's requests | `1` |
 | `FFMPEG_PATH` | The dev server's Download MP4 and `test/e2e/video.test.mjs`: ffmpeg binary (the cloud workers use `ffmpeg-static`) | `ffmpeg` on the `PATH`, else the npm build in `pharmacy-screen/tools/.ffmpeg/` (`tools/ffmpeg-bin.mjs`) |
 | `FFPROBE_PATH` | `test/e2e/video.test.mjs`: ffprobe binary, to check the MP4's format | `ffprobe` on the `PATH`, else the npm build in `pharmacy-screen/tools/.ffmpeg/` |
 | `FIRESTORE_EMULATOR_HOST` | Seed and Firestore adapter tests: use the emulator | None |
@@ -187,35 +191,38 @@ Function settings are written by the deploy; you only set them yourself to run a
 The campaign URL is the same for every pharmacy and never carries a store code:
 
 ```
-https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>&orientation=<portrait|landscape>
+https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>
 ```
 
 | Parameter | Type | Default | Example | Used in the campaign |
 |---|---|---|---|---|
 | `device` | Device ID, `[A-Za-z0-9._:-]`, 1–128 characters | None: "Invalid screen URL" | `${UniqueDeviceID}` (PH swaps in the screen's ID) | **Yes** |
-| `promo` | A promo ID (see [DATA-CONTRACT.md](DATA-CONTRACT.md) → "Promo IDs"): the defaults are `sale` (Sales Promos), `morning`, `afternoon`, `closed` and `occasions` (Seasonal). `promo=sale` always plays the pharmacy's sale, whatever its end date (the end date is wording only). Personalisation Hub's campaign schedules decide when every promotion plays, except Seasonal, which plays its seasons by their dates | The first promotion | `morning`, `sale` | **Yes** |
-| `orientation` | `portrait` (1080x1920) or `landscape` (1920x1080) | `portrait` | `landscape` | **Yes** |
-| `loop` | Flag: loop the promotion forever, for a screen that shows this one campaign only. Without it the promotion plays once through and stays on its last scene (a Seasonal promotion: its last beat) until the player loads the next campaign; it plays from the start again when the page is loaded or shown again, or a season changes at midnight | Off: plays once, then holds its last scene | `loop=1` | Optional: only on a screen with no rotation |
+| `promo` | A promo ID (see [DATA-CONTRACT.md](DATA-CONTRACT.md) → "Promo IDs"): the defaults are `sale` (Sales Promos), `morning`, `afternoon`, `closed`, `christmas`, `new-years`, `australia-day`, `valentines-day`, `easter` and `anzac-day`. It names exactly what plays, whatever the date; an unknown one shows "Promotion not found". `promo=sale` always plays the pharmacy's sale, whatever its end date (the end date is wording only). Personalisation Hub's campaign schedules decide when every promotion plays | None: "Promotion not found" | `morning`, `sale` | **Yes** |
+| `orientation` | `portrait` (1080x1920) or `landscape` (1920x1080), overriding the screen's own shape | The screen's shape: wider than tall is landscape, and a turned screen is followed | `landscape` | Optional |
+| `loop` | Flag: loop the promotion forever, for a screen that shows this one campaign only. Without it the promotion plays once through and stays on its last scene (a day template: its last beat) until the player loads the next campaign; it plays from the start again when the page is loaded or shown again | Off: plays once, then holds its last scene | `loop=1` | Optional: only on a screen with no rotation |
 | `mockapi` | Flag: read the fixtures (`pharmacy-screen/fixtures/`) instead of the API | Off | `mockapi=1` | No, testing only |
 | `debug` | Flag: show the debug panel (device, store code, last fetches, server used, store time, bar state) with a test time override | Off | `debug=1` | No, testing only |
 | `scene` | Hold on scene *n* (0-based) instead of playing the promotion | Plays the promotion (once, then holds its last scene; `loop=1` loops) | `scene=2` | No, testing only |
 | `now` | Pretend the store's local time is this (`<day>-<HH:MM>`), for the "Open today" bar | Real time in `store_timezone` | `now=fri-18:45` | No, testing only |
-| `date` | Pretend the store's date is this (`YYYY-MM-DD`, or `MM-DD` for this year), for which season the Seasonal promotion plays and which special opening hours apply (with `now=`, the time comes from `now=` and the weekday from the date; it does not affect Sales Promos) | Today in `store_timezone` | `date=2026-12-20` | No, testing only |
-| `occasion` | A Seasonal promotion plays this season (`fallback`, `christmas`, `new-year`, `australia-day`, `valentines-day`, `easter`, `anzac-day`) whatever the date: Download MP4 passes the one the editor's preview shows | The season by date | `occasion=christmas` | No |
+| `date` | Pretend the store's date is this (`YYYY-MM-DD`, or `MM-DD` for this year), for which special opening hours apply (with `now=`, the time comes from `now=` and the weekday from the date; it does not affect Sales Promos) | Today in `store_timezone` | `date=2026-12-20` | No, testing only |
 | `capture` | Flag: Download MP4's frame capture (`config-api/src/video/`). The page draws the first scene and waits, with no service worker, no polling after the first data and no clock ticks, until the renderer calls `window.pharmacyScreen.capture()`, which plays one loop from the first scene (as `loop=1`) under the renderer's stepped 25 fps clock | Off | `capture=1` | No, the video worker only |
 | `nosw` | Flag: don't keep the screen on the device (no service worker) | Off | `nosw=1` | No |
 | `sw` | Flag: use the service worker on `localhost` too (off there by default) | Off on localhost | `sw=1` | No, local testing only |
 
 A flag is on when present with any value except `0`, `false`, `no` or `off`.
 
+**`promo=local-promo`** is the reserved code of the Local promo campaign: it plays the location's highest-priority active local
+promo, or its branded Fallback when none is active. One URL for every location, playback duration 11 seconds
+([DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign").
+
 ### Admin page (`admin/`)
 
-Typed into the editor's link to open the **pharmacy view**: the editor locked to one pharmacy
-([USER-GUIDE.md](USER-GUIDE.md) → "Pharmacy view"). Example: `https://<site>/admin/?store=VIC-MP-002`.
+Typed into the editor's link to open one location's own page
+([USER-GUIDE.md](USER-GUIDE.md) → "Your display promotions"). Example: `https://<site>/admin/?store=VIC-MP-002`.
 
 | Parameter | Meaning |
 |---|---|
-| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that pharmacy's On your screens, with the editor locked to that pharmacy behind Manage templates; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (On your screens for every store, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
+| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that location's own page (Local promos, then Morning and Afternoon), locked to that pharmacy, with the editor behind Edit; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
 | `storeCode` | Same as `store`; `store` wins if both are set |
 
 Set by the identity provider when it sends a signer-in back to the editor (AWS, OIDC authorization code + PKCE);

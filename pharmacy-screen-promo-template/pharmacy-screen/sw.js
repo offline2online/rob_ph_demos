@@ -4,7 +4,7 @@
 // Registered by js/player.js with scope pharmacy-screen.html only, so the admin editor is never touched.
 //
 //   The shell (the page, its fingerprinted scripts and stylesheets, the self-hosted fonts and icons as .woff2 files
-//   and the Seasonal Christmas photo, all in assets/) is downloaded once into a cache named after BUILD and served
+//   and the Christmas photo, all in assets/) is downloaded once into a cache named after BUILD and served
 //   from that cache from then on, with no request at all. scripts/deploy.mjs (buildShell) stamps FILES with every
 //   shell file and the hash of its content, and BUILD with a hash of that list, so this file's bytes change exactly
 //   when the shell changes. The browser compares sw.js on every page load and the player asks again every 30 minutes
@@ -31,7 +31,8 @@ const FIXTURE_CACHE = 'pharmacy-screen-fixtures';
 // cross-origin reads is stored opaque, which browsers count as several megabytes of quota each.
 const MEDIA_MAX = 40;
 // Our media's URLs end in the content's SHA-256 (config-api/src/service.js): the same URL is always the same image.
-const IMMUTABLE_URL = /[0-9a-f]{64}/i;
+// A location's own images (config-api/src/own-templates.js) get a new address with every upload.
+const IMMUTABLE_URL = /[0-9a-f]{64}|pharmacyScreen(\/|%2F)media(\/|%2F)own(\/|%2F)/i;
 
 // Unstamped, everything the page needs to start, relative to this file. test/offline-cache.test.mjs checks it lists
 // every file in js/ and css/, so a new module can't be left out. Stamped, the shell is FILES.
@@ -48,9 +49,9 @@ const SHELL = DEV ? [
   'js/hours.js',
   'js/fit-text.js',
   'js/live-data.js',
-  'js/schedule.js',
   'js/tokens.js',
   'js/occasions.js',
+  'js/own-templates.js',
   'js/debug-panel.js',
 ] : Object.keys(FILES);
 const shellUrls = new Set(SHELL.map((p) => new URL(p, self.location).href));

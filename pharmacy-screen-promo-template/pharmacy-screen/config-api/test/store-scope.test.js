@@ -119,26 +119,51 @@ test("session claims: a PH session past its end is refused; requirePhSession ref
   assert.deepEqual(actorFromClaims({ uid: "s", ph: true, stores: ["VIC-MP-004", "a/b", 7], sx: sx + 60 }, { now }).stores, ["VIC-MP-004"]);
 });
 
-// Active / Inactive per promotion (Promo Performance, REQUIREMENTS.md item 37).
-test("a pharmacy marks its own promotions Active or Inactive; audit-logged, never another store's", async () => {
+test("a store user changes Morning and Afternoon only: any other head office template is refused, and kept as it is", async () => {
+  const { call, ocean, promo } = await setup();
+  const add = async (name, promoId, templateId = "builtin-promotion-scenes") => (await call("POST", "/api/admin/promotions", { body: { name, promoId, templateId, master: {} } })).body;
+  const afternoon = await add("Afternoon", "afternoon"), closed = await add("Closed", "closed", "builtin-opening-hours"), christmas = await add("Christmas", "christmas", "builtin-occasion-christmas"), sale = await add("Sales Promos", "sale", "builtin-sale");
+  const at = `/api/admin/pharmacies/${ocean.id}`, content = (p, as = "ocean") => call("PUT", `${at}/content/${p.id}`, { as, body: { greeting: "Ours" } });
+  const detached = (d, as = "ocean") => call("PATCH", at, { as, body: { detached: d } });
+  for (const p of [promo, afternoon]) assert.equal((await content(p)).status, 200, p.name);
+  for (const p of [closed, christmas, sale]) {
+    const r = await content(p);
+    assert.deepEqual([r.status, r.body.error.code], [403, "forbidden"], p.name);
+    assert.equal((await detached({ [p.id]: [p === christmas ? "beats" : "greeting"] })).status, 403, p.name);
+    // Morning and Afternoon have no switch either: Personalisation Hub Core decides when they play.
+    assert.equal((await call("PUT", `${at}/promotions/${p.id}/state`, { as: "ocean", body: { active: true } })).status, 403);
+  }
+  assert.equal((await call("PUT", `${at}/promotions/${promo.id}/state`, { as: "ocean", body: { active: true } })).status, 403);
+
+  // What head office set up for this location on another template stays, whether or not the store's page sends it.
+  assert.equal((await detached({ [closed.id]: ["headlines"] }, "hq")).status, 200);
+  assert.deepEqual((await detached({ [promo.id]: ["slots"] })).body.detached, { [closed.id]: ["headlines"], [promo.id]: ["slots"] });
+  assert.equal((await detached({ [closed.id]: [], [promo.id]: ["slots"] })).status, 403);
+  assert.deepEqual((await detached({ [closed.id]: ["headlines"], [afternoon.id]: ["close"] })).body.detached, { [closed.id]: ["headlines"], [afternoon.id]: ["close"] });
+  assert.deepEqual((await detached({})).body.detached, { [closed.id]: ["headlines"] });
+  for (const bad of [null, "x", [1]]) assert.equal((await detached(bad)).status, 400, JSON.stringify(bad));
+});
+
+// Active / Inactive per promotion (REQUIREMENTS.md item 37): administrators only.
+test("an administrator marks a pharmacy's promotions Active or Inactive; audit-logged", async () => {
   const { call, ocean, other, promo } = await setup();
   // Created by an administrator over the API: starts Inactive (no state stored yet).
   assert.equal(promo.startsInactive, true);
   const path = (ph, pid = promo.id) => `/api/admin/pharmacies/${ph.id}/promotions/${pid}/state`;
 
-  const on = await call("PUT", path(ocean), { as: "ocean", body: { active: true } });
+  const on = await call("PUT", path(ocean), { body: { active: true } });
   assert.equal(on.status, 200);
   assert.equal(on.body.promotionStates[promo.id].active, true);
-  assert.equal(on.body.promotionStates[promo.id].by, "ph-store-7");
+  assert.equal(on.body.promotionStates[promo.id].by, "ph-hq-1");
   assert.match(on.body.promotionStates[promo.id].since, /^2026-11-21T/);
   assert.equal(on.body.version, ocean.version + 1);
 
   // The same state again changes nothing: same version, same since, no audit entry.
-  const again = await call("PUT", path(ocean), { as: "ocean", body: { active: true } });
+  const again = await call("PUT", path(ocean), { body: { active: true } });
   assert.equal(again.body.version, on.body.version);
   assert.equal(again.body.promotionStates[promo.id].since, on.body.promotionStates[promo.id].since);
 
-  const off = await call("PUT", path(ocean), { as: "ocean", body: { active: false } });
+  const off = await call("PUT", path(ocean), { body: { active: false } });
   assert.equal(off.body.promotionStates[promo.id].active, false);
 
   const audit = (await call("GET", "/api/admin/audit")).body;
@@ -146,17 +171,17 @@ test("a pharmacy marks its own promotions Active or Inactive; audit-logged, neve
   assert.equal(entries.length, 2);
   const states = entries.map((e) => `${e.promotionState.before}>${e.promotionState.after}`).sort();
   assert.deepEqual(states, ["active>inactive", "inactive>active"]);
-  assert.ok(entries.every((e) => e.actorUid === "ph-store-7" && e.promotionId === promo.id && e.changedFields.includes("promotionStates")));
+  assert.ok(entries.every((e) => e.actorUid === "ph-hq-1" && e.promotionId === promo.id && e.changedFields.includes("promotionStates")));
 
-  // Another store's pharmacy: refused (403), and nothing changes there.
+  // A store user is refused (403), and nothing changes there.
   assert.equal((await call("PUT", path(other), { as: "ocean", body: { active: true } })).status, 403);
   assert.equal((await call("GET", `/api/admin/pharmacies/${other.id}`)).body.promotionStates, undefined);
   // An administrator may set it for any pharmacy.
   assert.equal((await call("PUT", path(other), { body: { active: true } })).status, 200);
 
   // Bad input and unknown promotions.
-  assert.equal((await call("PUT", path(ocean), { as: "ocean", body: { active: "yes" } })).status, 400);
-  assert.equal((await call("PUT", path(ocean, "nope"), { as: "ocean", body: { active: true } })).status, 404);
+  assert.equal((await call("PUT", path(ocean), { body: { active: "yes" } })).status, 400);
+  assert.equal((await call("PUT", path(ocean, "nope"), { body: { active: true } })).status, 404);
 
   // The state can't be written through the pharmacy's own record, and a details save keeps it.
   const cur = (await call("GET", `/api/admin/pharmacies/${ocean.id}`)).body;

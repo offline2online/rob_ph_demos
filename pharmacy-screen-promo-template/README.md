@@ -6,10 +6,10 @@ API token, Location API proxy). Requirements and the concept README are on the b
 Promo Template").
 
 The default promotions, in the editor's tab order: **Sales Promos** (`promo=sale`, a two-scene brand sale whose end date is
-wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and Seasonal (`promo=occasions`).
-Personalisation Hub's campaign schedules decide when every promotion plays, except Seasonal, which plays its seasons
-by their dates. A promotion added beyond those five can also have schedules of a pharmacy's own, which restrict when it
-plays on that pharmacy's screens ([docs/SCHEDULE-CONTRACT.md](docs/SCHEDULE-CONTRACT.md)).
+wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and the six day templates, each its own promotion with its own code: Christmas (`christmas`), New
+Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`), Easter (`easter`) and Anzac Day
+(`anzac-day`). The campaign URL names exactly which one plays; Personalisation Hub's campaign schedules decide when.
+A location also makes its own **local promos** (`promo=local-promo`) and its own version of Morning and Afternoon.
 See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [pharmacy-screen/README.md](pharmacy-screen/README.md).
 
 ## Handover package
@@ -23,7 +23,6 @@ New here? **[START-HERE.md](START-HERE.md)** is one page: deploy to AWS in one c
 | [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) | Architecture, prerequisites, install, PH token and rotation, registering screens and the campaign URL, upgrade, rollback, uninstall |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) + [.env.example](.env.example) | Every setting, deploy option, environment variable and query parameter |
 | [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) | The Location API request and fields used, a full sample, promo IDs, template tokens, config schema, error states |
-| [docs/SCHEDULE-CONTRACT.md](docs/SCHEDULE-CONTRACT.md), [docs/schedules.openapi.json](docs/schedules.openapi.json) | A location's schedules: the schedule object, endpoints, errors, time zone rules, and the hand-over to Personalisation Hub Core |
 | [docs/TEST-CHECKLIST.md](docs/TEST-CHECKLIST.md) | Our environment first, then miPharmacy sign-off |
 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | The admin editor: pharmacies, branding, promotions, service library, copy and timings, templates |
 | [AGENTS.md](AGENTS.md), [CLAUDE.md](CLAUDE.md) | Instructions for coding and deployment agents |
@@ -44,7 +43,7 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 | Folder | What it is |
 |---|---|
 | `pharmacy-screen/` | The screen page and its render modules ([README](pharmacy-screen/README.md)) |
-| `pharmacy-screen/admin/` | The admin editor: pharmacies, promotions, templates and PH API Settings; sign-in from Personalisation Hub, as an administrator or as a store user for one's own pharmacy ([docs/PH-EMBED.md](docs/PH-EMBED.md), [README](pharmacy-screen/admin/README.md)) |
+| `pharmacy-screen/admin/` | The admin editor: pharmacies, promotions, templates (the ones a location makes itself included) and PH API Settings; sign-in from Personalisation Hub, as an administrator or as a store user for one's own pharmacy ([docs/PH-EMBED.md](docs/PH-EMBED.md), [README](pharmacy-screen/admin/README.md)) |
 | `pharmacy-screen/config-api/` | Config API and store, Cloud Function `pharmacyScreenConfigApi` ([README](pharmacy-screen/config-api/README.md)) |
 | `pharmacy-screen/ph-proxy/` | PH API token settings and Location API proxy, Cloud Function `pharmacyScreenPhApi` ([README](pharmacy-screen/ph-proxy/README.md)) |
 | `pharmacy-screen/seed/` | Launch data and the script that loads it ([README](pharmacy-screen/seed/README.md)); not published |
@@ -60,11 +59,11 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 
 | | URL |
 |---|---|
-| Screen | https://rob-ph-demos-pharmacy-screen.web.app/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1 |
+| Screen | https://rob-ph-demos-pharmacy-screen.web.app/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1 |
 | Admin | https://rob-ph-demos-pharmacy-screen.web.app/admin/ |
 | API | https://rob-ph-demos-pharmacy-screen.web.app/api (health check: `/api/health`) |
 
-The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's On your screens). The API is served through the same Hosting site, which rewrites:
+The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's page). The API is served through the same Hosting site, which rewrites:
 
 | Path | Function |
 |---|---|
@@ -111,7 +110,7 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
 
 - **What it shows**: exactly what `pharmacy-screen.html` shows for that pharmacy, promotion and orientation: one
   full loop from the first scene (as `loop=1`), with all animation and the template's background, logo, colours and
-  copy as saved. A Seasonal promotion plays the season the preview shows (`occasion=`).
+  copy as saved.
 - **The pharmacy's own details, not the sample hours**: the video is made from the real screen page with the
   pharmacy's **Screen device ID** (Settings → Pharmacy details), so its store name, opening hours, suburb and logo
   come from Personalisation Hub through the PH API proxy, as on that screen. The button is disabled, with a tooltip
@@ -120,8 +119,7 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
 - **Saved version**: the editor saves as it goes; Download MP4 first sends any edit still waiting, and makes
   nothing if a save failed. Its tooltip says it uses the saved version.
 - **File name**: `<pharmacy-name>-<promotion>-<portrait|landscape>-<seconds>s_android.mp4`, lower case and
-  hyphenated (`beaumaris-pharmacy-sales-promos-portrait-10s_android.mp4`); a Seasonal one adds the season
-  (`…-seasonal-christmas-portrait-7s_android.mp4`).
+  hyphenated (`beaumaris-pharmacy-sales-promos-portrait-10s_android.mp4`).
 - **How it is made**: `POST /api/admin/videos` (admin only, the same sign-in as the rest of `/api/admin`) starts a
   job; the editor reads `GET /api/admin/videos/{id}` until it is done ("Preparing video… 40%" under the row) and
   then downloads the file from a link that expires after an hour (a V4 signed URL on Firebase, a presigned URL on
@@ -230,7 +228,7 @@ After the first deploy:
 
 1. Sign-in is from Personalisation Hub ([docs/PH-EMBED.md](docs/PH-EMBED.md)): give the functions' service
    account `roles/iam.serviceAccountTokenCreator` on itself once, and have the HQ Admin (Pharmacy Promos) and
-   Retail Admin (On your screens, formerly Promo Performance) pages hand their session to the editor ("What PH's iframe pages must do").
+   Retail Admin (Display Promotions, formerly Promo Performance) pages hand their session to the editor ("What PH's iframe pages must do").
    An HQ Admin user with role `ADMIN` is then an administrator, and a Retail Admin user is a store user for
    their own store; there is no role to grant by hand.
 2. The Firebase sign-in is the fallback while `PS_ADMIN_AUTH=ph+firebase`, for opening the editor where the PH page hands no session over: turn on Google sign-in once if it is off (Firebase console → Authentication → Sign-in method → Google; the deploy warns when it is), sign in at the admin URL once (it shows "Admin role required"), grant yourself the admin role with `cd pharmacy-screen/config-api && npm install && node scripts/set-admin-claim.js --project rob-ph-demos --email <your sign-in address>`, then sign out and in again to pick it up.

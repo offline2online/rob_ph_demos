@@ -14,7 +14,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { startDevServer } from '../../admin/tools/dev-server.mjs';
+import { createRequire } from 'node:module';
 import { requireFfmpeg } from '../../tools/ffmpeg-bin.mjs';
+
+const require = createRequire(import.meta.url);
+const { png } = require('../../config-api/test/images.js');
+const { chromium } = require('playwright');
 
 let FFPROBE;
 let FFMPEG;
@@ -144,12 +149,73 @@ test('landscape: Edithvale, Morning, 1920x1080', async () => {
   assert.equal(p.keys.length, Math.round(job.seconds * 25));
 });
 
-test('a Seasonal occasion plays the season asked for', async () => {
+test('a day template downloads as its own video', async () => {
   const ph = await pharmacy('VIC-MP-001');
-  const pr = (await api('GET', '/api/admin/promotions')).body.find((p) => p.promoId === 'occasions');
-  const { job, file } = await makeVideo({ pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait', occasion: 'christmas' });
-  assert.match(job.fileName, /^beaumaris-pharmacy-.*christmas-portrait-\d+s_android\.mp4$/);
+  const pr = (await api('GET', '/api/admin/promotions')).body.find((p) => p.promoId === 'christmas');
+  const { job, file } = await makeVideo({ pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait' });
+  assert.match(job.fileName, /^beaumaris-pharmacy-christmas-portrait-\d+s_android\.mp4$/);
   assertSignageFormat(probe(file), { w: 1080, h: 1920 });
+});
+
+test('a template a location made itself: its saved draft, exactly 10 seconds, both ways up', async () => {
+  const ph = await pharmacy('VIC-MP-001');
+  const up = await fetch(`${dev.base}/api/admin/pharmacies/${ph.id}/template-images`, { method: 'POST', headers: { Authorization: 'Bearer dev-admin' }, body: png(300, 200, { rgb: [230, 30, 30] }) });
+  const im = await up.json();
+  const made = await api('POST', `/api/admin/pharmacies/${ph.id}/templates`, { body: { name: 'Red poster', design: { layout: 'full-image', showLogo: false, images: { portrait: { imageId: im.imageId } } } } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  for (const [orientation, w, h] of [['portrait', 1080, 1920], ['landscape', 1920, 1080]]) {
+    const { job, file } = await makeVideo({ pharmacyId: ph.id, templateId: made.body.id, orientation });
+    assert.equal(job.fileName, `beaumaris-pharmacy-red-poster-${orientation}-10s_android.mp4`);
+    const p = probe(file);
+    assertSignageFormat(p, { w, h });
+    assert.equal(p.keys.length, 250);
+    // The image itself is in the middle of the first and the last frame.
+    for (const t of ['0', '9.96']) {
+      const [r, g, b] = execFileSync(FFMPEG, ['-v', 'error', '-ss', t, '-i', file, '-frames:v', '1', '-vf', `crop=2:2:${w / 2}:${h / 2},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      assert.ok(r > 200 && g < 70 && b < 70, `${orientation} at ${t}s: ${r},${g},${b}`);
+    }
+  }
+  // Nothing about it is served to the public.
+  const pub = await (await fetch(`${dev.base}/api/screens/VIC-MP-001`)).text();
+  assert.ok(!pub.includes(made.body.id) && !pub.includes(im.imageId));
+});
+
+test('text effects are in the video as the screen plays them, all copy on by 3 seconds and there to the end', async () => {
+  const ph = await pharmacy('VIC-MP-001');
+  const up = await fetch(`${dev.base}/api/admin/pharmacies/${ph.id}/template-images`, { method: 'POST', headers: { Authorization: 'Bearer dev-admin' }, body: png(300, 200, { rgb: [30, 90, 60] }) });
+  const { imageId } = await up.json();
+  const text = { headline: { text: 'Winter vaccinations for ${Suburb}', effect: 'typewriter', order: 2 }, offer: { text: 'Book today', effect: 'slide', order: 1 }, smallPrint: { text: 'Terms apply', effect: 'pop', order: 3 } };
+  const made = await api('POST', `/api/admin/pharmacies/${ph.id}/templates`, { body: { name: 'Moves', design: { layout: 'image-headline', images: { portrait: { imageId } }, text } } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const { file } = await makeVideo({ pharmacyId: ph.id, templateId: made.body.id, orientation: 'portrait' });
+  // Where the bright copy is, on this dark template (video encoding shifts the colours a little, never the shapes).
+  const small = (args) => [...execFileSync(FFMPEG, ['-v', 'error', ...args, '-frames:v', '1', '-vf', 'scale=108:192,format=gray', '-f', 'rawvideo', '-'])].map((v) => (v > 100 ? 1 : 0));
+  const frame = (t) => small(['-ss', String(t), '-i', file]);
+  const apart = (a, b) => a.reduce((n, v, i) => n + Math.abs(v - b[i]), 0);
+
+  // The screen itself in real Chromium, its effects held at a moment, with no stepped clock.
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  try {
+    const page = await (await browser.newContext({ viewport: { width: 1080, height: 1920 } })).newPage();
+    await page.addInitScript((t) => { window.pharmacyScreenTemplate = t; }, made.body);
+    await page.goto(`${dev.base}/pharmacy-screen.html?device=${ph.device}&orientation=portrait&capture=1`);
+    await page.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready);
+    await page.evaluate(() => { window.pharmacyScreen.capture(); window.held = document.getElementById('screen').getAnimations({ subtree: true }); window.held.forEach((a) => a.pause()); });
+    const frames = {};
+    for (const t of [0, 0.4, 1.2, 1.8, 3, 9.6]) {
+      await page.evaluate((ms) => window.held.forEach((a) => { a.currentTime = ms; }), t * 1000);
+      const shot = path.join(TMP, 'held.png');
+      await page.screenshot({ path: shot });
+      frames[t] = frame(t);
+      const held = small(['-i', shot]), d = apart(frames[t], held);
+      // Encoding blurs the letters' edges a little; the frame for this moment is still nearer than those 3 before and after.
+      const near = [t - 0.12, t + 0.12].filter((x) => x >= 0).map((x) => apart(frame(x.toFixed(2)), held));
+      assert.ok(d <= 40 && near.every((n) => d <= n), `at ${t}s the video and the screen differ in ${d} of ${held.length} points; the frames around it: ${near}`);
+    }
+    assert.ok(apart(frames[3], frames[9.6]) <= 5, 'nothing changes after 3 seconds');
+    const gone = [0, 0.4, 1.2, 1.8].map((t) => apart(frames[t], frames[9.6]));
+    assert.ok(gone.every((d, i) => i === 0 || d < gone[i - 1]) && gone[0] > 300, `the copy builds up: ${gone}`);
+  } finally { await browser.close(); }
 });
 
 test('refused: no device ID, a second render at once, a non-admin, a bad body', async () => {

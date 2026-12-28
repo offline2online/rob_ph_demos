@@ -70,9 +70,11 @@ test('campaignForPreview re-points a looked-up record at the pharmacy, keeping i
 
 test('validation mirrors the config API: promo IDs and store codes, unique', () => {
   assert.equal(M.slug(' Late Night! Offers '), 'late-night-offers');
-  assert.equal(M.promoIdError('', promotions), 'Add a promo ID.');
-  assert.match(M.promoIdError('closed', promotions, 'p-m'), /already used/);
-  assert.equal(M.promoIdError('closed', promotions, 'p-c'), '');
+  assert.deepEqual(["Mother's Day", 'New Year’s', '  '].map(M.slug), ['mothers-day', 'new-years', '']);
+  assert.equal(M.codeError('', promotions), 'Add a code.');
+  assert.match(M.codeError('closed', promotions), /already used by Closed/);
+  assert.match(M.codeError('two words', promotions), /no spaces/);
+  assert.match(M.codeError('a'.repeat(41), promotions), /40/);
   const phs = [{ id: 'a', storeCode: 'VIC-MP-001' }];
   assert.equal(M.normStoreCode(' vic mp 2 '), 'VICMP2');
   assert.match(M.storeCodeError('VIC-MP-001', phs, 'b'), /already used/);
@@ -92,11 +94,6 @@ test('service library: filtered to the pharmacy\'s services and by search, group
   assert.deepEqual(M.filterServices(services, { q: 'fragr', mine: false }).flatMap((g) => g.services.map((s) => s.id)), ['s3']);
   const slot = M.serviceToSlot({ id: 's3', label: 'Gifts', icon: 'redeem', headline: 'Gifts and fragrances', accent: 'Something for everyone', line1: 'a', line2: 'b' });
   assert.deepEqual(slot, { label: 'Gifts', icon: 'redeem', title: 'Gifts and fragrances', sub: 'Something for everyone', line1: 'a', line2: 'b', svc: 's3' });
-});
-
-test('template URL carries the device token, promo ID and orientation, never a store code', () => {
-  assert.equal(M.templateUrl('https://screens.example.com/pharmacy-screen.html', 'morning', 'landscape'), 'https://screens.example.com/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning&orientation=landscape');
-  assert.match(M.templateUrl('x', 'closed', 'other'), /orientation=portrait$/);
 });
 
 test('orderPromotions puts the defaults first, then by creation; durations clamp to 1-60s', () => {
@@ -131,47 +128,48 @@ test('editsSince finds the edits made while a new pharmacy was being created', (
   assert.deepEqual(M.editsSince(sent, draft).content, ['p-m', 'p-new']);
 });
 
-test('occasions: the Occasion drop-down is the promotion template, content keeps every occasion, defaults follow the sign-off rule', () => {
-  assert.deepEqual(M.OCCASION_CHOICES.map((o) => o.name), ['Fallback', 'Christmas', "New Year's", 'Australia Day', "Valentine's Day", 'Easter', 'Anzac Day']);
-  assert.equal(M.BUILTIN_OCCASION, 'builtin-occasion-christmas');
+test('day templates: six built-in promotions, each with its own code, default copy and tab after Closed', () => {
+  assert.deepEqual(M.DAY_CODES, ['christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day']);
   assert.equal(M.baseOfTemplate([], 'builtin-occasion-easter'), 'occasion');
   assert.equal(M.occasionOfTemplate('builtin-occasion-anzac-day'), 'anzac-day');
   assert.equal(M.occasionOfTemplate(M.BUILTIN_SCENES), '');
-  // Christmas and New Year's sign off with ${StoreName}; the rest use ${Suburb} only.
-  assert.deepEqual(M.OCCASION_CHOICES.filter((o) => o.signOff).map((o) => o.id), ['fallback', 'christmas', 'new-year']);
-  const c = M.newContentFor({ promoId: 'occasions' }, 'occasion');
-  assert.deepEqual(Object.keys(c.occasions), ['fallback', 'christmas', 'new-year', 'australia-day', 'valentines-day', 'easter', 'anzac-day']);
-  for (const [id, o] of Object.entries(c.occasions)) {
-    assert.equal(o.beats.length, id === 'christmas' ? 2 : 3, id);
-    assert.ok(o.beats.some((x) => /\$\{Suburb\}/.test(x.text)), `${id} uses \${Suburb}`);
-    assert.equal(/StoreName/.test(JSON.stringify(o)), ['fallback', 'christmas', 'new-year'].includes(id), `${id} store-name rule`);
+  const promoOf = (code) => ({ id: 'p-' + code, promoId: code, name: code, templateId: M.occasionTemplateId(code) });
+  const beats = Object.fromEntries(M.DAY_CODES.map((code) => [code, M.newContentFor(promoOf(code), 'occasion').beats]));
+  for (const [code, b] of Object.entries(beats)) {
+    assert.equal(b.length, code === 'christmas' ? 2 : 3, code);
+    assert.ok(b.some((x) => /\$\{Suburb\}/.test(x.text)), `${code} uses \${Suburb}`);
+    assert.equal(/StoreName/.test(JSON.stringify(b)), ['christmas', 'new-years'].includes(code), `${code} store-name rule`);
   }
   // The approved default copy, beat by beat (label line / main line).
-  const lines = (id) => c.occasions[id].beats.map((b) => [b.label, b.text].filter((x) => x !== undefined).join(' / '));
-  assert.deepEqual(lines('fallback'), ['Thank you, ${Suburb}', 'for supporting your local pharmacy', '${StoreName}']);
+  const lines = (code) => beats[code].map((b) => [b.label, b.text].filter((x) => x !== undefined).join(' / '));
   assert.deepEqual(lines('christmas'), ['Merry Christmas, ${Suburb}', 'With warm wishes / from the whole ${StoreName} team']);
-  assert.deepEqual(lines('new-year'), ['Happy<br>New Year', 'Thank you for a great year, ${Suburb}', "Here's to a healthy year ahead / from the whole ${StoreName} team"]);
+  assert.deepEqual(lines('new-years'), ['Happy<br>New Year', 'Thank you for a great year, ${Suburb}', "Here's to a healthy year ahead / from the whole ${StoreName} team"]);
   assert.deepEqual(lines('australia-day'), ['26 January / Happy Australia Day, ${Suburb}', 'Enjoy the sunshine', 'Stay sun safe this summer / Slip, slop, slap']);
   assert.deepEqual(lines('valentines-day'), ["14 February / Happy Valentine's Day, ${Suburb}", 'Look after the ones you love', 'and yourself, too']);
   assert.deepEqual(lines('easter'), ['Happy Easter, ${Suburb}', 'Wishing you a restful long weekend', 'Take time to recharge']);
   assert.deepEqual(lines('anzac-day'), ['25 April / Anzac Day', 'Lest we forget', 'Remembering together, ${Suburb}']);
-  // Switching template kind and back keeps the other kind's fields; a broken occasion is refilled.
-  const mixed = M.ensureContent({ slots: [], greeting: 'G', occasions: { easter: { beats: [{ text: 'Mine' }, {}] } } }, 'occasion');
-  assert.equal(mixed.greeting, 'G');
-  assert.equal(mixed.occasions.easter.beats[0].text, 'Mine');
-  assert.equal(mixed.occasions.easter.beats[2].text, 'Take time to recharge');
-  assert.equal(mixed.occasions.christmas.beats.length, 2);
-  assert.equal(M.loopSeconds(mixed.occasions.easter), 12);
-  assert.equal(M.playbackSeconds(M.loopSeconds(mixed.occasions.christmas)), 13);
-  // Copy saved before the standalone designs: unedited, the new defaults; edited, kept beat by beat.
-  const legacy = (id) => ({ scenes: R.LEGACY_OCCASION_COPY[id].map((x) => ({ ...x })) });
-  const old = M.ensureContent({ occasions: { christmas: legacy('christmas'), easter: { scenes: [{ title: 'Hoppy Easter', sub: '', line1: '', line2: '' }, ...legacy('easter').scenes.slice(1)] } } }, 'occasion');
-  assert.deepEqual(old.occasions.christmas, R.defaultOccasion('christmas'));
-  assert.deepEqual(old.occasions.easter.beats.map((b) => b.text), ['Hoppy Easter', 'Here for you<br>over Easter', 'Thank you,<br>${Suburb}']);
-  assert.deepEqual(M.orderPromotions([{ promoId: 'occasions', name: 'O' }, { promoId: 'closed', name: 'C' }, { promoId: 'x', name: 'X' }]).map((p) => p.promoId), ['closed', 'occasions', 'x']);
-  // The preview's render config maps the occasion template onto the render engine's built-in.
-  const cfg = M.renderConfig({ pharmacies: [], promotions: [{ id: 'p-o', promoId: 'occasions', name: 'Occasions', templateId: 'builtin-occasion-valentines-day' }], templates: [] });
-  assert.equal(cfg.promotions[0].template, 't_occ_valentines-day');
+  // A missing line is refilled; other fields are kept.
+  const mixed = M.ensureContent({ greeting: 'G', beats: [{ text: 'Mine' }, {}] }, 'occasion', 'easter');
+  assert.deepEqual([mixed.greeting, mixed.beats[0].text, mixed.beats[2].text], ['G', 'Mine', 'Take time to recharge']);
+  assert.equal(M.loopSeconds(mixed), 12);
+  assert.equal(M.playbackSeconds(M.loopSeconds(mixed)), 13);
+  // A new location starts from the master.
+  assert.equal(M.newContentFor({ ...promoOf('easter'), master: { beats: [{ text: 'HQ' }] } }, 'occasion').beats[0].text, 'HQ');
+  assert.deepEqual(M.orderPromotions([{ promoId: 'x', name: 'X' }, ...['easter', 'christmas', 'new-years'].map(promoOf), { promoId: 'closed', name: 'C' }]).map((p) => p.promoId), ['closed', 'christmas', 'new-years', 'easter', 'x']);
+  assert.equal(M.renderConfig({ promotions: [promoOf('valentines-day')] }).promotions[0].template, 't_occ_valentines-day');
+  assert.equal(M.isBuiltInPromotion(promoOf('easter')), true);
+  assert.equal(M.isBuiltInPromotion({ promoId: 'sale', templateId: M.BUILTIN_SALE }), true);
+  assert.equal(M.isBuiltInPromotion({ promoId: 'morning', templateId: M.BUILTIN_SCENES }), false);
+});
+
+test('codes and URLs: reserved codes are refused; one URL per template, with no orientation', async () => {
+  const { createRequire } = await import('node:module');
+  const { RESERVED_CODES, DAY_CODES, PERMANENT_CODES } = createRequire(import.meta.url)('../config-api/src/builtins.js');
+  assert.deepEqual([M.RESERVED_CODES, M.DAY_CODES, M.PERMANENT_CODES], [[...RESERVED_CODES], [...DAY_CODES], [...PERMANENT_CODES]], 'the config API\'s lists');
+  assert.match(M.codeError('local-promo', []), /reserved/);
+  assert.match(M.codeError('Christmas!', []), /lower-case/);
+  assert.equal(M.codeError('winter-sale', []), '');
+  assert.equal(M.templateUrl('https://x.example/pharmacy-screen.html', 'new-years'), 'https://x.example/pharmacy-screen.html?device=${UniqueDeviceID}&promo=new-years');
 });
 
 test('master template: the editor and the config API share one section map and resolve content the same way', async () => {
@@ -215,7 +213,7 @@ test('tokens set by hand: every token the pharmacy uses, master template include
   const tpls = [...templates, { id: 'tpl2', name: 'Scenes, custom', kind: 'promotion-scenes', builtIn: false, html: '<div>${Headline}${Website}</div>' }];
   const promos = [
     { id: 'p-m', name: 'Morning', promoId: 'morning', templateId: M.BUILTIN_SCENES, master: { greeting: 'Good morning,<br>${Suburb}', introTitle: 'Call ${Phone}', introSub: '', slots: [], close: { title: 'Bye' }, footer: { show: false } } },
-    { id: 'p-o', name: 'Seasonal', promoId: 'occasions', templateId: M.occasionTemplateId('christmas') },
+    { id: 'p-o', name: 'Christmas', promoId: 'christmas', templateId: M.occasionTemplateId('christmas') },
     { id: 'p-x', name: 'Extra', promoId: 'extra', templateId: 'tpl2' },
   ];
   const ph = { id: 'ph1', content: { 'p-x': { greeting: 'Hello', introTitle: '${Unused', introSub: '', slots: [], close: { title: '${Offer}' } } }, tokens: { Suburb: 'Beaumaris', Old: 'left over' } };
@@ -223,7 +221,7 @@ test('tokens set by hand: every token the pharmacy uses, master template include
   // ${StoreName} (the Pharmacy name field) and ${CloseTime} / ${OpenTime} (today's hours) are filled live: not listed.
   assert.deepEqual(list.map((t) => t.name), ['Suburb', 'Phone', 'Offer', 'Old', 'Website']);
   const by = Object.fromEntries(list.map((t) => [t.name, t]));
-  assert.deepEqual(by.Suburb, { name: 'Suburb', data: true, value: 'Beaumaris', promotions: ['Morning', 'Seasonal'] });
+  assert.deepEqual(by.Suburb, { name: 'Suburb', data: true, value: 'Beaumaris', promotions: ['Morning', 'Christmas'] });
   assert.deepEqual(by.Phone.promotions, ['Morning'], 'from the master template');
   const stale = M.usedTokens({ ...ph, tokens: { ...ph.tokens, StoreName: 'Set Name', CloseTime: '9PM' } }, promos, tpls);
   assert.deepEqual(stale.map((t) => t.name), list.map((t) => t.name), 'a stored live token is not listed either');
@@ -233,7 +231,7 @@ test('tokens set by hand: every token the pharmacy uses, master template include
   const det = { ...ph, content: { ...ph.content, 'p-m': { introTitle: 'Plain' } }, detached: { 'p-m': ['greeting'] } };
   const detList = M.usedTokens(det, promos, tpls);
   assert.ok(!detList.some((t) => t.name === 'Phone'), 'the master greeting section no longer plays');
-  assert.deepEqual(detList.find((t) => t.name === 'Suburb').promotions, ['Seasonal']);
+  assert.deepEqual(detList.find((t) => t.name === 'Suburb').promotions, ['Christmas']);
   // setToken: blank removes.
   assert.deepEqual(M.setToken(ph, 'Phone', '03 1234'), { Suburb: 'Beaumaris', Old: 'left over', Phone: '03 1234' });
   assert.deepEqual(M.setToken(ph, 'Old', '  '), { Suburb: 'Beaumaris' });
@@ -255,10 +253,10 @@ test('timings: every scene of every template has its own seconds, the Closed hea
   const eff = M.effectiveContent({ headlines: ['M1', 'M2', 'M3'], headlineDurs: [4, 4, 4] }, { headlines: ['P1', 'P2', 'P3'], headlineDurs: [1, 1, 1] }, []);
   assert.deepEqual(eff.headlineDurs, [4, 4, 4]);
   // Occasions: each beat's own seconds (1-60), kept through ensureContent; the loop is their sum.
-  const c = M.ensureContent({ occasions: { easter: { beats: [{ text: 'A', dur: 6 }, { text: 'B' }, { text: 'C', dur: 'x' }] } } }, 'occasion');
-  assert.deepEqual(c.occasions.easter.beats.map((b) => b.dur), [6, undefined, undefined]);
-  assert.equal(M.loopSeconds(c.occasions.easter), 14);
-  assert.equal(M.playbackSeconds(M.loopSeconds(c.occasions.easter)), 15);
+  const c = M.ensureContent({ beats: [{ text: 'A', dur: 6 }, { text: 'B' }, { text: 'C', dur: 'x' }] }, 'occasion', 'easter');
+  assert.deepEqual(c.beats.map((b) => b.dur), [6, undefined, undefined]);
+  assert.equal(M.loopSeconds(c), 14);
+  assert.equal(M.playbackSeconds(M.loopSeconds(c)), 15);
   assert.deepEqual(R.occasionCopy('christmas', { beats: [{ text: 'X', dur: 0.2 }, { text: 'Y', dur: 99 }] }).beats.map((b) => b.dur), [1, 60]);
   // Left at the defaults the design's own CSS loop plays; otherwise each beat gets its own keyframes over the sum.
   assert.deepEqual(R.occasionTiming([{}, {}, {}]), { custom: false, total: 12 });
@@ -281,32 +279,10 @@ test('pharmacy view: storeFromQuery reads ?store= or ?storeCode=, normalised lik
   assert.equal(M.storeFromQuery('?code=abc&state=x'), null);
 });
 
-test('seasonal: the old default name Occasions shows as Seasonal; a renamed or custom promotion is left alone', () => {
-  const ps = M.orderPromotions([
-    { id: 'a', name: 'Occasions', promoId: 'occasions', templateId: M.occasionTemplateId('easter') },
-    { id: 'b', name: 'Occasions', promoId: 'other', templateId: M.BUILTIN_SCENES },
-    { id: 'c', name: 'Holidays', promoId: 'holidays', templateId: M.occasionTemplateId('christmas') },
-  ]);
-  assert.deepEqual(Object.fromEntries(ps.map((p) => [p.id, p.name])), { a: 'Seasonal', b: 'Occasions', c: 'Holidays' });
-  assert.equal(M.SECTION_NAMES.occasions, 'Seasonal copy and dates');
-});
-
-test('seasonal: dates saved on a season survive ensureContent; bad dates are dropped', () => {
-  const c = M.ensureContent({ occasions: { christmas: { from: '12-01', to: '12-26', beats: [] }, easter: { from: '13-01', to: '04-01', beats: [] } } }, 'occasion');
-  assert.equal(c.occasions.christmas.from, '12-01');
-  assert.equal(c.occasions.christmas.to, '12-26');
-  assert.ok(!('from' in c.occasions.easter), 'an invalid month is not kept');
-  assert.equal(c.occasions['new-year'].beats.length, 3);
-});
-
-test('schedule: No schedule by default; Annual keeps a start and an end date', () => {
-  assert.deepEqual(M.SCHEDULE_TYPES.map((t) => t.name), ['No schedule', 'Annual']);
-  assert.deepEqual(M.scheduleOf({}), { type: 'none' });
-  assert.deepEqual(M.scheduleOf({ schedule: { type: 'annual', from: '11-01', to: '01-15' } }), { type: 'annual', from: '11-01', to: '01-15' });
-  assert.deepEqual(M.scheduleOf({ schedule: { type: 'annual', from: '13-01', to: '01-15' } }), { type: 'none' }, 'a bad date is no schedule');
-  assert.deepEqual(M.defaultAnnual(new Date(2026, 2, 5)), { type: 'annual', from: '03-05', to: '12-31' });
-  assert.equal(M.scheduleText({ type: 'none' }), 'No schedule');
-  assert.equal(M.scheduleText({ type: 'annual', from: '11-01', to: '01-15' }), 'Every year, 1 Nov to 15 Jan');
+test('the store page: Morning, then Afternoon, and no other head office template', () => {
+  const ids = (list) => M.storePromotions(list.map((promoId) => ({ promoId }))).map((p) => p.promoId);
+  assert.deepEqual(ids(['afternoon', 'christmas', 'closed', 'morning', 'sale', 'morning-2']), ['morning', 'afternoon']);
+  assert.deepEqual([ids(['sale']), M.storePromotions(null)], [[], []]);
 });
 
 test('master template preview: ${Suburb}, ${StoreName} and ${Phone} show as written; a pharmacy is unchanged', async () => {
@@ -333,45 +309,13 @@ test('master template preview: ${Suburb}, ${StoreName} and ${Phone} show as writ
   assert.equal(s2.name, 'Aspendale Pharmacy');
 });
 
-test('seasons: each Season drop-down line shows its start and end dates after the name', () => {
-  // The defaults (render.js OCCASIONS): a range, a range over New Year, and one-day seasons as a single date.
-  assert.equal(M.seasonOptionLabel('christmas', null, 2026), 'Christmas (15 Dec – 27 Dec)');
-  assert.equal(M.seasonOptionLabel('new-year', {}, 2026), "New Year's (28 Dec – 5 Jan)");
-  assert.equal(M.seasonOptionLabel('australia-day', {}, 2026), 'Australia Day (26 Jan)');
-  assert.equal(M.seasonOptionLabel('valentines-day', {}, 2026), "Valentine's Day (14 Feb)");
-  assert.equal(M.seasonOptionLabel('anzac-day', {}, 2026), 'Anzac Day (25 Apr)');
-  // Easter is worked out for the year: Good Friday to Easter Monday.
-  assert.equal(M.seasonOptionLabel('easter', {}, 2026), 'Easter (3 Apr – 6 Apr)');
-  assert.equal(M.seasonOptionLabel('easter', {}, 2027), 'Easter (26 Mar – 29 Mar)');
-  // Dates saved on the season's copy (its Dates card) win, for Easter too; invalid ones fall back to the defaults.
-  const occs = { christmas: { from: '12-01', to: '12-26' }, easter: { from: '04-01', to: '04-10' }, 'anzac-day': { from: '13-40', to: '04-25' } };
-  assert.equal(M.seasonOptionLabel('christmas', occs, 2026), 'Christmas (1 Dec – 26 Dec)');
-  assert.equal(M.seasonOptionLabel('easter', occs, 2026), 'Easter (1 Apr – 10 Apr)');
-  assert.equal(M.seasonOptionLabel('anzac-day', occs, 2026), 'Anzac Day (25 Apr)');
-  assert.equal(M.seasonOptionLabel('nope', occs, 2026), '');
-  // The Fallback has no dates: it says when it plays.
-  assert.equal(M.seasonOptionLabel('fallback', occs, 2026), 'Fallback');
-  // Every season's line of the drop-down, in order, ends in its dates in brackets.
-  for (const o of M.OCCASION_CHOICES.filter((x) => x.id !== 'fallback')) assert.match(M.seasonOptionLabel(o.id, {}, 2026), /^.+ \(\d{1,2} [A-Z][a-z]{2}( – \d{1,2} [A-Z][a-z]{2})?\)$/, o.id);
-});
-
-test('Currently active promotion: what the screens play today (activation, else the season by date, else the Fallback)', () => {
-  const day = (y, m, d) => ({ y, m, d });
-  assert.equal(M.seasonOf(null, {}, day(2026, 3, 15)), 'fallback');
-  assert.equal(M.seasonOf(null, {}, day(2026, 12, 20)), 'christmas');
-  // The old Season pick (content.season) no longer counts.
-  assert.equal(M.seasonOf(null, { season: 'easter' }, day(2026, 7, 1)), 'fallback');
-  // A running activation wins; once its day has passed it is ignored.
-  const act = { activation: { occasion: 'christmas', until: '2026-12-27' } };
-  assert.equal(M.seasonOf(null, act, day(2026, 11, 23)), 'christmas');
-  assert.equal(M.seasonOf(null, act, day(2026, 12, 28)), 'new-year');
-  assert.equal(M.seasonOf(null, act, day(2027, 11, 23)), 'fallback');
+test('the editor goes by the store\'s date', () => {
   // The editor goes by the store's date, as the screens do, not the browser's: 23:30 UTC on 23 Nov is 24 Nov in
   // Melbourne (the default when the store's time zone is not known) and still 23 Nov in Perth.
   const at = new Date('2026-11-23T23:30:00Z');
-  assert.deepEqual(M.storeToday(undefined, at), day(2026, 11, 24));
-  assert.deepEqual(M.storeToday('Australia/Perth', at), day(2026, 11, 24));
-  assert.deepEqual(M.storeToday('Australia/Perth', new Date('2026-11-23T15:30:00Z')), day(2026, 11, 23));
+  assert.deepEqual(M.storeToday(undefined, at), { y: 2026, m: 11, d: 24 });
+  assert.deepEqual(M.storeToday('Australia/Perth', at), { y: 2026, m: 11, d: 24 });
+  assert.deepEqual(M.storeToday('Australia/Perth', new Date('2026-11-23T15:30:00Z')), { y: 2026, m: 11, d: 23 });
   // The Fallback plays for exactly 7 s whatever is saved on its beats.
   assert.equal(M.loopSeconds({ beats: [{ dur: 9 }, {}, {}] }, undefined, 'fallback'), 7);
   assert.equal(M.loopSeconds({ beats: [{}, {}, {}] }, undefined, 'easter'), 12);
@@ -481,20 +425,6 @@ test('the preview of a pharmacy with live data uses the store\'s own hours, thro
   assert.equal(sample.suburb, '');
   assert.deepEqual(live.sessions.filter((x) => x.day === 'mon').map((x) => [x.open, x.close]), [['08:30', '19:00']]);
   assert.deepEqual(sample.sessions.filter((x) => x.day === 'mon').map((x) => [x.open, x.close]), [['09:00', '17:30']]);
-});
-
-test('Active / Inactive switch: only Sales Promos, Morning, Afternoon and clones of them have one; Closed and Seasonal do not', () => {
-  const templates = [{ id: 'custom-scenes', kind: 'promotion-scenes' }, { id: 'custom-hours', kind: 'opening-hours' }, { id: 'custom-sale', kind: 'sale' }];
-  const has = (templateId) => M.hasActiveSwitch({ id: 'x', name: 'Any name', templateId }, templates);
-  assert.equal(has(M.BUILTIN_SALE), true, 'Sales Promos');
-  assert.equal(has(M.BUILTIN_SCENES), true, 'Morning, Afternoon');
-  assert.equal(has('custom-scenes'), true, 'a clone of Morning');
-  assert.equal(has('custom-sale'), true, 'a clone of Sales Promos');
-  assert.equal(has(M.BUILTIN_HOURS), false, 'Closed');
-  assert.equal(has('custom-hours'), false, 'a clone of Closed');
-  assert.equal(has(M.BUILTIN_OCCASION), false, 'Seasonal');
-  assert.equal(has(M.occasionTemplateId('christmas')), false, 'Seasonal on another season');
-  assert.equal(M.hasActiveSwitch(null, templates), false);
 });
 
 // ── stored SKU, RRP and category (REQUIREMENTS.md item 42) ──────────────

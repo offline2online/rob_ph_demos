@@ -85,8 +85,8 @@ password), and prints:
 
 ```
   Admin      https://dxxxx.cloudfront.net/admin/
-  Screen     https://dxxxx.cloudfront.net/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1
-  Campaign   https://dxxxx.cloudfront.net/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning&orientation=portrait
+  Screen     https://dxxxx.cloudfront.net/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1
+  Campaign   https://dxxxx.cloudfront.net/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning
   API        https://dxxxx.cloudfront.net/api   (health: …/api/health)
 ```
 
@@ -164,22 +164,43 @@ Rolling back to an earlier version brings manual logging back with its history a
    and `VIC-MP-005`, the test pharmacy). Adding a pharmacy needs nothing else: [USER-GUIDE.md](USER-GUIDE.md).
 3. **Create the campaign** in PH with web content (Creative tab → Experience URL):
    ```
-   https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>&orientation=<portrait|landscape>
+   https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>
    ```
    Keep `${UniqueDeviceID}` exactly as written: the PH player swaps in each screen's own ID. The URL never
    carries a store code and is the same for every pharmacy. The editor's **Copy experience URL** button gives
-   the exact URL for the selected promotion and orientation.
+   the exact URL for the selected promotion: one per template, for portrait and landscape screens alike (the screen
+   picks its orientation from its own shape; add `&orientation=portrait` or `landscape` only to override it).
 4. **Playback duration**: enter the number the editor shows beside Copy experience URL ("Playback duration: N s",
    the promotion's length plus one second) so the last scene finishes. Save and activate.
-5. **Schedule** which promotion plays when (Sales Promos, morning, afternoon, closed, seasonal) in PH Core: one
+5. **Schedule** which promotion plays when (Sales Promos, morning, afternoon, closed, christmas, new-years, …) in PH Core: one
    campaign per promotion, each with its own campaign URL (step 3) and playback duration (step 4). Sales Promos is
    `promo=sale`, e.g.
-   `https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=sale&orientation=portrait`. The template
-   does no scheduling of its own, except that Seasonal plays the season whose dates hold the store's date.
+   `https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=sale`. The template
+   does no scheduling of its own: `promo=christmas` plays Christmas on any day its campaign is scheduled.
    Sales Promos plays whenever its campaign is scheduled, before, on and after its end date (the end date is
    wording only), so end the sale by ending its campaign schedule.
 6. A screen that shows **"Screen not set up"** with a device ID at the bottom is not registered to a store in PH,
    or its store has no pharmacy in the editor. "Invalid screen URL" means the campaign URL lost `device=`.
+
+## Set up the Local promo campaign
+
+Once per Personalisation Hub, by an administrator. After that a location needs nobody: it makes its promos here and turns the
+campaign on for itself.
+
+1. **Store segment**: add a store segment named **Local promo**, make it **variable** (a location can turn it on and off
+   itself), and assign it to the stores that may play local promos.
+2. **Campaign**: create one campaign with web content (Creative tab → Experience URL). Its URL is on the **Local promo**
+   card of the editor's Templates page (**Copy URL**):
+   ```
+   https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=local-promo
+   ```
+   Keep `${UniqueDeviceID}` as written. The URL is the same for every location and for portrait and landscape
+   screens: the screen follows its own shape.
+3. **Playback duration**: 11 seconds (a local promo plays for 10).
+4. **Targeting**: the **Local promo** store segment. Save and activate. Local promos have no other schedule than this campaign's.
+5. **Each location** turns it on or off in Retail Admin → Store Info → Store Segments.
+
+A location in the segment with no active local promo shows its branded Fallback, so switch a promo on before the segment.
 
 ## Upgrade
 
@@ -299,7 +320,7 @@ is done as **separate deploys, in this order, deleting last**:
 ## Limits
 
 - Uploads up to 4 MB on AWS (API Gateway → Lambda payload limit); the API's own limits are 2 MB for logos and
-  5 MB for backgrounds.
+  5 MB for backgrounds. Images for a location's own templates can be 20 MB: the editor sends a copy of at most 4 MB.
 - Public endpoints are rate limited per instance (Lambda container or Cloud Functions instance): the screen read,
   600 a minute per client address (`PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN`; a screen asks 4 times a minute, so
   about 150 screens behind one shared address such as a head-office firewall: raise it for a larger estate); the

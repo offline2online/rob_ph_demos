@@ -19,11 +19,14 @@ class ApiError extends Error {
 const bad = (message, details) => new ApiError(400, "invalid-request", message, details);
 const { SECTION_IDS } = require("./inherit");
 const { TYPE_IDS, DEFAULT_TYPE } = require("./business-types");
+const { RESERVED_CODES } = require("./builtins");
 
 const STORE_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
 // A Personalisation Hub device ID, as the PH API proxy accepts it (ph-proxy/src/location-proxy.js).
 const DEVICE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const PROMO_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+// Plays each location's own local promo (src/own-templates.js, js/own-templates.js), so no promotion can have it.
+const LOCAL_PROMO_ID = "local-promo";
 const COLOUR_RE = /^#[0-9a-fA-F]{6}$/;
 const TEMPLATE_KINDS = ["promotion-scenes", "opening-hours"];
 const ORIENTATIONS = ["portrait", "landscape"];
@@ -160,6 +163,7 @@ function normaliseStoreCode(value) {
 function normalisePromoId(value) {
   const v = str(value, "promoId", { max: 40 }).toLowerCase();
   if (!PROMO_ID_RE.test(v)) throw bad("promoId must be 1-40 characters: lower-case letters, digits and hyphens (it is used as promo=<id> in the screen URL)");
+  if (RESERVED_CODES.includes(v)) throw new ApiError(409, "reserved-promo-id", `Code ${v} is reserved, so choose another`);
   return v;
 }
 
@@ -262,6 +266,7 @@ function normalisePharmacy(input, stored = {}) {
   const businessType = normaliseBusinessType(merged.businessType);
   // Never from a request body: only the service's setPromotionState writes it (it passes it as `stored`).
   const promotionStates = normalisePromotionStates(stored.promotionStates);
+  const fallback = keepFallback(stored.fallback);
   return {
     storeCode: normaliseStoreCode(merged.storeCode),
     name: str(merged.name, "name"),
@@ -281,7 +286,14 @@ function normalisePharmacy(input, stored = {}) {
     ...(phFields.length ? { phFields } : {}),
     // Only once the pharmacy has marked a promotion Active or Inactive (Promo Performance, the editor's switch).
     ...(Object.keys(promotionStates).length ? { promotionStates } : {}),
+    // Its own Fallback copy, {beats: [{text}] x 3}, carried over from before the day templates; never from a request.
+    ...(fallback ? { fallback } : {}),
   };
+}
+
+function keepFallback(value) {
+  if (!isPlainObject(value) || !Array.isArray(value.beats) || !value.beats.length) return null;
+  return { beats: value.beats.map((b) => ({ text: isPlainObject(b) && typeof b.text === "string" ? b.text : "" })) };
 }
 
 // {<promotion id>: {active, since, by}}: which of its own promotions a pharmacy says are running on its screens
@@ -382,6 +394,8 @@ function contentValue(value, field) {
 
 // {<promotion record id>: [section id, …]}: the master template sections a
 // pharmacy manages itself (src/inherit.js). Empty lists are dropped.
+// "occasions" was the Seasonal promotion's section (until 28 Dec 2026): a record the seed has not moved yet may hold it.
+const RETIRED_SECTIONS = ["occasions"];
 function normaliseDetached(value) {
   if (value === undefined || value === null) return {};
   if (!isPlainObject(value)) throw bad("detached must be an object keyed by promotion id");
@@ -389,37 +403,17 @@ function normaliseDetached(value) {
   for (const [promotionId, list] of Object.entries(value)) {
     if (promotionId === "__proto__" || promotionId === "constructor" || promotionId === "prototype") throw bad(`detached has a reserved key "${promotionId}"`);
     if (!Array.isArray(list)) throw bad(`detached.${promotionId} must be an array of section ids`);
-    for (const s of list) if (!SECTION_IDS.includes(s)) throw bad(`detached.${promotionId} holds an unknown section "${s}" (one of ${SECTION_IDS.join(", ")})`);
-    const clean = SECTION_IDS.filter((s) => list.includes(s));
+    for (const s of list) if (!SECTION_IDS.includes(s) && !RETIRED_SECTIONS.includes(s)) throw bad(`detached.${promotionId} holds an unknown section "${s}" (one of ${SECTION_IDS.join(", ")})`);
+    const clean = SECTION_IDS.filter((s) => list.includes(s)); // drops RETIRED_SECTIONS
     if (clean.length) out[promotionId] = clean;
   }
   return out;
-}
-
-// A promotion's schedule: { type: "none" } (the default, also what a missing
-// or null schedule means) or { type: "annual", from: "MM-DD", to: "MM-DD" },
-// inclusive dates that repeat every year. Returns null for "none", so a
-// promotion with no schedule stores none.
-const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-const DAYS_IN_MONTH = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-function scheduleValue(value) {
-  if (value === undefined || value === null) return null;
-  if (!isPlainObject(value)) throw bad('schedule must be an object: { "type": "none" } or { "type": "annual", "from": "MM-DD", "to": "MM-DD" }');
-  if (value.type === "none") return null;
-  if (value.type !== "annual") throw bad('schedule.type must be "none" or "annual"');
-  const day = (v, field) => {
-    const m = MONTH_DAY.exec(typeof v === "string" ? v : "");
-    if (!m || +m[2] > DAYS_IN_MONTH[+m[1] - 1]) throw bad(`schedule.${field} must be a month and day, "MM-DD"`);
-    return v;
-  };
-  return { type: "annual", from: day(value.from, "from"), to: day(value.to, "to") };
 }
 
 function normalisePromotion(input, stored = {}) {
   if (!isPlainObject(input)) throw bad("Request body must be a JSON object");
   const merged = { ...stored, ...input };
   const master = merged.master === undefined || merged.master === null ? null : contentValue(merged.master, "master");
-  const schedule = scheduleValue(merged.schedule);
   // The masters of the other business types (src/business-types.js), one per type id; a type sent as null goes back
   // to its starting master, and a type not sent is kept.
   const typeMasters = {};
@@ -432,8 +426,6 @@ function normalisePromotion(input, stored = {}) {
     name: str(merged.name, "name"),
     promoId: normalisePromoId(merged.promoId),
     templateId: str(merged.templateId, "templateId", { max: 80 }),
-    // Annual schedule only; no schedule (the default) is left out.
-    ...(schedule ? { schedule } : {}),
     // The master template's content for this promotion (src/inherit.js);
     // left out until one is saved.
     ...(master ? { master } : {}),
@@ -442,6 +434,9 @@ function normalisePromotion(input, stored = {}) {
     // createPromotion); the launch promotions don't carry it, so they stay Active.
     // Taken only from what the service passes as stored, never from a request body.
     ...(stored.startsInactive === true ? { startsInactive: true } : {}),
+    // The code of the template this one was copied from (service.js createPromotion `from`), never from a request body:
+    // it is what lets a copy of a built-in template play that design under its own code.
+    ...(stored.basedOn ? { basedOn: stored.basedOn } : {}),
   };
 }
 
@@ -515,7 +510,10 @@ module.exports = {
   SLOT_TOKENS,
   TEMPLATE_KINDS,
   ORIENTATIONS,
+  LOCAL_PROMO_ID,
   isPlainObject,
+  SALE_LIMITS,
+  saleValue,
   normaliseStoreCode,
   normaliseDevice,
   normalisePromoId,

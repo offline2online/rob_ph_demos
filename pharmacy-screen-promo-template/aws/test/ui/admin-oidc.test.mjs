@@ -161,8 +161,8 @@ async function open(ctx) {
   await page.goto(`${siteBase}/admin/`);
   return { context, page };
 }
-// An administrator lands on On your screens (the template editor is a click away, through Manage templates).
-const adminShown = (page) => page.waitForSelector("#ovView:not([hidden])", { timeout: 15000 });
+// An administrator lands on Templates.
+const adminShown = (page) => page.waitForSelector("#tlView:not([hidden])", { timeout: 15000 });
 const blocked = async (page) => {
   await page.waitForSelector("#gateBlocked:not([hidden])", { timeout: 15000 });
   return page.textContent("#gateTitle");
@@ -177,7 +177,7 @@ test("signed out: the gate offers Sign in, and nothing is asked of the API", asy
   await context.close();
 });
 
-test("an admin signs in through the provider (code + PKCE) and On your screens opens; a reload stays signed in", async () => {
+test("an admin signs in through the provider (code + PKCE) and Templates opens; a reload stays signed in", async () => {
   const { context, page } = await open();
   await page.click("#gateOidcBtn");
   await adminShown(page);

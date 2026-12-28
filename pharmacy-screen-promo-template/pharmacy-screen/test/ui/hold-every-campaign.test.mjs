@@ -1,11 +1,10 @@
 // Every campaign holds its last frame, in portrait and in landscape: each promotion on the mock data (Morning,
-// Afternoon, Closed, the custom-template demo) and the Seasonal promotion in the Fallback and in each of its six
-// seasons, plus the Seasonal promotion on the config API's published shape (what a live screen reads). Each one is
-// played through on real time, then checked twice, 3 s apart: held on its last scene (Seasonal: its last beat),
-// fully drawn, and the frame is not a black screen.
+// Afternoon, Closed, the custom-template demo, the six day templates) and the Fallback, plus day templates on the
+// config API's published shape (what a live screen reads). Each one is played through on real time, then checked
+// twice, 3 s apart: held on its last scene (a day template: its last beat), fully drawn, and not a black screen.
 //   npm run test:ui     (uses the sandbox's preinstalled Playwright/Chromium; CHROMIUM_PATH for another binary)
 //
-// Real time, not page.clock: the Seasonal beats are CSS animations, so this is what a player shows. The cases of one
+// Real time, not page.clock: the day templates' beats are CSS animations, so this is what a player shows. The cases of one
 // orientation play side by side, so the whole file takes about 40 s.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -22,14 +21,12 @@ const { buildScreenConfig } = require('../../config-api/src/publish.js');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const CONFIG = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures/config.json'), 'utf8'));
 
-// The Seasonal promotion by date: the Fallback outside every season, then a day inside each season's default dates.
-const SEASONS = [
-  ['fallback', '2026-07-01'], ['christmas', '2026-12-20'], ['new-year', '2026-12-30'], ['australia-day', '2027-01-26'],
-  ['valentines-day', '2027-02-14'], ['easter', '2027-03-28'], ['anzac-day', '2027-04-25'],
-];
+const DAYS = ['christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day'];
+const MOCK = JSON.stringify(CONFIG);
 const CASES = [
   ...['morning', 'afternoon', 'closed', 'custom-demo'].map((p) => ({ name: p, query: `promo=${p}&now=wed-12:00` })),
-  ...SEASONS.map(([occasion, date]) => ({ name: occasion, occasion, query: `promo=occasions&date=${date}` })),
+  ...DAYS.map((code) => ({ name: code, occasion: code, query: `promo=${code}&date=2026-07-01` })),
+  { name: 'fallback', occasion: 'fallback', query: 'promo=local-promo' }, // no local promo is active,
 ];
 
 let server, browser, base;
@@ -109,7 +106,7 @@ function assertHeld(label, r, occasion) {
       assert.equal(f.occasion, occasion, `${at}: plays ${occasion}`);
       assert.ok(f.beats.length >= 2, `${at}: beats drawn`);
       assert.ok(f.beats[f.beats.length - 1] > 0.9, `${at}: the last beat is on screen (${f.beats})`);
-      // The Fallback builds up (all three stay); a season shows its last beat alone.
+      // The Fallback builds up (all three stay); a day template shows its last beat alone.
       if (occasion === 'fallback') assert.ok(f.beats.every((o) => o > 0.9), `${at}: every Fallback beat on screen (${f.beats})`);
       else assert.ok(f.beats.slice(0, -1).every((o) => o < 0.1), `${at}: only the last beat (${f.beats})`);
     } else {
@@ -123,19 +120,19 @@ function assertHeld(label, r, occasion) {
 
 for (const orientation of ['portrait', 'landscape']) {
   test(`every campaign holds its last frame, drawn and not black (${orientation}, mock data)`, async () => {
-    const results = await Promise.all(CASES.map((c) => playAndHold(`mockapi=1&${c.query}`, orientation)));
+    const results = await Promise.all(CASES.map((c) => playAndHold(`mockapi=1&${c.query}`, orientation, (page) => page.route('**/fixtures/config.json', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: MOCK })))));
     CASES.forEach((c, k) => assertHeld(`${orientation} ${c.name}`, results[k], c.occasion));
   });
 }
 
-// The Seasonal promotion as a live screen reads it: the store's data and the config API's published config (its
-// publishedSeason template: the Fallback) answered by routes, no mockapi.
-test('the Seasonal promotion on the published config holds the Fallback and a season, portrait and landscape', async () => {
+// As a live screen reads it: the store's data and the config API's published config answered by routes, no mockapi.
+test('two day templates on the published config hold their last beat, portrait and landscape', async () => {
   const campaign = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures/campaign-data.json'), 'utf8'));
   const { trimCampaignData } = require('../../ph-proxy/src/location-proxy.js');
   const ph = CONFIG.pharmacies.find((p) => p.storeCode === 'VIC-MP-001');
-  const promos = [{ id: 'rec-occasions', promoId: 'occasions', name: 'Seasonal', templateId: 'builtin-occasion-fallback' }];
-  const published = buildScreenConfig({ storeCode: ph.storeCode, name: ph.name, colours: { primary: ph.brand.p, accent: ph.brand.a }, logo: null, content: { 'rec-occasions': ph.content.occasions } }, promos, [], '2026-11-20T00:00:00.000Z');
+  const codes = ['christmas', 'easter'];
+  const promos = codes.map((c) => ({ id: 'rec-' + c, promoId: c, name: c, templateId: 'builtin-occasion-' + c }));
+  const published = buildScreenConfig({ storeCode: ph.storeCode, name: ph.name, colours: { primary: ph.brand.p, accent: ph.brand.a }, logo: null, content: Object.fromEntries(codes.map((c) => ['rec-' + c, ph.content[c]])) }, promos, [], '2026-11-20T00:00:00.000Z');
   const route = (page) => page.route('**/api/**', (r) => {
     const u = new URL(r.request().url()).pathname;
     if (/^\/api\/device\/TEST\/campaign_data$/.test(u)) return r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: trimCampaignData(campaign.devices.TEST.data), meta: { server: 'https://ph.example', fetchedAt: new Date().toISOString() } }) });
@@ -143,7 +140,7 @@ test('the Seasonal promotion on the published config holds the Fallback and a se
     return r.fulfill({ status: 404, body: 'no route' });
   });
   const runs = [];
-  for (const orientation of ['portrait', 'landscape']) for (const [occasion, date] of [SEASONS[0], SEASONS[1]]) runs.push({ orientation, occasion, date });
-  const results = await Promise.all(runs.map((x) => playAndHold(`promo=occasions&date=${x.date}`, x.orientation, route)));
+  for (const orientation of ['portrait', 'landscape']) for (const occasion of codes) runs.push({ orientation, occasion });
+  const results = await Promise.all(runs.map((x) => playAndHold(`promo=${x.occasion}`, x.orientation, route)));
   runs.forEach((x, k) => assertHeld(`published ${x.orientation} ${x.occasion}`, results[k], x.occasion));
 });
