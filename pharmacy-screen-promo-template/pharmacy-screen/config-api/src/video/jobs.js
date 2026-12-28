@@ -13,15 +13,15 @@
 // (LEASE_MS) so a worker that died cannot block renders for ever. The worker (Firebase: a Cloud Tasks queue function,
 // config-api/index.js; AWS: its own Lambda, aws/lambda/video-worker.js) runs runVideoJob() below.
 //
-// The video is made from the real screen page with the pharmacy's screen device ID (pharmacies.device), so its
-// store name, opening hours and suburb come from Personalisation Hub through the PH API proxy exactly as on a
-// screen; a pharmacy with no device ID cannot be exported (the button says so). It uses what is saved: the editor
-// asks for unsaved changes to be saved first.
+// The video is made from the real screen page with the location's own settings (../details.js) as its store data, so its
+// name, opening hours and suburb are the ones its previews show; a location with a required field missing cannot be
+// exported (the button says which). It uses what is saved: the editor asks for unsaved changes to be saved first.
 //
-// A template a location made itself may be Inactive, which no public address serves, so the job (server only) carries it as it was
-// saved and the renderer hands it to the page it opens (render.js, js/player.js).
+// No public address serves those settings, nor a template a location made itself that is Inactive, so the job (server only)
+// carries both as they were saved and the renderer hands them to the page it opens (render.js, js/player.js).
 
 const { ApiError, bad } = require("../validate");
+const { missingFields, listOf, campaignOf } = require("../details");
 const { MAX_SECONDS, videoFileName } = require("./format");
 
 const JOBS = "videoJobs";
@@ -69,8 +69,9 @@ function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () =>
     const ph = await svc.getPharmacy(body.pharmacyId, actor);
     const template = body.templateId === undefined ? null : await own.get(actor, ph.id, body.templateId);
     const promo = template || (await svc.getPromotion(body.promotionId));
-    if (!ph.device) throw new ApiError(409, "no-device", "Add this pharmacy's screen device ID in Settings first: the video uses its store's own name and opening hours from Personalisation Hub.");
-    const q = new URLSearchParams({ device: ph.device, ...(template ? {} : { promo: promo.promoId }), orientation, capture: "1" });
+    const missing = missingFields(ph);
+    if (missing.length) throw new ApiError(409, "details-missing", `Add this pharmacy's ${listOf(missing)} in Settings first.`, { missing: missing.map((f) => f.id) });
+    const q = new URLSearchParams({ ...(template ? {} : { promo: promo.promoId }), orientation, capture: "1" });
     const job = {
       status: "queued",
       progress: 0,
@@ -78,6 +79,7 @@ function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () =>
       storeCode: ph.storeCode,
       pharmacyName: ph.name,
       promotionId: template ? null : promo.id,
+      campaign: campaignOf(ph),
       ...(template ? { template: { id: template.id, name: template.name, design: template.design } } : {}),
       promotionName: promo.name,
       orientation,

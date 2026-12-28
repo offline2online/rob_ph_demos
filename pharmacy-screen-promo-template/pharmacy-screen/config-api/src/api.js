@@ -12,7 +12,7 @@
 //   POST /api/csp-report                                   public: Content-Security-Policy violation reports, logged
 //   /api/admin/...                                         admin role required
 //     pharmacies, pharmacies/{id}, pharmacies/{id}/content/{promotionId}, pharmacies/{id}/logo,
-//     pharmacies/{id}/promotions/{promotionId}/state
+//     pharmacies/{id}/details, pharmacies/{id}/promotions/{promotionId}/state
 //     pharmacies/{id}/templates[/{templateId}], .../duplicate, .../state, pharmacies/{id}/template-order,
 //     pharmacies/{id}/template-images                the templates a location makes itself (store users: own store)
 //     promotions, promotions/{id}
@@ -167,8 +167,10 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", `${OWN}/{templateId}/state`, ({ actor, params: p, json }) => own.setState(actor, p.id, p.templateId, json()), STORE);
   route("PUT", "/api/admin/pharmacies/{id}/template-order", ({ actor, params: p, json }) => own.reorder(actor, p.id, json()), STORE);
   route("POST", "/api/admin/pharmacies/{id}/template-images", ({ actor, params: p, body }) => created(own.upload(actor, p.id, body)), { store: true, raw: true });
-  route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { raw: true });
-  route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id));
+  // What a location's previews need (src/details.js): head office for any location, a store user for its own.
+  route("PUT", "/api/admin/pharmacies/{id}/details", ({ actor, params: p, json }) => svc.setPharmacyDetails(actor, p.id, json()), STORE);
+  route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { store: true, raw: true });
+  route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id), STORE);
 
   route("GET", "/api/admin/promotions", () => svc.listPromotions(), STORE);
   route("POST", "/api/admin/promotions", ({ actor, json }) => created(svc.createPromotion(actor, json())));

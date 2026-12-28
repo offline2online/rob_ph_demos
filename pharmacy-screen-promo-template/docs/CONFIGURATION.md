@@ -205,7 +205,7 @@ https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>
 | `scene` | Hold on scene *n* (0-based) instead of playing the promotion | Plays the promotion (once, then holds its last scene; `loop=1` loops) | `scene=2` | No, testing only |
 | `now` | Pretend the store's local time is this (`<day>-<HH:MM>`), for the "Open today" bar | Real time in `store_timezone` | `now=fri-18:45` | No, testing only |
 | `date` | Pretend the store's date is this (`YYYY-MM-DD`, or `MM-DD` for this year), for which special opening hours apply (with `now=`, the time comes from `now=` and the weekday from the date; it does not affect Sales Promos) | Today in `store_timezone` | `date=2026-12-20` | No, testing only |
-| `capture` | Flag: Download MP4's frame capture (`config-api/src/video/`). The page draws the first scene and waits, with no service worker, no polling after the first data and no clock ticks, until the renderer calls `window.pharmacyScreen.capture()`, which plays one loop from the first scene (as `loop=1`) under the renderer's stepped 25 fps clock | Off | `capture=1` | No, the video worker only |
+| `capture` | Flag: Download MP4's frame capture (`config-api/src/video/`). The page draws the first scene and waits, with no service worker, no polling after the first data and no clock ticks, until the renderer calls `window.pharmacyScreen.capture()`, which plays one loop from the first scene (as `loop=1`) under the renderer's stepped 25 fps clock. The renderer hands the page the pharmacy's own settings as its store data, so there is no `device` | Off | `capture=1` | No, the video worker only |
 | `nosw` | Flag: don't keep the screen on the device (no service worker) | Off | `nosw=1` | No |
 | `sw` | Flag: use the service worker on `localhost` too (off there by default) | Off on localhost | `sw=1` | No, local testing only |
 
@@ -241,7 +241,7 @@ never typed by a person.
 | `promo` | `GET /api/screens/{storeCode}` | Only that promotion (404 `unknown-promo` if there is none) |
 | `expectedVersion` | Admin updates and deletes | The record version you edited (same as `If-Match`); a newer save answers 409 `version-conflict` |
 | `limit` | `GET /api/admin/audit` | Entries to return, 1–500 (default 100), newest first |
-| `entity` | `GET /api/admin/audit` | Only this entity type (`pharmacy`, `promotion`, `template`, `service`, `brandCampaign`) |
+| `entity` | `GET /api/admin/audit` | Only this entity type: `pharmacy`, `promotion`, `template`, `service`, `own-template` (a location's own templates), `transactionApiSettings`, or `promoPerformance` (history the seed moved or removed). Older entries (up to 28 Dec 2026) can also be `brandCampaign`, `schedule` or `schedule-set`; nothing writes these any more |
 | `entityId` | `GET /api/admin/audit` | Only this record |
 | `storeCode` | `GET /api/admin/promo-totals` | Logged history (until 28 Dec 2026): totals for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
 | `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`). |

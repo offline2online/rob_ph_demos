@@ -16,8 +16,7 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   at once; **Duplicate** and **Delete** are under the three dots, and there is a search from the 13th template
   (`admin/js/library.js`). `POST /api/admin/promotions` takes `from`, the promotion to copy; a copy of Sales Promos or a day
   template plays that design under its own code. A **Local promo** card has the `local-promo` campaign's URL and duration.
-- **Business types: Pharmacy, Dentist and Medical centre.** Settings has a **Business type** per location (administrators
-  only). It decides the location's master template, the services Add promotion offers and the wording (Pharmacy,
+- **Business types: Pharmacy, Dentist and Medical centre.** Each location has a **Business type**. It decides the location's master template, the services Add promotion offers and the wording (Pharmacy,
   Practice, Medical centre). 24 new library services (12 dental, 12 medical) and Morning, Afternoon, Closed and day template
   masters for the two new types. Existing locations are Pharmacy and their records, masters and screens are unchanged;
   the next seed run only adds the services. Changing a type keeps the location's own content and asks first when the
@@ -50,6 +49,19 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 - **Sales promo**, a fourth kind of local promo: the Sales Promos design with the location's own headline, brands, offer and end
   date. New layout `sales-promo` with a `sale` object in a template's design; saved templates are unchanged.
 
+- **A location sets its own business type (REQUIREMENTS.md item 45).** A **Business type** drop-down beside Morning and Afternoon
+  on the store's page: Pharmacy, Dentist or Medical centre, the same value administrators set in Settings. It switches the
+  services offered (Service spotlight included), the HQ default and the wording. When the old type's services are in use it
+  asks first and names them (no longer counting Closed, which shows none); what the location changed itself is kept, and a card that still shows old services offers **Use the
+  HQ default**. `PATCH /api/admin/pharmacies/{id}` takes `businessType` from a store user for its own location (403 for another),
+  audit-logged. No new setting, dependency or migration; same on Firebase and AWS.
+
+- **Pharmacy settings, filled in by head office or the pharmacy (REQUIREMENTS.md item 53).** The fields every preview needs
+  (name, address, suburb, state, phone, opening hours, colours and logo) are under Settings → Pharmacy details for head office
+  and in a new **Pharmacy settings** section on the store's page. Both edit the same record, the last save wins, and each field
+  shows which side saved it last and when. New endpoint `PUT /api/admin/pharmacies/{id}/details`; a store user may now also
+  change its own name, colours and logo. Two new optional fields on a pharmacy record, `details` and `saved`, never published.
+
 ### Changed
 
 - **No page shows what is active any more.** On your screens, the Active / Inactive switch on head office's templates, and New /
@@ -78,7 +90,7 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   the per-location Schedules section are gone, with their API (`…/templates/{templateId}/schedules`, now 404), the mock
   Personalisation Hub Core provider and its setting `PS_PH_CORE_SCHEDULES`, `docs/SCHEDULE-CONTRACT.md` and
   `docs/schedules.openapi.json`. A schedule stored earlier is never read or published.
-- **A store user changes only their own local promos and their own version of Morning and Afternoon**, held to it on the server
+- **A store user changes only their own local promos, business type and version of Morning and Afternoon**, held to it on the server
   (403 otherwise). Not shown to them any more: On your screens, Sales Promos, Closed, the day templates, templates head office adds, and
   the Active / Inactive switch on Morning and Afternoon. What a location had stored for them is kept and still plays; an
   administrator can change it.
@@ -140,6 +152,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Removed
 
+- **The Screen device ID field (REQUIREMENTS.md items 30 and 31)**, with its lookup, autofill and locked fields. Previews and
+  Download MP4 use the pharmacy's own settings instead and need every required field: **after this release each pharmacy has no
+  preview until its address, suburb, state, phone and opening hours are filled in.** Screens are not affected. A stored `device`
+  and `phFields` are dropped the next time the pharmacy is saved. `409 no-device` is now `409 details-missing`.
 - **Promo Performance → On your screens: the Today / This week / Totals to date switch.** The logging tab no longer
   has a period switch. A brand campaign card and a service or brand row show today's enquiries and sales (what Undo
   can take back); longer periods are on **Results**. `promo-totals` is unchanged (REQUIREMENTS.md items 34, 38 and 39;

@@ -16,7 +16,7 @@ const COLOURS = { primary: "#0A7D5A", accent: "#f2a900" };
 async function setup() {
   let tick = 0;
   const api = createConfigApi({
-    store: createMemoryStore(),
+    store: process.env.PS_TEST_STORE ? require(process.env.PS_TEST_STORE).createTestStore() : createMemoryStore(),
     blobs: createMemoryBlobs(),
     auth: createStaticAuth({
       hq: { uid: "ph-hq-1", admin: true },
@@ -87,8 +87,6 @@ test("a store user cannot change pharmacy details, the master, or anything an ad
     ["PUT", `/api/admin/pharmacies/${ocean.id}`, { name: "x" }],
     ["DELETE", `/api/admin/pharmacies/${ocean.id}`],
     ["POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-009", name: "New", colours: COLOURS }],
-    ["PUT", `/api/admin/pharmacies/${ocean.id}/logo`, Buffer.from("x")],
-    ["DELETE", `/api/admin/pharmacies/${ocean.id}/logo`],
     ["PATCH", `/api/admin/promotions/${promo.id}`, { master: {} }],
     ["POST", "/api/admin/promotions", { name: "x", promoId: "x", templateId: "builtin-promotion-scenes" }],
     ["DELETE", `/api/admin/promotions/${promo.id}`],
@@ -99,6 +97,67 @@ test("a store user cannot change pharmacy details, the master, or anything an ad
   ];
   for (const [method, path, body] of refused) assert.equal((await call(method, path, { as: "ocean", body })).status, 403, `${method} ${path}`);
   assert.equal((await call("GET", `/api/admin/pharmacies/${ocean.id}`)).body.name, "Ocean Grove Terrace Pharmacy");
+});
+
+test("a store user fills in its own settings; head office and the store edit the same fields, and the last save wins", async () => {
+  const { call, ocean, other } = await setup();
+  const path = (ph) => `/api/admin/pharmacies/${ph.id}/details`, get = async () => (await call("GET", `/api/admin/pharmacies/${ocean.id}`)).body;
+  const hours = { mon: { open: "08:30", close: "19:00" }, sat: { open: "09:00", close: "13:00" } };
+  const filled = await call("PUT", path(ocean), { as: "ocean", body: { suburb: " Ocean Grove ", state: "Victoria", address: "The Terrace", phone: "03 5255 1331", hours, primary: "#1A2C76" } });
+  assert.equal(filled.status, 200, JSON.stringify(filled.body));
+  assert.deepEqual((await get()).details, { address: "The Terrace", suburb: "Ocean Grove", state: "Victoria", phone: "03 5255 1331", hours });
+  assert.deepEqual((await get()).colours, { primary: "#1a2c76", accent: COLOURS.accent }, "only what was sent changes");
+  // Head office saves one field from a page opened before that: no version to be refused on, and the rest stays.
+  const hq = await call("PUT", path(ocean), { body: { phone: "03 5255 0000", suburb: "Ocean Grove" }, headers: { "if-match": '"1"' } });
+  assert.equal(hq.status, 200);
+  const { saved, details } = await get();
+  assert.equal(details.phone, "03 5255 0000");
+  assert.deepEqual(Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, v.by])), { name: "hq", accent: "hq", primary: "store", suburb: "store", state: "store", address: "store", phone: "hq", hours: "store" }, "a field sent with the value it had is not a new save");
+  assert.ok(saved.phone.at > saved.suburb.at);
+  // Either side can clear a field, the name too; saving what is there already writes nothing.
+  assert.equal((await call("PUT", path(ocean), { body: { name: "", address: "" } })).status, 200);
+  const cleared = await get();
+  assert.equal(cleared.name, "");
+  assert.ok(!("address" in cleared.details));
+  assert.equal((await call("PUT", path(ocean), { as: "ocean", body: { name: "", suburb: "Ocean Grove" } })).body.version, cleared.version);
+  // A record with no name can still be edited everywhere else.
+  assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { as: "ocean", body: { businessType: "dentist" } })).status, 200);
+  assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { name: "" } })).status, 400);
+
+  // Another store's: refused, and untouched. Its logo too.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const logo = (ph) => ["PUT", `/api/admin/pharmacies/${ph.id}/logo`, { as: "ocean", body: png, headers: { "content-type": "image/png" } }];
+  assert.equal((await call("PUT", path(other), { as: "ocean", body: { suburb: "Mine" } })).status, 403);
+  assert.equal((await call(...logo(other))).status, 403);
+  assert.equal((await call("DELETE", `/api/admin/pharmacies/${other.id}/logo`, { as: "ocean" })).status, 403);
+  assert.equal((await call("PUT", path({ id: "nope" }), { as: "ocean", body: { suburb: "x" } })).status, 403);
+  assert.equal((await call("PUT", path(ocean), { as: "nobody", body: { suburb: "x" } })).status, 403);
+  assert.equal((await call("GET", `/api/admin/pharmacies/${other.id}`)).body.version, other.version);
+  const own = await call(...logo(ocean));
+  assert.equal(own.status, 200, JSON.stringify(own.body));
+  assert.equal(own.body.saved.logo.by, "store");
+  assert.equal((await call("DELETE", `/api/admin/pharmacies/${ocean.id}/logo`)).body.saved.logo.by, "hq");
+});
+
+test("settings: checked, and never sent to a screen", async () => {
+  const { call, ocean } = await setup();
+  const put = (body) => call("PUT", `/api/admin/pharmacies/${ocean.id}/details`, { body });
+  for (const body of [{ storeCode: "VIC-MP-001" }, { logo: null }, { saved: {} }, { state: "Vic" }, { primary: "" }, { suburb: 3 }, { phone: "1".repeat(41) }, { hours: "9-5" }, { hours: { monday: {} } }, { hours: { mon: { open: "9:00", close: "17:00" } } }, { hours: { mon: { open: "09:00" } } }, []]) {
+    assert.equal((await put(body)).status, 400, JSON.stringify(body));
+  }
+  const screen = async () => (await call("GET", "/api/screens/VIC-MP-004")).body;
+  const before = await screen();
+  assert.equal((await put({ suburb: "Testville", phone: "03 1111 1111", hours: { sun: { open: "10:00", close: "16:00" } } })).status, 200);
+  assert.deepEqual(await screen(), before, "a screen reads its store's own details from Personalisation Hub");
+  await put({ name: "Ocean Grove Chemist" });
+  assert.equal((await screen()).name, "Ocean Grove Chemist");
+  assert.ok(!/details|saved|Testville/.test(JSON.stringify(await screen())));
+  // Who saved a field cannot be sent, by anyone.
+  assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { saved: { suburb: { by: "store", at: "x" } } } })).body.saved.suburb.by, "hq");
+  // A screen device ID stored before 28 Dec 2026, or sent by a page still open from then, is dropped.
+  const old = await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { device: "DEVICE-1", phFields: ["name"], name: "Renamed" } });
+  assert.equal(old.body.name, "Renamed");
+  assert.ok(!("device" in old.body) && !("phFields" in old.body));
 });
 
 test("a signed-in user with no admin role and no store gets nothing", async () => {

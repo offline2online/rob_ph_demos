@@ -5,7 +5,7 @@ saving to the config API instead of browser storage. Static ES modules, no build
 (Roboto, Material Symbols, `#169bc2`). It renders the content frame only, with nothing `position: fixed`, so
 it can be iframed into HQ Admin.
 
-Spec: the project's requirements 7, 9-19, 51 (Templates) and 52 (the store's page).
+Spec: the project's requirements 7, 9-19, 51 (Templates), 52 (the store's page) and 53 (what previews need).
 
 ## What it edits
 
@@ -22,11 +22,10 @@ Spec: the project's requirements 7, 9-19, 51 (Templates) and 52 (the store's pag
 | Opening hours (hours templates) | Three rich-text headlines, each with its seconds on screen (1–60; default 2.7, 2.7, 2.6), show address toggle | the same |
 | Day templates (Christmas, New Year's, Australia Day, Valentine's Day, Easter, Anzac Day) | A tab each (`renderOccasion` in `editor.js`): the beats of the design (Christmas 2, the others 3; seeded with seconds that total a 7 s loop, and sharing a 12 s loop when none are set), each with its seconds on screen (1–60), a rich-text **Main line** and, where the design has one, a plain **Small line above** (Australia Day's last beat: **Line below**). One master section, **Inherited from master** or **Managed separately** like Morning's. The preview draws the standalone design; paused, it holds the selected beat. No dates, no Edit HTML | `PUT …/content/{promotionId}`, `PATCH /api/admin/pharmacies/{id}` (`detached`), `PATCH /api/admin/promotions/{id}` (Master template: `master`, `typeMasters`) |
 | + Add token | On the label row of every copy field, in the admin and pharmacy views (`rich-text.js`): the rich-text fields (each headline, the hours headlines, the day templates' Main lines, the Open today bar messages; `rt()`) and the plain ones (accent lines, Line 1 / Line 2, service chip labels, the day templates' Small line above / Line below; `pt()` / `bindPlainText()`): a menu of Store name, Suburb, Store code, State and Phone number (`ADD_TOKENS` in `js/tokens.js`; the store's data carries no "From Personalisation Hub" sub-line) that inserts `${Token}` at the caret (else at the end). Escape or a click elsewhere closes it. Under each copy field, the `${…}` tokens it uses as chips (`tokenChips`, any token name; hidden when none), updated as you type | the field's own save |
-| Settings → Tokens | Every `${…}` token the pharmacy's promotions use (its own copy, the master template's sections it inherits, the Open today bar, template HTML; layout slots and the live `${StoreName}` / `${CloseTime}` / `${OpenTime}` excluded; `${StoreName}` is shown beside the Pharmacy name label in Pharmacy details; on screens it is the Location API's store name, the Pharmacy name only when that is blank), with the promotions using each and an input to set its value by hand (blank = the store's data, shown as the placeholder; no input for a token Personalisation Hub fills for a verified Screen device ID). Data tokens first, then the others by name; a value no promotion uses any more is still listed so it can be cleared (`model.js` `usedTokens`) | `PATCH /api/admin/pharmacies/{id}` (`tokens`) |
+| Settings → Tokens | Every `${…}` token the pharmacy's promotions use (its own copy, the master template's sections it inherits, the Open today bar, template HTML; layout slots and the live `${StoreName}` / `${CloseTime}` / `${OpenTime}` excluded; `${StoreName}` is shown beside the Pharmacy name label in Pharmacy details; on screens it is the Location API's store name, the Pharmacy name only when that is blank), with the promotions using each and an input to set its value by hand (blank = the store's data, shown as the placeholder). Data tokens first, then the others by name; a value no promotion uses any more is still listed so it can be cleared (`model.js` `usedTokens`) | `PATCH /api/admin/pharmacies/{id}` (`tokens`) |
 | Settings → Locations | Location picker, Add location, Reset (launch pharmacies: back to the seed content), Delete (click twice) | `/api/admin/pharmacies` |
-| Settings → details → Business type | `#sType` (administrators): Pharmacy, Dentist or Medical centre, from `GET /api/admin/business-types`. Decides the master template and the services offered (`masterFor`, `servicesFor` in `js/model.js`) and the wording (`say()` and `[data-say]`). On a saved location whose old services are in use it asks first (`#typeDlg`) | `PATCH /api/admin/pharmacies/{id}` (`businessType`, `confirmServices`) |
-| Settings → Pharmacy details | **Screen device ID** first (`#sDevRow`, full width, with its help line): the Personalisation Hub device ID of one of the pharmacy's screens (PH's Location API is looked up by device only). Entered on paste, Enter or leaving the field (`commitDevice` in `js/editor.js`; **Check**, `#sDevCheck`, reads it again), it is read through the proxy (`api.campaignData`, `GET /api/device/{id}/campaign_data`) and the store's name, code, address, phone, timezone, today's hours and logo show under it (`#sDevInfo`, "Live from Personalisation Hub · read <time>"). Once verified, every value PH supplies is managed there (`model.js` `phFieldsOf` / `applyPh` / `phManaged`, `applyLocks` in `js/editor.js`): the name and store code take PH's, a hand-set `${Suburb}`, `${State}`, `${Phone}` or `${StoreCode}` that PH fills is dropped, and the inputs for them (name, store code, those tokens, and the logo upload when PH has a `logo_url`) are hidden; PH's values show as one read-only line under the field (`#sDevSum`, e.g. "Beaumaris Pharmacy · VIC-MP-001 · Beaumaris 3193") above the store details, each marked with the token it fills. A value PH has none for keeps its input. The list is saved with the device as `phFields` and the config API keeps those values (`config-api/src/validate.js` `lockPhFields`); a pharmacy verified before then takes it when next opened. Clearing the ID brings every input back. It is saved only when PH confirms the store is this pharmacy's: another store's device ("This device belongs to … not this pharmacy"), a malformed or unknown ID, PH unreachable or its API not set up each show a plain message (`model.js` `deviceIdError`, `lookupError`) and save nothing. No ID: a prompt here and "· no screen device ID" in the pharmacy lists. Then name and store code (unique, checked as you type and again by the API). The device ID is never published to the screens | `PATCH /api/admin/pharmacies/{id}` (`device`, `phFields`; `''` clears both), `GET /api/device/{id}/campaign_data` |
-| Settings → Branding | Primary and accent colours; logo (transparent PNG) upload, replace, remove | `PATCH …/{id}`, `PUT/DELETE …/{id}/logo` |
+| Business type | `#sType` in Settings → details (administrators) and `#stType` on the store's page (a location sets its own), one value (`changeType`): Pharmacy, Dentist or Medical centre, from `GET /api/admin/business-types`. Decides the master template and the services offered (`masterFor`, `servicesFor` in `js/model.js`) and the wording (`say()` and `[data-say]`). On a saved location whose old services are in use it asks first (`#typeDlg`); an edit that could not be saved (`ph.unsaved`) asks too | `PATCH /api/admin/pharmacies/{id}` (`businessType`, `confirmServices`) |
+| Settings → Pharmacy details | Store code (unique, checked as you type and again by the API) and business type, then the fields every preview needs (`js/details-form.js`, `js/details.js`; REQUIREMENTS.md item 53): name, phone, address, suburb, state, opening hours, primary and accent colours, logo (transparent PNG). Saved as typed, only the field that changed; under each, who saved it last (Head office or This pharmacy) and when, or "Not filled in". The same form, with Save changes and Cancel, is **Pharmacy settings** on the store's page (`#stDetails`). A pharmacy with one empty is "· settings incomplete" in the lists | `PUT …/{id}/details`, `PUT/DELETE …/{id}/logo`, `PATCH …/{id}` (`storeCode`) |
 | Settings → Personalisation Hub API | API base URL and write-only token (Save / Replace / Remove; only its last 4 characters are ever shown) | `/api/settings/ph-api` |
 
 **Templates** (`js/library.js`, REQUIREMENTS.md item 51): the page an administrator lands on (`openLibrary` in `editor.js`).
@@ -58,7 +57,9 @@ reads or writes the location's content of any other template.
 - **Local promos** (`js/own-templates.js`, mounted in `#stOwn`; in the full editor in `#ownCard`). A switch or a new order is
   drawn at once and saved one write after another (`change`); when one is refused the list is read again and drawn as saved,
   with the reason in `#owErr`. Redraws keep the previews (`thumb.js`), the focus and, when nothing changed, an open menu.
-- **Morning and Afternoon** (`js/store-page.js`): the cards. **Edit** opens the editor (`showStoreEditor`) without the
+- **Morning and Afternoon** (`js/store-page.js`): the location's **Business type** (`#stType`), then the cards. One the location
+  changed has **Use the HQ default** under its dots (`storeDefault`, asks first), and beside the names of any services it still
+  shows from the old business type (`model.js` `otherTypeServices`). **Edit** opens the editor (`showStoreEditor`) without the
   administrator's parts: Promo preview and Settings (`#toolbar`), promotion settings, scene timings
   (`hideTimings`), the `${Suburb}` hint (`#dpHint`), the remote config (`#cfgBox`), Copy experience URL and Download MP4. A
   section reads "HQ default" or "Your version", with **Edit** and **Use HQ default**; Add promotion is hidden at 3 slots
@@ -76,9 +77,9 @@ across the round trip (`auth.js`, `pending.back`).
 
 Edits save as you type (debounced, about half a second), with "Saving… / All changes saved" beside the title.
 Every write carries the record's version (`If-Match`), so an edit made on top of another admin's newer save
-is refused (409) and the editor asks you to reload instead of overwriting it. The server checks the admin
+is refused (409) and the editor asks you to reload instead of overwriting it. The fields previews need are the exception: they carry no version, and the last save of each wins. The server checks the admin
 role on every call and writes an audit entry for every save; nothing is kept in browser storage except view
-preferences (orientation, last pharmacy, last device ID looked up per store).
+preferences (orientation, last pharmacy).
 
 A new pharmacy is created as soon as its name and store code are valid. You can keep editing while that
 request runs: when it finishes, whatever you changed in the meantime (details, and any promotion's content)
@@ -134,16 +135,16 @@ shown selected in a read-only field under the button (`#cpField`) for Ctrl+C / C
 promotion's total length plus one second, rounded up (`playbackSeconds()` in `js/model.js`), so the last scene
 finishes. It updates live as scenes are added, removed or retimed, and its info icon's tooltip gives the campaign
 setup steps (Creative tab → Experience URL → paste the URL, set the playback duration, save and activate). A pharmacy
-with a Screen device ID is previewed with its store's live data (`liveFor()` in `js/editor.js`: the device's last
-read, used only when its store code is the pharmacy's), passed through the screen's own store mapping
-(`campaignForPreview()` then `storeModel()`), so every promotion in both orientations shows its own opening hours,
-Open today bar, Closed next opening, suburb, store name and logo; the pill then reads "Live opening hours" and its
-tooltip says when and for which store it was read (`previewDataLabel()` in `js/model.js`). It is read when the
-pharmacy is picked and on Check, through the proxy's cache; nothing polls. Otherwise (no device ID, nothing read,
-and always for the master template) the preview uses sample opening hours (`sampleCampaign()` in `js/model.js`:
-Monday to Friday 9:00–17:30, Saturday 9:00–13:00) and no suburb, and says so: the "Sample opening hours" pill (`#pvData`), under the preview directly to the right of
-Play/Pause on the same row (`.controls .pvnote`, never shrunk, wrapped or cut short; nothing about it shows above the preview), with an info icon
-(`#pvInfo`) whose tooltip (`#pvTip`) says how to get live data (add the Screen device ID in Settings) and that each
+is previewed with its own settings (`campaignOf()` in `js/details.js`), passed through the screen's own store mapping
+(`storeModel()`), so every promotion in both orientations shows its own opening hours, Open today bar, Closed next
+opening, suburb, name and logo. With a required field empty there is no preview (`renderMissing()` in `js/editor.js`):
+`#pvMissing` takes the place of the stage, the orientation tabs and Play/Pause, names the empty fields and leads to the
+first one (`goToMissing()`); the scenes, their seconds and the campaign URL stay. The master template
+uses sample opening hours (`sampleCampaign()` in `js/model.js`:
+Monday to Friday 9:00–17:30, Saturday 9:00–13:00) and no suburb. The pill (`#pvData`, `previewDataLabel()`) says which,
+"Own opening hours" or "Sample opening hours", under the preview directly to the right of
+Play/Pause on the same row (`.controls .pvnote`, never shrunk, wrapped or cut short), with an info icon
+(`#pvInfo`) whose tooltip (`#pvTip`) says that each
 screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the
 promotion plays. The tooltip opens above the controls row, from its
 left edge and never wider than it, so it is not clipped in a narrow preview column or by the bottom of the frame.
@@ -152,9 +153,9 @@ The scene time ("1.1s / 11.0s · 5 scenes", `#tlTime`) is on its own line, right
 **Download MP4** (`#dlBtn`, Material Symbols `download`, at the end of the Play/Pause row) downloads an MP4 of the
 promotion on the preview, for the selected pharmacy, in the orientation on the Portrait/Landscape tabs, in the
 Android 12 signage format (`../../README.md` → "Download MP4"). It is made on the server from the real screen page
-with the pharmacy's Screen device ID, so it shows the store's own name and opening hours, not the sample ones. Disabled (`aria-disabled`, so its
-tooltip still shows) for the master template ("Pick a pharmacy to download its video.") and for a pharmacy with no
-device ID ("Add this pharmacy's screen device ID in Settings to download its video."). A click first sends any
+with the pharmacy's own settings, so it shows its own name and opening hours, not the sample ones. Disabled (`aria-disabled`, so its
+tooltip still shows) for the master template ("Pick a pharmacy to download its video.") and for a pharmacy with a
+required field empty ("Add this pharmacy's phone in Settings to download its video."). A click first sends any
 edit still waiting (`Save.flush()`) and makes nothing if a save failed; its tooltip says it uses the saved
 version. While the video is made the button reads "Preparing video…" (an hourglass when narrow) and cannot be
 clicked again, and the line under the row (`#dlMsg`) says how far it has got ("Preparing video… 40%"); then the
@@ -176,6 +177,7 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `js/store-page.js` | Morning and Afternoon on the store's page: the two cards |
 | `js/thumb.js` | A small still of a promo or template, drawn by the screen's render engine; its icon when there is nothing to draw |
 | `js/menus.js` | The three-dots menus of a list: one open at a time, keyboard, Escape |
+| `js/details.js`, `js/details-form.js` | What a location's previews need: the list of fields, which are empty and the store data they make (the first); the form for them, in Settings and on the store's page (the second) |
 | `js/own-templates.js` | Local promos: the list, the switch and the order, the picker of kinds and the form. The drawing and the image geometry are the screen's own (`../js/own-templates.js`) |
 | `js/image-prep.js` | A picked image checked (type by content, 20 MB) and made small enough to send |
 | `js/save-queue.js` | The write queue: one chain of writes per record, debounced edits, the save-status pill's state, and `flush()` (waits for every write, including follow-ups, before the editor switches or deletes a pharmacy). |

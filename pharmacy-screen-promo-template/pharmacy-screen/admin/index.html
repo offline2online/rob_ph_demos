@@ -38,12 +38,18 @@
 </section>
 
 <!-- A location's own page, where a store user and an administrator's ?store= link land: Local promos (js/own-templates.js)
-     first, then Morning and Afternoon (js/store-page.js). Edit opens the editor below (#app). -->
+     first, then Morning and Afternoon (js/store-page.js), then its settings (js/details-form.js). Edit opens the editor below (#app). -->
 <div id="stView" class="st" hidden>
+  <div class="inh-alert warn st-missing" id="stMissing" role="status" hidden><span class="ms" aria-hidden="true">warning</span><span></span><button type="button">Fill them in</button></div>
   <section class="card sc" id="stOwn" aria-labelledby="owH" hidden></section>
   <section class="card sc" aria-labelledby="stH">
-    <div class="sc-head"><h2 class="sect" id="stH">Morning and Afternoon <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Morning and Afternoon" aria-describedby="stTip">info</span><span class="infotip" id="stTip" role="tooltip">Head office makes these. Edit one to add your own services or change the wording: only your screens change. What you leave alone keeps following head office. Personalisation Hub decides when they play.</span></span></h2></div>
+    <div class="sc-head"><h2 class="sect" id="stH">Morning and Afternoon <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Morning and Afternoon" aria-describedby="stTip">info</span><span class="infotip" id="stTip" role="tooltip" data-say>Head office makes these. Edit one to add your own services or change the wording: only this pharmacy's screens change. What you leave alone keeps following head office. Personalisation Hub decides when they play.</span></span></h2>
+      <label class="f st-type"><span>Business type <span class="ms help" data-say title="Decides which services this pharmacy can add, and the HQ default for the sections it has not changed. What it changed itself is kept.">info</span></span><select id="stType"></select></label></div>
     <div class="st-cards" id="stCards"></div>
+  </section>
+  <section class="card sc" id="stDetails" aria-labelledby="stDetH">
+    <div class="sc-head"><h2 class="sect" id="stDetH"><span data-say>Pharmacy settings</span> <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About these settings" aria-describedby="stDetTip">info</span><span class="infotip" id="stDetTip" role="tooltip" data-say>Previews need every field here. Head office can fill them in too: you both change the same details, and the last save counts. This pharmacy's screens keep reading the store's own details from Personalisation Hub.</span></span></h2></div>
+    <div id="stDetailsForm"></div>
   </section>
   <div class="pf-err" id="stErr" role="alert" hidden></div>
 </div>
@@ -79,7 +85,7 @@
 
 <dialog id="typeDlg" aria-labelledby="typeTitle">
   <div class="dlg-h"><h2 id="typeTitle">Change business type?</h2></div>
-  <div class="dlg-b"><span id="typeTx"></span><span id="typeTx2"></span></div>
+  <div class="dlg-b" id="typeTx"></div>
   <div class="dlg-f"><span style="margin-right:auto"></span><button type="button" id="typeCancel">Cancel</button><button type="button" class="primary" id="typeOk">Change type</button></div>
 </dialog>
 
@@ -160,43 +166,18 @@
       </div>
     </div>
     <div class="card" id="detailsCard" style="margin-top:16px">
-      <div class="sect" data-say>Pharmacy details</div>
-      <!-- Screen device ID first: its store details are read live from Personalisation Hub (editor.js "Screen device ID"). -->
-      <div class="devrow" id="sDevRow">
-        <label class="f" for="sDev"><span>Screen device ID</span></label>
-        <div class="devpick"><input id="sDev" placeholder="Paste a device ID" autocomplete="off" spellcheck="false" aria-describedby="sDevHelp sDevInfo"><button type="button" id="sDevCheck" title="Read this device's store details from Personalisation Hub again"><span class="ms">refresh</span><span class="tlb">Check</span></button></div>
-        <span class="hint" id="sDevHelp" data-say>Paste the Personalisation Hub device ID of one of this pharmacy's screens. Its store details are then read live from Personalisation Hub.</span>
-        <div id="sDevInfo" class="devinfo" role="status" aria-live="polite"></div>
-      </div>
+      <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Previews and Download MP4 need every field marked *. This pharmacy can fill them in too, under Pharmacy settings on its own page: you both change the same details. Its screens keep reading the store's own details from Personalisation Hub.">info</span></div>
       <div class="grid2">
-        <label class="f"><span><span data-say>Pharmacy name *</span> <code class="tok" id="sNameTok" title="On screens ${StoreName} is the store name from the Location API. This name is shown only when the store has none there.">${StoreName}</code></span><input id="sName" placeholder="e.g. Brighton Pharmacy"></label>
         <label class="f"><span>Store code *</span><input id="sCode" placeholder="e.g. VIC-MP-006" autocapitalize="characters"></label>
+        <label class="f"><span>Business type <span class="ms help" title="Decides which master template and which services this location gets. Its own content is kept when it changes.">info</span></span><select id="sType"></select></label>
       </div>
       <span class="hint" id="codeErr" style="color:var(--err)" hidden></span>
-      <div class="grid2"><label class="f"><span>Business type <span class="ms help" title="Decides which master template and which services this location gets. Its own content is kept when it changes.">info</span></span><select id="sType"></select></label></div>
+      <div id="detailsForm"></div>
     </div>
     <div class="card" id="tokensCard" style="margin-top:16px">
       <div class="sect">Tokens <span class="ms help" data-say title="The tokens this pharmacy's promotions and templates use, including the master template's. Leave a token blank to show the store's own data. Type a value to show it on this pharmacy's screens instead. ${StoreName} is the store name from the Location API (the Pharmacy name above when it has none), and ${CloseTime} and ${OpenTime} are today's hours, filled in live, so they are not listed.">info</span></div>
       <div class="grid2" id="tokList"></div>
       <span class="hint" id="tokEmpty" hidden>No promotion or template uses a token yet.</span>
-    </div>
-    <div class="card" id="brandingCard" style="margin-top:16px">
-      <div class="sect">Branding <span class="tag">template config</span></div>
-      <div class="grid3">
-        <label class="f"><span>Primary</span><input id="cP" type="color"></label>
-        <label class="f"><span>Accent</span><input id="cA" type="color"></label>
-      </div>
-      <div class="logo-row">
-        <div class="logo-prev" id="logoPrev"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <input id="logoIn" type="file" accept="image/png" hidden>
-          <button type="button" id="logoBtn"><span class="ms">upload</span><span id="logoBtnTx">Upload logo</span></button>
-          <button type="button" id="logoRm" class="text" hidden><span class="ms">delete</span>Remove</button>
-          <span class="hint" id="logoPh" hidden>From Personalisation Hub</span>
-          <span class="ms help" title="Transparent PNG, light artwork for the dark header. Shown top centre on every screen.">info</span>
-        </div>
-      </div>
-      <span class="hint" id="logoErr" style="color:var(--err)" hidden></span>
     </div>
     <div class="card" id="phApiCard" style="margin-top:16px">
       <div class="sect">Personalisation Hub API <span class="tag" title="Used by every screen to call the Location API. The token is encrypted at rest on the server, never sent to a screen or back to this page, and added to Location API calls by a server-side proxy.">authentication</span></div>
@@ -237,6 +218,7 @@
 
   <div class="pv">
     <div class="tabs" role="tablist" id="orTabs" style="justify-self:center"><button role="tab" data-or="portrait" aria-selected="true"><span class="ms">stay_current_portrait</span>Portrait</button><button role="tab" data-or="landscape" aria-selected="false"><span class="ms">stay_current_landscape</span>Landscape</button></div>
+    <div class="pv-missing" id="pvMissing" role="status" hidden><span class="ms" aria-hidden="true">visibility_off</span><b>No preview yet</b><span id="pvMissingTx"></span><button type="button" id="pvMissingBtn"></button></div>
     <div class="stage" id="stage"><div class="screen" id="screen"></div></div>
     <div class="tl" id="tl" role="tablist" aria-label="Scenes"></div>
     <span class="tltime" id="tlTime"></span>

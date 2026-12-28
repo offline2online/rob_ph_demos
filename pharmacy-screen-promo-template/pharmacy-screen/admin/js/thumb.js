@@ -12,12 +12,13 @@ const sizes = new ResizeObserver((list) => { for (const { target: box } of list)
 
 /**
  * Draw `play` ({store, play}: js/render.js) into `box`, whose width is set by the page's styles. The box must be on
- * screen: copy is fitted by measuring it. key: what the still depends on; the same one again draws nothing.
+ * screen: copy is fitted by measuring it. play null: only the icon. key: what the still depends on; the same one again draws nothing.
  */
 export function drawThumb(box, { play, store, icon, key }) {
   if (box.dataset.key === key || !box.clientWidth) return;
   box.dataset.key = key;
   box.classList.remove('in');
+  if (!play) { box.innerHTML = `<span class="ms" aria-hidden="true">${esc(icon)}</span>`; return; }
   box.innerHTML = `<span class="ms" aria-hidden="true">${esc(icon)}</span><div class="screen" id="thumb-${++count}"></div>`;
   const el = box.lastElementChild;
   box.style.setProperty('--th', String(box.clientWidth / W));

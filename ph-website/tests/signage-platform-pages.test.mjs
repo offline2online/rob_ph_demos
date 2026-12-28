@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { content, buildPage, editLinking, checkProblems, bankWrites, questionsOf, main, QUESTIONS, LINKING, LINK_ID, TEMPLATE_PAGE, BUILD_RUN } from '../tools/signage-platform-pages.mjs';
 import { altContent, editTop } from '../tools/alternatives-pages.mjs';
 import { visibleText } from '../tools/onq-comparison-pages.mjs';
+import { PAGES, MOUNT_ID, pageEdit } from '../tools/answer-sections.mjs';
 import { questionKey, nearDuplicate, cleanSources } from '../../backlog-tracker/public/js/site-questions-core.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -27,7 +28,7 @@ slugs.forEach((slug, i) => {
   const live = buildPage(template, p, c.labels, i, { updated: '24 December 2026', faq: { sectionId: 11614 } });
   const prev = buildPage(template, p, c.labels, i, { updated: '24 December 2026', faq: { preview: true } });
   ok(!live.problems.length && !prev.problems.length, `${slug}: builds`);
-  walk(live.data, (e) => { ok(!ids.has(e.id) && /^[0-9a-f]{7}$/.test(e.id), `${slug}: element id ${e.id} is its own`); ids.add(e.id); });
+  walk(live.data, (e) => { ok(!ids.has(e.id) && (/^[0-9a-f]{7}$/.test(e.id) || PAGES.some((x) => x.mount === e.id)), `${slug}: element id ${e.id} is its own`); ids.add(e.id); });
   const [box, end] = live.data;
   const els = box.elements;
   // The one hero pattern: H1, answer, button; Last updated in its own container at the end
@@ -48,6 +49,26 @@ slugs.forEach((slug, i) => {
 });
 ok(buildPage([], c.pages[slugs[0]], c.labels, 0, { updated: 'x', faq: { preview: true } }).data === null, 'a changed template page stops the build');
 ok(buildPage(template, c.pages[slugs[0]], c.labels, 0, { updated: 'x', faq: { sectionId: 0 } }).problems.length === 1, 'no FAQ template: stops');
+
+// The guide's answer container (answer-sections.mjs) is part of the built page, so this tool keeps it; the other three pages have none
+const GUIDE = PAGES.find((x) => x.pageId === 11929);
+const guideAt = slugs.findIndex((s) => c.pages[s].path === GUIDE.path);
+const without = (data) => data.map((b) => ({ ...b, elements: b.elements.filter((e) => e.id !== GUIDE.mount) }));
+ok(guideAt >= 0, 'the guide is one of the four pages');
+slugs.forEach((slug, i) => {
+  for (const faq of [{ sectionId: 11614 }, { preview: true }]) {
+    const { data } = buildPage(template, c.pages[slug], c.labels, i, { updated: '24 December 2026', faq });
+    const at = data[0].elements.findIndex((e) => e.id === GUIDE.mount);
+    const kind = faq.preview ? 'preview' : 'live';
+    if (i !== guideAt || faq.preview) ok(!JSON.stringify(data).includes(MOUNT_ID) && !JSON.stringify(data).includes('a1f0c0'), `${slug} (${kind}): no answer container`);
+    else {
+      ok(at > 0 && data[0].elements[at].settings._cssid.value === MOUNT_ID && data[0].elements[at + 1].id === GUIDE.embed, `${slug} (${kind}): the container is straight before its questions`);
+      const again = pageEdit(GUIDE, data);
+      ok(!again.changes.length && !again.problems.length && JSON.stringify(again.data) === JSON.stringify(data), `${slug} (${kind}): answer-sections.mjs has nothing left to add`);
+      ok(JSON.stringify(pageEdit(GUIDE, without(data)).data) === JSON.stringify(data), `${slug} (${kind}): the same data as answer-sections.mjs apply writes on the page without it`);
+    }
+  }
+});
 
 // The linking pages: one line before the closing button, nothing else changed, and the alternatives tool keeps it
 const linkingData = {};
@@ -133,6 +154,22 @@ const chk = await run(['check'], { site: done });
 ok(chk.rc === 0 && chk.writes.length === 0, 'check: passes on the applied site, writes nothing');
 ok((await run(['check'])).rc === 1, 'check: fails before the deploy');
 ok((await run(args, { site: done })).rc === 0 && !done.writes.includes('POST 11234'), 'apply again: the linking pages are left alone');
+// The guide on the live site: check accepts the container that answer-sections.mjs added, and nothing less; apply keeps it
+const guideId = 9001 + guideAt;
+const guideData = () => JSON.parse(done.store[guideId].meta._elementor_data);
+const setGuide = (data) => (done.store[guideId].meta._elementor_data = JSON.stringify(data));
+const applied = guideData();
+ok(applied[0].elements.some((e) => e.id === GUIDE.mount) && drafts.every((d) => d.id === guideId || !done.store[d.id].meta._elementor_data.includes(MOUNT_ID)), 'apply: writes the container on the guide and on no other page');
+setGuide(without(applied));
+const before = await run(['check'], { site: done });
+ok(before.rc === 1 && before.out.split('MISSING').length === 2, 'check: fails on the guide alone while its container is missing');
+setGuide(pageEdit(GUIDE, guideData()).data);
+ok((await run(['check'], { site: done })).rc === 0, 'check: passes once answer-sections.mjs has added the container');
+const reworded = guideData();
+reworded[0].elements[1].settings.editor = '<p>Other words.</p>';
+setGuide(reworded);
+ok((await run(['check'], { site: done })).rc === 1, 'check: still fails when the text differs');
+ok((await run(args, { site: done })).rc === 0 && JSON.stringify(guideData()) === JSON.stringify(applied), 'apply again: puts the text right and keeps the container');
 const shown = await run(['preview', '--ticket', 'T1']);
 ok(shown.rc === 0 && !shown.writes.some((w) => /POST (9|1)/.test(w)) && Object.values(shown.store).filter((p) => p.id >= 9500 && p.id !== TEMPLATE_PAGE && !Object.values(LINKING).includes(p.id)).length === 6, 'preview: six drafts, no live page written');
 ok(Object.values(shown.store).filter((p) => p.title.raw.endsWith('(preview T1)')).every((p) => p.status === 'draft' && p.meta._elementor_data.includes(c.link_class) && p.meta._elementor_data.includes('Live one?')), 'preview: the linking pages\' copies carry the line and their published questions');

@@ -18,11 +18,13 @@ const ok = (c, m) => {
 
 const band = (id, elements = [], settings = {}) => ({ id, elType: "e-flexbox", settings, elements });
 // The 2027 guide is one container with its questions still in its own FAQ; the others hold the FAQ list the migration placed.
-const pageOf = (pg) => pg.inside ? [{ ...band("box", [band("table"), { id: pg.before, elType: "widget", widgetType: "heading", settings: { title: "Questions" }, elements: [] }, band("faqhtml"), band("cta")]) }] : [band("hero"), band("stats"), band("faqband", [band("in", [{ id: pg.embed, elType: "widget", widgetType: "template", settings: { template_id: "11615" }, elements: [] }])]), band("cta")];
+// onQ Digital and the signage guide are one container that holds the FAQ list.
+const boxed = (pg) => [{ ...band("box", [band("table"), { id: pg.embed, elType: "widget", widgetType: "template", settings: { template_id: "11614" }, elements: [] }, band("cta")]) }];
+const pageOf = (pg) => pg.inside && !pg.before ? boxed(pg) : pg.inside ? [{ ...band("box", [band("table"), { id: pg.before, elType: "widget", widgetType: "heading", settings: { title: "Questions" }, elements: [] }, band("faqhtml"), band("cta")]) }] : [band("hero"), band("stats"), band("faqband", [band("in", [{ id: pg.embed, elType: "widget", widgetType: "template", settings: { template_id: "11615" }, elements: [] }])]), band("cta")];
 
 /* ---------- the container ---------- */
-ok(PAGES.map((p) => p.pageId).join() === "9971,3266,9893,11270,9986,9845" && PAGES.every((p) => p.embed === idsFor(p.pageId).embed) && new Set(PAGES.map((p) => p.mount)).size === PAGES.length, "the six owner pages, found by the FAQ list widget the migration placed");
-const guide = PAGES.find((p) => p.inside);
+ok(PAGES.map((p) => p.pageId).join() === "9971,3266,9893,11270,9986,9845,11200,11929" && PAGES.every((p) => p.embed === (p.pageId === 11929 ? "e2b4015" : idsFor(p.pageId).embed)) && new Set(PAGES.map((p) => p.mount)).size === PAGES.length, "the eight owner pages, found by their FAQ list widget");
+const guide = PAGES.find((p) => p.before);
 ok(guide.before === SCHEDULED.find((p) => p.pageId === guide.pageId).headingId, "the guide is found by its Questions heading until its FAQ moves");
 for (const pg of PAGES) {
   const before = pageOf(pg);
@@ -30,7 +32,7 @@ for (const pg of PAGES) {
   const r = pageEdit(pg, before);
   const flat = pg.inside ? r.data[0].elements : r.data;
   const nx = flat.findIndex((e) => e.id === pg.mount) + 1;
-  ok(!r.problems.length && r.changes.length === 1 && flat.map((e) => e.id).join() === (pg.inside ? `table,${pg.mount},${pg.before},faqhtml,cta` : `hero,stats,${pg.mount},faqband,cta`), `${pg.path}: the container goes straight before the FAQ band`);
+  ok(!r.problems.length && r.changes.length === 1 && flat.map((e) => e.id).join() === (pg.inside ? (pg.before ? `table,${pg.mount},${pg.before},faqhtml,cta` : `table,${pg.mount},${pg.embed},cta`) : `hero,stats,${pg.mount},faqband,cta`), `${pg.path}: the container goes straight before the FAQ band`);
   const m = flat[nx - 1];
   ok(m.settings._cssid.value === MOUNT_ID && m.elements.length === 0 && !/"size":(?!0\b|100\b)/.test(JSON.stringify(m.styles)), `${pg.path}: it is empty and takes no space until it is filled`);
   ok(JSON.stringify(pg.inside ? [{ ...r.data[0], elements: flat.filter((e) => e.id !== pg.mount) }] : r.data.filter((e) => e.id !== pg.mount)) === copy && JSON.stringify(before) === copy, `${pg.path}: nothing else on the page changes`);
@@ -77,6 +79,7 @@ ok(checkPage(good.replace('id="ph-answers"', ""), live).some((p) => p.includes("
 ok(checkPage(good.replace("</div><div class=\"ph-faq-loop\">", `</div><div class="ph-faq-loop">${entryHtml("How is it priced?", "<p>New.</p>", 2)}`), live).some((p) => p.includes("FAQ list")), "check: a question printed twice fails");
 ok(checkPage(good.replace("A platform.\"", "Another.\""), live).some((p) => p.includes("FAQPage")), "check: a FAQPage that differs fails");
 ok(checkPage(good, live, ["a"]).some((p) => p.includes("without its steps")) && checkPage(good, live, ["z"]).some((p) => p.includes("not published")), "check: an expected section that is not live yet fails");
+ok(checkPage('<div id="ph-answers"></div>', []).length === 0 && checkPage(`<div id="ph-answers"></div>${ld(both)}`, []).length === 1, "check: a page with no published question has no FAQPage");
 const md = "## FAQ\n\n### What is it?\n\nA platform.\n\n### How is it priced?\n\nNew.\n";
 const line = `- [How is it priced?](https://personalisationhub.com${P}#faq-2): New.`;
 ok(checkText(md, line, PAGES[0], live).length === 0 && checkText(md, "", PAGES[0], live).length === 1, "check: the twin and /llms.txt carry the question");

@@ -1,5 +1,5 @@
 // The admin editor's API client. Every read and write goes to the server: the config API (config-api/,
-// /api/admin/**) and the PH API settings and Location API proxy (ph-proxy/, /api/settings/**, /api/device/**).
+// /api/admin/**) and the PH API settings (ph-proxy/, /api/settings/**).
 // Nothing is kept in browser storage. Both APIs answer errors as {error: {code, message, details?}}.
 
 export class ApiError extends Error {
@@ -41,6 +41,8 @@ export function createClient({ apiBase = '', getToken }) {
     createPharmacy: (body) => req('POST', '/api/admin/pharmacies', { json: body }),
     updatePharmacy: (id, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}`, { json: fields, version }),
     setContent: (id, promotionId, content, version) => req('PUT', `/api/admin/pharmacies/${enc(id)}/content/${enc(promotionId)}`, { json: content, version }),
+    // What a location's previews need (js/details.js): only the fields sent change, and the last save wins (no version)
+    saveDetails: (id, fields) => req('PUT', `/api/admin/pharmacies/${enc(id)}/details`, { json: fields }),
     // Active / Inactive for one of the pharmacy's promotions (no version: the answer is the record with its new one)
     deletePharmacy: (id, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}`, { version }),
     setLogo: (id, blob) => req('PUT', `/api/admin/pharmacies/${enc(id)}/logo`, { body: blob, contentType: blob.type }),
@@ -69,11 +71,10 @@ export function createClient({ apiBase = '', getToken }) {
     // service library
     listBusinessTypes: () => req('GET', '/api/admin/business-types'),
     listServices: () => req('GET', '/api/admin/services'),
-    // PH API settings (write-only token) and the Location API, through the proxy
+    // PH API settings (write-only token), through the proxy
     getPhApi: () => req('GET', '/api/settings/ph-api').then((r) => r.settings),
     savePhApi: (body) => req('PUT', '/api/settings/ph-api', { json: body }).then((r) => r.settings),
     removePhApiToken: () => req('DELETE', '/api/settings/ph-api/token').then((r) => r.settings),
-    campaignData: (deviceId) => req('GET', `/api/device/${enc(deviceId)}/campaign_data`),
     // Sales still waiting for the PH Transaction API (config-api/src/transaction-api.js; administrators only, write-only
     // token; the writes answer 410 once none wait)
     getTransactionApi: () => req('GET', '/api/admin/settings/transaction-api'),

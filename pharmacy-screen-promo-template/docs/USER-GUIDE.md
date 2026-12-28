@@ -7,8 +7,9 @@ uses your Personalisation Hub sign-in, and signing out of Personalisation Hub cl
 - **HQ Admin users with the `ADMIN` role are administrators**: they land on [Templates](#templates), every
   template there is, and open the full editor from there: everything in this guide.
 - **Retail Admin users are store users** for their own store: they land on [their display promotions](#your-display-promotions),
-  where they make local promos and edit their own version of Morning and Afternoon. They cannot see another store, the
-  master template, head office's other templates or Settings.
+  where they make local promos, set their own location's [Business type](#business-type), edit their own version of
+  Morning and Afternoon and fill in their own [Pharmacy settings](#pharmacy-settings). They cannot see another store,
+  the master template, head office's other templates or head office's Settings.
 - Anyone else, or the editor's address (`https://<site>/admin/`) opened outside Personalisation Hub, sees
   "Access denied".
 
@@ -23,13 +24,12 @@ recorded in the audit log.
 
 The right-hand side is a **live preview** drawn by the screen's own code: Portrait and Landscape tabs, the
 scene timeline with its total time, Play and Pause. Click a scene to jump to its fields; click into a field to
-show its scene. The label under the preview, to the right of the Pause button, says whose opening hours it shows. For a pharmacy
-with a **Screen device ID** (Settings → Pharmacy details) it reads **Live opening hours**: every promotion, in both
-orientations, is drawn with that store's own opening hours, suburb, store name and logo, read from Personalisation
-Hub when you pick the pharmacy (its info tooltip says for which store and when). Without one, and for the master
-template, it reads **Sample opening hours** (Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm); its
-tooltip says to add the Screen device ID in Settings for live data, and that each screen uses its own store's actual
-opening and closing hours from Personalisation Hub, for the day and time the promotion plays.
+show its scene. The label under the preview, to the right of the Pause button, says whose opening hours it shows. For a pharmacy it reads **Own opening hours**: every promotion, in both
+orientations, is drawn with that pharmacy's own settings: its name, opening hours, suburb, logo and colours. If one of them
+is missing there is no preview: its place says which, with a button to fill it in. The master template reads **Sample opening
+hours** (Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm). Each screen uses its own store's actual opening
+and closing hours from Personalisation Hub, for the day and time the promotion plays, special hours included; a preview shows
+the usual week.
 It stays beside the editor when Personalisation Hub's left menu is expanded (it just gets narrower), so you can
 keep the menu open while you edit.
 
@@ -85,14 +85,9 @@ campaign URL plays both.
    must be exactly the store's `store_code` in Personalisation Hub (e.g. `VIC-MP-006`): that is how a screen
    finds its pharmacy. It is checked as you type and must be unique.
 3. The pharmacy is created as soon as both are valid. Carry on editing; nothing is lost.
-
-Or start from the **Screen device ID** (the first field): paste it and the pharmacy is set up from Personalisation
-Hub. Once the ID is verified, everything Personalisation Hub supplies for that store (the pharmacy name, store code,
-suburb, state, phone number and, when it has one, the logo) is managed there: those fields and tokens disappear from
-Settings, and their values show as read-only text under the device ID, e.g. "Beaumaris Pharmacy · VIC-MP-001 ·
-Beaumaris 3193". A value Personalisation Hub has none for stays editable here. To edit them here again, clear the
-device ID.
-4. In Personalisation Hub, register the pharmacy's screens to that store and add them to the campaign
+4. Fill in the rest of **Pharmacy details** (or leave it for the pharmacy: see [Pharmacy settings](#pharmacy-settings)). Until
+   every field marked * has a value, the pharmacy has no preview and no Download MP4. Its screens don't need them.
+5. In Personalisation Hub, register the pharmacy's screens to that store and add them to the campaign
    ([DEPLOYMENT.md](DEPLOYMENT.md) → "Register screens in PH"). Nothing else is needed: the campaign URL is the
    same for every pharmacy.
 
@@ -123,13 +118,14 @@ Name, store code, logo and colours are always each pharmacy's own.
 
 ## Business type
 
-Each location is a **Pharmacy**, a **Dentist** or a **Medical centre**: Settings → the location's details → **Business
-type** (administrators only). Existing pharmacies are Pharmacy. The type decides:
+Each location is a **Pharmacy**, a **Dentist** or a **Medical centre**. A location sets its own on its
+[Display Promotions](#morning-and-afternoon) page; an administrator sets any location's in Settings → the location's
+details → **Business type**. Both show the same value. Existing pharmacies are Pharmacy. The type decides:
 
 - **Its master template.** Promo preview lists **Master template** (pharmacies), **Master template · Dentist** and
   **Master template · Medical centre**. A new location starts with its type's Morning, Afternoon, Closed and day templates.
-- **Its services.** Add promotion lists only that type's services.
-- **The wording** of its settings: Pharmacy, Practice or Medical centre.
+- **Its services.** Add promotion, and Service spotlight in a local promo, list only that type's services.
+- **The wording** of its settings and its own page: Pharmacy, Practice or Medical centre.
 
 To add a dentist or medical centre: **Add location**, pick the Business type, then fill in its name and store code.
 
@@ -331,15 +327,28 @@ day template keeps that design: it has no Edit HTML and its Design can't be chan
 
 ## Your display promotions
 
-A store's own page. In Retail Admin it is **Display Promotions** in the left-hand menu. It has two parts:
-[Local promos](#local-promos), which the store makes itself, and [Morning and Afternoon](#morning-and-afternoon), which
-head office makes and the store can change for itself. Personalisation Hub decides when each plays.
+A store's own page. In Retail Admin it is **Display Promotions** in the left-hand menu. It has three parts:
+[Local promos](#local-promos), which the store makes itself, [Morning and Afternoon](#morning-and-afternoon), which
+head office makes and the store can change for itself, and [Pharmacy settings](#pharmacy-settings), which its previews need. Personalisation Hub decides when each plays.
 
 An administrator sees the same page for a store with its code in the link: `https://<site>/admin/?store=VIC-MP-002` (or
 `?storeCode=`, or `https://<site>?store=VIC-MP-002`, the Experience URL in Personalisation Hub's CTA Settings). The link
 narrows what the page shows; it gives nobody access. A store user whose store it is not sees "Access denied"
 ([PH-EMBED.md](PH-EMBED.md)); a code no location has, or a link opened outside Personalisation Hub (it still reads
 `${StoreCode}`), shows "Location not found".
+
+### Pharmacy settings
+
+Your name, address, suburb, state, phone, opening hours, colours and logo. Previews need all of them: while one is missing, a
+message at the top of the page says which, and **Fill them in** takes you there.
+
+- What head office filled in is there already. You can change it, and they see your change: it is the same record, and the last
+  save counts. Under each field is who saved it last, **Head office** or **This pharmacy**, and when.
+- For the opening hours, tick each day you open and enter both times. A day you don't tick is closed.
+- Click **Save changes**, or **Cancel** to put everything back. A logo is saved as soon as you upload it.
+- Your screens keep showing the opening hours, suburb and phone number in Personalisation Hub, not the ones here. To change
+  those, change them in Personalisation Hub. Your name, colours and logo here do reach your screens where Personalisation Hub
+  has none.
 
 ### Local promos
 
@@ -397,13 +406,17 @@ An administrator sets the campaign up once: [DEPLOYMENT.md](DEPLOYMENT.md) → "
 
 Head office makes them, and every location starts with the **HQ default**. To add your own services or change the wording:
 
-1. Choose **Edit** under the three dots on Morning or Afternoon.
-2. Each section says **HQ default** until you choose its **Edit**. It is then **Your version**, for your screens only.
-3. In the promotion slots, add services from your business type's catalogue (**Add promotion**), remove them, and move them up or
+1. Check **Business type** beside them: Pharmacy, Dentist or Medical centre. It decides the services you can add and the HQ
+   default. If services of the old type are on your screens, it asks first and names them; **Cancel** changes nothing.
+2. Choose **Edit** under the three dots on Morning or Afternoon.
+3. Each section says **HQ default** until you choose its **Edit**. It is then **Your version**, for your screens only.
+4. In the promotion slots, add services from your business type's catalogue (**Add promotion**), remove them, and move them up or
    down. A template has at most 3. Every line can be edited, for landscape screens separately too.
-4. Changes save as you type and reach your screens within about 20 seconds. **← Display Promotions** goes back.
+5. Changes save as you type and reach your screens within about 20 seconds. **← Display Promotions** goes back.
 
 - **A section you leave alone keeps following head office**: when they change it, your screens change.
+- **After a change of business type**, what you changed yourself is kept. A card that still shows services from your old
+  type says which, with **Use the HQ default**: it asks, then gives that whole template back. The same is under the three dots.
 - **Use HQ default** on a section gives it back. **Restore to default** at the top (click twice) gives back everything in Morning
   and Afternoon.
 - There is no switch: Personalisation Hub decides when they play. How long each scene shows is set by an administrator.
@@ -421,11 +434,10 @@ link under the button works for an hour and the file is deleted from the server 
 to get a new one.
 
 - The video is exactly what that pharmacy's screens play: one full loop of the promotion from its first scene,
-  with the store's **own** name, opening hours and suburb from Personalisation Hub (not the sample hours the
-  preview uses). The "Open today" bar shows the store's state at the moment the video is made.
+  with the pharmacy's **own** name, opening hours and suburb from its settings (not special hours). The "Open today" bar shows the store's state at the moment the video is made.
 - It uses what is saved: any change still being saved is saved first.
-- The button is greyed out for the master template (pick a pharmacy) and for a pharmacy with no **Screen device
-  ID** (add it in Settings → Pharmacy details).
+- The button is greyed out for the master template (pick a pharmacy) and for a pharmacy with a required field
+  missing (its tooltip says which; fill them in under Settings → Pharmacy details).
 - One video is made at a time: if someone else is making one, wait a minute and try again. A promotion longer than
   120 seconds can't be downloaded; shorten its scenes.
 - The file plays on the Android 12 signage players: H.264 Main, 25 frames a second, no sound, a keyframe every 2
@@ -437,21 +449,14 @@ to get a new one.
 **Settings** (the cog beside Promo preview) shows:
 
 - **Locations**: the location picker, **Add location**, **Reset** and **Delete** ("Add a pharmacy" above).
-- **Pharmacy details** (Practice or Medical centre details for those types): **Screen device ID** first, then name, store code and **Business type** (above). Paste the Personalisation Hub device
-  ID of one of the pharmacy's screens (or type it and press Enter; **Check** reads it again). Its store details
-  appear under the field, marked "Live from Personalisation Hub" with the time they were read: store name, store
-  code, address, phone, timezone, today's opening hours and logo. An empty name and store code are filled in for
-  you, so a new pharmacy can be added from its device ID alone (**Add location** puts you in that field). A name you
-  typed, or a `${Suburb}` you set by hand, that differs from Personalisation Hub's is never overwritten: click
-  **Use Personalisation Hub's** beside it to take Personalisation Hub's (for the suburb, that clears your value so
-  the store's own suburb shows). Opening hours, suburb and logo are always read live, never copied. The ID is
-  saved only once Personalisation Hub confirms the device belongs to this pharmacy's store: a device of another
-  store is refused ("This device belongs to Beaumaris Pharmacy (VIC-MP-001), not this pharmacy."), and a
-  malformed ID, an ID Personalisation Hub does not know, Personalisation Hub not answering, or its API not set up
-  below each say so under the field and save nothing. A pharmacy without an ID is marked "no screen device ID" in
-  the pharmacy list and prompted here: its preview uses sample data and **Download MP4** is off ("Download MP4"
-  below). On screens `${StoreName}` is the store name from Personalisation Hub for the screen's device; the
-  **Pharmacy name** (the token is shown beside its label) is used only when Personalisation Hub has none.
+- **Pharmacy details** (Practice or Medical centre details for those types): store code and **Business type** (above), then
+  what every preview needs: name, phone, address, suburb, state, opening hours, colours and logo ("Branding and logo" above).
+  For the hours, tick each day the pharmacy opens and enter both times; a day not ticked is closed. Under each field is who
+  saved it last and when, **Head office** or **This pharmacy**, or "Not filled in". The pharmacy can fill these in too
+  ([Pharmacy settings](#pharmacy-settings)): you both change the same details, and the last save counts. A pharmacy with one
+  missing is marked "settings incomplete" in the pharmacy list and has no preview. Screens don't use the address, suburb,
+  state, phone or hours: they read the store's own from Personalisation Hub. On screens `${StoreName}` is the store name from
+  Personalisation Hub too; the **Pharmacy name** is used only when it has none.
 - **Tokens**: every `${…}` token this pharmacy's promotions and templates use, including the master template's
   sections it inherits, with the promotions that use each. Leave a token blank to show the store's own data
   (the placeholder says where it comes from, e.g. "Suburb from store details": the suburb, phone number, state
@@ -461,7 +466,6 @@ to get a new one.
   example when Personalisation Hub has the wrong suburb. A token only a custom template or your own copy uses
   (e.g. `${Website}`) shows nothing until it has a value here. Changes save as you type and show in the
   preview; clear the field to go back to the store's data. Available once the pharmacy is created.
-- **Branding**: colours and logo ("Branding and logo" above).
 - **Personalisation Hub API**: the **API base URL** and the **API token (x-api-key)**. The token is write-only;
   after saving you see only that it is set and its last 4 characters, with Replace and Remove. Usually set once
   by IT ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set the PH API base URL and token").
