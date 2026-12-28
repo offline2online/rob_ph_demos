@@ -273,7 +273,7 @@ const ticket = () => [...col("kanbanTasks").values()].find((t) => /help articles
       [{}, { bodyMd: `${BODY}<p>See https://github.com/offline2online/rob_ph_demos/blob/main/displays/x.js</p>` }, /link to the console or the repository/],
       [{}, { bodyMd: `${BODY}<p>Made with the Team Rota Tool.</p>` }, /names "Team Rota Tool"/],
       [{}, { sourceProjectId: "pInt" }, /Internal operations project/],
-      [{}, { bodyMd: `${BODY}<p>Write to jo@client-shop.com</p>` }, /email address/],
+      [{}, { bodyMd: `${BODY}<p>Write to jo@client-shop.test</p>` }, /email address/],
     ];
     await goLiveAndWriteDocs(); await approveDocs();
     for (const [patch, more, re] of cases) {

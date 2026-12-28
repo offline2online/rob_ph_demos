@@ -187,7 +187,7 @@ const state = (id) => core.projectState(col("projects").get(id));
   });
 
   await test("a set with a secret, an account id, an address or no fact check is not accepted", async () => {
-    for (const [bad, re] of [["key AKIAABCDEFGHIJKLMNOP", /AWS access key/], ["account 123456789012", /account id/], ["write to jo@client-shop.com", /email address/], ["password: hunter2hunter22", /password/], ["call +61 400 123 456", /phone/]]) {
+    for (const [bad, re] of [["key AKIAABCDEFGHIJKLMNOP", /AWS access key/], ["account 123456789012", /account id/], ["write to jo@client-shop.test", /email address/], ["password: hunter2hunter22", /password/], ["call +61 400 123 456", /phone/]]) {
       await call("start", { projectId: "pInt" });
       await write("project-pInt", PROJECT_KEYS, { pages: { "what-it-is": `${TEXT} ${bad}` } });
       assert.match(run("project-pInt").errorMessage || "", re, bad);
