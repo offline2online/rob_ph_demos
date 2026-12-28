@@ -241,7 +241,7 @@ never typed by a person.
 | `promo` | `GET /api/screens/{storeCode}` | Only that promotion (404 `unknown-promo` if there is none) |
 | `expectedVersion` | Admin updates and deletes | The record version you edited (same as `If-Match`); a newer save answers 409 `version-conflict` |
 | `limit` | `GET /api/admin/audit` | Entries to return, 1–500 (default 100), newest first |
-| `entity` | `GET /api/admin/audit` | Only this entity type (`pharmacy`, `promotion`, `template`, `service`, `brandCampaign`) |
+| `entity` | `GET /api/admin/audit` | Only this entity type: `pharmacy`, `promotion`, `template`, `service`, `own-template` (a location's own templates), `transactionApiSettings`, or `promoPerformance` (history the seed moved or removed). Older entries (up to 28 Dec 2026) can also be `brandCampaign`, `schedule` or `schedule-set`; nothing writes these any more |
 | `entityId` | `GET /api/admin/audit` | Only this record |
 | `storeCode` | `GET /api/admin/promo-totals` | Logged history (until 28 Dec 2026): totals for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
 | `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`). |
