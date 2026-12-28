@@ -6,7 +6,7 @@
 <title>Pharmacy Screen Template</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Figtree:wght@400;500;600;700;800&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap">
-<!-- The live preview draws the Seasonal templates with the screen's own self-hosted fonts and photo. -->
+<!-- The live preview draws the day templates with the screen's own self-hosted fonts and photo. -->
 <link rel="stylesheet" href="../css/occasion-fonts.css">
 <link rel="stylesheet" href="../css/occasion-media.css">
 <link rel="stylesheet" href="../css/screen.css">
@@ -14,7 +14,7 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span>On your screens</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About On your screens" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip">The promotions set up for your screens. Switch one to Active while you are running it, and Inactive when you stop. Closed and Seasonal have no switch. Personalisation Hub decides which promotion plays, and when.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span>On your screens</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About On your screens" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip">The promotions set up for your screens. Switch one to Active while you are running it, and Inactive when you stop. Closed, Christmas, New Year's and the other day templates have no switch. Personalisation Hub decides which promotion plays, and when.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
 
 <!-- On your screens (js/overview.js): where everyone lands. A store user, and an administrator's ?store= link, see one
      store; an administrator sees every store, with the store drop-down. Manage templates, or Edit on a row, opens the
@@ -122,7 +122,7 @@
         <div class="slot-h">New promotion</div>
         <div class="grid3">
           <label class="f"><span>Name</span><input id="npName" placeholder="e.g. Weekend"></label>
-          <label class="f"><span>Promo ID</span><input id="npToken" placeholder="e.g. weekend"></label>
+          <label class="f"><span>Promo ID <span class="ms" style="font-size:14px;cursor:help" title="The promotion's code in its campaign URL: lower case, digits and hyphens. It can't be changed later.">info</span></span><input id="npToken" placeholder="e.g. weekend"></label>
           <label class="f"><span>Template</span><select id="npType"></select></label>
         </div>
         <div class="grid3" id="npSched"></div>
@@ -132,8 +132,8 @@
       <div class="slot" id="promoMeta">
         <div class="meta-row">
           <label class="f"><span>Promotion name</span><input id="pmName"></label>
-          <label class="f"><span>Promo ID <span class="ms" style="font-size:14px;cursor:help" title="Personalisation Hub Core plays this promotion with promo=&lt;ID&gt; in the campaign URL.">info</span></span><input id="pmToken"></label>
-          <label class="f"><span>Template</span><span class="tplpick"><select id="pmTpl" autocomplete="off"></select><button type="button" id="pmHtml" title="Edit or clone this template"><span class="ms">code</span><span class="tlb">Edit HTML</span></button><button type="button" id="pmActivate" class="primary" hidden><span class="ms">cast</span>Activate on display</button></span></label>
+          <label class="f"><span>Promo ID <span class="ms" style="font-size:14px;cursor:help" title="Personalisation Hub Core plays this promotion with promo=&lt;ID&gt; in the campaign URL. It can't be changed once the promotion is created.">info</span></span><input id="pmToken" readonly></label>
+          <label class="f"><span>Template</span><span class="tplpick"><select id="pmTpl" autocomplete="off"></select><button type="button" id="pmHtml" title="Edit or clone this template"><span class="ms">code</span><span class="tlb">Edit HTML</span></button></span></label>
         </div>
         <div class="grid3" id="pmSched"></div>
         <div class="pm-row"><code class="pill" id="pmUrl" style="font:12px ui-monospace,Menlo,Consolas,monospace"></code><span class="hint" id="pmErr" style="color:var(--err)" hidden></span>

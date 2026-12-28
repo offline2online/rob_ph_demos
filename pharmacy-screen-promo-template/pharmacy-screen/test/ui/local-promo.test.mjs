@@ -11,6 +11,9 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '../../tools/serve.mjs';
 
 const require = createRequire(import.meta.url);
+// The pinned Playwright (1.56) hands the service worker's own requests to ctx.route only with this set; without it the
+// worker asks the real network for the image, and the offline test has nothing kept to show.
+process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS ??= '1';
 const { chromium } = require('playwright');
 const { trimCampaignData } = require('../../ph-proxy/src/location-proxy.js');
 const { createConfigApi } = require('../../config-api/src/api.js');
@@ -151,7 +154,12 @@ test('with no network it plays the same promo after a reload, image included, an
   await s.page.evaluate(() => navigator.serviceWorker.ready);
   await s.page.waitForFunction(() => navigator.serviceWorker.controller);
   await s.load('promo=local-promo&sw=1'); // through the service worker, which keeps the image
-  await s.page.waitForFunction(async () => { const u = document.querySelector('#screen .ow-fit').src; return !!(await caches.match(u)); });
+  // Polled in the page: waitForFunction takes an async answer for true before it has one in some Playwright versions.
+  assert.equal(await s.page.evaluate(async () => {
+    const u = document.querySelector('#screen .ow-fit').src;
+    for (let i = 0; i < 200; i++) { if (await caches.match(u)) return true; await new Promise((r) => setTimeout(r, 50)); }
+    return false;
+  }), true, 'the image is kept on the device');
   s.net.down = true;
   assert.equal(await s.load('promo=local-promo&sw=1'), s.ids.A);
   await s.page.waitForFunction(() => { const im = document.querySelector('#screen .ow-fit'); return im && im.complete && im.naturalWidth > 0; });
@@ -164,5 +172,21 @@ test('with no network it plays the same promo after a reload, image included, an
 test('promo=own and any other unknown code show the error state', async () => {
   const s = await location();
   for (const code of ['own', 'nope', 'Local-Promo']) assert.match(await s.load(`promo=${code}`), /Promotion not found/, code);
+  await s.close();
+});
+
+test('one URL with no orientation: a local promo and the Fallback take the screen\'s own shape and follow it when it is turned', async () => {
+  const s = await location({ names: 'A' });
+  const shape = (o) => s.page.waitForFunction((want) => window.pharmacyScreen.info.orientation === want && document.querySelector('#screen').classList.contains('land') === (want === 'landscape'), o);
+  assert.equal(await s.load(), s.ids.A);
+  await shape('portrait');
+  await s.page.setViewportSize({ width: 960, height: 540 });
+  await shape('landscape');
+  assert.match(await s.page.textContent('#screen'), /Promo A/);
+  await s.state('A', false); await s.until('fallback');
+  await shape('landscape');
+  await s.page.setViewportSize({ width: 540, height: 960 });
+  await shape('portrait');
+  assert.match(await s.page.textContent('#screen'), /Thank you/);
   await s.close();
 });

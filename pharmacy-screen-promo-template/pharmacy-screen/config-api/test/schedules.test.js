@@ -253,11 +253,11 @@ test("a store user can read and change only their own location's schedules", asy
   assert.equal(conforms("listSchedules", await call("GET", at(), { as: null })).status, 401);
 });
 
-test("standard promotions and seasonal ones have no schedules here; unknown templates are 404", async () => {
+test("standard promotions and day templates have no schedules here; unknown templates are 404", async () => {
   const { call, at, ocean, morning, screen } = await setup();
   const r = conforms("createSchedule", await call("POST", at(ocean, morning), { body: LUNCH }));
   assert.deepEqual([r.status, code(r)], [409, "schedules-not-supported"]);
-  const xmas = (await call("POST", "/api/admin/promotions", { body: { name: "Gifts", promoId: "gifts", templateId: "builtin-occasion-christmas" } })).body;
+  const xmas = (await call("POST", "/api/admin/promotions", { body: { name: "Christmas", promoId: "christmas", templateId: "builtin-occasion-christmas" } })).body;
   assert.equal(code(await call("GET", at(ocean, xmas))), "schedules-not-supported");
   assert.equal(conforms("listSchedules", await call("GET", at(ocean, { id: "nope" }))).status, 404);
   assert.equal("schedules" in (await screen()).morning, false);

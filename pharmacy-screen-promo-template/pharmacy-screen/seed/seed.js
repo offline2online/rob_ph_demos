@@ -29,6 +29,7 @@ const { BUILTIN_TEMPLATES } = require(path.join(CONFIG_API, "src", "builtins"));
 const { MEDIA_PREFIX } = require(path.join(CONFIG_API, "src", "adapters", "blobs"));
 const { normalisePharmacy, normalisePromotion, normaliseService } = require(path.join(CONFIG_API, "src", "validate"));
 const { typeIdOf, DEFAULT_TYPE } = require(path.join(CONFIG_API, "src", "business-types"));
+const { splitSeasonal } = require("./split-seasonal");
 const { mergeCounts } = require(path.join(CONFIG_API, "src", "promo-performance"));
 
 const FIXTURES = path.join(__dirname, "fixtures");
@@ -81,61 +82,7 @@ function campaignDataFor(deviceId, fixtures = loadFixtures()) {
 // ── seeding ────────────────────────────────────────────────────────────────
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// Equal as data, whatever order the store returns object keys in (Firestore maps are unordered).
-const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
-const sameData = (a, b) => same(canon(a), canon(b));
 
-// Old default promotion names (by fixture key) the seed renames when a promotion it made still carries one.
-const LEGACY_NAMES = { occasions: "Occasions" };
-
-/**
- * Occasion copy (content.occasions) with every occasion still holding its old
- * default copy replaced by the new default from `fresh`; null when nothing
- * changes. Edited copy, and occasions `fresh` has no copy for, are kept.
- */
-function upgradeOccasions(content, fresh, legacy) {
-  if (!content || !content.occasions || typeof content.occasions !== "object" || !fresh || !fresh.occasions || !legacy) return null;
-  let changed = false;
-  const occasions = { ...content.occasions };
-  for (const [id, copy] of Object.entries(occasions)) {
-    if (legacy[id] && fresh.occasions[id] && sameData(copy, legacy[id])) {
-      occasions[id] = fresh.occasions[id];
-      changed = true;
-    }
-  }
-  return changed ? { ...content, occasions } : null;
-}
-
-/**
- * Occasion copy (content.occasions) with the seconds on screen from `fresh`
- * added to every occasion still on the old default timings: the same number of
- * beats as `fresh`, and no `dur` on any of them. null when nothing changes.
- * Only `dur` is written: the stored lines and dates stay. An occasion with a
- * `dur` on any beat (set in the editor), in the old scenes shape, or with a
- * different number of beats is kept as it is.
- */
-function upgradeTimings(content, fresh) {
-  if (!content || !content.occasions || typeof content.occasions !== "object" || !fresh || !fresh.occasions) return null;
-  const isBeat = (b) => b && typeof b === "object" && !Array.isArray(b);
-  const timed = (b) => isBeat(b) && b.dur !== undefined && b.dur !== null;
-  let changed = false;
-  const occasions = { ...content.occasions };
-  for (const [id, copy] of Object.entries(occasions)) {
-    const want = fresh.occasions[id];
-    if (!want || !Array.isArray(want.beats) || !want.beats.length || !want.beats.every(timed)) continue;
-    if (!copy || !Array.isArray(copy.beats) || copy.beats.length !== want.beats.length) continue;
-    if (!copy.beats.every(isBeat) || copy.beats.some(timed)) continue;
-    occasions[id] = { ...copy, beats: copy.beats.map((b, i) => ({ ...b, dur: want.beats[i].dur })) };
-    changed = true;
-  }
-  return changed ? { ...content, occasions } : null;
-}
-
-/** Both upgrades of seeded occasion content (old default copy, then old default timings); null when nothing changes. */
-function upgradeSeasonal(content, fresh, legacy) {
-  const copy = upgradeOccasions(content, fresh, legacy);
-  return upgradeTimings(copy || content, fresh) || copy;
-}
 /**
  * Landscape wording (28 Nov 2026): Morning / Afternoon content the seed made, with no landscape (in-store) wording
  * yet, gets the fixture's wherever the copy it overrides is still the fixture's own: the intro's (content.landscape),
@@ -172,11 +119,6 @@ function upgradeLandscape(content, fresh) {
   return changed ? out : null;
 }
 
-/** Every upgrade of seeded content (seasonal, then landscape wording); null when nothing changes. */
-function upgradeContent(content, fresh, legacy) {
-  const seasonal = upgradeSeasonal(content, fresh, legacy);
-  return upgradeLandscape(seasonal || content, fresh) || seasonal;
-}
 const logoHash = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 20);
 // The path setLogo() stores a logo under (content-hash named), to tell
 // whether a stored logo is the fixture's without downloading it.
@@ -340,7 +282,7 @@ async function correctFormerStoreCodes({ store, svc, fixtures, at, log, report }
 /**
  * Seed a config store. store/blobs are the config API's adapters.
  * Returns a report: { reset, pharmacies|promotions|services: {created, updated, unchanged}, templates: {builtIn},
- * history: {moved, removed} }; pharmacies also lists `removed` (the store codes of retired launch pharmacies this run
+ * history: {moved, removed}, split: {templates, pharmacies, removed} (split-seasonal.js) }; pharmacies also lists `removed` (the store codes of retired launch pharmacies this run
  * deleted), history the Promo Performance history this run moved ([{from, to, events, outbox, counters}]) or
  * removed ([{storeCode, events, outbox, counters}]).
  */
@@ -369,6 +311,10 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     throw new Error(`Expected ${fixtures.templates.length} built-in templates, the config API has ${listed.length}`);
   }
 
+  // The Seasonal promotion of a deployment from before 28 Dec 2026 becomes the six day templates, before the loop
+  // below would add them with the fixture's copy (split-seasonal.js).
+  report.split = await splitSeasonal({ store, svc, fixtures, ids, actor: SEED_ACTOR, log });
+
   // Promotions first: pharmacy content is stored under each promotion's record id.
   const promotionIdByPromoId = {};
   const createdPromotionIds = new Set();
@@ -391,12 +337,6 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
       continue;
     }
     promotionIdByPromoId[p.promoId] = existing.id;
-    let renamed = false;
-    if (!reset && existing.id === ids.promotion(p.key) && existing.name === LEGACY_NAMES[p.key] && p.name !== existing.name) {
-      // A default promotion the seed made, still carrying its old default name (Occasions, now Seasonal).
-      Object.assign(existing, await svc.updatePromotion(SEED_ACTOR, existing.id, { name: p.name }));
-      renamed = true;
-    }
     const want = normalisePromotion(fields);
     const have = normalisePromotion({ name: existing.name, promoId: existing.promoId, templateId: existing.templateId, master: existing.master });
     if (reset && (!same(want, have) || existing.typeMasters)) {
@@ -410,19 +350,16 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
       // promotion made by hand is left exactly as it is.
       await svc.updatePromotion(SEED_ACTOR, existing.id, { master });
       report.promotions.updated.push(p.promoId);
-    } else if (!reset && master && existing.id === ids.promotion(p.key) && upgradeContent(existing.master, master, fixtures.legacyOccasions)) {
-      // A master the seed made still holding old default occasion copy, a season on the old default timings, or
-      // Morning / Afternoon copy with no landscape wording yet.
-      await svc.updatePromotion(SEED_ACTOR, existing.id, { master: upgradeContent(existing.master, master, fixtures.legacyOccasions) });
-      report.promotions.updated.push(p.promoId);
-    } else if (renamed) {
+    } else if (!reset && master && existing.id === ids.promotion(p.key) && upgradeLandscape(existing.master, master)) {
+      // A master the seed made: Morning / Afternoon copy with no landscape wording yet.
+      await svc.updatePromotion(SEED_ACTOR, existing.id, { master: upgradeLandscape(existing.master, master) });
       report.promotions.updated.push(p.promoId);
     } else {
       report.promotions.unchanged.push(p.promoId);
     }
   }
 
-  // An edited promo ID moves the content key; anything the seed can't place is skipped, not guessed.
+  // Content is keyed by record id; anything the seed can't place is skipped, not guessed.
   const contentFor = (ph) => {
     const out = {};
     for (const [promoId, value] of Object.entries(ph.content || {})) {
@@ -462,11 +399,10 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
       const have = existing.content || {};
       const seeded = existing.id === ids.pharmacy(ph.key);
       const added = seeded ? Object.fromEntries(Object.entries(content).filter(([id]) => createdPromotionIds.has(id) && !have[id])) : {};
-      // Old default occasion copy, a season on the old default timings, or default copy with no landscape wording
-      // yet, on a pharmacy the seed made: the new defaults (upgradeContent).
+      // Default copy with no landscape wording yet, on a pharmacy the seed made: the new default (upgradeLandscape).
       if (seeded) {
         for (const [id, value] of Object.entries(content)) {
-          const up = !added[id] && upgradeContent(have[id], value, fixtures.legacyOccasions);
+          const up = !added[id] && upgradeLandscape(have[id], value);
           if (up) added[id] = up;
         }
       }
@@ -482,11 +418,6 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     }
     // --reset: the fixture's fields and its content for the seeded
     // promotions; content for other promotions stays.
-    // A pharmacy's own season for the Seasonal promotion (config-api/src/seasonal.js) is not fixture data: kept.
-    for (const [id, value] of Object.entries(content)) {
-      const season = existing.content && existing.content[id] && existing.content[id].season;
-      if (season && value && value.season === undefined) content[id] = { ...value, season };
-    }
     // A pharmacy still on a former code (its move was refused above: the new code belongs to another pharmacy, or
     // Personalisation Hub manages it) keeps that code: --reset leaves storeCode out, as a plain run does.
     if (existing.storeCode !== fields.storeCode.toUpperCase() && (ph.formerStoreCodes || []).includes(existing.storeCode)) {
@@ -555,6 +486,7 @@ function summarise(report) {
     `  ${line("pharmacies", report.pharmacies)}`,
     `  ${line("services", report.services)}`,
     `  templates: ${report.templates.builtIn.length} built-in (read-only, in code)`,
+    ...(report.split && report.split.removed.length ? [`  Seasonal split: ${report.split.templates.length} templates added, own copy kept at ${report.split.pharmacies.length} locations`] : []),
     ...((report.history && report.history.moved) || []).map((h) => `  Promo Performance history: ${h.events} events moved from ${h.from} to ${h.to}`),
     ...((report.history && report.history.removed) || []).map((h) => `  Promo Performance history: ${h.events} events removed under ${h.storeCode}`),
   ].join("\n");
@@ -622,4 +554,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { seedConfig, loadFixtures, campaignDataFor, summarise, parseArgs, upgradeOccasions, upgradeTimings, upgradeLandscape, ids, SEED_ACTOR };
+module.exports = { seedConfig, loadFixtures, campaignDataFor, summarise, parseArgs, upgradeLandscape, ids, SEED_ACTOR };

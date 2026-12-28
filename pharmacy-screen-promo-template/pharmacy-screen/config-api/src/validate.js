@@ -19,6 +19,7 @@ class ApiError extends Error {
 const bad = (message, details) => new ApiError(400, "invalid-request", message, details);
 const { SECTION_IDS } = require("./inherit");
 const { TYPE_IDS, DEFAULT_TYPE } = require("./business-types");
+const { RESERVED_CODES } = require("./builtins");
 
 const STORE_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
 // A Personalisation Hub device ID, as the PH API proxy accepts it (ph-proxy/src/location-proxy.js).
@@ -162,7 +163,7 @@ function normaliseStoreCode(value) {
 function normalisePromoId(value) {
   const v = str(value, "promoId", { max: 40 }).toLowerCase();
   if (!PROMO_ID_RE.test(v)) throw bad("promoId must be 1-40 characters: lower-case letters, digits and hyphens (it is used as promo=<id> in the screen URL)");
-  if (v === LOCAL_PROMO_ID) throw new ApiError(409, "reserved-promo-id", `Code ${v} is reserved, so choose another`);
+  if (RESERVED_CODES.includes(v)) throw new ApiError(409, "reserved-promo-id", `Code ${v} is reserved, so choose another`);
   return v;
 }
 
@@ -265,6 +266,7 @@ function normalisePharmacy(input, stored = {}) {
   const businessType = normaliseBusinessType(merged.businessType);
   // Never from a request body: only the service's setPromotionState writes it (it passes it as `stored`).
   const promotionStates = normalisePromotionStates(stored.promotionStates);
+  const fallback = keepFallback(stored.fallback);
   return {
     storeCode: normaliseStoreCode(merged.storeCode),
     name: str(merged.name, "name"),
@@ -284,7 +286,14 @@ function normalisePharmacy(input, stored = {}) {
     ...(phFields.length ? { phFields } : {}),
     // Only once the pharmacy has marked a promotion Active or Inactive (Promo Performance, the editor's switch).
     ...(Object.keys(promotionStates).length ? { promotionStates } : {}),
+    // Its own Fallback copy, {beats: [{text}] x 3}, carried over from before the day templates; never from a request.
+    ...(fallback ? { fallback } : {}),
   };
+}
+
+function keepFallback(value) {
+  if (!isPlainObject(value) || !Array.isArray(value.beats) || !value.beats.length) return null;
+  return { beats: value.beats.map((b) => ({ text: isPlainObject(b) && typeof b.text === "string" ? b.text : "" })) };
 }
 
 // {<promotion id>: {active, since, by}}: which of its own promotions a pharmacy says are running on its screens
@@ -385,6 +394,8 @@ function contentValue(value, field) {
 
 // {<promotion record id>: [section id, …]}: the master template sections a
 // pharmacy manages itself (src/inherit.js). Empty lists are dropped.
+// "occasions" was the Seasonal promotion's section (until 28 Dec 2026): a record the seed has not moved yet may hold it.
+const RETIRED_SECTIONS = ["occasions"];
 function normaliseDetached(value) {
   if (value === undefined || value === null) return {};
   if (!isPlainObject(value)) throw bad("detached must be an object keyed by promotion id");
@@ -392,8 +403,8 @@ function normaliseDetached(value) {
   for (const [promotionId, list] of Object.entries(value)) {
     if (promotionId === "__proto__" || promotionId === "constructor" || promotionId === "prototype") throw bad(`detached has a reserved key "${promotionId}"`);
     if (!Array.isArray(list)) throw bad(`detached.${promotionId} must be an array of section ids`);
-    for (const s of list) if (!SECTION_IDS.includes(s)) throw bad(`detached.${promotionId} holds an unknown section "${s}" (one of ${SECTION_IDS.join(", ")})`);
-    const clean = SECTION_IDS.filter((s) => list.includes(s));
+    for (const s of list) if (!SECTION_IDS.includes(s) && !RETIRED_SECTIONS.includes(s)) throw bad(`detached.${promotionId} holds an unknown section "${s}" (one of ${SECTION_IDS.join(", ")})`);
+    const clean = SECTION_IDS.filter((s) => list.includes(s)); // drops RETIRED_SECTIONS
     if (clean.length) out[promotionId] = clean;
   }
   return out;

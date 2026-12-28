@@ -298,37 +298,30 @@ test('mockapi=1 reads the seed fixtures the same way, and an unknown device is n
   assert.equal((await client.getConfig('NOPE')).kind, 'not-found');
 });
 
-test('published config: an occasion template plays its occasion (t_occ_<occasion>), with that occasion\'s copy', () => {
+test('published config: a day template plays its own design (t_occ_<code>), with that promotion\'s copy', () => {
   const ph = { id: 'rec-ph', storeCode: 'VIC-MP-001', name: 'Beaumaris Pharmacy', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null,
-    content: { 'rec-occ': { occasions: { easter: { beats: [{ text: 'Hoppy Easter, ${Suburb}' }, { text: 'M' }, { text: 'Rest up' }] } } } } };
-  const promos = [{ id: 'rec-occ', promoId: 'occasions', name: 'Occasions', templateId: 'builtin-occasion-easter' }];
+    content: { 'rec-e': { beats: [{ text: 'Hoppy Easter, ${Suburb}' }, { text: 'M' }, { text: 'Rest up' }] } } };
+  const promos = [['rec-e', 'easter', 'Easter'], ['rec-x', 'christmas', 'Christmas']].map(([id, promoId, name]) => ({ id, promoId, name, templateId: 'builtin-occasion-' + promoId }));
   const cfg = fromPublishedConfig(buildScreenConfig(ph, promos, [], '2026-11-20T00:00:00.000Z'));
-  // Published as the Fallback (what plays outside every season); the screen works out the season from the date.
-  assert.deepEqual(cfg.promotions, [{ id: 'occasions', promoId: 'occasions', name: 'Occasions', template: 't_occ_fallback' }]);
+  assert.deepEqual(cfg.promotions, [{ id: 'christmas', promoId: 'christmas', name: 'Christmas', template: 't_occ_christmas' }, { id: 'easter', promoId: 'easter', name: 'Easter', template: 't_occ_easter' }]);
   const store = storeModel({ data: { store_location: { store_code: 'VIC-MP-001' }, store_info: { address_info: { suburb: 'Beaumaris' } } } }, cfg);
-  assert.equal(resolvePromotion(cfg, store, 'occasions').occasion, 'fallback');
-  const play = resolvePromotion(cfg, store, 'occasions', { occasion: 'easter' });
-  assert.equal(play.base, 'occasion');
-  assert.equal(play.occasion, 'easter');
-  assert.equal(play.content.beats[0].text, 'Hoppy Easter, ${Suburb}');
+  const play = resolvePromotion(cfg, store, 'easter');
+  assert.deepEqual([play.base, play.occasion, play.content.beats[0].text], ['occasion', 'easter', 'Hoppy Easter, ${Suburb}']);
   // Three beats sharing the 12 s loop.
   assert.deepEqual(sequence(play).map((x) => x.t), [4, 4, 4]);
   // Christmas, not yet edited: the default copy, two beats (6 s each), signing off with the store name.
-  const xmas = resolvePromotion(cfg, store, 'occasions', { occasion: 'christmas' });
-  assert.equal(xmas.occasion, 'christmas');
+  const xmas = resolvePromotion(cfg, store, 'christmas');
   assert.deepEqual(sequence(xmas).map((x) => x.t), [6, 6]);
   assert.deepEqual(xmas.content.beats[1], { label: 'With warm wishes', text: 'from the whole ${StoreName} team' });
 });
 
 test('published config: beat and Closed headline timings set in the editor reach the screen', () => {
   const ph = { id: 'rec-ph', storeCode: 'VIC-MP-001', name: 'Beaumaris Pharmacy', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null,
-    content: { 'rec-occ': { occasions: { easter: { beats: [{ text: 'A', dur: 7 }, { text: 'B' }, { text: 'C', dur: 1.5 }] } } }, 'rec-closed': { headlines: ['X', 'Y', 'Z'], headlineDurs: [null, 6, null] } } };
-  const promos = [{ id: 'rec-occ', promoId: 'occasions', name: 'Occasions', templateId: 'builtin-occasion-easter' }, { id: 'rec-closed', promoId: 'closed', name: 'Closed', templateId: 'builtin-opening-hours' }];
+    content: { 'rec-e': { beats: [{ text: 'A', dur: 7 }, { text: 'B' }, { text: 'C', dur: 1.5 }] }, 'rec-closed': { headlines: ['X', 'Y', 'Z'], headlineDurs: [null, 6, null] } } };
+  const promos = [{ id: 'rec-e', promoId: 'easter', name: 'Easter', templateId: 'builtin-occasion-easter' }, { id: 'rec-closed', promoId: 'closed', name: 'Closed', templateId: 'builtin-opening-hours' }];
   const cfg = fromPublishedConfig(buildScreenConfig(ph, promos, [], '2026-11-20T00:00:00.000Z'));
   const store = storeModel({ data: { store_location: { store_code: 'VIC-MP-001' } } }, cfg);
-  assert.deepEqual(sequence(resolvePromotion(cfg, store, 'occasions', { occasion: 'easter' })).map((x) => x.t), [7, 4, 1.5]);
-  // The Fallback's timings are fixed: exactly 7 s.
-  assert.deepEqual(sequence(resolvePromotion(cfg, store, 'occasions')).map((x) => x.t), [2, 3, 2]);
+  assert.deepEqual(sequence(resolvePromotion(cfg, store, 'easter')).map((x) => x.t), [7, 4, 1.5]);
   assert.deepEqual(sequence(resolvePromotion(cfg, store, 'closed')).map((x) => x.t), [2.7, 6, 2.6]);
 });
 

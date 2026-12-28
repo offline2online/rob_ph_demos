@@ -15,8 +15,8 @@ A schedule belongs to one **location** and one **template** (`pharmacyId` + `tem
 promotion an administrator adds with New promotion. Templates a location makes itself (its local promos) have no
 schedules: PH Core alone decides when the campaign that plays them runs (REQUIREMENTS.md item 50).
 
-It never applies to **Sales Promos, Morning, Afternoon, Closed or Seasonal**. PH Core schedules those, or they play by
-date, and they keep that behaviour. The API answers `409 schedules-not-supported` for them. A promotion's own
+It never applies to **Sales Promos, Morning, Afternoon, Closed or the day templates (Christmas, New Year's, …)**. PH Core schedules
+those. The API answers `409 schedules-not-supported` for them. A promotion's own
 **Schedule** field (No schedule or Annual, shared by every location, [DATA-CONTRACT.md](DATA-CONTRACT.md) → Promo IDs) is
 information for PH Core, is separate, and is unchanged.
 
@@ -93,7 +93,7 @@ Errors are `{"error": {"code", "message", "details"?}}`. `message` is plain word
 | 409 | `version-conflict` | Someone else changed it first |
 | 409 | `too-many-schedules` | The template has 20 at this location |
 | 409 | `managed-in-personalisation-hub` | PH Core manages these schedules, so this app cannot change them |
-| 409 | `schedules-not-supported` | A standard promotion, or one on a seasonal template |
+| 409 | `schedules-not-supported` | A standard promotion, or a day template (Christmas, …) |
 | 503 | `ph-core-unavailable` | PH Core manages them, or would, and its provider is not on |
 
 "Would never play" means none of the schedule's days and times fall between its start and its end, for example Weekends

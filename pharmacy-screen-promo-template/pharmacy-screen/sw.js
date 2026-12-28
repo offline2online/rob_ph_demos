@@ -4,7 +4,7 @@
 // Registered by js/player.js with scope pharmacy-screen.html only, so the admin editor is never touched.
 //
 //   The shell (the page, its fingerprinted scripts and stylesheets, the self-hosted fonts and icons as .woff2 files
-//   and the Seasonal Christmas photo, all in assets/) is downloaded once into a cache named after BUILD and served
+//   and the Christmas photo, all in assets/) is downloaded once into a cache named after BUILD and served
 //   from that cache from then on, with no request at all. scripts/deploy.mjs (buildShell) stamps FILES with every
 //   shell file and the hash of its content, and BUILD with a hash of that list, so this file's bytes change exactly
 //   when the shell changes. The browser compares sw.js on every page load and the player asks again every 30 minutes
