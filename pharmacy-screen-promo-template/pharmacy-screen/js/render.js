@@ -12,71 +12,64 @@ import { geom, ptsPath, ptsClip, fitText, fitOccasion, fitSale } from './fit-tex
 import { OCCASION_DESIGNS, OCCASION_CSS } from './occasions.js';
 import { OWN_SECONDS, renderOwn } from './own-templates.js';
 
-// ---------- seasonal (internally "occasions") ----------
-// The "Seasonal" promotion (promo=occasions, the ID kept so existing campaign URLs keep working) plays one of six
-// read-only built-in templates, one per season. Which one is worked out from the date in the store's time zone: each
-// season has its dates (content.occasions[<season>].from / .to, "MM-DD", inclusive, each year; defaults in
-// OCCASIONS[].season, Easter Good Friday to Easter Monday, worked out for each year), and the screen plays the season
-// whose dates hold today (activeOccasion()), switching by itself at midnight. Outside every season's dates it plays
-// the season picked in the admin editor's Season drop-down (the pharmacy's own; the config API publishes it as the
-// promotion's template for that store, config-api/src/seasonal.js). Each is a
+// ---------- day templates and the Fallback (internally "occasions") ----------
+// Christmas, New Year's, Australia Day, Valentine's Day, Easter and Anzac Day are each a promotion of their own, with
+// their own code: promo=<id below> plays that design whenever its URL is opened. No date is looked at here:
+// Personalisation Hub Core decides when each campaign plays. Each is a
 // standalone, full-screen animation (js/occasions.js, the approved designs): no brand panel, logo, brand colours,
 // icon tiles or Open today bar. Its copy plays as beats over 12 s (Christmas 2 beats, the others 3: on the player once
 // through, the last beat then staying on screen, js/player.js; in the editor's preview and with loop=1 on a loop); a beat is
 // a main line and, where the design has one, a small label line (above it, or for Australia Day's last beat a pill
 // below it). Each beat's seconds on screen can be set (beat.dur, 1-60; the loop is then their sum): left at the
 // defaults, the design's own CSS loop plays unchanged (occasionTiming()).
-// The copy is each pharmacy's own (content.occasions[<occasion>] = {beats: [{label?, text, dur?}], from?, to?}), with
-// ${Suburb} in all six and ${StoreName} in Christmas and New Year's. Anzac Day is commemorative: fades only.
+// The copy is the promotion's content, {beats: [{label?, text, dur?}]}, with ${Suburb} in all six and ${StoreName} in
+// Christmas and New Year's. Anzac Day is commemorative: fades only.
 // design: the template's key in js/occasions.js. fonts: what to load before fitting the copy (document.fonts.load).
-// season: the default dates ({from, to} as "MM-DD"; {easter: true}: Good Friday to Easter Monday, moving each year).
 const BT = (main, text, label) => ({ main, text, ...label });
 const ABOVE = (cls, value, span) => ({ label: { cls, pos: 'above', span: !!span, value } });
 const BELOW = (cls, value) => ({ label: { cls, pos: 'below', value } });
 export const OCCASIONS = [
-  // The fallback (23 Nov 2026): what the Seasonal promotion plays whenever no season is on (no dates of its own, so
-  // activeOccasion() never picks it; liveOccasion() falls back to it). Unlike the seasons it is drawn in the pharmacy's
+  // The Fallback: what a screen shows when there is nothing to play (fallbackPlay). Internal: it has no code, so no URL
+  // plays it. Unlike the day templates it is drawn in the pharmacy's
   // own brand colours with its logo and name: "Thank you, ${Suburb}" (0-2 s), "for supporting your local pharmacy"
   // beneath it (2-5 s), then the logo and ${StoreName} at the bottom (5-7 s). Exactly 7 s: its timings are fixed (durs).
   {
-    id: 'fallback', name: 'Fallback', fallback: true, branded: true, season: null, design: 'thankyou', durs: [2, 3, 2],
+    id: 'fallback', name: 'Fallback', fallback: true, branded: true, design: 'thankyou', durs: [2, 3, 2],
     fonts: ['800 1em "Figtree"', '500 1em "Figtree"', '700 1em "Figtree"'],
     beats: [BT('hl', 'Thank you, ${Suburb}'), BT('sub', 'for supporting your local pharmacy'), BT('nm', '${StoreName}')],
   },
   {
-    id: 'christmas', name: 'Christmas', season: { from: '12-15', to: '12-27' }, design: 'christmas',
+    id: 'christmas', name: 'Christmas', design: 'christmas',
     fonts: ['italic 600 1em "Playfair Display"', '500 1em "Playfair Display"', '500 1em "Outfit"'],
     beats: [BT('hl', 'Merry Christmas, ${Suburb}'), BT('sub', 'from the whole ${StoreName} team', ABOVE('kicker', 'With warm wishes'))],
   },
   {
-    id: 'new-year', name: "New Year's", season: { from: '12-28', to: '01-05' }, design: 'newyear',
+    id: 'new-years', name: "New Year's", design: 'newyear',
     fonts: ['900 1em "Big Shoulders Display"', '800 1em "Big Shoulders Display"', '400 1em "Outfit"'],
     beats: [BT('hl', 'Happy<br>New Year'), BT('sub', 'Thank you for a great year, ${Suburb}'), BT('sub sm', 'from the whole ${StoreName} team', ABOVE('kicker', "Here's to a healthy year ahead"))],
   },
   {
-    id: 'australia-day', name: 'Australia Day', season: { from: '01-26', to: '01-26' }, design: 'ausday',
+    id: 'australia-day', name: 'Australia Day', design: 'ausday',
     fonts: ['400 1em "Archivo Black"', '700 1em "Archivo"'],
     beats: [BT('hl', 'Happy Australia Day, ${Suburb}', ABOVE('kicker', '26 January', true)), BT('hl', 'Enjoy the sunshine'), BT('hl', 'Slip, slop, slap', BELOW('sub', 'Stay sun safe this summer'))],
   },
   {
-    id: 'valentines-day', name: "Valentine's Day", season: { from: '02-14', to: '02-14' }, design: 'valentine',
+    id: 'valentines-day', name: "Valentine's Day", design: 'valentine',
     fonts: ['italic 400 1em "DM Serif Display"', '500 1em "Outfit"'],
     beats: [BT('hl', "Happy Valentine's Day, ${Suburb}", ABOVE('kicker', '14 February')), BT('hl', 'Look after the ones you love'), BT('hl', 'and yourself, too')],
   },
   {
-    id: 'easter', name: 'Easter', season: { easter: true }, design: 'easter',
+    id: 'easter', name: 'Easter', design: 'easter',
     fonts: ['600 1em "Fredoka"'],
     beats: [BT('hl', 'Happy Easter, ${Suburb}'), BT('hl', 'Wishing you a restful long weekend'), BT('hl', 'Take time to recharge')],
   },
   {
-    id: 'anzac-day', name: 'Anzac Day', season: { from: '04-25', to: '04-25' }, design: 'anzac', solemn: true,
+    id: 'anzac-day', name: 'Anzac Day', design: 'anzac', solemn: true,
     fonts: ['500 1em "Cormorant Garamond"', '600 1em "Cormorant Garamond"', 'italic 500 1em "Cormorant Garamond"'],
     beats: [BT('hl', 'Anzac Day', ABOVE('kicker', '25 April')), BT('hl', 'Lest we forget'), BT('sub', 'Remembering together, ${Suburb}')],
   },
 ];
 export const OCCASION_IDS = OCCASIONS.map((o) => o.id);
-/** The seasons proper: every occasion but the fallback (the ones with dates). */
-export const SEASON_IDS = OCCASIONS.filter((o) => !o.fallback).map((o) => o.id);
 export const FALLBACK_OCCASION = 'fallback';
 export const DEFAULT_OCCASION = 'christmas';
 /** One loop of an occasion's beats at their default timings, in seconds (the designs' CSS animations). */
@@ -98,146 +91,21 @@ export const occasionFieldName = (beat, key) => (key === 'label' ? (beat.label &
 /** One occasion's default copy: {beats: [{label?, text}]}, a label only on the beats whose design has one. */
 export const defaultOccasion = (id) => ({ beats: occasionOf(id).beats.map((b) => (b.label ? { label: b.label.value, text: b.text } : { text: b.text })) });
 
-// The copy the occasion templates carried before the standalone designs (three scenes of headline, accent line,
-// line 1, line 2): seed/fixtures/occasions-legacy.json holds the same, for the seed's upgrade of seeded pharmacies.
-// Copy still equal to it (never edited) plays the new defaults; edited copy is kept and plays beat by beat, each
-// scene's headline as the main line and its accent line as the label (where the beat has one).
-const OS = (title, sub, line1, line2) => ({ title, sub, line1, line2 });
-export const LEGACY_OCCASION_COPY = {
-  christmas: [OS('Merry Christmas,<br>${Suburb}', '', "Season's greetings", 'From all of us, to all of you'), OS('Here for you<br>this season', 'Holiday hours may change', 'Please check our hours before you visit', 'Thank you for shopping local'), OS('Thank you,<br>${Suburb}', '', 'Merry Christmas from the whole ${StoreName} team.', '')],
-  'new-year': [OS('Happy New Year,<br>${Suburb}', '', 'Wishing you a bright year ahead', 'Here’s to new beginnings'), OS('New year,<br>same friendly faces', 'Here when you need us', 'Please check our hours before you visit', 'Holiday hours may change'), OS('Thank you,<br>${Suburb}', '', 'Happy New Year from the whole ${StoreName} team.', '')],
-  'australia-day': [OS('Happy Australia Day,<br>${Suburb}', '', 'Celebrating our local community', 'Everyone is welcome here'), OS('Proud to be part<br>of the community', 'Public holiday hours may change', 'Please check our hours before you visit', 'Have a safe and happy public holiday'), OS('Thank you,<br>${Suburb}', '', 'For making this a great place to be', '')],
-  'valentines-day': [OS("Happy Valentine's Day,<br>${Suburb}", '', 'A day to show you care', 'For partners, family and friends'), OS('Share a little<br>kindness today', 'Big or small, it all counts', 'A kind word goes a long way', 'Look out for the people you love'), OS('Thank you,<br>${Suburb}', '', "Wishing you a happy Valentine's Day", '')],
-  easter: [OS('Happy Easter,<br>${Suburb}', '', 'Wishing you a happy Easter break', 'From all of us, to all of you'), OS('Here for you<br>over Easter', 'Holiday hours may change', 'Please check our hours before you visit', 'Have a safe long weekend'), OS('Thank you,<br>${Suburb}', '', 'Have a safe and happy Easter', '')],
-  'anzac-day': [OS('Anzac Day', '25 April', 'We pause to remember', 'All who served and sacrificed'), OS('We will<br>remember them', '', 'Honouring those who served', 'And those who serve today'), OS('Lest we forget,<br>${Suburb}', '', '', '')],
-};
-const sameCopy = (a, b) => ['title', 'sub', 'line1', 'line2'].every((k) => String((a && a[k]) || '') === String((b && b[k]) || ''));
-const isLegacyDefault = (id, scenes) => Array.isArray(scenes) && scenes.length === 3 && !!LEGACY_OCCASION_COPY[id] && scenes.every((x, i) => sameCopy(x, LEGACY_OCCASION_COPY[id][i]) && !(x && x.dur));
-
-// ---------- season dates ----------
 const MD = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-/** A valid "MM-DD" (a day that exists in some year: 02-29 is allowed, 02-30 is not), or ''. */
-export function cleanMonthDay(v) {
-  const m = MD.exec(String(v || '').trim());
-  if (!m) return '';
-  return +m[2] <= [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][+m[1] - 1] ? m[0] : '';
-}
-/** The dates saved on one season's copy: {from, to} when both are valid "MM-DD", else {} (the defaults apply). */
-export function seasonDatesOf(saved) {
-  const from = cleanMonthDay(saved && saved.from), to = cleanMonthDay(saved && saved.to);
-  return from && to ? { from, to } : {};
-}
-/** Easter Sunday of year y, as {m, d} (the Gregorian computus). */
-export function easterSunday(y) {
-  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
-  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
-  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
-  return { m: month, d: day };
-}
-const pad2 = (n) => String(n).padStart(2, '0');
-const shiftDay = (y, m, d, by) => { const t = new Date(Date.UTC(y, m - 1, d + by)); return pad2(t.getUTCMonth() + 1) + '-' + pad2(t.getUTCDate()); };
-/**
- * One season's dates in year y, as {from, to} ("MM-DD", inclusive; from after to: the dates run over New Year):
- * the dates saved on its copy, else its defaults (Easter: Good Friday to Easter Monday of that year).
- */
-export function seasonDates(id, saved, y) {
-  const own = seasonDatesOf(saved);
-  if (own.from) return own;
-  const s = occasionOf(id).season || {};
-  if (!occasionOf(id).season) return {};
-  if (s.easter) { const e = easterSunday(y); return { from: shiftDay(y, e.m, e.d, -2), to: shiftDay(y, e.m, e.d, 1) }; }
-  return { from: s.from, to: s.to };
-}
-/** Whether "MM-DD" `md` falls within {from, to} (inclusive; a range whose from is after its to runs over New Year). */
-export const inSeason = (md, r) => !!(r && r.from && r.to) && (r.from <= r.to ? md >= r.from && md <= r.to : md >= r.from || md <= r.to);
-/**
- * The season whose dates hold `today` ({y, m, d}, the store's date), from a promotion's content.occasions, or ''.
- * Where two seasons' dates overlap, the one that started most recently wins (a one-day season inside a longer one
- * plays on its day).
- */
-export function activeOccasion(occasions, today) {
-  if (!today || !today.y) return '';
-  const md = pad2(today.m) + '-' + pad2(today.d);
-  // How many days ago a range started (0: today), counting back over New Year.
-  const since = (from) => { const [fm, fd] = from.split('-').map(Number); let a = Date.UTC(today.y, fm - 1, fd); const t = Date.UTC(today.y, today.m - 1, today.d); if (a > t) a = Date.UTC(today.y - 1, fm - 1, fd); return (t - a) / 864e5; };
-  let best = '', bestSince = Infinity;
-  for (const id of SEASON_IDS) {
-    // A range that runs over New Year, seen in January, started last year: Easter's of this year is right either way.
-    const r = seasonDates(id, occasions && occasions[id], today.y);
-    if (!inSeason(md, r)) continue;
-    const s = since(r.from);
-    if (s < bestSince) { best = id; bestSince = s; }
-  }
-  return best;
-}
-const ymdOf = (t) => t.y + '-' + pad2(t.m) + '-' + pad2(t.d);
-const YMD = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-/**
- * A pharmacy's one-off "Activate on display" (content.activation = {occasion, until: "YYYY-MM-DD"}), when it is
- * well formed and still running on `today` (the store's date): {occasion, until}; else null. It ends at the end of
- * its `until` day, so it never carries over into the next year.
- */
-export function activationOn(activation, today) {
-  if (!activation || typeof activation !== 'object' || !today || !today.y) return null;
-  const { occasion, until } = activation;
-  if (!OCCASION_IDS.includes(occasion) || !YMD.test(String(until || ''))) return null;
-  return ymdOf(today) <= until ? { occasion, until } : null;
-}
-/** The season the schedule plays on `today` by the pharmacy's dates, else the fallback. */
-export const scheduledOccasion = (occasions, today) => activeOccasion(occasions, today) || FALLBACK_OCCASION;
-/**
- * What a Seasonal promotion plays on `today` for one pharmacy's content ({occasions, activation}): a running
- * activation, else the season whose dates hold today, else the fallback. No date known: the fallback.
- */
-export function liveOccasion(content, today) {
-  const a = activationOn(content && content.activation, today);
-  return a ? a.occasion : scheduledOccasion(content && content.occasions, today);
-}
-/**
- * The last day ("YYYY-MM-DD") an "Activate on display" of `id` on `today` runs to: the scheduled end date of that
- * season's current run, or of its next one when it is not on yet (by the pharmacy's dates; Easter worked out for the
- * year; a range over New Year ends in the next year). The fallback runs to the end of the season the schedule plays
- * today. '' when there is nothing to run to (the fallback with no season on: the schedule already plays it).
- */
-export function activationUntil(id, occasions, today) {
-  if (!today || !today.y || !OCCASION_IDS.includes(id)) return '';
-  if (occasionOf(id).fallback) { const on = activeOccasion(occasions, today); return on ? activationUntil(on, occasions, today) : ''; }
-  const md = pad2(today.m) + '-' + pad2(today.d);
-  const end = (y) => { const r = seasonDates(id, occasions && occasions[id], y); return r.from && r.to ? { ...r, y: r.from <= r.to ? y : y + 1 } : null; };
-  // Its run that started this year (or, over New Year, the one that started last year and ends this year).
-  const runs = [end(today.y - 1), end(today.y), end(today.y + 1)].filter(Boolean);
-  for (const r of runs) {
-    const stop = r.y + '-' + r.to;
-    if (today.y + '-' + md <= stop) return stop; // the first run not yet over: on now, or the next one
-  }
-  return '';
-}
 /** "15 Dec", for a "MM-DD". */
 export const fmtMonthDay = (md) => { const m = MD.exec(md || ''); return m ? `${+m[2]} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][+m[1] - 1]}` : ''; };
 
-/**
- * A pharmacy's saved copy for one occasion as {beats}, whatever shape it was saved in: the current shape with any
- * missing line filled from the defaults, the old three-scene shape (unedited: the new defaults; edited: kept, beat by
- * beat), or the defaults when there is none.
- */
+/** One occasion's copy ({beats}) with any missing line filled from its defaults. The Fallback's timings are fixed, so
+ *  its beats never carry seconds. */
 export function occasionCopy(id, saved) {
-  const occ = occasionOf(id), def = defaultOccasion(occ.id);
+  const occ = occasionOf(id), beats = saved && Array.isArray(saved.beats) ? saved.beats : [];
   const str = (v, d) => (typeof v === 'string' ? v : d);
-  if (saved && Array.isArray(saved.beats)) {
-    // The fallback has no dates and fixed timings: only its copy is kept.
-    const fixed = !!occ.durs;
-    return { ...(fixed ? {} : seasonDatesOf(saved)), beats: def.beats.map((d, i) => {
-      const v = saved.beats[i] && typeof saved.beats[i] === 'object' ? saved.beats[i] : {};
-      const b = 'label' in d ? { label: str(v.label, d.label), text: str(v.text, d.text) } : { text: str(v.text, d.text) };
-      const dur = fixed ? undefined : sceneSeconds(v.dur, undefined);
-      return dur === undefined ? b : { ...b, dur };
-    }) };
-  }
-  if (saved && Array.isArray(saved.scenes) && !isLegacyDefault(occ.id, saved.scenes)) {
-    return { beats: def.beats.map((d, i) => { const v = saved.scenes[i] && typeof saved.scenes[i] === 'object' ? saved.scenes[i] : {}; return 'label' in d ? { label: str(v.sub, d.label), text: str(v.title, d.text) } : { text: str(v.title, d.text) }; }) };
-  }
-  return def;
+  return { beats: defaultOccasion(occ.id).beats.map((d, i) => {
+    const v = beats[i] && typeof beats[i] === 'object' ? beats[i] : {};
+    const b = 'label' in d ? { label: str(v.label, d.label), text: str(v.text, d.text) } : { text: str(v.text, d.text) };
+    const dur = occ.durs ? undefined : sceneSeconds(v.dur, undefined);
+    return dur === undefined ? b : { ...b, dur };
+  }) };
 }
 
 // ---------- sales promos (promo=sale) ----------
@@ -253,7 +121,7 @@ export function occasionCopy(id, saved) {
 // "YYYY-MM-DD" (a date picker in the editor); its wording ("Wednesday 2nd December") is generated from it, so the
 // weekday always agrees with the date. The end date is wording only (caption line 2, the panel, the footer): it never
 // decides when the sale plays. Personalisation Hub's campaign schedules decide that, so promo=sale always plays this
-// template, before, on and after its end date (resolvePromotion). Only the Seasonal promotion has a schedule here.
+// template, before, on and after its end date (resolvePromotion). No promotion has a schedule of its own here.
 export const SALE_TRANSITION = 0.65;
 export const SALE_MAX_BRANDS = 6;
 export const SALE_MAX_BRAND_LENGTH = 30;
@@ -406,9 +274,9 @@ export const copyFor = (content, orientation) => (orientation === 'landscape' ? 
 
 // Content a promotion falls back to when a pharmacy has none for it yet (as the prototype does).
 const S = (label, icon, title, sub, line1, line2) => ({ label, icon, title, sub, line1, line2 });
-export function defaultContent(base) {
+export function defaultContent(base, occasion) {
   if (base === 'sale') return { sale: defaultSale() };
-  if (base === 'occasion') return { occasions: Object.fromEntries(OCCASION_IDS.map((id) => [id, defaultOccasion(id)])) };
+  if (base === 'occasion') return defaultOccasion(occasion);
   if (base === 'hours') {
     return { headlines: ["Sorry, we're closed", 'Serving ${Suburb}', HOLIDAY_HEADLINE], showAddress: false };
   }
@@ -464,40 +332,29 @@ export function storeModel(campaignData, config) {
     label: ph.businessLabel || 'Pharmacy',
     logo: safeUrl(info.logo_url) || safeUrl(data.logo_url) || ph.logo || null,
     content: ph.content || {},
+    fallback: ph.fallback || null, // its own Fallback copy ({beats}), else the design's
     tokens,
   };
 }
 
 /**
  * A promotion by its promo ID, with its template (custom or built-in) and this store's content for it.
- * opts.today: the store's date ({y, m, d}, hours.js storeDate()): a seasonal promotion plays the season whose dates
- * hold it (activeOccasion), else the one it is set to; the opening hours template lists the special hours coming up
- * from it (unset: the store's date now, as on the screen). opts.occasion: play that season instead (a seasonal
- * promotion only; the copy-fit audit uses it to check every season).
+ * opts.today: the store's date ({y, m, d}, hours.js storeDate()): the opening hours template lists the special hours
+ * coming up from it (unset: the store's date now, as on the screen). An unknown promo ID is an error, never another
+ * promotion.
  */
 export function resolvePromotion(config, store, promoId, opts = {}) {
   const promos = (config && config.promotions) || [];
   const promo = promos.find((p) => promoIdOf(p) === String(promoId || ''));
-  if (!promo) throw new ScreenError('unknown-promo', 'Promotion not found', `No promotion has the promo ID "${promoId || ''}".`);
+  if (!promo) throw new ScreenError('unknown-promo', 'Promotion not found', promoId ? `No promotion has the promo ID "${promoId}".` : 'The screen URL has no promo ID.');
   const templates = BUILTIN_TEMPLATES.concat(((config && config.templates) || []).filter((t) => !t.builtin));
   const tid = promo.template || promo.tpl;
   let template = templates.find((t) => t.id === tid);
   if (!template) template = BUILTIN_TEMPLATES[promo.type === 'hours' ? 1 : 0];
   let content = store.content[promoIdOf(promo)] || store.content[promo.id];
-  // A seasonal promotion plays the season whose dates hold opts.today (the store's date; the player passes it),
-  // else the one it is set to. opts.occasion (the copy-fit audit, the editor's preview) wins over both.
-  let auto = false;
   if (template.base === 'occasion') {
-    // opts.today known (the player): a running "Activate on display", else the season whose dates hold it, else the
-    // fallback (liveOccasion). Without it, the season the template names (the fallback, as the config API publishes it).
-    const pick = opts.occasion && OCCASION_IDS.includes(opts.occasion) ? opts.occasion : opts.today ? liveOccasion(content, opts.today) : '';
-    if (pick) { auto = !opts.occasion; template = BUILTIN_TEMPLATES.find((t) => t.occasion === pick); }
-  }
-  if (template.base === 'occasion') {
-    // Content keeps every occasion's copy (content.occasions[<occasion>]), so switching occasion and back loses nothing.
     const occasion = occasionOf(template.occasion).id;
-    const copy = occasionCopy(occasion, content && content.occasions && content.occasions[occasion]);
-    return { promo, promoId: promoIdOf(promo), template, base: 'occasion', occasion, auto, content: { beats: copy.beats } };
+    return { promo, promoId: promoIdOf(promo), template, base: 'occasion', occasion, content: occasionCopy(occasion, content) };
   }
   if (template.base === 'sale') {
     // Always the sale, whatever opts.today: its end date is copy, and Personalisation Hub schedules when it plays.
@@ -530,12 +387,10 @@ export function resolvePromotion(config, store, promoId, opts = {}) {
 
 /**
  * What a promotion plays while its location's schedules keep it off (js/schedule.js): the location's branded Fallback,
- * with its own copy (the Seasonal promotion holds it), so the screen is never blank.
+ * with its own copy where it has some (store.fallback), so the screen is never blank.
  */
 export function fallbackPlay(store, play) {
-  const own = Object.values(store.content || {}).find((c) => c && c.occasions && c.occasions[FALLBACK_OCCASION]);
-  const copy = occasionCopy(FALLBACK_OCCASION, own && own.occasions[FALLBACK_OCCASION]);
-  return { promo: play.promo, promoId: play.promoId, template: BUILTIN_TEMPLATES.find((t) => t.occasion === FALLBACK_OCCASION), base: 'occasion', occasion: FALLBACK_OCCASION, auto: false, offSchedule: true, content: { beats: copy.beats } };
+  return { promo: play.promo, promoId: play.promoId, template: BUILTIN_TEMPLATES.find((t) => t.occasion === FALLBACK_OCCASION), base: 'occasion', occasion: FALLBACK_OCCASION, offSchedule: true, content: occasionCopy(FALLBACK_OCCASION, store.fallback) };
 }
 
 /** The scenes of a promotion and their durations in seconds. */

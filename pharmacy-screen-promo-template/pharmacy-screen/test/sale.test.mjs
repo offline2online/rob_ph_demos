@@ -109,8 +109,8 @@ test('published config: the sale template reaches the screen as t_sale with the 
 });
 
 test('editor model: Sales Promos is the first tab; its copy is in no master section; the sale template is its own', () => {
-  const ps = M.orderPromotions([{ promoId: 'occasions', name: 'Seasonal' }, { promoId: 'closed', name: 'Closed' }, { promoId: 'afternoon', name: 'Afternoon' }, { promoId: 'morning', name: 'Morning' }, { promoId: 'sale', name: 'Sales Promos' }, { promoId: 'x', name: 'X' }]);
-  assert.deepEqual(ps.map((p) => p.name), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Seasonal', 'X']);
+  const ps = M.orderPromotions([{ promoId: 'christmas', name: 'Christmas' }, { promoId: 'closed', name: 'Closed' }, { promoId: 'afternoon', name: 'Afternoon' }, { promoId: 'morning', name: 'Morning' }, { promoId: 'sale', name: 'Sales Promos' }, { promoId: 'x', name: 'X' }]);
+  assert.deepEqual(ps.map((p) => p.name), ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Christmas', 'X']);
   assert.deepEqual(M.sectionsForBase('sale'), []);
   assert.equal(M.baseOfTemplate([], M.BUILTIN_SALE), 'sale');
   assert.equal(M.baseOfKind('sale'), 'sale');

@@ -12,7 +12,7 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 - **Business types: Pharmacy, Dentist and Medical centre.** Settings has a **Business type** per location (administrators
   only). It decides the location's master template, the services Add promotion offers and the wording (Pharmacy,
-  Practice, Medical centre). 24 new library services (12 dental, 12 medical) and Morning, Afternoon, Closed and Seasonal
+  Practice, Medical centre). 24 new library services (12 dental, 12 medical) and Morning, Afternoon, Closed and day template
   masters for the two new types. Existing locations are Pharmacy and their records, masters and screens are unchanged;
   the next seed run only adds the services. Changing a type keeps the location's own content and asks first when the
   old type's services are in use. **The new copy needs advertising review before go-live** (AHPRA for dental and medical
@@ -27,17 +27,34 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   `ownTemplates` and endpoints under `/api/admin/pharmacies/{id}/templates`; no new setting, dependency or permission.
 - **Uploads for these templates are checked by content and stripped of metadata** on the server (`config-api/src/image.js`).
 - **Location-level schedules for a location's own templates**, in the pattern of Personalisation Hub's campaign Scheduling
-  tab. On any promotion other than Sales Promos, Morning, Afternoon, Closed and Seasonal, a pharmacy (or an administrator)
+  tab. On any promotion other than Sales Promos, Morning, Afternoon, Closed and the day templates, a pharmacy (or an administrator)
   adds schedules with a name, a mode (all day, a time range, or the store's opening hours), a start, an end and a repeat.
   The promotion plays when any one matches; outside them the screen shows the pharmacy's branded Fallback. Times are on the
   store's clock and handle daylight saving, ranges past midnight, special hours and closed days (`js/schedule.js`, shared by
-  the editor and the screen). Promotions with no schedule, and the five standard ones, play exactly as before.
+  the editor and the screen). Promotions with no schedule, and the standard ones, play exactly as before.
 - **The schedule contract**: `docs/SCHEDULE-CONTRACT.md` and `docs/schedules.openapi.json`, with the endpoints under
   `/api/admin/pharmacies/{id}/templates/{templateId}/schedules`, the hand-over to Personalisation Hub Core and what it still
   has to confirm. A mock Personalisation Hub Core provider is included, off by default (`PS_PH_CORE_SCHEDULES=mock`).
 
 ### Changed
 
+- **Seasonal is now six templates, each with its own code and campaign URL (REQUIREMENTS.md items 3, 9, 11 and 23).**
+  Christmas (`christmas`), New Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`),
+  Easter (`easter`) and Anzac Day (`anzac-day`), with the approved designs unchanged. Each plays whenever its URL is opened;
+  Personalisation Hub decides when. Each has a master per business type and is inherited like Morning and Afternoon. They
+  are built in: they can't be deleted, and their code and design are fixed. Gone: `promo=occasions` (now "Promotion not
+  found"), season dates, Activate on display, the Currently active promotion drop-down, Copy from master, the screen's
+  `occasion=` parameter and the video API's `occasion`. The Fallback stays as what a screen shows when there is nothing to
+  play; it has no code and is no longer edited here (copy already edited is kept).
+- **The next seed run moves what was stored under Seasonal** (`node pharmacy-screen/seed/seed.js`, `npm run seed:aws`, or
+  the Firebase deploy). Copy edited on the master, by business type, or at a location is on the matching template, with its
+  seconds on screen; copy nobody edited is inherited. Running it again changes nothing, and a run that stopped part-way
+  is finished by the next (`pharmacy-screen/seed/split-seasonal.js`). Run the seed straight after deploying: until then
+  the six templates are not there.
+- **One campaign URL per template.** Copy experience URL no longer adds `orientation`: the screen plays portrait or landscape
+  from its own shape, and follows a turned screen. `orientation=` still overrides it. A URL with no `promo` now shows
+  "Promotion not found" instead of the first promotion.
+- **A promotion's code can't be changed once created** (`409 promo-id-fixed`), and `local-promo` is reserved.
 - **Everyone lands on On your screens; logging by hand and brand campaign management are retired (REQUIREMENTS.md item
   47).** The PH Transaction API now monitors performance, so the app is about creating templates and seeing what is
   active. On your screens lists a store's promotions with their orientation, the Active / Inactive switch where there is

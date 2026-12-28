@@ -96,7 +96,7 @@ export function storeNow(tz, date = new Date(), override = null) {
   }
 }
 
-/** The store's date ({y, m, d}) at `date` (default now) in time zone tz, for the seasonal promotion's dates. */
+/** The store's date ({y, m, d}) at `date` (default now) in time zone tz: which special opening hours apply. */
 export function storeDate(tz, date = new Date()) {
   try {
     const p = new Intl.DateTimeFormat('en-AU', { timeZone: tzOf(tz), year: 'numeric', month: 'numeric', day: 'numeric' }).formatToParts(date);

@@ -147,11 +147,11 @@ test('landscape: Edithvale, Morning, 1920x1080', async () => {
   assert.equal(p.keys.length, Math.round(job.seconds * 25));
 });
 
-test('a Seasonal occasion plays the season asked for', async () => {
+test('a day template downloads as its own video', async () => {
   const ph = await pharmacy('VIC-MP-001');
-  const pr = (await api('GET', '/api/admin/promotions')).body.find((p) => p.promoId === 'occasions');
-  const { job, file } = await makeVideo({ pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait', occasion: 'christmas' });
-  assert.match(job.fileName, /^beaumaris-pharmacy-.*christmas-portrait-\d+s_android\.mp4$/);
+  const pr = (await api('GET', '/api/admin/promotions')).body.find((p) => p.promoId === 'christmas');
+  const { job, file } = await makeVideo({ pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait' });
+  assert.match(job.fileName, /^beaumaris-pharmacy-christmas-portrait-\d+s_android\.mp4$/);
   assertSignageFormat(probe(file), { w: 1080, h: 1920 });
 });
 

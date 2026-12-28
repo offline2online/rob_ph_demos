@@ -1,9 +1,9 @@
 // Playback on the player, in headless Chromium on the mock data (mockapi=1): a promotion plays once through and then
-// stays on its last scene (a Seasonal promotion: its last beat) until the next campaign loads; it plays from the
-// start again when the page is loaded or shown again, or a season changes at midnight; loop=1 loops as before.
+// stays on its last scene (a day template: its last beat) until the next campaign loads; it plays from the
+// start again when the page is loaded or shown again; loop=1 loops as before.
 //   npm run test:ui     (uses the sandbox's preinstalled Playwright/Chromium; CHROMIUM_PATH for another binary)
 //
-// The page's timers run on Playwright's fake clock (page.clock), so a 30 s hold takes no real time. The Seasonal
+// The page's timers run on Playwright's fake clock (page.clock), so a 30 s hold takes no real time. The day templates'
 // beats are CSS animations, which run on real time: their timing is read from the Web Animations API, and finish()
 // jumps a beat to its end. config.json is answered from a copy here, so each test sets the copy it plays.
 import { test, before, after } from 'node:test';
@@ -13,6 +13,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../../tools/serve.mjs';
+import { trackRequests, answered } from './answered.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -28,21 +29,22 @@ before(async () => {
 });
 after(async () => { await browser.close(); server.close(); });
 
-/** The mock config with the TEST store's (VIC-MP-001) Seasonal beats set: beats[season] = [{text?, label?, dur?}]. */
+const contentOf = (cfg) => cfg.pharmacies.find((p) => p.storeCode === 'VIC-MP-001').content;
+/** The mock config with the TEST store's (VIC-MP-001) beats set: beats[code] = [{text?, label?, dur?}]. */
 function withBeats(beats) {
-  const cfg = copy(CONFIG);
-  const occ = cfg.pharmacies.find((p) => p.storeCode === 'VIC-MP-001').content.occasions.occasions;
-  for (const [season, list] of Object.entries(beats)) {
-    const saved = occ[season] || { beats: [] };
-    occ[season] = { beats: list.map((b, i) => { const x = { ...(saved.beats[i] || {}), ...b }; if (!('dur' in b)) delete x.dur; return x; }) };
+  const cfg = copy(CONFIG), content = contentOf(cfg);
+  for (const [code, list] of Object.entries(beats)) {
+    const saved = content[code];
+    content[code] = { beats: list.map((b, i) => { const x = { ...(saved.beats[i] || {}), ...b }; if (!('dur' in b)) delete x.dur; return x; }) };
   }
   return cfg;
 }
-/** Every season at its default timings (no beat seconds set), with no dates of its own. */
+/** Every day template at its default timings (no beat seconds set), and `off`, a promotion its schedule keeps off, so
+ *  the screen has nothing to play and shows the Fallback. */
 function defaults() {
   const cfg = copy(CONFIG);
-  const occ = cfg.pharmacies.find((p) => p.storeCode === 'VIC-MP-001').content.occasions.occasions;
-  for (const s of Object.values(occ)) { delete s.from; delete s.to; for (const b of s.beats || []) delete b.dur; }
+  for (const c of Object.values(contentOf(cfg))) for (const b of c.beats || []) delete b.dur;
+  cfg.promotions.push({ id: 'off', name: 'Off', template: 't_scenes', schedules: [{ id: 's', mode: 'all-day', timeRange: null, start: { date: '2020-01-01', time: '00:00' }, end: { date: '2020-01-02', time: '00:00' }, repeat: 'daily' }] });
   return cfg;
 }
 
@@ -52,10 +54,11 @@ async function open(query, api, { time, viewport = { width: 540, height: 960 } }
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  trackRequests(page);
   await page.route('**/fixtures/config.json', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(api.config) }));
   await page.clock.install(time ? { time: new Date(time) } : {});
   await page.goto(`${base}?mockapi=1&device=TEST&${query}`);
-  // ready: the scene is drawn (a Seasonal promotion waits for its stylesheets, loaded only when one plays).
+  // ready: the scene is drawn (a day template waits for its stylesheets, loaded only when one plays).
   await until(page, () => window.pharmacyScreen && window.pharmacyScreen.ready && window.pharmacyScreen.info);
   return { page, ctx, errors };
 }
@@ -64,6 +67,7 @@ async function pass(page, ms, step = 2000) {
   for (let t = 0; t < ms; t += step) {
     await page.clock.runFor(Math.min(step, ms - t));
     await new Promise((r) => setTimeout(r, 30));
+    await answered(page);
   }
 }
 async function until(page, fn, arg) {
@@ -96,7 +100,7 @@ async function drawn(page) {
     return { leaving: el.classList.contains('leaving'), head: op('.s-head'), h2: op('.s-head h2'), body: op('.s-body'), foot: (el.querySelector('.s-foot') || {}).innerText };
   });
 }
-/** The Seasonal beats' animations: name, iterations, and each beat's opacity once every beat has finished. */
+/** The beats' animations: name, iterations, and each beat's opacity once every beat has finished. */
 function beatsAtEnd(page) {
   return page.evaluate(() => {
     const occ = document.querySelector('#screen .occ');
@@ -139,10 +143,10 @@ test('1. promo=morning plays each scene once, then stays on the last scene, full
   await ctx.close();
 });
 
-test('2. promo=occasions: the beats play once, the last beat stays visible (default and custom timings), decorations keep moving', async () => {
+test('2. a day template: the beats play once, the last beat stays visible (default and custom timings), decorations keep moving', async () => {
   // Christmas (two beats, the design's own keyframes), default timings.
   let api = { config: defaults() };
-  let { page, ctx, errors } = await open('promo=occasions&date=2026-12-20', api);
+  let { page, ctx, errors } = await open('promo=christmas', api);
   let s = await beatsAtEnd(page);
   assert.equal(s.root, 'occ occ-christmas once');
   assert.deepEqual(s.timing, [{ name: 'xmasB1', iterations: 1 }, { name: 'xmasB2Once', iterations: 1 }]);
@@ -155,8 +159,8 @@ test('2. promo=occasions: the beats play once, the last beat stays visible (defa
   assert.equal((await info(page)).held, true);
   await ctx.close();
 
-  // The Fallback, outside every season's dates: exactly 7 s, its three beats build up and all stay on screen.
-  ({ page, ctx, errors } = await open('promo=occasions&date=2026-07-01', api));
+  // The Fallback, with nothing to play: exactly 7 s, its three beats build up and all stay on screen.
+  ({ page, ctx, errors } = await open('promo=off', api));
   s = await beatsAtEnd(page);
   assert.equal(s.root, 'occ occ-thankyou once');
   assert.deepEqual(s.timing.map((t) => [t.name, t.iterations]), [['tyB1Once', 1], ['tyB2Once', 1], ['tyB3Once', 1]]);
@@ -168,8 +172,8 @@ test('2. promo=occasions: the beats play once, the last beat stays visible (defa
   assert.deepEqual(errors, []);
   await ctx.close();
 
-  // A three-beat design (Valentine's Day, in its dates), default timings.
-  ({ page, ctx } = await open('promo=occasions&date=2027-02-14', api));
+  // A three-beat design (Valentine's Day), default timings.
+  ({ page, ctx } = await open('promo=valentines-day', api));
   s = await beatsAtEnd(page);
   assert.equal(s.root, 'occ occ-valentine once');
   assert.deepEqual(s.timing.map((t) => [t.name, t.iterations]), [['occB1', 1], ['occB2', 1], ['occB3Once', 1]]);
@@ -179,7 +183,7 @@ test('2. promo=occasions: the beats play once, the last beat stays visible (defa
 
   // Custom beat seconds (3 s + 4 s): the generated keyframes end with the last beat visible.
   api = { config: withBeats({ christmas: [{ dur: 3 }, { dur: 4 }] }) };
-  ({ page, ctx, errors } = await open('promo=occasions&date=2026-12-20', api));
+  ({ page, ctx, errors } = await open('promo=christmas', api));
   s = await beatsAtEnd(page);
   assert.equal(s.root, 'occ occ-christmas once');
   assert.deepEqual(s.timing, [{ name: 'occTo3_4B1', iterations: 1 }, { name: 'occTo3_4B2', iterations: 1 }]);
@@ -225,8 +229,8 @@ test('3. shown again after being hidden, restored from the back-forward cache, o
   i = await info(page);
   assert.deepEqual([i.scene, i.held], [0, false], 'reloaded: from the first scene');
 
-  // A Seasonal promotion: its beats start again from the first.
-  await page.goto(`${base}?mockapi=1&device=TEST&promo=occasions&date=2026-12-20`);
+  // A day template: its beats start again from the first.
+  await page.goto(`${base}?mockapi=1&device=TEST&promo=christmas`);
   await until(page, () => window.pharmacyScreen && window.pharmacyScreen.ready && window.pharmacyScreen.info);
   await pass(page, 13000);
   assert.equal((await info(page)).held, true);
@@ -246,22 +250,18 @@ test('3. shown again after being hidden, restored from the back-forward cache, o
   await ctx.close();
 });
 
-test('3b. a season that changes at midnight plays from its first beat', async () => {
-  // 23:59:30 on 27 December in Melbourne (UTC+11): Christmas, then New Year's from midnight.
-  const api = { config: defaults() };
-  const { page, ctx, errors } = await open('promo=occasions', api, { time: '2026-12-27T12:59:30Z' });
-  assert.equal((await info(page)).occasion, 'christmas');
-  await pass(page, 14000);
-  assert.equal((await info(page)).held, true);
-  await pass(page, 20000);
-  await until(page, () => window.pharmacyScreen.info.occasion === 'new-year');
+test('3b. the date changes nothing: a day template carries on over midnight, and plays in July', async () => {
+  // 23:59:30 on 27 December in Melbourne (UTC+11).
+  const { page, ctx, errors } = await open('promo=christmas', { config: defaults() }, { time: '2026-12-27T12:59:30Z' });
+  await page.evaluate(() => { window.__occ = document.querySelector('#screen .occ'); });
+  await pass(page, 34000);
   const i = await info(page);
-  assert.equal(i.held, false);
-  const s = await page.evaluate(() => ({ root: document.querySelector('#screen .occ').className, t: document.querySelector('#screen .b1').getAnimations()[0].currentTime }));
-  assert.equal(s.root, 'occ occ-newyear once');
-  assert.ok(s.t < 1000, 'from its first beat');
+  assert.deepEqual([i.occasion, i.held, await page.evaluate(() => document.querySelector('#screen .occ') === window.__occ)], ['christmas', true, true], 'not redrawn');
   assert.deepEqual(errors, []);
   await ctx.close();
+  const july = await open('promo=christmas', { config: defaults() }, { time: '2026-07-01T02:00:00Z' });
+  assert.equal((await info(july.page)).occasion, 'christmas');
+  await july.ctx.close();
 });
 
 test('4. held on the last scene, the Open today bar follows the store\'s clock without restarting the scene', async () => {
@@ -304,7 +304,7 @@ test('5. loop=1 loops as before', async () => {
   assert.equal((await info(page)).held, false);
   await ctx.close();
 
-  ({ page, ctx, errors } = await open('promo=occasions&date=2026-12-20&loop=1', api));
+  ({ page, ctx, errors } = await open('promo=christmas&loop=1', api));
   const s = await page.evaluate(() => ({ root: document.querySelector('#screen .occ').className, it: [...document.querySelectorAll('#screen .txt .b')].map((b) => b.getAnimations()[0].effect.getComputedTiming().iterations) }));
   assert.deepEqual(s, { root: 'occ occ-christmas', it: [Infinity, Infinity] });
   await pass(page, 40000);
@@ -314,7 +314,7 @@ test('5. loop=1 loops as before', async () => {
 });
 
 test('6. the Fallback shows the pharmacy\'s logo exactly as Morning and Afternoon do: the same image, straight on the brand colour', async () => {
-  const api = { config: copy(CONFIG) };
+  const api = { config: defaults() };
   const logoOf = (page, sel) => page.evaluate((q) => {
     const img = document.querySelector(q);
     if (!img) return null;
@@ -326,7 +326,7 @@ test('6. the Fallback shows the pharmacy\'s logo exactly as Morning and Afternoo
     const { page, ctx } = await open(`promo=${promo}&now=wed-12:00`, api);
     const scene = await logoOf(page, '#screen .s-logo img');
     await ctx.close();
-    const fb = await open('promo=occasions&date=2026-07-01', api);
+    const fb = await open('promo=off', api);
     const fallback = await logoOf(fb.page, '#screen .occ-thankyou .lg img');
     assert.deepEqual(fb.errors, []);
     await fb.ctx.close();
