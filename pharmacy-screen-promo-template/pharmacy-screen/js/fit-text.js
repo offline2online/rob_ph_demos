@@ -10,6 +10,8 @@
 // Seasonal templates (js/occasions.js) fill the screen with no panel: fitOccasion() shrinks each beat's copy (--k) until every
 // line sits inside the template's text box (.txt), and auditScene() checks the beat on screen against that box.
 
+import { auditOwn } from './own-templates.js';
+
 export function geom(land, hours) {
   if (!land) {
     const tip = hours ? 830 : 920;
@@ -185,6 +187,7 @@ export function auditScene(el, G) {
     }
     if (box.l < -1 || box.t < -1 || box.r > G.W + 1 || box.b > G.H + 1) problems.push('the text box leaves the screen');
   }
+  problems.push(...auditOwn(el));
   if (!headFits(el, G, toS, 0)) problems.push('headline leaves the brand panel');
   if (!bodyFits(el, toS)) problems.push('content leaves its box');
   const rg = el.ownerDocument.createRange();

@@ -67,6 +67,7 @@ function ffmpegUnavailable(e) {
  *   launch: () => Promise<Browser>  (Playwright),
  *   url: the screen page URL with device, promo, orientation and capture=1,
  *   orientation: "portrait" | "landscape",
+ *   template: a location's own template to play instead of a promotion ({name, design}); optional,
  *   out: path of the MP4 to write,
  *   ffmpegPath: default "ffmpeg",
  *   maxSeconds: default MAX_SECONDS,
@@ -92,6 +93,7 @@ async function renderVideo(opts) {
   try {
     const context = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1, reducedMotion: "no-preference", serviceWorkers: "block" });
     await context.addInitScript({ content: CLOCK_SCRIPT });
+    if (opts.template) await context.addInitScript((t) => { window.pharmacyScreenTemplate = t; }, opts.template);
     const page = await context.newPage();
     await page.goto(opts.url, { waitUntil: "load", timeout: opts.loadTimeoutMs || 60000 });
     try {

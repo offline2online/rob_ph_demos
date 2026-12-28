@@ -299,7 +299,7 @@ is done as **separate deploys, in this order, deleting last**:
 ## Limits
 
 - Uploads up to 4 MB on AWS (API Gateway → Lambda payload limit); the API's own limits are 2 MB for logos and
-  5 MB for backgrounds.
+  5 MB for backgrounds. Images for a location's own templates can be 20 MB: the editor sends a copy of at most 4 MB.
 - Public endpoints are rate limited per instance (Lambda container or Cloud Functions instance): the screen read,
   600 a minute per client address (`PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN`; a screen asks 4 times a minute, so
   about 150 screens behind one shared address such as a head-office firewall: raise it for a larger estate); the
