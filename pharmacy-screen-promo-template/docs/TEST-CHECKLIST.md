@@ -163,9 +163,6 @@ With `debug=1`, use the panel's test time (or `now=<day>-<HH:MM>`), on a store o
 | H61 | Rename, Duplicate and Delete a template; change one and leave without saving; as an administrator, also with Settings → Add location and a Business type change | Delete and leaving ask first, and Keep editing changes nothing; the copy keeps its image after the original is deleted | ☐ | ☐ |
 | H62 | As an administrator, open a saved template of a location with a Screen device ID and Download MP4, both orientations | A 10 second file named after the template that matches the preview | ☐ | ☐ |
 | H63 | After making templates, open the location's usual campaign URLs | Its promotions play as before | ☐ | ☐ |
-| H64 | Image with headline and offer: set the headline's Effect to Typewriter and the offer's to Pop, then the offer's Order to First; then **Replay**; both orientations | The preview plays again at each change, the offer first; all copy is on by 3 seconds and stays; no line moves while the headline types, also with `${Suburb}` and a very long headline | ☐ | ☐ |
-| H65 | Turn on reduced motion on the computer and open the same template; then turn it off and Download MP4 | The copy simply shows, with no movement; the video plays the same effects as the preview | ☐ | ☐ |
-| H66 | Open a template saved before effects were added | Every text reads Fade, in the layout's order, with no changes to save | ☐ | ☐ |
 
 ## I. On the PH player (Android 12)
 

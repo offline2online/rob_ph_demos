@@ -6,12 +6,11 @@
 //
 // info(): null for nothing to show (the master template, an unsaved location), else {pharmacyId, primary}.
 // services(): the service library of the location's business type, grouped: [{category, services}].
-// onChange(what): 'draft' when the template on the preview changed, 'effect' when a text effect or its order did (the
-// preview plays again from the start), 'open' when the form opened or closed.
+// onChange(what): 'draft' when the template on the preview changed, 'open' when the form opened or closed.
 // The layouts, their text blocks and limits come from the server with the list, which decides what may be saved.
 
 import { esc } from '../../js/tokens.js';
-import { ownPlay, ownImageBox, coverRect, cropView, cropFor, EFFECTS, blockSequence } from '../../js/own-templates.js';
+import { ownPlay, ownImageBox, coverRect, cropView, cropFor } from '../../js/own-templates.js';
 import { pt, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import { prepareImage } from './image-prep.js';
@@ -20,12 +19,6 @@ const SIDES = [['portrait', 'Portrait', 'stay_current_portrait'], ['landscape', 
 const LAYOUT_ICON = { 'full-image': 'image', 'image-headline': 'art_track', 'service-spotlight': 'medical_services' };
 const MAX_ZOOM = 4;
 const clone = (v) => JSON.parse(JSON.stringify(v));
-/** A copy of a design with every text block's effect and order written out (a template saved before effects has neither). */
-function withEffects(design) {
-  const d = clone(design);
-  blockSequence(d).forEach((b, i) => { d.text[b.id] = { ...d.text[b.id], effect: b.effect, order: i + 1 }; });
-  return d;
-}
 
 export function createOwnTemplates({ card, form, api, info, services, onChange }) {
   const L = { key: '', data: null, error: '' };
@@ -191,7 +184,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   addEventListener('beforeunload', (e) => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
   function start(t) {
-    E = { pharmacyId: L.key, id: t.id, version: t.version, name: t.name, design: withEffects(t.design), busy: new Set(), saving: false, errors: {} };
+    E = { pharmacyId: L.key, id: t.id, version: t.version, name: t.name, design: clone(t.design), busy: new Set(), saving: false, errors: {} };
     E.base = stateOf();
     drawForm(); draw();
     onChange('open');
@@ -232,7 +225,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
 
   function changed(what) {
     if (what !== 'crop') drawBar();
-    onChange(what === 'effect' ? 'effect' : 'draft');
+    onChange('draft');
   }
   function drawBar() {
     const bar = $('owfSave');
@@ -254,9 +247,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
       <div class="slot"><div class="slot-h">${l.image === 'required' ? 'Image' : 'Image (optional)'} <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About images" aria-describedby="owfImgTip">info</span><span class="infotip" id="owfImgTip" role="tooltip">PNG, JPEG or WebP, up to 20 MB. Add one for each way your screens hang. With only one, the other shows it whole over a blurred background. Drag an image to choose the part that shows.</span></span></div>
         <div class="ow-sides">${SIDES.map(([o]) => `<div class="ow-side" id="owfS-${o}"></div>`).join('')}</div></div>
       ${l.logoOptional ? `<label class="chk"><input type="checkbox" id="owfLogo" ${d.showLogo !== false ? 'checked' : ''}>Show logo</label>` : ''}
-      ${l.blocks.length ? `<div class="stack">${l.blocks.map((b) => `<div class="ow-block">${pt(`owf-${b.id}`, `${b.required ? '<i class="req">*</i> ' : ''}${esc(b.label)}`, d.text[b.id].text)}
-        <div class="ow-fx"><label class="f"><span>Effect</span><select id="owfFx-${b.id}" aria-label="${esc(b.label)} effect">${EFFECTS.map((x) => `<option value="${x.id}">${x.name}</option>`).join('')}</select></label>
-          <label class="f"><span>Order</span><select id="owfOr-${b.id}" aria-label="${esc(b.label)} order"></select></label></div></div>`).join('')}</div>` : ''}
+      ${l.blocks.length ? `<div class="stack">${l.blocks.map((b) => pt(`owf-${b.id}`, `${b.required ? '<i class="req">*</i> ' : ''}${esc(b.label)}`, d.text[b.id].text)).join('')}</div>` : ''}
       <div class="ow-bar"><span class="hint" id="owfState" role="status"></span><span class="hint err" id="owfErr" role="alert" hidden></span><button type="button" id="owfCancel">Cancel</button><button type="button" class="primary" id="owfSave">Save draft</button></div>`;
     $('owfBack').onclick = async () => { if (await leave()) close(); };
     $('owfName').oninput = (e) => { E.name = e.target.value; changed(); };
@@ -266,10 +257,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
       el.maxLength = b.max;
       el.oninput = () => { d.text[b.id] = { ...d.text[b.id], text: el.value }; changed(); };
       bindPlainText(el.id);
-      $(`owfFx-${b.id}`).onchange = (e) => { d.text[b.id] = { ...d.text[b.id], effect: e.target.value }; drawEffects(); changed('effect'); };
-      $(`owfOr-${b.id}`).onchange = (e) => { moveBlock(b.id, +e.target.value); drawEffects(); changed('effect'); };
     }
-    drawEffects();
     if (l.service) bindService(l);
     drawSides(); drawBar();
     $('owfCancel').onclick = async () => {
@@ -279,25 +267,6 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
       if (E.id) { drawForm(); changed(); } else close();
     };
     $('owfSave').onclick = save;
-  }
-
-  // ── text effects ─────────────────────────────────────────────────────
-  // Order counts the blocks that have an effect; one with None is on screen from the start, so it has no place in it.
-  const moving = () => blockSequence(E.design).filter((b) => b.effect !== 'none');
-  /** Put a block at place `n` (1 is first) and move the others along. */
-  function moveBlock(id, n) {
-    const all = blockSequence(E.design), list = all.filter((b) => b.effect !== 'none' && b.id !== id);
-    list.splice(n - 1, 0, all.find((b) => b.id === id));
-    [...list, ...all.filter((b) => b.effect === 'none')].forEach((b, i) => { E.design.text[b.id] = { ...E.design.text[b.id], order: i + 1 }; });
-  }
-  function drawEffects() {
-    const list = moving();
-    for (const { id, effect } of blockSequence(E.design)) {
-      const at = list.findIndex((b) => b.id === id), order = $(`owfOr-${id}`);
-      $(`owfFx-${id}`).value = effect;
-      order.disabled = at < 0;
-      order.innerHTML = at < 0 ? '<option>From the start</option>' : list.map((_, i) => `<option value="${i + 1}" ${i === at ? 'selected' : ''}>${['First', 'Second', 'Third', 'Fourth'][i] || i + 1}</option>`).join('');
-    }
   }
 
   async function save() {
@@ -311,7 +280,7 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
       Object.assign(at, { id: t.id, version: t.version, saving: false });
       if (E !== at) return;
       // Anything typed while it was being saved is kept, and still to be saved.
-      if (stateOf() === sent) { Object.assign(at, { name: t.name, design: withEffects(t.design) }); at.base = stateOf(); const was = document.activeElement && document.activeElement.id; drawForm(); changed(); if (was && $(was)) $(was).focus(); }
+      if (stateOf() === sent) { Object.assign(at, { name: t.name, design: clone(t.design) }); at.base = stateOf(); const was = document.activeElement && document.activeElement.id; drawForm(); changed(); if (was && $(was)) $(was).focus(); }
       else { at.base = sent; drawBar(); }
     } catch (e) {
       at.saving = false;
@@ -411,8 +380,6 @@ export function createOwnTemplates({ card, form, api, info, services, onChange }
   return {
     refresh, reset, leave,
     get open() { return !!E; },
-    /** Whether the open template has copy whose effects can be played again. */
-    get effects() { return !!E && blockSequence(E.design).length > 0; },
     /** What the preview plays while the form is open. */
     play: () => ownPlay({ id: E.id, name: E.name, design: E.design }),
     /** The template as saved, for Download MP4; null while there is something to save. */
