@@ -40,6 +40,8 @@ Saving, replacing and removing the token need the admin role and are audit-logge
 |---|---|---|
 | Store data poll (Location API through the proxy) | Every 20 s, one request in flight; at once when the page is shown again or the network returns | `pharmacy-screen/js/live-data.js` `STORE_POLL_MS` |
 | Config poll (published screen config) | Every 15 s, one request in flight, answered `304` with no body while nothing changed | `live-data.js` `CONFIG_POLL_MS` |
+| Config poll on `promo=local-promo` | Every 10 s, so that with the 5 s public config cache a change to a local promo shows within 15 s | `live-data.js` `LOCAL_PROMO_POLL_MS` |
+| Local promos | At most 20 a location, 10 s each; the highest-priority active one plays, never in turns | `config-api/src/own-templates.js`, `js/render.js` `localPromoPlay` |
 | Request timeout per server (screen) | 8 s | `live-data.js` |
 | "Last 30 minutes" bar state | 30 minutes before close | `pharmacy-screen/js/hours.js` `LAST_MINUTES` |
 | Screen update check (service worker) | Every 30 minutes, and on every page load | `pharmacy-screen/js/player.js` |
@@ -99,7 +101,7 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_TABLE` | DynamoDB table name (AWS) | None (required on AWS) | `PharmacyScreen-Config…` | No | The CDK stack |
 | `PS_REGION` | Cloud Functions region (Firebase). Must match the region in `firebase.json`'s rewrites | `australia-southeast1` | `australia-southeast1` | No | `.env.rob-ph-demos` |
 | `PS_MIN_INSTANCES` | Instances kept warm (Firebase). `0` scales to zero, with a cold start after idle; above `0` is a monthly cost whether or not screens call it, so only with the owner's yes | `0` | `1` | No | Default (`.env.rob-ph-demos` to change it) |
-| `PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN` | `GET /api/screens/**` requests per client address per minute, per instance; past it `429` with `Retry-After` (`0` = no limit). Answers the CDN serves from cache are not counted. Sizing: a screen asks every 15 s (4 a minute), so 600 fits about 150 screens behind one shared address (a pharmacy group's head-office firewall); raise it for more | `600` | `600` | No | Default |
+| `PS_RATE_LIMIT_SCREENS_PER_IP_PER_MIN` | `GET /api/screens/**` requests per client address per minute, per instance; past it `429` with `Retry-After` (`0` = no limit). Answers the CDN serves from cache are not counted. Sizing: a screen asks every 15 s (4 a minute), so 600 fits about 150 screens behind one shared address (a pharmacy group's head-office firewall); raise it for more. On `promo=local-promo` a screen asks every 10 s (6 a minute) | `600` | `600` | No | Default |
 | `PS_TRUSTED_PROXY_HOPS` | `X-Forwarded-For` entries, from the right, added by our own platform: the address the screen read's limit counts (Firebase; as `PH_TRUSTED_PROXY_HOPS`) | `1` | `1` | No | Default |
 | `PS_ORIGIN_VERIFY_SECRET_ARN` | ARN of the Secrets Manager secret holding the value CloudFront adds to every API request (AWS). Both functions read it at run time and answer `403` to a request without that value (`503` if the secret cannot be read); it also decides whether the viewer address is trusted. Also used by `PhApi` | None (no check) | `arn:aws:secretsmanager:ap-southeast-2:…:secret:OriginVerify…` | No (a reference; only the two functions' roles may read the secret) | The CDK stack |
 | `PS_OIDC_ISSUER` | OIDC issuer URL (AWS) | None (required on AWS) | `https://cognito-idp.ap-southeast-2.amazonaws.com/ap-southeast-2_AbC…` | No | The CDK stack (Cognito, or `--oidc-issuer`); also used by `PhApi` |
@@ -110,7 +112,6 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_SECRET_STORE` | What encrypts the PH Transaction API token (used only while sales logged before 28 Dec 2026 still wait to be sent): `gcp-kms` or `local` (Firebase; AWS always uses AWS KMS) | `gcp-kms` | `gcp-kms` | No | `.env.rob-ph-demos` |
 | `PS_TOKEN_KMS_KEY` | KMS key that wraps the Transaction API token's data key: the same key as `PH_TOKEN_KMS_KEY` (Cloud KMS key name, or AWS KMS key ARN); a different purpose string (encryption context) keeps the two tokens apart | None: a Transaction API token cannot be saved (`503 secret-store-not-configured`), and a sale still waiting is recorded as failed after about a day | `arn:aws:kms:ap-southeast-2:111122223333:key/…` | No (a key reference; only the functions' roles may use the key) | `.env.rob-ph-demos`; the CDK stack |
 | `PS_LOCAL_KMS_KEY` | Base64 of 32 random bytes, for `PS_SECRET_STORE=local` | None | `<base64 32 bytes>` | **Yes**. Emulators, the dev server and tests only: refused on Cloud Functions/Run and Lambda | Never in a deployment |
-| `PS_PH_CORE_SCHEDULES` | `mock` turns on the mock Personalisation Hub Core schedule provider, for trying the hand-over of a location's schedules ([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Ownership and hand-over). Its schedules are kept in this app's own store; nothing is sent to Personalisation Hub. Also read by the local dev server | None (off) | `mock` | No | Never set by a deploy; add it to the function by hand on a test environment only |
 | `PS_TRANSACTION_API_DEFAULT_BASE_URL` | The PH instance's address: the Transaction API address (Admin → Settings → Transaction API) until an administrator saves another | None (an administrator must save one) | `https://ph.mipharmacy.net` | No | `.env.rob-ph-demos`; the CDK stack (`--ph-api-base-url`, its first URL) |
 | `PS_TRANSACTION_API_ALLOWED_HOSTS` | Comma-separated hosts an administrator may save as the Transaction API address (the token is sent there). `.example.com` allows any host under it | The host of `PS_TRANSACTION_API_DEFAULT_BASE_URL` | `ph.mipharmacy.net,.personalisationhub.com` | No | Default; the CDK stack (`--ph-api-allowed-hosts`) |
 
@@ -174,6 +175,8 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_DEV_VIEWER_TOKEN` | `config-api` dev server: a signed-in non-admin | `dev-viewer` |
 | `PS_DEV_API_DELAY_MS` | Local dev server and the browser tests that use it: every API answer arrives this many milliseconds late, as on a slow connection (the tests must pass with `150`) | 0 |
 | `CHROMIUM_PATH` | Browser tests, the copy-fit audit and the dev server's Download MP4: Chromium binary | Playwright's own |
+| `API_DELAY_MS` | The Templates page's browser test (`admin/test/library.e2e.mjs`): holds back every admin API answer by this many milliseconds, to show that no test depends on timing | `0` |
+| `PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` | Local promo browser test only, which sets it itself: lets Playwright answer the service worker's requests | `1` |
 | `FFMPEG_PATH` | The dev server's Download MP4 and `test/e2e/video.test.mjs`: ffmpeg binary (the cloud workers use `ffmpeg-static`) | `ffmpeg` on the `PATH`, else the npm build in `pharmacy-screen/tools/.ffmpeg/` (`tools/ffmpeg-bin.mjs`) |
 | `FFPROBE_PATH` | `test/e2e/video.test.mjs`: ffprobe binary, to check the MP4's format | `ffprobe` on the `PATH`, else the npm build in `pharmacy-screen/tools/.ffmpeg/` |
 | `FIRESTORE_EMULATOR_HOST` | Seed and Firestore adapter tests: use the emulator | None |
@@ -208,14 +211,18 @@ https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>
 
 A flag is on when present with any value except `0`, `false`, `no` or `off`.
 
+**`promo=local-promo`** is the reserved code of the Local promo campaign: it plays the location's highest-priority active local
+promo, or its branded Fallback when none is active. One URL for every location, playback duration 11 seconds
+([DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign").
+
 ### Admin page (`admin/`)
 
-Typed into the editor's link to open the **pharmacy view**: the editor locked to one pharmacy
-([USER-GUIDE.md](USER-GUIDE.md) → "Pharmacy view"). Example: `https://<site>/admin/?store=VIC-MP-002`.
+Typed into the editor's link to open one location's own page
+([USER-GUIDE.md](USER-GUIDE.md) → "Your display promotions"). Example: `https://<site>/admin/?store=VIC-MP-002`.
 
 | Parameter | Meaning |
 |---|---|
-| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that pharmacy's On your screens, with the editor locked to that pharmacy behind Manage templates; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
+| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that location's own page (Local promos, then Morning and Afternoon), locked to that pharmacy, with the editor behind Edit; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
 | `storeCode` | Same as `store`; `store` wins if both are set |
 
 Set by the identity provider when it sends a signer-in back to the editor (AWS, OIDC authorization code + PKCE);

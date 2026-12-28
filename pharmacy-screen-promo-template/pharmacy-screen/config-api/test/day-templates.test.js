@@ -48,9 +48,9 @@ test("a master edit reaches inheriting locations of its type; a location with it
   const xmas = ids.promotion("christmas"), ocean = ids.pharmacy("vic-mp-003"); // VIC-MP-004
   const dentist = await ok("POST", "/api/admin/pharmacies", { storeCode: "DEN-001", name: "Dentist", businessType: "dentist", colours: COLOURS });
   const own = { beats: [{ text: "Our own Christmas", dur: 5 }, { label: "L", text: "from us", dur: 2 }] };
-  await ok("PUT", `${PH}${ocean}/content/${xmas}`, own, "shop");
+  await ok("PUT", `${PH}${ocean}/content/${xmas}`, own);
   assert.deepEqual(lines((await screen("VIC-MP-004")).promotions.christmas)[0], "Merry Christmas, ${Suburb}", "still inherited");
-  await ok("PATCH", PH + ocean, { detached: { [xmas]: ["beats"] } }, "shop");
+  await ok("PATCH", PH + ocean, { detached: { [xmas]: ["beats"] } });
 
   const master = { beats: [{ text: "HQ says hello", dur: 4 }, { label: "", text: "bye", dur: 3 }] };
   await ok("PATCH", PROMOS + xmas, { master });
@@ -62,7 +62,7 @@ test("a master edit reaches inheriting locations of its type; a location with it
   assert.deepEqual((await screen("VIC-MP-001")).promotions.christmas.content, master);
   assert.equal(lines((await screen("VIC-MP-001")).promotions.easter)[0], "Happy Easter, ${Suburb}", "the other templates are separate");
   // Back to the master.
-  await ok("PATCH", PH + ocean, { detached: {} }, "shop");
+  await ok("PATCH", PH + ocean, { detached: {} });
   assert.deepEqual((await screen("VIC-MP-004")).promotions.christmas.content, master);
   assert.equal((await ok("GET", PH + dentist.id)).businessType, "dentist");
 });

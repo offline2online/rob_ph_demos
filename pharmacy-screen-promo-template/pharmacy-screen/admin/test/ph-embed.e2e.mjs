@@ -57,11 +57,8 @@ test('HQ Admin: lands on Templates with no sign-in prompt; a card opens the edit
 
 test('Retail Admin: locked to the user\'s own store; another store code is refused in the page and by the server', async () => {
   const { ctx, frame } = await host('as=store&store=VIC-MP-004');
-  // A store user lands on On your screens (REQUIREMENTS.md item 47); Manage templates opens Display Promotions.
-  assert.equal(await frame.$eval('#pageTitle', (e) => e.textContent), 'On your screens');
-  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'overview');
-  await frame.click('#ovManage');
-  await frame.waitForFunction(() => !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
+  // A store user lands on their own page (REQUIREMENTS.md item 52).
+  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'store');
   assert.equal(await frame.$eval('#pageTitle', (e) => e.textContent), 'Display Promotions');
   assert.equal(await frame.$eval('#toolbar', (e) => e.hidden), true);
   assert.deepEqual(await frame.evaluate(() => window.pharmacyAdmin.state.pharmacies.map((p) => p.storeCode)), ['VIC-MP-004']);
@@ -194,25 +191,21 @@ test('Copy experience URL: when the browser refuses to copy at all, the URL is s
   await ctx.close();
 });
 
-test('Retail Admin: a store user edits its own pharmacy\'s Sales Promos copy, and only its own', async () => {
+test('Retail Admin: a store user edits its own location\'s Morning, and only its own', async () => {
   const { ctx, frame } = await host('as=store&store=VIC-MP-004');
-  // From On your screens, where a store user lands: Manage templates opens the editor.
-  await frame.click('#ovManage');
-  await frame.waitForFunction(() => !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
-  // Sales Promos is the first tab and opens selected; no promotion settings and no scene timings for a store user.
-  assert.equal(await frame.getAttribute('#dpTabs button[data-dp="seed-promotion-sale"]', 'aria-selected'), 'true');
-  assert.equal(await frame.isHidden('#promoMeta'), true);
-  assert.equal(await frame.isHidden('#sl1dur'), true);
-  await frame.fill('#slVal', '20');
-  await frame.fill('#slB0', 'SWISSE');
+  await frame.click('.st-card:has(h3:text-is("Morning")) .pf-dots');
+  await frame.click('.st-card:has(h3:text-is("Morning")) [data-act=edit]');
+  await frame.click('.inh[data-sec=greeting] .inh-act');
+  await frame.fill('#dit', 'Only at Ocean Grove');
   await frame.evaluate(() => window.pharmacyAdmin.flush());
   await frame.waitForFunction(() => !window.pharmacyAdmin.pending());
   const [idToken] = [...dev.sessions.entries()].find(([, a]) => a.stores.includes('VIC-MP-004'));
   const call = (method, path, body) => fetch(dev.base + path, { method, headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const mine = await (await call('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-003')).json();
-  assert.deepEqual([mine.content['seed-promotion-sale'].sale.value, mine.content['seed-promotion-sale'].sale.brands[0]], [20, 'SWISSE']);
-  // Another pharmacy's copy, and the promotion itself, stay out of reach.
-  assert.equal((await call('PUT', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001/content/seed-promotion-sale', { sale: { value: 5 } })).status, 403);
-  assert.equal((await call('DELETE', '/api/admin/promotions/seed-promotion-sale')).status, 403);
+  assert.equal(mine.content['seed-promotion-morning'].introTitle, 'Only at Ocean Grove');
+  // Another location's, another head office template, and the promotion itself stay out of reach.
+  assert.equal((await call('PUT', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001/content/seed-promotion-morning', { introTitle: 'x' })).status, 403);
+  for (const id of ['sale', 'closed', 'christmas']) assert.equal((await call('PUT', `/api/admin/pharmacies/seed-pharmacy-vic-mp-003/content/seed-promotion-${id}`, {})).status, 403, id);
+  assert.equal((await call('DELETE', '/api/admin/promotions/seed-promotion-morning')).status, 403);
   await ctx.close();
 });

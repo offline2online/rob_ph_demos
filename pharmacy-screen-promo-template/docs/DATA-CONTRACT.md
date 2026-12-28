@@ -137,7 +137,7 @@ for adding a pharmacy from its device ID) and the test site's Beaumaris device
 
 A promotion is shared by every pharmacy: a name, a promo ID (the `promo=` value) and a template. Promo IDs
 are 1–40 lower-case letters, digits and hyphens, unique across promotions, and **fixed once created** (`409
-promo-id-fixed`): campaign URLs carry them. `local-promo` is reserved (`409 reserved-promo-id`). The screen plays exactly
+promo-id-fixed`): campaign URLs carry them. The screen plays exactly
 the promotion `promo=` names; an unknown ID shows "Promotion not found", never another promotion.
 
 | Promo ID | Name | Template | Plays |
@@ -157,17 +157,14 @@ the transition adds 0.65 s) and `footer` (`{custom: true, line1, line2}` only wh
 The config API refuses a bad value (400). `sale` belongs to no master section: a pharmacy's own copy, once saved,
 always wins, and the promotion's master supplies the copy of a pharmacy that has none (seeded: the Big Brand Sale).
 
+`local-promo` is reserved (409 `reserved-promo-id`). It is not a promotion: it plays the location's highest-priority active
+local promo ([A location's own templates](#a-locations-own-templates-owntemplates)), else its Fallback.
+
 Admins can add more (Admin → Templates → New template or Duplicate). One made as a copy carries `basedOn`, the code of the
 template it was first copied from, set by the server only: it is what lets a copy of Sales Promos or a day template use that
-reserved design under its own code. The ten in the table can't be deleted (`409 builtin-promotion`). Which promotion plays when is scheduled in Personalisation Hub
-Core, not here. The **Fallback** (the pharmacy's brand colours, logo and name, "Thank you, ${Suburb}, for supporting your
-local pharmacy", exactly 7 s) has no promo ID: a screen shows it when a location's own schedules leave nothing to play. A
-promotion can carry a **Schedule**: No schedule (the default, nothing stored) or Annual, a start
-and an end date (`"MM-DD"`, inclusive) that repeat every year. The dates are saved with the promotion and published
-in its screen config (`schedule`) for scheduling; the screen itself still plays whatever promotion `promo=` names. The
-editor no longer sets one (28 Dec 2026); the API still takes it.
-Any promotion other than the defaults can also have a location's own **schedules**, which the screen does follow:
-[SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md).
+reserved design under its own code. The ten in the table can't be deleted (`409 builtin-promotion`). Personalisation Hub Core schedules every promotion; nothing here stores or
+publishes a schedule. The **Fallback** (the pharmacy's brand colours, logo and name, "Thank you, ${Suburb}, for supporting your
+local pharmacy", exactly 7 s) has no promo ID: a screen shows it when `promo=local-promo` has no active local promo.
 
 The screen plays the promotion once through and then holds its last scene (a day template: its last beat)
 until the player loads its next campaign, so the campaign's playback duration only needs to cover one play-through
@@ -346,42 +343,38 @@ Active / Inactive (REQUIREMENTS.md item 37): a pharmacy's optional
 `"promotionStates": { "<promotion id>": { "active": false, "since": "2026-12-04T01:15:00.000Z", "by": "ph-store-1" } }`
 records which of its own promotions it says are running on its screens, as it last set them (`since`: when, `by`: who).
 It is written only by `PUT /api/admin/pharmacies/{id}/promotions/{promotionId}/state` with `{"active": true|false}`
-(store users for their own pharmacy; a pharmacy write never changes it) and every change is in the audit log with
+(administrators only; a pharmacy write never changes it) and every change is in the audit log with
 `promotionState: {before, after}`. A promotion with no entry is Active, except one with `"startsInactive": true` (every
 promotion an administrator creates over the API; the seeded launch promotions don't have it), which is Inactive until
-the pharmacy switches it on. Only Sales Promos, Morning, Afternoon and promotions on their templates have a switch in the
-editor and on On your screens; an entry for Closed or a day template is ignored.
-Nothing reads screens or schedules for it, and it is not published to a screen.
+it is switched on. No page shows or changes it since
+28 Dec 2026 (REQUIREMENTS.md items 51 and 52), and it is not published to a screen: Personalisation Hub Core decides what plays.
 
 Tokens set by hand: a pharmacy's optional `"tokens": { "<token name>": "<text>" }` (section 3, "Set by hand");
 blank values are dropped and the field is left out when none are set. The published screen config carries it
 as it is.
 
-Promotion: `{ "name", "promoId", "templateId", "schedule"?, "master"?, "typeMasters"?, "basedOn"? }`, where `schedule` is `{ "type": "none" }`
-(the default; nothing is stored) or `{ "type": "annual", "from": "MM-DD", "to": "MM-DD" }`. Custom template: `{ "name", "kind", "basedOn", "html", "css",
+Promotion: `{ "name", "promoId", "templateId", "master"?, "typeMasters"?, "basedOn"? }`. Custom template: `{ "name", "kind", "basedOn", "html", "css",
 "backgrounds": { "portrait", "landscape" } }`. Service (library slot): `{ "label", "icon", "category",
 "headline", "accent", "line1", "line2", "offeredBy": [store codes] }`.
 
-### Schedules (`scheduleSets`)
-
-A location's schedules for one template, one record per pharmacy and template (id `<pharmacy id>__<template id>`):
-`{ "pharmacyId", "storeCode", "templateId", "managedBy": "app" | "ph-core", "schedules": [...] }`. The schedule object, its
-rules and its endpoints are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md). Deleting the pharmacy or the promotion deletes
-them. `phCoreMockSchedules` holds the mock Personalisation Hub Core provider's copy and is empty unless it is on.
-
 ### A location's own templates (`ownTemplates`)
 
-The templates a location makes itself (REQUIREMENTS.md item 48), one record per pharmacy (id = the pharmacy's id), read
-and written only by the config API. They are drafts: nothing here is in the published screen config.
+The templates a location makes itself, its local promos (REQUIREMENTS.md items 48 and 50), one record per pharmacy (id = the
+pharmacy's id), read and written only by the config API. The published screen config carries one of them at most: the first
+active one, as `localPromo`, written in the same transaction as the change.
 
 ```json
 {
   "templates": [{
-    "id": "9f…", "version": 3, "name": "Summer smiles", "createdAt": "…", "createdBy": "…", "updatedAt": "…", "updatedBy": "…",
+    "id": "9f…", "version": 3, "name": "Summer smiles", "active": true, "createdAt": "…", "createdBy": "…", "updatedAt": "…", "updatedBy": "…",
     "design": {
       "schemaVersion": 1, "layout": "image-headline", "layoutVersion": 1, "showLogo": true,
       "images": { "portrait": { "imageId": "4c…", "crop": { "x": 0.1, "y": 0, "w": 0.6, "h": 1 } }, "landscape": null },
-      "text": { "headline": { "text": "Smile, ${Suburb}" }, "offer": { "text": "Book today" }, "smallPrint": { "text": "" } }
+      "text": {
+        "headline": { "text": "Smile, ${Suburb}", "effect": "typewriter", "order": 2 },
+        "offer": { "text": "Book today", "effect": "fade", "order": 1 },
+        "smallPrint": { "text": "", "effect": "none", "order": 3 }
+      }
     }
   }],
   "media": { "4c…": { "path": "pharmacyScreen/media/own/<pharmacy id>/4c….jpg", "url": "…", "contentType": "image/jpeg", "width": 3840, "height": 2560, "at": "…" } }
@@ -393,7 +386,12 @@ and written only by the config API. They are drafts: nothing here is in the publ
 | `full-image` | required | none; `showLogo` can be false (always true on the others) |
 | `image-headline` | required | `headline` (120) and `offer` (100) required, `smallPrint` (240) |
 | `service-spotlight` | optional | `headline` (120) required, `accent` (120), `line1`, `line2` (160); and `service: {id, icon, label}`, a library service of the location's business type (one already there stays if it leaves the library or the type changes) |
+| `sales-promo` | none | none; `sale: {headline1, headline2, brands [1-6], lead, value 1-99, suffix, caption, endDate "YYYY-MM-DD", panelLabel, footer? {custom: true, line1, line2}}`, as a pharmacy's `content.sale` above but with no scene seconds and no `brandDetails`. `headline1`, a brand, `value` and `endDate` are required; longest: headlines 24, `lead` and `suffix` 16, `caption` 80, `panelLabel` 30, a brand 30, a footer line 60. It is drawn by the Sales Promos design; the end date is wording only |
 
+- **Priority** is the order of `templates`, the first highest, so it has no ties and no gaps. It is not stored as a number; the
+  API answers it as `priority` (1, 2, 3…). **`active`** is `false` on a new one or a copy, which goes last; missing (saved
+  before local promos) is `false`. Switching or moving a template leaves its `version` alone, so an open form can still be saved.
+- **No schedules**: Personalisation Hub Core decides when `promo=local-promo` plays.
 - **Versioned**: `schemaVersion` is the shape of `design`, `layoutVersion` the layout's own. Each text block is an object, so
   a block can gain settings later; a new layout is a new `layout` id. Saved templates are never rewritten for either. A
   template's `layout` cannot be changed.
@@ -401,6 +399,10 @@ and written only by the config API. They are drafts: nothing here is in the publ
   image can be reframed. With one image only, the other orientation shows it whole over a blurred copy.
 - **Text** is plain: it is escaped when drawn, and line breaks become spaces. Tokens as in section 3; one with no value shows
   as nothing.
+- **`effect`** is how a text block comes on: `none`, `fade`, `slide`, `pop` or `typewriter`; missing or anything else is `fade`.
+  **`order`** is its place, stored as 1, 2, 3… over the layout's blocks; missing, not a number or repeated, the layout's order
+  decides. There are no timings in the data: the screen works them out (`js/own-templates.js` `effectTiming`), all copy on
+  within 3 seconds. Designs saved before effects have neither and read as Fade in the layout's order.
 - **Every template plays 10 seconds.** At most 20 per location (409 `too-many-templates`).
 - **Images** in `media` that no saved template uses are removed: at once when replaced or when the last template using them is
   deleted, after a day (or beyond 40) when they were uploaded and never saved. Deleting the pharmacy deletes them all.
@@ -410,6 +412,8 @@ and written only by the config API. They are drafts: nothing here is in the publ
 | GET, POST | `/api/admin/pharmacies/{id}/templates` | `{limit, seconds, layouts, templates}` / create `{name, design}` |
 | GET, PATCH, DELETE | `…/templates/{templateId}` | read / `{name}`, `{design}` or both / delete; `If-Match` with its version |
 | POST | `…/templates/{templateId}/duplicate` | a copy named "… (copy)" |
+| PUT | `…/templates/{templateId}/state` | `{active: true \| false}` → the template. 409 `template-incomplete` when something its layout needs is missing. The same state again changes nothing |
+| PUT | `/api/admin/pharmacies/{id}/template-order` | `{order: [every template id, highest priority first]}`, one atomic write → as GET. 409 `order-out-of-date` when it is not exactly the location's templates |
 | POST | `/api/admin/pharmacies/{id}/template-images` | the image's bytes, at most 4 MB → `201 {imageId, url, width, height}` |
 
 Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
@@ -461,11 +465,10 @@ as every write that affects it, copied field by field (`config-api/src/publish.j
 }
 ```
 
-`tokens` is present only when the pharmacy has set a token by hand. A promotion's `schedule`
-(`{ "type": "annual", "from": "MM-DD", "to": "MM-DD" }`) is present only when it has an annual schedule.
-Its `schedules` (`[{id, mode, timeRange, start, end, repeat}]`) are this location's own, present only when it has some and this
-app manages them; `schedulesManagedBy: "ph-core"` stands in their place when Personalisation Hub Core does
-([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → On the screen).
+`tokens` is present only when the pharmacy has set a token by hand. No schedule is ever published.
+`localPromo` (`{id, design}`, the design as above with each image's `url`, `width` and `height`) is the location's
+highest-priority active local promo, which `promo=local-promo` plays; left out when none is active. Its name, its priority and
+the location's other templates are never published.
 
 ### Logged history (brand campaigns, enquiries and sales until 28 Dec 2026)
 
@@ -732,6 +735,7 @@ the config API's role may use the key only with that encryption context, so it c
 | PH does not know the device | `404 DEVICE_NOT_FOUND` | "Screen not set up" in the brand panel, with the device ID at the bottom (register the device in PH) |
 | The store has no config (no pharmacy with that store code) | `/api/screens/{code}` 404 | "Screen not set up" ("Store VIC-MP-00X has no screen content yet.") |
 | `promo=` names no promotion | | "Promotion not found" |
+| `promo=local-promo` and the location has no active local promo | config without `localPromo` | The location's branded Fallback |
 | Every server fails and nothing is cached | `502 UPSTREAM_UNAVAILABLE`, network errors | "Screen data could not load" with a red "Offline · retrying" badge; it keeps polling |
 | Every server fails but the screen has data | | The last good screen, unchanged (kept in memory and `localStorage`); the debug panel shows the failures |
 | No token saved | `503 NOT_CONFIGURED` | "Screen data could not load" (or the last good screen) |
@@ -758,7 +762,9 @@ the config API's role may use the key only with that encryption context, so it c
 
 ### Config API errors (`{ "error": { "code", "message" } }`)
 
-The schedule endpoints' errors are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Validation and errors.
+409 `template-incomplete` / `order-out-of-date` are a location's own templates' (section 4); 409 `reserved-promo-id` is a
+promotion given the code `local-promo`.
+403 `forbidden` also answers a store user who changes any head office template but Morning and Afternoon.
 
 400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` (built-in templates), 404
 `not-found` / `unknown-promo`, 405, 410 `retired` (logging and brand campaign

@@ -11,7 +11,7 @@
 const { BUILTIN_BY_ID, builtInFor } = require("./builtins");
 const { effectiveContent } = require("./inherit");
 const { masterFor, typeIdOf, typeOf, fallbackCopy, DEFAULT_TYPE } = require("./business-types");
-const { PH_CORE, canHaveSchedules, publicSchedule } = require("./schedules/contract");
+const { localPromoOf } = require("./own-templates");
 
 const PUBLISHED_SCHEMA_VERSION = 1;
 
@@ -52,20 +52,15 @@ function fallbackOf(pharmacy) {
   return typeIdOf(pharmacy) === DEFAULT_TYPE ? {} : { fallback: fallbackCopy(pharmacy) };
 }
 
-// This pharmacy's schedules for a promotion (docs/SCHEDULE-CONTRACT.md), which the screen follows (js/schedule.js):
-// left out when there are none (it then plays whenever its campaign does). Schedules Personalisation Hub Core manages
-// are not sent: PH Core restricts its own campaign, so the screen must not do it a second time from a copy.
-function schedulesOf(p, set) {
-  if (!set || !canHaveSchedules(p)) return {};
-  if (set.managedBy === PH_CORE) return { schedulesManagedBy: PH_CORE };
-  return set.schedules && set.schedules.length ? { schedules: set.schedules.map(publicSchedule) } : {};
-}
-
 // pharmacy: a stored pharmacy record (with id); promotions: every promotion
 // (with id); templates: every custom template (with id). Returns the public
-// document for pharmacy.storeCode. scheduleSets: this pharmacy's own schedules,
-// one record per template (src/schedules/).
-function buildScreenConfig(pharmacy, promotions, templates, publishedAt, scheduleSets = []) {
+// document for pharmacy.storeCode. own: the record of the
+// templates it made itself (src/own-templates.js); of those only the one its
+// screens play is published, as localPromo {id, design}, left out when none is
+// active. No schedule is published: Personalisation Hub Core decides when each
+// campaign plays.
+function buildScreenConfig(pharmacy, promotions, templates, publishedAt, own = null) {
+  const localPromo = localPromoOf(own);
   const templatesById = new Map(templates.map((t) => [t.id, t]));
   const content = pharmacy.content || {};
   const detached = pharmacy.detached || {};
@@ -79,10 +74,6 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt, schedul
       promoId: p.promoId,
       name: p.name,
       template: resolveTemplate(p.templateId, templatesById),
-      // An annual schedule ({type, from, to}, "MM-DD", inclusive) when the
-      // promotion has one; left out for no schedule (the default).
-      ...(p.schedule && p.schedule.type === "annual" ? { schedule: { type: "annual", from: p.schedule.from, to: p.schedule.to } } : {}),
-      ...schedulesOf(p, scheduleSets.find((x) => x.templateId === p.id)),
       // The master template's sections, except those this pharmacy manages
       // itself (src/inherit.js); the pharmacy's own content when the
       // promotion has no master. The master is the one of the pharmacy's
@@ -102,6 +93,7 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt, schedul
     ...(tokensOf(pharmacy) ? { tokens: tokensOf(pharmacy) } : {}),
     ...fallbackOf(pharmacy),
     promotions: promos,
+    ...(localPromo ? { localPromo } : {}),
     publishedAt,
   };
 }

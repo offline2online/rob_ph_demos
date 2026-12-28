@@ -24,7 +24,6 @@
 //   PS_SECRET_STORE      "gcp-kms" (default) or "local" (emulator only): what encrypts the Transaction API token
 //   PS_TOKEN_KMS_KEY     the Cloud KMS key that wraps the Transaction API token's data key (the same key as the PH
 //                        API token's, PH_TOKEN_KMS_KEY; a different purpose string keeps the two apart)
-//   PS_PH_CORE_SCHEDULES  "mock": the mock PH Core schedule provider (src/schedules/); off by default
 //   PS_TRANSACTION_API_DEFAULT_BASE_URL  the PH instance's address, the Transaction API address until an admin saves one
 //   PS_TRANSACTION_API_ALLOWED_HOSTS     hosts an admin may save as that address (default: the default's host only)
 //
@@ -88,7 +87,6 @@ function getHandler() {
         .taskQueue(`locations/${REGION}/functions/${VIDEO_WORKER}`)
         .enqueue({ jobId }, { dispatchDeadlineSeconds: WORKER_SECONDS }),
     },
-    phCoreSchedules: env.PS_PH_CORE_SCHEDULES || "",
     // The PH Transaction API: its token is decrypted only here, in memory, to send (src/transaction-api.js).
     transactionApi: {
       secretStore: secretStoreFromEnv(env),

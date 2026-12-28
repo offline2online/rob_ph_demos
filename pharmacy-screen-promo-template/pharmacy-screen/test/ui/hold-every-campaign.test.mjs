@@ -22,13 +22,11 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const CONFIG = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures/config.json'), 'utf8'));
 
 const DAYS = ['christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day'];
-// `off`: a promotion its location's schedule keeps off, so there is nothing to play and the Fallback shows.
-const OFF = [{ id: 's', mode: 'all-day', timeRange: null, start: { date: '2020-01-01', time: '00:00' }, end: { date: '2020-01-02', time: '00:00' }, repeat: 'daily' }];
-const MOCK = JSON.stringify({ ...CONFIG, promotions: [...CONFIG.promotions, { id: 'off', name: 'Off', template: 't_scenes', schedules: OFF }] });
+const MOCK = JSON.stringify(CONFIG);
 const CASES = [
   ...['morning', 'afternoon', 'closed', 'custom-demo'].map((p) => ({ name: p, query: `promo=${p}&now=wed-12:00` })),
   ...DAYS.map((code) => ({ name: code, occasion: code, query: `promo=${code}&date=2026-07-01` })),
-  { name: 'fallback', occasion: 'fallback', query: 'promo=off' },
+  { name: 'fallback', occasion: 'fallback', query: 'promo=local-promo' }, // no local promo is active,
 ];
 
 let server, browser, base;
