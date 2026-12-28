@@ -19,6 +19,7 @@
 //   flowStage(item)     the stage a ticket is in now (from cardState)
 //   nextStages(item)    what the trigger writes, or null
 //   flowOf(item)        one ticket: its spans, what each waited on, its totals
+//   sliceFlow(members)  the slices of one ticket, measured as one
 //   flowReport(items)   a project's or the board's: the flow page, get_flow_metrics,
 //                       get_pipeline_health and scripts/flow-report.js
 //
@@ -242,6 +243,7 @@ function stagesFromHistory(item, now = Date.now()) {
 
 // ── One ticket ────────────────────────────────────────────────────────────
 const isComplex = (item, stages) => {
+  if (item && item.slices) return true; // only a complex ticket is cut into slices
   const first = (stages || []).find((s) => s.model);
   const model = first ? first.model : item && item.modelEscalatedAt ? "standard" : modelNow(item || {});
   return model === "advanced" || model === "fable";
@@ -276,6 +278,7 @@ function flowOf(item, now = Date.now()) {
     spans, complex: isComplex(item, list), estimated: spans.some((s) => s.estimated),
     created, readyForDev, built: done ? spans[built].from : null, deployed: deployed ? deployed.from : null,
     buildMs: done ? sum(making, () => true) : null,
+    soFarMs: start >= 0 && !done ? sum(spans.slice(start), (s) => !NOT_BUILD.has(s.stage)) : null,
     reworkMs: done ? sum(making, (s) => s.rework || s.stage === "checking") : null,
     queueMs: done ? sum(making, (s) => QUEUE.has(s.stage) && !s.rework) : null,
     leadMs: deployed && created ? Math.max(0, deployed.from - created) : null,
@@ -283,6 +286,42 @@ function flowOf(item, now = Date.now()) {
     waitPersonMs: sum(spans, (s) => s.on === "person"), waitAutomationMs: sum(spans, (s) => s.on === "automation"), workMs: sum(spans, (s) => s.on === "build"),
     longest: done ? longestPart(item, making) : null,
   };
+}
+
+// ── The slices of one ticket ──────────────────────────────────────────────
+// A complex ticket is cut into slices that build at the same time (functions/ownership.js
+// → planSlices; backlogItems.sliceGroup). They are measured as the one ticket they were:
+// from the first one's Ready for Dev to the last one's Ready for Testing. At any moment the
+// group is in the stage of the slice furthest from done, one being worked on first.
+const FURTHEST_FIRST = ["building", "landing", "starting", "queued", "held", "answer", "sent-back", "scheduled", "backlog", "checking", "testing", "approved", "deployed", "closed"];
+// → one item with the merged stages, for flowOf. A slice that was closed without
+// shipping no longer counts, unless they all were.
+function mergeSlices(members, now = Date.now()) {
+  const each = members.map((item) => ({ item, list: storedStages(item).length ? storedStages(item) : stagesFromHistory(item, now) })).filter((m) => m.list.length);
+  const open = each.filter((m) => m.list[m.list.length - 1].stage !== "closed");
+  const live = open.length ? open : each;
+  const stages = [];
+  for (const t of [...new Set(live.flatMap((m) => m.list.map((s) => toMillis(s.at))))].sort((a, b) => a - b)) {
+    const at_ = live.map((m) => m.list.filter((s) => toMillis(s.at) <= t).pop()).filter(Boolean);
+    const lead = at_.sort((a, b) => FURTHEST_FIRST.indexOf(a.stage) - FURTHEST_FIRST.indexOf(b.stage))[0];
+    const last = stages[stages.length - 1];
+    if (!last || last.stage !== lead.stage || (last.cause || "") !== (lead.cause || "")) stages.push({ ...lead, at: new Date(t).toISOString() });
+  }
+  const first = members.find((i) => i.id === i.sliceGroup.id) || members[0];
+  const all = (field) => members.flatMap((i) => (Array.isArray(i[field]) ? i[field] : []));
+  const counted = members.some((i) => i.sendBacks != null || i.countedSendBacks != null);
+  return {
+    id: first.id, projectId: first.projectId, title: first.sliceGroup.title || first.title || "", slices: members.length, stages, notes: all("notes"),
+    createdAt: new Date(Math.min(...members.map((i) => toMillis(i.createdAt) || now))).toISOString(),
+    ...(counted ? { sendBacks: all("sendBacks"), countedSendBacks: members.reduce((n, i) => n + (Number(i.countedSendBacks) || 0), 0) } : {}),
+  };
+}
+const sliceFlow = (members, now = Date.now()) => flowOf(mergeSlices(members, now), now);
+// Every ticket once: the slices of one ticket become the ticket they were.
+function wholeTickets(items, now) {
+  const groups = new Map();
+  for (const i of items) if (i.sliceGroup && i.sliceGroup.id) groups.set(i.sliceGroup.id, [...(groups.get(i.sliceGroup.id) || []), i]);
+  return [...items.filter((i) => !(i.sliceGroup && i.sliceGroup.id)), ...[...groups.values()].map((members) => mergeSlices(members, now))];
 }
 
 const PART_LABELS = { building: "Long build", starting: "Waiting for a session to start", queued: "Queued behind another ticket", held: "Held", "not-started": "Held: build sessions did not start", landing: "Landing on the release", checking: "Tests and review" };
@@ -360,7 +399,7 @@ function missedTarget(built) {
   return over.map(({ item, flow }) => {
     const why = flow.longest || { key: null, label: "Not known", ms: null };
     return {
-      id: item.id, title: item.title || "", projectId: item.projectId || "", complex: flow.complex,
+      id: item.id, title: item.title || "", projectId: item.projectId || "", complex: flow.complex, ...(item.slices ? { slices: item.slices } : {}),
       minutes: mins(flow.buildMs), builtAt: flow.built,
       why: why.label, whyKey: why.key, whyMinutes: mins(why.ms), estimated: flow.estimated,
     };
@@ -395,8 +434,9 @@ function trendOf(rows, logs, now, weeks) {
 // days, the same window as the rework by cause. `items`: every ticket that changed
 // stage in the last `weeks`, archived ones included, and every one in OPEN_STATUSES.
 function flowReport(items, { now = Date.now(), weeks = TREND_WEEKS } = {}) {
-  const rows = (items || []).filter(Boolean).map((item) => ({ item, flow: flowOf(item, now), sentBack: sentBack(item) }));
-  const logs = rows.map((r) => (Array.isArray(r.item.sendBacks) ? r.item.sendBacks : []));
+  const tickets = (items || []).filter(Boolean);
+  const rows = wholeTickets(tickets, now).map((item) => ({ item, flow: flowOf(item, now), sentBack: sentBack(item) }));
+  const logs = tickets.map((item) => (Array.isArray(item.sendBacks) ? item.sendBacks : []));
   const since = now - WEEK_MS;
   const week = weekOf(rows, now);
   const stages = stageHours(rows, since, now);
@@ -436,4 +476,4 @@ function flowOut(item, now = Date.now()) {
   };
 }
 
-module.exports = { TARGET_MINUTES, FIRST_PASS_TARGETS, STAGES_KEPT, WEEK_MS, TREND_WEEKS, STAGES, STATE_STAGE, WAIT_LABELS, OPEN_STATUSES, flowStage, nextStages, stagesFromHistory, isComplex, flowOf, percentile, flowReport, flowSummary, reportOut, flowOut };
+module.exports = { TARGET_MINUTES, FIRST_PASS_TARGETS, STAGES_KEPT, WEEK_MS, TREND_WEEKS, STAGES, STATE_STAGE, WAIT_LABELS, OPEN_STATUSES, flowStage, nextStages, stagesFromHistory, isComplex, flowOf, mergeSlices, sliceFlow, percentile, flowReport, flowSummary, reportOut, flowOut };

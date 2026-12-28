@@ -123,6 +123,26 @@ function mergeDependsOn(existingIds, existingSource, intakeIds) {
   return { ids: uniq(existing.concat(found)).slice(0, MAX_DEPENDENCIES), source: existingSource || "build" };
 }
 
+// ── 1b. The slices of one ticket (functions/ownership.js → planSlices) ───────
+
+// Waiting for a ticket that was cut into slices is waiting for all of them. Its id
+// is the first slice's; a slice never waits for its own group this way.
+function withSlices(ids, get, selfId = null) {
+  return uniq((ids || []).flatMap((id) => {
+    const g = (get(id) || {}).sliceGroup;
+    return g && g.id === id && Array.isArray(g.itemIds) && !g.itemIds.includes(selfId) ? [id, ...g.itemIds] : [id];
+  })).slice(0, MAX_DEPENDENCIES);
+}
+// Sending one slice to build sends the group: the others nobody has sent yet go with
+// it. One already sent, held, stopped, blocked or waiting for its own time is left be.
+function withUnsentSlices(ids, backlog) {
+  const all = new Map((backlog || []).map((i) => [i.id, i]));
+  const unsent = (i) => i && (i.status || "backlog") === "backlog" && !(i.blocked && i.blocked.reason) && !i.lastFire && !i.buildAttemptId && !i.patchReady
+    && !i.usageLimit && !i.startHold && !i.startRetryAt && !i.rebuildRequestedAt && !i.scheduledBuildAt && !(i.queuedAfter && (i.queuedAfter.requested || !i.queuedAfter.crossProject));
+  const mates = (id) => { const i = all.get(id); return i && i.sliceGroup && unsent({ ...i, scheduledBuildAt: null }) ? (i.sliceGroup.itemIds || []).filter((x) => unsent(all.get(x))) : []; };
+  return uniq((ids || []).flatMap((id) => [id, ...mates(id)]));
+}
+
 // ── 2. Cycles ────────────────────────────────────────────────────────────────
 
 // Would `startId` depending on `depIds` close a loop? `depsOf(id)` returns the
@@ -222,6 +242,10 @@ function fileKey(p) {
 // The keys a ticket shares a lane on: its groom areas, and the file paths,
 // named functions and quoted spec sections in its Outcome and Spec reference.
 function laneKeysOf(item) {
+  // A slice (functions/ownership.js → planSlices) was cut so that it shares no file
+  // with the others: only its own items count, not the lines and spec sections each
+  // slice repeats, or the group would build three at a time.
+  if (item && item.sliceGroup && Array.isArray(item.sliceGroup.laneKeys)) return item.sliceGroup.laneKeys.slice();
   const keys = new Set();
   for (const a of (Array.isArray(item && item.groomAreas) ? item.groomAreas : [])) {
     const k = String(a || "").trim().toLowerCase();
@@ -521,7 +545,7 @@ function cycleBlock(path, titleOf, nowIso = new Date().toISOString()) {
 module.exports = {
   MAX_DEPENDENCIES, DEPENDENCY_REASON, BUILD_ORDER_SETTER, CYCLE_SETTER, DEPENDENCY_SOURCES, OPEN_STATUSES, SATISFIED_STATUSES, QUEUE_MAX_WAIT_MS, LANE_WIDTH,
   looksLikeItemId, dependencySection, findDependencyReferences, mergeDependsOn,
-  findCycle, cycleMessage, validateDependsOn,
+  findCycle, cycleMessage, validateDependsOn, withSlices, withUnsentSlices,
   laneKeysOf, lanesOf, laneOrder,
   planBuildOrder, buildOrderSummary, heldBlock, landedDependencies, builtOnBlock,
   queueReleasePlan, crossProjectHold, crossProjectPlace, wholeMark, leftBacklog, dependencyWaitPlan, cycleBlock, toMillis,

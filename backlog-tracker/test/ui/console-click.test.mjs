@@ -1250,6 +1250,68 @@ const scenarios = [
     },
   },
   {
+    name: "Slices of a complex ticket: one group with one time on the board, and counted once on the Flow page",
+    seed: () => {
+      const s = only("b1");
+      const now = Date.now(), ago = (min) => new Date(now - min * 60000).toISOString(), st = (stage, min, more) => ({ stage, at: ago(min), ...more });
+      const ids = ["g1", "g2", "g3"];
+      const slice = (n, title, status, stages, more) => ({ projectId: PID, title, desc: "x", type: "feature", category: "HQ Admin", status, createdAt: t(T0 + 10 + n), updatedAt: t(T0 + 10 + n), stages: [st("backlog", 60), ...stages], sliceGroup: { id: "g1", title: "Quicker console", slice: n, of: 3, itemIds: ids }, ...more });
+      Object.assign(s.docs.backlogItems, {
+        g1: slice(1, "Quicker console", "ready-for-testing", [st("starting", 50), st("building", 49), st("testing", 20)], { deployCommit: "aaa1", testVersion: "1.0.2" }),
+        g2: slice(2, "Quicker console (slice 2 of 3: the list)", "ready-for-testing", [st("starting", 50), st("building", 49), st("testing", 12)], { deployCommit: "aaa2", testVersion: "1.0.3" }),
+        g3: slice(3, "Quicker console (slice 3 of 3: the page)", "backlog", [st("held", 50)], { dependsOnItemIds: ["g1"], dependsOnSource: "build" }),
+      });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.page.waitForFunction(() => document.querySelectorAll('.card-group[data-group-key="slices:g1"]').length === 2, null, { timeout: 8000 });
+      const groups = await c.page.evaluate(() => [...document.querySelectorAll('.card-group[data-group-key="slices:g1"]')].map((g) => ({ head: g.querySelector(".card-group-head").textContent.replace(/\s+/g, " ").trim(), title: g.querySelector(".card-group-head").title, cards: [...g.querySelectorAll(".card")].map((x) => x.dataset.id), chips: [...g.querySelectorAll(".order-chip-slice .order-chip-label")].map((x) => x.textContent), fits: g.scrollWidth <= g.clientWidth + 1, label: g.querySelector(".card-group-label").clientWidth })));
+      c.at("the slices are bracketed with one time", '.card-group[data-group-key="slices:g1"]');
+      assert.deepStrictEqual(groups.map((g) => g.cards.sort()), [["g3"], ["g1", "g2"]]);
+      assert.deepStrictEqual(groups.flatMap((g) => g.chips).sort(), ["Slice 1 of 3", "Slice 2 of 3", "Slice 3 of 3"]);
+      for (const g of groups) { assert.match(g.head, /3 slices · Quicker console\s?(?:49|50) min so far$/); assert.match(g.title, /3\. Quicker console \(slice 3 of 3: the page\): Backlog/); assert.ok(g.fits, "the head stays inside its column"); assert.ok(g.label >= 90, `the title keeps room to be read (${g.label}px)`); }
+      // Wider system fonts than this machine's (a CI runner's DejaVu Sans) must not push the time out of the column.
+      c.at("the head fits its column in a wide system font", ".card-group-head-slices");
+      const wide = await c.page.evaluate(() => {
+        const heads = [...document.querySelectorAll(".card-group-head-slices")];
+        heads.forEach((h) => { h.style.fontFamily = '"DejaVu Sans", Verdana, sans-serif'; h.style.fontSize = "13px"; });
+        const over = heads.map((h) => h.scrollWidth - h.clientWidth);
+        heads.forEach((h) => h.removeAttribute("style"));
+        return over;
+      });
+      assert.ok(wide.every((px) => px <= 1), `the head runs out of its column by ${wide.join(" and ")}px`);
+      assert.strictEqual(await c.page.locator('.card-group .card[data-id="b1"]').count(), 0, "no other ticket is in it");
+      if (process.env.SHOTS) { await c.page.locator('.card-group[data-group-key="slices:g1"]').last().scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/slices-${c.width}.png` }); }
+      // One slice is still being built: nothing on the Flow page yet.
+      c.at("the Flow page does not count the group yet", "#flow-body");
+      await c.page.evaluate(async () => { location.hash = "#flow"; });
+      await c.waitText("#flow-body", "Median build");
+      const built = () => c.page.evaluate(() => [...document.querySelectorAll(".flow-groups tbody tr")].map((r) => [...r.children].slice(0, 3).map((x) => x.innerText.trim())));
+      assert.deepStrictEqual((await built()).map((r) => r.slice(0, 2)), [["Standard", "0"], ["Complex", "0"], ["All", "0"]], "not built until every slice is");
+      assert.deepStrictEqual(await c.writes(), [], "read-only");
+    },
+  },
+  {
+    name: "Flow: slices that are all in Ready for Testing are one complex ticket with one time",
+    seed: () => {
+      const s = only("b1");
+      const now = Date.now(), ago = (min) => new Date(now - min * 60000).toISOString(), st = (stage, min) => ({ stage, at: ago(min) });
+      const slice = (n, ready) => ({ projectId: PID, title: `Part ${n}`, desc: "x", type: "feature", category: "HQ Admin", status: "ready-for-testing", deployCommit: `aaa${n}`, createdAt: t(T0 + 10 + n), updatedAt: t(T0 + 10 + n), stages: [st("backlog", 200), st("starting", 150), st("building", 149), st("testing", ready)], sliceGroup: { id: "g1", title: "Quicker console", slice: n, of: 2, itemIds: ["g1", "g2"] } });
+      Object.assign(s.docs.backlogItems, { g1: slice(1, 110), g2: slice(2, 75) });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.page.evaluate(() => { location.hash = "#flow"; });
+      await c.waitText("#flow-body", "Median build");
+      const groups = await c.page.evaluate(() => [...document.querySelectorAll(".flow-groups tbody tr")].map((r) => [...r.children].slice(0, 3).map((x) => x.innerText.trim())));
+      assert.deepStrictEqual(groups, [["Standard", "0", "—"], ["Complex", "1", "1 h 15 min"], ["All", "1", "1 h 15 min"]]);
+      await c.waitText("#flow-missed-grid", "Quicker console");
+      await c.waitText("#flow-missed-grid", "Complex · 2 slices");
+    },
+  },
+  {
     name: "Deploy queue: a queued train shows Queued… and the note under its header",
     seed: () => {
       const s = only("d1");

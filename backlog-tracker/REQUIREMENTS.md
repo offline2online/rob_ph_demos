@@ -1328,6 +1328,60 @@ that is checked when a ticket is filed.
   release may rewrite after its tests ran, only that it can be read and that the
   generated copies match.
 
+### Slices: a complex ticket is cut up at intake and builds in parallel (Xu0eXkY1Sp4JhyoUiIsl, 28 Dec 2026)
+
+In the week to 27 Dec 2026 a complex ticket took a median of 2 h 20 min from Ready for Dev
+to Ready for Testing against 41 min for a standard one, most of it one long build. So a
+complex ticket is cut into slices that build at the same time. The target: under 1 hour.
+
+- **One place splits a ticket.** `planSlices` in `functions/ownership.js`, called by
+  `planIntake` in the same check, transaction and id scheme as the split by owner ("Code
+  ownership"). A ticket that crosses owners is split by owner only, and a part or a slice is
+  never split again. How the text is read is in `functions/ticket-slices.js`: no model call,
+  so the same text is always cut the same way.
+- **Which tickets.** The classifier marks it Advanced ("Chosen per ticket automatically"), its
+  Outcome has two or more numbered build items, and nobody has sent it to build. Not one that
+  is flagged, a run of a recurring task, or a fix for the closing release. It happens by itself when the ticket is filed,
+  or when its Outcome is edited before it is sent.
+- **How it is cut.** Items that change the same file, or name the same function, are one slice.
+  A test or a document goes with the change it is about; an item that names no file goes with
+  the item it refers to, else the one before it. An item that says it needs another ("needs
+  item 2", "after item 1"), or only points at a file another item changes, makes its slice
+  build after that one (`dependsOnItemIds`, "Build order"). At most 6 slices.
+- **What a slice says.** Its own items, and every line of the Outcome that is about the whole
+  ticket. Each test step goes to the slice it checks: by the item, file or function it names,
+  else by its words. A step that belongs to no one slice stays on the first as "Checks of the
+  whole request", unnumbered, so its build does not have to prove it. A slice left without a
+  step gets the usual "to be completed" line; none is made up. Dependencies say which slices
+  it builds after and which files the others change. Same owner, area, priority, epic, chosen
+  model and start time.
+- **Nothing is lost.** The original ticket is the first slice: it keeps its id, title,
+  comments, attachments and links. Its text as it was filed is in its agent context
+  (`contextHistory/original-request`). A ticket that waits for it waits for every slice
+  (`withSlices` in `build-order.js`).
+- **Kept whole, and why.** When every item changes one file or function, the items do not name
+  their files, they need each other, or each needs the one before it (nothing would build at
+  the same time), the ticket is left as it is, with a comment: "Kept as one ticket: every item
+  changes …" (`ownershipCheck.whole`). Name the files in the items and save, and it is looked
+  at again.
+- **Sending one sends the group** (`withUnsentSlices`): a click, `send_to_build` or a scheduled
+  start on any slice takes the others nobody has sent yet with it. A rebuild takes none. Slices
+  of one group share no lane for the lines they all repeat (`sliceGroup.laneKeys`), so those
+  that need nothing all start at once.
+- **On the board** (`public/js/slice-view.js`). A bracket around the group's cards in each column
+  that holds one, "3 slices · <title>", with its one time; the hover lists every slice and its
+  column. In a narrow column the time goes under the title, so the head stays inside its
+  column in any system font. Each card has a "Slice 2 of 3" chip. Once a pull request is open the bracket says what
+  ships together, as for any ticket.
+- **Measured as one ticket**: see "Ticket flow".
+- **Field.** `backlogItems.sliceGroup` `{id, title, slice, of, itemIds, paths, laneKeys}` (`id`: the
+  first slice). A pipeline field: a browser never writes it.
+- Assumed: the split is made at once, not offered for someone to accept, since a wait for an
+  answer costs the time it saves. The other option: a button on the card.
+- Tests: `test/ownership.test.js`, `test/build-order.test.js`, `test/notify-fanout.test.js`,
+  `test/flow-metrics.test.mjs`, `test/slice-view.test.mjs`, `test/firestore-rules.test.js` and
+  two console-click scenarios ("Slices of a complex ticket …", "Flow: slices …").
+
 ### Build order (14 Nov 2026, ticket ZE8h8cfaezOb0eTsRjSH)
 
 A Ready for Dev click used to start one session per ticket, four at a time,
@@ -2120,6 +2174,10 @@ if they drift), what is drawn in `public/js/flow-view.js`.
     rework.
   - *Complex* is a ticket first built on Opus or Fable; one raised to Advanced after it
     failed stays standard.
+  - *The slices of one ticket count once* ("Slices"), as a complex ticket: from the first one's
+    Ready for Dev to the last one's Ready for Testing. At any moment the group is in the stage
+    of the slice furthest from done (`mergeSlices`), and it is built only when all of them are.
+    A slice closed without shipping no longer counts.
   - "This week" is the last 7 days, the same window as the rework by cause. A ticket
     belongs to the week it was built in (its lead and cycle time, to the week it was
     deployed in).

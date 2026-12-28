@@ -191,6 +191,23 @@ async function click(db, mod, extra = {}) {
 (async () => {
   const secrets = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", CLAUDE_ROUTINE_TOKEN: "tok" };
 
+  await test("one slice of a ticket sends the whole group: those that need nothing start at once, the other is held", async () => {
+    const s = seed();
+    const ids = ["a", "b", "c", "d"], slice = (n) => ({ sliceGroup: { id: "a", title: "Big", slice: n + 1, of: 4, itemIds: ids, laneKeys: [`file:${n}.js`] }, desc: "## Outcome\nx\n## Spec reference\nREQUIREMENTS.md → \"One section\"" });
+    ids.forEach((id, n) => { s.backlogItems[id] = { projectId: PID, status: "backlog", type: "feature", title: `Slice ${n + 1}`, ...slice(n) }; });
+    s.backlogItems.c.dependsOnItemIds = ["a"];
+    s.backlogItems.loose = { projectId: PID, status: "backlog", type: "bug", title: "Loose", desc: "x" };
+    const db = makeFakeDb(s), mod = loadIndex(db, secrets);
+    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+    try { await click(db, mod, { notifyItemIds: ["b"] }); } finally { global.fetch = realFetch; }
+    assert.deepStrictEqual(ids.map((id) => stub.calls.filter((x) => x.includes(`(ticket ${id})`)).length), [1, 1, 0, 1]);
+    assert.strictEqual(stub.calls.length, 3, "and no ticket outside the group");
+    const at = ["a", "b", "d"].map((id) => new Date(db.__state.backlogItems[id].lastFire.at).getTime());
+    assert.ok(Math.max(...at) - Math.min(...at) < 60000, "within a minute of each other");
+    assert.strictEqual(db.__state.backlogItems.c.blocked.reason, "waiting-on-dependency");
+    assert.match(db.__state.backlogItems.c.blocked.note, /Waiting for: Slice 1/);
+  });
+
   await test("a click with three buildable tickets starts three sessions, one ticket each", async () => {
     const db = makeFakeDb(seed());
     const mod = loadIndex(db, secrets);

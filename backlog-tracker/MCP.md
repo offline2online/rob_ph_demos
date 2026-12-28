@@ -1095,6 +1095,14 @@ only point at ("align with …", "see …"), splits nothing. A reply with both
 ticket ahead, whichever is later.
 [`REQUIREMENTS.md` → "Code ownership"](REQUIREMENTS.md).
 
+A complex ticket with several numbered build items in different files is cut into slices
+that build at the same time. The reply then carries `slices`:
+`[{itemId, title, paths, needs}]`; the first is the ticket itself, `needs` the slices one
+builds after. `send_to_build` on any of them sends them all. When it could not be cut the
+reply has `keptWhole`, the reason. Name the file each item changes, and write "needs item 2"
+where one item needs another. `get_backlog_item` and `list_backlog_items` return `sliceOf`
+`{ticketId, title, slice, of, itemIds}`. [`REQUIREMENTS.md` → "Slices"](REQUIREMENTS.md).
+
 ### Ticket context: the agents' file, and short comments
 
 Every ticket has a context file for agents, apart from its comments

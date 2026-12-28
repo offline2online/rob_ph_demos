@@ -1963,6 +1963,9 @@ function itemSummary(id, d, projects) {
     // Split by owner (functions/ownership.js): the ticket this one was split off
     // and waits for it.
     requiredByItemIds: Array.isArray(d.requiredByItemIds) ? d.requiredByItemIds.filter((x) => typeof x === "string") : [],
+    // A complex ticket cut into slices that build at the same time: which one this is
+    // (ticketId: the first slice, which is the ticket as it was filed), or null.
+    sliceOf: d.sliceGroup && d.sliceGroup.id ? { ticketId: d.sliceGroup.id, title: d.sliceGroup.title || "", slice: d.sliceGroup.slice, of: d.sliceGroup.of, itemIds: d.sliceGroup.itemIds || [] } : null,
     // Owner scoping (ZmEWDC40NYOiojehfPjk): whose agent ticket this is (null =
     // a shared ticket any editor's agent may change) and, when an upstream
     // ticket's build changed an interface contract, the review flag.
@@ -3250,6 +3253,9 @@ const TOOLS = [
       const checked = crossing ? null : ((await ref.get()).data() || {});
       const split = crossing ? crossing.split : (checked.ownershipCheck && checked.ownershipCheck.split) || [];
       const queuedAfter = crossing ? crossing.queuedAfter : checked.queuedAfter || null;
+      const keptWhole = crossing ? crossing.keptWhole : (checked.ownershipCheck && checked.ownershipCheck.whole) || null;
+      const mates = !crossing && checked.sliceGroup ? checked.sliceGroup.itemIds : [];
+      const slices = crossing ? crossing.slices : (await getAllData("backlogItems", mates)).map((d, n) => ({ itemId: mates[n], title: (d && d.title) || "", paths: (d && d.sliceGroup && d.sliceGroup.paths) || [], needs: ((d && d.dependsOnItemIds) || []).filter((x) => mates.includes(x)) }));
       return textResult({
         created: true, itemId: ref.id, projectId: String(args.projectId),
         title, type, category,
@@ -3262,9 +3268,11 @@ const TOOLS = [
         needsProductOwnerTest: args.needsProductOwnerTest === true,
         scheduledBuildAt: sched ? sched.fields.scheduledBuildAt.toISOString() : null,
         ...(sched ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label } : {}),
-        dependsOn: await dependencyRefsFor([...new Set([...deps.ids, ...split.map((s) => s.itemId)])]),
+        dependsOn: await dependencyRefsFor([...new Set([...deps.ids, ...split.map((s) => s.itemId), ...(slices.length ? slices[0].needs : [])])]),
         // Another project owns some of the files: that part was filed there and this ticket builds after it.
         ...(split.length ? { splitInto: split.map((s) => ({ itemId: s.itemId, title: s.title, projectId: s.projectId, project: s.projectName, paths: s.paths })) } : {}),
+        // A complex ticket: cut into slices that build at the same time (this one is the first), or kept whole and why.
+        ...(slices.length ? { slices } : {}), ...(keptWhole ? { keptWhole } : {}),
         ...(queuedAfter ? { queuedAfter: { itemId: queuedAfter.itemId, title: queuedAfter.title, project: queuedAfter.projectName || null, paths: queuedAfter.paths || [] } } : {}),
         intake: intake.blocked
           ? { passed: false, blocked: intake.blocked, gaps: intake.gaps.map((g) => `${g.heading} (${g.why})`) }
@@ -4021,7 +4029,7 @@ const TOOLS = [
   {
     name: "send_to_build",
     role: "admin",
-    description: "ADMIN ONLY. Send named Backlog tickets to be built — exactly the same action as ticking them and clicking the board's 'Ready for Dev'. It writes the project's notifyRequestedAt and notifyItemIds; the existing Cloud Function then starts one build session per ticket and the pipeline moves the cards. Takes explicit ticket ids (never 'everything in Backlog'). Returns which tickets fire now, which are queued behind a same-area ticket and which are held for a dependency (and whether that dependency was sent). Refuses the whole call if the project's train is locked (a release is closing), unless every ticket named is a fix for a ticket on that release (releaseFix, set with update_backlog_item) and its merge is not running; or if a ticket is not in this project's Backlog, is blocked waiting on an answer, is already packaged, or is already being built. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Backlog tickets to be built — exactly the same action as ticking them and clicking the board's 'Ready for Dev'. It writes the project's notifyRequestedAt and notifyItemIds; the existing Cloud Function then starts one build session per ticket and the pipeline moves the cards. Takes explicit ticket ids (never 'everything in Backlog'). A slice of a ticket that was cut up takes the group's other unsent slices with it. Returns which tickets fire now, which are queued behind a same-area ticket and which are held for a dependency (and whether that dependency was sent). Refuses the whole call if the project's train is locked (a release is closing), unless every ticket named is a fix for a ticket on that release (releaseFix, set with update_backlog_item) and its merge is not running; or if a ticket is not in this project's Backlog, is blocked waiting on an answer, is already packaged, or is already being built. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -4072,8 +4080,10 @@ const TOOLS = [
       // The order the build trigger will fire them in (functions/build-order.js):
       // a ticket whose dependency is still in Backlog is held, and tickets in
       // the same area are built three at a time, the rest queued.
-      const clickItems = ids.map((id) => byId.get(id));
-      const outside = [...new Set(clickItems.flatMap((i) => (Array.isArray(i.dependsOnItemIds) ? i.dependsOnItemIds : [])))].filter((id) => !ids.includes(id));
+      // One slice of a ticket sends the others nobody has sent yet with it.
+      const sent = buildOrder.withUnsentSlices(ids, [...byId.values()]);
+      const clickItems = sent.map((id) => byId.get(id));
+      const outside = [...new Set(clickItems.flatMap((i) => (Array.isArray(i.dependsOnItemIds) ? i.dependsOnItemIds : [])))].filter((id) => !sent.includes(id));
       const depsById = {};
       const fetchIds = [];
       for (const id of outside) { if (byId.has(id)) depsById[id] = byId.get(id); else fetchIds.push(id); }
@@ -4082,16 +4092,16 @@ const TOOLS = [
 
       await projectRef.set({
         notifyRequestedAt: FieldValue.serverTimestamp(),
-        notifyItemIds: ids,
+        notifyItemIds: sent,
         // Same field the board's click writes, so a member's own bound Routine is used.
         notifyRequestedByEmail: session.email,
         notifyRequestedVia: "mcp",
       }, { merge: true });
 
-      await audit(session, "send_to_build", { projectId, itemIds: ids, count: ids.length });
+      await audit(session, "send_to_build", { projectId, itemIds: sent, count: sent.length });
 
       return textResult({
-        sent: true, projectId, count: ids.length, itemIds: ids,
+        sent: true, projectId, count: sent.length, itemIds: sent,
         fired: plan.fire.map((i) => ({ id: i.id, title: i.title || "" })),
         queued: plan.queued.map((q) => ({ id: q.item.id, title: q.item.title || "", after: q.after })),
         held: plan.held.map((h) => ({ id: h.item.id, title: h.item.title || "", waitingFor: h.waitingFor.map((w) => ({ id: w.id, title: w.title, notSent: !w.building })) })),

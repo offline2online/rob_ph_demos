@@ -39,6 +39,7 @@ import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNee
 import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock, sydneyTime } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML } from "./train-overlap.js";
+import { sliceGroupId, slicesOf, sliceGroupHeadHTML, sliceChipHTML } from "./slice-view.js";
 import { ownershipRows, ownershipSummary, unownedLine, OWNERSHIP_COLUMNS, neededByChipHTML, crossQueueTitle } from "./ownership-view.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
 import { initNavShell } from "./nav-shell.js";
@@ -1500,7 +1501,7 @@ function cardHTML(item) {
       ${previewLinksBlock}
       ${cardSt.state === "usage-limit" ? usageLimitTagHTML(usageLimitTag(item)) : cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
-      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${releaseFixChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${neededByChipHTML(item, (id) => allItems.find((i) => i.id === id), (pid) => (projects.find((p) => p.id === pid) || {}).name)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
+      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${releaseFixChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${sliceChipHTML(item)}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${neededByChipHTML(item, (id) => allItems.find((i) => i.id === id), (pid) => (projects.find((p) => p.id === pid) || {}).name)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
         <div class="card-footer-left">
           <span class="card-cat">${escapeHTML(item.category || "Uncategorised")}</span>
@@ -3020,9 +3021,13 @@ function archiveSelectedButtonHTML(project) {
 // Testing column as one group and say "ships together" about the column
 // itself, which is what the columns already say. The PR is the useful
 // grain — it is the thing that merges.
+// The slices of one complex ticket (slice-view.js) bracket together the same way, with
+// the group's one time, until a PR says what they ship with. In every column that holds
+// one of them, so the group reads the same wherever its slices are.
 function deploymentGroupKey(item) {
   if (isNoDeployCard(item)) return null;
   if (item.prNumber) return "pr:" + item.prNumber;
+  if (sliceGroupId(item)) return "slices:" + sliceGroupId(item);
   // Pre-train cards, which had a branch of their own before they had a PR.
   const branch = (item.patchBranch || "").trim();
   if (branch && (item.patchReady || item.status !== "backlog")) {
@@ -3045,10 +3050,12 @@ function columnCardsHTML(listItems) {
   const drawn = new Set();
   return listItems.map((item) => {
     const key = deploymentGroupKey(item);
-    if (!key || counts.get(key) < 2) return cardHTML(item);
+    const slices = key && key.startsWith("slices:") ? slicesOf(sliceGroupId(item), allItems) : [];
+    if (!key || (counts.get(key) < 2 && slices.length < 2)) return cardHTML(item);
     if (drawn.has(key)) return "";
     drawn.add(key);
     const members = listItems.filter((i) => deploymentGroupKey(i) === key);
+    if (slices.length) return `<div class="card-group" data-group-key="${escapeHTML(key)}">${sliceGroupHeadHTML(slices)}${members.map(cardHTML).join("")}</div>`;
     // Once there's a PR, its number is the one useful handle on the group —
     // it's what's on each card's own PR badge and what gets merged. Before
     // that the only name available is the branch, which in a 260px column
@@ -4199,6 +4206,8 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // waits for, and each ticket's own build-session report — the Ready for
   // Dev spinner reads the last one (perItemRoutineFinished).
   "blocked", "dependsOnItemIds", "buildSession", "usageLimit",
+  // The slices of one complex ticket: the bracket around them and its time.
+  "sliceGroup",
   // Cross-board dependencies: the Staff Kanban tickets waiting on this one.
   "kanbanBlocks",
 ];
@@ -8291,7 +8300,7 @@ function getFlowMissedList() {
     id: "flow-missed", searchLabel: "Search title or cause", emptyText: "Every ticket built in the last 7 days made it within 1 hour.",
     columns: [
       { key: "title", header: "Ticket", flex: 1, minWidth: 220, text: (r) => `${r.title} ${projectName(r.projectId || GENERAL_PROJECT_ID)}`,
-        html: (r) => `<a class="archive-row-title" href="#item-${escapeHTML(r.id)}">${escapeHTML(r.title || r.id)}</a><p class="archive-row-desc">${flowProjectId === TESTING_LOOPS_ALL ? `${escapeHTML(projectName(r.projectId || GENERAL_PROJECT_ID))} · ` : ""}${r.complex ? "Complex" : "Standard"}${r.estimated ? " · estimated" : ""}</p>` },
+        html: (r) => `<a class="archive-row-title" href="#item-${escapeHTML(r.id)}">${escapeHTML(r.title || r.id)}</a><p class="archive-row-desc">${flowProjectId === TESTING_LOOPS_ALL ? `${escapeHTML(projectName(r.projectId || GENERAL_PROJECT_ID))} · ` : ""}${r.complex ? "Complex" : "Standard"}${r.slices ? ` · ${r.slices} slices` : ""}${r.estimated ? " · estimated" : ""}</p>` },
       { key: "minutes", header: "Ready for Dev → Testing", width: 190, text: (r) => pad(r.minutes), html: (r) => escapeHTML(formatMinutes(r.minutes)) },
       { key: "why", header: "Took longest", flex: 1, minWidth: 220, text: (r) => r.why, html: (r) => `${escapeHTML(r.why)}${r.whyMinutes ? ` <span class="archive-row-desc">${escapeHTML(formatMinutes(r.whyMinutes))}</span>` : ""}` },
       { key: "built", header: "Ready for Testing", width: 170, text: (r) => pad(r.builtAt), html: (r) => escapeHTML(sydneyTime(r.builtAt)) },
