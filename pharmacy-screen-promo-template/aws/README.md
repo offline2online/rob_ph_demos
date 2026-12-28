@@ -119,6 +119,7 @@ The ticket's acceptance steps, against a deployed stack:
 
 - **Uploads up to 4 MB.** A request body reaches Lambda base64-encoded inside a 6 MB event, so images above
   4 MB get `413 too-large` here (the API's own limits are 2 MB for logos and 5 MB for backgrounds).
+  Images for a location's own templates can be 20 MB: the editor sends a copy of at most 4 MB.
 - **Download MP4: loops up to 120 s, one at a time.** A render takes about 2 s per second of video, well inside the
   worker's 15 minutes; a second request while one runs gets `429`.
 - **About 90 pharmacies per write.** A promotion or template edit republishes every pharmacy's screen in the

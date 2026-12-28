@@ -51,6 +51,7 @@ const SHELL = DEV ? [
   'js/schedule.js',
   'js/tokens.js',
   'js/occasions.js',
+  'js/own-templates.js',
   'js/debug-panel.js',
 ] : Object.keys(FILES);
 const shellUrls = new Set(SHELL.map((p) => new URL(p, self.location).href));

@@ -14,7 +14,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { startDevServer } from '../../admin/tools/dev-server.mjs';
+import { createRequire } from 'node:module';
 import { requireFfmpeg } from '../../tools/ffmpeg-bin.mjs';
+
+const { png } = createRequire(import.meta.url)('../../config-api/test/images.js');
 
 let FFPROBE;
 let FFMPEG;
@@ -150,6 +153,29 @@ test('a Seasonal occasion plays the season asked for', async () => {
   const { job, file } = await makeVideo({ pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait', occasion: 'christmas' });
   assert.match(job.fileName, /^beaumaris-pharmacy-.*christmas-portrait-\d+s_android\.mp4$/);
   assertSignageFormat(probe(file), { w: 1080, h: 1920 });
+});
+
+test('a template a location made itself: its saved draft, exactly 10 seconds, both ways up', async () => {
+  const ph = await pharmacy('VIC-MP-001');
+  const up = await fetch(`${dev.base}/api/admin/pharmacies/${ph.id}/template-images`, { method: 'POST', headers: { Authorization: 'Bearer dev-admin' }, body: png(300, 200, { rgb: [230, 30, 30] }) });
+  const im = await up.json();
+  const made = await api('POST', `/api/admin/pharmacies/${ph.id}/templates`, { body: { name: 'Red poster', design: { layout: 'full-image', showLogo: false, images: { portrait: { imageId: im.imageId } } } } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  for (const [orientation, w, h] of [['portrait', 1080, 1920], ['landscape', 1920, 1080]]) {
+    const { job, file } = await makeVideo({ pharmacyId: ph.id, templateId: made.body.id, orientation });
+    assert.equal(job.fileName, `beaumaris-pharmacy-red-poster-${orientation}-10s_android.mp4`);
+    const p = probe(file);
+    assertSignageFormat(p, { w, h });
+    assert.equal(p.keys.length, 250);
+    // The image itself is in the middle of the first and the last frame.
+    for (const t of ['0', '9.96']) {
+      const [r, g, b] = execFileSync(FFMPEG, ['-v', 'error', '-ss', t, '-i', file, '-frames:v', '1', '-vf', `crop=2:2:${w / 2}:${h / 2},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
+      assert.ok(r > 200 && g < 70 && b < 70, `${orientation} at ${t}s: ${r},${g},${b}`);
+    }
+  }
+  // Nothing about it is served to the public.
+  const pub = await (await fetch(`${dev.base}/api/screens/VIC-MP-001`)).text();
+  assert.ok(!pub.includes(made.body.id) && !pub.includes(im.imageId));
 });
 
 test('refused: no device ID, a second render at once, a non-admin, a bad body', async () => {
