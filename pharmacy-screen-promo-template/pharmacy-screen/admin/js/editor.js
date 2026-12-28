@@ -287,15 +287,21 @@ $('orTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setO
 
 // ───────────────────────── pharmacy content edits ─────────────────────────
 
+/** Run a write of pharmacy `ph`'s promotions `ids`; while it has failed, they are on `ph.unsaved` (changeType asks). */
+async function tracked(ph, ids, run) {
+  const list = ph.unsaved || (ph.unsaved = new Set());
+  try { await run(); ids.forEach((id) => list.delete(id)); } catch (e) { ids.forEach((id) => list.add(id)); throw e; }
+}
+
 /** Save one promotion's content for pharmacy `ph` (a new pharmacy's content goes with its create). */
 function saveContent(ph, promotionId) {
   if (!ph.id) return;
   const id = ph.id;
-  Save.later(`content:${id}:${promotionId}`, `ph:${id}`, async () => {
+  Save.later(`content:${id}:${promotionId}`, `ph:${id}`, () => tracked(ph, [promotionId], async () => {
     const res = await api.setContent(id, promotionId, ph.content[promotionId], ph.version);
     ph.version = res.version;
     if (S.cur === ph) syncListRow();
-  });
+  }));
 }
 
 /** Save the master template of promotion `p` (the content the master view edits). */
@@ -553,12 +559,12 @@ async function setSection(sec, on) {
   // keep the section's Edit / Revert button where it was on screen, and focused.
   keepPlace(`#dpBody .inh[data-sec="${sec}"] .inh-act`, () => { ver++; lastKey = ''; renderDp(); renderJson(); renderRestore(); });
   const id = ph.id;
-  await Save.queue(`ph:${id}`, async () => {
+  await Save.queue(`ph:${id}`, () => tracked(ph, [p.id], async () => {
     // Its own copy first (the master's, until edited), then the switch, so the screen never plays an empty section.
     const a = await api.setContent(id, p.id, ph.content[p.id], ph.version); ph.version = a.version;
     const b = await api.updatePharmacy(id, { detached: ph.detached }, ph.version); ph.version = b.version;
     if (S.cur === ph) syncListRow();
-  });
+  }));
 }
 
 /** The store's page: "Restore to default" at the top of the editor, in place of "shared by all pharmacies". It puts every
@@ -581,18 +587,22 @@ async function restoreDefaults() {
   if (!S.lock || !ph.id || !ownSections()) return;
   if (!rsArm) { rsArm = true; renderRestore(); setTimeout(() => { rsArm = false; renderRestore(); }, 4000); return; }
   rsArm = false;
+  await useDefault(S.promotions.filter(isOwn).map((p) => p.id));
+}
+/** Every section of the promotions `ids` follows the HQ default again. */
+async function useDefault(ids) {
   await Save.flush();
-  const ids = S.promotions.filter(isOwn).map((p) => p.id);
-  ph.detached = Object.fromEntries(Object.entries(ph.detached).filter(([id]) => !ids.includes(id)));
+  const ph = S.cur;
+  ph.detached = Object.fromEntries(Object.entries(ph.detached || {}).filter(([id]) => !ids.includes(id)));
   S.note = null;
   for (const id of ids) content(id); // each inherited section takes the master's copy again
   ver++; lastKey = ''; scene = 0; elapsed = 0; renderDp(); renderJson(); renderRestore();
   const id = ph.id;
-  await Save.queue(`ph:${id}`, async () => {
+  await Save.queue(`ph:${id}`, () => tracked(ph, ids, async () => {
     for (const pid of ids) { const a = await api.setContent(id, pid, ph.content[pid], ph.version); ph.version = a.version; }
     const b = await api.updatePharmacy(id, { detached: ph.detached }, ph.version); ph.version = b.version;
     if (S.cur === ph) syncListRow();
-  });
+  }));
 }
 
 $('restoreBtn').onclick = () => restoreDefaults().catch(Save.fail);
@@ -1386,7 +1396,7 @@ async function createPharmacy() {
 /** Save what changed on `ph` since `sent` was posted (see createPharmacy). */
 function saveEditsMadeDuring(ph, sent) {
   const edits = M.editsSince(sent, ph);
-  if (M.typeIdOf(ph) !== M.typeIdOf(sent)) saveType(ph, { confirmServices: true }).catch(Save.fail);
+  if (M.typeIdOf(ph) !== M.typeIdOf(sent)) saveType(ph, M.typeIdOf(ph), { confirmServices: true }).catch(Save.fail);
   if (edits.details) saveDetails(ph);
   for (const promotionId of edits.content) saveContent(ph, promotionId);
 }
@@ -1482,35 +1492,37 @@ function newDraft(businessType = M.PHARMACY) {
   return { id: null, businessType, storeCode: '', name: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: M.newPharmacyContent(S.promotions, S.templates, { businessType }) };
 }
 // ───────────────────────── Business type (REQUIREMENTS.md item 45) ─────────────────────────
-// Settings → the location's details. It decides which master template and which library services the location gets.
-// Administrators only (Settings is not in the pharmacy view, and the config API refuses anyone else). On a saved
-// location the server says when services of the old type are on its screens (409 services-in-use); the change is then
-// sent again only once the administrator confirms it. The location's own content is kept.
+// It decides which master template and which library services the location gets. An administrator sets it in Settings →
+// the location's details (#sType), a location for itself on its own page, beside Morning and Afternoon (#stType): one
+// value. On a saved location the server says when services of the old type are on its screens (409 services-in-use); the
+// change is then sent again only once the person confirms it. The location's own content is kept.
 
-/** The drop-down, and the page's wording in the location's words ([data-say]: text and title written for a pharmacy). */
+/** The drop-downs, and the page's wording in the location's words ([data-say]: text and title written for a pharmacy). */
 function renderType() {
-  $('sType').innerHTML = S.types.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
-  $('sType').value = M.typeIdOf(S.cur);
+  for (const sel of [$('sType'), $('stType')]) {
+    sel.innerHTML = S.types.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+    sel.value = M.typeIdOf(S.cur);
+  }
   for (const el of document.querySelectorAll('[data-say]')) {
     const src = el._say || (el._say = { text: el.childElementCount ? null : el.textContent, title: el.title });
     if (src.text !== null) el.textContent = say(src.text, { label: true });
     if (src.title) el.title = say(src.title, { label: true });
   }
 }
-/** Save `ph`'s business type, and reload it with the content it now plays. */
-async function saveType(ph, extra = {}) {
-  const res = await Save.queue(`ph:${ph.id}`, () => api.updatePharmacy(ph.id, { businessType: M.typeIdOf(ph), ...extra }, ph.version));
+/** Save business type `type` for `ph`, and reload it with the content it now plays. */
+async function saveType(ph, type, extra = {}) {
+  const res = await Save.queue(`ph:${ph.id}`, () => api.updatePharmacy(ph.id, { businessType: type, ...extra }, ph.version));
   ph.version = res.version;
   const row = S.pharmacies.find((x) => x.id === ph.id);
   if (row) Object.assign(row, { businessType: res.businessType, version: res.version });
   if (S.cur === ph) await selectPharmacy(ph.id);
 }
-/** Ask before services of the old type stay on, or leave, the location's screens. Resolves true to go ahead. */
-function confirmType(ph, from, to, used) {
+/** Ask before the business type, or what goes with it, changes. Resolves true to go ahead. */
+function ask(title, lines, ok) {
   const dlg = $('typeDlg');
-  $('typeTitle').textContent = `Change ${ph.name} to ${to.name}?`;
-  $('typeTx').textContent = `${from.name} services are in use in ${used.promotions.join(', ')}: ${used.services.join(', ')}.`;
-  $('typeTx2').textContent = `Content managed separately here is kept, so check it afterwards. Sections inherited from master switch to the ${to.name} master template.`;
+  $('typeTitle').textContent = title;
+  $('typeTx').innerHTML = lines.map((x) => `<span>${esc(x)}</span>`).join('');
+  $('typeOk').textContent = ok;
   return new Promise((resolve) => {
     dlg.returnValue = '';
     dlg.onclose = () => resolve(dlg.returnValue === 'ok');
@@ -1520,32 +1532,51 @@ function confirmType(ph, from, to, used) {
     $('typeCancel').focus();
   });
 }
-$('sType').onchange = async (e) => {
-  if (S.lock || !S.cur || S.cur.isMaster) return;
-  const ph = S.cur, was = M.typeIdOf(ph), next = e.target.value;
-  if (next === was) return;
-  if (!(await ownLeave())) { renderType(); return; }
-  if (!ph.id) {
-    // Not saved yet: start again from the new type's master template, keeping the details already typed.
-    const start = newDraft(next);
-    Object.assign(ph, { businessType: next, content: start.content, detached: start.detached, _syn: {} });
-    ver++; renderStoreSel(); loadStore(); detailsChanged();
-    return;
-  }
-  $('sType').disabled = true;
+/** Services of the old type stay on, or leave, the location's screens. */
+const confirmType = (ph, from, to, used) => ask(`Change ${ph.name} to ${to.name}?`, [
+  `${from.name} services are in use in ${used.promotions.join(', ')}: ${used.services.join(', ')}.`,
+  S.lock ? `What you changed yourself is kept, so check it afterwards. The rest switches to the ${to.name} HQ default.`
+    : `Content managed separately here is kept, so check it afterwards. Sections inherited from master switch to the ${to.name} master template.`,
+], 'Change type');
+
+let typeBusy = false; // a change is being asked about or saved: the store's page is not read again meanwhile
+async function changeType(sel) {
+  if (typeBusy || !S.cur || S.cur.isMaster) return;
+  let ph = S.cur;
+  const next = sel.value, to = M.typeOf(S.types, { businessType: next });
+  if (next === M.typeIdOf(ph)) return;
+  typeBusy = true;
   try {
-    await Save.flush();
-    ph.businessType = next;
-    try { await saveType(ph); } catch (err) {
-      if (err.code !== 'services-in-use') throw err;
-      if (await confirmType(ph, M.typeOf(S.types, { businessType: was }), M.typeOf(S.types, { businessType: next }), err.details)) await saveType(ph, { confirmServices: true });
-      else ph.businessType = was;
+    if (!(await ownLeave())) return;
+    if (!ph.id) {
+      // Not saved yet: start again from the new type's master template, keeping the details already typed.
+      const start = newDraft(next);
+      Object.assign(ph, { businessType: next, content: start.content, detached: start.detached, _syn: {} });
+      ver++; renderStoreSel(); loadStore(); detailsChanged();
+      return;
     }
-  } catch (err) { ph.businessType = was; Save.fail(err); }
-  $('sType').disabled = false;
-  if (S.cur === ph) renderType();
-  renderStoreSel();
-};
+    sel.disabled = true;
+    await Save.flush();
+    if (ph.unsaved && ph.unsaved.size) {
+      const names = S.promotions.filter((p) => ph.unsaved.has(p.id)).map((p) => p.name).join(' and ');
+      if (!(await ask('Discard your changes?', [`Your last changes to ${names} could not be saved. Changing the business type discards them.`], 'Discard'))) return;
+      await selectPharmacy(ph.id);
+      ph = S.cur;
+    }
+    if (S.lock) Save.clear(); // nothing is unsaved here now: an error from before is over
+    try { await saveType(ph, next); } catch (err) {
+      if (err.code !== 'services-in-use') throw err;
+      if (await confirmType(ph, kind(), to, err.details)) await saveType(ph, next, { confirmServices: true });
+    }
+  } catch (err) { Save.fail(err); } finally {
+    typeBusy = false;
+    sel.disabled = false;
+    renderType(); renderStoreSel(); drawStorePage();
+    if (document.activeElement === document.body) sel.focus(); // disabled, it lost the focus
+  }
+}
+$('sType').onchange = () => { if (!S.lock) changeType($('sType')); };
+$('stType').onchange = () => changeType($('stType'));
 
 let delArm = false;
 $('storeSel').onchange = $('pvSel').onchange = async (e) => {
@@ -1924,10 +1955,21 @@ async function openStore(id) {
   S.promotions = M.storePromotions(S.promotions);
   S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
   await selectPharmacy(id);
-  storePage = createStorePage({ root: $('stCards'), promotions: () => S.promotions, isOwn, still: storeStill, onEdit: (promotionId) => { selectPromo(promotionId); showStoreEditor('Morning and Afternoon'); } });
+  storePage = createStorePage({ root: $('stCards'), promotions: () => S.promotions, isOwn, still: storeStill,
+    oldServices: (p) => M.otherTypeServices(content(p.id), S.services, S.cur),
+    onEdit: (promotionId) => { selectPromo(promotionId); showStoreEditor('Morning and Afternoon'); },
+    onDefault: (promotionId) => storeDefault(promotionId).catch(Save.fail) });
   document.fonts.addEventListener('loadingdone', () => { fontsIn++; drawStorePage(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshStore(); });
   showStore();
+}
+/** Use the HQ default on a card: the whole template, once the person has confirmed what they lose. */
+async function storeDefault(promotionId) {
+  const p = promo(promotionId);
+  if (await ask(`Use the HQ default for ${p.name}?`, [`Everything you changed in ${p.name} is discarded, and it follows head office again.`], 'Use the HQ default')) {
+    try { await useDefault([promotionId]); } finally { drawStorePage(); }
+  }
+  storePage.focus(promotionId);
 }
 let fontsIn = 0; // copy is fitted in the screen's own fonts: the stills are drawn again once they are in
 function storeStill(p) {
@@ -1961,13 +2003,13 @@ function showStoreEditor(title) {
  *  the page has been left, or something was changed on it, while it was being read. */
 let refreshes = 0;
 async function refreshStore() {
-  if ($('stView').hidden) return;
+  if ($('stView').hidden || typeBusy) return;
   const n = ++refreshes; // of two at once, the later one counts
   const ph = S.cur, was = ph.version;
   own.refresh(true);
   try {
     const [rec, promotions] = await Promise.all([api.getPharmacy(ph.id), api.listPromotions()]);
-    if (n !== refreshes || $('stView').hidden || S.cur !== ph || Save.pending() || ph.version !== was) return;
+    if (n !== refreshes || $('stView').hidden || typeBusy || S.cur !== ph || Save.pending() || ph.version !== was) return;
     S.promotions = M.storePromotions(promotions);
     if (!S.promotions.some((p) => p.id === S.dpTab)) S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
     S.cur = { ...rec, content: rec.content || {} };

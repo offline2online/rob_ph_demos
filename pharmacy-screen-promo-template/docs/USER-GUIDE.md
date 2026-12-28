@@ -123,13 +123,14 @@ Name, store code, logo and colours are always each pharmacy's own.
 
 ## Business type
 
-Each location is a **Pharmacy**, a **Dentist** or a **Medical centre**: Settings → the location's details → **Business
-type** (administrators only). Existing pharmacies are Pharmacy. The type decides:
+Each location is a **Pharmacy**, a **Dentist** or a **Medical centre**. A location sets its own on its
+[Display Promotions](#morning-and-afternoon) page; an administrator sets any location's in Settings → the location's
+details → **Business type**. Both show the same value. Existing pharmacies are Pharmacy. The type decides:
 
 - **Its master template.** Promo preview lists **Master template** (pharmacies), **Master template · Dentist** and
   **Master template · Medical centre**. A new location starts with its type's Morning, Afternoon, Closed and day templates.
-- **Its services.** Add promotion lists only that type's services.
-- **The wording** of its settings: Pharmacy, Practice or Medical centre.
+- **Its services.** Add promotion, and Service spotlight in a local promo, list only that type's services.
+- **The wording** of its settings and its own page: Pharmacy, Practice or Medical centre.
 
 To add a dentist or medical centre: **Add location**, pick the Business type, then fill in its name and store code.
 
@@ -397,13 +398,17 @@ An administrator sets the campaign up once: [DEPLOYMENT.md](DEPLOYMENT.md) → "
 
 Head office makes them, and every location starts with the **HQ default**. To add your own services or change the wording:
 
-1. Choose **Edit** under the three dots on Morning or Afternoon.
-2. Each section says **HQ default** until you choose its **Edit**. It is then **Your version**, for your screens only.
-3. In the promotion slots, add services from your business type's catalogue (**Add promotion**), remove them, and move them up or
+1. Check **Business type** beside them: Pharmacy, Dentist or Medical centre. It decides the services you can add and the HQ
+   default. If services of the old type are on your screens, it asks first and names them; **Cancel** changes nothing.
+2. Choose **Edit** under the three dots on Morning or Afternoon.
+3. Each section says **HQ default** until you choose its **Edit**. It is then **Your version**, for your screens only.
+4. In the promotion slots, add services from your business type's catalogue (**Add promotion**), remove them, and move them up or
    down. A template has at most 3. Every line can be edited, for landscape screens separately too.
-4. Changes save as you type and reach your screens within about 20 seconds. **← Display Promotions** goes back.
+5. Changes save as you type and reach your screens within about 20 seconds. **← Display Promotions** goes back.
 
 - **A section you leave alone keeps following head office**: when they change it, your screens change.
+- **After a change of business type**, what you changed yourself is kept. A card that still shows services from your old
+  type says which, with **Use the HQ default**: it asks, then gives that whole template back. The same is under the three dots.
 - **Use HQ default** on a section gives it back. **Restore to default** at the top (click twice) gives back everything in Morning
   and Afternoon.
 - There is no switch: Personalisation Hub decides when they play. How long each scene shows is set by an administrator.
