@@ -10,7 +10,7 @@ import { DAYS, parseOpeningHours, parseSpecialHours, storeNow, storeDate, storeC
 import { esc, rich, fill, timeTokens, fillTemplate, applyStoreName, cleanTokens, applyTokens, DATA_TOKENS } from './tokens.js';
 import { geom, ptsPath, ptsClip, fitText, fitOccasion, fitSale } from './fit-text.js';
 import { OCCASION_DESIGNS, OCCASION_CSS } from './occasions.js';
-import { OWN_SECONDS, renderOwn } from './own-templates.js';
+import { OWN_SECONDS, LOCAL_PROMO_ID, ownPlay, renderOwn } from './own-templates.js';
 
 // ---------- seasonal (internally "occasions") ----------
 // The "Seasonal" promotion (promo=occasions, the ID kept so existing campaign URLs keep working) plays one of six
@@ -448,6 +448,8 @@ export function storeModel(campaignData, config) {
     code,
     name: String(loc.store_name || '').trim() || String(ph.name || '').trim(),
     suburb: tokens.Suburb || String(addr.suburb || '').trim(),
+    // The local promo this location's screens play ({id, design}, config-api/src/publish.js), or null.
+    localPromo: (ph.localPromo && ph.localPromo.design && ph.localPromo) || null,
     tz: loc.store_timezone || 'Australia/Melbourne',
     phone: tokens.Phone || addr.phone_number || '',
     // ${State} / ${StoreCode} (the editor's "+ Add token" menu): the store's data unless set by hand.
@@ -476,6 +478,7 @@ export function storeModel(campaignData, config) {
  * promotion only; the copy-fit audit uses it to check every season).
  */
 export function resolvePromotion(config, store, promoId, opts = {}) {
+  if (promoId === LOCAL_PROMO_ID) return localPromoPlay(store);
   const promos = (config && config.promotions) || [];
   const promo = promos.find((p) => promoIdOf(p) === String(promoId || ''));
   if (!promo) throw new ScreenError('unknown-promo', 'Promotion not found', `No promotion has the promo ID "${promoId || ''}".`);
@@ -554,6 +557,12 @@ export function sequence(play) {
   if (play.base === 'sale') return [{ k: 'brands', t: d.sale.s1 }, { k: 'offer', t: Math.round((SALE_TRANSITION + d.sale.s2) * 1000) / 1000 }];
   if (play.base === 'occasion') return d.beats.map((x, i) => ({ k: i, t: occasionBeatSeconds(play.occasion, x, i, d.beats.length) }));
   return [{ k: 'intro', t: +d.introDur || 3 }, ...d.slots.map((x, i) => ({ k: i, t: +x.dur || 2 })), { k: 'close', t: +(d.close && d.close.dur) || 2 }];
+}
+
+/** promo=local-promo: the location's highest-priority active local promo, the one published for it; with none, its Fallback. */
+export function localPromoPlay(store) {
+  const t = store.localPromo;
+  return t ? { ...ownPlay(t), promoId: LOCAL_PROMO_ID } : fallbackPlay(store, { promo: null, promoId: LOCAL_PROMO_ID });
 }
 
 export function sceneName(play, i) {

@@ -1,4 +1,4 @@
-// The templates a location makes itself (REQUIREMENTS.md item 48): how each layout is drawn, and the geometry of its
+// The templates a location makes itself, its local promos (REQUIREMENTS.md items 48 and 50): how each layout is drawn, and the geometry of its
 // images, shared by the screen (js/render.js) and the editor's preview and crop frame (admin/js/own-templates.js).
 //
 // A template is data, never HTML: {name, design: {layout, showLogo, images, service, text}} as the config API returns it
@@ -7,6 +7,9 @@
 
 import { esc, fill, applyStoreName, applyTokens, timeTokens, cleanTokens } from './tokens.js';
 import { fmtShort } from './hours.js';
+
+/** The promo ID that plays a location's highest-priority active local promo: the one the config API publishes for it. */
+export const LOCAL_PROMO_ID = 'local-promo';
 
 /** How long each template plays, in seconds. */
 export const OWN_SECONDS = 10;
@@ -119,6 +122,12 @@ function imageHtml(design, orientation, url) {
 
 /** A location's own template as something the render engine plays (js/render.js renderScene, sequence). */
 export const ownPlay = (template) => ({ base: 'own', promo: null, promoId: null, template: { id: template.id || null, name: template.name || '' }, content: template.design });
+
+/** The address of the image a design shows in this orientation (the other way up's when it has none of its own), or ''. */
+export function ownImageUrl(design, orientation) {
+  const images = (design && design.images) || {}, im = images[orientation] || images[orientation === 'landscape' ? 'portrait' : 'landscape'];
+  return (im && im.url) || '';
+}
 
 /** Draw it. `u`: the render engine's helpers {boost, tileTop, safeUrl, storeStateFor}. */
 export function renderOwn(el, opts, u) {

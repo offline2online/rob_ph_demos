@@ -92,7 +92,7 @@ test("an image is checked by its content; metadata goes, the picture and the way
   }
 });
 
-test("a store user makes, changes, duplicates and deletes a template; nothing is published", async () => {
+test("a store user makes, changes, duplicates and deletes a template; an Inactive one is never published", async () => {
   const s = await setup();
   const before = (await s.call("GET", "/api/screens/VIC-DN-001", { as: null })).body;
   const empty = (await s.call("GET", s.at())).body;
@@ -107,7 +107,7 @@ test("a store user makes, changes, duplicates and deletes a template; nothing is
     images: { portrait: { ...im, crop: { x: 0.1, y: 0, w: 0.5, h: 0.5 } }, landscape: null },
     text: { headline: { text: "Smile, ${Suburb} <b>now</b>", effect: "fade", order: 1 }, offer: { text: "Book today", effect: "fade", order: 2 }, smallPrint: { text: "", effect: "fade", order: 3 } },
   });
-  assert.deepEqual([t.name, t.version, t.status], ["Summer", 1, "draft"]);
+  assert.deepEqual([t.name, t.version, t.active, t.priority], ["Summer", 1, false, 1]);
 
   const renamed = await s.call("PATCH", `${s.at()}/${t.id}`, { body: { name: "Winter" }, headers: { "if-match": '"1"' } });
   assert.deepEqual([renamed.body.name, renamed.body.version, renamed.body.design], ["Winter", 2, t.design]);
@@ -123,7 +123,7 @@ test("a store user makes, changes, duplicates and deletes a template; nothing is
   assert.equal((await s.call("DELETE", `${s.at()}/${copy.id}`)).status, 200);
   assert.equal(s.blobs.objects.size, 0);
 
-  assert.deepEqual((await s.call("GET", "/api/screens/VIC-DN-001", { as: null })).body, before, "drafts never reach the published config");
+  assert.deepEqual((await s.call("GET", "/api/screens/VIC-DN-001", { as: null })).body, before, "an Inactive one never reaches the published config");
   const audit = (await s.call("GET", "/api/admin/audit", { as: "hq" })).body.filter((e) => e.entity === "own-template");
   assert.deepEqual(audit.map((e) => e.action), ["delete", "delete", "duplicate", "update", "create"]);
   assert.ok(audit.every((e) => e.actorUid === "u-dentist" && e.pharmacyId === s.dentist.id));
@@ -133,7 +133,7 @@ test("only the location's own people and administrators reach its templates", as
   const s = await setup();
   const t = await s.made(s.at(), await s.full(), "dentist");
   const one = `${s.at()}/${t.id}`;
-  for (const [method, path, body] of [["GET", s.at()], ["POST", s.at(), { name: "x", design: t.design }], ["GET", one], ["PATCH", one, { name: "x" }], ["DELETE", one], ["POST", `${one}/duplicate`], ["POST", `/api/admin/pharmacies/${s.dentist.id}/template-images`, images.png(4, 4)]]) {
+  for (const [method, path, body] of [["GET", s.at()], ["POST", s.at(), { name: "x", design: t.design }], ["GET", one], ["PATCH", one, { name: "x" }], ["DELETE", one], ["POST", `${one}/duplicate`], ["PUT", `${one}/state`, { active: true }], ["PUT", `/api/admin/pharmacies/${s.dentist.id}/template-order`, { order: [t.id] }], ["POST", `/api/admin/pharmacies/${s.dentist.id}/template-images`, images.png(4, 4)]]) {
     assert.equal((await s.call(method, path, { as: "other", body })).status, 403, `${method} ${path}`);
     assert.equal((await s.call(method, path, { as: null, body })).status, 401, `${method} ${path}`);
   }
@@ -228,4 +228,118 @@ test("Download MP4: the job carries the saved draft, which no page address names
   const job = await s.store.get("videoJobs", r.body.id);
   assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?device=DEVICE-1&orientation=portrait&capture=1");
   assert.deepEqual([job.promotionName, job.template.design], ["Summer smiles", t.design]);
+});
+
+// ── local promos (REQUIREMENTS.md item 50) ─────────────────────────────
+
+/** A location with `n` promos, A, B, C…, and shortcuts to switch, order and read what its screens are sent. */
+async function promos(n, activeCount = 0) {
+  const s = await setup();
+  const ids = [];
+  for (let i = 0; i < n; i++) ids.push((await s.made(s.at(), await s.full("ABCDEF"[i]), "dentist")).id);
+  const state = (id, active, as = "dentist") => s.call("PUT", `${s.at()}/${id}/state`, { as, body: { active } });
+  const order = (list, as = "dentist") => s.call("PUT", `/api/admin/pharmacies/${s.dentist.id}/template-order`, { as, body: { order: list } });
+  const list = async () => (await s.call("GET", s.at())).body.templates;
+  const screen = async (query = {}) => (await s.api.handle({ method: "GET", path: "/api/screens/VIC-DN-001", query, headers: {} })).body;
+  const plays = async () => { const p = (await screen()).localPromo; return p ? p.id : null; };
+  for (const id of ids.slice(0, activeCount)) assert.equal((await state(id, true)).status, 200);
+  return { ...s, ids, state, order, list, screen, plays };
+}
+
+test("local promos: the highest-priority active one is published, whatever is switched, moved, added or deleted", async () => {
+  const s = await promos(3), [a, b, c] = s.ids;
+  assert.deepEqual((await s.list()).map((t) => [t.name, t.priority, t.active]), [["A", 1, false], ["B", 2, false], ["C", 3, false]]);
+  assert.equal(await s.plays(), null);
+  for (const id of [c, b, a]) { assert.equal((await s.state(id, true)).body.active, true); assert.equal(await s.plays(), id); }
+  await s.state(a, false); assert.equal(await s.plays(), b);
+  await s.state(b, false); assert.equal(await s.plays(), c);
+  await s.state(c, false); assert.equal(await s.plays(), null);
+  assert.ok(!("localPromo" in (await s.screen())));
+
+  // To the top, then on.
+  const moved = await s.order([c, a, b]);
+  assert.deepEqual(moved.body.templates.map((t) => [t.id, t.priority]), [[c, 1], [a, 2], [b, 3]]);
+  await s.state(a, true); await s.state(c, true);
+  assert.equal(await s.plays(), c);
+  // A new one and a copy start Inactive at the bottom; deleting closes the gap.
+  const d = await s.made(s.at(), { ...(await s.full("D")), active: true, priority: 1 }, "dentist");
+  const copy = await s.made(`${s.at()}/${c}/duplicate`, undefined, "dentist");
+  assert.deepEqual([[d.active, d.priority], [copy.active, copy.priority], await s.plays()], [[false, 4], [false, 5], c]);
+  assert.equal((await s.call("DELETE", `${s.at()}/${c}`)).status, 200);
+  assert.deepEqual((await s.list()).map((t) => [t.id, t.priority]), [[a, 1], [b, 2], [d.id, 3], [copy.id, 4]]);
+  assert.equal(await s.plays(), a);
+});
+
+test("local promos: saving the active one publishes it at once; nothing else about it, or about the others, is public", async () => {
+  const s = await promos(2, 1), [a, b] = s.ids;
+  const before = await s.screen();
+  assert.deepEqual(Object.keys(before.localPromo).sort(), ["design", "id"]);
+  const im = (await s.upload(images.jpeg)).body;
+  // Switching it on did not change its version: a form opened before can still be saved.
+  const saved = await s.call("PATCH", `${s.at()}/${a}`, { body: { design: { layout: "full-image", showLogo: false, images: { landscape: { imageId: im.imageId } } } }, headers: { "if-match": '"1"' } });
+  assert.deepEqual([saved.status, saved.body.active, saved.body.priority], [200, true, 1]);
+  const after = await s.screen();
+  assert.deepEqual(after.localPromo, { id: a, design: saved.body.design });
+  assert.ok(after.localPromo.design.images.landscape.url && after.publishedAt > before.publishedAt);
+  assert.ok(s.blobs.objects.has(`pharmacyScreen/media/own/${s.dentist.id}/${im.imageId}.jpg`));
+  // A name, an Inactive one, a switch or an order that does not change what plays: the screens' config stays as it was.
+  await s.call("PATCH", `${s.at()}/${a}`, { body: { name: "Private name" } });
+  await s.call("PATCH", `${s.at()}/${b}`, { body: { name: "Other" } });
+  await s.state(b, true); await s.state(b, false);
+  assert.deepEqual(await s.screen(), after);
+  assert.doesNotMatch(JSON.stringify(after), /Private name|u-dentist/);
+  // Head office's changes publish every location again, with its promo; so does a new store code.
+  await s.made("/api/admin/promotions", { name: "Lunch", promoId: "lunch", templateId: "builtin-promotion-scenes" });
+  assert.equal(await s.plays(), a);
+  assert.deepEqual([Object.keys((await s.screen({ promo: "local-promo" })).promotions), (await s.screen({ promo: "local-promo" })).localPromo.id, "localPromo" in (await s.screen({ promo: "lunch" }))], [[], a, false]);
+  assert.equal((await s.call("PATCH", `/api/admin/pharmacies/${s.dentist.id}`, { as: "hq", body: { storeCode: "VIC-DN-009" } })).status, 200);
+  assert.equal((await s.call("GET", "/api/screens/VIC-DN-009", { as: null })).body.localPromo.id, a);
+  assert.ok(!("localPromo" in (await s.call("GET", "/api/screens/VIC-MP-001", { as: null })).body), "another location has none of it");
+});
+
+test("local promos: people reordering, switching and adding at once leave a whole order: no ties, no gaps, nothing lost", async () => {
+  const s = await promos(4, 4), [a, b, c, d] = s.ids;
+  const one = [d, c, b, a], two = [b, a, d, c];
+  assert.deepEqual((await Promise.all([s.order(one), s.order(two, "hq")])).map((r) => r.status), [200, 200]);
+  const now = await s.list();
+  assert.ok([one, two].some((o) => o.join() === now.map((t) => t.id).join()), "one of the two, whole");
+  assert.deepEqual(now.map((t) => t.priority), [1, 2, 3, 4]);
+  assert.equal(await s.plays(), now[0].id);
+  const e = await s.full("E");
+  const mixed = await Promise.all([s.call("POST", s.at(), { body: e }), s.order(one), s.state(a, false), s.call("DELETE", `${s.at()}/${b}`), s.order(two)]);
+  assert.ok(mixed.every((r) => [200, 201, 409].includes(r.status)), JSON.stringify(mixed.map((r) => r.status)));
+  const end = await s.list();
+  assert.deepEqual([end.map((t) => t.priority), [...new Set(end.map((t) => t.id))].length], [[1, 2, 3, 4], 4]);
+  assert.equal(await s.plays(), end.find((t) => t.active).id);
+});
+
+test("local promos: what is refused, and what the audit log keeps", async () => {
+  const s = await promos(2), [a, b] = s.ids;
+  for (const bad of [[a], [a, a], [a, b, "x"], [b, "x"], []]) assert.equal((await s.order(bad)).status, 409, JSON.stringify(bad));
+  for (const body of [undefined, null, "ab", [1, 2], {}]) assert.equal((await s.order(body)).status, 400);
+  for (const body of [{}, { active: "yes" }, { active: 1 }]) assert.equal((await s.call("PUT", `${s.at()}/${a}/state`, { body })).status, 400);
+  assert.equal((await s.state("nope", true)).status, 404);
+  // Every save is checked, so an incomplete one can only come from elsewhere; it still can't go on.
+  await s.store.transaction(async (tx) => { const rec = await tx.get("ownTemplates", s.dentist.id); rec.templates[1].design.images = { portrait: null, landscape: null }; tx.set("ownTemplates", s.dentist.id, rec); });
+  const no = await s.state(b, true);
+  assert.deepEqual([no.status, no.body.error.code], [409, "template-incomplete"]);
+  // Nothing changed so far, so nothing is logged; the same state or order again is not a change either.
+  const log = async () => (await s.call("GET", "/api/admin/audit", { as: "hq" })).body.filter((e) => e.entity === "own-template" && e.action !== "create");
+  assert.deepEqual(await log(), []);
+  for (let i = 0; i < 2; i++) { assert.equal((await s.state(a, true)).status, 200); assert.equal((await s.order([b, a])).status, 200); }
+  const entries = await log();
+  assert.deepEqual(entries.map((e) => [e.action, e.changedFields, e.actorUid, e.pharmacyId]), [["reorder", ["order"], "u-dentist", s.dentist.id], ["activate", ["active"], "u-dentist", s.dentist.id]]);
+  assert.deepEqual([entries[0].before, entries[0].after], [{ order: [a, b] }, { order: [b, a] }]);
+  // No schedules, and no promotion can take the code.
+  assert.equal((await s.call("POST", `${s.at()}/${a}/schedules`, { body: { name: "x", mode: "all-day" } })).status, 404);
+  const taken = await s.call("POST", "/api/admin/promotions", { as: "hq", body: { name: "Mine", promoId: "Local-Promo", templateId: "builtin-promotion-scenes" } });
+  assert.deepEqual([taken.status, taken.body.error.code], [409, "reserved-promo-id"]);
+});
+
+test("a template saved before local promos is Inactive until it is switched on", async () => {
+  const s = await promos(1);
+  await s.store.transaction(async (tx) => { const rec = await tx.get("ownTemplates", s.dentist.id); delete rec.templates[0].active; tx.set("ownTemplates", s.dentist.id, rec); });
+  assert.deepEqual([(await s.list())[0].active, await s.plays()], [false, null]);
+  await s.state(s.ids[0], true);
+  assert.equal(await s.plays(), s.ids[0]);
 });

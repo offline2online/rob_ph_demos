@@ -18,7 +18,7 @@
 // screen; a pharmacy with no device ID cannot be exported (the button says so). It uses what is saved: the editor
 // asks for unsaved changes to be saved first.
 //
-// A template a location made itself is a draft no public address serves, so the job (server only) carries it as it was
+// A template a location made itself may be Inactive, which no public address serves, so the job (server only) carries it as it was
 // saved and the renderer hands it to the page it opens (render.js, js/player.js).
 
 const { ApiError, bad } = require("../validate");

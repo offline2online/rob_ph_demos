@@ -24,6 +24,7 @@ const {
   normaliseTemplate,
   normaliseService,
   normaliseStoreCode,
+  LOCAL_PROMO_ID,
   ORIENTATIONS,
 } = require("./validate");
 const { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, SALE_TEMPLATE_ID, SALE_PROMO_ID, builtInFor, isBuiltInId, builtInView, FALLBACK_OCCASION } = require("./builtins");
@@ -118,12 +119,13 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     const at = now();
     let orphaned = [];
     const result = await store.transaction(async (tx) => {
-      const [pharmacies, promotions, templates, serviceRows, scheduleSets] = await Promise.all([
+      const [pharmacies, promotions, templates, serviceRows, scheduleSets, ownRecords] = await Promise.all([
         tx.list("pharmacies"),
         tx.list("promotions"),
         tx.list("templates"),
         services ? tx.list("services") : Promise.resolve([]),
         tx.list("scheduleSets"),
+        tx.list(OWN_TEMPLATES),
       ]);
       const cfg = {
         pharmacies: new Map(pharmacies.map((r) => [r.id, r])),
@@ -186,7 +188,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       const allSchedules = [...next.scheduleSets.values()];
       for (const pid of new Set(toPublish)) {
         const ph = next.pharmacies.get(pid);
-        if (ph) tx.set("screens", ph.storeCode, buildScreenConfig(ph, promos, customs, at, allSchedules.filter((x) => x.pharmacyId === pid)));
+        if (ph) tx.set("screens", ph.storeCode, buildScreenConfig(ph, promos, customs, at, allSchedules.filter((x) => x.pharmacyId === pid), ownRecords.find((x) => x.id === pid)));
       }
       for (const code of out.unpublish || []) {
         if (![...next.pharmacies.values()].some((p) => p.storeCode === code)) tx.delete("screens", code);
@@ -889,9 +891,11 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     if (!doc) throw notFound("Screen config for store", storeCode);
     if (promoId === undefined || promoId === null || promoId === "") return doc;
     const key = String(promoId).toLowerCase();
+    if (key === LOCAL_PROMO_ID) return { ...doc, promotions: {} };
     const promo = doc.promotions && doc.promotions[key];
     if (!promo) throw new ApiError(404, "unknown-promo", `No promotion with promo ID ${key}`);
-    return { ...doc, promotions: { [key]: promo } };
+    const { localPromo: _localPromo, ...rest } = doc;
+    return { ...rest, promotions: { [key]: promo } };
   }
 
   async function listAudit({ limit = 100, entity, entityId } = {}) {

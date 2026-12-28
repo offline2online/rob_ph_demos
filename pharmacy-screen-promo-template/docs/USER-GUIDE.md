@@ -406,7 +406,7 @@ in the link that is not their store shows "Access denied" ([PH-EMBED.md](PH-EMBE
 
 Every location can make its own templates, even if one is just an image. **Your templates** is at the top of the editor, for
 a store user and for an administrator with a location picked in Promo preview. Templates belong to that location only: no
-other store sees them. They are **drafts**: saving one does not put it on a screen.
+other store sees them. They are the location's **local promos**: see [Which one plays](#which-one-plays).
 
 1. Click **New template** and pick a layout:
    - **Full-screen image**: one image, nothing else. Untick **Show logo** to leave the logo off.
@@ -421,12 +421,26 @@ other store sees them. They are **drafts**: saving one does not put it on a scre
 5. **Effects**: under each text, pick how it comes on: **None**, **Fade**, **Slide in**, **Pop** or **Typewriter**, and its
    **Order** (First, Second…). The timing is worked out for you: all the text is on screen within 3 seconds and stays. Text with
    None is there from the start. The preview plays again when you change one; **Replay** under it plays it once more.
-6. **Save draft**. **Cancel** puts back what was last saved; leaving with unsaved changes asks first, and so
+6. **Save**. A new template is Inactive; saving an Active one that is playing changes the screen. **Cancel** puts back what was last saved; leaving with unsaved changes asks first, and so
    do Add location, a Business type change, Reset and Delete in Settings.
 
 Under the three dots on a template: **Edit**, **Rename**, **Duplicate** and **Delete** (asks first; it can't be undone). A
 location can have 20 templates. Each plays for 10 seconds, in the location's own logo and colours. A template's layout can't be
 changed: make a new one instead. An administrator can open any location's templates and use **Download MP4** on a saved one.
+
+### Which one plays
+
+A location's local promos are in priority order, 1 at the top, and each is **Active** or **Inactive**. When Personalisation Hub
+plays the **Local promo** campaign, the location's screens show the highest one that is Active: the first, or if that is
+Inactive the second, and so on. Only that one plays; they never take turns.
+
+- A change (another order, a switch, an edit you saved, one deleted) is on the screens within 15 seconds.
+- With none Active, the screens show the location's Fallback ("Thank you").
+- When the campaign plays is set in Personalisation Hub: its schedule, and the location's **Local promo** segment, which the
+  location turns on in Retail Admin → Store Info → Store Segments. Local promos have no schedules here.
+- If the network drops, the same promo keeps playing.
+
+An administrator sets the campaign up once: [DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign".
 
 ## Download MP4
 

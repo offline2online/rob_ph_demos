@@ -155,6 +155,9 @@ the transition adds 0.65 s) and `footer` (`{custom: true, line1, line2}` only wh
 The config API refuses a bad value (400). `sale` belongs to no master section: a pharmacy's own copy, once saved,
 always wins, and the promotion's master supplies the copy of a pharmacy that has none (seeded: the Big Brand Sale).
 
+`local-promo` is reserved (409 `reserved-promo-id`). It is not a promotion: it plays the location's highest-priority active
+local promo ([A location's own templates](#a-locations-own-templates-owntemplates)), else its Fallback.
+
 Admins can add more (Admin → New promotion). Which promotion plays when is scheduled in Personalisation Hub
 Core, not here: Morning, Afternoon, Sales Promos and Closed carry no schedule in the template or the editor; only
 Seasonal plays by dates of its own (each season's). A promotion can carry a **Schedule**: No schedule (the default, nothing stored) or Annual, a start
@@ -384,13 +387,14 @@ them. `phCoreMockSchedules` holds the mock Personalisation Hub Core provider's c
 
 ### A location's own templates (`ownTemplates`)
 
-The templates a location makes itself (REQUIREMENTS.md item 48), one record per pharmacy (id = the pharmacy's id), read
-and written only by the config API. They are drafts: nothing here is in the published screen config.
+The templates a location makes itself, its local promos (REQUIREMENTS.md items 48 and 50), one record per pharmacy (id = the
+pharmacy's id), read and written only by the config API. The published screen config carries one of them at most: the first
+active one, as `localPromo`, written in the same transaction as the change.
 
 ```json
 {
   "templates": [{
-    "id": "9f…", "version": 3, "name": "Summer smiles", "createdAt": "…", "createdBy": "…", "updatedAt": "…", "updatedBy": "…",
+    "id": "9f…", "version": 3, "name": "Summer smiles", "active": true, "createdAt": "…", "createdBy": "…", "updatedAt": "…", "updatedBy": "…",
     "design": {
       "schemaVersion": 1, "layout": "image-headline", "layoutVersion": 1, "showLogo": true,
       "images": { "portrait": { "imageId": "4c…", "crop": { "x": 0.1, "y": 0, "w": 0.6, "h": 1 } }, "landscape": null },
@@ -411,6 +415,10 @@ and written only by the config API. They are drafts: nothing here is in the publ
 | `image-headline` | required | `headline` (120) and `offer` (100) required, `smallPrint` (240) |
 | `service-spotlight` | optional | `headline` (120) required, `accent` (120), `line1`, `line2` (160); and `service: {id, icon, label}`, a library service of the location's business type (one already there stays if it leaves the library or the type changes) |
 
+- **Priority** is the order of `templates`, the first highest, so it has no ties and no gaps. It is not stored as a number; the
+  API answers it as `priority` (1, 2, 3…). **`active`** is `false` on a new one or a copy, which goes last; missing (saved
+  before local promos) is `false`. Switching or moving a template leaves its `version` alone, so an open form can still be saved.
+- **No schedules**, and none can be added (404): Personalisation Hub Core decides when `promo=local-promo` plays.
 - **Versioned**: `schemaVersion` is the shape of `design`, `layoutVersion` the layout's own. Each text block is an object, so
   a block can gain settings later; a new layout is a new `layout` id. Saved templates are never rewritten for either. A
   template's `layout` cannot be changed.
@@ -431,6 +439,8 @@ and written only by the config API. They are drafts: nothing here is in the publ
 | GET, POST | `/api/admin/pharmacies/{id}/templates` | `{limit, seconds, layouts, templates}` / create `{name, design}` |
 | GET, PATCH, DELETE | `…/templates/{templateId}` | read / `{name}`, `{design}` or both / delete; `If-Match` with its version |
 | POST | `…/templates/{templateId}/duplicate` | a copy named "… (copy)" |
+| PUT | `…/templates/{templateId}/state` | `{active: true \| false}` → the template. 409 `template-incomplete` when something its layout needs is missing. The same state again changes nothing |
+| PUT | `/api/admin/pharmacies/{id}/template-order` | `{order: [every template id, highest priority first]}`, one atomic write → as GET. 409 `order-out-of-date` when it is not exactly the location's templates |
 | POST | `/api/admin/pharmacies/{id}/template-images` | the image's bytes, at most 4 MB → `201 {imageId, url, width, height}` |
 
 Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
@@ -487,6 +497,9 @@ as every write that affects it, copied field by field (`config-api/src/publish.j
 Its `schedules` (`[{id, mode, timeRange, start, end, repeat}]`) are this location's own, present only when it has some and this
 app manages them; `schedulesManagedBy: "ph-core"` stands in their place when Personalisation Hub Core does
 ([SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → On the screen).
+`localPromo` (`{id, design}`, the design as above with each image's `url`, `width` and `height`) is the location's
+highest-priority active local promo, which `promo=local-promo` plays; left out when none is active. Its name, its priority and
+the location's other templates are never published.
 
 ### Logged history (brand campaigns, enquiries and sales until 28 Dec 2026)
 
@@ -753,6 +766,7 @@ the config API's role may use the key only with that encryption context, so it c
 | PH does not know the device | `404 DEVICE_NOT_FOUND` | "Screen not set up" in the brand panel, with the device ID at the bottom (register the device in PH) |
 | The store has no config (no pharmacy with that store code) | `/api/screens/{code}` 404 | "Screen not set up" ("Store VIC-MP-00X has no screen content yet.") |
 | `promo=` names no promotion | | "Promotion not found" |
+| `promo=local-promo` and the location has no active local promo | config without `localPromo` | The location's branded Fallback |
 | Every server fails and nothing is cached | `502 UPSTREAM_UNAVAILABLE`, network errors | "Screen data could not load" with a red "Offline · retrying" badge; it keeps polling |
 | Every server fails but the screen has data | | The last good screen, unchanged (kept in memory and `localStorage`); the debug panel shows the failures |
 | No token saved | `503 NOT_CONFIGURED` | "Screen data could not load" (or the last good screen) |
@@ -779,7 +793,8 @@ the config API's role may use the key only with that encryption context, so it c
 
 ### Config API errors (`{ "error": { "code", "message" } }`)
 
-The schedule endpoints' errors are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Validation and errors.
+409 `template-incomplete` / `order-out-of-date` are a location's own templates' (section 4); 409 `reserved-promo-id` is a
+promotion given the code `local-promo`. The schedule endpoints' errors are in [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md) → Validation and errors.
 
 400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` (built-in templates), 404
 `not-found` / `unknown-promo`, 405, 410 `retired` (logging and brand campaign

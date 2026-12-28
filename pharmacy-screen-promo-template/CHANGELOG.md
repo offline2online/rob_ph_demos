@@ -19,17 +19,24 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   services, TGA for therapeutic goods). Settings now says Locations and Add location, as types can be mixed
   (`config-api/src/business-types.js`, [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "Business types").
 - **Your templates: a location makes its own (REQUIREMENTS.md item 48).** In the editor, a store user (or an administrator)
-  picks a layout, fills it in with a live preview and saves it as a draft: Full-screen image, Image with headline and
+  picks a layout, fills it in with a live preview and saves it: Full-screen image, Image with headline and
   offer, or Service spotlight with a service of the location's business type. Images are PNG, JPEG or WebP up to 20 MB,
   with a crop frame per orientation; one image alone is shown whole over a blurred copy in the other. Text is plain, takes
   tokens and shrinks to fit. Rename, Duplicate and Delete under the three dots, at most 20 per location, 10 seconds each.
-  Drafts only: no screen, published config or campaign URL changes. Download MP4 works for them. New store collection
+  Only the one the Local promo campaign plays is published (below). Download MP4 works for them. New store collection
   `ownTemplates` and endpoints under `/api/admin/pharmacies/{id}/templates`; no new setting, dependency or permission.
 - **Uploads for these templates are checked by content and stripped of metadata** on the server (`config-api/src/image.js`).
 - **Text effects on a location's own templates (REQUIREMENTS.md item 49).** Each text block has an Effect (None, Fade, Slide in,
   Pop or Typewriter; Fade unless changed) and an Order; the timing is worked out, with all copy on screen within 3 seconds.
   The preview plays again on a change, with a **Replay** button, and Download MP4 shows the same. Two new optional fields per
   text block, `effect` and `order`; templates saved earlier play with Fade.
+- **Local promo campaign (REQUIREMENTS.md item 50).** A location's own templates are its local promos, in priority order, each
+  Active or Inactive. One Personalisation Hub campaign, `promo=local-promo`, plays the highest-priority active one; with none,
+  the location's Fallback. A change reaches the screen within 15 seconds and saving an active promo is all it takes. New ones
+  start Inactive, last. No schedules: Personalisation Hub Core decides when the campaign plays. New endpoints
+  `PUT …/templates/{templateId}/state` and `PUT …/template-order`, a new `localPromo` in the published screen config, and the
+  code `local-promo` is reserved. Templates already saved are Inactive. Needs a one-off set-up in Personalisation Hub
+  ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "Set up the Local promo campaign"). No new setting, dependency or permission.
 - **Location-level schedules for a location's own templates**, in the pattern of Personalisation Hub's campaign Scheduling
   tab. On any promotion other than Sales Promos, Morning, Afternoon, Closed and Seasonal, a pharmacy (or an administrator)
   adds schedules with a name, a mode (all day, a time range, or the store's opening hours), a start, an end and a repeat.
