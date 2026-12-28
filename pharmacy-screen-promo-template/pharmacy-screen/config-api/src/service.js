@@ -21,7 +21,6 @@ const {
   bad,
   isPlainObject,
   normalisePharmacy,
-  lockPhFields,
   normalisePromotion,
   normaliseTemplate,
   normaliseService,
@@ -35,6 +34,7 @@ const { DEFAULT_TYPE, typeIdOf, typeOf, masterFor, withTypeMasters } = require("
 const { buildScreenConfig } = require("./publish");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
 const { serviceSkuFromLabel } = require("./sku");
+const { applyFields, stampSaved } = require("./details");
 const { COLLECTION: OWN_TEMPLATES, mediaPathsOf } = require("./own-templates");
 
 const notFound = (what, id) => new ApiError(404, "not-found", `${what} ${id} does not exist`);
@@ -100,7 +100,8 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
 
   function changedFields(before, after) {
     const keys = new Set([...Object.keys(before || {}), ...Object.keys(after || {})]);
-    return [...keys].filter((k) => !RECORD_META.includes(k) && JSON.stringify((before || {})[k]) !== JSON.stringify((after || {})[k])).sort();
+    return [...keys].filter((k) => !RECORD_META.includes(k) && k !== "saved" && // who saved each field: the entry says so itself
+       JSON.stringify((before || {})[k]) !== JSON.stringify((after || {})[k])).sort();
   }
 
   function mediaPaths(rec) {
@@ -225,14 +226,16 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   // Personalisation Hub Retail Admin session) sees and edits only the
   // pharmacies with one of those codes, and changes only its business type
   // (item 45) and their own version of Morning and Afternoon: its content, and
-  // which of its sections are detached from the master. (Their local promos:
-  // src/own-templates.js.)
+  // which of its sections are detached from the master. (Its own details:
+  // setPharmacyDetails and the logo. Their local promos: src/own-templates.js.)
   // No actor (the seed, internal calls) and admins are not narrowed.
   const narrowed = (actor) => !!actor && actor.admin !== true;
   function assertOwnPharmacy(actor, rec) {
     if (!narrowed(actor)) return;
     if (!rec || !(actor.stores || []).includes(rec.storeCode)) throw new ApiError(403, "forbidden", "This pharmacy is not one of yours");
   }
+  /** Who a field was saved by, as the settings show it: head office, or the location itself. */
+  const sideOf = (actor) => (narrowed(actor) ? "store" : "hq");
   const STORE_USER_FIELDS = new Set(["detached", "businessType"]);
   const STORE_USER_PROMO_IDS = new Set(["morning", "afternoon"]);
   const storeMayEdit = (promotion) => Boolean(promotion) && STORE_USER_PROMO_IDS.has(promotion.promoId);
@@ -332,12 +335,12 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
 
   async function createPharmacy(actor, body, opts) {
     return write(actor, (cfg) => {
-      const data = normalisePharmacy(lockPhFields(body, null));
+      const data = normalisePharmacy(body);
       assertStoreCodeFree(cfg, data.storeCode);
       const typeId = typeIdOf(data);
       assertServicesOfType(cfg, typeId, Object.values(data.content), mastersOf(cfg, typeId));
       const id = newRecordId(cfg, "pharmacies", opts);
-      const rec = stamp(data, actor, cfg.at);
+      const rec = stamp(stampSaved(null, data, sideOf(actor), cfg.at), actor, cfg.at);
       return {
         set: [["pharmacies", id, rec]],
         republish: [id],
@@ -361,8 +364,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         if (extra.length) throw new ApiError(403, "forbidden", "Only an administrator can change a pharmacy's details");
         if (fields.detached !== undefined) fields.detached = storeDetached(cfg, stored, fields.detached);
       }
-      // Values Personalisation Hub supplies for a verified Screen device ID are kept (validate.js lockPhFields).
-      let data = normalisePharmacy(lockPhFields(fields, stored), stripMeta(stored));
+      let data = normalisePharmacy(fields, stripMeta(stored));
       assertStoreCodeFree(cfg, data.storeCode, id);
       const typeId = typeIdOf(data), was = typeIdOf(stored);
       assertServicesOfType(cfg, typeId, Object.values(data.content), [...Object.values(stored.content || {}), ...mastersOf(cfg, typeId)]);
@@ -373,7 +375,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         }
         data = keepOwnContent(cfg, stored, data);
       }
-      const rec = stamp(data, actor, cfg.at, stored);
+      const rec = stamp(stampSaved(stored, data, sideOf(actor), cfg.at), actor, cfg.at, stored);
       return {
         set: [["pharmacies", id, rec]],
         republish: [id],
@@ -382,6 +384,27 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         result: withId(id, rec),
       };
     }, { services: Boolean(body && (body.businessType !== undefined || hasServices(Object.values(body.content || {})))) });
+  }
+
+  // The fields its previews need (src/details.js), from head office or the location itself: only the ones sent change,
+  // and the last save of each wins, so there is no version check. Screens are sent a new config only for what they are
+  // published (the name and colours).
+  async function setPharmacyDetails(actor, id, body) {
+    return write(actor, (cfg) => {
+      const stored = cfg.pharmacies.get(id);
+      assertOwnPharmacy(actor, stored);
+      if (!stored) throw notFound("Pharmacy", id);
+      const was = stripMeta(stored);
+      const data = normalisePharmacy({}, { ...was, ...applyFields(stored, body) });
+      if (["name", "colours", "details"].every((k) => isDeepStrictEqual(data[k], stored[k]))) return { result: withId(id, stored) };
+      const rec = stamp(stampSaved(stored, data, sideOf(actor), cfg.at), actor, cfg.at, stored);
+      return {
+        set: [["pharmacies", id, rec]],
+        republish: data.name !== stored.name || !isDeepStrictEqual(data.colours, stored.colours) ? [id] : [],
+        audit: { action: "update", entity: "pharmacy", entityId: id, before: stored, after: rec },
+        result: withId(id, rec),
+      };
+    });
   }
 
   // One promotion's content for one pharmacy, so two admins editing
@@ -798,17 +821,14 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
 
   async function setLogo(actor, id, contentType, buffer) {
     const img = checkImage("logo", contentType, buffer);
-    const current = await getPharmacy(id);
-    // The logo comes from Personalisation Hub for this pharmacy's verified Screen device ID (validate.js PH_FIELDS).
-    if (current.device && Array.isArray(current.phFields) && current.phFields.includes("logo")) {
-      throw conflict("managed-in-personalisation-hub", "This pharmacy's logo comes from Personalisation Hub, so it cannot be uploaded here");
-    }
+    await getPharmacy(id, actor);
     const path = `${MEDIA_PREFIX}logos/${id}/${img.hash}.${img.ext}`;
     return withUpload(path, buffer, img.type, (media) =>
       write(actor, (cfg) => {
         const stored = cfg.pharmacies.get(id);
+        assertOwnPharmacy(actor, stored);
         if (!stored) throw notFound("Pharmacy", id);
-        const rec = stamp({ ...stripMeta(stored), logo: media }, actor, cfg.at, stored);
+        const rec = stamp(stampSaved(stored, { ...stripMeta(stored), logo: media }, sideOf(actor), cfg.at), actor, cfg.at, stored);
         return {
           set: [["pharmacies", id, rec]],
           republish: [id],
@@ -823,8 +843,9 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   async function removeLogo(actor, id) {
     return write(actor, (cfg) => {
       const stored = cfg.pharmacies.get(id);
+      assertOwnPharmacy(actor, stored);
       if (!stored) throw notFound("Pharmacy", id);
-      const rec = stamp({ ...stripMeta(stored), logo: null }, actor, cfg.at, stored);
+      const rec = stamp(stampSaved(stored, { ...stripMeta(stored), logo: null }, sideOf(actor), cfg.at), actor, cfg.at, stored);
       return {
         set: [["pharmacies", id, rec]],
         republish: [id],
@@ -909,7 +930,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   }
 
   return {
-    listPharmacies, getPharmacy, createPharmacy, updatePharmacy, setPharmacyContent, setPromotionState, deletePharmacy, setLogo, removeLogo,
+    listPharmacies, getPharmacy, createPharmacy, updatePharmacy, setPharmacyDetails, setPharmacyContent, setPromotionState, deletePharmacy, setLogo, removeLogo,
     listPromotions, getPromotion, createPromotion, updatePromotion, deletePromotion,
     listTemplates, getTemplate, createTemplate, cloneTemplate, updateTemplate, deleteTemplate, setBackground, removeBackground,
     listServices, getService, createService, updateService, deleteService,

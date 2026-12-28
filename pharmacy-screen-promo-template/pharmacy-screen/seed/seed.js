@@ -231,8 +231,8 @@ async function removeRetiredPharmacies({ store, svc, fixtures, at, log, report }
  * VIC-MP-003) gets its code, and its Promo Performance history follows it. In order: history already under the new
  * code (a pharmacy deleted outside the seed) is removed, the move is recorded (settings/seedStoreCodeMoves), the
  * record is recoded, the history moves, the move is marked done. A run that stopped part-way finishes the move next
- * time; a done move never runs again. Refused (the code belongs to another pharmacy, or Personalisation Hub manages
- * it for a verified device): the pharmacy keeps its code and history, with a warning. Returns the codes given.
+ * time; a done move never runs again. Refused (the code belongs to another pharmacy): the
+ * pharmacy keeps its code and history, with a warning. Returns the codes given.
  */
 async function correctFormerStoreCodes({ store, svc, fixtures, at, log, report }) {
   const recoded = new Set();
@@ -256,11 +256,6 @@ async function correctFormerStoreCodes({ store, svc, fixtures, at, log, report }
         await setMove(store, id, move);
       }
       const out = await svc.updatePharmacy(SEED_ACTOR, rec.id, { storeCode: ph.storeCode });
-      if (out.storeCode !== ph.storeCode) {
-        log("warn", `Seed: ${ph.name} keeps store code ${out.storeCode}: Personalisation Hub manages it for its screen device`);
-        await setMove(store, id, null);
-        continue;
-      }
       recoded.add(ph.storeCode);
       rec = out;
     }

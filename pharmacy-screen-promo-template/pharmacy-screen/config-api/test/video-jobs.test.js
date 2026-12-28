@@ -15,6 +15,8 @@ const { videoFileName, ffmpegArgs, frameCount, MAX_SECONDS } = require("../src/v
 
 const USERS = { a: { uid: "a", email: "admin@example.com", admin: true }, v: { uid: "v", email: "viewer@example.com", admin: false } };
 
+const DETAILS = { address: "12 Bay Street", suburb: "Brighton", state: "Victoria", phone: "03 9000 0006", hours: { mon: { open: "08:30", close: "19:00" } } };
+
 async function setup({ video } = {}) {
   const store = createMemoryStore();
   let t = Date.parse("2026-11-26T00:00:00Z");
@@ -29,26 +31,12 @@ async function setup({ video } = {}) {
     return { status: out.status, body: out.body };
   };
   const promo = (await call("POST", "/api/admin/promotions", { name: "Sales Promos copy", promoId: "summer", templateId: "builtin-promotion-scenes" })).body;
-  const ph = (await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-009", name: "Brighton Pharmacy", device: " DEVICE-9 ", colours: { primary: "#000000", accent: "#ffffff" } })).body;
+  const ph = (await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-009", name: "Brighton Pharmacy", colours: { primary: "#000000", accent: "#ffffff" }, details: DETAILS })).body;
+  await store.transaction(async (tx) => { const { id, ...rec } = ph; tx.set("pharmacies", id, { ...rec, logo: { path: "l.png", url: "https://media.example/l.png", contentType: "image/png" } }); });
   return { store, clock, dispatched, call, promo, ph };
 }
 
-test("a pharmacy's screen device ID: optional, trimmed, checked, cleared with ''", async () => {
-  const { call, ph } = await setup();
-  assert.equal(ph.device, "DEVICE-9");
-  for (const bad of ["${UniqueDeviceID}", "has space", "x".repeat(129), 12]) {
-    const r = await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: bad });
-    assert.equal(r.status, 400, String(bad));
-  }
-  const cleared = await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: "" });
-  assert.equal(cleared.status, 200);
-  assert.ok(!("device" in cleared.body));
-  // Never published to the screens: the published config is built by allow-list.
-  const pub = await call("GET", "/api/screens/VIC-MP-009", undefined, null);
-  assert.ok(!JSON.stringify(pub.body).includes("DEVICE-9"));
-});
-
-test("start: the job names the real screen page with the pharmacy's device, and dispatches once", async () => {
+test("start: the job names the real screen page and carries the pharmacy's own settings, and dispatches once", async () => {
   const { call, ph, promo, dispatched, store } = await setup();
   const r = await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" });
   assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -56,11 +44,14 @@ test("start: the job names the real screen page with the pharmacy's device, and 
   assert.equal(r.body.status, "queued");
   assert.deepEqual(dispatched, [r.body.id]);
   const job = await store.get("videoJobs", r.body.id);
-  assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?device=DEVICE-9&promo=summer&orientation=portrait&capture=1");
+  assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?promo=summer&orientation=portrait&capture=1");
+  assert.deepEqual(job.campaign.store_location, { store_code: "VIC-MP-009", store_name: "Brighton Pharmacy", store_timezone: "Victoria" });
+  assert.equal(job.campaign.store_info.address_info.suburb, "Brighton");
+  assert.equal(job.campaign.store_info.opening_hours[0].open_time, "08:30:00");
   assert.equal(job.createdBy, "admin@example.com");
   // What the editor reads back never shows who asked or the page it loads.
   const got = await call("GET", `/api/admin/videos/${r.body.id}`);
-  assert.ok(!JSON.stringify(got.body).includes("DEVICE-9") && !JSON.stringify(got.body).includes("admin@example.com"));
+  assert.ok(!JSON.stringify(got.body).includes("Bay Street") && !JSON.stringify(got.body).includes("admin@example.com"));
 });
 
 test("one at a time: a second start is 429 until the first ends, or its lease runs out", async () => {
@@ -99,13 +90,16 @@ test("failures: a plain message from the renderer is shown as it is; anything el
   assert.deepEqual(await runVideoJob(b.id, { store, render: async () => assert.fail("rendered twice"), upload: async () => ({}) }), { skipped: true });
 });
 
-test("refused: no device, bad input, non-admin, not set up, dispatch failing", async () => {
+test("refused: a required field missing, bad input, non-admin, not set up, dispatch failing", async () => {
   const { call, ph, promo } = await setup();
-  await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: "" });
+  const details = (body) => call("PUT", `/api/admin/pharmacies/${ph.id}/details`, body);
+  await details({ suburb: "", hours: {} });
   const none = await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" });
   assert.equal(none.status, 409);
-  assert.match(none.body.error.message, /screen device ID in Settings/);
-  await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: "DEVICE-9" });
+  assert.equal(none.body.error.code, "details-missing");
+  assert.equal(none.body.error.message, "Add this pharmacy's suburb and opening hours in Settings first.");
+  assert.deepEqual(none.body.error.details, { missing: ["suburb", "hours"] });
+  await details({ suburb: "Brighton", hours: DETAILS.hours });
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "square" })).status, 400);
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: "nope", promotionId: promo.id, orientation: "portrait" })).status, 404);
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" }, "v")).status, 403);

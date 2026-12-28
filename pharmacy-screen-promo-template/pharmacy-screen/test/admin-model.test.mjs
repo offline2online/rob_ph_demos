@@ -27,7 +27,7 @@ test('renderConfig maps admin records to the render engine, keyed by promo ID', 
   assert.equal(cfg.pharmacies[0].logo, '/media/l.png');
   assert.equal(cfg.pharmacies[0].content.morning, content['p-m']);
   // and the shared render engine accepts it
-  const store = storeModel(M.campaignForPreview(null, 'VIC-MP-009', 'Test Pharmacy'), cfg);
+  const store = storeModel(M.sampleCampaign('VIC-MP-009', 'Test Pharmacy'), cfg);
   assert.equal(store.code, 'VIC-MP-009');
   assert.equal(store.suburb, '');
   const morning = resolvePromotion(cfg, store, 'morning');
@@ -56,16 +56,6 @@ test('ensureContent keeps both shapes, so switching a promotion\'s template lose
   const back = M.ensureContent(both, 'scenes');
   assert.equal(back.slots[0].title, 'Edited');
   assert.notEqual(back, both, 'returns a copy');
-});
-
-test('campaignForPreview re-points a looked-up record at the pharmacy, keeping its store data', () => {
-  const rec = { data: { store_location: { store_code: 'OTHER', store_timezone: 'Australia/Perth' }, store_info: { address_info: { suburb: 'Brighton' } } } };
-  const c = M.campaignForPreview(rec, 'VIC-MP-001');
-  assert.equal(c.data.store_location.store_code, 'VIC-MP-001');
-  assert.equal(c.data.store_location.store_timezone, 'Australia/Perth');
-  assert.equal(rec.data.store_location.store_code, 'OTHER', 'input untouched');
-  const f = M.storeFields(rec);
-  assert.deepEqual(f.find((x) => x.label === 'Suburb'), { label: 'Suburb', path: 'store_info.address_info.suburb', value: 'Brighton' });
 });
 
 test('validation mirrors the config API: promo IDs and store codes, unique', () => {
@@ -117,10 +107,12 @@ test('playback duration is the promotion length plus one second, rounded up, and
 test('editsSince finds the edits made while a new pharmacy was being created', () => {
   const draft = { name: 'New', storeCode: 'NEW-1', colours: { primary: '#000000', accent: '#ffffff' }, content: M.newPharmacyContent(promotions, templates) };
   const sent = M.clone(draft);
-  assert.deepEqual(M.editsSince(sent, draft), { details: false, content: [] });
+  assert.deepEqual(M.editsSince(sent, draft), { details: false, fields: [], content: [] });
   draft.name = 'Renamed';
+  draft.details = { suburb: 'Brighton', hours: { mon: { open: '09:00', close: '17:00' } } };
   draft.content['p-m'].introTitle = 'Changed line 1';
-  assert.deepEqual(M.editsSince(sent, draft), { details: true, content: ['p-m'] });
+  assert.deepEqual(M.editsSince(sent, draft), { details: false, fields: ['name', 'suburb', 'hours'], content: ['p-m'] });
+  assert.equal(M.editsSince(sent, { ...draft, storeCode: 'NEW-2' }).details, true);
   // the posted copy is independent of the draft
   assert.equal(sent.content['p-m'].introTitle === 'Changed line 1', false);
   // content added for a promotion after the create was posted counts too
@@ -294,7 +286,7 @@ test('master template preview: ${Suburb}, ${StoreName} and ${Phone} show as writ
   assert.equal(master.name, 'Master template', 'the master record itself is not changed');
   assert.equal(master.tokens, undefined);
   const cfg = M.renderConfig({ pharmacies: [{ ...ph, storeCode: 'NEW' }], promotions, templates });
-  const store = storeModel(M.campaignForPreview(null, 'NEW', ph.name), cfg);
+  const store = storeModel(M.sampleCampaign('NEW', ph.name), cfg);
   assert.equal(store.name, '${StoreName}');
   assert.equal(store.suburb, '${Suburb}');
   assert.equal(store.phone, '${Phone}');
@@ -304,7 +296,7 @@ test('master template preview: ${Suburb}, ${StoreName} and ${Phone} show as writ
   // A pharmacy previews with its own data: no suburb in the sample data blanks the token with its comma.
   const own = { id: 'x', name: 'Aspendale Pharmacy', storeCode: 'VIC-MP-002', tokens: { Custom: 'hi' } };
   assert.equal(M.previewPharmacy(own), own);
-  const s2 = storeModel(M.campaignForPreview(null, 'VIC-MP-002', own.name), M.renderConfig({ pharmacies: [own], promotions, templates }));
+  const s2 = storeModel(M.sampleCampaign('VIC-MP-002', own.name), M.renderConfig({ pharmacies: [own], promotions, templates }));
   assert.equal(rich('Good morning,<br>${Suburb}', s2.suburb), 'Good morning');
   assert.equal(s2.name, 'Aspendale Pharmacy');
 });
@@ -321,110 +313,55 @@ test('the editor goes by the store\'s date', () => {
   assert.equal(M.loopSeconds({ beats: [{}, {}, {}] }, undefined, 'easter'), 12);
 });
 
-// ── Screen device ID: the store details read live from Personalisation Hub (Settings → Pharmacy details) ──
+// ── what every preview of a location needs (js/details.js, REQUIREMENTS.md item 53) ──
 
-import { readFileSync } from 'node:fs';
-const DEVICES = JSON.parse(readFileSync(new URL('../fixtures/campaign-data.json', import.meta.url), 'utf8')).devices;
-const BEAUMARIS = DEVICES['DEVICE-VIC-MP-001'];
+import { createRequire } from 'node:module';
+import * as D from '../admin/js/details.js';
+import { tzOf } from '../js/hours.js';
+const server = createRequire(import.meta.url)('../config-api/src/details.js');
+const FULL = {
+  storeCode: 'VIC-MP-006', name: 'Brighton Pharmacy', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: { url: 'https://media.example/logo.png' },
+  details: { address: '12 Bay Street', suburb: 'Brighton', state: 'Western Australia', phone: '03 9000 0006', hours: { mon: { open: '08:30', close: '19:00' }, sat: { open: '20:00', close: '02:00' } } },
+};
 
-test('device ID: well-formed as the proxy accepts it; each failed lookup has its own plain message', () => {
-  assert.equal(M.deviceIdError(''), '');
-  assert.equal(M.deviceIdError('6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece'), '');
-  assert.equal(M.deviceIdError(' DEVICE-VIC-MP-001 '), '');
-  for (const bad of ['bad id', 'a/b', '${UniqueDeviceID}', 'x'.repeat(129)]) assert.match(M.deviceIdError(bad), /not a valid screen device ID/, bad);
-  const err = (status, code) => M.lookupError({ status, code });
-  assert.deepEqual(err(400, 'INVALID_DEVICE_ID').kind, 'invalid');
-  assert.match(err(404, 'DEVICE_NOT_FOUND').message, /^Personalisation Hub does not know this device/);
-  assert.equal(err(404, 'DEVICE_NOT_FOUND').kind, 'not-found');
-  assert.equal(err(503, 'NOT_CONFIGURED').kind, 'not-set-up');
-  assert.match(err(503, 'NOT_CONFIGURED').message, /API is not set up/);
-  assert.equal(err(502, 'UPSTREAM_AUTH_FAILED').kind, 'not-set-up');
-  // A bare 404 (a static host, a missing rewrite) is a server that could not answer, not an unknown device.
-  for (const [s, c] of [[502, 'UPSTREAM_UNAVAILABLE'], [0, 'network'], [404, '404'], [429, 'RATE_LIMITED']]) assert.equal(err(s, c).kind, 'down', `${s} ${c}`);
-  assert.match(err(0, 'network').message, /could not be reached\. Try again in a minute\.$/);
-  const at = new Date(); at.setHours(10, 42, 0, 0);
-  assert.match(M.lookupError({ status: 502, code: 'UPSTREAM_UNAVAILABLE' }, { readAt: at.getTime() }).message, /could not be reached\. Showing the details read at 10:42 am\.$/);
+test('required fields: the browser and the config API have the same list, the same gaps and the same store data', () => {
+  assert.deepEqual(D.FIELDS, server.FIELDS.map((f) => ({ ...f })));
+  assert.deepEqual(D.STATES, createRequire(import.meta.url)('../config-api/src/validate.js').STATES);
+  const bare = { storeCode: 'X-1', name: '', colours: {}, logo: null };
+  for (const ph of [FULL, bare, { ...FULL, logo: null }, { ...FULL, details: { ...FULL.details, hours: {} } }, { ...FULL, details: undefined }]) {
+    const gaps = D.missingFields(ph);
+    assert.deepEqual(gaps.map((f) => f.id), server.missingFields(ph).map((f) => f.id));
+    assert.equal(D.listOf(gaps), server.listOf(gaps));
+    assert.deepEqual(D.campaignOf(ph), server.campaignOf(ph));
+  }
+  assert.deepEqual(D.missingFields(FULL), []);
+  assert.equal(D.missingFields(bare).length, D.FIELDS.length);
+  assert.deepEqual(D.missingFields({ isMaster: true }), [], 'a master template is no location');
+  assert.equal(D.listOf(D.missingFields({ ...FULL, logo: null, details: { ...FULL.details, suburb: ' ', phone: '' } })), 'suburb, phone and logo');
 });
 
-test('storeSummary: name, code, address without the suburb twice, phone, timezone and today\'s hours in the store\'s time zone', () => {
-  // 01:00 UTC on Monday 23 Nov 2026 is 12:00 Monday in Melbourne.
-  const s = M.storeSummary(BEAUMARIS, new Date('2026-11-23T01:00:00Z'));
-  assert.deepEqual(s, { name: 'Beaumaris Pharmacy', code: 'VIC-MP-001', address: '1A East Concourse, Beaumaris, Victoria', suburb: 'Beaumaris', state: 'Victoria', postcode: '', phone: '03 9589 2676', timezone: 'Australia/Melbourne', today: 'Monday, 8.30am – 7.00pm', hasHours: true, logo: null });
-  assert.equal(M.storeSummary(BEAUMARIS, new Date('2026-11-22T01:00:00Z')).today, 'Sunday, closed');
-  const withLogo = { data: { ...BEAUMARIS.data, store_info: { ...BEAUMARIS.data.store_info, logo_url: 'https://cdn.example.com/l.png', address_info: { address: '12 Bay St', suburb: 'Brighton', state: 'VIC', postcode: '3186' } } } };
-  const w = M.storeSummary(withLogo);
-  assert.equal(w.address, '12 Bay St, Brighton, VIC 3186');
-  assert.equal(w.logo, 'https://cdn.example.com/l.png');
+test('a location\'s preview draws its own fields: every data token filled, its hours in its state\'s time', () => {
+  const cfg = M.renderConfig({ pharmacies: [FULL], promotions, templates });
+  const s = storeModel(D.campaignOf(FULL), cfg);
+  assert.deepEqual([s.name, s.suburb, s.state, s.phone, s.address, s.storeCode], ['Brighton Pharmacy', 'Brighton', 'Western Australia', '03 9000 0006', '12 Bay Street', 'VIC-MP-006']);
+  assert.deepEqual([s.brand, s.logo], [{ p: '#0f1050', a: '#5ee6b0' }, 'https://media.example/logo.png']);
+  assert.deepEqual(s.sessions.map((x) => [x.day, x.open, x.close, x.end - x.start]), [['mon', '08:30', '19:00', 630], ['sat', '20:00', '02:00', 360]]);
+  const now = new Date('2026-12-28T04:00:00Z');
+  const hour = (tz) => new Intl.DateTimeFormat('en-AU', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(now);
+  for (const [state, tz] of Object.entries({ 'Australian Capital Territory': 'Australia/Sydney', 'New South Wales': 'Australia/Sydney', 'Northern Territory': 'Australia/Darwin', Queensland: 'Australia/Brisbane', 'South Australia': 'Australia/Adelaide', Tasmania: 'Australia/Hobart', Victoria: 'Australia/Melbourne', 'Western Australia': 'Australia/Perth' })) {
+    assert.equal(hour(tzOf(state)), hour(tz), state);
+  }
 });
 
-test('applyPh: a verified device\'s values are managed in Personalisation Hub; what it has none for stays editable', () => {
-  // Beaumaris has no logo_url: its logo stays editable, everything else PH supplies is managed there.
-  assert.deepEqual(M.phFieldsOf(BEAUMARIS), ['name', 'storeCode', 'Suburb', 'State', 'Phone', 'StoreCode']);
-  const ph = { id: 'a', name: 'Beaumaris Pharmacy Plus', storeCode: 'VIC-MP-001', device: 'D1', tokens: { Suburb: 'Sandringham', StoreCode: 'X', Website: 'w.example' } };
-  M.applyPh(ph, BEAUMARIS);
-  assert.equal(ph.name, 'Beaumaris Pharmacy', 'PH\'s name replaces a typed one');
-  assert.equal(ph.storeCode, 'VIC-MP-001');
-  assert.deepEqual(ph.tokens, { Website: 'w.example' }, 'a value typed earlier never overrides PH\'s');
-  assert.deepEqual([...M.phManaged(ph)], ph.phFields);
-  assert.equal(M.phManaged({ ...ph, device: '' }).size, 0, 'no device: everything editable');
-  assert.equal(M.phManaged({ ...ph, isMaster: true }).size, 0);
-  assert.equal(M.phLine(BEAUMARIS), 'Beaumaris Pharmacy · VIC-MP-001 · Beaumaris');
-  // A store with a logo, a postcode and no phone.
-  const other = { data: { ...BEAUMARIS.data, store_info: { ...BEAUMARIS.data.store_info, logo_url: 'https://cdn.example.com/l.png', address_info: { suburb: 'Beaumaris', state: 'VIC', postcode: '3193' } } } };
-  assert.deepEqual(M.phFieldsOf(other), ['name', 'storeCode', 'Suburb', 'State', 'StoreCode', 'logo']);
-  assert.equal(M.phLine(other), 'Beaumaris Pharmacy · VIC-MP-001 · Beaumaris 3193');
-});
-
-test('fillPlan: fills only what is empty, offers PH\'s value where a person typed another, and refuses another store\'s device', () => {
-  const phs = [{ id: 'a', storeCode: 'VIC-MP-001', name: 'Beaumaris Pharmacy' }, { id: 'b', storeCode: 'VIC-MP-004', name: 'Ocean Grove Terrace Pharmacy' }];
-  // A new pharmacy from the device alone: name and store code fill in, the suburb follows PH live.
-  const draft = { id: null, name: '', storeCode: '' };
-  const brighton = { data: { ...BEAUMARIS.data, store_location: { store_code: 'vic-mp-006', store_name: 'Brighton Pharmacy', store_timezone: 'Australia/Melbourne' } } };
-  const p0 = M.fillPlan(draft, brighton, phs);
-  assert.deepEqual([p0.name, p0.storeCode, p0.suburb, p0.logo, p0.refusal], ['fill', 'fill', 'live', 'none', '']);
-  assert.deepEqual(M.applyFill(draft, p0), ['Pharmacy name', 'Store code']);
-  assert.deepEqual([draft.name, draft.storeCode], ['Brighton Pharmacy', 'VIC-MP-006']);
-  // The right pharmacy: nothing overwritten; a different name and a hand-set suburb are offered, not replaced.
-  const own = { id: 'a', name: 'Beaumaris Pharmacy Plus', storeCode: 'VIC-MP-001', tokens: { Suburb: 'Sandringham' } };
-  const p1 = M.fillPlan(own, BEAUMARIS, phs);
-  assert.deepEqual([p1.name, p1.storeCode, p1.suburb, p1.handSuburb, p1.refusal], ['differs', 'same', 'differs', 'Sandringham', '']);
-  assert.deepEqual(M.applyFill(own, p1), []);
-  assert.equal(own.name, 'Beaumaris Pharmacy Plus');
-  assert.equal(M.fillPlan({ ...own, name: 'Beaumaris Pharmacy', tokens: { Suburb: 'beaumaris' } }, BEAUMARIS, phs).suburb, 'same');
-  // Another store's device: refused, in plain words, and nothing filled.
-  const oceanGrove = { id: 'b', name: 'Ocean Grove Terrace Pharmacy', storeCode: 'VIC-MP-004' };
-  const p2 = M.fillPlan(oceanGrove, BEAUMARIS, phs);
-  assert.equal(p2.refusal, 'This device belongs to Beaumaris Pharmacy (VIC-MP-001), not this pharmacy.');
-  assert.deepEqual(M.applyFill(oceanGrove, p2), []);
-  // A new pharmacy from a device whose store is already set up here: refused, naming that pharmacy.
-  assert.match(M.fillPlan({ id: null, name: '', storeCode: '' }, BEAUMARIS, phs).refusal, /already set up here as Beaumaris Pharmacy/);
-});
-
-test('the preview pill: live opening hours with when they were read, else sample data and how to get live data', () => {
-  const now = new Date(); const at = new Date(now); at.setHours(9, 5, 0, 0);
-  const live = M.previewDataLabel({ live: { data: BEAUMARIS.data, readAt: at.getTime() } }, now);
-  assert.equal(live.live, true);
-  assert.equal(live.label, 'Live opening hours');
-  assert.match(live.tip, /^Read from Personalisation Hub for Beaumaris Pharmacy at 9:05 am\./);
-  const none = M.previewDataLabel({ hasDevice: false });
-  assert.equal(none.label, 'Sample opening hours');
-  assert.match(none.tip, /add its Screen device ID in Settings/);
-  assert.match(none.tip, /for the day and time the promotion plays\.$/);
-  assert.match(M.previewDataLabel({ hasDevice: true }).tip, /could not be read from Personalisation Hub/);
-  assert.match(M.previewDataLabel({ master: true }).tip, /master template always previews sample data/);
-  assert.match(M.readAtText(new Date('2026-01-02T03:04:00').getTime(), new Date('2026-05-05T10:00:00')), /^2 Jan, 3:04 am$/);
-});
-
-test('the preview of a pharmacy with live data uses the store\'s own hours, through the screen\'s store mapping', () => {
-  const content = M.newPharmacyContent(promotions, templates);
-  const ph = { id: 'ph1', storeCode: 'VIC-MP-001', name: 'Beaumaris Pharmacy', colours: { primary: '#112233', accent: '#ddeeff' }, logo: null, content };
-  const cfg = M.renderConfig({ pharmacies: [ph], promotions, templates });
-  const live = storeModel(M.campaignForPreview(BEAUMARIS.data, 'VIC-MP-001', ph.name), cfg);
-  const sample = storeModel(M.campaignForPreview(null, 'VIC-MP-001', ph.name), cfg);
-  assert.equal(live.suburb, 'Beaumaris');
-  assert.equal(sample.suburb, '');
-  assert.deepEqual(live.sessions.filter((x) => x.day === 'mon').map((x) => [x.open, x.close]), [['08:30', '19:00']]);
-  assert.deepEqual(sample.sessions.filter((x) => x.day === 'mon').map((x) => [x.open, x.close]), [['09:00', '17:30']]);
+test('who saved a field last and when; the pill says whose opening hours show', () => {
+  const now = new Date('2026-12-28T18:30:00'), at = new Date('2026-12-28T18:20:00').toISOString();
+  const ph = { ...FULL, saved: { suburb: { at, by: 'store' }, phone: { at: new Date('2026-11-02T09:05:00').toISOString(), by: 'hq' }, name: { at: new Date('2025-11-02T09:05:00').toISOString(), by: 'hq' } } };
+  assert.equal(D.savedText(ph, 'suburb', 'practice', now), 'This practice · 6:20 pm');
+  assert.equal(D.savedText(ph, 'phone', 'pharmacy', now), 'Head office · 2 Nov, 9:05 am');
+  assert.equal(D.savedText(ph, 'name', 'pharmacy', now), 'Head office · 2 Nov 2025, 9:05 am');
+  assert.equal(D.savedText(ph, 'state', 'pharmacy', now), '', 'saved before this was recorded');
+  assert.equal(M.previewDataLabel().label, 'Own opening hours');
+  assert.equal(M.previewDataLabel({ master: true }).label, 'Sample opening hours');
 });
 
 // ── stored SKU, RRP and category (REQUIREMENTS.md item 42) ──────────────

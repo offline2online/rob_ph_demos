@@ -9,7 +9,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { startDevServer, DEV_DEVICES } from '../tools/dev-server.mjs';
+import { startDevServer } from '../tools/dev-server.mjs';
 import * as M from '../js/model.js';
 import fs from 'node:fs';
 const CAMPAIGN_DEVICES = JSON.parse(fs.readFileSync(new URL('../../fixtures/campaign-data.json', import.meta.url), 'utf8')).devices;
@@ -71,7 +71,6 @@ async function open(token = 'dev-admin', { viewport = { width: 1400, height: 100
 }
 // Beaumaris's special hours (the mock data) start on 24 Dec 2026: none within 90 days of 1 Jun 2026.
 const NO_SPECIAL_DATE = '2026-06-01T02:00:00Z';
-async function deviceOf(id) { return (await api('GET', `/api/admin/pharmacies/${id}`)).body.device; }
 const settle = (page) => page.evaluate(async () => { await window.pharmacyAdmin.flush(); for (let i = 0; i < 100 && window.pharmacyAdmin.pending(); i++) await new Promise((r) => setTimeout(r, 50)); });
 const api = async (method, path, { token = 'dev-admin', body } = {}) => {
   const r = await fetch(dev.base + path, { method, headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -187,7 +186,7 @@ test('the PH API token is write-only: saved encrypted, shown only as its last 4'
 test('Settings holds the pharmacies, their details and branding, and the API; promotions has only a Promo preview drop-down', async () => {
   const { ctx, page, errors } = await open();
   // promotions page: no pharmacy details, branding or pharmacy management, just the Promo preview drop-down
-  for (const id of ['#detailsCard', '#brandingCard', '#pharmaciesCard', '#addBtn', '#delBtn', '#sName', '#cP', '#logoBtn']) assert.equal(await page.isHidden(id), true, id);
+  for (const id of ['#detailsCard', '#pharmaciesCard', '#addBtn', '#delBtn', '#sName', '#cP', '#logoBtn']) assert.equal(await page.isHidden(id), true, id);
   assert.equal(await page.isVisible('#pvSel'), true);
   assert.match(await page.textContent('#toolbar'), /Promo preview/);
   const pv = await page.$$eval('#pvSel option', (o) => o.map((x) => x.value));
@@ -201,9 +200,8 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
   // controls row (nothing about it above the preview any more), and always shows in full; the scene time is on its
   // own line under the scene bar. Its info tooltip says each screen uses its store's actual hours for the day and
   // time the promotion plays, opens above the row on hover and keyboard focus, and is not clipped.
-  // VIC-MP-004 has a Screen device ID and the PH API token is saved (an earlier test), so the preview has its live
-  // store data and the pill says so (Settings → Screen device ID).
-  await page.waitForFunction(() => document.getElementById('pvData').textContent === 'Live opening hours');
+  // Its settings are complete, so the preview shows its own hours (js/details.js).
+  await page.waitForFunction(() => document.getElementById('pvData').textContent === 'Own opening hours');
   const pvRow = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect();
     const p = document.getElementById('pvData'), row = p.parentElement, b = p.getBoundingClientRect(), play = r('#playBtn');
@@ -211,12 +209,13 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
       afterPlay: row.previousElementSibling && row.previousElementSibling.id, cut: p.scrollWidth > p.clientWidth, h: b.height, top: b.top,
       left: b.left, playRight: play.right, centre: (b.top + b.bottom) / 2, playCentre: (play.top + play.bottom) / 2,
       stageBottom: r('#stage').bottom, tlBottom: r('#tl').bottom, timeTop: r('#tlTime').top, timeBottom: r('#tlTime').bottom, controlsTop: r('.controls').top,
-      tabsNext: document.getElementById('orTabs').nextElementSibling.id, timeInControls: !!document.querySelector('.controls #tlTime') };
+      tabsNext: document.getElementById('pvMissing').nextElementSibling.id, noNotice: document.getElementById('pvMissing').hidden, timeInControls: !!document.querySelector('.controls #tlTime') };
   });
   assert.equal(pvRow.cls, 'pvnote', JSON.stringify(pvRow));
   assert.deepEqual(pvRow.kids, ['pvData', 'infowrap'], 'the label holds only the pill and its info icon');
   assert.equal(pvRow.parent, 'controls', 'on the controls row under the preview');
   assert.equal(pvRow.afterPlay, 'playBtn', 'directly to the right of Pause');
+  assert.equal(pvRow.noNotice, true);
   assert.equal(pvRow.tabsNext, 'stage', 'nothing between the Portrait/Landscape tabs and the preview');
   assert.ok(pvRow.top >= pvRow.stageBottom && pvRow.left > pvRow.playRight && Math.abs(pvRow.centre - pvRow.playCentre) <= 1, `below the screen, right of Pause, same row: ${JSON.stringify(pvRow)}`);
   assert.equal(pvRow.cut, false, 'the label is not cut off');
@@ -240,9 +239,9 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
   assert.equal(pvNarrow.dlSameLine, true, JSON.stringify(pvNarrow));
   assert.equal(pvNarrow.sameLine, true, JSON.stringify(pvNarrow));
   assert.equal(pvNarrow.overlap, false, JSON.stringify(pvNarrow));
-  assert.equal(pvNarrow.text, 'Live opening hours');
+  assert.equal(pvNarrow.text, 'Own opening hours');
   assert.ok(['Pause', 'Play'].includes(pvNarrow.playName) && pvNarrow.playW < 60, `Pause as its icon, named for screen readers: ${JSON.stringify(pvNarrow)}`);
-  assert.match(await page.textContent('#pvTip'), /^Read from Personalisation Hub for Ocean Grove Terrace Pharmacy at \d{1,2}:\d{2} [ap]m\. The preview shows its own opening hours, suburb, store name and logo, as its screens do\.$/);
+  assert.match(await page.textContent('#pvTip'), /^The preview uses this pharmacy's own settings: its name, opening hours, suburb, logo and colours\. Each screen uses its own store's/);
   await page.hover('#pvInfo');
   await page.waitForFunction(() => getComputedStyle(document.getElementById('pvTip')).opacity === '1');
   const pvTip = await page.$eval('#pvTip', (e) => { const r = e.getBoundingClientRect(), c = e.closest('.controls').getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, cl: c.left, cr: c.right, ct: c.top, h: r.height }; });
@@ -255,13 +254,10 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
   await page.evaluate(() => document.activeElement.blur());
   // Settings: pharmacies, details, branding and the PH API; the store record section is gone
   await page.click('#setBtn');
-  for (const id of ['#pharmaciesCard', '#addBtn', '#detailsCard', '#sDev', '#brandingCard', '#cP', '#cA', '#logoBtn', '#apiBase']) assert.equal(await page.isVisible(id), true, id);
-  // Its Screen device ID is verified: the name and store code come from Personalisation Hub, read-only, no inputs.
-  await page.waitForSelector('#sDevSum');
-  assert.equal(await page.textContent('#sDevSum'), 'Ocean Grove Terrace Pharmacy · VIC-MP-004 · Ocean Grove');
-  for (const id of ['#sName', '#sCode']) assert.equal(await page.isVisible(id), false, id);
+  for (const id of ['#pharmaciesCard', '#addBtn', '#detailsCard', '#sName', '#sCode', '#sSuburb', '#cP', '#cA', '#logoBtn', '#apiBase']) assert.equal(await page.isVisible(id), true, id);
   assert.equal(await page.inputValue('#sCode'), 'VIC-MP-004');
-  assert.equal((await page.$$('#devId, #devGo, #recBody')).length, 0);
+  assert.equal((await page.$$('#devId, #devGo, #recBody, [id^=sDev]')).length, 0);
+  assert.doesNotMatch(await page.textContent('#settingsView'), /device ID/i);
   assert.doesNotMatch(await page.textContent('#settingsView'), /Store record/);
   // picking a pharmacy in Settings moves Promo preview with it
   await page.selectOption('#storeSel', 'seed-pharmacy-vic-mp-001');
@@ -274,10 +270,6 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
 });
 
 test('Settings → Tokens: lists the tokens the pharmacy uses (master included); a value set by hand shows and is published', async () => {
-  // Tokens set by hand are for a pharmacy without a verified Screen device ID (with one, PH's values are not
-  // editable: see the Screen device ID tests). Its device is put back at the end.
-  const device = await deviceOf('seed-pharmacy-vic-mp-001');
-  assert.equal((await api('PATCH', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001', { body: { device: '' } })).status, 200);
   const { ctx, page, errors } = await open();
   await pickPh(page, 'seed-pharmacy-vic-mp-001');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-001');
@@ -287,11 +279,10 @@ test('Settings → Tokens: lists the tokens the pharmacy uses (master included);
   assert.ok(names.includes('Suburb'), `Suburb in ${names}`);
   // ${StoreName} is the Pharmacy name field (its token shown beside the label); today's hours are filled live.
   for (const n of ['StoreName', 'CloseTime', 'OpenTime']) assert.ok(!names.includes(n), `${n} not in ${names}`);
-  assert.equal((await page.textContent('#detailsCard label:has(#sName) > span')).trim(), 'Pharmacy name * ${StoreName}');
+  assert.equal((await page.textContent('#detailsCard label:has(#sName) > span')).trim(), '* Pharmacy name ${StoreName}');
   assert.equal(await page.textContent('#sNameTok'), '${StoreName}');
   assert.ok(!names.some((n) => ['Headline', 'Logo', 'Content', 'Footer'].includes(n)), 'layout slots are not listed');
-  // A pharmacy with live store data shows its Personalisation Hub suburb as the placeholder; else where it comes from.
-  assert.equal(await page.getAttribute('#tokList input[data-token="Suburb"]', 'placeholder'), (await page.textContent('#pvData')) === 'Live opening hours' ? 'Beaumaris (from Personalisation Hub)' : 'Suburb from store details');
+  assert.equal(await page.getAttribute('#tokList input[data-token="Suburb"]', 'placeholder'), 'Suburb from store details');
   assert.match(await page.textContent('#tokList'), /Used in Morning/);
   // A value set by hand wins over the store's suburb, in the preview as on the screens.
   assert.doesNotMatch(await headline(page), /Testville/);
@@ -327,7 +318,6 @@ test('Settings → Tokens: lists the tokens the pharmacy uses (master included);
   assert.match(html, /Visit mi\.example/);
   assert.deepEqual(errors, []);
   await ctx.close();
-  assert.equal((await api('PATCH', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001', { body: { device } })).status, 200);
 });
 
 test('a template head office added: its name and design can be changed, its code can\'t', async () => {
@@ -421,7 +411,7 @@ test('a day template: its own tab, copy and seconds, no dates and no settings; e
   assert.equal(await page.$$eval('#screen .s-top, #screen .s-logo, #screen .s-foot', (e) => e.length), 0);
   // ${StoreName} is the store name Personalisation Hub returns for the pharmacy's screen device, as on its screens
   // (the preview reads it live); the pharmacy's name as saved only without live store data.
-  const name = await page.evaluate(() => { const ph = window.pharmacyAdmin.state.cur; return document.getElementById('pvData').textContent === 'Live opening hours' ? 'Beaumaris Pharmacy' : ph.name; });
+  const name = await page.evaluate(() => window.pharmacyAdmin.state.cur.name);
   assert.equal(await page.$eval('#screen .b2 .sub', (e) => e.textContent), `from the whole ${name} team`);
   assert.equal(await page.$eval('#screen .b2 .kicker', (e) => e.textContent), 'With warm wishes');
   // Edit Christmas's second beat, then Easter's: two separate templates.
@@ -1385,7 +1375,7 @@ test('Sales Promos: the first tab, no promotion settings; a pharmacy\'s own copy
   await ctx.close();
 });
 
-test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a tooltip until a pharmacy with a screen device ID is picked; downloads that pharmacy\'s MP4', async () => {
+test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a tooltip until a pharmacy with complete settings is picked; downloads that pharmacy\'s MP4', async () => {
   for (const viewport of [{ width: 1024, height: 768 }, { width: 1180, height: 820 }, { width: 390, height: 800 }]) {
     const { ctx, page, errors } = await open('dev-admin', { viewport, stay: true });
     for (const or of ['portrait', 'landscape']) {
@@ -1407,8 +1397,6 @@ test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a to
     await ctx.close();
   }
 
-  // The video reads the store's data through the PH API proxy, as a screen does: it needs a token saved.
-  assert.equal((await api('PUT', '/api/settings/ph-api', { body: { token: 'dl-test-token-1234' } })).status, 200);
   const { ctx, page, errors } = await open('dev-admin', { stay: true });
   // The master template is not a pharmacy: disabled, and the tooltip says what to do.
   await pickPh(page, '__master');
@@ -1418,23 +1406,16 @@ test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a to
   assert.equal(await page.isEnabled('#dlBtn'), false, 'disabled for assistive technology too');
   await page.click('#dlBtn', { force: true });
   assert.equal(await page.isVisible('#dlMsg'), false, 'a disabled click does nothing');
-  // A pharmacy with no screen device ID: disabled, the tooltip says to add it in Settings. Settings → Screen device ID.
+  // A pharmacy with a required field empty: disabled, and the tooltip names it.
   await pickPh(page, 'seed-pharmacy-aspendale');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-002');
   await page.click('#setBtn');
-  assert.equal(await page.inputValue('#sDev'), 'DEVICE-VIC-MP-002');
-  // The ID is taken on Enter, paste or leaving the field (Settings → Screen device ID); clearing it saves at once.
-  await page.fill('#sDev', '');
-  await page.press('#sDev', 'Enter');
-  await page.waitForFunction(() => /screen device ID in Settings/.test(document.getElementById('dlBtn').title));
+  await page.fill('#sPhone', '');
+  await page.waitForFunction(() => document.getElementById('dlBtn').title === "Add this pharmacy's phone in Settings to download its video.");
   assert.equal(await page.getAttribute('#dlBtn', 'aria-disabled'), 'true');
+  await page.fill('#sPhone', '03 9580 4000');
+  await page.waitForFunction(() => document.getElementById('dlBtn').getAttribute('aria-disabled') === 'false');
   await settle(page);
-  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body.device, undefined, 'cleared on the server');
-  await page.fill('#sDev', 'DEVICE-VIC-MP-002');
-  await page.press('#sDev', 'Enter'); // checked with Personalisation Hub (its store is VIC-MP-002), then saved
-  await page.waitForSelector('#sDevInfo [data-dev="live"]');
-  await settle(page);
-  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-aspendale')).body.device, 'DEVICE-VIC-MP-002', 'saved on the server');
   await page.click('#setBtn');
   // Beaumaris, Sales Promos, portrait: progress while it is made, then the file, named as the ticket says.
   await pickPh(page, 'seed-pharmacy-vic-mp-001');
@@ -1483,280 +1464,106 @@ test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a to
   await ctx.close();
 });
 
-// ── Settings → Screen device ID (ticket LCmvnIfZA6ZoVjLr7p8P): the store's details read live from Personalisation Hub
-// (the dev server's mock Location API, through the real proxy), the pharmacy filled in from them, and every preview
-// drawn with them. ──
-const EXAMPLE_DEVICE = DEV_DEVICES.beaumaris; // the test site's Beaumaris screen
-const paste = (page, sel, text) => page.evaluate(([s, t]) => {
-  const e = document.querySelector(s); e.focus(); e.value = t;
-  e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste', data: t }));
-}, [sel, text]);
-const enter = async (page, sel, text) => { await page.fill(sel, text); await page.press(sel, 'Enter'); };
-const devInfo = (page) => page.textContent('#sDevInfo');
-// Shown and usable: an input that can be typed in, or a button that can be clicked.
-const canEdit = async (page, sel) => (await page.isVisible(sel)) && (await page.$eval(sel, (e) => (e.matches('input') ? !e.readOnly && !e.disabled : !e.disabled)));
+// ── What a pharmacy's previews need (REQUIREMENTS.md item 53): head office here, the pharmacy on its own page
+// (store-page.e2e.mjs) ──
+const ASPENDALE = '/api/admin/pharmacies/seed-pharmacy-aspendale';
+const missing = (page, text) => page.waitForFunction((t) => (document.getElementById('pvMissing').hidden ? '' : document.getElementById('pvMissingTx').textContent) === t, text ? `Add this pharmacy's ${text} to see it.` : '');
 
-test('Screen device ID: the first field of Settings; fits at 1024, 1180 and 390px with the live pill on the Pause row', async () => {
-  assert.equal((await api('PUT', '/api/settings/ph-api', { body: { token: 'device-id-token-1234' } })).status, 200);
-  for (const viewport of [{ width: 1024, height: 768 }, { width: 1180, height: 820 }, { width: 390, height: 800 }]) {
-    const { ctx, page, errors } = await open('dev-admin', { viewport });
-    await pickPh(page, 'seed-pharmacy-vic-mp-001');
-    await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-001');
-    await page.waitForFunction(() => document.getElementById('pvData').textContent === 'Live opening hours');
-    const row = await page.evaluate(() => {
-      const r = document.querySelector('.controls').getBoundingClientRect();
-      const rs = ['playBtn', 'pvData', 'pvInfo', 'dlBtn'].map((id) => document.getElementById(id).getBoundingClientRect());
-      const c = rs.map((x) => (x.top + x.bottom) / 2);
-      return { sameLine: c.every((x) => Math.abs(x - c[0]) <= 1), inside: rs.every((x) => x.left >= r.left - 0.5 && x.right <= r.right + 0.5), cut: document.getElementById('pvData').scrollWidth > document.getElementById('pvData').clientWidth };
-    });
-    assert.ok(row.sameLine && row.inside && !row.cut, `${viewport.width}px: ${JSON.stringify(row)}`);
-    await page.click('#setBtn');
-    await page.waitForSelector('#sDevInfo [data-dev="live"]');
-    const m = await page.evaluate(() => {
-      const box = (id) => document.getElementById(id).getBoundingClientRect();
-      // Its device ID is verified, so the name and store code have no inputs: PH's values show under the field.
-      const card = box('detailsCard'), dev = box('sDev'), info = box('sDevInfo'), check = box('sDevCheck');
-      const first = document.querySelector('#detailsCard .sect').nextElementSibling;
-      return { first: first && first.id, above: dev.bottom <= info.top && document.getElementById('sName').offsetParent === null, wide: dev.right - card.left > (card.right - card.left) * 0.75,
-        inside: [dev, info, check, box('delBtn'), box('addBtn')].every((x) => x.left >= card.left - 0.5 && x.right <= card.right + 0.5),
-        overflow: document.documentElement.scrollWidth - innerWidth, help: document.getElementById('sDevHelp').textContent };
-    });
-    const where = `${viewport.width}px: ${JSON.stringify(m)}`;
-    assert.equal(m.first, 'sDevRow', `the first field of the pharmacy's details: ${where}`);
-    assert.ok(m.above, where);
-    assert.equal(m.inside, true, where);
-    assert.equal(m.overflow, 0, where);
-    if (viewport.width > 600) assert.ok(m.wide, `full width: ${where}`);
-    assert.equal(m.help, "Paste the Personalisation Hub device ID of one of this pharmacy's screens. Its store details are then read live from Personalisation Hub.");
-    assert.deepEqual(errors, []);
-    await ctx.close();
-  }
-});
-
-test('Screen device ID: a pasted ID is read from Personalisation Hub and shown under the field; once verified, every value PH supplies is read-only and kept by the config API; every preview uses the live data', async () => {
+test('Settings: a pharmacy\'s required fields; no preview while one is empty, saying which and leading there; who saved each last', async () => {
+  const was = (await api('GET', ASPENDALE)).body;
+  assert.equal((await api('PUT', `${ASPENDALE}/details`, { body: { address: '', suburb: '', state: '', phone: '', hours: {} } })).status, 200);
   const { ctx, page, errors } = await open();
-  await pickPh(page, 'seed-pharmacy-vic-mp-001');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-001');
-  await page.click('#setBtn');
-  // No device ID: a prompt in Settings, a marker in the pharmacy list, sample data in the preview.
-  await enter(page, '#sDev', '');
-  await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-vic-mp-001'), undefined);
-  assert.match(await page.textContent('#sDevInfo [data-dev="warn"]'), /No screen device ID yet\. Until one is added, the preview shows sample data and Download MP4 is off\./);
-  assert.match(await page.$eval('#storeSel option:checked', (o) => o.textContent), /Beaumaris Pharmacy.* · VIC-MP-001 · no screen device ID$/);
-  assert.equal(await page.textContent('#pvData'), 'Sample opening hours');
-  assert.match(await page.textContent('#pvTip'), /add its Screen device ID in Settings\./);
-  // Test step 1: with no device ID, name, store code, the tokens and the logo upload are all shown and editable.
-  for (const id of ['#sName', '#sCode', '#tokList input[data-token="Suburb"]', '#logoBtn']) assert.equal(await canEdit(page, id), true, id);
-  assert.equal(await page.isVisible('#sDevSum'), false);
-  // A name typed by hand and a suburb set by hand, both different from Personalisation Hub's.
-  await page.fill('#sName', 'Beaumaris Pharmacy Plus');
-  await page.fill('#tokList input[data-token="Suburb"]', 'Sandringham');
-  await settle(page);
-  // Test step 2: paste the test site's example ID: the store's details appear under the field, marked live.
-  await paste(page, '#sDev', EXAMPLE_DEVICE);
-  await page.waitForFunction((d) => window.pharmacyAdmin.state.cur.device === d, EXAMPLE_DEVICE);
-  const info = await devInfo(page);
-  for (const want of ['Live from Personalisation Hub', 'Beaumaris Pharmacy', 'VIC-MP-001', '1A East Concourse, Beaumaris, Victoria', '03 9589 2676', 'Australia/Melbourne', M.storeSummary(CAMPAIGN_DEVICES['DEVICE-VIC-MP-001']).today, 'None in Personalisation Hub']) assert.ok(info.includes(want), `${want} in ${info}`);
-  assert.match(info, /· read \d{1,2}:\d{2} [ap]m/);
-  await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-vic-mp-001'), EXAMPLE_DEVICE, 'saved: the store is this pharmacy\'s');
-  assert.doesNotMatch(await page.$eval('#storeSel option:checked', (o) => o.textContent), /no screen device ID/);
-  // PH's values replace the typed ones and show as read-only text next to the ID; their inputs are gone.
-  const readOnly = async () => {
-    await page.waitForSelector('#sDevSum');
-    assert.equal(await page.textContent('#sDevSum'), 'Beaumaris Pharmacy · VIC-MP-001 · Beaumaris');
-    for (const id of ['#sName', '#sCode']) assert.equal(await page.isVisible(id), false, `${id} has no input`);
-    const shown = await page.$$eval('#tokList input[data-token]', (l) => l.filter((e) => e.offsetParent).map((e) => e.dataset.token));
-    for (const t of ['Suburb', 'State', 'Phone', 'StoreCode']) assert.ok(!shown.includes(t), `no input for \${${t}}: ${shown}`);
-    // Test step 3: Personalisation Hub has no logo for Beaumaris, so the logo upload stays.
-    assert.equal(await page.isVisible('#logoBtn'), true);
-    assert.equal(await page.isVisible('#logoPh'), false);
-    assert.match(await page.textContent('#sDevInfo dd[data-f="Suburb"]'), /Beaumaris\s*\$\{Suburb\}/);
-    assert.match(await page.textContent('#sDevInfo dd[data-f="Store name"]'), /Beaumaris Pharmacy\s*\$\{StoreName\}/);
-  };
-  await readOnly();
-  const rec = (await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001')).body;
-  assert.equal(rec.name, 'Beaumaris Pharmacy');
-  assert.equal((rec.tokens || {}).Suburb, undefined, 'the hand-set suburb is dropped, so screens show PH\'s');
-  assert.deepEqual(rec.phFields, ['name', 'storeCode', 'Suburb', 'State', 'Phone', 'StoreCode']);
-  assert.equal(((await api('GET', '/api/screens/VIC-MP-001', { token: null })).body.tokens || {}).Suburb, undefined, 'screens get PH\'s suburb');
-  // Test step 5: the config API keeps PH's values whatever a save sends.
-  const kept = await api('PATCH', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001', { body: { name: 'Somewhere Else', storeCode: 'VIC-MP-099', tokens: { Suburb: 'Testville' } } });
-  assert.equal(kept.status, 200);
-  assert.deepEqual([kept.body.name, kept.body.storeCode, (kept.body.tokens || {}).Suburb], ['Beaumaris Pharmacy', 'VIC-MP-001', undefined]);
-  // Test step 4: still read-only after a reload.
-  await page.reload();
-  await toEditor(page);
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-001');
-  await page.click('#setBtn');
-  await page.waitForSelector('#sDevInfo [data-dev="live"]');
-  await readOnly();
-  // Test step 7: clearing the device ID brings every input back; then it is entered again.
-  await enter(page, '#sDev', '');
-  await page.waitForFunction(() => !window.pharmacyAdmin.state.cur.device);
-  for (const id of ['#sName', '#sCode', '#tokList input[data-token="Suburb"]', '#logoBtn']) assert.equal(await canEdit(page, id), true, `${id} back`);
-  assert.equal(await page.isVisible('#sDevSum'), false);
-  await settle(page);
-  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001')).body.phFields, undefined);
-  // Test step 6: an ID that does not resolve says so, and the inputs stay editable.
-  await enter(page, '#sDev', 'NO-SUCH-DEVICE-123');
-  await page.waitForFunction(() => /Personalisation Hub does not know this device/.test(document.getElementById('sDevInfo').textContent));
-  for (const id of ['#sName', '#sCode', '#tokList input[data-token="Suburb"]']) assert.equal(await canEdit(page, id), true, `${id} after an unknown ID`);
-  await paste(page, '#sDev', EXAMPLE_DEVICE);
-  await page.waitForFunction((d) => window.pharmacyAdmin.state.cur.device === d, EXAMPLE_DEVICE);
-  await readOnly();
-  await settle(page);
-  // Every promotion, both orientations: the live store data, and the pill says so.
-  await page.click('#setBtn');
-  await page.click('#playBtn'); // pause
-  for (const tab of ['Sales Promos', 'Morning', 'Afternoon', 'Closed', 'Christmas', "New Year's", 'Australia Day', "Valentine's Day", 'Easter', 'Anzac Day']) {
-    await page.click(`#dpTabs button:has-text("${tab}")`);
-    for (const or of ['portrait', 'landscape']) {
-      await page.click(`#orTabs [data-or="${or}"]`);
-      await page.waitForTimeout(80);
-      const where = `${tab} ${or}`;
-      assert.equal(await page.textContent('#pvData'), 'Live opening hours', where);
-      const screen = await page.textContent('#screen');
-      assert.doesNotMatch(screen, /Preview unavailable/, where);
-      if (tab === 'Closed') {
-        assert.match(screen, /8\.30am – 7\.00pm/, `Beaumaris's own weekday hours: ${where}`);
-        assert.doesNotMatch(screen, /9\.00am – 5\.30pm/, `not the sample hours: ${where}`);
-      }
-    }
-  }
-  assert.match(await page.textContent('#pvTip'), /^Read from Personalisation Hub for Beaumaris Pharmacy at \d{1,2}:\d{2} [ap]m\./);
-  // Personalisation Hub cannot be reached: the last read is kept, and says when it was read. The preview keeps it.
-  const host = new URL((await api('GET', '/api/settings/ph-api')).body.settings.baseUrls[0]).host;
-  dev.downHosts.add(host);
-  try {
-    await page.click('#setBtn');
-    await page.click('#sDevCheck');
-    await page.waitForSelector('#sDevInfo [data-dev="warn"]');
-    assert.match(await devInfo(page), /Personalisation Hub could not be reached\. Showing the details read at \d{1,2}:\d{2} [ap]m\./);
-    assert.match(await devInfo(page), /Last read from Personalisation Hub/);
-    assert.equal(await page.textContent('#pvData'), 'Live opening hours');
-  } finally { dev.downHosts.delete(host); }
-  await page.click('#sDevCheck');
-  await page.waitForFunction(() => /Live from Personalisation Hub/.test(document.getElementById('sDevInfo').textContent));
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
+  await pickPh(page, 'seed-pharmacy-aspendale');
+  await missing(page, 'address, suburb, state, phone and opening hours');
+  for (const id of ['#stage', '#orTabs', '#playBtn', '#pvData']) assert.equal(await page.isVisible(id), false, id);
+  assert.equal(await page.textContent('#screen'), '', 'nothing of a preview is left behind');
+  assert.match(await page.textContent('#pbSecs'), /^1[12]s$/, 'the campaign set-up does not need them');
+  assert.match(await page.$eval('#pvSel option:checked', (o) => o.textContent), /^Aspendale Pharmacy · VIC-MP-002 · settings incomplete$/);
+  // A master template is no pharmacy: its preview stays.
+  await pickPh(page, '__master');
+  await missing(page, '');
+  assert.equal(await page.isVisible('#stage'), true);
+  await pickPh(page, 'seed-pharmacy-aspendale');
+  await missing(page, 'address, suburb, state, phone and opening hours');
 
-test('Screen device ID: another store\'s device, a malformed ID, an unknown ID and an unset API each say so and are not saved; a new pharmacy starts from a device ID alone', async () => {
-  const { ctx, page, errors } = await open();
-  await page.click('#setBtn');
-  await page.selectOption('#storeSel', 'seed-pharmacy-edithvale');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-003');
-  const saved = await deviceOf('seed-pharmacy-edithvale');
-  // Beaumaris's device on Edithvale: refused in plain words.
-  await paste(page, '#sDev', EXAMPLE_DEVICE);
-  await page.waitForSelector('#sDevInfo [data-dev="err"]');
-  assert.equal((await devInfo(page)).replace(/^error/, ''), 'This device belongs to Beaumaris Pharmacy (VIC-MP-001), not this pharmacy. The device ID was not saved.');
-  assert.equal(await page.getAttribute('#sDev', 'aria-invalid'), 'true');
-  // Malformed, and well-formed but unknown: each its own message.
-  await enter(page, '#sDev', 'not a device!');
-  await page.waitForFunction(() => /not a valid screen device ID/.test(document.getElementById('sDevInfo').textContent));
-  await enter(page, '#sDev', 'NO-SUCH-DEVICE-123');
-  await page.waitForFunction(() => /Personalisation Hub does not know this device/.test(document.getElementById('sDevInfo').textContent));
+  await page.click('#pvMissingBtn');
+  assert.equal(await page.isVisible('#settingsView'), true);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'sAddress', 'at the first empty field');
+  assert.match(await page.textContent('[data-saved=suburb]'), /^Not filled in · Head office · \d/);
+  await page.fill('#sAddress', 'Station Street, Aspendale');
+  await page.fill('#sSuburb', 'Aspendale');
+  await page.selectOption('#sState', 'Victoria');
+  await page.fill('#sPhone', '03 9580 4000');
+  await missing(page, 'opening hours');
+  const day = (d) => page.locator(`[data-day=${d}]`);
+  await day('mon').locator('[type=checkbox]').check();
+  assert.equal(await page.textContent('#dfHoursErr'), 'Add both times for Monday.');
+  await missing(page, 'opening hours');
+  await day('mon').locator('[data-t=open]').fill('08:15');
+  await day('mon').locator('[data-t=close]').fill('18:45');
+  assert.equal(await page.isVisible('#dfHoursErr'), false);
+  await day('wed').locator('[type=checkbox]').check();
+  assert.equal(await day('wed').locator('[data-t=close]').inputValue(), '18:45', 'as the open day before it');
+  await missing(page, '');
   await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-edithvale'), saved, 'none of them saved');
-  // The PH API not set up: held, not saved, until it can be checked; Check again then saves it.
-  assert.equal((await api('DELETE', '/api/settings/ph-api/token')).status, 200);
-  await enter(page, '#sDev', 'TEST-LATE-NIGHT');
-  await page.waitForSelector('#sDevInfo [data-dev="warn"]');
-  assert.match(await devInfo(page), /The Personalisation Hub API is not set up\..*Not saved yet/);
-  await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-edithvale'), saved);
-  assert.equal((await api('PUT', '/api/settings/ph-api', { body: { token: 'device-id-token-1234' } })).status, 200);
-  await page.click('#sDevInfo [data-dev-retry]');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.device === 'TEST-LATE-NIGHT');
-  await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-edithvale'), 'TEST-LATE-NIGHT');
-  await enter(page, '#sDev', saved || '');
-  await page.waitForFunction((d) => (window.pharmacyAdmin.state.cur.device || '') === d, saved || ''); // checked, then saved
-  await settle(page);
-  assert.equal(await deviceOf('seed-pharmacy-edithvale'), saved);
-  // Add pharmacy: the device ID field takes the focus; pasting one fills in the rest and creates the pharmacy.
-  await page.click('#addBtn');
-  assert.equal(await page.evaluate(() => document.activeElement.id), 'sDev');
-  await paste(page, '#sDev', DEV_DEVICES.newStore);
-  await page.waitForSelector('#sDevSum');
-  assert.equal(await page.inputValue('#sName'), 'Brighton Pharmacy');
-  assert.equal(await page.inputValue('#sCode'), 'VIC-MP-006');
-  assert.equal(await page.textContent('#sDevSum'), 'Brighton Pharmacy · VIC-MP-006 · Brighton 3186');
-  for (const id of ['#sName', '#sCode']) assert.equal(await page.isVisible(id), false, `${id}: from Personalisation Hub, no input`);
-  await page.waitForFunction(() => !!window.pharmacyAdmin.state.cur.id);
-  await settle(page);
-  const made = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-006');
-  assert.ok(made, 'created');
-  assert.equal(made.name, 'Brighton Pharmacy');
-  assert.equal(made.device, DEV_DEVICES.newStore);
-  assert.deepEqual(made.phFields, ['name', 'storeCode', 'Suburb', 'State', 'Phone', 'StoreCode']);
-  // A new pharmacy from a device whose store is already set up is refused, naming it.
-  await page.click('#addBtn');
-  for (const id of ['#sName', '#sCode']) assert.equal(await canEdit(page, id), true, `${id}: a new pharmacy has its inputs`);
-  await paste(page, '#sDev', 'DEVICE-VIC-MP-002');
-  await page.waitForFunction(() => /already set up here as Aspendale Pharmacy/.test(document.getElementById('sDevInfo').textContent));
-  assert.equal(await page.inputValue('#sCode'), '');
-  assert.equal(await canEdit(page, '#sCode'), true, 'not verified: still editable');
-  assert.equal((await api('DELETE', `/api/admin/pharmacies/${made.id}`)).status < 300, true);
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
+  const rec = (await api('GET', ASPENDALE)).body, hours = { open: '08:15', close: '18:45' };
+  assert.deepEqual(rec.details, { address: 'Station Street, Aspendale', suburb: 'Aspendale', state: 'Victoria', phone: '03 9580 4000', hours: { mon: hours, wed: hours } });
+  assert.equal(rec.saved.suburb.by, 'hq');
+  assert.match(await page.textContent('[data-saved=suburb]'), /^Head office · \d{1,2}:\d{2} [ap]m$/);
 
-test('special opening hours: the editor\'s preview plays what the screen plays, and a bar message is never previewed on a closed special day', async () => {
-  // Beaumaris with its Screen device ID: live data from the dev server's PH mock, which carries its special hours
-  // (Christmas Eve to Australia Day). 26 Nov 2026, noon in Melbourne.
-  const NOV26 = '2026-11-26T01:00:00Z';
-  const { ctx, page, errors } = await open('dev-admin', { date: NOV26 });
-  await pickPh(page, 'seed-pharmacy-vic-mp-001');
-  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-001');
-  if (await page.evaluate(() => window.pharmacyAdmin.state.cur.device) !== EXAMPLE_DEVICE) {
-    await page.click('#setBtn');
-    await paste(page, '#sDev', EXAMPLE_DEVICE);
-    await page.waitForFunction((d) => window.pharmacyAdmin.state.cur.device === d, EXAMPLE_DEVICE);
-    await settle(page);
-    await page.click('#setBtn');
+  // The preview is its own: the suburb in the greeting, its hours on Closed, and no token left as written.
+  await page.click('#setBtn');
+  await page.click('#playBtn');
+  await page.click('#tl button[data-i="0"]');
+  assert.match(await headline(page), /Aspendale/);
+  for (const tab of await page.$$eval('#dpTabs button', (l) => l.map((b) => b.dataset.dp))) {
+    await page.click(`#dpTabs button[data-dp="${tab}"]`);
+    await page.waitForTimeout(60);
+    assert.doesNotMatch(await page.innerHTML('#screen'), /\$\{/, tab);
   }
-  await page.waitForFunction(() => document.getElementById('pvData').textContent === 'Live opening hours');
-  await page.click('#playBtn'); // pause
   await page.click('#dpTabs button:has-text("Closed")');
-  await page.waitForTimeout(80);
-  const editorScenes = await page.$$eval('#tl button .lb', (b) => b.map((x) => x.textContent.replace(/^\d+/, '')));
-  const preview = await page.textContent('#screen');
-  assert.match(preview, /Christmas Day/, 'the special hours are listed in the preview');
-  // Every scene of the preview: never "Please call to confirm" beside the confirmed special hours.
-  for (let i = 0; i < editorScenes.length; i++) {
-    await page.click(`#tl button[data-i="${i}"]`);
-    assert.doesNotMatch(await page.textContent('#screen'), /Please call to confirm/, `preview scene ${i + 1}`);
-  }
-  // The screen itself, same device and date: the same scenes.
-  const sctx = await browser.newContext({ viewport: { width: 540, height: 960 } });
-  const sp = await sctx.newPage();
-  await sp.clock.setFixedTime(new Date(NOV26));
-  await sp.goto(`${dev.base}/pharmacy-screen.html?device=${EXAMPLE_DEVICE}&promo=closed&scene=0`);
-  await sp.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready && window.pharmacyScreen.info, null, { timeout: 20000 });
-  const screenScenes = await sp.evaluate(() => window.pharmacyScreen.info.scenes);
-  await sctx.close();
-  assert.deepEqual(editorScenes, screenScenes);
-  assert.equal(editorScenes.length, 2);
+  await page.waitForFunction(() => /8.15am . 6.45pm/.test(document.getElementById('screen').textContent));
+
+  // What the pharmacy saves meanwhile shows when head office looks at Settings again; a field saved here leaves theirs.
+  assert.equal((await api('PUT', '/api/admin/pharmacies/seed-pharmacy-vic-mp-003/details', { token: 'dev-store', body: { phone: '03 5255 0099' } })).status, 200);
+  await pickPh(page, 'seed-pharmacy-vic-mp-003');
+  await page.click('#setBtn');
+  assert.equal(await page.inputValue('#sPhone'), '03 5255 0099');
+  assert.match(await page.textContent('[data-saved=phone]'), /^This pharmacy · /);
+  const OCEAN = '/api/admin/pharmacies/seed-pharmacy-vic-mp-003';
+  assert.equal((await api('PUT', `${OCEAN}/details`, { token: 'dev-store', body: { suburb: 'Barwon Heads' } })).status, 200);
+  await page.fill('#sPhone', '03 5255 1331');
+  await settle(page);
+  assert.equal(await page.inputValue('#sSuburb'), 'Barwon Heads');
+  assert.deepEqual((({ suburb, phone }) => [suburb, phone])((await api('GET', OCEAN)).body.details), ['Barwon Heads', '03 5255 1331'], 'neither save undid the other');
+  await page.click('#setBtn'); await page.click('#setBtn'); // closed and opened: the record is read again
+  await page.fill('#sSuburb', 'Ocean Grove');
+  await settle(page);
+  assert.match(await page.textContent('#saveState'), /All changes saved/);
+  assert.equal((await api('PUT', `${ASPENDALE}/details`, { body: was.details })).status, 200);
   assert.deepEqual(errors, []);
   await ctx.close();
-  // Christmas Day (closed in PH): "While open" previews the next real open time, not a closed bar; "After closing"
-  // is still closed.
-  const x = await open('dev-admin', { date: '2026-12-25T01:00:00Z' });
-  await pickPh(x.page, 'seed-pharmacy-vic-mp-001');
-  await x.page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-001');
-  await x.page.waitForFunction(() => document.getElementById('pvData').textContent === 'Live opening hours');
-  await x.page.click('#playBtn');
-  const bar = () => x.page.$eval('#screen .s-foot .f1', (e) => e.textContent.trim());
-  await x.page.click('#barTabs button:text-is("While open")');
-  assert.match(await bar(), /^Open today until \d/);
-  await x.page.click('#barTabs button:text-is("After closing")');
-  assert.match(await bar(), /^Closed now$/);
-  assert.deepEqual(x.errors, []);
-  await x.ctx.close();
+});
+
+test('Settings: the required fields fit at 1024, 1180 and 390px, with and without a preview', async () => {
+  const suburb = (value) => api('PUT', `${ASPENDALE}/details`, { body: { suburb: value } });
+  for (const value of ['', 'Aspendale']) {
+    assert.equal((await suburb(value)).status, 200);
+    await Promise.all([{ width: 1024, height: 768 }, { width: 1180, height: 820 }, { width: 390, height: 800 }].map(async (viewport) => {
+      const { ctx, page, errors } = await open('dev-admin', { viewport, stay: true });
+      await pickPh(page, 'seed-pharmacy-aspendale');
+      await missing(page, value ? '' : 'suburb');
+      await page.click('#setBtn');
+      const m = await page.evaluate(() => {
+        const card = document.getElementById('detailsCard').getBoundingClientRect();
+        const out = [...document.querySelectorAll('#detailsCard :is(input:not([type=file]),select,button)')].filter((e) => e.offsetParent).map((e) => [e.id || e.getAttribute('aria-label'), e.getBoundingClientRect()]).filter(([, r]) => r.left < card.left || r.right > card.right).map(([id]) => id);
+        return { out, overflow: document.documentElement.scrollWidth - innerWidth };
+      });
+      assert.deepEqual(m, { out: [], overflow: 0 }, `${viewport.width}px`);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }));
+  }
 });
 
 test('landscape wording: the orientation tabs show and edit each wording separately, and the preview follows', async () => {
@@ -1829,15 +1636,15 @@ test('Business type: existing pharmacies are Pharmacy; a new dentist and medical
     if (await page.isHidden('#settingsView')) await page.click('#setBtn');
     await page.click('#addBtn');
     await page.selectOption('#sType', type);
-    assert.equal((await page.textContent('#detailsCard .sect')).trim(), `${label} details`);
-    assert.equal((await page.textContent('#detailsCard label:has(#sName) > span')).trim(), `${label} name * \${StoreName}`);
+    assert.equal((await page.textContent('#detailsCard .sect [data-say]')).trim(), `${label} details`);
+    assert.equal((await page.textContent('#detailsCard label:has(#sName) > span')).trim(), `* ${label} name \${StoreName}`);
     await page.fill('#sName', name);
     await page.fill('#sCode', code);
     await settle(page);
     const rec = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === code);
     assert.equal(rec.businessType, type);
     await page.click('#setBtn');
-    assert.equal(await page.textContent('#screen .s-mark'), `${label} logo`);
+    assert.equal(await page.textContent('#pvMissingTx'), `Add this ${label.toLowerCase()}'s address, suburb, state, phone, opening hours and logo to see it.`);
     for (const tab of ['Morning', 'Afternoon']) {
       await page.click(`#dpTabs button:has-text("${tab}")`);
       const body = await page.$eval('#dpBody', (b) => b.textContent + [...b.querySelectorAll('input')].map((i) => i.value).join(' ') + [...b.querySelectorAll('[title]')].map((i) => i.title).join(' '));

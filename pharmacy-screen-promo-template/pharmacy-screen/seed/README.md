@@ -72,7 +72,7 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   deployment a run, plain or `--reset`, first deletes the pharmacies the seed made for stores that never signed up
   (`retired` in `fixtures/pharmacies.json`, by fixed id, with their content, logo and published screen config; a pharmacy made
   by hand is never touched), then moves Ocean Grove from VIC-MP-003 to VIC-MP-004 (`formerStoreCodes`: the same record, its
-  edits and device kept; a code Personalisation Hub manages for a verified device is kept, with a warning), then adds Aspendale
+  edits kept), then adds Aspendale
   and Edithvale. Every service the seed made gets the fixture's offered-by codes. Beaumaris and the test pharmacy are not
   touched. The next run is a no-op. A fixture's `key` names its record (`seed-pharmacy-<key>`) and never changes, which is
   why Ocean Grove's is still `vic-mp-003`. `--reset` never changes a store code the move could not make: if VIC-MP-004

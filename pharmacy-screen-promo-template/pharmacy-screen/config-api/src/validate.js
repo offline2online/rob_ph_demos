@@ -22,8 +22,6 @@ const { TYPE_IDS, DEFAULT_TYPE } = require("./business-types");
 const { RESERVED_CODES } = require("./builtins");
 
 const STORE_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
-// A Personalisation Hub device ID, as the PH API proxy accepts it (ph-proxy/src/location-proxy.js).
-const DEVICE_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 const PROMO_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 // Plays each location's own local promo (src/own-templates.js, js/own-templates.js), so no promotion can have it.
 const LOCAL_PROMO_ID = "local-promo";
@@ -143,16 +141,38 @@ function safeJson(value, field, depth = 0) {
   throw bad(`${field} must be JSON`);
 }
 
-// The screen device ID a pharmacy's Download MP4 reads its store data with (optional; '' when unset). PH's
-// Location API is looked up by device only, so this is how the video gets the store's own name and hours.
-function normaliseDevice(value) {
-  if (value === undefined || value === null) return "";
-  if (typeof value !== "string") throw bad("device must be text");
-  const v = value.trim();
-  if (!v) return "";
-  if (v.includes("${") || !DEVICE_ID_RE.test(v)) throw bad("device must be a Personalisation Hub device ID: 1-128 letters, digits, dots, colons, underscores or hyphens");
-  return v;
+// What a location's previews need besides its name, colours and logo (src/details.js): {suburb, state, address, phone,
+// hours}. Blank values are dropped. Never published to a screen, which reads its store's own from Personalisation Hub.
+const STATES = Object.freeze(["Australian Capital Territory", "New South Wales", "Northern Territory", "Queensland", "South Australia", "Tasmania", "Victoria", "Western Australia"]);
+const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// {mon: {open: "08:30", close: "19:00"}, …}: a day left out is closed; one that closes at or before it opens runs past midnight.
+function normaliseHours(value) {
+  if (value === undefined || value === null || value === "") return {};
+  if (!isPlainObject(value)) throw bad("hours must be an object keyed by day (mon to sun)");
+  for (const k of Object.keys(value)) if (!DAY_KEYS.includes(k)) throw bad(`hours has an unknown day "${k.slice(0, 20)}"`);
+  const out = {};
+  for (const k of DAY_KEYS) {
+    const h = value[k];
+    if (h === undefined || h === null) continue;
+    if (!isPlainObject(h) || !TIME_RE.test(h.open) || !TIME_RE.test(h.close)) throw bad(`hours.${k} must be {open, close} as HH:MM`);
+    out[k] = { open: h.open, close: h.close };
+  }
+  return out;
 }
+
+function normaliseDetails(value) {
+  if (value === undefined || value === null) return {};
+  if (!isPlainObject(value)) throw bad("details must be an object");
+  const text = (k, max) => str(value[k], k, { max, required: false, allowEmpty: true });
+  const out = { address: text("address", 200), suburb: text("suburb", 80), state: text("state", 40), phone: text("phone", 40), hours: normaliseHours(value.hours) };
+  if (out.state && !STATES.includes(out.state)) throw bad(`state must be one of ${STATES.join(", ")}`);
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => (typeof v === "string" ? v : Object.keys(v).length)));
+}
+
+// {<field>: {at, by}}: kept as the service wrote it (src/details.js stampSaved), never from a request.
+const keepSaved = (value) => (isPlainObject(value) && Object.keys(value).length ? value : null);
 
 function normaliseStoreCode(value) {
   const v = str(value, "storeCode", { max: 32 }).toUpperCase();
@@ -180,69 +200,6 @@ function keepMedia(stored) {
   return { path: stored.path, url: stored.url, contentType: String(stored.contentType || "") };
 }
 
-// Values Personalisation Hub supplies for a pharmacy with a verified Screen device ID (Admin → Settings → Screen
-// device ID). The editor reads the device's store data through the PH API proxy and saves, with the device, the
-// names of the values PH returned (phFields). Those are managed in PH: the editor shows them read-only and the API
-// keeps them (lockPhFields). A value PH has none for (logo_url null, say) is not listed and stays editable.
-//   name       store_location.store_name        -> the pharmacy name
-//   storeCode  store_location.store_code        -> the store code, and the ${StoreCode} token
-//   Suburb / State / Phone   store_info.address_info.suburb / .state / .phone_number -> those tokens
-//   logo       store_info.logo_url              -> the logo upload (screens already show PH's logo first)
-const PH_FIELDS = Object.freeze(["name", "storeCode", "Suburb", "State", "Phone", "StoreCode", "logo"]);
-const PH_TOKENS = Object.freeze(["Suburb", "State", "Phone", "StoreCode"]);
-
-function normalisePhFields(value) {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) throw bad("phFields must be a list of field names");
-  const out = [];
-  for (const f of value) {
-    if (!PH_FIELDS.includes(f)) throw bad(`phFields has an unknown field "${String(f).slice(0, 40)}" (one of ${PH_FIELDS.join(", ")})`);
-    if (!out.includes(f)) out.push(f);
-  }
-  // ${StoreCode} is the store code: one is never managed without the other.
-  if (out.includes("storeCode") && !out.includes("StoreCode")) out.push("StoreCode");
-  return PH_FIELDS.filter((f) => out.includes(f));
-}
-
-/**
- * An update's fields (or a create's body, with `stored` null) with the Personalisation Hub rule applied:
- *   - a device cleared: phFields is dropped, so everything is editable again;
- *   - a device set or changed (a fresh verification): the request's phFields are taken, and its name and store
- *     code are PH's (the editor sends them);
- *   - the same device (or none sent): the stored phFields stand, a phFields in the request is ignored (it cannot
- *     unlock anything), and a name or store code in the request is replaced by the stored one. The one exception:
- *     a pharmacy verified before phFields existed takes the editor's list once (a backfill), and only grows it.
- * Tokens named in the resulting phFields are dropped, so a value typed earlier never overrides PH's on a screen.
- * Locked values are kept silently (the answer is the stored record), not refused.
- */
-function lockPhFields(fields, stored) {
-  if (!isPlainObject(fields)) return fields; // normalisePharmacy refuses it
-  const out = { ...fields };
-  const before = (stored && stored.device) || "";
-  const device = out.device === undefined ? before : normaliseDevice(out.device);
-  const storedFields = stored && Array.isArray(stored.phFields) ? normalisePhFields(stored.phFields) : null;
-  let ph;
-  if (!device) ph = [];
-  else if (device !== before || !stored) ph = normalisePhFields(out.phFields);
-  else if (!storedFields || !storedFields.length) ph = out.phFields === undefined ? storedFields || [] : normalisePhFields(out.phFields);
-  else {
-    ph = storedFields;
-    if (out.phFields !== undefined) ph = normalisePhFields([...storedFields, ...normalisePhFields(out.phFields)]);
-    if (ph.includes("name")) delete out.name;
-    if (ph.includes("storeCode")) delete out.storeCode;
-  }
-  out.phFields = ph;
-  const locked = PH_TOKENS.filter((t) => ph.includes(t));
-  if (locked.length) {
-    const tokens = isPlainObject(out.tokens) ? { ...out.tokens } : out.tokens === undefined && stored && isPlainObject(stored.tokens) ? { ...stored.tokens } : out.tokens;
-    if (isPlainObject(tokens)) {
-      for (const t of locked) delete tokens[t];
-      out.tokens = tokens;
-    }
-  }
-  return out;
-}
-
 /** A business type id (src/business-types.js); blank or missing is Pharmacy. */
 function normaliseBusinessType(value) {
   if (value === undefined || value === null || value === "") return DEFAULT_TYPE;
@@ -261,15 +218,16 @@ function normalisePharmacy(input, stored = {}) {
   for (const [promotionId, value] of Object.entries(content)) cleanContent[promotionId] = contentValue(value, `content.${promotionId}`);
   const detached = normaliseDetached(merged.detached);
   const tokens = normaliseTokens(merged.tokens);
-  const device = normaliseDevice(merged.device);
-  const phFields = device ? normalisePhFields(merged.phFields) : [];
+  const details = normaliseDetails(merged.details);
+  const saved = keepSaved(stored.saved);
   const businessType = normaliseBusinessType(merged.businessType);
   // Never from a request body: only the service's setPromotionState writes it (it passes it as `stored`).
   const promotionStates = normalisePromotionStates(stored.promotionStates);
   const fallback = keepFallback(stored.fallback);
   return {
     storeCode: normaliseStoreCode(merged.storeCode),
-    name: str(merged.name, "name"),
+    // Blank only where the location or head office cleared it (src/details.js); never sent blank here.
+    name: str(merged.name, "name", input.name === undefined && stored.storeCode ? { required: false, allowEmpty: true } : {}),
     // Only when it is not a Pharmacy, so every record from before business types keeps its shape.
     ...(businessType === DEFAULT_TYPE ? {} : { businessType }),
     colours: { primary: colour(coloursIn.primary, "colours.primary"), accent: colour(coloursIn.accent, "colours.accent") },
@@ -280,10 +238,9 @@ function normalisePharmacy(input, stored = {}) {
     ...(Object.keys(detached).length ? { detached } : {}),
     // Only when the pharmacy sets a token by hand.
     ...(Object.keys(tokens).length ? { tokens } : {}),
-    // Only when set: the screen device ID Download MP4 reads the store's data with.
-    ...(device ? { device } : {}),
-    // Only with a device: the values Personalisation Hub supplies, kept read-only (lockPhFields).
-    ...(phFields.length ? { phFields } : {}),
+    // Only once one is filled in: what its previews and Download MP4 show (src/details.js).
+    ...(Object.keys(details).length ? { details } : {}),
+    ...(saved ? { saved } : {}),
     // Only once the pharmacy has marked a promotion Active or Inactive (Promo Performance, the editor's switch).
     ...(Object.keys(promotionStates).length ? { promotionStates } : {}),
     // Its own Fallback copy, {beats: [{text}] x 3}, carried over from before the day templates; never from a request.
@@ -512,15 +469,14 @@ module.exports = {
   ORIENTATIONS,
   LOCAL_PROMO_ID,
   isPlainObject,
+  str,
+  colour,
+  STATES,
   SALE_LIMITS,
   saleValue,
   normaliseStoreCode,
-  normaliseDevice,
   normalisePromoId,
   normalisePharmacy,
-  normalisePhFields,
-  lockPhFields,
-  PH_FIELDS,
   normalisePromotion,
   normalisePromotionStates,
   normaliseTemplate,
