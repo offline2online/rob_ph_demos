@@ -102,9 +102,9 @@ test("promotions: create, read, list, update, delete", async () => {
   const id = c.body.id;
   assert.equal((await call("GET", `/api/admin/promotions/${id}`)).body.name, "Morning");
   assert.equal((await call("GET", "/api/admin/promotions")).body.length, 1);
-  const u = await call("PUT", `/api/admin/promotions/${id}`, { body: { name: "Mornings", promoId: "morning" } });
+  const u = await call("PUT", `/api/admin/promotions/${id}`, { body: { name: "Mornings", promoId: "am" } });
   assert.equal(u.status, 200);
-  assert.equal(u.body.promoId, "morning");
+  assert.equal(u.body.promoId, "am");
   assert.equal(u.body.templateId, "builtin-promotion-scenes", "unsent fields kept");
   assert.equal((await call("POST", "/api/admin/promotions", { body: { name: "X", promoId: "x", templateId: "nope" } })).status, 400, "unknown template refused");
   assert.equal((await call("DELETE", `/api/admin/promotions/${id}`)).status, 200);
@@ -115,14 +115,14 @@ test("templates: built-ins listed and read-only; custom clone, edit, delete", as
   const { call } = setup();
   const list = (await call("GET", "/api/admin/templates")).body;
   assert.deepEqual(list.map((t) => [t.id, t.builtIn]), [["builtin-promotion-scenes", true], ["builtin-opening-hours", true], ["builtin-sale", true],
-    ...["fallback", "christmas", "new-years", "australia-day", "valentines-day", "easter", "anzac-day"].map((o) => [`builtin-occasion-${o}`, true])]);
+    ...["fallback", "christmas", "new-year", "australia-day", "valentines-day", "easter", "anzac-day"].map((o) => [`builtin-occasion-${o}`, true])]);
   assert.deepEqual(list.filter((t) => t.kind === "occasion").map((t) => [t.name, t.occasion]), [
-    ["Fallback", "fallback"], ["Christmas", "christmas"], ["New Year's", "new-years"], ["Australia Day", "australia-day"], ["Valentine's Day", "valentines-day"], ["Easter", "easter"], ["Anzac Day", "anzac-day"]]);
+    ["Fallback", "fallback"], ["Christmas", "christmas"], ["New Year's", "new-year"], ["Australia Day", "australia-day"], ["Valentine's Day", "valentines-day"], ["Easter", "easter"], ["Anzac Day", "anzac-day"]]);
   // Occasion templates are read-only and can't be cloned (there is no HTML version of an occasion).
   assert.equal((await call("PATCH", "/api/admin/templates/builtin-occasion-easter", { body: { name: "Mine" } })).status, 403);
   const occClone = await call("POST", "/api/admin/templates/builtin-occasion-easter/clone", { body: { name: "Easter copy" } });
   assert.equal(occClone.status, 400);
-  assert.match(occClone.body.error.message || JSON.stringify(occClone.body), /Easter has no editable HTML/);
+  assert.match(occClone.body.error.message || JSON.stringify(occClone.body), /seasonal template: it has no editable HTML.*Currently active promotion drop-down/);
 
   // The sale template is read-only and can't be cloned either.
   const saleClone = await call("POST", "/api/admin/templates/builtin-sale/clone", { body: { name: "Sale copy" } });
@@ -319,8 +319,8 @@ test("published config follows every change: rename, store code change, promotio
   await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { body: { name: "Renamed" } });
   assert.equal((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body.name, "Renamed");
 
-  await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { name: "Mornings" } });
-  assert.equal((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body.promotions.morning.name, "Mornings");
+  await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { promoId: "am" } });
+  assert.deepEqual(Object.keys((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body.promotions), ["am"]);
 
   await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { body: { storeCode: "VIC-MP-010" } });
   assert.equal((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).status, 404, "old code unpublished");
@@ -488,6 +488,51 @@ test("a function URL without the /api prefix routes the same", async () => {
   await seedBasics(call);
   assert.equal((await call("GET", "/screens/VIC-MP-001", { auth: null })).status, 200);
   assert.equal((await call("GET", "/admin/pharmacies")).status, 200);
+});
+
+test("an Occasions promotion: picking an occasion is its template, and the published config says which", async () => {
+  const { call } = setup();
+  const { ph } = await seedBasics(call);
+  const occ = (await call("POST", "/api/admin/promotions", { body: { name: "Occasions", promoId: "occasions", templateId: "builtin-occasion-christmas" } })).body;
+  const copy = { occasions: { easter: { scenes: [{ title: "Happy Easter,<br>${Suburb}" }, { title: "M" }, { title: "S" }] } } };
+  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: copy })).status, 200);
+  let cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
+  // Published as the fallback: the screen plays a running "Activate on display", else the season whose dates hold
+  // the store's date, else the fallback (js/render.js liveOccasion).
+  assert.deepEqual([cfg.promotions.occasions.template.id, cfg.promotions.occasions.template.kind, cfg.promotions.occasions.template.occasion], ["builtin-occasion-fallback", "occasion", "fallback"]);
+  // The old Season pick no longer moves a screen, and is not published.
+  const mine = (await call("GET", `/api/admin/pharmacies/${ph.id}`)).body.content[occ.id];
+  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, season: "easter" } })).status, 200);
+  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
+  assert.equal(cfg.promotions.occasions.template.occasion, "fallback");
+  assert.equal(cfg.promotions.occasions.content.season, undefined);
+  assert.equal(cfg.promotions.occasions.content.occasions.easter.scenes[0].title, "Happy Easter,<br>${Suburb}");
+  // "Activate on display" is published with the content; a malformed one is left out.
+  const act = { occasion: "christmas", until: "2026-12-27" };
+  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, activation: act } })).status, 200);
+  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
+  assert.deepEqual(cfg.promotions.occasions.content.activation, act);
+  // While it runs (the publish is dated 20 Nov 2026) the template is the activated season too, so a screen still on
+  // a player from before Activate on display, which plays the template's season, shows it as well.
+  assert.deepEqual([cfg.promotions.occasions.template.id, cfg.promotions.occasions.template.occasion], ["builtin-occasion-christmas", "christmas"]);
+  // Over (its last day before the publish date): published as the fallback again.
+  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, activation: { occasion: "easter", until: "2026-11-19" } } })).status, 200);
+  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
+  assert.equal(cfg.promotions.occasions.template.occasion, "fallback");
+  // Its last day is still running.
+  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, activation: { occasion: "easter", until: "2026-11-20" } } })).status, 200);
+  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
+  assert.equal(cfg.promotions.occasions.template.occasion, "easter");
+  for (const bad of [{ occasion: "halloween", until: "2026-12-27" }, { occasion: "christmas", until: "12-27" }, "christmas"]) {
+    assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, activation: bad } })).status, 200);
+    cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
+    assert.equal(cfg.promotions.occasions.content.activation, undefined, JSON.stringify(bad));
+    assert.equal(cfg.promotions.occasions.template.occasion, "fallback", JSON.stringify(bad));
+  }
+  // The promotion's own template moves no existing store either.
+  assert.equal((await call("PATCH", `/api/admin/promotions/${occ.id}`, { body: { templateId: "builtin-occasion-anzac-day" } })).status, 200);
+  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
+  assert.equal(cfg.promotions.occasions.template.occasion, "fallback");
 });
 
 test("master template: a promotion's master is inherited section by section; detached sections are the pharmacy's own", async () => {

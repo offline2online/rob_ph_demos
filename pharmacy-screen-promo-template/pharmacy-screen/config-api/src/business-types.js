@@ -15,28 +15,26 @@
 // goods). It is neutral and factual on purpose: no testimonials, superiority, promised results, prices or offers.
 // The slots are the library's services (seed/fixtures/services.json; seed/test/seed.test.js checks the copy matches).
 
-const { BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND } = require("./builtins");
+const { BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, FALLBACK_OCCASION } = require("./builtins");
 
 const DEFAULT_TYPE = "pharmacy";
 
 const slot = (key, label, icon, title, sub, line1, line2, landLine2) => ({ label, icon, title, sub, line1, line2, svc: `seed-service-${key}`, landscape: { line2: landLine2 } });
 
-/** The Fallback's copy for a type: its second line names the kind of business. */
-const fallbackCopy = (rec) => ({ beats: [{ text: "Thank you, ${Suburb}" }, { text: typeOf(rec).thanks }, { text: "${StoreName}" }] });
-
-// The six day templates' copy and seconds are the launch pharmacies' (7 s each, so one campaign's playback duration
-// suits every location); none of it is about pharmacies.
-const DAYS = {
+// The seasons' copy and seconds are the launch pharmacies' (7 s each, so one campaign's playback duration suits every
+// location); none of it is about pharmacies. The Fallback's second line names the kind of business.
+const seasons = (thanks) => ({
+  [FALLBACK_OCCASION]: { beats: [{ text: "Thank you, ${Suburb}" }, { text: thanks }, { text: "${StoreName}" }] },
   christmas: { beats: [{ text: "Merry Christmas, ${Suburb}", dur: 3 }, { label: "With warm wishes", text: "from the whole ${StoreName} team", dur: 4 }] },
-  "new-years": { beats: [{ text: "Happy<br>New Year", dur: 2 }, { text: "Thank you for a great year, ${Suburb}", dur: 2 }, { label: "Here's to a healthy year ahead", text: "from the whole ${StoreName} team", dur: 3 }] },
+  "new-year": { beats: [{ text: "Happy<br>New Year", dur: 2 }, { text: "Thank you for a great year, ${Suburb}", dur: 2 }, { label: "Here's to a healthy year ahead", text: "from the whole ${StoreName} team", dur: 3 }] },
   "australia-day": { beats: [{ label: "26 January", text: "Happy Australia Day, ${Suburb}", dur: 2 }, { text: "Enjoy the sunshine", dur: 2 }, { label: "Stay sun safe this summer", text: "Slip, slop, slap", dur: 3 }] },
   "valentines-day": { beats: [{ label: "14 February", text: "Happy Valentine's Day, ${Suburb}", dur: 3 }, { text: "Look after the ones you love", dur: 2 }, { text: "and yourself, too", dur: 2 }] },
   easter: { beats: [{ text: "Happy Easter, ${Suburb}", dur: 2 }, { text: "Wishing you a restful long weekend", dur: 3 }, { text: "Take time to recharge", dur: 2 }] },
   "anzac-day": { beats: [{ label: "25 April", text: "Anzac Day", dur: 3 }, { text: "Lest we forget", dur: 2 }, { text: "Remembering together, ${Suburb}", dur: 2 }] },
-};
+});
 
 // `slots` are Morning's and Afternoon's; any other promotion (one an administrator adds) starts with Morning's.
-const masters = ({ morning, afternoon, close }) => {
+const masters = ({ thanks, morning, afternoon, close }) => {
   // Every field of both template kinds, so switching a promotion's template never falls back to pharmacy copy.
   const content = (greeting, slots) => ({
     greeting: `${greeting},<br>\${Suburb}`,
@@ -48,7 +46,7 @@ const masters = ({ morning, afternoon, close }) => {
     headlines: ["Sorry, we're closed", "Serving ${Suburb}", 'Public Holidays:<br><span class="reg">Please call to confirm</span>'],
     showAddress: false,
   });
-  return { morning: content("Good morning", morning), afternoon: content("Good afternoon", afternoon), other: content("Hello", morning) };
+  return { morning: content("Good morning", morning), afternoon: content("Good afternoon", afternoon), other: content("Hello", morning), seasonal: { occasions: seasons(thanks) } };
 };
 
 const CLOSE = {
@@ -108,9 +106,9 @@ const copy = (v) => JSON.parse(JSON.stringify(v));
  *  Promos (one sale for every type until head office saves another). */
 function defaultMaster(promotion, typeId) {
   const m = MASTERS.get(typeId);
-  const { kind, occasion } = BUILTIN_BY_ID.get(promotion.templateId) || {};
+  const kind = (BUILTIN_BY_ID.get(promotion.templateId) || {}).kind;
   if (!m || kind === SALE_KIND) return null;
-  return copy(kind === OCCASION_KIND ? DAYS[occasion] || { beats: [] } : promotion.promoId === "morning" || promotion.promoId === "afternoon" ? m[promotion.promoId] : m.other);
+  return copy(kind === OCCASION_KIND ? m.seasonal : promotion.promoId === "morning" || promotion.promoId === "afternoon" ? m[promotion.promoId] : m.other);
 }
 
 /** The master template a location of type `typeId` inherits for `promotion`, or null/undefined when there is none. */
@@ -130,4 +128,4 @@ function withTypeMasters(promotion) {
   return Object.keys(out).length ? { ...promotion, typeMasters: out } : promotion;
 }
 
-module.exports = { BUSINESS_TYPES, TYPE_IDS, DEFAULT_TYPE, typeIdOf, typeOf, fallbackCopy, masterFor, withTypeMasters };
+module.exports = { BUSINESS_TYPES, TYPE_IDS, DEFAULT_TYPE, typeIdOf, typeOf, masterFor, withTypeMasters };

@@ -488,8 +488,8 @@ class PharmacyScreenStack extends cdk.Stack {
     const out = (id, value, description) => new CfnOutput(this, id, { value, description });
     out("SiteUrl", siteUrl, "Screen and admin origin");
     out("AdminUrl", adminUrl, "Admin editor");
-    out("ScreenUrl", `${siteUrl}/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1`, "Screen with mock data");
-    out("CampaignUrlTemplate", `${siteUrl}/pharmacy-screen.html?device=\${UniqueDeviceID}&promo=morning`, "Campaign URL for Personalisation Hub");
+    out("ScreenUrl", `${siteUrl}/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1`, "Screen with mock data");
+    out("CampaignUrlTemplate", `${siteUrl}/pharmacy-screen.html?device=\${UniqueDeviceID}&promo=morning&orientation=portrait`, "Campaign URL for Personalisation Hub");
     out("ApiUrl", `${siteUrl}/api`, "API through CloudFront");
     out("HealthUrl", `${siteUrl}/api/health`, "Health check");
     out("ApiGatewayUrl", httpApi.apiEndpoint, "API Gateway endpoint (CloudFront's origin)");

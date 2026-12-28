@@ -79,7 +79,7 @@ test('seed data and fixtures: Beaumaris plays the approved landscape wording; no
     for (const ph of list) for (const id of ['morning', 'afternoon']) {
       for (const t of lines(R.landscapeContent(ph.content[id]))) assert.doesNotMatch(String(t || ''), COME_IN, `${name} ${ph.storeCode} ${id} landscape: ${t}`);
       // only Morning and Afternoon carry landscape wording
-      for (const other of ['closed', 'christmas', 'easter', 'sale']) assert.equal(JSON.stringify(ph.content[other] || {}).includes('"landscape"'), false, `${ph.storeCode} ${other}`);
+      for (const other of ['closed', 'occasions', 'sale']) assert.equal(JSON.stringify(ph.content[other] || {}).includes('"landscape"'), false, `${ph.storeCode} ${other}`);
     }
   }
   // the screen's fixtures carry the seed's copy

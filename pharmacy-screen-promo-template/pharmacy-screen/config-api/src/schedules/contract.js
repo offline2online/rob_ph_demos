@@ -118,9 +118,9 @@ const publicSchedule = (s) => ({
   repeat: s.repeat,
 });
 
-// Sales Promos, Morning, Afternoon, Closed and the six day templates (Christmas, New Year's, …) are scheduled by
-// Personalisation Hub Core: they never have schedules here.
-const STANDARD_PROMO_IDS = Object.freeze(["sale", "morning", "afternoon", "closed"]);
+// Sales Promos, Morning, Afternoon, Closed and Seasonal are scheduled by Personalisation Hub Core, or by date, and keep
+// that: they never have schedules here.
+const STANDARD_PROMO_IDS = Object.freeze(["sale", "morning", "afternoon", "closed", "occasions"]);
 function canHaveSchedules(promotion) {
   if (!promotion || STANDARD_PROMO_IDS.includes(promotion.promoId)) return false;
   const t = BUILTIN_BY_ID.get(promotion.templateId);

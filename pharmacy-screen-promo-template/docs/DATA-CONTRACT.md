@@ -5,7 +5,7 @@ something is missing. The code wins over this file; `pharmacy-screen/test/handov
 template token list below against `pharmacy-screen/js/tokens.js`.
 
 ```
-PH player ──GET pharmacy-screen.html?device=${UniqueDeviceID}&promo=…──▶ static site
+PH player ──GET pharmacy-screen.html?device=${UniqueDeviceID}&promo=…&orientation=…──▶ static site
 screen    ──GET /api/device/{device}/campaign_data──▶ PH API proxy ──GET {baseUrl}/location-api/device/{device}/campaign_data (x-api-key)──▶ PH
 screen    ──GET /api/screens/{store_code}──▶ config API (published config, public, no secrets)
 ```
@@ -136,9 +136,7 @@ for adding a pharmacy from its device ID) and the test site's Beaumaris device
 ## 2. Promo IDs
 
 A promotion is shared by every pharmacy: a name, a promo ID (the `promo=` value) and a template. Promo IDs
-are 1–40 lower-case letters, digits and hyphens, unique across promotions, and **fixed once created** (`409
-promo-id-fixed`): campaign URLs carry them. The screen plays exactly
-the promotion `promo=` names; an unknown ID shows "Promotion not found", never another promotion.
+are 1–40 lower-case letters, digits and hyphens, unique across promotions.
 
 | Promo ID | Name | Template | Plays |
 |---|---|---|---|
@@ -146,7 +144,7 @@ the promotion `promo=` names; an unknown ID shows "Promotion not found", never a
 | `morning` | Morning | Promotion scenes (`builtin-promotion-scenes`) | Greeting, service chips, one scene per service, "Walk in today" close; "Open today" bar |
 | `afternoon` | Afternoon | Promotion scenes | The same, with afternoon copy |
 | `closed` | Closed | Opening hours (`builtin-opening-hours`) | Rotating headlines, the full week's hours and, when the store has special hours in the next 90 days, its "Special hours" list (the nearest 6), "Public Holidays: Please call to confirm" (left out while that list is shown), phone |
-| `christmas`, `new-years`, `australia-day`, `valentines-day`, `easter`, `anzac-day` | Christmas, New Year's, Australia Day, Valentine's Day, Easter, Anzac Day: the six **day templates** (built-ins: each can't be deleted, and its promo ID and template are fixed) | `builtin-occasion-<promo ID>` (kind `occasion`), each reserved for its own promo ID | Its standalone full-screen animation, whatever the date: its copy as beats, each for its own seconds (seeded: 7 s of beats, playback duration 8 s; with no seconds set, 12 s and 13 s), played once with the last beat held; no "Open today" bar |
+| `occasions` | Seasonal | The Fallback and the six seasonal templates (published as the Fallback, or as the activated season while an activation runs) | A running "Activate on display" (`content[<promotion id>].activation`), else the season whose dates hold the store's date, else the Fallback (the pharmacy's brand colours, logo and name, "Thank you, ${Suburb}, for supporting your local pharmacy", exactly 7 s). For a season: its standalone animation, its copy as beats, each for its own seconds (seeded: 7 s of beats, playback duration 8 s; with no seconds set, 12 s and 13 s), played once with the last beat held; no "Open today" bar |
 
 **Sales Promos copy** (`content[<promotion id>].sale`, every field optional; the screen fills a missing one from
 the defaults, the Big Brand Sale): `headline1`, `headline2` (text), `brands` (1–6 names, at most 30 characters
@@ -161,16 +159,14 @@ always wins, and the promotion's master supplies the copy of a pharmacy that has
 local promo ([A location's own templates](#a-locations-own-templates-owntemplates)), else its Fallback.
 
 Admins can add more (Admin → New promotion). Which promotion plays when is scheduled in Personalisation Hub
-Core, not here. The **Fallback** (the pharmacy's brand colours, logo and name, "Thank you, ${Suburb}, for supporting your
-local pharmacy", exactly 7 s) has no promo ID: a screen shows it when a location's own schedules leave nothing to
-play, or `promo=local-promo` has no active local promo. A
-promotion can carry a **Schedule**: No schedule (the default, nothing stored) or Annual, a start
+Core, not here: Morning, Afternoon, Sales Promos and Closed carry no schedule in the template or the editor; only
+Seasonal plays by dates of its own (each season's). A promotion can carry a **Schedule**: No schedule (the default, nothing stored) or Annual, a start
 and an end date (`"MM-DD"`, inclusive) that repeat every year. The dates are saved with the promotion and published
 in its screen config (`schedule`) for scheduling; the screen itself still plays whatever promotion `promo=` names.
-Any promotion other than the defaults can also have a location's own **schedules**, which the screen does follow:
+Any promotion other than the five defaults can also have a location's own **schedules**, which the screen does follow:
 [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md).
 
-The screen plays the promotion once through and then holds its last scene (a day template: its last beat)
+The screen plays the promotion once through and then holds its last scene (a Seasonal promotion: its last beat)
 until the player loads its next campaign, so the campaign's playback duration only needs to cover one play-through
 (the editor's Playback duration). It plays from the start again each time the page is loaded or shown again.
 `loop=1` on the URL loops it forever instead ([CONFIGURATION.md](CONFIGURATION.md) → "Query parameters").
@@ -179,7 +175,7 @@ until the player loads its next campaign, so the campaign's playback duration on
 
 Copy and template HTML use Personalisation Hub's token format, `${TokenName}`.
 
-**In copy** (headlines, accent lines, lines 1 and 2, service chip labels, the day templates' lines, bar messages):
+**In copy** (headlines, accent lines, lines 1 and 2, service chip labels, the seasonal lines, bar messages):
 
 | Token | Value |
 |---|---|
@@ -193,8 +189,8 @@ Copy and template HTML use Personalisation Hub's token format, `${TokenName}`.
 
 Every copy field in the editor has **+ Add token** on its label row, in the admin and the pharmacy views alike
 (`pharmacy-screen/admin/js/rich-text.js`): the rich-text fields (each scene's headline, the hours headlines, the
-day templates' Main lines and the bar messages) and the plain ones (accent lines, Line 1 / Line 2, service chip
-labels and the day templates' Small line above / Line below). It opens a menu of Store name (`${StoreName}`), Suburb, Store
+seasonal beats' Main lines and the bar messages) and the plain ones (accent lines, Line 1 / Line 2, service chip
+labels and the seasonal Small line above / Line below). It opens a menu of Store name (`${StoreName}`), Suburb, Store
 code, State and Phone number that inserts the token at the caret, else at the end (`ADD_TOKENS` in
 `pharmacy-screen/js/tokens.js`). The store-data entries have no "From Personalisation Hub" sub-line. Under each copy
 field, the `${…}` tokens its copy uses are shown as chips, in order of first use and updated as you type (any token
@@ -287,8 +283,9 @@ record also has `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. F
       "headlineDurs": [2.7, 2.7, 2.6],
       "showAddress": false
     },
-    "<promotion id, day template>": {      // Christmas 2 beats, the others 3
-      "beats": [ { "text": "Merry Christmas, ${Suburb}", "dur": 3 }, { "label": "With warm wishes", "text": "from the whole ${StoreName} team", "dur": 4 } ]
+    "<promotion id, occasion template>": {
+      "activation": { "occasion": "christmas", "until": "2026-12-27" },  // optional, one-off: "Activate on display"
+      "occasions": { "christmas": { "from": "12-15", "to": "12-27", "beats": [ { "text": "Merry Christmas, ${Suburb}", "dur": 3 }, { "label": "With warm wishes", "text": "from the whole ${StoreName} team", "dur": 4 } ] } /* one per occasion; Christmas 2 beats, the others 3 */ }
     }
   }
 }
@@ -296,9 +293,9 @@ record also has `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. F
 
 - Scene durations (`dur`, `introDur`) are 1–60 seconds; missing ones use the defaults (greeting 3 s, service 2 s,
   close 2 s). The Closed headlines' seconds are `headlineDurs[i]` (optional, `null` or missing for the default:
-  2.7, 2.7, 2.6 for three headlines; part of the `headlines` master section). A day template's beat's seconds are its
+  2.7, 2.7, 2.6 for three headlines; part of the `headlines` master section). An occasion beat's seconds are its
   optional `dur`; missing ones share the design's 12 s loop equally (Christmas 6 s each, the others 4 s). The seed
-  sets every beat's `dur` so each template's loop totals 7 s (`pharmacy-screen/seed/README.md` → "Beat timings").
+  sets every beat's `dur` so each season's loop totals 7 s (`pharmacy-screen/seed/README.md` → "Season timings").
 - **Landscape wording** (promotion scenes, 28 Nov 2026): landscape screens are inside the pharmacy, portrait ones
   outside it. In landscape the screen plays each `landscape` override in place of the copy it sits beside: the
   intro's `content.landscape` (`introTitle`, `introSub`; part of the `greeting` master section), a slot's
@@ -307,15 +304,30 @@ record also has `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. F
   plays the same in both orientations. Portrait never reads them. Text only: slot count, labels, icons, the
   greeting and timings are shared (`js/render.js` `landscapeContent`). A library service may carry
   `landscape: {headline, accent, line1, line2}`, copied into a slot's `landscape` when it is added.
-- Beats: `text` is the main line (rich text), `label` the small label line, present only on the beats whose design has
-  one. `beats` is one master section: a location inherits its type's master, or manages it separately, as with
-  Morning's sections. No date is stored or read.
+- Occasion beats: `text` is the main line (rich text), `label` the small label line, present only on the beats
+  whose design has one. Copy saved in the earlier shape (`scenes[3]` of `title`, `sub`, `line1`, `line2`) still
+  plays: unedited as the new defaults, edited beat by beat (`title` as the main line, `sub` as the label).
 - Rich text (headlines, bar messages) keeps only bold, italic, line breaks and `<span class="reg">` /
   `<span class="acc">`; everything else is stripped.
 - Content is bounded at 200 KB per promotion.
-- A pharmacy's optional `"fallback": { "beats": [ { "text" } × 3 ] }` is its own Fallback copy, carried over from the
-  Seasonal promotion; a request can't set it. With none, the business type's applies ("for supporting your local dental
-  practice"). The published config carries `fallback` only where it differs from the screen's default.
+- Occasion keys: `fallback` (no dates, fixed beats of 2, 3 and 2 seconds: its `dur`, `from` and `to` are ignored),
+  then the seasons `christmas`, `new-year`, `australia-day`, `valentines-day`, `easter`, `anzac-day`.
+- `activation` (optional): `occasion` (an occasion key) and `until` (`YYYY-MM-DD`, the last day, in the store's
+  time zone). Written by the editor's **Activate on display**: `until` is the scheduled end date of that season's
+  current or next run by the pharmacy's dates (the Fallback during a season: that season's end). While the store's
+  date is on or before `until` the screen plays `occasion`; after it, the schedule again, so it never carries into
+  the next year. A malformed one is ignored (and not published). The older `season` field (the Season drop-down
+  before 23 Nov 2026) may still be stored; it is not published and nothing reads it.
+- Season dates: `from` and `to` (optional, `MM-DD`, inclusive, every year; `from` after `to` runs over New Year).
+  Missing or invalid, the defaults apply: Christmas `12-15`–`12-27`, New Year's `12-28`–`01-05`, Australia Day
+  `01-26`, Valentine's Day `02-14`, Easter Good Friday to Easter Monday (worked out for each year), Anzac Day
+  `04-25`. The screen plays a running `activation`, else the season whose dates hold the store's date, else the
+  Fallback.
+- Seasonal content is each pharmacy's own (`config-api/src/seasonal.js`): its `activation` and every season's copy, dates and timings in `content[<promotion id>].occasions`, with
+  `detached[<promotion id>]` always including `"occasions"` for a Seasonal promotion. The server gives a pharmacy
+  without them its own copy of what it plays (the master's; `season` from the promotion's `templateId`) before and
+  after every write, so a change to the master never reaches a live store. The master is only where a new pharmacy
+  starts and what the editor's **Copy from master** copies.
 
 **Business types** (REQUIREMENTS.md item 45): a location's optional `"businessType"` is `dentist` or `medical-centre`;
 none means Pharmacy (`pharmacy` is accepted in a write and stored as none). The list is
@@ -332,16 +344,19 @@ the logo placeholder. All dentist and medical centre copy needs advertising revi
 
 Master template: a promotion's optional `master` holds the default content (the same shape as one entry of
 `content` above) that every pharmacy inherits section by section; a pharmacy's optional
-`"detached": { "<promotion id>": ["greeting", "slots", "close", "footer", "headlines", "address", "beats"] }`
-lists the sections it manages itself (its own `content` is used for those). Branding is never inherited. The published screen config below carries the resolved
-content only.
+`"detached": { "<promotion id>": ["greeting", "slots", "close", "footer", "headlines", "address", "occasions"] }`
+lists the sections it manages itself (its own `content` is used for those). Branding is never inherited, and
+neither is seasonal content (`"occasions"` is always listed for a Seasonal promotion). The published screen config
+below carries the resolved content only: for a Seasonal promotion its `template` is the season of a running
+"Activate on display" (its `until` not yet past on the UTC date of the publish), else the Fallback
+(`builtin-occasion-fallback`). The current screen decides from `content` (activation, else the season by the
+store's date, else the Fallback); the template is what an older player, which does not read `activation`, plays.
+`content` carries `activation` when one is set and well formed, and no `season`.
 
-**From Seasonal to the day templates** (28 Dec 2026, `pharmacy-screen/seed/split-seasonal.js`, run by the seed on Firebase
-and AWS). The promotion `occasions` held every season's copy in `content[<promotion id>].occasions[<season>]`, with
-`activation`, `season` and each season's `from` / `to`. The seed moves each season's `beats` to the promotion of its own
-(`new-year` becomes `new-years`): the masters by business type, and a location's edited copy as its own (`detached`:
-`["beats"]`). Copy equal to its master, or never edited, is inherited. Dates, `season` and `activation` are not carried.
-`occasions` is then deleted; what a location stored under it stays on its record, unpublished. A second run changes nothing.
+**Store segment.** Whether a pharmacy shows these promotions at all is decided in Personalisation Hub, not here:
+the campaign that plays `promo=occasions` is targeted at the promotion store segment. A pharmacy in the segment
+plays the schedule above (and the Fallback between seasons); a pharmacy outside it is not sent the campaign, so its
+screens play whatever else Personalisation Hub schedules for them.
 
 Active / Inactive (REQUIREMENTS.md item 37): a pharmacy's optional
 `"promotionStates": { "<promotion id>": { "active": false, "since": "2026-12-04T01:15:00.000Z", "by": "ph-store-1" } }`
@@ -351,7 +366,7 @@ It is written only by `PUT /api/admin/pharmacies/{id}/promotions/{promotionId}/s
 `promotionState: {before, after}`. A promotion with no entry is Active, except one with `"startsInactive": true` (every
 promotion an administrator creates over the API; the seeded launch promotions don't have it), which is Inactive until
 the pharmacy switches it on. Only Sales Promos, Morning, Afternoon and promotions on their templates have a switch in the
-editor and on On your screens; an entry for Closed or a day template is ignored.
+editor and on On your screens; an entry for Closed or Seasonal (opening-hours or seasonal template) is ignored.
 Nothing reads screens or schedules for it, and it is not published to a screen.
 
 Tokens set by hand: a pharmacy's optional `"tokens": { "<token name>": "<text>" }` (section 3, "Set by hand");

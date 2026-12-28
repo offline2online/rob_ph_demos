@@ -5,15 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pharmacy Screen</title>
 <!-- Campaign URL (the PH player swaps ${UniqueDeviceID} for the screen's own ID; the URL never carries a store code):
-     pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>  (the same for every location; portrait or landscape follows
-     the screen's own shape, orientation=portrait|landscape overrides it) -->
+     pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>&orientation=<portrait|landscape> -->
 <!-- Where the screen's data comes from: base URLs, comma-separated, each serving /api/device/** (the back-end
      proxy) and /api/screens/** (the public config read). Tried last-good first, then in this order.
      Empty: this page's own origin (the Hosting rewrites). -->
 <meta name="pharmacy-screen-api" content="">
 <!-- Fonts and icons are self-hosted (tools/fetch-fonts.mjs), so a screen behind a firewall never calls Google.
-     The day templates' fonts and photo (css/occasion-fonts.css, css/occasion-media.css) are loaded by
-     js/player.js only when one of them plays; css/debug.css (with Roboto) only with debug=1.
+     The Seasonal templates' fonts and photo (css/occasion-fonts.css, css/occasion-media.css) are loaded by
+     js/player.js only when the promotion playing is a Seasonal one; css/debug.css (with Roboto) only with debug=1.
      The deploy (scripts/deploy.mjs buildShell) points every css/ and js/ URL here at its fingerprinted copy in
      assets/ and writes the fonts out as .woff2 files there. -->
 <link rel="stylesheet" href="css/fonts.css">

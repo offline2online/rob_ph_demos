@@ -44,7 +44,7 @@ test('template slots: known tokens filled, unknown tokens blank', () => {
   assert.equal(fillTemplate('${toString}', {}), '');
 });
 
-test('${StoreName} in copy is the escaped store name (sign-offs)', () => {
+test('${StoreName} in copy is the escaped store name (Occasions sign-offs)', () => {
   assert.equal(applyStoreName(fill('Merry Christmas from the whole ${StoreName} team.', 'Beaumaris'), "O'Brien's Pharmacy"), "Merry Christmas from the whole O'Brien's Pharmacy team.");
   assert.equal(applyStoreName(rich('Thanks from ${StoreName}', ''), 'A <b>&</b> B'), 'Thanks from A &lt;b&gt;&amp;&lt;/b&gt; B');
 });

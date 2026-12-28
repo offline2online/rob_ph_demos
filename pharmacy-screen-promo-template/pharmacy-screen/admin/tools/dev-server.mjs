@@ -107,7 +107,7 @@ async function devLaunch() {
 export const DEV_DEVICES = { beaumaris: '6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece', newStore: 'DEVICE-VIC-MP-006' };
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true, phCoreSchedules = process.env.PS_PH_CORE_SCHEDULES || '', apiDelayMs = +process.env.PS_DEV_API_DELAY_MS || 0 } = {}) {
+export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true, phCoreSchedules = process.env.PS_PH_CORE_SCHEDULES || '' } = {}) {
   const logLines = [];
   const log = (level, msg) => { logLines.push(`[config-api] [${level}] ${msg}`); if (!quiet) console.error(`[${level}] ${msg}`); };
   const store = createMemoryStore();
@@ -237,8 +237,6 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
         res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' });
         return res.end(PH_HOST_PAGE.replace('__TOKENS__', JSON.stringify(PH_TOKENS)));
       }
-      // As on a slow connection: every API answer arrives late (the tests are run this way too).
-      if (apiDelayMs && p.startsWith('/api/')) await new Promise((r) => setTimeout(r, apiDelayMs));
       if (p.startsWith('/api/settings/') || p.startsWith('/api/device/') || p.startsWith('/api/auth/')) {
         const raw = await readBody(req);
         let body;

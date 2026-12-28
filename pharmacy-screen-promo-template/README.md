@@ -6,10 +6,9 @@ API token, Location API proxy). Requirements and the concept README are on the b
 Promo Template").
 
 The default promotions, in the editor's tab order: **Sales Promos** (`promo=sale`, a two-scene brand sale whose end date is
-wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and the six day templates, each its own promotion with its own code: Christmas (`christmas`), New
-Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`), Easter (`easter`) and Anzac Day
-(`anzac-day`). The campaign URL names exactly which one plays; Personalisation Hub's campaign schedules decide when.
-A promotion added beyond those can also have schedules of a pharmacy's own, which restrict when it
+wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and Seasonal (`promo=occasions`).
+Personalisation Hub's campaign schedules decide when every promotion plays, except Seasonal, which plays its seasons
+by their dates. A promotion added beyond those five can also have schedules of a pharmacy's own, which restrict when it
 plays on that pharmacy's screens ([docs/SCHEDULE-CONTRACT.md](docs/SCHEDULE-CONTRACT.md)).
 See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [pharmacy-screen/README.md](pharmacy-screen/README.md).
 
@@ -61,7 +60,7 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 
 | | URL |
 |---|---|
-| Screen | https://rob-ph-demos-pharmacy-screen.web.app/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1 |
+| Screen | https://rob-ph-demos-pharmacy-screen.web.app/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1 |
 | Admin | https://rob-ph-demos-pharmacy-screen.web.app/admin/ |
 | API | https://rob-ph-demos-pharmacy-screen.web.app/api (health check: `/api/health`) |
 
@@ -112,7 +111,7 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
 
 - **What it shows**: exactly what `pharmacy-screen.html` shows for that pharmacy, promotion and orientation: one
   full loop from the first scene (as `loop=1`), with all animation and the template's background, logo, colours and
-  copy as saved.
+  copy as saved. A Seasonal promotion plays the season the preview shows (`occasion=`).
 - **The pharmacy's own details, not the sample hours**: the video is made from the real screen page with the
   pharmacy's **Screen device ID** (Settings → Pharmacy details), so its store name, opening hours, suburb and logo
   come from Personalisation Hub through the PH API proxy, as on that screen. The button is disabled, with a tooltip
@@ -121,7 +120,8 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
 - **Saved version**: the editor saves as it goes; Download MP4 first sends any edit still waiting, and makes
   nothing if a save failed. Its tooltip says it uses the saved version.
 - **File name**: `<pharmacy-name>-<promotion>-<portrait|landscape>-<seconds>s_android.mp4`, lower case and
-  hyphenated (`beaumaris-pharmacy-sales-promos-portrait-10s_android.mp4`).
+  hyphenated (`beaumaris-pharmacy-sales-promos-portrait-10s_android.mp4`); a Seasonal one adds the season
+  (`…-seasonal-christmas-portrait-7s_android.mp4`).
 - **How it is made**: `POST /api/admin/videos` (admin only, the same sign-in as the rest of `/api/admin`) starts a
   job; the editor reads `GET /api/admin/videos/{id}` until it is done ("Preparing video… 40%" under the row) and
   then downloads the file from a link that expires after an hour (a V4 signed URL on Firebase, a presigned URL on

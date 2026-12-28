@@ -46,14 +46,14 @@ test("a service stored before business types is a Pharmacy one", async () => {
 });
 
 for (const [type, label, thanks] of [["dentist", "Practice", "for supporting your local dental practice"], ["medical-centre", "Medical centre", "for supporting your local medical centre"]]) {
-  test(`a new ${type} starts with its own Morning, Afternoon, Closed and day templates, with no pharmacy wording`, async () => {
+  test(`a new ${type} starts with its own Morning, Afternoon, Closed and Seasonal, with no pharmacy wording`, async () => {
     const { add, screen, ok } = await setup();
     const before = await screen("VIC-MP-001");
     await add(type);
     const s = await screen("DEN-1");
     assert.equal(s.businessLabel, label);
-    for (const id of ["morning", "afternoon", "closed", "christmas", "new-years", "easter"]) assert.doesNotMatch(JSON.stringify(s.promotions[id].content), PHARMACY_WORDS, id);
-    assert.equal(s.fallback.beats[1].text, thanks);
+    for (const id of ["morning", "afternoon", "closed", "occasions"]) assert.doesNotMatch(JSON.stringify(s.promotions[id].content), PHARMACY_WORDS, id);
+    assert.equal(s.promotions.occasions.content.occasions.fallback.beats[1].text, thanks);
     assert.equal(s.promotions.closed.content.headlines[0], "Sorry, we're closed");
     // The slots are that type's library services, word for word.
     const lib = new Map((await ok("GET", "/api/admin/services")).map((x) => [x.id, x]));
@@ -130,12 +130,12 @@ test("changing type asks first when the old type's services are in use, and keep
   assert.equal(after.businessType, "dentist");
   assert.equal(after.confirmServices, undefined);
   assert.deepEqual(after.content[MORNING], before.content[MORNING]);
-  const published = await screen("VIC-MP-001"), s = published.promotions;
+  const s = (await screen("VIC-MP-001")).promotions;
   assert.deepEqual(s.morning.content.slots, mine.slots, "its own slots still play");
   assert.equal(s.morning.content.introTitle, "Three ways we can help", "what it inherits is the dentist master");
   assert.doesNotMatch(JSON.stringify(s.afternoon.content), PHARMACY_WORDS);
-  assert.equal(published.fallback.beats[1].text, "for supporting your local dental practice");
-  assert.deepEqual(s.easter.content, before.content["seed-promotion-easter"]);
+  assert.equal(s.occasions.content.occasions.fallback.beats[1].text, "for supporting your local dental practice");
+  assert.deepEqual(s.occasions.content.occasions.easter, before.content["seed-promotion-occasions"].occasions.easter);
   // What it kept can still be edited; and it can go back.
   await ok("PUT", `${PH}${id}/content/${MORNING}`, { ...mine, slots: [{ ...mine.slots[0], title: "Edited" }] }, "shop");
   const back = await ok("PATCH", PH + id, { businessType: "pharmacy", confirmServices: true });

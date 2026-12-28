@@ -290,7 +290,7 @@ export function readTargets(projectId, root = ROOT) {
 export function urls({ project, site }) {
   const origin = `https://${site}.web.app`;
   return {
-    screen: `${origin}/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1`,
+    screen: `${origin}/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1`,
     admin: `${origin}/admin/`,
     api: `${origin}/api`,
     health: `${origin}/api/health`,

@@ -15,7 +15,6 @@ const { seedConfig, loadFixtures, ids } = require(path.join(PS, "seed", "seed.js
 const { createMemoryBlobs } = require(path.join(PS, "config-api", "src", "adapters", "blobs"));
 const { createPromoPerformance } = require(path.join(PS, "config-api", "src", "promo-performance"));
 const { createLegacyWrites } = require(path.join(PS, "config-api", "test", "legacy-writes")); // how the last release logged
-const { makeSeasonal, SEASONAL } = require("../../pharmacy-screen/seed/test/seasonal-store");
 
 const ADMIN = { uid: "u-admin", email: "hq@example.com", admin: true };
 
@@ -60,24 +59,4 @@ test("DynamoDB: upgrading to the five stores moves Ocean Grove's 45 taps to VIC-
   const after = (await pp.activity(ADMIN, { all: "1" })).rows;
   assert.deepEqual(after.filter((r) => r.storeCode === "VIC-MP-003").map((r) => r.pharmacy), ["Edithvale Pharmacy"]);
   assert.equal(after.filter((r) => r.storeCode === "VIC-MP-004").length, 45);
-});
-
-test("DynamoDB: Seasonal becomes the six day templates, edited copy kept; a second run writes nothing", async () => {
-  const store = createTestStore();
-  const blobs = createMemoryBlobs();
-  await seedConfig({ store, blobs });
-  await makeSeasonal(store, ({ seasonal, pharmacies }) => {
-    seasonal.master.occasions.christmas.beats[0].text = "HQ Christmas";
-    pharmacies.find((p) => p.id === ids.pharmacy("aspendale")).content[SEASONAL].occasions["new-year"].beats[1].dur = 9;
-  });
-  const report = await seedConfig({ store, blobs });
-  assert.deepEqual([report.split.templates.length, report.split.pharmacies, report.split.removed], [6, ["VIC-MP-002"], ["occasions"]]);
-  const promos = (await store.get("screens", "VIC-MP-002")).promotions;
-  assert.equal("occasions" in promos, false);
-  assert.equal(promos.christmas.content.beats[0].text, "HQ Christmas");
-  assert.deepEqual(promos["new-years"].content.beats.map((b) => b.dur), [2, 9, 3]);
-  const state = async () => JSON.stringify(await Promise.all(["promotions", "pharmacies", "screens", "audit"].map((c) => store.list(c))));
-  const after = await state();
-  assert.deepEqual((await seedConfig({ store, blobs })).split, { templates: [], pharmacies: [], removed: [] });
-  assert.equal(await state(), after);
 });

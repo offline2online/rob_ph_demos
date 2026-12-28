@@ -1,5 +1,5 @@
 {
-  "_doc": "Built-in templates (requirement 11): Promotion scenes, Opening hours, Sales promo (the Sales Promos promotion's), the Fallback and the six day templates. Read-only and defined in code (config-api/src/builtins.js), so the seed never writes them: it checks the store lists exactly these. Kept here so the fixtures describe the whole seeded config.",
+  "_doc": "Built-in templates (requirement 11): Promotion scenes, Opening hours, Sales promo (the Sales Promos promotion's), the Fallback and one per season (the Seasonal promotion). Read-only and defined in code (config-api/src/builtins.js), so the seed never writes them: it checks the store lists exactly these. Kept here so the fixtures describe the whole seeded config.",
   "templates": [
     {
       "id": "builtin-promotion-scenes",
@@ -34,10 +34,10 @@
       "builtIn": true
     },
     {
-      "id": "builtin-occasion-new-years",
+      "id": "builtin-occasion-new-year",
       "name": "New Year's",
       "kind": "occasion",
-      "occasion": "new-years",
+      "occasion": "new-year",
       "builtIn": true
     },
     {
