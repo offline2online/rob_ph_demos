@@ -3,7 +3,7 @@
 // The seed against the in-memory adapters (no network). Covers the ticket's
 // test steps:
 //   1. an empty store gets five pharmacies, five promotions (Sales Promos first, Occasions on Christmas), ten
-//      built-in templates (three plus the Fallback and six occasions) and 28 services
+//      built-in templates (three plus the Fallback and six occasions) and 52 services (28 pharmacy, 12 dentist, 12 medical centre)
 //   2. a second run creates no duplicates and changes nothing
 //   3. an edited pharmacy survives a re-run without --reset (and --reset puts it back)
 // plus the fixtures themselves: they match the concept prototype data the
@@ -30,12 +30,12 @@ function setup() {
   return { store, blobs, now, svc, seed: (opts = {}) => seedConfig({ store, blobs, now, ...opts }) };
 }
 
-test("step 1: an empty store gets 5 pharmacies, 5 promotions, 10 templates, 28 services", async () => {
+test("step 1: an empty store gets 5 pharmacies, 5 promotions, 10 templates, 52 services", async () => {
   const { store, blobs, svc, seed } = setup();
   const report = await seed();
   assert.deepEqual(report.pharmacies.created.sort(), CODES);
   assert.deepEqual(report.promotions.created, ["sale", "morning", "afternoon", "closed", "occasions"]);
-  assert.equal(report.services.created.length, 28);
+  assert.equal(report.services.created.length, 52);
   assert.deepEqual(report.templates.builtIn, ["builtin-promotion-scenes", "builtin-opening-hours", "builtin-sale", ...["builtin-occasion-fallback", "builtin-occasion-christmas", "builtin-occasion-new-year", "builtin-occasion-australia-day", "builtin-occasion-valentines-day", "builtin-occasion-easter", "builtin-occasion-anzac-day"]]);
 
   const pharmacies = await svc.listPharmacies();
@@ -58,7 +58,7 @@ test("step 1: an empty store gets 5 pharmacies, 5 promotions, 10 templates, 28 s
   const templates = await svc.listTemplates();
   assert.deepEqual(templates.map((t) => [t.name, t.builtIn]), [["Promotion scenes", true], ["Opening hours", true], ["Sales promo", true], ["Fallback", true],
     ["Christmas", true], ["New Year's", true], ["Australia Day", true], ["Valentine's Day", true], ["Easter", true], ["Anzac Day", true]]);
-  assert.equal((await svc.listServices()).length, 28);
+  assert.equal((await svc.listServices()).length, 52);
 
   // Every pharmacy has its logo (WebP in the media store) and content for the four promotions before Sales Promos,
   // and its published screen config carries them. Sales Promos has a master (the Big Brand Sale copy) and no
@@ -100,7 +100,7 @@ test("step 2: a second run makes no duplicates and no changes", async () => {
     assert.equal(report[k].created.length, 0);
     assert.equal(report[k].updated.length, 0);
   }
-  assert.equal(report.services.unchanged.length, 28);
+  assert.equal(report.services.unchanged.length, 52);
   // --reset on an untouched store changes nothing either.
   await seed({ reset: true });
   assert.deepEqual(store.dump(), before);
@@ -152,19 +152,26 @@ test("records made by hand with the same natural key are not duplicated or overw
   assert.deepEqual(report.services.unchanged, ["bp"]);
   assert.equal((await svc.listPromotions()).length, 5);
   assert.equal((await svc.listPharmacies()).length, 5);
-  assert.equal((await svc.listServices()).length, 28);
+  assert.equal((await svc.listServices()).length, 52);
   assert.equal((await svc.listPharmacies()).find((p) => p.storeCode === "VIC-MP-001").name, "Beaumaris (hand made)");
   // Seeded pharmacies' morning content is stored under the hand-made promotion's id.
   const handMorning = (await svc.listPromotions()).find((p) => p.promoId === "morning").id;
   assert.ok((await svc.getPharmacy(ids.pharmacy("aspendale"))).content[handMorning]);
 });
 
-test("fixtures: 28 services from the prototype, offered by launch store codes only", () => {
+test("fixtures: 28 pharmacy services from the prototype, 12 dentist and 12 medical centre, offered by launch store codes only", () => {
   const f = loadFixtures();
-  assert.equal(f.services.length, 28);
-  assert.equal(new Set(f.services.map((s) => s.key)).size, 28);
-  assert.equal(new Set(f.services.map((s) => s.label)).size, 28, "labels are unique (the natural key)");
-  assert.deepEqual([...new Set(f.services.map((s) => s.category))].sort(), ["Care", "Health checks", "Medicines", "Prescriptions", "Shop", "Vaccinations"]);
+  const of = (type) => f.services.filter((s) => s.businessType === type);
+  assert.deepEqual([of("pharmacy").length, of("dentist").length, of("medical-centre").length, f.services.length], [28, 12, 12, 52]);
+  assert.equal(new Set(f.services.map((s) => s.key)).size, 52);
+  assert.equal(new Set(f.services.map((s) => s.sku)).size, 52);
+  assert.equal(new Set(f.services.map((s) => `${s.businessType}|${s.label}`)).size, 52, "labels are unique within a type (the natural key)");
+  assert.deepEqual([...new Set(of("pharmacy").map((s) => s.category))].sort(), ["Care", "Health checks", "Medicines", "Prescriptions", "Shop", "Vaccinations"]);
+  // The new copy: landscape wording on each, and none of the words advertising rules single out.
+  for (const s of [...of("dentist"), ...of("medical-centre")]) {
+    assert.ok(s.landscape && s.landscape.line2, `${s.key}.landscape`);
+    assert.doesNotMatch(JSON.stringify(s), /pharmac|\bfree\b|best|leading|expert|specialist|guarantee|painless|cure|perfect|\$|% off|discount/i, s.key);
+  }
   for (const s of f.services) {
     for (const k of ["label", "icon", "category", "headline", "accent", "line1", "line2"]) assert.ok(s[k], `${s.key}.${k}`);
     assert.ok(Array.isArray(s.offeredBy) && s.offeredBy.every((c) => CODES.includes(c)), `${s.key}.offeredBy`);
@@ -475,7 +482,7 @@ function beforeTheFiveStores(f) {
     retiredPharmacies: [],
     pharmacies: [byCode["VIC-MP-001"], retired("vic-mp-002", "VIC-MP-002", "Retired Store Two"), { ...oceanGrove, storeCode: "VIC-MP-003" },
       retired("vic-mp-004", "VIC-MP-004", "Retired Store Four"), byCode["VIC-MP-005"]],
-    services: f.services.map((s) => ({ ...s, offeredBy: ["VIC-MP-002", "VIC-MP-003", "VIC-MP-004"] })),
+    services: f.services.filter((s) => s.businessType === "pharmacy").map((s) => ({ ...s, offeredBy: ["VIC-MP-002", "VIC-MP-003", "VIC-MP-004"] })),
   };
 }
 
@@ -498,7 +505,7 @@ test("an environment seeded before the five signed-up stores: retired stores rem
   assert.deepEqual(report.pharmacies.created.sort(), ["VIC-MP-002", "VIC-MP-003"]);
   assert.deepEqual(report.pharmacies.updated, ["VIC-MP-004"]);
   assert.deepEqual(report.pharmacies.unchanged.sort(), ["VIC-MP-001", "VIC-MP-005"]);
-  assert.equal(report.services.updated.length, 28, "every seed-made service gets today's offeredBy");
+  assert.equal(report.services.updated.length, 28, "every seed-made pharmacy service gets today's offeredBy");
   assert.match(summarise(report), /pharmacies: 2 created, 1 updated, 2 unchanged, 2 removed/);
 
   const list = await svc.listPharmacies();
@@ -554,13 +561,15 @@ test("Ocean Grove's store code managed by Personalisation Hub: kept, with a warn
 // code (promoTapCounts/{code}, promoTaps.storeCode, txOutbox), and the Activity log names each event from the
 // pharmacy that has its code now.
 const { createPromoPerformance } = require("../../config-api/src/promo-performance");
+const { createLegacyWrites } = require("../../config-api/test/legacy-writes"); // how the last release logged
 const ADMIN = { uid: "u-admin", email: "hq@example.com", admin: true };
 
 function performance({ store, blobs, now }) {
-  const pp = createPromoPerformance({ store, blobs, now });
+  const pp = createPromoPerformance({ store, now });
+  const legacy = createLegacyWrites({ store, now });
   const tap = (storeCode, kind = "sale", itemId = ids.service("vacc"), name = "Vaccinations") =>
-    pp.logTap(ADMIN, { storeCode, promoKind: "service", itemId, kind, name, featuredIn: [ids.promotion("morning")] });
-  // A sale still to publish to the PH Transaction API: its outbox row, as transaction-api.js writes it.
+    legacy.logTap(ADMIN, { storeCode, promoKind: "service", itemId, kind, name, featuredIn: [ids.promotion("morning")] });
+  // A sale still to publish to the PH Transaction API: its outbox row, as the last release wrote it.
   const pending = (event) => store.transaction(async (tx) => tx.set("txOutbox", event.id, { op: "sale", eventId: event.id, transaction: { transaction_id: event.id, store_code: event.storeCode }, attempts: 0 }));
   const log = async () => (await pp.activity(ADMIN, { all: "1" })).rows.map((r) => [r.storeCode, r.pharmacy, r.event]);
   return { pp, tap, pending, log };
@@ -676,4 +685,34 @@ test("K2: --reset with VIC-MP-004 held by a pharmacy the seed did not make: Ocea
   await seed({ log: () => {} });
   await seed({ reset: true, log: () => {} });
   assert.equal((await svc.getPharmacy(og.id)).storeCode, "VIC-MP-003");
+});
+
+test("business types: a library from before them gains the new services only; edits to them and to a type's master survive re-runs", async () => {
+  const { store, seed, svc } = setup();
+  await seed();
+  // As it was before: 28 services with no type, one of them edited.
+  await store.transaction(async (tx) => {
+    for (const s of await tx.list("services")) {
+      const { id, businessType, ...old } = s;
+      if (businessType === "pharmacy") tx.set("services", id, id === ids.service("flu") ? { ...old, headline: "Edited" } : old);
+      else tx.delete("services", id);
+    }
+  });
+  const report = await seed();
+  assert.equal(report.services.created.length, 24);
+  assert.equal(report.services.updated.length, 0);
+  assert.equal((await svc.getService(ids.service("flu"))).headline, "Edited");
+
+  const actor = { uid: "a", admin: true };
+  await svc.updateService(actor, ids.service("dent-implants"), { line1: "Edited too" });
+  await svc.updatePromotion(actor, ids.promotion("morning"), { typeMasters: { dentist: { greeting: "Edited master" } } });
+  const again = await seed();
+  assert.equal(again.services.created.length + again.services.updated.length + again.promotions.updated.length, 0);
+  assert.equal((await svc.listServices()).length, 52);
+  assert.equal((await svc.getService(ids.service("dent-implants"))).line1, "Edited too");
+  assert.equal((await store.get("promotions", ids.promotion("morning"))).typeMasters.dentist.greeting, "Edited master");
+  // --reset puts both back.
+  await seed({ reset: true });
+  assert.notEqual((await svc.getService(ids.service("dent-implants"))).line1, "Edited too");
+  assert.equal((await store.get("promotions", ids.promotion("morning"))).typeMasters, undefined);
 });

@@ -9,9 +9,12 @@ import { clean, esc, ADD_TOKENS, tokensIn } from '../../js/tokens.js';
 
 const $ = (id) => document.getElementById(id);
 
+/** How the token menu words a token's source: the editor sets it to the location's business type. */
+export const tokenWording = { of: (text) => text };
+
 /** The label row's "+ Add token" button and its menu, for the field with id `id`. */
 function tokenAdd(id) {
-  const menu = ADD_TOKENS.map((t) => `<button type="button" role="menuitem" data-t="${t.name}" title="Insert \${${t.name}}"><span class="tok-l">${esc(t.label)}</span><code>\${${t.name}}</code>${t.source ? `<span class="tok-s">${esc(t.source)}</span>` : ''}</button>`).join('');
+  const menu = ADD_TOKENS.map((t) => `<button type="button" role="menuitem" data-t="${t.name}" title="Insert \${${t.name}}"><span class="tok-l">${esc(t.label)}</span><code>\${${t.name}}</code>${t.source ? `<span class="tok-s">${esc(tokenWording.of(t.source))}</span>` : ''}</button>`).join('');
   return `<button type="button" class="text tok-add" data-tok-for="${id}" aria-haspopup="menu" aria-expanded="false"><span class="ms">add</span>Add token</button>
   <div class="tok-menu" role="menu" aria-label="Add token" data-tok-menu="${id}" hidden>${menu}</div>`;
 }

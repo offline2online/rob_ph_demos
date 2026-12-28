@@ -1,10 +1,11 @@
 {
-  "_doc": "The 28-service library (requirement 13), from the concept prototype's SERVICES: researched from the launch pharmacies' websites and Healthdirect listings, and offered to every pharmacy (the editor's picker lists them all). Field names are the config API's: headline is the prototype's title, accent its sub line. offeredBy lists the store codes of the launch pharmacies that offered each service when it was researched (empty when none of today's pharmacies was researched for it; Aspendale and Edithvale were not researched); a re-run of the seed brings a seed-made service's offeredBy up to date. Copy needs TGA advertising review before go-live. sku is each service's own internal SKU (PHS- and a short code, REQUIREMENTS.md item 42), the same at every pharmacy and never changed once the service exists.",
+  "_doc": "The service library (requirements 13 and 45). businessType is a type id from config-api/src/business-types.js, and only locations of that type are offered the service. ALL COPY NEEDS ADVERTISING REVIEW BEFORE GO-LIVE (TGA for therapeutic goods; AHPRA for the dental and medical services). Labels are unique within a type. The 28 pharmacy services are from the concept prototype's SERVICES: researched from the launch pharmacies' websites and Healthdirect listings, and offered to every pharmacy. Field names are the config API's: headline is the prototype's title, accent its sub line. offeredBy lists the store codes of the launch pharmacies that offered each service when it was researched (empty when none of today's pharmacies was researched for it; Aspendale and Edithvale were not researched); a re-run of the seed brings a seed-made service's offeredBy up to date. sku is each service's own internal SKU (PHS- and a short code, REQUIREMENTS.md item 42), the same at every location and never changed once the service exists.",
   "services": [
     {
       "key": "vacc",
       "label": "Vaccinations",
       "sku": "PHS-VACC",
+      "businessType": "pharmacy",
       "icon": "vaccines",
       "category": "Vaccinations",
       "headline": "Vaccinations",
@@ -20,6 +21,7 @@
       "key": "flu",
       "label": "Flu vaccine",
       "sku": "PHS-FLU-VACC",
+      "businessType": "pharmacy",
       "icon": "vaccines",
       "category": "Vaccinations",
       "headline": "Flu vaccinations",
@@ -35,6 +37,7 @@
       "key": "covid",
       "label": "COVID-19 vaccine",
       "sku": "PHS-COVID-VACC",
+      "businessType": "pharmacy",
       "icon": "coronavirus",
       "category": "Vaccinations",
       "headline": "COVID-19 vaccinations",
@@ -50,6 +53,7 @@
       "key": "travel",
       "label": "Travel vaccines",
       "sku": "PHS-TRAVEL-VACC",
+      "businessType": "pharmacy",
       "icon": "flight",
       "category": "Vaccinations",
       "headline": "Travel vaccinations",
@@ -64,6 +68,7 @@
       "key": "bp",
       "label": "Blood pressure",
       "sku": "PHS-BP-CHECK",
+      "businessType": "pharmacy",
       "icon": "monitor_heart",
       "category": "Health checks",
       "headline": "Blood pressure checks",
@@ -78,6 +83,7 @@
       "key": "diab",
       "label": "Diabetes support",
       "sku": "PHS-DIABETES",
+      "businessType": "pharmacy",
       "icon": "bloodtype",
       "category": "Health checks",
       "headline": "Diabetes support",
@@ -92,6 +98,7 @@
       "key": "sleep",
       "label": "Sleep apnoea",
       "sku": "PHS-SLEEP-APNOEA",
+      "businessType": "pharmacy",
       "icon": "bedtime",
       "category": "Health checks",
       "headline": "Sleep apnoea",
@@ -109,6 +116,7 @@
       "key": "uti",
       "label": "UTI care",
       "sku": "PHS-UTI-CARE",
+      "businessType": "pharmacy",
       "icon": "medical_services",
       "category": "Health checks",
       "headline": "UTI care",
@@ -121,6 +129,7 @@
       "key": "pill",
       "label": "Pill resupply",
       "sku": "PHS-PILL-RESUPPLY",
+      "businessType": "pharmacy",
       "icon": "event_repeat",
       "category": "Health checks",
       "headline": "Contraceptive pill resupply",
@@ -133,6 +142,7 @@
       "key": "consult",
       "label": "Health advice",
       "sku": "PHS-HEALTH-ADVICE",
+      "businessType": "pharmacy",
       "icon": "clinical_notes",
       "category": "Health checks",
       "headline": "Health consultations",
@@ -150,6 +160,7 @@
       "key": "meds",
       "label": "MedsCheck",
       "sku": "PHS-MEDSCHECK",
+      "businessType": "pharmacy",
       "icon": "pill",
       "category": "Medicines",
       "headline": "MedsCheck",
@@ -164,6 +175,7 @@
       "key": "review",
       "label": "Medicine review",
       "sku": "PHS-MED-REVIEW",
+      "businessType": "pharmacy",
       "icon": "fact_check",
       "category": "Medicines",
       "headline": "Medication reviews",
@@ -178,6 +190,7 @@
       "key": "packs",
       "label": "Medicine packs",
       "sku": "PHS-MED-PACKS",
+      "businessType": "pharmacy",
       "icon": "calendar_month",
       "category": "Medicines",
       "headline": "Weekly medicine packs",
@@ -193,6 +206,7 @@
       "key": "sachets",
       "label": "Medicine sachets",
       "sku": "PHS-MED-SACHETS",
+      "businessType": "pharmacy",
       "icon": "medication",
       "category": "Medicines",
       "headline": "Medication sachets",
@@ -205,6 +219,7 @@
       "key": "info",
       "label": "Medicines advice",
       "sku": "PHS-MED-ADVICE",
+      "businessType": "pharmacy",
       "icon": "info",
       "category": "Medicines",
       "headline": "Medicines advice",
@@ -219,6 +234,7 @@
       "key": "compound",
       "label": "Compounding",
       "sku": "PHS-COMPOUNDING",
+      "businessType": "pharmacy",
       "icon": "science",
       "category": "Medicines",
       "headline": "Compounding",
@@ -234,6 +250,7 @@
       "key": "scripts",
       "label": "Prescriptions",
       "sku": "PHS-SCRIPTS",
+      "businessType": "pharmacy",
       "icon": "prescriptions",
       "category": "Prescriptions",
       "headline": "Prescriptions",
@@ -250,6 +267,7 @@
       "key": "sof",
       "label": "Script on File",
       "sku": "PHS-SCRIPT-ON-FILE",
+      "businessType": "pharmacy",
       "icon": "inventory_2",
       "category": "Prescriptions",
       "headline": "Script on File",
@@ -262,6 +280,7 @@
       "key": "app",
       "label": "MedAdvisor app",
       "sku": "PHS-MEDADVISOR",
+      "businessType": "pharmacy",
       "icon": "phone_iphone",
       "category": "Prescriptions",
       "headline": "Order in the MedAdvisor app",
@@ -277,6 +296,7 @@
       "key": "delivery",
       "label": "Home delivery",
       "sku": "PHS-HOME-DELIVERY",
+      "businessType": "pharmacy",
       "icon": "local_shipping",
       "category": "Prescriptions",
       "headline": "Home delivery",
@@ -291,6 +311,7 @@
       "key": "aged",
       "label": "Aged care",
       "sku": "PHS-AGED-CARE",
+      "businessType": "pharmacy",
       "icon": "elderly",
       "category": "Care",
       "headline": "Aged care services",
@@ -305,6 +326,7 @@
       "key": "compress",
       "label": "Compression",
       "sku": "PHS-COMPRESSION",
+      "businessType": "pharmacy",
       "icon": "straighten",
       "category": "Care",
       "headline": "Compression garments",
@@ -319,6 +341,7 @@
       "key": "ears",
       "label": "Ear piercing",
       "sku": "PHS-EAR-PIERCING",
+      "businessType": "pharmacy",
       "icon": "hearing",
       "category": "Care",
       "headline": "Ear piercing",
@@ -336,6 +359,7 @@
       "key": "lang",
       "label": "Languages",
       "sku": "PHS-LANGUAGES",
+      "businessType": "pharmacy",
       "icon": "translate",
       "category": "Care",
       "headline": "We speak your language",
@@ -350,6 +374,7 @@
       "key": "well",
       "label": "Vitamins",
       "sku": "PHS-VITAMINS",
+      "businessType": "pharmacy",
       "icon": "nutrition",
       "category": "Shop",
       "headline": "Vitamins and wellness",
@@ -365,6 +390,7 @@
       "key": "skin",
       "label": "Skincare",
       "sku": "PHS-SKINCARE",
+      "businessType": "pharmacy",
       "icon": "face",
       "category": "Shop",
       "headline": "Skincare and beauty",
@@ -379,6 +405,7 @@
       "key": "gifts",
       "label": "Gifts",
       "sku": "PHS-GIFTS",
+      "businessType": "pharmacy",
       "icon": "redeem",
       "category": "Shop",
       "headline": "Gifts and fragrances",
@@ -393,6 +420,7 @@
       "key": "first",
       "label": "First aid",
       "sku": "PHS-FIRST-AID",
+      "businessType": "pharmacy",
       "icon": "healing",
       "category": "Shop",
       "headline": "First aid",
@@ -402,6 +430,390 @@
       "offeredBy": [
         "VIC-MP-004"
       ]
+    },
+    {
+      "key": "dent-checkup",
+      "label": "Check-up and clean",
+      "sku": "PHS-DENT-CHECKUP",
+      "businessType": "dentist",
+      "icon": "dentistry",
+      "category": "General dentistry",
+      "headline": "Check-up and clean",
+      "accent": "Routine dental care",
+      "line1": "An examination and a clean",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-fillings",
+      "label": "Fillings",
+      "sku": "PHS-DENT-FILLINGS",
+      "businessType": "dentist",
+      "icon": "healing",
+      "category": "General dentistry",
+      "headline": "Fillings",
+      "accent": "For decayed or chipped teeth",
+      "line1": "Your dentist explains the options",
+      "line2": "Call us to book a check-up",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-gum",
+      "label": "Gum care",
+      "sku": "PHS-DENT-GUM-CARE",
+      "businessType": "dentist",
+      "icon": "health_and_safety",
+      "category": "General dentistry",
+      "headline": "Gum care",
+      "accent": "Bleeding or sore gums?",
+      "line1": "Have your gums checked",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-children",
+      "label": "Children's dentistry",
+      "sku": "PHS-DENT-CHILDREN",
+      "businessType": "dentist",
+      "icon": "child_care",
+      "category": "General dentistry",
+      "headline": "Children's dentistry",
+      "accent": "Dental care for kids",
+      "line1": "Check-ups for growing teeth",
+      "line2": "Call us to book a visit",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-emergency",
+      "label": "Emergency appointments",
+      "sku": "PHS-DENT-EMERGENCY",
+      "businessType": "dentist",
+      "icon": "emergency",
+      "category": "Urgent care",
+      "headline": "Emergency appointments",
+      "accent": "Toothache or a broken tooth?",
+      "line1": "Tell us what has happened",
+      "line2": "Call us for the next available time",
+      "landscape": {
+        "line2": "Tell reception if you are in pain"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-crowns",
+      "label": "Crowns and bridges",
+      "sku": "PHS-DENT-CROWNS",
+      "businessType": "dentist",
+      "icon": "dentistry",
+      "category": "Restoring teeth",
+      "headline": "Crowns and bridges",
+      "accent": "For damaged or missing teeth",
+      "line1": "Talk with your dentist about options",
+      "line2": "Call us to book a consultation",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-implants",
+      "label": "Dental implants",
+      "sku": "PHS-DENT-IMPLANTS",
+      "businessType": "dentist",
+      "icon": "dentistry",
+      "category": "Restoring teeth",
+      "headline": "Dental implants",
+      "accent": "One option for missing teeth",
+      "line1": "Ask about suitability and risks",
+      "line2": "Call us to book a consultation",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-dentures",
+      "label": "Dentures",
+      "sku": "PHS-DENT-DENTURES",
+      "businessType": "dentist",
+      "icon": "sentiment_satisfied",
+      "category": "Restoring teeth",
+      "headline": "Dentures",
+      "accent": "Full and partial dentures",
+      "line1": "Fittings, adjustments and repairs",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-wisdom",
+      "label": "Wisdom teeth",
+      "sku": "PHS-DENT-WISDOM",
+      "businessType": "dentist",
+      "icon": "medical_services",
+      "category": "Oral surgery",
+      "headline": "Wisdom teeth",
+      "accent": "Pain or swelling at the back?",
+      "line1": "Ask about your options and the risks",
+      "line2": "Call us to book an assessment",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-aligners",
+      "label": "Clear aligners",
+      "sku": "PHS-DENT-ALIGNERS",
+      "businessType": "dentist",
+      "icon": "align_horizontal_center",
+      "category": "Straightening and whitening",
+      "headline": "Clear aligners",
+      "accent": "One way to straighten teeth",
+      "line1": "Ask your dentist if they suit you",
+      "line2": "Call us to book a consultation",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-whitening",
+      "label": "Teeth whitening",
+      "sku": "PHS-DENT-WHITENING",
+      "businessType": "dentist",
+      "icon": "mood",
+      "category": "Straightening and whitening",
+      "headline": "Teeth whitening",
+      "accent": "Start with a dental check",
+      "line1": "Ask your dentist if it suits you",
+      "line2": "Call us to book a consultation",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "dent-mouthguards",
+      "label": "Mouthguards",
+      "sku": "PHS-DENT-MOUTHGUARDS",
+      "businessType": "dentist",
+      "icon": "sports_football",
+      "category": "Protection",
+      "headline": "Mouthguards",
+      "accent": "For training and match day",
+      "line1": "Fitted to your own teeth",
+      "line2": "Call us to book a fitting",
+      "landscape": {
+        "line2": "Ask at reception about a fitting"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-gp",
+      "label": "GP appointments",
+      "sku": "PHS-MC-GP",
+      "businessType": "medical-centre",
+      "icon": "stethoscope",
+      "category": "Appointments",
+      "headline": "GP appointments",
+      "accent": "See a general practitioner",
+      "line1": "For new and ongoing concerns",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-telehealth",
+      "label": "Telehealth",
+      "sku": "PHS-MC-TELEHEALTH",
+      "businessType": "medical-centre",
+      "icon": "video_call",
+      "category": "Appointments",
+      "headline": "Telehealth",
+      "accent": "Appointments by phone or video",
+      "line1": "Ask if it suits your needs",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception how it works"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-health-check",
+      "label": "Health checks",
+      "sku": "PHS-MC-HEALTH-CHECK",
+      "businessType": "medical-centre",
+      "icon": "fact_check",
+      "category": "Checks",
+      "headline": "Health checks",
+      "accent": "A review of your general health",
+      "line1": "Talk with a GP about your history",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-bp",
+      "label": "Blood pressure checks",
+      "sku": "PHS-MC-BP-CHECK",
+      "businessType": "medical-centre",
+      "icon": "monitor_heart",
+      "category": "Checks",
+      "headline": "Blood pressure checks",
+      "accent": "Know your numbers",
+      "line1": "Checked by our clinical team",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception today"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-skin",
+      "label": "Skin checks",
+      "sku": "PHS-MC-SKIN-CHECK",
+      "businessType": "medical-centre",
+      "icon": "dermatology",
+      "category": "Checks",
+      "headline": "Skin checks",
+      "accent": "Noticed a new or changing spot?",
+      "line1": "Have it looked at by a doctor",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-vaccinations",
+      "label": "Vaccinations",
+      "sku": "PHS-MC-VACCINATIONS",
+      "businessType": "medical-centre",
+      "icon": "vaccines",
+      "category": "Vaccinations and travel",
+      "headline": "Vaccinations",
+      "accent": "For children and adults",
+      "line1": "Ask which ones apply to you",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-travel",
+      "label": "Travel health",
+      "sku": "PHS-MC-TRAVEL-HEALTH",
+      "businessType": "medical-centre",
+      "icon": "flight",
+      "category": "Vaccinations and travel",
+      "headline": "Travel health",
+      "accent": "Going overseas?",
+      "line1": "Talk with a GP before you travel",
+      "line2": "Call us well before you leave",
+      "landscape": {
+        "line2": "Ask at reception before you travel"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-women",
+      "label": "Women's health",
+      "sku": "PHS-MC-WOMENS-HEALTH",
+      "businessType": "medical-centre",
+      "icon": "woman",
+      "category": "Health at every stage",
+      "headline": "Women's health",
+      "accent": "Care at every stage of life",
+      "line1": "Screening, advice and support",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-men",
+      "label": "Men's health",
+      "sku": "PHS-MC-MENS-HEALTH",
+      "businessType": "medical-centre",
+      "icon": "man",
+      "category": "Health at every stage",
+      "headline": "Men's health",
+      "accent": "Time for a check?",
+      "line1": "Screening, advice and support",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-children",
+      "label": "Children's health",
+      "sku": "PHS-MC-CHILDRENS-HEALTH",
+      "businessType": "medical-centre",
+      "icon": "family_restroom",
+      "category": "Health at every stage",
+      "headline": "Children's health",
+      "accent": "From babies to teenagers",
+      "line1": "Check-ups, advice and support",
+      "line2": "Call us to book",
+      "landscape": {
+        "line2": "Ask at reception to book"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-chronic",
+      "label": "Chronic condition care plans",
+      "sku": "PHS-MC-CHRONIC-CARE",
+      "businessType": "medical-centre",
+      "icon": "clinical_notes",
+      "category": "Care plans",
+      "headline": "Chronic condition care plans",
+      "accent": "Living with an ongoing condition?",
+      "line1": "Plan your care with a GP",
+      "line2": "Ask us if a plan suits you",
+      "landscape": {
+        "line2": "Ask at reception about a plan"
+      },
+      "offeredBy": []
+    },
+    {
+      "key": "mc-mental",
+      "label": "Mental health care plans",
+      "sku": "PHS-MC-MENTAL-HEALTH",
+      "businessType": "medical-centre",
+      "icon": "psychology",
+      "category": "Care plans",
+      "headline": "Mental health care plans",
+      "accent": "Talk with a GP",
+      "line1": "Ask about support and referrals",
+      "line2": "Call us to book a longer visit",
+      "landscape": {
+        "line2": "Ask at reception for a longer visit"
+      },
+      "offeredBy": []
     }
   ]
 }

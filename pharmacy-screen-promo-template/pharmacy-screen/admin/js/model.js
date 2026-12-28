@@ -1,11 +1,11 @@
 // Admin editor data model. No DOM: runs under `node --test` (test/admin-model.test.mjs).
 //
 // The editor works on the config API's records (config-api/README.md → "Data model"):
-//   pharmacy  {id, storeCode, name, colours {primary, accent}, logo {url} | null, content {<promotion record id>: {...}},
+//   pharmacy  {id, storeCode, name, businessType? (none: pharmacy), colours {primary, accent}, logo {url} | null, content {<promotion record id>: {...}},
 //              detached? {<promotion record id>: [master section id, …]}, tokens? {<token name>: text}, version}
-//   promotion {id, name, promoId, templateId, schedule? {type 'annual', from 'MM-DD', to 'MM-DD'}, master? {...}, version}
+//   promotion {id, name, promoId, templateId, schedule? {type 'annual', from 'MM-DD', to 'MM-DD'}, master? {...}, typeMasters? {<business type id>: {...}}, version}
 //   template  {id, name, kind 'promotion-scenes' | 'opening-hours' | 'occasion' | 'sale', occasion?, builtIn, html, css, backgrounds {portrait, landscape}}
-//   service   {id, label, icon, category, headline, accent, line1, line2, offeredBy [store codes]}
+//   service   {id, businessType, label, icon, category, headline, accent, line1, line2, offeredBy [store codes]}
 // and maps them to the shape the shared render engine (../js/render.js) takes, so the live preview draws
 // exactly what a screen draws.
 
@@ -56,6 +56,23 @@ export const baseOfTemplate = (templates, id) => {
 };
 
 export const clone = (v) => JSON.parse(JSON.stringify(v));
+
+// ── business types (REQUIREMENTS.md item 45) ──
+// The list is the config API's (config-api/src/business-types.js, GET /api/admin/business-types): {id, name, label, noun}.
+// `rec` below is a pharmacy (location), a service or the master template; one with no businessType is a Pharmacy.
+export const PHARMACY = 'pharmacy';
+export const typeIdOf = (rec) => (rec && rec.businessType) || PHARMACY;
+export const typeOf = (types, rec) => (types || []).find((t) => t.id === typeIdOf(rec)) || { id: PHARMACY, name: 'Pharmacy', label: 'Pharmacy', noun: 'pharmacy' };
+/** The master template `rec` inherits for promotion `p`: its business type's (the API fills in each type's starting one). */
+export const masterFor = (p, rec) => (p ? (typeIdOf(rec) !== PHARMACY && p.typeMasters && p.typeMasters[typeIdOf(rec)]) || p.master : undefined);
+/** The library services a location can add: its own business type's. */
+export const servicesFor = (services, rec) => (services || []).filter((s) => typeIdOf(s) === typeIdOf(rec));
+/** Wording written for a pharmacy, for this type: "this pharmacy's own" → "this practice's own". Lower case only
+ *  (`label` also changes "Pharmacy name"), so a store's name in the text is left alone. */
+export const inType = (text, type, { label = false } = {}) => {
+  const t = String(text).replace(/\bpharmacy\b/g, type.noun);
+  return label ? t.replace(/\bPharmacy\b/g, type.label) : t;
+};
 const S = (label, icon, title, sub, line1, line2) => ({ label, icon, title, sub, line1, line2 });
 // Each default carries its landscape (in-store) wording too: render.js landscapeContent.
 const CLOSE = () => ({ title: 'Walk in today', sub: 'Speak directly with a pharmacist', line1: 'We look forward to seeing you', line2: 'Trusted local care', landscape: LANDSCAPE_CLOSE() });
@@ -76,9 +93,10 @@ const NEW_CONTENT = {
   occasions: () => defaultContent('occasion'),
 };
 
-/** Starting content for one promotion of a new pharmacy: the promotion's master template when it has one. */
-export function newContentFor(promotion, base) {
-  if (promotion && promotion.master && typeof promotion.master === 'object') return ensureContent(promotion.master, base);
+/** Starting content for one promotion of a new pharmacy (`rec`: its business type): the master template when there is one. */
+export function newContentFor(promotion, base, rec) {
+  const master = masterFor(promotion, rec);
+  if (master && typeof master === 'object') return ensureContent(master, base);
   const make = NEW_CONTENT[promotion && promotion.promoId];
   const c = make ? make() : defaultContent(base);
   return ensureContent(c, base);
@@ -113,9 +131,9 @@ export function ensureContent(content, base) {
 }
 
 /** Content for every promotion of a new pharmacy, keyed by promotion record id. */
-export function newPharmacyContent(promotions, templates) {
+export function newPharmacyContent(promotions, templates, rec) {
   const out = {};
-  for (const p of promotions || []) out[p.id] = newContentFor(p, baseOfTemplate(templates, p.templateId));
+  for (const p of promotions || []) out[p.id] = newContentFor(p, baseOfTemplate(templates, p.templateId), rec);
   return out;
 }
 
@@ -185,7 +203,7 @@ export function ownSeasonal(ph, promotions) {
     const det = detachedOf(ph, p.id);
     const hasCopy = isObj(own.occasions) && (OCCASION_IDS.includes(own.season) || det.includes('occasions'));
     if (!hasCopy) {
-      const playing = effectiveContent(p.master, own, det.filter((s) => s !== 'occasions'));
+      const playing = effectiveContent(masterFor(p, ph), own, det.filter((s) => s !== 'occasions'));
       if (isObj(playing.occasions)) own.occasions = playing.occasions;
     }
     if (!OCCASION_IDS.includes(own.season)) own.season = fallback;
@@ -261,6 +279,7 @@ export function renderConfig({ pharmacies = [], promotions = [], templates = [] 
       storeCode: ph.storeCode, name: ph.name,
       brand: { p: (ph.colours && ph.colours.primary) || '#0f1050', a: (ph.colours && ph.colours.accent) || '#5ee6b0' },
       logo: mediaUrl(ph.logo),
+      businessLabel: ph.businessLabel || '',
       content: Object.fromEntries(promotions.filter((p) => ph.content && ph.content[p.id]).map((p) => [p.promoId, ph.content[p.id]])),
       tokens: cleanTokens(ph.tokens),
     })),
@@ -404,7 +423,7 @@ export function fillPlan(ph, record, pharmacies = []) {
   else if (storeCode === 'wrong') refusal = `This device belongs to ${label}, not this pharmacy.`;
   else if (storeCode === 'fill') {
     const other = (pharmacies || []).find((p) => p.id !== (ph && ph.id) && normStoreCode(p.storeCode) === s.code);
-    if (other) refusal = `This device belongs to ${label}, which is already set up here as ${other.name || 'another pharmacy'}. Pick that pharmacy instead.`;
+    if (other) refusal = `This device belongs to ${label}, which is already set up here as ${other.name || 'another location'}. Pick that location instead.`;
   }
   return { summary: s, name, storeCode, suburb, handSuburb, logo: s.logo ? 'live' : 'none', refusal };
 }
@@ -485,6 +504,10 @@ export function scheduleOf(p) {
 export function defaultAnnual(now = new Date()) {
   return { type: 'annual', from: String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0'), to: '12-31' };
 }
+// A location's own schedules (js/schedules.js) are for any promotion but the five standard ones, which Personalisation
+// Hub Core schedules or which play by date (config-api/src/schedules/contract.js canHaveSchedules refuses them too).
+const STANDARD_PROMO_IDS = ['sale', 'morning', 'afternoon', 'closed', 'occasions'];
+export const canHaveSchedules = (p) => !!p && !STANDARD_PROMO_IDS.includes(p.promoId) && !occasionOfTemplate(p.templateId);
 export const scheduleText = (s) => {
   const x = scheduleOf({ schedule: s });
   return x.type === 'annual' ? `Every year, ${fmtMonthDay(x.from)}${x.to !== x.from ? ' to ' + fmtMonthDay(x.to) : ''}` : 'No schedule';
@@ -516,7 +539,7 @@ export function storeFromQuery(search) {
 export function storeCodeError(code, pharmacies, selfId) {
   if (!code) return 'Add a store code. The Location API returns it for this pharmacy’s screens.';
   if (!isStoreCode(code)) return 'Store codes are 2-32 letters, digits and hyphens, e.g. VIC-MP-006.';
-  return (pharmacies || []).some((p) => p.id !== selfId && p.storeCode === code) ? `Store code ${code} is already used by another pharmacy.` : '';
+  return (pharmacies || []).some((p) => p.id !== selfId && p.storeCode === code) ? `Store code ${code} is already used by another location.` : '';
 }
 
 /** A library service as a new scene slot. */
@@ -547,10 +570,10 @@ export function serviceToSlot(s) {
 }
 export const blankSlot = () => S('New service', 'medical_services', 'New promotion', 'Accent line', 'Line 1', 'Line 2');
 
-/** The service library filtered by search text and, optionally, to services this store offers. Grouped by category. */
-export function filterServices(services, { q = '', storeCode = '', mine = true } = {}) {
+/** The services of `type` (a business type id) filtered by search text and, optionally, to services this store offers. Grouped by category. */
+export function filterServices(services, { q = '', storeCode = '', mine = true, type = PHARMACY } = {}) {
   const t = String(q).trim().toLowerCase();
-  const list = (services || []).filter((s) => (!mine || (s.offeredBy || []).includes(storeCode)) && (!t || `${s.label} ${s.headline} ${s.category}`.toLowerCase().includes(t)));
+  const list = (services || []).filter((s) => typeIdOf(s) === type && (!mine || (s.offeredBy || []).includes(storeCode)) && (!t || `${s.label} ${s.headline} ${s.category}`.toLowerCase().includes(t)));
   const cats = [...new Set(list.map((s) => s.category || 'Other'))];
   return cats.map((c) => ({ category: c, services: list.filter((s) => (s.category || 'Other') === c) }));
 }
@@ -632,7 +655,7 @@ export function usedTokens(ph, promotions, templates) {
     const base = baseOfTemplate(templates, p.templateId);
     // What the screen plays (js/render.js resolvePromotion): the effective content, or the template's defaults
     // where it does not fit the template.
-    let c = effectiveContent(p.master, ph && ph.content && ph.content[p.id], detachedOf(ph, p.id));
+    let c = effectiveContent(masterFor(p, ph), ph && ph.content && ph.content[p.id], detachedOf(ph, p.id));
     if (base === 'hours' ? !Array.isArray(c.headlines) : base === 'scenes' && !Array.isArray(c.slots)) c = defaultContent(base);
     let copy;
     if (base === 'sale') {
@@ -663,7 +686,7 @@ export function setToken(ph, name, value) {
   return all;
 }
 
-// ── Active / Inactive (Promo Performance, REQUIREMENTS.md item 37) ──
+// ── Active / Inactive (On your screens and the editor, REQUIREMENTS.md items 37 and 47) ──
 /**
  * Whether pharmacy `ph` says promotion `p` is running on its screens: {active, since}. What the pharmacy set
  * (`promotionStates`, written only by the config API's state endpoint), else Active, except a promotion created with
@@ -692,116 +715,5 @@ export function sinceText(iso) {
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' });
 }
-
-// ── What a pharmacy's screens are promoting (REQUIREMENTS.md item 38) ──────────────────────────────────────────
-// Staff log enquiries and sales against what a promotion promotes, never against the promotion: the services in its
-// promotion-scenes slots (Morning, Afternoon and any promotion on that template) and the brands of its Sales Promos.
-
-/** A key made from a name: accents dropped, lower case, runs of anything else as one hyphen (at most 60). */
-export const itemKey = (v) => String(v || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-
-/**
- * A promotion slot's service: {itemId, name, icon}, or null for a slot without a label. The id is the library
- * service's (the slot's `svc`, else the library service with the same label, so a slot typed by hand and one added
- * from the library are one service), else `custom-<label key>`. The name is the library service's headline when there
- * is one (the same on every promotion), else the slot's own headline or label.
- */
-export function slotService(slot, services = []) {
-  if (!slot || typeof slot !== 'object') return null;
-  const label = plainCopy(slot.label);
-  const lib = (slot.svc && services.find((s) => s.id === slot.svc)) || (label && services.find((s) => itemKey(s.label) === itemKey(label))) || null;
-  const itemId = slot.svc && /^[A-Za-z0-9_-]{1,80}$/.test(slot.svc) ? slot.svc : lib ? lib.id : label && itemKey(label) ? `custom-${itemKey(label)}` : '';
-  if (!itemId) return null;
-  const name = (lib && plainCopy(lib.headline || lib.label)) || plainCopy(slot.title) || label;
-  // A library service's SKU is head office's (PHS-…); a service typed by hand has none (item 42).
-  return { itemId, name, icon: slot.icon || (lib && lib.icon) || 'medical_services', sku: (lib && lib.sku) || '', category: (lib && lib.category) || '' };
-}
-
-/**
- * The services and brands a pharmacy's promotions feature, one row each however many promotions show it:
- * [{promoKind 'service' | 'brand', itemId, name, icon, featuredIn [{id, name}], sku, rrp, category}], brands first, then services, each in
- * the order the promotions (in tab order) first show them. Only Active promotions count unless `all` is set. A promotion's
- * content is what its screen plays: the master's sections with the pharmacy's detached ones, the defaults where there
- * is none (render.js). A promotion with nothing to promote (Closed, Seasonal) adds nothing.
- */
-export function promotedItems(ph, promotions = [], templates = [], services = [], { all = false } = {}) {
-  const out = new Map();
-  const note = (promoKind, itemId, name, icon, p, sku = {}) => {
-    const key = `${promoKind}:${itemId}`;
-    if (!out.has(key)) out.set(key, { promoKind, itemId, name, icon, featuredIn: [], sku: sku.sku || '', rrp: typeof sku.rrp === 'number' ? sku.rrp : null, category: sku.category || '' });
-    const row = out.get(key);
-    if (!row.featuredIn.some((f) => f.id === p.id)) row.featuredIn.push({ id: p.id, name: p.name });
-  };
-  for (const p of promotions || []) {
-    if (!ph || (!all && !promotionState(ph, p).active)) continue;
-    const base = baseOfTemplate(templates, p.templateId);
-    if (base !== 'scenes' && base !== 'sale') continue;
-    const d = effectiveContent(p.master, ph.content && ph.content[p.id], detachedOf(ph, p.id));
-    if (base === 'scenes') {
-      const slots = Array.isArray(d.slots) && d.slots.length ? d.slots : defaultContent('scenes').slots;
-      for (const slot of slots) {
-        const s = slotService(slot, services || []);
-        if (s) note('service', s.itemId, s.name, s.icon, p, { sku: s.sku, category: s.category });
-      }
-    } else {
-      const sale = saleCopy(d.sale);
-      for (const b of sale.brands) {
-        const name = plainCopy(b), id = itemKey(name);
-        if (id) note('brand', id, name, 'sell', p, brandDetailOf(sale, name));
-      }
-    }
-  }
-  const rows = [...out.values()];
-  return [...rows.filter((r) => r.promoKind === 'brand'), ...rows.filter((r) => r.promoKind === 'service')];
-}
-
-// ── SKU, RRP and category (REQUIREMENTS.md item 42) ─────────────────────────────────────────────────────────────
-// One SKU per brand campaign, Sales Promos brand and library service, so a logged sale can be matched to campaign
-// data. The category list is the config API's (config-api/src/sku.js CATEGORIES; test/admin-model.test.mjs checks
-// they match).
-
-export const CATEGORIES = Object.freeze(['Antifungals', 'Sun care', 'Skincare', 'Vitamins', 'Oral care', 'Cough and cold', 'Pain relief', 'Uncategorised']);
-export const SKU_MAX = 40;
-
-/** A SKU as typed, ready to save: trimmed and upper-cased ('' for none). */
-export const cleanSku = (v) => String(v || '').trim().toUpperCase();
-
-/** Why a typed SKU would be refused, or '' when it is fine (blank is fine: a SKU is optional to save). */
-export function skuProblem(v) {
-  const s = cleanSku(v);
-  if (!s) return '';
-  if (s.length > SKU_MAX) return `SKU must be at most ${SKU_MAX} characters.`;
-  if (!/^[A-Z0-9][A-Z0-9._-]*$/.test(s)) return 'SKU can use letters, digits, ".", "_" and "-" only, with no spaces.';
-  if (s.startsWith('PHS-')) return 'SKU cannot start with PHS-: that prefix is kept for service SKUs.';
-  return '';
-}
-
-/** An RRP as typed ("19.99", "$19.99") → a number rounded to cents, null for blank, or NaN when it isn't an amount. */
-export function parseRrp(v) {
-  const t = String(v ?? '').trim().replace(/^\$/, '').trim();
-  if (!t) return null;
-  if (!/^\d+(\.\d+)?$/.test(t)) return NaN;
-  const n = Math.round(Number(t) * 100) / 100;
-  return n > 0 && n <= 100000 ? n : NaN;
-}
-
-/** An RRP for show: "19.99" (always two decimals), '' for none. */
-export const rrpText = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toFixed(2) : '');
-
-/** The line on a brand campaign or brand: "SKU SKU-10021 · RRP $19.99 · Antifungals" ("No SKU" when it has none; the
- *  RRP only when set; Uncategorised when no category). */
-export function skuLine({ sku, rrp, category } = {}, { withCategory = true } = {}) {
-  const parts = [sku ? `SKU ${sku}` : 'No SKU'];
-  if (rrpText(rrp)) parts.push(`RRP $${rrpText(rrp)}`);
-  if (withCategory) parts.push(category || 'Uncategorised');
-  return parts.join(' · ');
-}
-
-/** A Sales Promos brand's {sku, rrp, category} from the copy's brandDetails (keyed by itemKey of its name). */
-export function brandDetailOf(sale, name) {
-  const d = sale && sale.brandDetails && sale.brandDetails[itemKey(plainCopy(name))];
-  return { sku: (d && d.sku) || '', rrp: d && typeof d.rrp === 'number' ? d.rrp : null, category: (d && d.category) || '' };
-}
-
-/** "In: Morning, Afternoon" for a row's featuredIn. */
-export const featuredText = (featuredIn) => ((featuredIn || []).length ? `In: ${featuredIn.map((f) => f.name).join(', ')}` : '');
+/** The orientations a promotion plays in. Every template draws both; the campaign URL's `orientation` picks one. */
+export const orientationsOf = (p) => (p ? ['portrait', 'landscape'] : []);

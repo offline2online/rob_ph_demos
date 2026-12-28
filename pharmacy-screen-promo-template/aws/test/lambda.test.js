@@ -15,6 +15,8 @@ const { createFakeDynamo } = require("./fake-dynamodb");
 const { createTestIdp } = require("./jwt");
 const { createOidcAuth } = require("../adapters/oidc-auth");
 const { createS3Blobs } = require("../adapters/s3-blobs");
+const { createDynamoStore } = require("../adapters/dynamodb-store");
+const { createLegacyWrites } = require("../../pharmacy-screen/config-api/test/legacy-writes"); // how the last release logged
 const { awsKmsProvider } = require("../adapters/aws-kms-provider");
 const { fromEvent, toResult, clientIp, addressOnly } = require("../lambda/apigw");
 const { createOriginSecret, CACHE_MS } = require("../lambda/origin-secret");
@@ -223,19 +225,12 @@ test("config API on Lambda: admin CRUD with an OIDC token, uploads to S3, public
     assert.ok(obj && obj.body.equals(png), "the bytes reached S3 intact (base64 event body decoded)");
     assert.equal(obj.cache, "public, max-age=31536000, immutable");
 
-    // A brand campaign thumbnail as the editor sends it: a real 330 × 400 JPEG it re-encoded in the browser. An HTTP
-    // API base64-encodes a binary body (no binary media types to configure); the entry decodes it before the check.
-    const realJpeg = Buffer.from(require("node:fs").readFileSync(require("node:path").join(__dirname, "../../pharmacy-screen/fixtures/thumbnail-330x400.jpg.b64"), "utf8").trim(), "base64");
-    const bc = await configLambda.handler(event("POST", "/api/admin/brand-campaigns", { headers: { ...admin, "content-type": "application/json" }, body: { brand: "Lamisil", campaign: "Tinea and fungal nail treatment" } }));
-    assert.equal(bc.statusCode, 201, bc.body);
-    const thumbUp = await configLambda.handler(event("PUT", `/api/admin/brand-campaigns/${JSON.parse(bc.body).id}/thumbnail`, { headers: { ...admin, "content-type": "image/jpeg" }, body: realJpeg, base64: true }));
-    assert.equal(thumbUp.statusCode, 200, thumbUp.body);
-    const thumb = JSON.parse(thumbUp.body).thumbnail;
-    assert.deepEqual({ width: thumb.width, height: thumb.height, contentType: thumb.contentType }, { width: 330, height: 400, contentType: "image/jpeg" });
-    assert.ok(s3.objects.get(`media-bucket/${thumb.path}`).body.equals(realJpeg), "the JPEG reached S3 intact");
-    const wrongSize = await configLambda.handler(event("PUT", `/api/admin/brand-campaigns/${JSON.parse(bc.body).id}/thumbnail`, { headers: { ...admin, "content-type": "image/png" }, body: Buffer.from("not a png"), base64: true }));
-    assert.equal(wrongSize.statusCode, 400);
-    assert.match(JSON.parse(wrongSize.body).error.message, /not a valid image\/png image/, "a readable message");
+    // Logging by hand and brand campaign management ended (REQUIREMENTS.md item 47): refused here as on Firebase.
+    for (const [method, path] of [["POST", "/api/admin/promo-taps"], ["POST", "/api/admin/promo-taps/undo"], ["POST", "/api/admin/brand-campaigns"], ["DELETE", "/api/admin/brand-campaigns/abc"]]) {
+      const gone = await configLambda.handler(event(method, path, { headers: { ...admin, "content-type": "application/json" }, body: { kind: "sale" } }));
+      assert.equal(gone.statusCode, 410, `${method} ${path}`);
+      assert.equal(JSON.parse(gone.body).error.code, "retired");
+    }
 
     const screen = await configLambda.handler(event("GET", "/api/screens/VIC-MP-001", { query: { promo: "morning" } }));
     assert.equal(screen.statusCode, 200, screen.body);
@@ -392,7 +387,7 @@ test("Download MP4 on Lambda: the config API invokes the worker asynchronously; 
   }
 });
 
-test("config API on Lambda: the Transaction API token is sealed with AWS KMS under its own context; a sale is sent, and the scheduled drain retries", async () => {
+test("config API on Lambda: the Transaction API token is sealed with AWS KMS under its own context; a waiting sale is settled by the scheduled drain, then the settings close", async () => {
   const idp = createTestIdp();
   const ddb = createFakeDynamo();
   const kmsArn = "arn:aws:kms:ap-southeast-2:111122223333:key/abc";
@@ -422,27 +417,35 @@ test("config API on Lambda: the Transaction API token is sealed with AWS KMS und
       assert.ok(!String(r.body).includes(TX_TOKEN), `${method} ${path}: the token is never in an answer`);
       return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
     };
+    // A sale the last release logged and could not send yet: its tap event and its outbox row, in DynamoDB.
+    await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" } });
+    const store = createDynamoStore({ client: ddb, table: "fake", root: "pharmacyScreen" });
+    const legacy = createLegacyWrites({ store });
+    const bc = await legacy.addCampaign({ brand: "Lamisil", campaign: "Tinea", sku: "LAM-15G", rrp: 19.99 });
+    await store.transaction(async (tx) => { tx.set("settings", "transactionApi", { baseUrl: null, token: { last4: "OLD1" }, version: 1 }); });
+    const sale = (await legacy.logTap({ uid: "ph-hq-1", admin: true }, { storeCode: "VIC-MP-001", promoKind: "brandCampaign", itemId: bc.id, kind: "sale" })).event;
+    assert.equal(sale.publish.status, "pending");
+
     let r = await call("PUT", "/api/admin/settings/transaction-api", { token: TX_TOKEN });
     assert.equal(r.status, 200, JSON.stringify(r.body));
-    assert.deepEqual([r.body.token.set, r.body.token.last4, r.body.secretStore], [true, "LAST", "aws-kms"]);
+    assert.deepEqual([r.body.token.set, r.body.token.last4, r.body.secretStore, r.body.pending], [true, "LAST", "aws-kms", 1]);
     assert.ok(kms.seen.length && kms.seen.every((s) => s.context && s.context.purpose === "pharmacy-screen:transaction-api-token:v1"), "KMS always sees the Transaction API token's own context (what the role's grant is conditioned on)");
     assert.ok(kms.seen.every((s) => s.plaintextLength === undefined || s.plaintextLength === 32), "KMS sees only the 32-byte data key");
     assert.ok(!JSON.stringify([...ddb.items.values()]).includes(TX_TOKEN), "DynamoDB holds the envelope only");
     r = await call("POST", "/api/admin/settings/transaction-api/test");
     assert.equal(r.body.ok, true, JSON.stringify(r.body));
 
-    await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" } });
-    const bc = (await call("POST", "/api/admin/brand-campaigns", { brand: "Lamisil", campaign: "Tinea", sku: "LAM-15G", rrp: 19.99 })).body;
+    // The EventBridge rule's event (no HTTP request, no origin header) runs the drain: down, so the sale keeps waiting.
     api.down = true;
-    const sale = (await call("POST", "/api/admin/promo-taps", { storeCode: "VIC-MP-001", promoKind: "brandCampaign", itemId: bc.id, kind: "sale" })).body.event;
-    assert.equal(sale.publish.status, "pending");
+    const drain = () => configLambda.handler({ pharmacyScreenTask: "transaction-outbox" });
+    assert.deepEqual(await drain(), { sent: 0, failed: 0, pending: 1 });
     api.down = false;
-    // The EventBridge rule's event (no HTTP request, no origin header) runs the drain: the sale is not due yet (backoff).
-    const early = await configLambda.handler({ pharmacyScreenTask: "transaction-outbox" });
-    assert.deepEqual([early.sent, early.failed], [0, 0], JSON.stringify(early));
-    // An administrator's Send pending now: sent, with the same transaction_id.
+    assert.deepEqual(await drain(), { sent: 0, failed: 0, pending: 0 }, "not due yet (backoff)");
+    // An administrator's Send pending now: sent, with the same transaction_id; then nothing is left to do.
     r = await call("POST", "/api/admin/settings/transaction-api/send-pending");
     assert.equal(r.body.sent, 1, JSON.stringify(r.body));
+    assert.equal((await store.get("promoTaps", sale.id)).publish.status, "sent");
+    assert.equal((await call("PUT", "/api/admin/settings/transaction-api", { token: TX_TOKEN })).status, 410);
     const posted = calls.filter((c) => c.body && c.body.transactions && c.body.transactions.length);
     assert.equal(posted.at(-1).body.transactions[0].transaction_id, sale.id);
     assert.deepEqual(posted.at(-1).body.transactions[0].items[0], { item_type: "SALE", sku: "LAM-15G", quantity: 1, offer_price_minor_units: 0, name: "Lamisil", rrp_price_minor_units: 1999 });

@@ -289,7 +289,7 @@ export function saleCopy(saved) {
     s1: sceneSeconds(s.s1, d.s1), s2: sceneSeconds(s.s2, d.s2),
     ...(f ? { footer: { custom: true, line1: typeof f.line1 === 'string' ? f.line1 : '', line2: typeof f.line2 === 'string' ? f.line2 : '' } } : {}),
     // Each brand's SKU, RRP and category (REQUIREMENTS.md item 42), keyed by the brand's item key. Never shown on the
-    // screen; kept so the editor and Promo Performance read it back.
+    // screen; kept so saving the copy never drops them.
     ...(s.brandDetails && typeof s.brandDetails === 'object' && !Array.isArray(s.brandDetails) ? { brandDetails: s.brandDetails } : {}),
   };
 }
@@ -459,6 +459,8 @@ export function storeModel(campaignData, config) {
     special: parseSpecialHours(Array.isArray(info.special_hours) ? info.special_hours : info.specialHours),
     brand: { p: (ph.brand && ph.brand.p) || '#0f1050', a: (ph.brand && ph.brand.a) || '#5ee6b0' },
     // The store logo from the Location API (PH-181; the proxy returns it at store_info.logo_url) wins over the config logo.
+    // The location's own label where it is not a pharmacy (config-api/src/business-types.js).
+    label: ph.businessLabel || 'Pharmacy',
     logo: safeUrl(info.logo_url) || safeUrl(data.logo_url) || ph.logo || null,
     content: ph.content || {},
     tokens,
@@ -523,6 +525,16 @@ export function resolvePromotion(config, store, promoId, opts = {}) {
     }
   }
   return { promo, promoId: promoIdOf(promo), template, base, content, ...(base === 'hours' ? { droppedHeadline } : {}) };
+}
+
+/**
+ * What a promotion plays while its location's schedules keep it off (js/schedule.js): the location's branded Fallback,
+ * with its own copy (the Seasonal promotion holds it), so the screen is never blank.
+ */
+export function fallbackPlay(store, play) {
+  const own = Object.values(store.content || {}).find((c) => c && c.occasions && c.occasions[FALLBACK_OCCASION]);
+  const copy = occasionCopy(FALLBACK_OCCASION, own && own.occasions[FALLBACK_OCCASION]);
+  return { promo: play.promo, promoId: play.promoId, template: BUILTIN_TEMPLATES.find((t) => t.occasion === FALLBACK_OCCASION), base: 'occasion', occasion: FALLBACK_OCCASION, auto: false, offSchedule: true, content: { beats: copy.beats } };
 }
 
 /** The scenes of a promotion and their durations in seconds. */
@@ -592,7 +604,7 @@ const safeUrl = (u) => (/^(data:image\/(png|webp|jpeg|gif|svg\+xml);base64,|http
 const ico = (n, big) => `<div class="s-ico${big ? ' big' : ''}"><span class="ms">${esc(n)}</span></div>`;
 function logoHtml(store) {
   const src = safeUrl(store.logo);
-  return src ? `<img src="${esc(src)}" alt="${esc(store.name)}">` : '<div class="s-mark">Pharmacy logo</div>';
+  return src ? `<img src="${esc(src)}" alt="${esc(store.name)}">` : `<div class="s-mark">${esc(store.label || 'Pharmacy')} logo</div>`;
 }
 
 const ymdOfToday = (t) => `${t.y}-${String(t.m).padStart(2, '0')}-${String(t.d).padStart(2, '0')}`;

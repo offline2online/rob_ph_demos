@@ -8,8 +8,45 @@ release handed to miPharmacy is tagged and packaged with this file and the `docs
 Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ([docs/RELEASING.md](docs/RELEASING.md)).
 
+### Added
+
+- **Business types: Pharmacy, Dentist and Medical centre.** Settings has a **Business type** per location (administrators
+  only). It decides the location's master template, the services Add promotion offers and the wording (Pharmacy,
+  Practice, Medical centre). 24 new library services (12 dental, 12 medical) and Morning, Afternoon, Closed and Seasonal
+  masters for the two new types. Existing locations are Pharmacy and their records, masters and screens are unchanged;
+  the next seed run only adds the services. Changing a type keeps the location's own content and asks first when the
+  old type's services are in use. **The new copy needs advertising review before go-live** (AHPRA for dental and medical
+  services, TGA for therapeutic goods). Settings now says Locations and Add location, as types can be mixed
+  (`config-api/src/business-types.js`, [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "Business types").
+- **Location-level schedules for a location's own templates**, in the pattern of Personalisation Hub's campaign Scheduling
+  tab. On any promotion other than Sales Promos, Morning, Afternoon, Closed and Seasonal, a pharmacy (or an administrator)
+  adds schedules with a name, a mode (all day, a time range, or the store's opening hours), a start, an end and a repeat.
+  The promotion plays when any one matches; outside them the screen shows the pharmacy's branded Fallback. Times are on the
+  store's clock and handle daylight saving, ranges past midnight, special hours and closed days (`js/schedule.js`, shared by
+  the editor and the screen). Promotions with no schedule, and the five standard ones, play exactly as before.
+- **The schedule contract**: `docs/SCHEDULE-CONTRACT.md` and `docs/schedules.openapi.json`, with the endpoints under
+  `/api/admin/pharmacies/{id}/templates/{templateId}/schedules`, the hand-over to Personalisation Hub Core and what it still
+  has to confirm. A mock Personalisation Hub Core provider is included, off by default (`PS_PH_CORE_SCHEDULES=mock`).
+
 ### Changed
 
+- **Everyone lands on On your screens; logging by hand and brand campaign management are retired (REQUIREMENTS.md item
+  47).** The PH Transaction API now monitors performance, so the app is about creating templates and seeing what is
+  active. On your screens lists a store's promotions with their orientation, the Active / Inactive switch where there is
+  one, and Edit under the three dots; administrators see every store, with a store drop-down, and Manage templates opens
+  the editor. It never says a promotion is playing: Personalisation Hub decides that. Gone from the editor: Log an
+  enquiry, Log a sale, Undo, tiles and counts, both Results tabs, records, streaks and confetti, Brand Campaigns, the
+  Activity log and its Excel export, and the SKU, RRP and category inputs (`admin/js/overview.js` replaces
+  `performance.js`, `results.js`, `brand-campaigns.js`, `hq-results.js`, `activity-log.js`, `celebrate.js` and
+  `xlsx.js`).
+- **The config API refuses new enquiries, sales, undos and brand campaign writes** with `410 retired`, on Firebase and
+  AWS. Everything stored stays, with its read routes. SKUs, RRPs and categories already saved are kept and still accepted.
+- **The Transaction API sender finishes its work and then stops by itself.** A sale logged before the upgrade and still
+  waiting is sent, or recorded as failed with its reason after about a day, now also when no token is saved. Settings
+  shows the Transaction API section only until none wait. See docs/DEPLOYMENT.md → "Retiring the Transaction API sender"
+  before upgrading.
+- **For Personalisation Hub's set-up**: rename the Retail Admin menu link from Promo Performance to On your screens
+  (docs/PH-EMBED.md). The link's address does not change.
 - **The launch pharmacies are the five stores that signed up.** Beaumaris Pharmacy (VIC-MP-001), Aspendale Pharmacy
   (VIC-MP-002, new), Edithvale Pharmacy (VIC-MP-003, new), Ocean Grove Terrace Pharmacy (now VIC-MP-004) and the test
   pharmacy (VIC-MP-005). The two launch pharmacies whose stores never signed up are gone from the seed, the mock data,
@@ -39,6 +76,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Fixed
 
+- **The Active / Inactive switch on a slow connection.** Choosing Edit while a switch on On your screens was still being
+  saved left the editor's Active switch on the old state; it now follows as soon as the save is answered. That answer also
+  no longer closes a three-dots menu opened meanwhile (`admin/js/editor.js`, `admin/js/overview.js`). The switch's
+  end-to-end test waits for the page instead of the server, and also runs with every admin API answer 150 ms late.
 - **`seed --reset` stopped with "Store code VIC-MP-004 is already used by …"** when VIC-MP-004 belonged to a pharmacy
   the seed did not make: Ocean Grove's move to it was refused with a warning, but `--reset` then still tried to give
   it that code. `--reset` now leaves Ocean Grove on its current code, with a warning, as a plain run does, and carries

@@ -14,6 +14,7 @@ const PS = path.join(__dirname, "..", "..", "pharmacy-screen");
 const { seedConfig, loadFixtures, ids } = require(path.join(PS, "seed", "seed.js"));
 const { createMemoryBlobs } = require(path.join(PS, "config-api", "src", "adapters", "blobs"));
 const { createPromoPerformance } = require(path.join(PS, "config-api", "src", "promo-performance"));
+const { createLegacyWrites } = require(path.join(PS, "config-api", "test", "legacy-writes")); // how the last release logged
 
 const ADMIN = { uid: "u-admin", email: "hq@example.com", admin: true };
 
@@ -36,8 +37,9 @@ test("DynamoDB: upgrading to the five stores moves Ocean Grove's 45 taps to VIC-
   let tick = 0;
   const now = () => new Date(Date.UTC(2026, 10, 20, 0, 0, tick++)).toISOString();
   await seedConfig({ store, blobs, now, fixtures: beforeTheFiveStores(loadFixtures()) });
-  const pp = createPromoPerformance({ store, blobs, now });
-  const tap = (storeCode, kind) => pp.logTap(ADMIN, { storeCode, promoKind: "service", itemId: ids.service("vacc"), kind, name: "Vaccinations", featuredIn: [ids.promotion("morning")] });
+  const pp = createPromoPerformance({ store, now });
+  const legacy = createLegacyWrites({ store, now });
+  const tap = (storeCode, kind) => legacy.logTap(ADMIN, { storeCode, promoKind: "service", itemId: ids.service("vacc"), kind, name: "Vaccinations", featuredIn: [ids.promotion("morning")] });
   for (let i = 0; i < 45; i++) await tap("VIC-MP-003", i % 3 ? "sale" : "enquiry");
   for (let i = 0; i < 15; i++) { await tap("VIC-MP-002", "sale"); await tap("VIC-MP-004", "enquiry"); }
 

@@ -122,12 +122,13 @@ export function fromPublishedConfig(pub) {
         templates.push({ id: templateId, name: t.name || '', base: t.kind === 'opening-hours' ? 'hours' : 'scenes', html: t.html || '', css: t.css || '', bgPortrait: bg.portrait || '', bgLandscape: bg.landscape || '' });
       }
     }
-    promotions.push({ id: promoId, promoId, name: p.name || promoId, template: templateId });
+    // This location's schedules for it, followed by the player (js/schedule.js); none: it plays whenever its campaign does.
+    promotions.push({ id: promoId, promoId, name: p.name || promoId, template: templateId, ...(Array.isArray(p.schedules) && p.schedules.length ? { schedules: p.schedules } : {}) });
     content[promoId] = p.content && typeof p.content === 'object' ? p.content : {};
   }
   const colours = (pub && pub.colours) || {};
   return {
-    pharmacies: [{ storeCode: String((pub && pub.storeCode) || ''), name: (pub && pub.name) || '', brand: { p: colours.primary || '#0f1050', a: colours.accent || '#5ee6b0' }, logo: (pub && pub.logo) || null, content,
+    pharmacies: [{ storeCode: String((pub && pub.storeCode) || ''), name: (pub && pub.name) || '', brand: { p: colours.primary || '#0f1050', a: colours.accent || '#5ee6b0' }, logo: (pub && pub.logo) || null, businessLabel: String((pub && pub.businessLabel) || ''), content,
       // Token values set by hand on the pharmacy (Admin → Settings → Tokens).
       tokens: pub && pub.tokens && typeof pub.tokens === 'object' && !Array.isArray(pub.tokens) ? pub.tokens : {} }],
     promotions,
