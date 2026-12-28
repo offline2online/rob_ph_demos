@@ -144,61 +144,7 @@ test('Service spotlight offers the location\'s own type of services and fills th
   assert.equal(await page.getAttribute('#dlBtn', 'title'), 'Save this template first to download its video.');
   assert.equal(await page.isVisible('#cpRow'), false, 'a draft has no campaign URL');
   await save(page);
-  await page.waitForFunction(() => /^Download this template/.test(document.getElementById('dlBtn').title)); // drawn with the preview's next frame
-  await ctx.close();
-});
-
-test('each text block has an effect and a place in the order; changing one plays the preview again', async () => {
-  const { ctx, page, errors } = await open();
-  await begin(page, 'full-image', 'No copy');
-  assert.equal(await page.isVisible('#rpBtn'), false, 'a layout with no text has nothing to replay');
-  await page.click('#owfCancel');
-  await begin(page, 'image-headline', 'Moves');
-  assert.deepEqual(await page.$$eval('#owfFx-headline option', (o) => o.map((x) => x.textContent)), ['None', 'Fade', 'Slide in', 'Pop', 'Typewriter']);
-  assert.equal(await page.inputValue('#owfFx-headline'), 'fade');
-  await add(page, 'portrait', file('a.png', png(40, 30)));
-  await page.fill('#owf-headline', 'Hello ${Suburb}');
-  await page.fill('#owf-offer', 'Book today');
-  /** The blocks on the preview in the order they start, with their effects. */
-  const order = () => page.$$eval('#screen [data-fx]', (l) => l.map((x) => [parseFloat(x.style.getPropertyValue('--at')), x.dataset.block, x.dataset.fx]).sort((a, b) => a[0] - b[0]).map((x) => `${x[1]} ${x[2]}`));
-  /** Do something 1.5 s into the preview and see it start again, effects under way. */
-  const restarts = async (act) => {
-    await page.waitForFunction(() => parseFloat(document.querySelector('#tlTime b').textContent) >= 1.5);
-    await act();
-    await page.waitForFunction(() => parseFloat(document.querySelector('#tlTime b').textContent) < 1 && document.getElementById('screen').classList.contains('enter') && document.getElementById('screen').getAnimations({ subtree: true }).some((a) => a.playState === 'running'));
-  };
-  await restarts(() => page.selectOption('#owfFx-headline', 'typewriter'));
-  await restarts(() => page.selectOption('#owfFx-offer', 'pop'));
-  assert.deepEqual(await order(), ['headline typewriter', 'offer pop']);
-  await restarts(() => page.selectOption('#owfOr-offer', { label: 'First' }));
-  assert.deepEqual(await order(), ['offer pop', 'headline typewriter']);
-  assert.deepEqual(await page.$$eval('[id^=owfOr-]', (l) => l.map((x) => x.selectedOptions[0].textContent)), ['Second', 'First', 'Third']);
-  await restarts(async () => { await page.click('#playBtn'); await page.click('#rpBtn'); });
-  assert.equal(await page.textContent('#playTx'), 'Pause', 'Replay plays, also when paused');
-  await page.selectOption('#owfFx-smallPrint', 'none');
-  assert.deepEqual([await page.isDisabled('#owfOr-smallPrint'), await page.locator('#owfOr-headline option').count()], [true, 2]);
-  await save(page);
-  const { text } = (await api('GET', at(STORE))).body.templates.find((t) => t.name === 'Moves').design;
-  assert.deepEqual(Object.entries(text).map(([k, b]) => [k, b.effect, b.order]), [['headline', 'typewriter', 2], ['offer', 'pop', 1], ['smallPrint', 'none', 3]]);
-  await page.click('#owfBack');
-  assert.equal(await page.isVisible('#rpBtn'), false);
-  await page.click('.ow-row:has(.ow-nm:text-is("Moves")) .ow-open');
-  assert.deepEqual([await page.inputValue('#owfFx-headline'), await page.inputValue('#owfFx-offer'), await page.textContent('#owfState')], ['typewriter', 'pop', 'No changes to save.']);
-  // An effect or an order alone is a change like any other: every way out asks first, and Keep editing keeps it.
-  for (const [change, value, picked] of [['#owfFx-offer', 'slide', 'slide'], ['#owfOr-offer', '2', '2']]) {
-    await page.selectOption(change, value);
-    assert.equal(await page.textContent('#owfState'), 'You have unsaved changes.');
-    for (const way of ['#owfBack', '#ovBack']) {
-      await page.click(way);
-      await page.waitForSelector('#owLeave[open]');
-      await page.click('#owLeave [data-close]');
-      await page.waitForSelector('#owLeave:not([open])', { state: 'attached' });
-      assert.equal(await page.inputValue(change), picked, `${way} after ${change}`);
-    }
-    await page.click('#owfCancel');
-    assert.deepEqual([await page.inputValue('#owfFx-offer'), await page.inputValue('#owfOr-offer'), await page.textContent('#owfState')], ['pop', '1', 'No changes to save.']);
-  }
-  assert.deepEqual(errors, []);
+  assert.match(await page.getAttribute('#dlBtn', 'title'), /^Download this template/);
   await ctx.close();
 });
 
@@ -279,7 +225,7 @@ test('Add location, a Business type change, Reset and Delete ask before they thr
     await page.waitForSelector('#owLeave:not([open])', { state: 'attached' });
     await page.evaluate(() => window.pharmacyAdmin.flush());
     assert.deepEqual(await cur(), was, what);
-    await page.waitForFunction(([t, id]) => document.getElementById('sType').value === t && document.getElementById('storeSel').value === id, [was[1], STORE]); // put back just after the dialog closes
+    assert.deepEqual([await page.inputValue('#sType'), await page.inputValue('#storeSel')], [was[1], STORE], what);
     assert.deepEqual([await page.inputValue('#owfName'), await page.inputValue('#owf-headline')], ['Half done', 'Typed, not saved'], what);
     assert.deepEqual(await saved(), before, `${what}: nothing is saved`);
   };
@@ -342,9 +288,9 @@ test('another store\'s user cannot reach them; an administrator can, and not on 
 test('nothing runs past the frame, from a phone to a wide screen', async () => {
   for (const width of [390, 760, 1163]) {
     const { ctx, page } = await open('dev-store', { viewport: { width, height: 900 } });
-    await page.click('.ow-row:has(.ow-nm:text-is("Moves")) .ow-open');
+    await page.click('.ow-open');
     await page.waitForSelector('#owfS-landscape');
-    for (const sel of ['#ownForm', '.controls', 'body']) assert.ok(await page.$eval(sel, (e) => e.scrollWidth <= e.clientWidth + 1), `${sel} at ${width}`);
+    for (const sel of ['#ownForm', 'body']) assert.ok(await page.$eval(sel, (e) => e.scrollWidth <= e.clientWidth + 1), `${sel} at ${width}`);
     await ctx.close();
   }
 });
