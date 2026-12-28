@@ -8,10 +8,12 @@ fixtures as mock data for local runs and tests.
 | Launch pharmacies: store code, name, primary/accent colours, logo, morning/afternoon/closed/occasions content (each season's beats with their seconds on screen, 7 s a loop) | `fixtures/pharmacies.json`, logos in `fixtures/logos/<store code>.webp.b64` (base64 of the transparent WebP the seed uploads: the white, reversed logo the screen shows on the brand colours). Aspendale's and Edithvale's source artwork sits beside them: `<name>-pharmacy-logo.svg` (full colour), `-logo-reversed.svg` (white, for dark backgrounds: the one their WebP is drawn from), `-icon.svg` and `-icon-reversed.svg` (the emblem alone) | 5: VIC-MP-001 Beaumaris Pharmacy, VIC-MP-002 Aspendale Pharmacy, VIC-MP-003 Edithvale Pharmacy, VIC-MP-004 Ocean Grove Terrace Pharmacy, VIC-MP-005 O'Brien's Pharmacy (the test pharmacy). New pharmacies are added one at a time in the admin editor, not here |
 | Default promotions | `fixtures/promotions.json` | 4: Morning (`promo=morning`), Afternoon (`promo=afternoon`), Closed (`promo=closed`), Seasonal (`promo=occasions`, on Christmas; a promotion the seed made earlier as Occasions is renamed Seasonal on the next run) |
 | Built-in templates "Promotion scenes", "Opening hours" and the six occasions (Christmas, New Year's, Australia Day, Valentine's Day, Easter, Anzac Day) | `fixtures/templates.json` (description only: they are read-only and live in code, `../config-api/src/builtins.js`, so the seed checks them and writes nothing) | 8 |
-| Service library: copy, icon, category, SKU (`PHS-…`, item 42; a stored service without one is given it on a re-run), offered-by store codes (the launch pharmacies it was researched from; every service is offered to every pharmacy in the editor) | `fixtures/services.json` (field names are the config API's: `headline` is the prototype's title, `accent` its sub line) | 28 |
+| Service library: copy, icon, category, SKU (`PHS-…`, item 42; a stored service without one is given it on a re-run), offered-by store codes (the launch pharmacies it was researched from; every service is offered to every location of its `businessType` in the editor) | `fixtures/services.json` (field names are the config API's: `headline` is the prototype's title, `accent` its sub line) | 52: 28 pharmacy, 12 dentist, 12 medical centre |
 | Mock Location API `campaign_data` per device (`store_location`, `store_info.opening_hours[]`, `store_info.address_info`) | `../fixtures/campaign-data.json`, shared with the screen page; each pharmacy's `device` names its entry (`DEVICE-VIC-MP-001` …) | 5 launch devices + test devices |
 
-Service copy needs TGA advertising review before go-live (requirement 13).
+Service copy needs advertising review before go-live (requirements 13 and 45): TGA for therapeutic goods, AHPRA for the
+dental and medical services. The dentist and medical centre master templates (`../config-api/src/business-types.js`)
+need the same review.
 
 ## Run it
 
@@ -65,7 +67,7 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   why Ocean Grove's is still `vic-mp-003`. `--reset` never changes a store code the move could not make: if VIC-MP-004
   belongs to another pharmacy, or Personalisation Hub manages Ocean Grove's code, Ocean Grove stays on VIC-MP-003 with a
   warning (and Edithvale is not added, with a warning), and the run carries on.
-- **Promo Performance history (Dec 2026).** Promo Performance keeps its history by store code, not by pharmacy: the
+- **Promo Performance history (Dec 2026).** The history of enquiries and sales (logged until 28 Dec 2026) is kept by store code, not by pharmacy: the
   tap and undo events (`promoTaps`, by `storeCode`), the per-store counters (`promoTapCounts/{storeCode}`: totals, days,
   records, streak, today's undo stacks) and the sales still to publish (`txOutbox`); the Activity log names each event
   after the pharmacy that has its code now. So before a code is reused, the history goes with it
@@ -116,10 +118,13 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   page elements and keeps its own branding. A seeded promotion with no master yet (a store seeded before the
   master existed) gets it on a plain re-run; a master edited in the editor is kept unless `--reset`, and a
   promotion made by hand is left as it is.
+- **Business types.** A service is found again by its fixed id, else by its label within its type. A store seeded before
+  business types gains the 24 dentist and medical centre services and nothing else changes. The masters of those types
+  are in code until head office saves one, so the seed writes none; `--reset` removes saved ones.
 - Pharmacy content is keyed by promo ID in the fixtures and stored under each promotion's record id, as the
   API stores it.
 
-`test/seed.test.js` covers the ticket's test steps (empty store → 5 / 4 / 8 / 28; a store seeded with the old launch list gets the five signed-up stores, Beaumaris and the test pharmacy untouched, with Promo Performance showing Ocean Grove's history under VIC-MP-004 and nothing from a removed store, and a re-run or `--reset` moving nothing; a run that stopped after the recode finishes the move; `--reset` with VIC-MP-004 held by a hand-made pharmacy completes; second run changes
+`test/seed.test.js` covers the ticket's test steps (empty store → 5 / 5 / 10 / 52; a store seeded with the old launch list gets the five signed-up stores, Beaumaris and the test pharmacy untouched, with Promo Performance showing Ocean Grove's history under VIC-MP-004 and nothing from a removed store, and a re-run or `--reset` moving nothing; a run that stopped after the recode finishes the move; `--reset` with VIC-MP-004 held by a hand-made pharmacy completes; second run changes
 nothing; an edit survives a re-run, `--reset` restores it; a store seeded before Occasions gets it, then a re-run
 is a no-op; a store seeded with the old occasion copy gets the new defaults on seed-made records and keeps edited
 copy; every season's beats in the fixtures carry their seconds and total exactly 7; a store seeded before the

@@ -1,7 +1,7 @@
 # Signing in from Personalisation Hub
 
 The admin editor has no sign-in of its own on our Firebase environment. It runs inside Personalisation Hub (PH),
-in HQ Admin (**Pharmacy Promos**, `/hq-admin/iframe`) and Retail Admin (**Promo Performance**,
+in HQ Admin (**Pharmacy Promos**, `/hq-admin/iframe`) and Retail Admin (**On your screens**,
 `/retail-admin-web/iframe`), and uses the PH session of the person looking at it. This page is the contract
 between the two: what the PH pages send, what the editor does with it, and what each role may do.
 
@@ -44,15 +44,15 @@ message that does not come from its own parent window at an origin in `auth.ph.p
 
 Retail Admin keeps passing `?store=<store code>` in the iframe URL. It says which store to open; it grants nothing.
 The Experience URL may be the site root, `https://<site>?store=${StoreCode}`: the root redirect to `/admin/` keeps
-the query string (Firebase Hosting and the AWS CloudFront router alike), so it lands on that store's Promo
-Performance, for a store user or an administrator. Opened outside PH, `${StoreCode}` arrives unresolved and the page
+the query string (Firebase Hosting and the AWS CloudFront router alike), so it lands on that store's On
+your screens, for a store user or an administrator. Opened outside PH, `${StoreCode}` arrives unresolved and the page
 says "Pharmacy not found" rather than opening the editor.
 
-**Retail Admin's link is named Promo Performance** (it was "Display Promotions" until 4 Dec 2026): set the CTA Name
-of the Retail Admin left-hand nav item that frames the editor (Company Settings → Retail Settings → CTA Settings →
-RETAIL ADMIN - LEFT HAND NAV MENU) to **Promo Performance**. The Experience URL does not change. A store user lands
-on Promo Performance, where staff log enquiries and sales; **Manage promotions** there opens the promotion editor
-as before. HQ Admin's **Pharmacy Promos** link is unchanged.
+**Retail Admin's link is named On your screens** (it was "Promo Performance" until 28 Dec 2026, and "Display
+Promotions" before 4 Dec 2026): set the CTA Name of the Retail Admin left-hand nav item that frames the editor (Company
+Settings → Retail Settings → CTA Settings → RETAIL ADMIN - LEFT HAND NAV MENU) to **On your screens**. The Experience
+URL does not change, and the editor works whatever the link is called. A store user lands on On your screens; **Manage
+templates** there opens the promotion editor. HQ Admin's **Pharmacy Promos** link is unchanged.
 
 ## What the editor does with it
 
@@ -69,8 +69,8 @@ as before. HQ Admin's **Pharmacy Promos** link is unchanged.
 
 | PH session | Editor role | May do |
 |---|---|---|
-| HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **Brand Campaigns** (the brand campaigns pharmacies see, with every pharmacy's enquiries and sales); **Manage templates** opens everything else: all pharmacies, the master template, promotions, templates and Settings (**← Brand Campaigns** comes back). With `?store=<code>`, lands on that pharmacy's Promo Performance, as the store sees it |
-| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | Promo Performance first: log enquiries and sales for that store, see its totals (brand campaigns read-only; no Brand Campaigns page). See that pharmacy only; edit its own copy of each promotion, choose which sections it manages itself, **Restore to default**. Nothing else: not the master, not another store, not pharmacy details, logo, tokens or Settings |
+| HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **On your screens** for every store, with a store drop-down; **Manage templates** opens everything else: all pharmacies, the master template, promotions, templates and Settings (**← On your screens** comes back). With `?store=<code>`, lands on that one pharmacy's, as the store sees it |
+| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | On your screens first: that store's promotions, each switched Active or Inactive. See that pharmacy only; edit its own copy of each promotion, choose which sections it manages itself, **Restore to default**. Nothing else: not the master, not another store, not pharmacy details, logo, tokens or Settings |
 | Anything else, no session, or opened outside PH | None | "Access denied" |
 
 A store code in the URL that is not the user's own store shows "Access denied"; the server would refuse it in any

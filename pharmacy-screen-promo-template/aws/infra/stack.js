@@ -64,7 +64,7 @@ const { CSP_HEADER, screenCsp, editorCsp } = require("./csp");
 // Firebase Hosting site), "/admin" gets its slash, and a directory URL serves
 // its index.html (an S3 origin behind Origin Access Control has no index
 // documents of its own). The redirect keeps the query string, so the PH
-// Experience URL <site>?store=<code> lands on that store's Promo Performance.
+// Experience URL <site>?store=<code> lands on that store's On your screens.
 // CloudFront hands the query over parsed (and still URL-encoded), so it is
 // put back together here.
 const SITE_ROUTER = `function handler(event) {
@@ -365,7 +365,7 @@ class PharmacyScreenStack extends cdk.Stack {
       PS_MEDIA_BASE_URL: siteUrl,
       PS_ALLOWED_ORIGINS: siteUrl,
       PS_ORIGIN_VERIFY_SECRET_ARN: originVerify.secretArn,
-      // The PH Transaction API (publishing logged sales): its token's data key is wrapped by the same KMS key as the
+      // The PH Transaction API (settling the sales still waiting in the outbox): its token's data key is wrapped by the same KMS key as the
       // PH API token's, for this purpose only (the grant below).
       PS_TOKEN_KMS_KEY: tokenKey.keyArn,
       PS_TRANSACTION_API_DEFAULT_BASE_URL: String(p.phApiBaseUrl).split(",")[0].trim(),
@@ -397,8 +397,10 @@ class PharmacyScreenStack extends cdk.Stack {
       resources: [tokenKey.keyArn],
       conditions: { StringEquals: { "kms:EncryptionContext:purpose": TRANSACTION_TOKEN_PURPOSE } },
     }));
-    // Sales still to publish to the Transaction API: every 5 minutes the config API sends the due ones
-    // (aws/lambda/config-api.js, the event {pharmacyScreenTask: "transaction-outbox"}).
+    // Sales logged by hand before 28 Dec 2026 and still waiting for the Transaction API: every 5 minutes the config API
+    // sends the due ones or records them as failed (aws/lambda/config-api.js, the event {pharmacyScreenTask:
+    // "transaction-outbox"}). None can be added; delete the rule in a later release, once the outbox is empty
+    // (docs/DEPLOYMENT.md → "Retiring the Transaction API sender").
     new events.Rule(this, "TransactionOutboxSchedule", {
       description: `${p.stackName}: send sales still pending to the PH Transaction API`,
       schedule: events.Schedule.rate(Duration.minutes(5)),

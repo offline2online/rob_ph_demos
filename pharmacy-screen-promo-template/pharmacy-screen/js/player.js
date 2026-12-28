@@ -31,9 +31,12 @@
 // Scheduling: Personalisation Hub's campaign schedules decide when Morning, Afternoon, Sales Promos and Closed play.
 // Only the Seasonal promotion carries a schedule here (each season's dates). promo=sale always plays the Sales Promos
 // template: its end date is wording only ("Finishes Wednesday 2nd December"), never when it plays.
+// Any other promotion can have schedules of the location's own (docs/SCHEDULE-CONTRACT.md): they restrict it, so outside
+// them this page plays the location's Fallback instead, and changes over on the minute. With none it always plays.
 
-import { storeModel, resolvePromotion, sequence, sceneName, renderScene, renderMessage, renderNotSetUp, ScreenError, OCCASION_IDS, storeStateFor } from './render.js';
-import { parseTestTime, parseTestDate, storeNow, storeDate, weekdayOf, ymdOf } from './hours.js';
+import { storeModel, resolvePromotion, fallbackPlay, sequence, sceneName, renderScene, renderMessage, renderNotSetUp, ScreenError, OCCASION_IDS, storeStateFor } from './render.js';
+import { parseTestTime, parseTestDate, storeNow, storeDate, storeClock, weekdayOf, ymdOf } from './hours.js';
+import { evaluateSchedules, storeInstant } from './schedule.js';
 import { auditScene } from './fit-text.js';
 import { parseServers, createLiveClient, createMockClient, createScreenData, screenView } from './live-data.js';
 
@@ -143,6 +146,37 @@ function clockForStore() {
   return { now: nowForStore(at), today: todayForStore(at) };
 }
 
+/** The schedule state of promotion `play` now, on the store's clock (the test clock too), or null when it has none. */
+function scheduleOf(p) {
+  const list = p && p.promo && p.promo.schedules;
+  if (!list || !list.length || !store || params.capture) return null;
+  let at = Date.now();
+  if (testNow() || testDate()) {
+    const c = clockForStore(), day = storeClock(c.now, c.today);
+    at = storeInstant(tzOf(), day.ymd, day.min);
+  }
+  // PH Core is playing this campaign, so it is activated: only the schedules decide.
+  return evaluateSchedules(list, store, at);
+}
+
+/** What promotion `promoId` plays now: itself, or the location's Fallback while its schedules keep it off. */
+function choose(promoId, opts = {}) {
+  const p = resolvePromotion(config, store, promoId, { today: todayForStore(), ...opts });
+  const s = scheduleOf(p);
+  return s && s.state !== 'live' ? fallbackPlay(store, p) : p;
+}
+
+/** Its schedules start or stop the promotion: change over, from the first scene. True when it did. */
+function changeOver() {
+  if (!play || !store || shown !== 'scene' || !(play.promo && play.promo.schedules)) return false;
+  let next;
+  try { next = choose(play.promoId); } catch (e) { return false; }
+  if (!!next.offSchedule === !!play.offSchedule) return false;
+  play = next;
+  if (playing) restart(); else show(params.hold || 0, true);
+  return true;
+}
+
 function stateKey() {
   const c = clockForStore();
   const s = storeStateFor(store, c.now, c.today);
@@ -239,14 +273,16 @@ async function apply(s) {
   }
   if (v.kind === 'offline') return message('Screen data could not load', 'No server answered. The screen will keep trying.', { badge: 'Offline · retrying' });
   if (v.kind !== 'ready') return;
-  let nextStore, nextPlay;
+  const before = { config, store }, wasOff = !!(play && play.offSchedule);
+  let nextPlay;
   try {
-    nextStore = storeModel(s.campaign, s.config);
+    store = storeModel(s.campaign, s.config);
+    config = s.config;
     const promoId = params.promo || ((s.config.promotions || [])[0] || {}).promoId || ((s.config.promotions || [])[0] || {}).id;
-    nextPlay = resolvePromotion(s.config, nextStore, promoId, { today: todayForStore(), ...(params.occasion ? { occasion: params.occasion } : {}) });
-  } catch (e) { fail(e); return; }
+    nextPlay = choose(promoId, params.occasion ? { occasion: params.occasion } : {});
+  } catch (e) { ({ config, store } = before); fail(e); return; }
   const first = !started || shown !== 'scene';
-  config = s.config; store = nextStore; play = nextPlay;
+  play = nextPlay;
   if (first) {
     started = true;
     if (play.base === 'occasion') await loadOccasionCss();
@@ -255,6 +291,8 @@ async function apply(s) {
     if (params.capture) show(0, false); // drawn still, so fonts and images are in before capture() plays it
     else if (params.hold === null) restart();
     else show(params.hold, true);
+  } else if (!!play.offSchedule !== wasOff && playing) {
+    restart(); // its schedules changed, or the store's hours they follow
   } else {
     // New data for the same screen: redraw the current scene in place, playback carries on.
     show(scene, false);
@@ -278,6 +316,8 @@ function debugInfo(s) {
     storeTime: t,
     barState: store ? (({ now, today }) => storeStateFor(store, now, today))(clockForStore()).state : null,
     testTime: testNow() || null,
+    schedule: play ? scheduleOf(play) : null,
+    tz: tzOf(),
   };
 }
 
@@ -287,14 +327,16 @@ function minuteTick() {
   // end or another season's begin: then the season for the new date plays from its first beat, with nobody needing
   // to change anything.)
   // (Sales Promos has no schedule here: it plays whatever its end date, so nothing changes at midnight or noon.)
-  if (play && store && play.base === 'occasion' && playing && !params.occasion) {
+  if (changeOver()) {
+    // done: it plays from its first scene
+  } else if (play && store && play.base === 'occasion' && playing && !params.occasion) {
     let next = null;
-    try { next = resolvePromotion(config, store, play.promoId, { today: todayForStore() }); } catch (e) { next = null; }
+    try { next = choose(play.promoId); } catch (e) { next = null; }
     if (next && next.occasion !== play.occasion) { play = next; restart(); }
   } else if (play && store && play.base !== 'occasion' && stateKey() !== lastStateKey) {
     // A new state or a new date: the opening hours template's headlines follow the special hours listed (render.js
     // resolvePromotion), so the promotion is resolved again before it is redrawn.
-    try { play = resolvePromotion(config, store, play.promoId, { today: todayForStore() }); } catch (e) { /* keep it */ }
+    try { play = choose(play.promoId); } catch (e) { /* keep it */ }
     show(scene, false);
   }
   if (panel && data) panel.then((p) => p && p.update(debugInfo(data.state)));
@@ -343,7 +385,7 @@ function createDebugPanelLazy() {
   return import('./debug-panel.js').then(({ createDebugPanel }) => createDebugPanel(document, {
     onTestTime(t) {
       testTime = t;
-      if (play && play.base !== 'occasion') show(scene, false);
+      if (!changeOver() && play && play.base !== 'occasion') show(scene, false);
       if (data) panel.then((p) => p && p.update(debugInfo(data.state)));
     },
   })).catch(() => null);
@@ -353,7 +395,7 @@ function createDebugPanelLazy() {
 window.pharmacyScreen = {
   // A scene drawn (not only chosen: the first one waits for the fonts, and a Seasonal one for its stylesheets), or a message.
   get ready() { return (!!play && shown === 'scene') || !!el.querySelector('.s-msg,.s-setup-body'); },
-  get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, auto: !!play.auto, scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld() } : null; },
+  get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, auto: !!play.auto, scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld(), schedule: (scheduleOf(play) || { state: null }).state } : null; },
   get data() { return data ? JSON.parse(JSON.stringify({ storeCode: data.state.storeCode, deviceStatus: data.state.deviceStatus, configStatus: data.state.configStatus, fromCache: data.state.fromCache, lastStore: data.state.lastStore, lastConfig: data.state.lastConfig, view: screenView(data.state).kind })) : null; },
   promotions: () => (config ? config.promotions.map((p) => p.promoId || p.token || p.id) : []),
   occasions: () => OCCASION_IDS.slice(),

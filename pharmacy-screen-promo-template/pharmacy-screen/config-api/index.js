@@ -24,12 +24,14 @@
 //   PS_SECRET_STORE      "gcp-kms" (default) or "local" (emulator only): what encrypts the Transaction API token
 //   PS_TOKEN_KMS_KEY     the Cloud KMS key that wraps the Transaction API token's data key (the same key as the PH
 //                        API token's, PH_TOKEN_KMS_KEY; a different purpose string keeps the two apart)
+//   PS_PH_CORE_SCHEDULES  "mock": the mock PH Core schedule provider (src/schedules/); off by default
 //   PS_TRANSACTION_API_DEFAULT_BASE_URL  the PH instance's address, the Transaction API address until an admin saves one
 //   PS_TRANSACTION_API_ALLOWED_HOSTS     hosts an admin may save as that address (default: the default's host only)
 //
-// Publishing sales to the PH Transaction API (src/transaction-api.js): the tap answers after a first attempt;
-// pharmacyScreenTransactionOutbox, a scheduled function in the same codebase, sends what is still pending every
-// 5 minutes.
+// Sales logged by hand before 28 Dec 2026 and still waiting for the PH Transaction API (src/transaction-api.js):
+// pharmacyScreenTransactionOutbox, a scheduled function in the same codebase, sends them or records them as failed.
+// None can be added, so once the outbox is empty a run is one read; delete the function in a later release
+// (docs/DEPLOYMENT.md → "Retiring the Transaction API sender").
 //
 // Download MP4's worker, pharmacyScreenVideoWorker, is a Cloud Tasks queue function in the same codebase: the
 // config API enqueues one task per video; the queue runs one at a time and never retries (src/video/jobs.js).
@@ -86,6 +88,7 @@ function getHandler() {
         .taskQueue(`locations/${REGION}/functions/${VIDEO_WORKER}`)
         .enqueue({ jobId }, { dispatchDeadlineSeconds: WORKER_SECONDS }),
     },
+    phCoreSchedules: env.PS_PH_CORE_SCHEDULES || "",
     // The PH Transaction API: its token is decrypted only here, in memory, to send (src/transaction-api.js).
     transactionApi: {
       secretStore: secretStoreFromEnv(env),
@@ -105,8 +108,9 @@ exports.pharmacyScreenConfigApi = onRequest(
   (req, res) => getHandler()(req, res)
 );
 
-// Sales still to publish to the PH Transaction API (src/transaction-api.js): every 5 minutes, the due ones are sent
-// (backoff and the give-up limit are the outbox's own). Leased per row, so it never sends one twice at once.
+// Sales still waiting for the PH Transaction API (src/transaction-api.js): every 5 minutes, the due ones are sent
+// (backoff and the give-up limit are the outbox's own). Leased per row, so it never sends one twice at once. With an
+// empty outbox it reads once and does nothing.
 exports.pharmacyScreenTransactionOutbox = onSchedule(
   { region: REGION, schedule: "every 5 minutes", timeZone: "Australia/Sydney", memory: "256MiB", timeoutSeconds: 120, maxInstances: 1, retryCount: 0 },
   async () => {

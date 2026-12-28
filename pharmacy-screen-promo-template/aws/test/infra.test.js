@@ -306,7 +306,7 @@ test("infra: Download MP4's worker — x86_64, 6 GB, 15 min, async with no retri
   assert.ok(!ofType(plain, "AWS::Lambda::Function").some(([, f]) => f.Properties.Handler === "aws/lambda/video-worker.handler"));
 });
 
-test("infra: the config API publishes sales to the Transaction API, with a 5-minute retry schedule", () => {
+test("infra: the sales still waiting for the Transaction API are settled on a 5-minute schedule", () => {
   const { json } = synth();
   const [, cfgFn] = ofType(json, "AWS::Lambda::Function").find(([id]) => id.startsWith("ConfigApi"));
   const env = cfgFn.Properties.Environment.Variables;

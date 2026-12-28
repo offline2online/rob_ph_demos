@@ -26,8 +26,10 @@ const {
   normaliseStoreCode,
   ORIENTATIONS,
 } = require("./validate");
-const { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, SALE_TEMPLATE_ID, SALE_PROMO_ID, builtInFor, isBuiltInId, builtInView } = require("./builtins");
-const { ownSeasonal } = require("./seasonal");
+const { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, SALE_TEMPLATE_ID, SALE_PROMO_ID, builtInFor, isBuiltInId, builtInView, FALLBACK_OCCASION } = require("./builtins");
+const { ownSeasonal, seasonOfPromotion } = require("./seasonal");
+const { SECTIONS, effectiveContent } = require("./inherit");
+const { DEFAULT_TYPE, typeIdOf, typeOf, masterFor, withTypeMasters } = require("./business-types");
 const { buildScreenConfig } = require("./publish");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
 const { serviceSkuFromLabel } = require("./sku");
@@ -87,6 +89,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       );
     }
     if (out.master && typeof out.master === "object") out.master = "sha256:" + crypto.createHash("sha256").update(JSON.stringify(out.master)).digest("hex").slice(0, 16);
+    if (out.typeMasters) out.typeMasters = "sha256:" + crypto.createHash("sha256").update(JSON.stringify(out.typeMasters)).digest("hex").slice(0, 16);
     if (typeof out.html === "string" && out.html.length > 200) out.html = `(${out.html.length} chars) sha256:${crypto.createHash("sha256").update(out.html).digest("hex").slice(0, 16)}`;
     if (typeof out.css === "string" && out.css.length > 200) out.css = `(${out.css.length} chars) sha256:${crypto.createHash("sha256").update(out.css).digest("hex").slice(0, 16)}`;
     return out;
@@ -114,17 +117,19 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     const at = now();
     let orphaned = [];
     const result = await store.transaction(async (tx) => {
-      const [pharmacies, promotions, templates, serviceRows] = await Promise.all([
+      const [pharmacies, promotions, templates, serviceRows, scheduleSets] = await Promise.all([
         tx.list("pharmacies"),
         tx.list("promotions"),
         tx.list("templates"),
         services ? tx.list("services") : Promise.resolve([]),
+        tx.list("scheduleSets"),
       ]);
       const cfg = {
         pharmacies: new Map(pharmacies.map((r) => [r.id, r])),
         promotions: new Map(promotions.map((r) => [r.id, r])),
         templates: new Map(templates.map((r) => [r.id, r])),
         services: new Map(serviceRows.map((r) => [r.id, r])),
+        scheduleSets: new Map(scheduleSets.map((r) => [r.id, r])),
         at,
       };
       // Seasonal content is each pharmacy's own (src/seasonal.js): before the
@@ -148,6 +153,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         pharmacies: new Map(cfg.pharmacies),
         promotions: new Map(cfg.promotions),
         templates: new Map(cfg.templates),
+        scheduleSets: new Map(cfg.scheduleSets),
       };
       for (const [c, id, rec] of sets) if (next[c]) next[c].set(id, { ...rec, id });
       for (const [c, id] of dels) if (next[c]) next[c].delete(id);
@@ -176,9 +182,10 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       const toPublish = out.republish === "all" ? [...next.pharmacies.keys()] : [...(out.republish || []), ...started];
       const promos = [...next.promotions.values()];
       const customs = [...next.templates.values()];
+      const allSchedules = [...next.scheduleSets.values()];
       for (const pid of new Set(toPublish)) {
         const ph = next.pharmacies.get(pid);
-        if (ph) tx.set("screens", ph.storeCode, buildScreenConfig(ph, promos, customs, at));
+        if (ph) tx.set("screens", ph.storeCode, buildScreenConfig(ph, promos, customs, at, allSchedules.filter((x) => x.pharmacyId === pid)));
       }
       for (const code of out.unpublish || []) {
         if (![...next.pharmacies.values()].some((p) => p.storeCode === code)) tx.delete("screens", code);
@@ -220,6 +227,9 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   }
 
   const withId = (id, rec) => ({ id, ...rec });
+
+  // A deleted pharmacy's or promotion's schedules go with it (src/schedules/).
+  const scheduleSetsOf = (cfg, match) => [...cfg.scheduleSets.values()].filter(match).map((x) => ["scheduleSets", x.id]);
 
   function assertStoreCodeFree(cfg, storeCode, exceptId) {
     for (const p of cfg.pharmacies.values()) {
@@ -282,10 +292,71 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     return id;
   }
 
+  // ── business types (src/business-types.js, REQUIREMENTS.md item 45) ─────
+  const slotsOf = (content) => (content && Array.isArray(content.slots) ? content.slots : []).filter((x) => x && typeof x === "object");
+  const slotServices = (contents) => new Set(contents.flatMap(slotsOf).map((x) => x.svc).filter(Boolean));
+  const hasServices = (contents) => slotServices(contents.filter(Boolean)).size > 0;
+
+  // Only services of the location's own type can be added. A slot already there (`had`: the content before, and the
+  // master it may have come from) is left alone, so a location that changed type can still edit what it kept.
+  function assertServicesOfType(cfg, typeId, contents, had) {
+    const known = slotServices(had);
+    for (const id of slotServices(contents)) {
+      const s = cfg.services.get(id);
+      if (s && !known.has(id) && typeIdOf(s) !== typeId) {
+        throw bad(`${s.label} is a ${typeOf(s).name} service, so it cannot be added to a ${typeOf({ businessType: typeId }).name} template`);
+      }
+    }
+  }
+  const mastersOf = (cfg, typeId) => [...cfg.promotions.values()].map((p) => masterFor(p, typeId));
+
+  // The library services of type `typeId` that `rec`'s screens show, and the promotions showing them. A slot is a
+  // service by its id or, typed by hand or seeded without one, by its label.
+  function servicesInUse(cfg, rec, typeId) {
+    const names = new Set(), promotions = new Set();
+    const key = (v) => String(v || "").trim().toLowerCase();
+    const library = [...cfg.services.values()].filter((s) => typeIdOf(s) === typeId);
+    for (const p of cfg.promotions.values()) {
+      const plays = effectiveContent(masterFor(p, typeId), (rec.content || {})[p.id], (rec.detached || {})[p.id]);
+      for (const x of slotsOf(plays)) {
+        const s = library.find((v) => (x.svc ? v.id === x.svc : key(v.label) === key(x.label)));
+        if (s) { names.add(s.label); promotions.add(p.name); }
+      }
+    }
+    return { services: [...names], promotions: [...promotions] };
+  }
+
+  // `data` (the location with its new type) with everything that was its own still playing:
+  //   - a promotion that had no master played the location's own content, so where the new type has a master, those
+  //     sections become managed separately;
+  //   - its Seasonal copy is its own already; only the Fallback line nobody edited, which names the kind of business,
+  //     follows the type.
+  // Sections it inherits follow the new type's master.
+  function keepOwnContent(cfg, stored, data) {
+    const was = typeIdOf(stored), is = typeIdOf(data);
+    const content = { ...data.content }, detached = { ...(data.detached || {}) };
+    for (const p of cfg.promotions.values()) {
+      const own = content[p.id];
+      if (!own) continue;
+      if (seasonOfPromotion(p)) {
+        const lines = own.occasions && own.occasions[FALLBACK_OCCASION] && own.occasions[FALLBACK_OCCASION].beats;
+        const from = typeOf(stored).thanks, to = typeOf(data).thanks;
+        const beats = Array.isArray(lines) ? lines.map((b) => (b && b.text === from ? { ...b, text: to } : b)) : [{ text: "Thank you, ${Suburb}" }, { text: to }, { text: "${StoreName}" }];
+        if (own.occasions) content[p.id] = { ...own, occasions: { ...own.occasions, [FALLBACK_OCCASION]: { ...own.occasions[FALLBACK_OCCASION], beats } } };
+      } else if (!masterFor(p, was) && masterFor(p, is)) {
+        const sections = Object.keys(SECTIONS).filter((s) => SECTIONS[s].some((k) => own[k] !== undefined));
+        if (sections.length) detached[p.id] = sections;
+      }
+    }
+    return normalisePharmacy({ content, detached }, data);
+  }
+
   async function createPharmacy(actor, body, opts) {
     return write(actor, (cfg) => {
       const data = normalisePharmacy(lockPhFields(body, null));
       assertStoreCodeFree(cfg, data.storeCode);
+      const typeId = typeIdOf(data);
+      assertServicesOfType(cfg, typeId, Object.values(data.content), mastersOf(cfg, typeId));
       const id = newRecordId(cfg, "pharmacies", opts);
       const rec = stamp(data, actor, cfg.at);
       return {
@@ -294,23 +365,34 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         audit: { action: "create", entity: "pharmacy", entityId: id, before: null, after: rec },
         result: withId(id, rec),
       };
-    });
+    }, { services: hasServices(Object.values((body && body.content) || {})) });
   }
 
+  // Changing `businessType` while services of the old type are on the location's screens is refused with 409
+  // `services-in-use` (details: which services and promotions) until it is sent again with `confirmServices: true`.
   async function updatePharmacy(actor, id, body, expectedVersion) {
     return write(actor, (cfg) => {
       const stored = cfg.pharmacies.get(id);
       assertOwnPharmacy(actor, stored);
       if (!stored) throw notFound("Pharmacy", id);
       checkVersion(stored, expectedVersion ?? (body && body.expectedVersion));
-      const { expectedVersion: _ignored, ...fields } = body || {};
+      const { expectedVersion: _ignored, confirmServices, ...fields } = body || {};
       if (narrowed(actor)) {
         const extra = Object.keys(fields).filter((k) => !STORE_USER_FIELDS.has(k));
         if (extra.length) throw new ApiError(403, "forbidden", "Only an administrator can change a pharmacy's details");
       }
       // Values Personalisation Hub supplies for a verified Screen device ID are kept (validate.js lockPhFields).
-      const data = normalisePharmacy(lockPhFields(fields, stored), stripMeta(stored));
+      let data = normalisePharmacy(lockPhFields(fields, stored), stripMeta(stored));
       assertStoreCodeFree(cfg, data.storeCode, id);
+      const typeId = typeIdOf(data), was = typeIdOf(stored);
+      assertServicesOfType(cfg, typeId, Object.values(data.content), [...Object.values(stored.content || {}), ...mastersOf(cfg, typeId)]);
+      if (typeId !== was) {
+        const used = servicesInUse(cfg, stored, was);
+        if (used.services.length && confirmServices !== true) {
+          throw new ApiError(409, "services-in-use", `${typeOf(stored).name} services are in use at ${stored.name}: ${used.services.join(", ")}`, used);
+        }
+        data = keepOwnContent(cfg, stored, data);
+      }
       const rec = stamp(data, actor, cfg.at, stored);
       return {
         set: [["pharmacies", id, rec]],
@@ -319,7 +401,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         audit: { action: "update", entity: "pharmacy", entityId: id, before: stored, after: rec },
         result: withId(id, rec),
       };
-    });
+    }, { services: Boolean(body && (body.businessType !== undefined || hasServices(Object.values(body.content || {})))) });
   }
 
   // One promotion's content for one pharmacy, so two admins editing
@@ -332,6 +414,8 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       if (!cfg.promotions.has(promotionId)) throw notFound("Promotion", promotionId);
       checkVersion(stored, expectedVersion);
       const data = normalisePharmacy({ content: { ...(stored.content || {}), [promotionId]: body } }, stripMeta(stored));
+      const typeId = typeIdOf(stored);
+      assertServicesOfType(cfg, typeId, [data.content[promotionId]], [...Object.values(stored.content || {}), ...mastersOf(cfg, typeId)]);
       const rec = stamp(data, actor, cfg.at, stored);
       return {
         set: [["pharmacies", id, rec]],
@@ -339,7 +423,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         audit: { action: "update", entity: "pharmacy", entityId: id, before: stored, after: rec, extra: { promotionId } },
         result: withId(id, rec),
       };
-    });
+    }, { services: hasServices([body]) });
   }
 
   // Active / Inactive: whether the pharmacy says one of its own promotions is running on its screens (Promo
@@ -382,7 +466,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       if (!stored) throw notFound("Pharmacy", id);
       checkVersion(stored, expectedVersion);
       return {
-        del: [["pharmacies", id]],
+        del: [["pharmacies", id], ...scheduleSetsOf(cfg, (x) => x.pharmacyId === id)],
         unpublish: [stored.storeCode],
         dropMedia: mediaPaths(stored),
         audit: { action: "delete", entity: "pharmacy", entityId: id, before: stored, after: null },
@@ -395,13 +479,13 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
 
   async function listPromotions() {
     const rows = await store.list("promotions");
-    return rows.sort((a, b) => a.promoId.localeCompare(b.promoId));
+    return rows.sort((a, b) => a.promoId.localeCompare(b.promoId)).map(withTypeMasters);
   }
 
   async function getPromotion(id) {
     const rec = await store.get("promotions", id);
     if (!rec) throw notFound("Promotion", id);
-    return withId(id, rec);
+    return withTypeMasters(withId(id, rec));
   }
 
   // The Sales Promos promotion (promo ID `sale` on the sale template, src/builtins.js) is a built-in: it can't be
@@ -432,7 +516,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         set: [["promotions", id, rec]],
         republish: "all",
         audit: { action: "create", entity: "promotion", entityId: id, before: null, after: rec },
-        result: withId(id, rec),
+        result: withTypeMasters(withId(id, rec)),
       };
     });
   }
@@ -444,6 +528,9 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       checkVersion(stored, expectedVersion ?? (body && body.expectedVersion));
       const { expectedVersion: _ignored, ...fields } = body || {};
       const data = normalisePromotion(fields, stripMeta(stored));
+      for (const typeId of fields.master ? [DEFAULT_TYPE, ...Object.keys(fields.typeMasters || {})] : Object.keys(fields.typeMasters || {})) {
+        assertServicesOfType(cfg, typeId, [masterFor(data, typeId)], [masterFor(stored, typeId)]);
+      }
       assertPromoIdFree(cfg, data.promoId, id);
       assertTemplateExists(cfg, data.templateId);
       assertSaleTemplate(data, stored);
@@ -452,9 +539,9 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         set: [["promotions", id, rec]],
         republish: "all",
         audit: { action: "update", entity: "promotion", entityId: id, before: stored, after: rec },
-        result: withId(id, rec),
+        result: withTypeMasters(withId(id, rec)),
       };
-    });
+    }, { services: hasServices(Object.values((body && body.typeMasters) || {}).concat((body && body.master) || [])) });
   }
 
   // A pharmacy's content for a deleted promotion is kept (under the
@@ -467,7 +554,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       checkVersion(stored, expectedVersion);
       if (isSalePromotion(stored)) throw conflict("builtin-promotion", "Sales Promos is a built-in promotion and can't be deleted");
       return {
-        del: [["promotions", id]],
+        del: [["promotions", id], ...scheduleSetsOf(cfg, (x) => x.templateId === id)],
         republish: "all",
         audit: { action: "delete", entity: "promotion", entityId: id, before: stored, after: null },
         result: { id, deleted: true },
@@ -598,7 +685,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   }
 
   async function listServices() {
-    const rows = withSku(await store.list("services"));
+    const rows = withSku(await store.list("services")).map((r) => ({ ...r, businessType: typeIdOf(r) }));
     return rows.sort((a, b) => (a.category || "").localeCompare(b.category || "") || a.label.localeCompare(b.label));
   }
 
@@ -817,6 +904,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     listTemplates, getTemplate, createTemplate, cloneTemplate, updateTemplate, deleteTemplate, setBackground, removeBackground,
     listServices, getService, createService, updateService, deleteService,
     getScreenConfig, listAudit,
+    write, // for src/schedules/ only: the same transaction, publishing and audit log
   };
 }
 

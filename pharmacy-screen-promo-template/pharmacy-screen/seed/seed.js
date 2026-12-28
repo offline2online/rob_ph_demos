@@ -2,7 +2,7 @@
 "use strict";
 
 // Seed the Pharmacy Screen config store with what the concept prototype holds: the five launch pharmacies, the
-// default promotions, the 28-service library, and a check that the read-only built-in templates (in code,
+// default promotions, the service library (each service for one business type), and a check that the read-only built-in templates (in code,
 // config-api/src/builtins.js) are there. Every write goes through the config service (../config-api/src/service.js),
 // so the seed gets the same validation, published screen config and audit log as an edit made in the admin editor.
 // Idempotent: a re-run creates no duplicates and never undoes someone's edit, except with --reset.
@@ -28,6 +28,7 @@ const { createConfigService } = require(path.join(CONFIG_API, "src", "service"))
 const { BUILTIN_TEMPLATES } = require(path.join(CONFIG_API, "src", "builtins"));
 const { MEDIA_PREFIX } = require(path.join(CONFIG_API, "src", "adapters", "blobs"));
 const { normalisePharmacy, normalisePromotion, normaliseService } = require(path.join(CONFIG_API, "src", "validate"));
+const { typeIdOf, DEFAULT_TYPE } = require(path.join(CONFIG_API, "src", "business-types"));
 const { mergeCounts } = require(path.join(CONFIG_API, "src", "promo-performance"));
 
 const FIXTURES = path.join(__dirname, "fixtures");
@@ -398,8 +399,10 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     }
     const want = normalisePromotion(fields);
     const have = normalisePromotion({ name: existing.name, promoId: existing.promoId, templateId: existing.templateId, master: existing.master });
-    if (reset && !same(want, have)) {
-      await svc.updatePromotion(SEED_ACTOR, existing.id, fields);
+    if (reset && (!same(want, have) || existing.typeMasters)) {
+      // The other business types go back to their starting masters (config-api/src/business-types.js).
+      const typeMasters = Object.fromEntries(Object.keys(existing.typeMasters || {}).map((type) => [type, null]));
+      await svc.updatePromotion(SEED_ACTOR, existing.id, { ...fields, typeMasters });
       report.promotions.updated.push(p.promoId);
     } else if (!reset && master && !existing.master && existing.id === ids.promotion(p.key)) {
       // A promotion the seed made, with no master yet, gets the fixture's; a
@@ -490,12 +493,13 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
       log("warn", `Seed: --reset leaves ${ph.name} on store code ${existing.storeCode}: it could not move to ${ph.storeCode}`);
       fields.storeCode = existing.storeCode;
     }
+    fields.businessType = DEFAULT_TYPE; // the launch stores are pharmacies
     const want = normalisePharmacy({ ...fields, content: { ...(existing.content || {}), ...content } });
-    const have = normalisePharmacy({ storeCode: existing.storeCode, name: existing.name, colours: existing.colours, content: existing.content || {} });
+    const have = normalisePharmacy({ businessType: existing.businessType, storeCode: existing.storeCode, name: existing.name, colours: existing.colours, content: existing.content || {} });
     let changed = recoded.has(ph.storeCode);
     if (!same(want, have)) {
       const { storeCode: code, ...rest } = fields;
-      await svc.updatePharmacy(SEED_ACTOR, existing.id, { ...(code === existing.storeCode ? rest : fields), content: want.content });
+      await svc.updatePharmacy(SEED_ACTOR, existing.id, { ...(code === existing.storeCode ? rest : fields), content: want.content, confirmServices: true });
       changed = true;
     }
     if (ph.logo && !(existing.logo && existing.logo.path === logoPathFor(existing.id, ph.logo))) {
@@ -508,7 +512,7 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
   for (const s of fixtures.services) {
     const { key, ...fields } = s;
     const rows = await store.list("services");
-    const existing = rows.find((r) => r.id === ids.service(key)) || rows.find((r) => r.label === s.label);
+    const existing = rows.find((r) => r.id === ids.service(key)) || rows.find((r) => r.label === s.label && typeIdOf(r) === s.businessType);
     if (!existing) {
       await svc.createService(SEED_ACTOR, fields, { id: ids.service(key) });
       report.services.created.push(key);

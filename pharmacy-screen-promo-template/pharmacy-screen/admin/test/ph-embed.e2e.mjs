@@ -16,7 +16,7 @@ let dev, browser;
 before(async () => { dev = await startDevServer({ quiet: true, phEmbed: true }); browser = await chromium.launch(); });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
 
-// An HQ Admin session lands on Brand Campaigns; unless told not to (editor: false), host() then opens the template
+// An HQ Admin session lands on On your screens; unless told not to (editor: false), host() then opens the template
 // editor with Manage templates, as most of these tests are about the editor.
 async function host(query, { ready = true, editor = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
@@ -26,8 +26,8 @@ async function host(query, { ready = true, editor = true } = {}) {
   await page.goto(`${dev.hostBase}/__ph-host.html?${query}`);
   const frame = page.frames().find((f) => f !== page.mainFrame()) || (await page.waitForEvent('frameattached'));
   if (ready) await frame.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  if (ready && editor && (await frame.evaluate(() => window.pharmacyAdmin.view)) === 'brand-campaigns') {
-    await frame.click('#bcManage');
+  if (ready && editor && (await frame.evaluate(() => window.pharmacyAdmin.view)) === 'overview' && query.startsWith('as=hq')) {
+    await frame.click('#ovManage');
     await frame.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   }
   return { ctx, page, frame, requests };
@@ -37,12 +37,12 @@ const blocked = async (frame) => {
   return { title: await frame.$eval('#gateTitle', (e) => e.textContent), text: await frame.$eval('#gateBlockedTx', (e) => e.textContent), signIn: await frame.$eval('#gateFirebase', (e) => !e.hidden) };
 };
 
-test('HQ Admin: lands on Brand Campaigns with no sign-in prompt; Manage templates opens the editor with every pharmacy', async () => {
+test('HQ Admin: lands on On your screens with no sign-in prompt; Manage templates opens the editor with every pharmacy', async () => {
   const { ctx, frame, requests } = await host('as=hq', { editor: false });
   assert.equal(await frame.$eval('#gate', (e) => e.hidden), true);
-  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'brand-campaigns');
-  assert.equal(await frame.textContent('#pageTitle'), 'Brand Campaigns');
-  await frame.click('#bcManage');
+  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'overview');
+  assert.equal(await frame.textContent('#pageTitle'), 'On your screens');
+  await frame.click('#ovManage');
   await frame.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   assert.equal((await frame.$$eval('#storeSel option', (o) => o.length)), 5);
   assert.equal(await frame.$eval('#toolbar', (e) => e.hidden), false);
@@ -57,10 +57,10 @@ test('HQ Admin: lands on Brand Campaigns with no sign-in prompt; Manage template
 
 test('Retail Admin: locked to the user\'s own store; another store code is refused in the page and by the server', async () => {
   const { ctx, frame } = await host('as=store&store=VIC-MP-004');
-  // A store user lands on Promo Performance (REQUIREMENTS.md item 34); Manage promotions opens Display Promotions.
-  assert.equal(await frame.$eval('#pageTitle', (e) => e.textContent), 'Promo Performance');
-  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'performance');
-  await frame.click('#pfManage');
+  // A store user lands on On your screens (REQUIREMENTS.md item 47); Manage templates opens Display Promotions.
+  assert.equal(await frame.$eval('#pageTitle', (e) => e.textContent), 'On your screens');
+  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'overview');
+  await frame.click('#ovManage');
   await frame.waitForFunction(() => !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   assert.equal(await frame.$eval('#pageTitle', (e) => e.textContent), 'Display Promotions');
   assert.equal(await frame.$eval('#toolbar', (e) => e.hidden), true);
@@ -206,8 +206,8 @@ test('Copy experience URL: when the browser refuses to copy at all, the URL is s
 
 test('Retail Admin: a store user edits its own pharmacy\'s Sales Promos copy, and only its own', async () => {
   const { ctx, frame } = await host('as=store&store=VIC-MP-004');
-  // From Promo Performance, where a store user lands: Manage promotions opens the editor.
-  await frame.click('#pfManage');
+  // From On your screens, where a store user lands: Manage templates opens the editor.
+  await frame.click('#ovManage');
   await frame.waitForFunction(() => !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   // Sales Promos is the first tab and opens selected; no promotion settings and no scene timings for a store user.
   assert.equal(await frame.getAttribute('#dpTabs button[data-dp="seed-promotion-sale"]', 'aria-selected'), 'true');

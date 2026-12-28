@@ -136,3 +136,28 @@ test('landscape: the headline is centred in the brand panel and large (Morning, 
     server.close();
   }
 });
+
+test('every dentist and medical centre service and master fits, in portrait and landscape', async () => {
+  const { BUSINESS_TYPES, masterFor } = require('../../config-api/src/business-types.js');
+  const services = JSON.parse(fs.readFileSync(path.join(ROOT, 'seed/fixtures/services.json'), 'utf8')).services;
+  const { serviceToSlot } = await import('../../admin/js/model.js');
+  const cfg = copy(CONFIG);
+  const ph = cfg.pharmacies.find((p) => p.storeCode === 'VIC-MP-001');
+  for (const { id } of BUSINESS_TYPES.filter((t) => t.id !== 'pharmacy')) {
+    const at = (promoId, templateId) => masterFor({ promoId, templateId }, id);
+    const morning = at('morning', 'builtin-promotion-scenes');
+    // Every service as the picker adds it, four to a promotion (five or more chips leave the portrait greeting's box,
+    // whatever the services: pharmacy ones too); then the masters as they are.
+    const added = services.filter((s) => s.businessType === id).map((s) => serviceToSlot({ ...s, id: s.key }));
+    assert.equal(added.length, 12);
+    for (const slots of [added.slice(0, 4), added.slice(4, 8), added.slice(8), morning.slots]) {
+      ph.content.morning = { ...morning, slots };
+      ph.content.afternoon = at('afternoon', 'builtin-promotion-scenes');
+      ph.content.closed = at('closed', 'builtin-opening-hours');
+      ph.content.occasions = at('occasions', 'builtin-occasion-christmas');
+      const r = await runAudit({ browser, config: cfg, devices: ['DEVICE-VIC-MP-001'], times: { open: 'wed-12:00' } });
+      assert.deepEqual(r.failures, [], `${id}: ${r.failures.join('\n')}`);
+      for (const o of ['portrait', 'landscape']) assert.equal(r.scenes.filter((s) => s.promo === 'morning' && s.orientation === o).length, slots.length + 2);
+    }
+  }
+});

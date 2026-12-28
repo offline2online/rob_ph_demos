@@ -254,9 +254,9 @@ test('an admin edit in the editor reaches a running screen at its next config po
   await admin.fill('#gateTokenIn', 'dev-admin');
   await admin.click('#gateToken button[type=submit]');
   await admin.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  // An administrator lands on Brand Campaigns; Manage templates opens the template editor.
-  assert.equal(await admin.evaluate(() => window.pharmacyAdmin.view), 'brand-campaigns');
-  await admin.click('#bcManage');
+  // An administrator lands on On your screens; Manage templates opens the template editor.
+  assert.equal(await admin.evaluate(() => window.pharmacyAdmin.view), 'overview');
+  await admin.click('#ovManage');
   await admin.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   assert.match(await admin.$eval('#storeSel', (e) => e.selectedOptions[0].textContent), /VIC-MP-001/);
   await admin.click('#dpTabs button:has-text("Morning")'); // the editor opens on Sales Promos, the first tab

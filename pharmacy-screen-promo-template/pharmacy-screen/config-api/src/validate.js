@@ -18,6 +18,7 @@ class ApiError extends Error {
 
 const bad = (message, details) => new ApiError(400, "invalid-request", message, details);
 const { SECTION_IDS } = require("./inherit");
+const { TYPE_IDS, DEFAULT_TYPE } = require("./business-types");
 
 const STORE_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
 // A Personalisation Hub device ID, as the PH API proxy accepts it (ph-proxy/src/location-proxy.js).
@@ -238,6 +239,13 @@ function lockPhFields(fields, stored) {
   return out;
 }
 
+/** A business type id (src/business-types.js); blank or missing is Pharmacy. */
+function normaliseBusinessType(value) {
+  if (value === undefined || value === null || value === "") return DEFAULT_TYPE;
+  if (!TYPE_IDS.includes(value)) throw bad(`businessType must be one of ${TYPE_IDS.join(", ")}`);
+  return value;
+}
+
 function normalisePharmacy(input, stored = {}) {
   if (!isPlainObject(input)) throw bad("Request body must be a JSON object");
   const merged = { ...stored, ...input };
@@ -251,11 +259,14 @@ function normalisePharmacy(input, stored = {}) {
   const tokens = normaliseTokens(merged.tokens);
   const device = normaliseDevice(merged.device);
   const phFields = device ? normalisePhFields(merged.phFields) : [];
+  const businessType = normaliseBusinessType(merged.businessType);
   // Never from a request body: only the service's setPromotionState writes it (it passes it as `stored`).
   const promotionStates = normalisePromotionStates(stored.promotionStates);
   return {
     storeCode: normaliseStoreCode(merged.storeCode),
     name: str(merged.name, "name"),
+    // Only when it is not a Pharmacy, so every record from before business types keeps its shape.
+    ...(businessType === DEFAULT_TYPE ? {} : { businessType }),
     colours: { primary: colour(coloursIn.primary, "colours.primary"), accent: colour(coloursIn.accent, "colours.accent") },
     logo: keepMedia(stored.logo),
     content: cleanContent,
@@ -409,6 +420,14 @@ function normalisePromotion(input, stored = {}) {
   const merged = { ...stored, ...input };
   const master = merged.master === undefined || merged.master === null ? null : contentValue(merged.master, "master");
   const schedule = scheduleValue(merged.schedule);
+  // The masters of the other business types (src/business-types.js), one per type id; a type sent as null goes back
+  // to its starting master, and a type not sent is kept.
+  const typeMasters = {};
+  if (input.typeMasters !== undefined && input.typeMasters !== null && !isPlainObject(input.typeMasters)) throw bad("typeMasters must be an object keyed by business type");
+  for (const [type, value] of Object.entries({ ...(stored.typeMasters || {}), ...(input.typeMasters || {}) })) {
+    if (type === DEFAULT_TYPE || !TYPE_IDS.includes(type)) throw bad(`typeMasters has an unknown business type "${type}" (${DEFAULT_TYPE}'s master is \`master\`)`);
+    if (value !== null) typeMasters[type] = contentValue(value, `typeMasters.${type}`);
+  }
   return {
     name: str(merged.name, "name"),
     promoId: normalisePromoId(merged.promoId),
@@ -418,6 +437,7 @@ function normalisePromotion(input, stored = {}) {
     // The master template's content for this promotion (src/inherit.js);
     // left out until one is saved.
     ...(master ? { master } : {}),
+    ...(Object.keys(typeMasters).length ? { typeMasters } : {}),
     // A promotion created after Active / Inactive shipped starts Inactive for every pharmacy (service.js
     // createPromotion); the launch promotions don't carry it, so they stay Active.
     // Taken only from what the service passes as stored, never from a request body.
@@ -456,6 +476,7 @@ function normaliseService(input, stored = {}) {
   if (offeredBy.length > LIMITS.offeredBy) throw bad(`offeredBy holds more than ${LIMITS.offeredBy} store codes`);
   offeredBy = [...new Set(offeredBy.map(normaliseStoreCode))].sort();
   return {
+    businessType: normaliseBusinessType(merged.businessType),
     label: text("label", true),
     icon: str(merged.icon, "icon", { max: 80, required: false, allowEmpty: true }),
     category: text("category"),
