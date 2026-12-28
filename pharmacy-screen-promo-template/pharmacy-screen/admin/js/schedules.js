@@ -2,10 +2,11 @@
 // many there are, a table (Name, Mode, Start, End, Repeat), Add New Schedule, and Edit and Delete under three dots
 // (docs/SCHEDULE-CONTRACT.md, docs/USER-GUIDE.md → "Schedules").
 //
-//   createSchedules({ root, api, info }) -> { refresh, draw, state }
+//   createSchedules({ root, api, info, prefix, help, onChange }) -> { refresh, draw, state }
 //
+// prefix: what the ids inside start with ("sc" unless there are two on the page). onChange(schedules): they were changed.
 // info() says what is on screen: null for nothing to schedule, else {pharmacyId, templateId, name, admin, activated,
-// store, sampleHours}. `store` is what the preview is drawn with ({tz, sessions, special}), so the state shown here is
+// store, sampleHours, offText}. `store` is what the preview is drawn with ({tz, sessions, special}), so the state shown here is
 // worked out by the screen's own evaluator (../../js/schedule.js). The section draws the same whoever manages the
 // schedules; when Personalisation Hub does, it is read-only. The server decides what a person may change, and its
 // messages are the ones shown.
@@ -16,6 +17,7 @@ import { storeDate, ymdOf, tzOf } from '../../js/hours.js';
 
 const MANAGERS = { app: 'This app', 'ph-core': 'Personalisation Hub' };
 const HELP = 'Schedules restrict when this plays; they do not switch it on. It plays when any one of them matches, on the store\'s own clock. Outside them the screen shows the Fallback.';
+const OFF_TEXT = 'Switched to Inactive. A schedule does not switch it on.';
 const STATES = { live: ['Live', 'on'], scheduled: ['Scheduled', 'wait'], ended: ['Ended', ''], off: ['Off', ''] };
 
 /** "until Tue 5 Jan 2027, 2pm" / "from Wed 6 Jan 2027, 12pm": when the state next changes. */
@@ -27,11 +29,12 @@ export function changeText(r, tz) {
 export const countText = (n) => (n ? `<b>${n}</b> Schedule${n === 1 ? '' : 's'} Assigned` : 'No Schedules Assigned. When activated, this runs continuously.');
 const pointText = (p) => `${fmtDay(p.date)}, ${fmtClock(p.time)}`;
 
-export function createSchedules({ root, api, info }) {
+export function createSchedules({ root, api, info, prefix = 'sc', help = HELP, onChange = () => {} }) {
   const P = { key: '', data: null, error: '', loading: false };
   let seq = 0, editing = null, opener = null;
-  const $ = (sel) => root.querySelector(sel);
-  root.innerHTML = `<div class="sc-head"><h2 class="sect" id="scH">Schedules <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About schedules" aria-describedby="scTip">info</span><span class="infotip" id="scTip" role="tooltip">${esc(HELP)}</span></span></h2>
+  const idIn = (sel) => sel.replace(/#sc(?=[A-Z])/, `#${prefix}`);
+  const $ = (sel) => root.querySelector(idIn(sel));
+  root.innerHTML = `<div class="sc-head"><h2 class="sect" id="scH">Schedules <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About schedules" aria-describedby="scTip">info</span><span class="infotip" id="scTip" role="tooltip">${esc(help)}</span></span></h2>
       <button type="button" id="scAdd"><span class="ms">add</span>Add New Schedule</button></div>
     <div class="sc-line"><span id="scCount" role="status"></span><span class="sc-state" id="scState" hidden></span><span class="lockmsg" id="scManaged" hidden><span class="ms">lock</span>Managed by Personalisation Hub</span>
       <label class="sc-by" id="scByWrap" hidden><span>Managed by</span><select id="scBy"></select></label></div>
@@ -51,7 +54,7 @@ export function createSchedules({ root, api, info }) {
       <div class="dlg-f"><span class="hint" id="scTz"></span><button type="button" id="scCancel">Cancel</button><button type="submit" class="primary" id="scSave">Save</button></div></form></dialog>
     <dialog id="scDel" class="sc-dlg" aria-labelledby="scDelT"><div class="dlg-h"><h2 id="scDelT"></h2></div>
       <div class="dlg-b"><span id="scDelTx"></span><span class="hint err" id="scDelErr" role="alert" hidden></span></div>
-      <div class="dlg-f"><span class="hint"></span><button type="button" id="scDelNo">Cancel</button><button type="button" class="primary danger" id="scDelOk">Delete</button></div></dialog>`;
+      <div class="dlg-f"><span class="hint"></span><button type="button" id="scDelNo">Cancel</button><button type="button" class="primary danger" id="scDelOk">Delete</button></div></dialog>`.replace(/="sc(?=[A-Z])/g, `="${prefix}`);
 
   const say = (el, m) => { el.textContent = m || ''; el.hidden = !m; };
   const keyOf = (i) => (i ? `${i.pharmacyId}|${i.templateId}` : '');
@@ -67,7 +70,7 @@ export function createSchedules({ root, api, info }) {
     const sample = i.sampleHours && P.data.schedules.some((s) => s.mode === 'opening-hours');
     const html = `<span class="dot ${tone}"></span><b>${label}</b>${more ? ` ${esc(more)}` : ''}`;
     if (el.innerHTML !== html) el.innerHTML = html;
-    el.title = r.state === 'off' ? 'Switched to Inactive. A schedule does not switch it on.'
+    el.title = r.state === 'off' ? i.offText || OFF_TEXT
       : `${tzOf(i.store.tz)} time.${sample ? ' Worked out from sample opening hours: add a screen device ID in Settings to use this store\'s own.' : ''} Personalisation Hub decides which campaigns the screen plays.`;
   }
   function draw() {
@@ -112,7 +115,7 @@ export function createSchedules({ root, api, info }) {
   // ── the three-dots menu ──────────────────────────────────────────────
   // One menu for the section, outside the table's scroll box, which would clip it.
   const menu = document.createElement('div');
-  menu.className = 'pf-menu sc-menu'; menu.id = 'scMenu'; menu.setAttribute('role', 'menu'); menu.hidden = true;
+  menu.className = 'pf-menu sc-menu'; menu.id = `${prefix}Menu`; menu.setAttribute('role', 'menu'); menu.hidden = true;
   menu.innerHTML = '<button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit</button><button type="button" role="menuitem" data-act="delete"><span class="ms">delete</span>Delete</button>';
   root.append(menu);
   let dots = null;
@@ -157,13 +160,13 @@ export function createSchedules({ root, api, info }) {
   // ── add and edit ─────────────────────────────────────────────────────
   const range = () => { $('#scRange').hidden = $('#scMode').value !== 'time-range'; };
   function formErrors(details, message) {
-    root.querySelectorAll('#scForm [data-f]').forEach((el) => {
+    $('#scForm').querySelectorAll('[data-f]').forEach((el) => {
       const bad = (details || []).some((x) => x.field === el.dataset.f);
       el.classList.toggle('bad', bad);
       if (bad) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
     });
     say($('#scDlgErr'), message);
-    const first = root.querySelector('#scForm .bad');
+    const first = $('#scForm').querySelector('.bad');
     if (first) first.focus();
   }
   function openForm(s) {
@@ -201,6 +204,7 @@ export function createSchedules({ root, api, info }) {
       else await api.createSchedule(ed.pharmacyId, ed.templateId, body);
       if (editing === ed) $('#scDlg').close();
       await refresh(true);
+      if (P.data) onChange(P.data.schedules, ed);
     } catch (err) {
       if (editing === ed) formErrors(err.details, err.message);
     } finally { $('#scSave').disabled = false; }
@@ -228,6 +232,7 @@ export function createSchedules({ root, api, info }) {
       await api.deleteSchedule(d.pharmacyId, d.templateId, d.s.id, d.s.version);
       if (deleting === d) $('#scDel').close();
       await refresh(true);
+      if (P.data) onChange(P.data.schedules, d);
     } catch (e) { say($('#scDelErr'), e.message); }
     finally { $('#scDelOk').disabled = false; }
   };

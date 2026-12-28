@@ -133,6 +133,8 @@ export function fromPublishedConfig(pub) {
       tokens: pub && pub.tokens && typeof pub.tokens === 'object' && !Array.isArray(pub.tokens) ? pub.tokens : {} }],
     promotions,
     templates,
+    // The templates the location launched itself, played by promo=own (js/own-rotation.js); left out when there are none.
+    ...(pub && Array.isArray(pub.own) && pub.own.length ? { own: pub.own } : {}),
   };
 }
 
@@ -174,7 +176,7 @@ export function createMockClient({ base = 'fixtures/', fetchImpl = globalThis.fe
       if (!c) return { kind: 'down', server: null, tried: [{ server, status: 'unreadable' }] };
       const ph = (c.pharmacies || []).find((p) => String(p.storeCode || '').trim().toUpperCase() === String(storeCode).trim().toUpperCase());
       if (!ph) return { kind: 'not-found', server, tried: [] };
-      return { kind: 'ok', config: { pharmacies: [ph], promotions: c.promotions || [], templates: c.templates || [] }, server, tried: [] };
+      return { kind: 'ok', config: { pharmacies: [ph], promotions: c.promotions || [], templates: c.templates || [], ...(Array.isArray(ph.own) && ph.own.length ? { own: ph.own } : {}) }, server, tried: [] };
     },
   };
 }

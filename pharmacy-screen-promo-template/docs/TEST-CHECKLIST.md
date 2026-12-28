@@ -166,6 +166,15 @@ With `debug=1`, use the panel's test time (or `now=<day>-<HH:MM>`), on a store o
 | H64 | Image with headline and offer: set the headline's Effect to Typewriter and the offer's to Pop, then the offer's Order to First; then **Replay**; both orientations | The preview plays again at each change, the offer first; all copy is on by 3 seconds and stays; no line moves while the headline types, also with `${Suburb}` and a very long headline | ☐ | ☐ |
 | H65 | Turn on reduced motion on the computer and open the same template; then turn it off and Download MP4 | The copy simply shows, with no movement; the video plays the same effects as the preview | ☐ | ☐ |
 | H66 | Open a template saved before effects were added | Every text reads Fade, in the layout's order, with no changes to save | ☐ | ☐ |
+| H67 | One-off campaign set-up. As an administrator, pick a location: in Your templates, **Copy experience URL** for Portrait, then Landscape. In PH, make one campaign per orientation with that URL and an 11 second playback duration | The URLs have `promo=own` and the orientation; the card says 11s. A store user does not see the button | ☐ | ☐ |
+| H68 | As a store user, launch a full-screen image, both orientations, no schedule. Open `<site>/pharmacy-screen.html?device=<device>&promo=own` | It shows within 15 seconds of its next read, and reads Live now in Your templates and on On your screens | ☐ | ☐ |
+| H69 | Launch a second one; reload the screen page several times | They alternate, one per load; each stays on after its 10 seconds | ☐ | ☐ |
+| H70 | Add a schedule to one that starts later today (**Orientation and schedules**) | It reads Scheduled with the start time, does not play before it, and takes turns after it | ☐ | ☐ |
+| H71 | Change a launched template and **Save draft**; then **Update on screens** | The screen keeps the old version and the editor says Changes not on screens; after the update the screen has the new one | ☐ | ☐ |
+| H72 | Launch one for Portrait only; open `promo=own&orientation=landscape` | It never plays there | ☐ | ☐ |
+| H73 | **Take off screens** for every template | The branded Fallback shows, never a blank screen; the templates and their schedules are still in the list | ☐ | ☐ |
+| H74 | As a store user, call `PUT <site>/api/admin/pharmacies/<another pharmacy's id>/templates/<its template's id>/launch` with `{"orientations": ["portrait"]}` | 403, and that store's screens do not change | ☐ | ☐ |
+| H75 | Open the location's `promo=sale`, `morning`, `afternoon`, `closed` and `occasions` URLs with templates launched | They play as before | ☐ | ☐ |
 
 ## I. On the PH player (Android 12)
 
@@ -178,6 +187,7 @@ With `debug=1`, use the panel's test time (or `now=<day>-<HH:MM>`), on a store o
 | I4 | Deploy a change, wait up to 30 minutes | The player picks up the new version by itself | ☐ | ☐ |
 | I5 | On an Android 12 player and a Chrome OS player, open the campaign URL with `debug=1` and time the first paint, before and after this release | First paint is faster than before (the page no longer waits for 1.5 MB of stylesheets) | ☐ | ☐ |
 | I6 | Restart the player with the network unplugged; then play the Seasonal promotion (`promo=occasions`) the same way | Both still play offline; the Seasonal one in its own fonts, with the Christmas photo in December | ☐ | ☐ |
+| I7 | With two templates launched and the `promo=own` campaign in the rotation, watch several rounds; then unplug the network, restart the player and watch again, past the start of a schedule | They take turns every round, none skipped, on the 11 second duration; offline the same, and schedules are followed | ☐ | ☐ |
 
 ## J. Tear down (AWS test account only)
 

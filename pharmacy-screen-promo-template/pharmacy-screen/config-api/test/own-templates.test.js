@@ -229,3 +229,122 @@ test("Download MP4: the job carries the saved draft, which no page address names
   assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?device=DEVICE-1&orientation=portrait&capture=1");
   assert.deepEqual([job.promotionName, job.template.design], ["Summer smiles", t.design]);
 });
+
+// ── on the screens (REQUIREMENTS.md item 50) ─────────────────────────────
+
+const screenOf = async (s, code = "VIC-DN-001") => (await s.call("GET", `/api/screens/${code}`, { as: null })).body;
+const LATER = { name: "Later", mode: "all-day", start: { date: "2027-02-01", time: "09:00" }, end: { date: "2027-03-01", time: "23:59" }, repeat: "daily" };
+
+test("launch publishes the saved version; later edits wait for Update on screens; Take off screens removes it", async () => {
+  const s = await setup();
+  const before = await screenOf(s);
+  assert.equal("own" in before, false);
+  const t = await s.made(s.at(), await s.full(), "dentist"), path = `${s.at()}/${t.id}`;
+  assert.deepEqual([t.status, t.launch], ["draft", null]);
+
+  for (const body of [{}, { orientations: [] }, { orientations: ["sideways"] }, { orientations: "portrait" }]) assert.equal((await s.call("PUT", `${path}/launch`, { body })).status, 400);
+  assert.equal((await s.call("POST", `${path}/launch/update`)).body.error.code, "not-launched");
+  assert.equal((await s.call("PUT", `${path}/launch`, { body: { orientations: ["portrait"] }, headers: { "if-match": '"9"' } })).status, 409);
+
+  const l = await s.call("PUT", `${path}/launch`, { body: { orientations: ["landscape", "portrait", "portrait"] }, headers: { "if-match": '"1"' } });
+  assert.equal(l.status, 200, l.message);
+  assert.deepEqual([l.body.status, l.body.launch.orientations, l.body.launch.pending], ["launched", ["portrait", "landscape"], false]);
+  let pub = await screenOf(s);
+  assert.deepEqual(pub.own, [{ id: t.id, orientations: ["portrait", "landscape"], design: t.design }], "the design with its images' addresses, and no name or author");
+  assert.deepEqual(pub.promotions, before.promotions);
+  assert.equal("own" in (await screenOf(s, "VIC-MP-001")), false);
+
+  // Edited: the screens keep the launched version, and its image stays though the draft no longer uses it.
+  const [first] = [...s.blobs.objects.keys()];
+  const second = (await s.upload(images.jpeg)).body;
+  const edited = (await s.call("PATCH", path, { body: { design: { layout: "full-image", images: { portrait: { imageId: second.imageId } } } } })).body;
+  assert.equal(edited.launch.pending, true);
+  assert.deepEqual((await screenOf(s)).own, pub.own);
+  assert.equal(s.blobs.objects.has(first), true);
+  // Changing the orientation does not send the edit.
+  const turned = (await s.call("PUT", `${path}/launch`, { body: { orientations: ["portrait"] } })).body;
+  assert.deepEqual([turned.launch.orientations, turned.launch.pending], [["portrait"], true]);
+  assert.deepEqual((await screenOf(s)).own[0].design, t.design);
+
+  const updated = (await s.call("POST", `${path}/launch/update`, { headers: { "if-match": `"${edited.version}"` } })).body;
+  assert.equal(updated.launch.pending, false);
+  pub = await screenOf(s);
+  assert.deepEqual([pub.own[0].design.images.portrait.url, pub.own[0].orientations], [second.url, ["portrait"]]);
+  assert.equal(s.blobs.objects.has(first), false, "the replaced image goes once no version uses it");
+
+  // A rename is not a change to the screens. On the screens it cannot be deleted.
+  assert.equal((await s.call("PATCH", path, { body: { name: "New name" } })).body.launch.pending, false);
+  const refused = await s.call("DELETE", path);
+  assert.deepEqual([refused.status, refused.body.error.code], [409, "template-on-screens"]);
+
+  const off = (await s.call("DELETE", `${path}/launch`)).body;
+  assert.deepEqual([off.status, off.launch], ["draft", null]);
+  assert.equal("own" in (await screenOf(s)), false);
+  assert.equal(s.blobs.objects.size, 1, "the draft keeps its image");
+  assert.equal((await s.call("DELETE", `${path}/launch`)).status, 200, "off already");
+
+  const log = (await s.call("GET", "/api/admin/audit", { as: "hq" })).body.filter((r) => /launch|screens|orientation/.test(r.action));
+  assert.deepEqual(log.map((r) => r.action).reverse(), ["launch", "change-orientation", "update-on-screens", "take-off-screens"]);
+  assert.ok(log.every((r) => r.actorUid === "u-dentist" && r.entity === "own-template" && r.entityId === t.id && r.pharmacyId === s.dentist.id));
+  assert.equal((await s.call("DELETE", path)).status, 200);
+});
+
+test("a launched template's schedules are published at once, stay with this app, and go with the template", async () => {
+  const s = await setup();
+  const t = await s.made(s.at(), await s.full(), "dentist"), path = `${s.at()}/${t.id}`;
+  await s.made(`${path}/schedules`, LATER, "dentist");
+  assert.equal("own" in (await screenOf(s)), false, "a schedule does not launch it");
+  await s.call("PUT", `${path}/launch`, { body: { orientations: ["portrait"] } });
+  const [own] = (await screenOf(s)).own;
+  assert.deepEqual(own.schedules.map((x) => [x.start.date, x.mode, "name" in x]), [["2027-02-01", "all-day", false]]);
+  const set = (await s.call("GET", `${path}/schedules`)).body;
+  assert.deepEqual([set.count, set.managers, set.readOnly], [1, ["app"], false]);
+  const handed = await s.call("PUT", `${path}/schedules-manager`, { as: "hq", body: { managedBy: "ph-core" } });
+  assert.deepEqual([handed.status, handed.body.error.code], [409, "managed-in-this-app"]);
+  assert.equal((await s.call("GET", s.at())).body.templates[0].schedules.length, 1);
+  await s.call("DELETE", `${path}/schedules/${set.schedules[0].id}`);
+  assert.equal("schedules" in (await screenOf(s)).own[0], false);
+
+  await s.made(`${path}/schedules`, LATER, "dentist");
+  await s.call("DELETE", `${path}/launch`);
+  await s.call("DELETE", path);
+  assert.equal((await s.store.list("scheduleSets")).length, 0);
+  assert.equal((await s.call("GET", `${path}/schedules`)).status, 404);
+});
+
+test("a store user launches only for their own location, and sees only its templates", async () => {
+  const s = await setup();
+  const t = await s.made(s.at(), await s.full(), "dentist"), path = `${s.at()}/${t.id}`;
+  const body = { orientations: ["portrait"] };
+  for (const [method, p, b] of [["PUT", "/launch", body], ["POST", "/launch/update"], ["DELETE", "/launch"]]) {
+    assert.equal((await s.call(method, path + p, { as: "other", body: b })).status, 403, method);
+    assert.equal((await s.call(method, path + p, { as: null, body: b })).status, 401, method);
+    assert.equal((await s.call(method, `${s.at(s.pharmacy)}/${t.id}${p}`, { as: "other", body: b })).status, 404, "another location's template under their own");
+  }
+  assert.equal("own" in (await screenOf(s)), false);
+  assert.equal((await s.call("PUT", `${path}/launch`, { as: "hq", body })).status, 200, "an administrator can");
+  assert.deepEqual((await s.call("GET", "/api/admin/own-templates", { as: "other" })).body, []);
+  for (const as of ["dentist", "hq"]) {
+    const all = (await s.call("GET", "/api/admin/own-templates", { as })).body;
+    assert.deepEqual(all.map((x) => [x.pharmacyId, x.templates.map((y) => [y.id, y.layout, y.launch.orientations, y.launch.pending, y.schedules])]), [[s.dentist.id, [[t.id, "full-image", ["portrait"], false, []]]]]);
+  }
+});
+
+test("another change to the location keeps what is launched; deleting the location removes it; promo ID own is reserved", async () => {
+  const s = await setup();
+  const t = await s.made(s.at(), await s.full(), "dentist");
+  await s.call("PUT", `${s.at()}/${t.id}/launch`, { body: { orientations: ["portrait"] } });
+  await s.call("PATCH", `/api/admin/pharmacies/${s.dentist.id}`, { as: "hq", body: { name: "Bayside Dentists" } });
+  const made = await s.made("/api/admin/promotions", { name: "Lunch", promoId: "lunch", templateId: "builtin-promotion-scenes" });
+  assert.deepEqual((await screenOf(s)).own.map((x) => x.id), [t.id]);
+  const only = async (promo) => (await s.api.handle({ method: "GET", path: "/api/screens/VIC-DN-001", query: { promo }, headers: {} })).body;
+  assert.deepEqual([Object.keys((await only("own")).promotions), (await only("own")).own.length], [[], 1]);
+  assert.equal("own" in (await only("lunch")), false);
+  for (const [m, p] of [["POST", "/api/admin/promotions"], ["PATCH", `/api/admin/promotions/${made.id}`]]) {
+    const r = await s.call(m, p, { as: "hq", body: { name: "Own", promoId: "own", templateId: "builtin-promotion-scenes" } });
+    assert.deepEqual([r.status, r.body.error.code], [409, "reserved-promo-id"]);
+  }
+  assert.equal((await s.call("DELETE", `/api/admin/pharmacies/${s.dentist.id}`, { as: "hq" })).status, 200);
+  assert.equal((await s.store.list("ownLaunches")).length, 0);
+  assert.equal(s.blobs.objects.size, 0);
+});

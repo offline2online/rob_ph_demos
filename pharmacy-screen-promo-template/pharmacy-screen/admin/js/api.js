@@ -59,6 +59,11 @@ export function createClient({ apiBase = '', getToken }) {
     updateOwnTemplate: (id, templateId, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { json: fields, version }),
     duplicateOwnTemplate: (id, templateId) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/duplicate`),
     deleteOwnTemplate: (id, templateId, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { version }),
+    // ... on the location's screens (item 50)
+    listAllOwnTemplates: () => req('GET', '/api/admin/own-templates'),
+    launchOwnTemplate: (id, templateId, orientations, version) => req('PUT', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/launch`, { json: { orientations }, version }),
+    updateOwnTemplateOnScreens: (id, templateId, version) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/launch/update`, { version }),
+    takeOwnTemplateOff: (id, templateId) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/launch`),
     uploadTemplateImage: (id, blob) => req('POST', `/api/admin/pharmacies/${enc(id)}/template-images`, { body: blob, contentType: blob.type || 'application/octet-stream' }),
     // promotions
     listPromotions: () => req('GET', '/api/admin/promotions'),
