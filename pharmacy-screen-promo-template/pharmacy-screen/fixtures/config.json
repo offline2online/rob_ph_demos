@@ -22,9 +22,34 @@
    "template": "t_hours"
   },
   {
-   "id": "occasions",
-   "name": "Seasonal",
+   "id": "christmas",
+   "name": "Christmas",
    "template": "t_occ_christmas"
+  },
+  {
+   "id": "new-years",
+   "name": "New Year's",
+   "template": "t_occ_new-years"
+  },
+  {
+   "id": "australia-day",
+   "name": "Australia Day",
+   "template": "t_occ_australia-day"
+  },
+  {
+   "id": "valentines-day",
+   "name": "Valentine's Day",
+   "template": "t_occ_valentines-day"
+  },
+  {
+   "id": "easter",
+   "name": "Easter",
+   "template": "t_occ_easter"
+  },
+  {
+   "id": "anzac-day",
+   "name": "Anzac Day",
+   "template": "t_occ_anzac-day"
   },
   {
    "id": "custom-demo",
@@ -219,107 +244,103 @@
       "line2": "Trusted local care since 1952"
      }
     },
-    "occasions": {
-     "occasions": {
-      "christmas": {
-       "beats": [
-        {
-         "text": "Merry Christmas, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "label": "With warm wishes",
-         "text": "from the whole ${StoreName} team",
-         "dur": 4
-        }
-       ]
+    "christmas": {
+     "beats": [
+      {
+       "text": "Merry Christmas, ${Suburb}",
+       "dur": 3
       },
-      "new-year": {
-       "beats": [
-        {
-         "text": "Happy<br>New Year",
-         "dur": 2
-        },
-        {
-         "text": "Thank you for a great year, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "label": "Here's to a healthy year ahead",
-         "text": "from the whole ${StoreName} team",
-         "dur": 3
-        }
-       ]
-      },
-      "australia-day": {
-       "beats": [
-        {
-         "label": "26 January",
-         "text": "Happy Australia Day, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Enjoy the sunshine",
-         "dur": 2
-        },
-        {
-         "label": "Stay sun safe this summer",
-         "text": "Slip, slop, slap",
-         "dur": 3
-        }
-       ]
-      },
-      "valentines-day": {
-       "beats": [
-        {
-         "label": "14 February",
-         "text": "Happy Valentine's Day, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "text": "Look after the ones you love",
-         "dur": 2
-        },
-        {
-         "text": "and yourself, too",
-         "dur": 2
-        }
-       ]
-      },
-      "easter": {
-       "beats": [
-        {
-         "text": "Happy Easter, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Wishing you a restful long weekend",
-         "dur": 3
-        },
-        {
-         "text": "Take time to recharge",
-         "dur": 2
-        }
-       ]
-      },
-      "anzac-day": {
-       "beats": [
-        {
-         "label": "25 April",
-         "text": "Anzac Day",
-         "dur": 3
-        },
-        {
-         "text": "Lest we forget",
-         "dur": 2
-        },
-        {
-         "text": "Remembering together, ${Suburb}",
-         "dur": 2
-        }
-       ]
+      {
+       "label": "With warm wishes",
+       "text": "from the whole ${StoreName} team",
+       "dur": 4
       }
-     }
+     ]
+    },
+    "new-years": {
+     "beats": [
+      {
+       "text": "Happy<br>New Year",
+       "dur": 2
+      },
+      {
+       "text": "Thank you for a great year, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "label": "Here's to a healthy year ahead",
+       "text": "from the whole ${StoreName} team",
+       "dur": 3
+      }
+     ]
+    },
+    "australia-day": {
+     "beats": [
+      {
+       "label": "26 January",
+       "text": "Happy Australia Day, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Enjoy the sunshine",
+       "dur": 2
+      },
+      {
+       "label": "Stay sun safe this summer",
+       "text": "Slip, slop, slap",
+       "dur": 3
+      }
+     ]
+    },
+    "valentines-day": {
+     "beats": [
+      {
+       "label": "14 February",
+       "text": "Happy Valentine's Day, ${Suburb}",
+       "dur": 3
+      },
+      {
+       "text": "Look after the ones you love",
+       "dur": 2
+      },
+      {
+       "text": "and yourself, too",
+       "dur": 2
+      }
+     ]
+    },
+    "easter": {
+     "beats": [
+      {
+       "text": "Happy Easter, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Wishing you a restful long weekend",
+       "dur": 3
+      },
+      {
+       "text": "Take time to recharge",
+       "dur": 2
+      }
+     ]
+    },
+    "anzac-day": {
+     "beats": [
+      {
+       "label": "25 April",
+       "text": "Anzac Day",
+       "dur": 3
+      },
+      {
+       "text": "Lest we forget",
+       "dur": 2
+      },
+      {
+       "text": "Remembering together, ${Suburb}",
+       "dur": 2
+      }
+     ]
     }
    }
   },
@@ -478,107 +499,103 @@
       "line2": "Trusted local care"
      }
     },
-    "occasions": {
-     "occasions": {
-      "christmas": {
-       "beats": [
-        {
-         "text": "Merry Christmas, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "label": "With warm wishes",
-         "text": "from the whole ${StoreName} team",
-         "dur": 4
-        }
-       ]
+    "christmas": {
+     "beats": [
+      {
+       "text": "Merry Christmas, ${Suburb}",
+       "dur": 3
       },
-      "new-year": {
-       "beats": [
-        {
-         "text": "Happy<br>New Year",
-         "dur": 2
-        },
-        {
-         "text": "Thank you for a great year, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "label": "Here's to a healthy year ahead",
-         "text": "from the whole ${StoreName} team",
-         "dur": 3
-        }
-       ]
-      },
-      "australia-day": {
-       "beats": [
-        {
-         "label": "26 January",
-         "text": "Happy Australia Day, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Enjoy the sunshine",
-         "dur": 2
-        },
-        {
-         "label": "Stay sun safe this summer",
-         "text": "Slip, slop, slap",
-         "dur": 3
-        }
-       ]
-      },
-      "valentines-day": {
-       "beats": [
-        {
-         "label": "14 February",
-         "text": "Happy Valentine's Day, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "text": "Look after the ones you love",
-         "dur": 2
-        },
-        {
-         "text": "and yourself, too",
-         "dur": 2
-        }
-       ]
-      },
-      "easter": {
-       "beats": [
-        {
-         "text": "Happy Easter, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Wishing you a restful long weekend",
-         "dur": 3
-        },
-        {
-         "text": "Take time to recharge",
-         "dur": 2
-        }
-       ]
-      },
-      "anzac-day": {
-       "beats": [
-        {
-         "label": "25 April",
-         "text": "Anzac Day",
-         "dur": 3
-        },
-        {
-         "text": "Lest we forget",
-         "dur": 2
-        },
-        {
-         "text": "Remembering together, ${Suburb}",
-         "dur": 2
-        }
-       ]
+      {
+       "label": "With warm wishes",
+       "text": "from the whole ${StoreName} team",
+       "dur": 4
       }
-     }
+     ]
+    },
+    "new-years": {
+     "beats": [
+      {
+       "text": "Happy<br>New Year",
+       "dur": 2
+      },
+      {
+       "text": "Thank you for a great year, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "label": "Here's to a healthy year ahead",
+       "text": "from the whole ${StoreName} team",
+       "dur": 3
+      }
+     ]
+    },
+    "australia-day": {
+     "beats": [
+      {
+       "label": "26 January",
+       "text": "Happy Australia Day, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Enjoy the sunshine",
+       "dur": 2
+      },
+      {
+       "label": "Stay sun safe this summer",
+       "text": "Slip, slop, slap",
+       "dur": 3
+      }
+     ]
+    },
+    "valentines-day": {
+     "beats": [
+      {
+       "label": "14 February",
+       "text": "Happy Valentine's Day, ${Suburb}",
+       "dur": 3
+      },
+      {
+       "text": "Look after the ones you love",
+       "dur": 2
+      },
+      {
+       "text": "and yourself, too",
+       "dur": 2
+      }
+     ]
+    },
+    "easter": {
+     "beats": [
+      {
+       "text": "Happy Easter, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Wishing you a restful long weekend",
+       "dur": 3
+      },
+      {
+       "text": "Take time to recharge",
+       "dur": 2
+      }
+     ]
+    },
+    "anzac-day": {
+     "beats": [
+      {
+       "label": "25 April",
+       "text": "Anzac Day",
+       "dur": 3
+      },
+      {
+       "text": "Lest we forget",
+       "dur": 2
+      },
+      {
+       "text": "Remembering together, ${Suburb}",
+       "dur": 2
+      }
+     ]
     }
    }
   },
@@ -737,107 +754,103 @@
       "line2": "Trusted local care"
      }
     },
-    "occasions": {
-     "occasions": {
-      "christmas": {
-       "beats": [
-        {
-         "text": "Merry Christmas, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "label": "With warm wishes",
-         "text": "from the whole ${StoreName} team",
-         "dur": 4
-        }
-       ]
+    "christmas": {
+     "beats": [
+      {
+       "text": "Merry Christmas, ${Suburb}",
+       "dur": 3
       },
-      "new-year": {
-       "beats": [
-        {
-         "text": "Happy<br>New Year",
-         "dur": 2
-        },
-        {
-         "text": "Thank you for a great year, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "label": "Here's to a healthy year ahead",
-         "text": "from the whole ${StoreName} team",
-         "dur": 3
-        }
-       ]
-      },
-      "australia-day": {
-       "beats": [
-        {
-         "label": "26 January",
-         "text": "Happy Australia Day, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Enjoy the sunshine",
-         "dur": 2
-        },
-        {
-         "label": "Stay sun safe this summer",
-         "text": "Slip, slop, slap",
-         "dur": 3
-        }
-       ]
-      },
-      "valentines-day": {
-       "beats": [
-        {
-         "label": "14 February",
-         "text": "Happy Valentine's Day, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "text": "Look after the ones you love",
-         "dur": 2
-        },
-        {
-         "text": "and yourself, too",
-         "dur": 2
-        }
-       ]
-      },
-      "easter": {
-       "beats": [
-        {
-         "text": "Happy Easter, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Wishing you a restful long weekend",
-         "dur": 3
-        },
-        {
-         "text": "Take time to recharge",
-         "dur": 2
-        }
-       ]
-      },
-      "anzac-day": {
-       "beats": [
-        {
-         "label": "25 April",
-         "text": "Anzac Day",
-         "dur": 3
-        },
-        {
-         "text": "Lest we forget",
-         "dur": 2
-        },
-        {
-         "text": "Remembering together, ${Suburb}",
-         "dur": 2
-        }
-       ]
+      {
+       "label": "With warm wishes",
+       "text": "from the whole ${StoreName} team",
+       "dur": 4
       }
-     }
+     ]
+    },
+    "new-years": {
+     "beats": [
+      {
+       "text": "Happy<br>New Year",
+       "dur": 2
+      },
+      {
+       "text": "Thank you for a great year, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "label": "Here's to a healthy year ahead",
+       "text": "from the whole ${StoreName} team",
+       "dur": 3
+      }
+     ]
+    },
+    "australia-day": {
+     "beats": [
+      {
+       "label": "26 January",
+       "text": "Happy Australia Day, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Enjoy the sunshine",
+       "dur": 2
+      },
+      {
+       "label": "Stay sun safe this summer",
+       "text": "Slip, slop, slap",
+       "dur": 3
+      }
+     ]
+    },
+    "valentines-day": {
+     "beats": [
+      {
+       "label": "14 February",
+       "text": "Happy Valentine's Day, ${Suburb}",
+       "dur": 3
+      },
+      {
+       "text": "Look after the ones you love",
+       "dur": 2
+      },
+      {
+       "text": "and yourself, too",
+       "dur": 2
+      }
+     ]
+    },
+    "easter": {
+     "beats": [
+      {
+       "text": "Happy Easter, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Wishing you a restful long weekend",
+       "dur": 3
+      },
+      {
+       "text": "Take time to recharge",
+       "dur": 2
+      }
+     ]
+    },
+    "anzac-day": {
+     "beats": [
+      {
+       "label": "25 April",
+       "text": "Anzac Day",
+       "dur": 3
+      },
+      {
+       "text": "Lest we forget",
+       "dur": 2
+      },
+      {
+       "text": "Remembering together, ${Suburb}",
+       "dur": 2
+      }
+     ]
     }
    }
   },
@@ -993,107 +1006,103 @@
       "line2": "Trusted local care"
      }
     },
-    "occasions": {
-     "occasions": {
-      "christmas": {
-       "beats": [
-        {
-         "text": "Merry Christmas, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "label": "With warm wishes",
-         "text": "from the whole ${StoreName} team",
-         "dur": 4
-        }
-       ]
+    "christmas": {
+     "beats": [
+      {
+       "text": "Merry Christmas, ${Suburb}",
+       "dur": 3
       },
-      "new-year": {
-       "beats": [
-        {
-         "text": "Happy<br>New Year",
-         "dur": 2
-        },
-        {
-         "text": "Thank you for a great year, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "label": "Here's to a healthy year ahead",
-         "text": "from the whole ${StoreName} team",
-         "dur": 3
-        }
-       ]
-      },
-      "australia-day": {
-       "beats": [
-        {
-         "label": "26 January",
-         "text": "Happy Australia Day, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Enjoy the sunshine",
-         "dur": 2
-        },
-        {
-         "label": "Stay sun safe this summer",
-         "text": "Slip, slop, slap",
-         "dur": 3
-        }
-       ]
-      },
-      "valentines-day": {
-       "beats": [
-        {
-         "label": "14 February",
-         "text": "Happy Valentine's Day, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "text": "Look after the ones you love",
-         "dur": 2
-        },
-        {
-         "text": "and yourself, too",
-         "dur": 2
-        }
-       ]
-      },
-      "easter": {
-       "beats": [
-        {
-         "text": "Happy Easter, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Wishing you a restful long weekend",
-         "dur": 3
-        },
-        {
-         "text": "Take time to recharge",
-         "dur": 2
-        }
-       ]
-      },
-      "anzac-day": {
-       "beats": [
-        {
-         "label": "25 April",
-         "text": "Anzac Day",
-         "dur": 3
-        },
-        {
-         "text": "Lest we forget",
-         "dur": 2
-        },
-        {
-         "text": "Remembering together, ${Suburb}",
-         "dur": 2
-        }
-       ]
+      {
+       "label": "With warm wishes",
+       "text": "from the whole ${StoreName} team",
+       "dur": 4
       }
-     }
+     ]
+    },
+    "new-years": {
+     "beats": [
+      {
+       "text": "Happy<br>New Year",
+       "dur": 2
+      },
+      {
+       "text": "Thank you for a great year, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "label": "Here's to a healthy year ahead",
+       "text": "from the whole ${StoreName} team",
+       "dur": 3
+      }
+     ]
+    },
+    "australia-day": {
+     "beats": [
+      {
+       "label": "26 January",
+       "text": "Happy Australia Day, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Enjoy the sunshine",
+       "dur": 2
+      },
+      {
+       "label": "Stay sun safe this summer",
+       "text": "Slip, slop, slap",
+       "dur": 3
+      }
+     ]
+    },
+    "valentines-day": {
+     "beats": [
+      {
+       "label": "14 February",
+       "text": "Happy Valentine's Day, ${Suburb}",
+       "dur": 3
+      },
+      {
+       "text": "Look after the ones you love",
+       "dur": 2
+      },
+      {
+       "text": "and yourself, too",
+       "dur": 2
+      }
+     ]
+    },
+    "easter": {
+     "beats": [
+      {
+       "text": "Happy Easter, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Wishing you a restful long weekend",
+       "dur": 3
+      },
+      {
+       "text": "Take time to recharge",
+       "dur": 2
+      }
+     ]
+    },
+    "anzac-day": {
+     "beats": [
+      {
+       "label": "25 April",
+       "text": "Anzac Day",
+       "dur": 3
+      },
+      {
+       "text": "Lest we forget",
+       "dur": 2
+      },
+      {
+       "text": "Remembering together, ${Suburb}",
+       "dur": 2
+      }
+     ]
     }
    }
   },
@@ -1249,107 +1258,103 @@
       "line2": "Trusted local care"
      }
     },
-    "occasions": {
-     "occasions": {
-      "christmas": {
-       "beats": [
-        {
-         "text": "Merry Christmas, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "label": "With warm wishes",
-         "text": "from the whole ${StoreName} team",
-         "dur": 4
-        }
-       ]
+    "christmas": {
+     "beats": [
+      {
+       "text": "Merry Christmas, ${Suburb}",
+       "dur": 3
       },
-      "new-year": {
-       "beats": [
-        {
-         "text": "Happy<br>New Year",
-         "dur": 2
-        },
-        {
-         "text": "Thank you for a great year, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "label": "Here's to a healthy year ahead",
-         "text": "from the whole ${StoreName} team",
-         "dur": 3
-        }
-       ]
-      },
-      "australia-day": {
-       "beats": [
-        {
-         "label": "26 January",
-         "text": "Happy Australia Day, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Enjoy the sunshine",
-         "dur": 2
-        },
-        {
-         "label": "Stay sun safe this summer",
-         "text": "Slip, slop, slap",
-         "dur": 3
-        }
-       ]
-      },
-      "valentines-day": {
-       "beats": [
-        {
-         "label": "14 February",
-         "text": "Happy Valentine's Day, ${Suburb}",
-         "dur": 3
-        },
-        {
-         "text": "Look after the ones you love",
-         "dur": 2
-        },
-        {
-         "text": "and yourself, too",
-         "dur": 2
-        }
-       ]
-      },
-      "easter": {
-       "beats": [
-        {
-         "text": "Happy Easter, ${Suburb}",
-         "dur": 2
-        },
-        {
-         "text": "Wishing you a restful long weekend",
-         "dur": 3
-        },
-        {
-         "text": "Take time to recharge",
-         "dur": 2
-        }
-       ]
-      },
-      "anzac-day": {
-       "beats": [
-        {
-         "label": "25 April",
-         "text": "Anzac Day",
-         "dur": 3
-        },
-        {
-         "text": "Lest we forget",
-         "dur": 2
-        },
-        {
-         "text": "Remembering together, ${Suburb}",
-         "dur": 2
-        }
-       ]
+      {
+       "label": "With warm wishes",
+       "text": "from the whole ${StoreName} team",
+       "dur": 4
       }
-     }
+     ]
+    },
+    "new-years": {
+     "beats": [
+      {
+       "text": "Happy<br>New Year",
+       "dur": 2
+      },
+      {
+       "text": "Thank you for a great year, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "label": "Here's to a healthy year ahead",
+       "text": "from the whole ${StoreName} team",
+       "dur": 3
+      }
+     ]
+    },
+    "australia-day": {
+     "beats": [
+      {
+       "label": "26 January",
+       "text": "Happy Australia Day, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Enjoy the sunshine",
+       "dur": 2
+      },
+      {
+       "label": "Stay sun safe this summer",
+       "text": "Slip, slop, slap",
+       "dur": 3
+      }
+     ]
+    },
+    "valentines-day": {
+     "beats": [
+      {
+       "label": "14 February",
+       "text": "Happy Valentine's Day, ${Suburb}",
+       "dur": 3
+      },
+      {
+       "text": "Look after the ones you love",
+       "dur": 2
+      },
+      {
+       "text": "and yourself, too",
+       "dur": 2
+      }
+     ]
+    },
+    "easter": {
+     "beats": [
+      {
+       "text": "Happy Easter, ${Suburb}",
+       "dur": 2
+      },
+      {
+       "text": "Wishing you a restful long weekend",
+       "dur": 3
+      },
+      {
+       "text": "Take time to recharge",
+       "dur": 2
+      }
+     ]
+    },
+    "anzac-day": {
+     "beats": [
+      {
+       "label": "25 April",
+       "text": "Anzac Day",
+       "dur": 3
+      },
+      {
+       "text": "Lest we forget",
+       "dur": 2
+      },
+      {
+       "text": "Remembering together, ${Suburb}",
+       "dur": 2
+      }
+     ]
     }
    }
   }

@@ -59,7 +59,8 @@ async function fill(page, v) {
   if (v.end) await page.fill('#scEd', v.end);
   if (v.repeat) await page.selectOption('#scRep', v.repeat);
 }
-const save = async (page) => { await page.click('#scSave'); await page.waitForSelector('#scDlg', { state: 'hidden' }); };
+// Saved: the dialog closes, then the list is read again; Save is enabled once that has answered.
+const save = async (page) => { await page.click('#scSave'); await page.waitForSelector('#scDlg', { state: 'hidden' }); await page.waitForFunction(() => !document.getElementById('scSave').disabled); };
 const menu = async (page, name, act) => { await page.click(`#scBody tr:has-text("${name}") .pf-dots`); await page.click(`#scMenu [data-act=${act}]`); };
 
 test('a store user adds, edits and deletes their location\'s schedules; the state follows the store\'s clock', async () => {

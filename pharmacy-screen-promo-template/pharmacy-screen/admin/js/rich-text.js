@@ -1,6 +1,6 @@
 // Copy fields. Rich text (headlines, Open today bar messages): bold, regular, italic, accent and line break, kept
 // to the markup the screen's tokens.js `clean()` allows. Plain text (accent lines, Line 1 / Line 2, service chip
-// labels, seasonal labels): one line, no styling. Every copy field, in the admin view and the pharmacy view alike,
+// labels, day template labels): one line, no styling. Every copy field, in the admin view and the pharmacy view alike,
 // has "+ Add token" on its label row, as in PH's HQ Admin: a menu of the tokens copy can use (tokens.js ADD_TOKENS)
 // that inserts ${TokenName} at the caret. Under the box, the ${Token}s the field's copy uses are shown as chips,
 // updated as you type (any token, including one set by hand in Settings → Tokens that the menu does not offer).

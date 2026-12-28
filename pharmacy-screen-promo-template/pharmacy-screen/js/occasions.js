@@ -1,4 +1,4 @@
-// The six Seasonal designs and the Fallback (internally "occasions") (approved 20 Nov 2026): standalone, full-screen animations, one per occasion, with no brand
+// The six day templates' designs and the Fallback (internally "occasions") (approved 20 Nov 2026): standalone, full-screen animations, one per occasion, with no brand
 // panel, logo, brand colours, icon tiles or Open today bar. The source below is the approved prototype's template
 // definitions (board documents "Occasion template designs", parts 1 and 2), unchanged except that each template's
 // copy block (<div class="txt">) is left out: js/render.js draws the copy from each pharmacy's own content
@@ -230,7 +230,7 @@ T.push({
 `});
 
 /* ---------- 7. Fallback ("Thank you"): the pharmacy's own brand colours, logo and name; 7 s, beats that build up ----------
-   Added 23 Nov 2026, last so the seeded scatter above is unchanged (it uses no random numbers). Unlike the seasons it
+   Added 23 Nov 2026, last so the seeded scatter above is unchanged (it uses no random numbers). Unlike the days it
    is branded: js/render.js sets --b-p (primary), --b-p2 (a brighter primary) and --b-a (accent) on .occ, and puts the
    logo (.lg) above the name in beat 3. 0-2 s the brand colour fills the screen and "Thank you, ${Suburb}" fades and
    slides up; 2-5 s "for supporting your local pharmacy" comes in beneath and holds; 5-7 s the logo and name settle in
@@ -240,7 +240,7 @@ T.push({
    on the brand colour, with no tile, padding or shadow behind it. A white tile washed out the white lettering of
    logos made for the brand colour, so it no longer read as the same logo (24 Nov 2026). */
 T.push({
-  id:'thankyou', name:'Fallback', when:'Whenever no season is on', uses:'Suburb + store name, logo, brand colours',
+  id:'thankyou', name:'Fallback', when:'Whenever there is nothing to play', uses:'Suburb + store name, logo, brand colours',
   fx:`<div class="fx fill anim"></div><div class="fx glow"></div>`,
   css:`
 .occ-thankyou{--display:Figtree,Roboto,'Helvetica Neue',Arial,sans-serif;--body:Figtree,Roboto,'Helvetica Neue',Arial,sans-serif;--from:translateY(6cqmin);--to:none;--ease:cubic-bezier(.22,1,.36,1);background:#f1f3f8;color:#fff}
@@ -293,5 +293,5 @@ const HOLD = `
 // a copy of its design's keyframes that ends visible instead of fading out. The decorations (.fx) keep moving.
 // Reduced motion: COMMON stills .fx, .fx * and .anim but not their ::before/::after (New Year's flashes, Easter's egg
 // shadows), so the last rule above stills those too. The beats (.b) keep changing.
-/** All seven templates' CSS (six seasons and the fallback): the shared base, each design, the held-beat and reduced-motion rules. Injected once per document. */
+/** All seven templates' CSS (six days and the fallback): the shared base, each design, the held-beat and reduced-motion rules. Injected once per document. */
 export const OCCASION_CSS = scaleFonts(COMMON + T.map((t) => t.css).join('')) + HOLD;

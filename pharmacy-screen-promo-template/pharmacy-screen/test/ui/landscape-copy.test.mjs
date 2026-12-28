@@ -1,7 +1,7 @@
 // Landscape (in-store) wording on the screen page (28 Nov 2026), in headless Chromium on mock data: Morning and
 // Afternoon in landscape play the in-store wording ("Our services", "Speak to your pharmacist", "Ask us this
-// morning", …) and never ask the viewer to walk in; portrait plays today's wording exactly; Sales Promos, Seasonal
-// and Closed read the same in both orientations.
+// morning", …) and never ask the viewer to walk in; portrait plays today's wording exactly; Sales Promos, the day
+// templates and Closed read the same in both orientations.
 //   npm run test:ui     (uses the sandbox's preinstalled Playwright/Chromium; CHROMIUM_PATH for another binary)
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -79,8 +79,8 @@ test('portrait Morning and Afternoon play exactly the wording they did before', 
   assert.ok(a.some((s) => /Ask in store to book/.test(s.acc)));
 });
 
-test('Sales Promos, Seasonal and Closed read the same in both orientations', async () => {
-  for (const promo of ['sale', 'occasions', 'closed']) {
+test('Sales Promos, day templates and Closed read the same in both orientations', async () => {
+  for (const promo of ['sale', 'christmas', 'easter', 'closed']) {
     const p = await scenes(promo, 'portrait'), l = await scenes(promo, 'landscape');
     assert.deepEqual(l.map((s) => [s.h2, s.title, s.sub]), p.map((s) => [s.h2, s.title, s.sub]), promo);
   }

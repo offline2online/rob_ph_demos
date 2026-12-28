@@ -5,7 +5,7 @@
 // Each row is a promotion of one store: its name, the orientations it plays in, its state and, under the three dots,
 // Edit, which opens it in the editor. Sales Promos, Morning, Afternoon and their clones have the Active / Inactive
 // switch (model.js → hasActiveSwitch), which is the store's own declaration. Nothing here says a promotion is playing:
-// only Personalisation Hub knows that, so Closed and Seasonal, which have no switch, say what decides them instead.
+// only Personalisation Hub knows that, so Closed and the day templates (Christmas, …), which have no switch, say what decides them instead.
 //
 // The stores and promotions are the editor's own lists; refresh() reads the stores again, so a switch another person
 // changed shows when the page is opened again or comes back into view.
@@ -14,7 +14,7 @@
 //   PUT  /api/admin/pharmacies/{id}/promotions/{promotionId}/state   the row's switch (via onSetState)
 
 import { esc } from '../../js/tokens.js';
-import { promotionState, hasActiveSwitch, orientationsOf, sinceText, baseOfTemplate } from './model.js';
+import { promotionState, hasActiveSwitch, orientationsOf, sinceText } from './model.js';
 
 const ALL = 'all';
 const ORIENTATION = {
@@ -54,8 +54,7 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
 
   function stateHtml(s, p) {
     if (!switchable(p)) {
-      const seasonal = baseOfTemplate(templates(), p.templateId) === 'occasion';
-      return `<span class="pr-set">${seasonal ? 'By season dates' : 'Set in Personalisation Hub'}</span>`;
+      return '<span class="pr-set">Set in Personalisation Hub</span>';
     }
     const st = stateOf(s, p), since = sinceText(st.since);
     return `<button type="button" role="switch" class="pr-switch" aria-checked="${st.active}" aria-label="${esc(p.name)}${manyStores ? ` at ${esc(s.name)}` : ''} active"${since ? ` title="Since ${esc(since)}"` : ''}><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${st.active ? 'Active' : 'Inactive'}</span></button>`;

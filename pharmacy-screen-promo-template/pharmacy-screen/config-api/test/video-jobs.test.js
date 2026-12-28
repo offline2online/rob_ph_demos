@@ -107,7 +107,6 @@ test("refused: no device, bad input, non-admin, not set up, dispatch failing", a
   assert.match(none.body.error.message, /screen device ID in Settings/);
   await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: "DEVICE-9" });
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "square" })).status, 400);
-  assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait", occasion: "halloween" })).status, 400);
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: "nope", promotionId: promo.id, orientation: "portrait" })).status, 404);
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" }, "v")).status, 403);
   assert.equal((await call("GET", "/api/admin/videos/abc", undefined, "v")).status, 403);
@@ -125,7 +124,7 @@ test("refused: no device, bad input, non-admin, not set up, dispatch failing", a
 
 test("file name: <pharmacy>-<promotion>-<orientation>-<seconds>s_android.mp4, lower case and hyphenated", () => {
   assert.equal(videoFileName({ pharmacy: "Beaumaris Pharmacy", promotion: "Sales Promos", orientation: "portrait", seconds: 10 }), "beaumaris-pharmacy-sales-promos-portrait-10s_android.mp4");
-  assert.equal(videoFileName({ pharmacy: "St. Kilda's  Chemist & Co", promotion: "Seasonal Valentine's Day", orientation: "landscape", seconds: 7.4 }), "st-kilda-s-chemist-and-co-seasonal-valentine-s-day-landscape-7s_android.mp4");
+  assert.equal(videoFileName({ pharmacy: "St. Kilda's  Chemist & Co", promotion: "Valentine's Day", orientation: "landscape", seconds: 7.4 }), "st-kilda-s-chemist-and-co-valentine-s-day-landscape-7s_android.mp4");
   assert.equal(videoFileName({ pharmacy: "Pharmacie Café", promotion: "Morning", orientation: "portrait", seconds: 11 }), "pharmacie-cafe-morning-portrait-11s_android.mp4");
 });
 
