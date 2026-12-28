@@ -348,8 +348,9 @@ test("Download MP4 on Lambda: the config API invokes the worker asynchronously; 
   try {
     const admin = { authorization: `Bearer ${idp.sign({ "cognito:groups": ["admin"] })}`, "content-type": "application/json" };
     const promo = JSON.parse((await configLambda.handler(event("POST", "/api/admin/promotions", { headers: admin, body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes" } }))).body);
-    const ph = JSON.parse((await configLambda.handler(event("POST", "/api/admin/pharmacies", { headers: admin, body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", device: "DEVICE-VIC-MP-001", colours: { primary: "#0a7d5a", accent: "#f2a900" } } }))).body);
-    assert.equal(ph.device, "DEVICE-VIC-MP-001");
+    const ph = JSON.parse((await configLambda.handler(event("POST", "/api/admin/pharmacies", { headers: admin, body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" }, details: { address: "1A East Concourse", suburb: "Beaumaris", state: "Victoria", phone: "03 9589 2676", hours: { mon: { open: "08:30", close: "19:00" } } } } }))).body);
+    const logo = await configLambda.handler({ ...event("PUT", `/api/admin/pharmacies/${ph.id}/logo`, { headers: { ...admin, "content-type": "image/png" } }), body: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", isBase64Encoded: true });
+    assert.equal(logo.statusCode, 200, logo.body);
     const start = await configLambda.handler(event("POST", "/api/admin/videos", { headers: admin, body: { pharmacyId: ph.id, promotionId: promo.id, orientation: "landscape" } }));
     assert.equal(start.statusCode, 201, start.body);
     const job = JSON.parse(start.body);
@@ -373,7 +374,8 @@ test("Download MP4 on Lambda: the config API invokes the worker asynchronously; 
       render: async (j, progress) => { rendered = j; await progress(0.5); fs.writeFileSync(tmp, "mp4"); return { file: tmp, seconds: 11 }; },
     });
     assert.deepEqual(out, { ok: true, fileName: "beaumaris-pharmacy-morning-landscape-11s_android.mp4" });
-    assert.equal(rendered.pageUrl, "https://screens.example.com/pharmacy-screen.html?device=DEVICE-VIC-MP-001&promo=morning&orientation=landscape&capture=1");
+    assert.equal(rendered.pageUrl, "https://screens.example.com/pharmacy-screen.html?promo=morning&orientation=landscape&capture=1");
+    assert.equal(rendered.campaign.store_info.address_info.suburb, "Beaumaris");
     assert.equal(puts[0].input.Key, `exports/${job.id}/beaumaris-pharmacy-morning-landscape-11s_android.mp4`);
     assert.equal(puts[0].input.ContentType, "video/mp4");
     assert.ok(!fs.existsSync(tmp), "the temp file is removed");

@@ -115,12 +115,7 @@ What the proxy returns to the screen (`GET /api/device/DEVICE-VIC-MP-001/campaig
 (`opening_hours` and `special_hours` shortened here; every active session and every valid special entry is
 returned. `specialHours` is where the mock data carries them, in the shape the account owner pasted for Beaumaris on
 26 Nov 2026; where PH's real campaign_data carries them is not yet confirmed, hence the list of places above. If
-`special_hours` is `[]` for a store that has special hours set in PH, PH's campaign_data does not include them yet.) The admin editor reads the same route for a
-pharmacy's **Screen device ID** (Settings → Pharmacy details) and previews with this exact shape through the
-screen's own `storeModel()`; it compares `store_location.store_code` with the pharmacy's store code before saving
-the ID, and treats `DEVICE_NOT_FOUND` (404), `INVALID_DEVICE_ID` (400), `NOT_CONFIGURED` (503) /
-`UPSTREAM_AUTH_FAILED` (502) and any other failure ("could not be reached") as its four messages
-(`admin/js/model.js` → `lookupError`). `meta.fetchedAt` is shown as when the details were read. A session crossing midnight looks like
+`special_hours` is `[]` for a store that has special hours set in PH, PH's campaign_data does not include them yet.) A session crossing midnight looks like
 `{"open_day": "FRIDAY", "open_time": "18:00:00", "close_day": "SATURDAY", "close_time": "02:00:00"}`; fixture
 device `TEST-LATE-NIGHT` has one, and `TEST-NO-SUBURB` has no suburb.
 
@@ -129,9 +124,7 @@ tests): `TEST` (Beaumaris), `DEVICE-VIC-MP-001` … `DEVICE-VIC-MP-005` (the fiv
 Edithvale, Ocean Grove and the test pharmacy, each by its store code), `TEST-NO-SUBURB` (Aspendale with no suburb) and
 `TEST-LATE-NIGHT` (Edithvale with a session past midnight). Their opening hours are sample data: a real screen
 reads its store's from the Location API. The local dev server
-(`admin/tools/dev-server.mjs`) also knows `DEVICE-VIC-MP-006` (Brighton Pharmacy, a store no seeded pharmacy has,
-for adding a pharmacy from its device ID) and the test site's Beaumaris device
-`6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece`.
+(`admin/tools/dev-server.mjs`) also fills in the seeded pharmacies' settings (`details`, section 4) from them.
 
 ## 2. Promo IDs
 
@@ -254,12 +247,13 @@ record also has `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. F
 {
   "storeCode": "VIC-MP-001",              // 2-32 letters, digits, hyphens; stored upper-case; unique; must equal PH's store_code
   "name": "Beaumaris Pharmacy",           // admin label; ${StoreName} only when the Location API has no store_name
-  "device": "6890ee61…",                  // optional: the verified Screen device ID (never published)
-  "phFields": ["name", "storeCode", "Suburb", "State", "Phone", "StoreCode"],
-                                          // only with a device: the values Personalisation Hub supplies for it
-                                          // (any of name, storeCode, Suburb, State, Phone, StoreCode, logo). They are
-                                          // managed in PH: the config API keeps the stored name and store code, drops a
-                                          // hand-set token of these names and refuses a logo upload; see below
+  "details": {                            // what its previews and Download MP4 need besides the name, colours and logo; only
+                                          // the ones filled in; never published ("Pharmacy settings" below)
+    "address": "1A East Concourse", "suburb": "Beaumaris", "state": "Victoria", "phone": "03 9589 2676",
+    "hours": { "mon": { "open": "08:30", "close": "19:00" } }   // mon … sun; a day left out is closed
+  },
+  "saved": { "suburb": { "at": "2026-12-28T07:20:00.000Z", "by": "store" } },   // per field: when, and "hq" or "store";
+                                          // written by the API only, never published
   "colours": { "primary": "#0f1050", "accent": "#5ee6b0" },
   "logo": { "path": "…", "url": "https://…", "contentType": "image/webp" },   // or null; set by the upload endpoint
   "content": {                            // keyed by promotion record id
@@ -420,26 +414,24 @@ active one, as `localPromo`, written in the same transaction as the change.
 
 Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
 
-### Values managed in Personalisation Hub (`phFields`)
+### Pharmacy settings: what previews need (`details`)
 
-Once a pharmacy's Screen device ID is verified, each value the Location API returns for the device is managed in
-Personalisation Hub and not editable in the admin (`REQUIREMENTS.md` item 31). The mapping, and what stays editable:
+`PUT /api/admin/pharmacies/{id}/details` with any of `name`, `address`, `suburb`, `state`, `phone`, `hours`, `primary`,
+`accent`: only the ones sent change, `""` (or `{}` for `hours`) clears one (a colour always has a value), and the answer is
+the whole record. Administrators for any location, a store user for its own (403 otherwise). There is no version check: the
+last save of each field wins. The logo is `PUT` / `DELETE …/logo`, for the same people.
 
-| Location API field | Admin value | With a value from PH | With none (e.g. `logo_url: null`) |
-|---|---|---|---|
-| `store_location.store_name` | Pharmacy name (`name`) | read-only, PH's name | editable |
-| `store_location.store_code` | Store code (`storeCode`) and `${StoreCode}` | read-only, PH's code | editable |
-| `store_info.address_info.suburb` | `${Suburb}` | no hand-set value, PH's suburb | editable |
-| `store_info.address_info.state` | `${State}` | no hand-set value, PH's state | editable |
-| `store_info.address_info.phone_number` | `${Phone}` | no hand-set value, PH's phone | editable |
-| `store_info.logo_url` | Logo upload | no upload, PH's logo | editable |
-| `store_timezone`, `opening_hours`, `special_hours`, `address`, `postcode` | none (always read live) | shown read-only | – |
+| Field | Stored as | Values |
+|---|---|---|
+| `name`, `primary`, `accent`, logo | `name`, `colours`, `logo` | as before; published to screens |
+| `address`, `suburb`, `phone` | `details` | text, at most 200, 80 and 40 characters |
+| `state` | `details.state` | the state's or territory's full name, e.g. `Victoria`; it also gives the preview's time zone |
+| `hours` | `details.hours` | `{mon: {open, close}, …}`, 24-hour `HH:MM`; a close at or before the open is the next day |
 
-Colours, every other token and all promotion copy have no API source and stay editable. The editor sends
-`phFields` with the verified `device` (`admin/js/model.js` `phFieldsOf` / `applyPh`); the config API
-(`config-api/src/validate.js` `lockPhFields`) takes a new list only when the device is set or changed (or, once, for
-a pharmacy verified before the list existed), drops it when the device is cleared, and otherwise keeps the stored
-name, store code and list whatever a save sends. `phFields` is never published.
+Every one is required for a preview and for Download MP4 (`409 details-missing`, `error.details.missing` lists the ids).
+`config-api/src/details.js` and `admin/js/details.js` hold the same list, and turn the fields into the Location API's shape
+(section 1) for the screen's own `storeModel()`. Screens never read `details`: their store's data is the Location API's.
+`device` and `phFields`, stored before 28 Dec 2026, are ignored and dropped on the next save.
 
 ### Published screen config (what a screen reads)
 
@@ -771,6 +763,6 @@ promotion given the code `local-promo`.
 400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` (built-in templates), 404
 `not-found` / `unknown-promo`, 405, 410 `retired` (logging and brand campaign
 writes, section 4; Transaction API settings once nothing waits, section 5a), 409 `duplicate-store-code` / `duplicate-promo-id` / `version-conflict` / `too-many-templates`,
-413 `too-large`, 415 `unsupported-media-type`; 409 `managed-in-personalisation-hub` for a logo upload on a
-pharmacy whose logo comes from Personalisation Hub (`phFields` includes `logo`). On AWS, a promotion or template edit that would republish more
+413 `too-large`, 415 `unsupported-media-type`; 409 `details-missing` for a video of
+a pharmacy with a required field empty (section 4). On AWS, a promotion or template edit that would republish more
 than about 90 pharmacies in one transaction is refused with `too-many-writes` before anything is written.

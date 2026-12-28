@@ -56,6 +56,12 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   HQ default**. `PATCH /api/admin/pharmacies/{id}` takes `businessType` from a store user for its own location (403 for another),
   audit-logged. No new setting, dependency or migration; same on Firebase and AWS.
 
+- **Pharmacy settings, filled in by head office or the pharmacy (REQUIREMENTS.md item 53).** The fields every preview needs
+  (name, address, suburb, state, phone, opening hours, colours and logo) are under Settings → Pharmacy details for head office
+  and in a new **Pharmacy settings** section on the store's page. Both edit the same record, the last save wins, and each field
+  shows which side saved it last and when. New endpoint `PUT /api/admin/pharmacies/{id}/details`; a store user may now also
+  change its own name, colours and logo. Two new optional fields on a pharmacy record, `details` and `saved`, never published.
+
 ### Changed
 
 - **No page shows what is active any more.** On your screens, the Active / Inactive switch on head office's templates, and New /
@@ -146,6 +152,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Removed
 
+- **The Screen device ID field (REQUIREMENTS.md items 30 and 31)**, with its lookup, autofill and locked fields. Previews and
+  Download MP4 use the pharmacy's own settings instead and need every required field: **after this release each pharmacy has no
+  preview until its address, suburb, state, phone and opening hours are filled in.** Screens are not affected. A stored `device`
+  and `phFields` are dropped the next time the pharmacy is saved. `409 no-device` is now `409 details-missing`.
 - **Promo Performance → On your screens: the Today / This week / Totals to date switch.** The logging tab no longer
   has a period switch. A brand campaign card and a service or brand row show today's enquiries and sales (what Undo
   can take back); longer periods are on **Results**. `promo-totals` is unchanged (REQUIREMENTS.md items 34, 38 and 39;

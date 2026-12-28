@@ -87,8 +87,8 @@ async function readBody(req) {
 
 // Download MP4 runs here too, in this process, with this machine's Chromium (Playwright's, or CHROMIUM_PATH) and
 // ffmpeg (devFfmpeg() below); the file is served from memory at /__exports/<job>/<file name>.
-// The seeded pharmacies get their mock screen device IDs (fixtures/campaign-data.json), so the video reads the
-// mock Location API data. A real deployment's seed sets none: an administrator enters each pharmacy's own.
+// The seeded pharmacies get their settings filled in from the mock Location API data (detailsOf() below), so they have
+// previews and videos. A real deployment's seed leaves them empty for head office or the pharmacy to fill in.
 // FFMPEG_PATH, else ffmpeg on the PATH, else the npm build in tools/.ffmpeg/ (tools/ffmpeg-bin.mjs). With none, 'ffmpeg'
 // is passed as it is and the job fails at once with "ffmpeg could not start" (config-api/src/video/render.js).
 function devFfmpeg() {
@@ -101,9 +101,12 @@ async function devLaunch() {
   return pw.chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 }
 
-// Extra mock devices the dev server's Location API knows (see startDevServer).
-export const DEV_DEVICES = { beaumaris: '6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece', newStore: 'DEVICE-VIC-MP-006' };
-const clone = (v) => JSON.parse(JSON.stringify(v));
+/** A mock Location API answer as the fields a pharmacy's settings hold (config-api/src/details.js). */
+export function detailsOf({ store_info: info }) {
+  const a = info.address_info || {}, hours = {};
+  for (const h of info.opening_hours || []) hours[h.open_day.slice(0, 3).toLowerCase()] = { open: h.open_time.slice(0, 5), close: h.close_time.slice(0, 5) };
+  return { address: a.address || '1 Example Street', suburb: a.suburb, state: a.state, phone: a.phone_number || '03 9000 0000', hours };
+}
 
 export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true, apiDelayMs = +process.env.PS_DEV_API_DELAY_MS || 0 } = {}) {
   const logLines = [];
@@ -162,22 +165,14 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
     allowedHosts: ['transactions.dev.local'],
     fetchImpl: txFetch,
   } });
+  const devices = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures/campaign-data.json'), 'utf8')).devices || {};
   if (seed) {
     await seedConfig({ store, blobs, log });
-    const fixtures = JSON.parse(fs.readFileSync(path.join(ROOT, 'seed/fixtures/pharmacies.json'), 'utf8')).pharmacies || [];
     for (const r of await store.list('pharmacies')) {
-      const fx = fixtures.find((f) => f.storeCode === r.storeCode && f.device);
-      if (fx) await store.transaction(async (tx) => { const { id, ...rest } = r; tx.set('pharmacies', id, { ...rest, device: fx.device }); });
+      const mock = devices[`DEVICE-${r.storeCode}`];
+      if (mock) await store.transaction(async (tx) => { const { id, ...rest } = r; tx.set('pharmacies', id, { ...rest, details: detailsOf(mock.data || mock) }); });
     }
   }
-
-  const devices = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures/campaign-data.json'), 'utf8')).devices || {};
-  // Dev only, for Settings → Screen device ID: the example device from the test site (Beaumaris, no logo), and a
-  // store that no seeded pharmacy has yet, so "Add pharmacy" can start from a device ID alone.
-  devices[DEV_DEVICES.beaumaris] = devices['DEVICE-VIC-MP-001'];
-  devices[DEV_DEVICES.newStore] = { data: { ...clone(devices['DEVICE-VIC-MP-001'].data || devices['DEVICE-VIC-MP-001']),
-    store_location: { store_code: 'VIC-MP-006', store_name: 'Brighton Pharmacy', store_timezone: 'Australia/Melbourne' } } };
-  devices[DEV_DEVICES.newStore].data.store_info.address_info = { address: '12 Bay Street', suburb: 'Brighton', postcode: '3186', state: 'Victoria', phone_number: '03 9000 0006' };
   const upstreamCalls = [];
   const downHosts = new Set();
   const fetchImpl = async (url, opts) => {

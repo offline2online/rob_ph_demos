@@ -135,7 +135,7 @@ test('a very long headline shrinks and stays in its area; tokens show the locati
   await page.fill('#owf-headline', 'Hello ${Suburb} from ${StoreName}');
   await page.fill('#owf-offer', 'Call ${Phone}');
   await page.waitForFunction(() => /^Hello .* from .*Pharmacy$/.test(document.querySelector('#screen .ow-h')?.textContent) && /\d/.test(document.querySelector('#screen .ow-o')?.textContent));
-  const suburb = (await api('GET', `/api/device/${(await api('GET', `/api/admin/pharmacies/${STORE}`)).body.device}/campaign_data`)).body.data.store_info.address_info.suburb;
+  const { suburb } = (await api('GET', `/api/admin/pharmacies/${STORE}`)).body.details;
   assert.ok(suburb && (await page.textContent('#screen .ow-h')).startsWith(`Hello ${suburb} from `));
 
   await page.fill('#owf-headline', 'W'.repeat(60) + ' <b>and</b> ' + 'then some more '.repeat(4));

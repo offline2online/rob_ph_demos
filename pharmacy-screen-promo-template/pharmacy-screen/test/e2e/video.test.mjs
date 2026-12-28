@@ -1,8 +1,8 @@
 // Download MP4, end to end on the local stack (admin/tools/dev-server.mjs): POST /api/admin/videos renders the real
-// screen page (capture=1) for a seeded pharmacy's mock device in headless Chromium, stepped at 25 fps, through
+// screen page (capture=1) with a seeded pharmacy's own settings in headless Chromium, stepped at 25 fps, through
 // ffmpeg; the test downloads the file and checks it with ffprobe against the Android 12 signage format
 // (config-api/src/video/format.js, README.md → "Download MP4"). Also: the file name, one render at a time, admin
-// only, a pharmacy with no device ID, and that the frames are the pharmacy's own (its store name, not the master's).
+// only, a pharmacy with a required field missing, and that the frames are the pharmacy's own (its store name, not the master's).
 //
 // Needs Playwright's Chromium, and ffmpeg and ffprobe: FFMPEG_PATH / FFPROBE_PATH, else on the PATH, else the npm
 // builds `npm run test:e2e` installs into tools/.ffmpeg/ (tools/ffmpeg-bin.mjs). With neither, before() fails at once
@@ -198,7 +198,7 @@ test('text effects are in the video as the screen plays them, all copy on by 3 s
   try {
     const page = await (await browser.newContext({ viewport: { width: 1080, height: 1920 } })).newPage();
     await page.addInitScript((t) => { window.pharmacyScreenTemplate = t; }, made.body);
-    await page.goto(`${dev.base}/pharmacy-screen.html?device=${ph.device}&orientation=portrait&capture=1`);
+    await page.goto(`${dev.base}/pharmacy-screen.html?device=DEVICE-VIC-MP-001&orientation=portrait&capture=1`);
     await page.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready);
     await page.evaluate(() => { window.pharmacyScreen.capture(); window.held = document.getElementById('screen').getAnimations({ subtree: true }); window.held.forEach((a) => a.pause()); });
     const frames = {};
@@ -218,20 +218,15 @@ test('text effects are in the video as the screen plays them, all copy on by 3 s
   } finally { await browser.close(); }
 });
 
-test('refused: no device ID, a second render at once, a non-admin, a bad body', async () => {
+test('refused: a required field missing, a second render at once, a non-admin, a bad body', async () => {
   const ph = await pharmacy('VIC-MP-002');
   const pr = await promotion('morning');
-  // No device ID on the pharmacy: 409 with the plain message the editor shows.
-  const full = (await api('GET', `/api/admin/pharmacies/${ph.id}`)).body;
-  const cleared = await api('PATCH', `/api/admin/pharmacies/${ph.id}`, { body: { device: '' } });
-  assert.equal(cleared.status, 200, JSON.stringify(cleared.body));
-  assert.equal(cleared.body.device, undefined);
+  const suburb = (value) => api('PUT', `/api/admin/pharmacies/${ph.id}/details`, { body: { suburb: value } });
+  assert.equal((await suburb('')).status, 200);
   const none = await api('POST', '/api/admin/videos', { body: { pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait' } });
   assert.equal(none.status, 409);
-  assert.match(none.body.error.message, /screen device ID/);
-  await api('PATCH', `/api/admin/pharmacies/${ph.id}`, { body: { device: full.device } });
-  // A malformed device ID is refused on save.
-  assert.equal((await api('PATCH', `/api/admin/pharmacies/${ph.id}`, { body: { device: '${UniqueDeviceID}' } })).status, 400);
+  assert.equal(none.body.error.message, "Add this pharmacy's suburb in Settings first.");
+  assert.equal((await suburb('Aspendale')).status, 200);
   // Non-admin and anonymous: refused like every other admin route.
   assert.equal((await api('POST', '/api/admin/videos', { token: 'dev-viewer', body: { pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait' } })).status, 403);
   assert.equal((await api('POST', '/api/admin/videos', { token: null, body: { pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait' } })).status, 401);

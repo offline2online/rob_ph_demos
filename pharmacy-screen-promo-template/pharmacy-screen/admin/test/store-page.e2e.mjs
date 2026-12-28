@@ -76,19 +76,20 @@ const drawn = async (page) => {
 const editCard = async (page, name) => { const c = page.locator('.st-card', { has: page.locator(`h3:text-is("${name}")`) }); await c.locator('.pf-dots').click(); await c.locator('[data-act=edit]').click(); };
 const flush = async (page) => { await page.evaluate(() => window.pharmacyAdmin.flush()); await page.waitForFunction(() => !window.pharmacyAdmin.pending()); };
 
-test('a store user lands on Local promos, then Morning and Afternoon, and nothing else; the first promo has one button', async () => {
+test('a store user lands on Local promos, then Morning and Afternoon, then its settings, and nothing else; the first promo has one button', async () => {
   await promos();
   for (const [token, path] of [['dev-store', '/admin/'], ['dev-admin', '/admin/?store=VIC-MP-004']]) {
     const { page, close } = await open({ token, path });
     assert.equal(await page.textContent('#pageTitle'), 'Display Promotions', token);
-    assert.deepEqual(await page.$$eval('#owH, #stH', (h) => h.map((x) => x.firstChild.textContent.trim())), ['Local promos', 'Morning and Afternoon']);
+    assert.deepEqual(await page.$$eval('#owH, #stH, #stDetH', (h) => h.map((x) => x.firstChild.textContent.trim())), ['Local promos', 'Morning and Afternoon', 'Pharmacy settings']);
+    assert.equal(await page.isVisible('#stMissing'), false, 'its settings are complete');
     assert.deepEqual(await page.$$eval('.st-tx h3', (h) => h.map((x) => x.textContent)), ['Morning', 'Afternoon']);
     assert.equal(await page.isVisible('#owEmpty'), true);
     assert.deepEqual(await page.$$eval('#stOwn button', (b) => b.filter((x) => x.offsetParent).map((x) => x.lastChild.textContent)), ['New local promo']);
     // No switch, schedule or URL on Morning and Afternoon, no other template, and no claim that anything is playing.
     assert.equal(await page.locator('#stCards [role=switch]').count(), 0);
-    // Not the previews: out of hours they say "Closed now".
-    const text = await page.$eval('#stView', (v) => { const c = v.cloneNode(true); c.querySelectorAll('.thumb').forEach((x) => x.remove()); return c.textContent; });
+    // Not the previews or the opening hours: they say "Closed".
+    const text = await page.$eval('#stView', (v) => { const c = v.cloneNode(true); c.querySelectorAll('.thumb, .df-hours').forEach((x) => x.remove()); return c.textContent; });
     assert.doesNotMatch(text, /Closed|Seasonal|Christmas|Sales Promos|promo=|On your screens|now playing|is playing/);
     assert.match(await page.textContent('#owTip'), /Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments/);
     for (const id of ['#tlView', '#app', '#ovBack', '#toolbar']) assert.equal(await page.isHidden(id), true, id);
@@ -341,7 +342,7 @@ test('Morning: a service from the catalogue reaches that location\'s screen only
   assert.doesNotMatch(await page.innerText('#contentView'), /Schedules|Annual|Activate on display/);
   await page.click('.inh[data-sec=slots] .inh-act');
   await flush(page);
-  assert.match(await page.textContent('.inh-alert'), /your version.*Use HQ default/);
+  assert.match(await page.textContent('#contentView .inh-alert'), /your version.*Use HQ default/);
   await page.click('#slotList .slot[data-i="2"] .del');
   await page.click('#slotList .slot[data-i="2"] .del');
   await page.click('#addSlot');
@@ -629,4 +630,89 @@ for (const width of [1210, 954, 768, 512, 390, 320]) test(`layout at ${width}px:
   await page.click('[data-l=sales-promo]');
   assert.deepEqual(await check('Sales promo'), []);
   await close();
+});
+
+// ── Pharmacy settings (REQUIREMENTS.md item 53) ─────────────────────────
+
+test('Pharmacy settings: the store fills in what head office left empty, and both see the same; no previews until then', async () => {
+  const was = (await api('GET', at)).body.details;
+  assert.equal((await api('PUT', `${at}/details`, { body: { suburb: '', phone: '', hours: {} } })).status, 200);
+  await promos(['Poster', true]);
+  const { page, close } = await open();
+  // Named at the top, no picture anywhere, and the button leads to the first empty field.
+  assert.equal(await page.textContent('#stMissing > span:not(.ms)'), "Previews are off until this pharmacy's settings are complete. Missing: suburb, phone and opening hours.");
+  assert.equal(await page.$('#stView .thumb .screen'), null);
+  assert.equal(await page.inputValue('#sAddress'), was.address, 'what head office filled in shows');
+  assert.match(await page.textContent('[data-saved=suburb]'), /^Not filled in/);
+  assert.equal(await page.isEnabled('#dfSave'), false);
+  // Editing Morning and a local promo: no preview there either, and its button comes back here.
+  await page.click('.st-card .pf-dots'); await page.click('.st-card [data-act=edit]');
+  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor');
+  assert.equal(await page.textContent('#pvMissingTx'), "Add this pharmacy's suburb, phone and opening hours to see it.");
+  assert.equal(await page.isVisible('#stage'), false);
+  await page.click('#pvMissingBtn');
+  await page.waitForFunction(() => window.pharmacyAdmin.view === 'store' && document.activeElement.id === 'sSuburb');
+  await row(page, 'Poster').locator('.ow-open').click();
+  await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor');
+  assert.equal(await page.isVisible('#pvMissing'), true);
+  assert.equal(await page.textContent('#screen'), '');
+  await page.click('#pvMissingBtn');
+  await page.waitForFunction(() => window.pharmacyAdmin.view === 'store' && document.activeElement.id === 'sSuburb');
+
+  // Nothing is saved until Save changes; Cancel puts it back.
+  await page.fill('#sSuburb', 'Nowhere');
+  assert.equal(await page.textContent('#dfState'), 'You have unsaved changes.');
+  await page.click('#dfCancel');
+  assert.equal(await page.inputValue('#sSuburb'), '');
+  await page.fill('#sSuburb', 'Ocean Grove');
+  await page.fill('#sPhone', '03 5255 1331');
+  await page.locator('[data-day=mon] [type=checkbox]').check();
+  await page.click('#dfSave');
+  assert.equal(await page.textContent('#dfHoursErr'), 'Add both times for Monday.');
+  assert.equal((await api('GET', at)).body.details.suburb, undefined);
+  await page.fill('[data-day=mon] [data-t=open]', '08:30');
+  await page.fill('[data-day=mon] [data-t=close]', '19:00');
+  await page.click('#dfSave');
+  await page.waitForFunction(() => document.getElementById('dfState').textContent === 'No changes to save.');
+  const rec = (await api('GET', at)).body;
+  assert.deepEqual([rec.details.suburb, rec.details.phone, rec.details.hours], ['Ocean Grove', '03 5255 1331', { mon: { open: '08:30', close: '19:00' } }]);
+  assert.deepEqual([rec.saved.suburb.by, rec.saved.name.by], ['store', 'hq']);
+  assert.match(await page.textContent('[data-saved=suburb]'), /^This pharmacy · \d/);
+  assert.equal(await page.isVisible('#stMissing'), false);
+  await drawn(page);
+  assert.match(await page.textContent('.st-card .thumb'), /Ocean Grove/);
+  assert.doesNotMatch(await page.textContent('#stView'), /\$\{/);
+
+  // Head office clears one while the page is open: back on it, the previews are off again, and what is being typed stays.
+  await page.fill('#sPhone', '03 5255 9999');
+  assert.equal((await api('PUT', `${at}/details`, { body: { address: '' } })).status, 200);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction(() => /Missing: address\.$/.test(document.getElementById('stMissing').textContent.replace('Fill them in', '')));
+  assert.equal(await page.$('#stView .thumb .screen'), null);
+  assert.equal(await page.inputValue('#sPhone'), '03 5255 9999');
+  await page.fill('#sAddress', was.address);
+  await page.click('#dfSave');
+  await drawn(page);
+  assert.equal((await api('GET', at)).body.details.phone, '03 5255 9999');
+
+  // Its logo is its own to change, and another store's settings are refused by the server.
+  await page.setInputFiles('#logoIn', { name: 'logo.png', mimeType: 'image/png', buffer: png(40, 20) });
+  await page.waitForFunction(() => /^This pharmacy/.test(document.querySelector('[data-saved=logo]').textContent));
+  assert.equal((await api('PUT', `/api/admin/pharmacies/${OTHER}/details`, { token: 'dev-store', body: { suburb: 'Mine' } })).status, 403);
+  assert.equal((await api('PUT', `${at}/details`, { body: was })).status, 200);
+  await close();
+});
+
+test('Pharmacy settings fit a tablet, a phone and a narrow frame, with 44px targets', async () => {
+  for (const width of [1024, 768, 390, 320]) {
+    const { page, close } = await open({ viewport: { width, height: 900 } });
+    const m = await page.evaluate(() => {
+      const card = document.getElementById('stDetails').getBoundingClientRect();
+      const all = [...document.querySelectorAll('#stDetails :is(input:not([type=file]),select,button)')].filter((e) => e.offsetParent);
+      return { out: all.filter((e) => { const r = e.getBoundingClientRect(); return r.left < card.left || r.right > card.right; }).map((e) => e.id),
+        small: all.filter((e) => (e.type === 'checkbox' ? e.closest('label') : e).getBoundingClientRect().height < 44).map((e) => e.id || e.getAttribute('aria-label')), overflow: document.documentElement.scrollWidth - innerWidth };
+    });
+    assert.deepEqual(m, { out: [], small: [], overflow: 0 }, `${width}px`);
+    await close();
+  }
 });

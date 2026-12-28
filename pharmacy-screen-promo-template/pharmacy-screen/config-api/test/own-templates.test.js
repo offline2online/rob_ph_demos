@@ -39,7 +39,7 @@ async function setup() {
     assert.equal(r.status, 201, r.message);
     return r.body;
   };
-  const dentist = await made("/api/admin/pharmacies", { storeCode: "VIC-DN-001", name: "Bayside Dental", businessType: "dentist", device: "DEVICE-1", colours });
+  const dentist = await made("/api/admin/pharmacies", { storeCode: "VIC-DN-001", name: "Bayside Dental", businessType: "dentist", colours, details: { address: "1 Bay Street", suburb: "Brighton", state: "Victoria", phone: "03 9000 0001", hours: { mon: { open: "09:00", close: "17:00" } } } });
   const pharmacy = await made("/api/admin/pharmacies", { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours });
   const clean = await made("/api/admin/services", { label: "Check-up and clean", businessType: "dentist", icon: "dentistry", headline: "Check-up and clean" });
   const vaccines = await made("/api/admin/services", { label: "Vaccinations", icon: "vaccines" });
@@ -220,13 +220,15 @@ test("Download MP4: the job carries the saved draft, which no page address names
   const s = await setup();
   const t = await s.made(s.at(), await s.full("Summer smiles"), "dentist");
   const body = { pharmacyId: s.dentist.id, templateId: t.id, orientation: "portrait" };
+  assert.equal((await s.call("POST", "/api/admin/videos", { as: "hq", body })).status, 409, "no logo yet");
+  await s.store.transaction(async (tx) => { const { id, ...rec } = await tx.get("pharmacies", s.dentist.id); tx.set("pharmacies", s.dentist.id, { ...rec, logo: { path: "l.png", url: "https://media.example/l.png", contentType: "image/png" } }); });
   assert.equal((await s.call("POST", "/api/admin/videos", { body })).status, 403, "administrators only, as for every video");
   assert.equal((await s.call("POST", "/api/admin/videos", { as: "hq", body: { ...body, templateId: "nope" } })).status, 404);
   const r = await s.call("POST", "/api/admin/videos", { as: "hq", body });
   assert.equal(r.status, 201, r.message);
   assert.ok(!("template" in r.body));
   const job = await s.store.get("videoJobs", r.body.id);
-  assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?device=DEVICE-1&orientation=portrait&capture=1");
+  assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?orientation=portrait&capture=1");
   assert.deepEqual([job.promotionName, job.template.design], ["Summer smiles", t.design]);
 });
 

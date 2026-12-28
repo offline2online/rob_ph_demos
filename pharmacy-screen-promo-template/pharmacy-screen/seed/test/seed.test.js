@@ -449,24 +449,6 @@ test("an environment seeded before the five signed-up stores: retired stores rem
   assert.deepEqual(store.dump(), before, "re-running is a no-op");
 });
 
-test("Ocean Grove's store code managed by Personalisation Hub: kept, with a warning, and the seed carries on", async () => {
-  const { svc, seed } = setup();
-  const f = loadFixtures();
-  await seed({ fixtures: beforeTheFiveStores(f) });
-  const actor = { uid: "u-admin", email: null, admin: true };
-  // A verified screen device: PH supplies the name and store code, so the API keeps them.
-  await svc.updatePharmacy(actor, ids.pharmacy("vic-mp-003"), { device: "DEVICE-OG", phFields: ["name", "storeCode"], name: "Ocean Grove Terrace Pharmacy", storeCode: "VIC-MP-003" });
-  const warnings = [];
-  const report = await seed({ log: (level, msg) => level === "warn" && warnings.push(msg) });
-  assert.equal((await svc.getPharmacy(ids.pharmacy("vic-mp-003"))).storeCode, "VIC-MP-003");
-  assert.ok(warnings.some((w) => /Ocean Grove Terrace Pharmacy keeps store code VIC-MP-003/.test(w)), warnings.join("\n"));
-  assert.ok(warnings.some((w) => /Edithvale Pharmacy not added/.test(w)), warnings.join("\n"));
-  assert.deepEqual(report.pharmacies.created, ["VIC-MP-002"]);
-  assert.equal((await svc.getPharmacy(ids.pharmacy("vic-mp-003"))).name, "Ocean Grove Terrace Pharmacy", "never overwritten with another store's details");
-  await seed({ reset: true, log: () => {} });
-  assert.equal((await svc.getPharmacy(ids.pharmacy("vic-mp-003"))).name, "Ocean Grove Terrace Pharmacy", "not even by --reset");
-});
-
 // Promo Performance history follows the store codes (review of the five signed-up stores, K1): it is keyed by store
 // code (promoTapCounts/{code}, promoTaps.storeCode, txOutbox), and the Activity log names each event from the
 // pharmacy that has its code now.

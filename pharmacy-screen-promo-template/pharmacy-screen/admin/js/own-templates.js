@@ -7,7 +7,8 @@
 //
 // info(): null for nothing to show (the master template, an unsaved location), else {pharmacyId}.
 // services(): the service library of the location's business type, grouped: [{category, services}].
-// store(): the location as the render engine reads it (js/render.js storeModel), for the list's previews.
+// store(): the location as the render engine reads it (js/render.js storeModel), for the list's previews; null for none
+//   (a required field of its settings is empty).
 // onChange(what): 'draft' when the one on the preview changed, 'effect' when a text effect or its order did (the preview
 // plays again from the start), 'open' when the form opened or closed.
 // The layouts, their text blocks and limits come from the server with the list, which decides what may be saved.
@@ -119,7 +120,7 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
     const s = n ? store() : null;
     for (const t of list) {
       drawThumb(rowOf(t.id).querySelector('.thumb'), { icon: iconOf(t), key: JSON.stringify([t.design, s && [s.name, s.suburb, s.phone, s.state, s.brand, s.logo, s.tokens], fonts]),
-        store: () => s, play: () => ownPlay(t) });
+        store: () => s, play: s && (() => ownPlay(t)) });
     }
   }
   const rowOf = (id) => $('owList').querySelector(`.ow-row[data-id="${CSS.escape(id)}"]`);
