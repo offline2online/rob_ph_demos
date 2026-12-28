@@ -624,6 +624,9 @@ test('preview: Copy experience URL with a live playback duration and its setup t
   assert.match(await page.textContent('#cpTx'), /^Copy experience URL$/);
   const total = async () => +(await page.textContent('#tlTime')).match(/ ([\d.]+)s/)[1];
   const shown = async () => +(await page.textContent('#pbSecs')).replace('s', '');
+  // The total and the playback duration are drawn together, a frame or more after a tab change: until Morning's five
+  // scenes are there, both still show Sales Promos'.
+  await page.waitForFunction(() => / 5 scenes$/.test(document.getElementById('tlTime').textContent));
   const t0 = await total();
   assert.equal(await shown(), Math.ceil(t0 + 1));
   assert.match(await page.textContent('#pbDur'), /^Playback duration: \d+s/);
