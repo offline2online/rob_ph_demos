@@ -46,7 +46,7 @@ Saving, replacing and removing the token need the admin role and are audit-logge
 | Screen file caching | `assets/` (fingerprinted scripts, stylesheets, fonts, photo): `public, max-age=31536000, immutable`; the page, `sw.js` and everything else: `no-cache` | `firebase.json`, `aws/infra/stack.js` |
 | Playback (screen) | Once through, then the last scene stays (still following the store's clock and new data) until the next campaign loads; from the first scene again when the page is loaded or shown again, or a season changes at midnight; `loop=1` loops forever. The editor's preview always loops | `pharmacy-screen/js/player.js` |
 | Public config cache | 5 s (`Cache-Control: public, max-age=5`, with an `ETag`) | `config-api/src/api.js` |
-| Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS) | `config-api/src/service.js` |
+| Upload limits | Logos PNG/WebP ≤ 2 MB; backgrounds PNG/JPEG/WebP ≤ 5 MB (≤ 4 MB on AWS); images for a location's own templates PNG/JPEG/WebP ≤ 20 MB in the editor, which sends at most 4 MB | `config-api/src/service.js`, `config-api/src/own-templates.js` |
 | Logged history day and week | The enquiries and sales logged until 28 Dec 2026 read back on Australia/Sydney calendar days (daylight saving followed); a week starts Monday 00:00; counters hold 56 days by day and everything to date | `config-api/src/promo-performance.js` |
 | Transaction API retries | Every 5 minutes while a sale logged before 28 Dec 2026 still waits: backoff 1, 2, 4 … minutes, at most an hour; recorded as failed after 30 attempts (about a day) | `config-api/src/transaction-api.js` |
 

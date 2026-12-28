@@ -33,6 +33,7 @@ const { DEFAULT_TYPE, typeIdOf, typeOf, masterFor, withTypeMasters } = require("
 const { buildScreenConfig } = require("./publish");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
 const { serviceSkuFromLabel } = require("./sku");
+const { COLLECTION: OWN_TEMPLATES, mediaPathsOf } = require("./own-templates");
 
 const notFound = (what, id) => new ApiError(404, "not-found", `${what} ${id} does not exist`);
 const conflict = (code, message) => new ApiError(409, code, message);
@@ -461,14 +462,16 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   }
 
   async function deletePharmacy(actor, id, expectedVersion) {
+    // The templates it made itself, and their images, go with it.
+    const own = await store.get(OWN_TEMPLATES, id);
     return write(actor, (cfg) => {
       const stored = cfg.pharmacies.get(id);
       if (!stored) throw notFound("Pharmacy", id);
       checkVersion(stored, expectedVersion);
       return {
-        del: [["pharmacies", id], ...scheduleSetsOf(cfg, (x) => x.pharmacyId === id)],
+        del: [["pharmacies", id], ...scheduleSetsOf(cfg, (x) => x.pharmacyId === id), ...(own ? [[OWN_TEMPLATES, id]] : [])],
         unpublish: [stored.storeCode],
-        dropMedia: mediaPaths(stored),
+        dropMedia: [...mediaPaths(stored), ...mediaPathsOf(own)],
         audit: { action: "delete", entity: "pharmacy", entityId: id, before: stored, after: null },
         result: { id, deleted: true },
       };
