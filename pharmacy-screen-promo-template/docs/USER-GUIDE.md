@@ -7,8 +7,8 @@ uses your Personalisation Hub sign-in, and signing out of Personalisation Hub cl
 - **HQ Admin users with the `ADMIN` role are administrators**: they land on [Templates](#templates), every
   template there is, and open the full editor from there: everything in this guide.
 - **Retail Admin users are store users** for their own store: they land on [their display promotions](#your-display-promotions),
-  where they make local promos and edit their own version of Morning and Afternoon. They cannot see another store, the
-  master template, head office's other templates or Settings.
+  where they make local promos, set their own location's [Business type](#business-type) and edit their own version of
+  Morning and Afternoon. They cannot see another store, the master template, head office's other templates or Settings.
 - Anyone else, or the editor's address (`https://<site>/admin/`) opened outside Personalisation Hub, sees
   "Access denied".
 
