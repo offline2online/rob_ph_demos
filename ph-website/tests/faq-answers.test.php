@@ -76,14 +76,20 @@ $tin = array( array( 'https://personalisationhub.com/industries/retail-media/', 
 $tout = faq_answers_llms( $two, $tin );
 ok( false !== strpos( $tout, "- [Pharmacy](x): y.\n- [Points?](https://personalisationhub.com/industries/pharmacy/#faq-3): Yes. It is a subscription.\n\n## Retail media\n\n- One.\n- [Steps?](" ) && false !== strpos( $tout, "\n\n## Pricing and trial\n\n- Two.\n" ) && $tout === faq_answers_llms( $tout, $tin ), 'llms.txt: each page\'s lines under its own heading, once' );
 
+$cmp  = "# PH\n\n## Comparisons\n\n- [A](x): y.\n\n## Pricing and trial\n\n- Two.\n";
+$cout = faq_answers_llms( $cmp, array( array( 'https://personalisationhub.com/onq-digital-alternative/', array( $rows[2] ), 'Comparisons' ) ) );
+ok( false !== strpos( $cout, "- [A](x): y.\n- [Points?](https://personalisationhub.com/onq-digital-alternative/#faq-3): Yes. It is a subscription.\n\n## Pricing and trial" ), 'llms.txt: a page that compares vendors has its lines under Comparisons' );
+$ext = faq_section_html( 'Q?', faq_answer_html( "Lead.\n\n- Vendor. It does this. Source: [Vendor](https://example.com/a).\n\n- Other. That." ), 2 );
+ok( 1 === preg_match( '#<li><strong>Vendor\.</strong> It does this\. Source: <a href="https://example\.com/a"[^>]*>Vendor</a>\.</li>#', $ext ), 'section: a point shows its source as a link' );
+
 /* Wiring */
 $main = (string) file_get_contents( $dir . '/main.php' );
 ok( strpos( $main, "'/faq-entries.php'" ) < strpos( $main, "'/faq-answers.php'" ) && false !== strpos( $main, "require_once __DIR__ . '/faq-answers.php';" ), 'main.php loads it after faq-entries.php' );
 ok( ! preg_match( '/wp_insert_post|wp_update_post|update_post_meta|wp_delete_post/', $src ), 'it never writes a post' );
 ok( ! preg_match( '/add_filter\(\s*\'the_content\'/', $src ) && false !== strpos( $src, 'ind_answers_doc_id( $content )' ), 'it fills the page\'s own Elementor document only' );
 ok( ! preg_match( '/US\$|\bCPM\b|OpenRTB|per cent|\d+%\s+of/i', $src ), 'no answer text, price or figure in the snippet: it all comes from the question bank' );
-ok( array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270, '/industries/grocery/' => 9986, '/industries/convenience/' => 9845 ) === FAQ_ANSWERS_PAGES, 'the six owner pages' );
-ok( array( '/industries/pharmacy/' => 'Industries', '/industries/grocery/' => 'Industries', '/industries/convenience/' => 'Industries' ) === FAQ_ANSWERS_HEADINGS && 1 === substr_count( (string) require $dir . '/llms.php', "\n## Industries\n" ), 'the pharmacy, grocery and convenience pages\' lines go under Industries, which llms.php has once' );
+ok( array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270, '/industries/grocery/' => 9986, '/industries/convenience/' => 9845, '/onq-digital-alternative/' => 11200, '/best-digital-signage-software-for-retail/' => 11929 ) === FAQ_ANSWERS_PAGES, 'the eight owner pages' );
+ok( array( '/industries/pharmacy/' => 'Industries', '/industries/grocery/' => 'Industries', '/industries/convenience/' => 'Industries', '/onq-digital-alternative/' => 'Comparisons', '/best-digital-signage-software-for-retail/' => 'Comparisons' ) === FAQ_ANSWERS_HEADINGS && 1 === substr_count( (string) require $dir . '/llms.php', "\n## Industries\n" ), 'the pharmacy, grocery and convenience pages\' lines go under Industries, which llms.php has once' );
 ok( false !== strpos( $src, "add_action( 'elementor/query/' . FAQ_QUERY_ID, \$faq_answers_skip, 20 )" ) && false !== strpos( $src, '}, 98 );' ), 'the loop skips the sections on both of its query routes' );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/faq-answers-glue.php' ) . ' 2>&1', $gl_out, $gl_rc );
 ok( 0 === $gl_rc, 'the WordPress side (faq-answers-glue.php): ' . implode( ' ', $gl_out ) );

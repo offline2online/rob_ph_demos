@@ -12,6 +12,8 @@
 //      template, hidden by CSS until the page has a published question. A preview shows the proposed questions as text.
 //   3. /fusion-signage-alternative/ and /engagis-alternative/: one line linking the four pages, before the closing button. The link on
 //      /digital-signage/ is in signage-answers.php and is applied by tools/signage-answers-pages.mjs.
+//   4. The guide has the empty container for answer-first sections (answer-sections.mjs, PAGES) straight before its questions. This tool
+//      rebuilds the page whole, so it builds the container in: `apply` keeps it and `check` expects it (ticket answer-engine-fixes-2026-12-28).
 //
 //   plan                              what would change (reads only)
 //   factcheck                         the statements about other vendors that a fact check in another run must pass before `apply`
@@ -29,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { esc, visibleText, longDate } from './onq-comparison-pages.mjs';
 import { SECTION_TITLE } from './faq-entries.mjs';
 import { altTableHtml, headToHeadHtml, sourceHtml, faqPreviewHtml, withStaticFaq, withEnd, factCheckProblems } from './alternatives-pages.mjs';
+import { PAGES as ANSWER_PAGES, pageEdit } from './answer-sections.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SITE = 'https://personalisationhub.com';
@@ -55,7 +58,8 @@ export const questionsOf = (p) => QUESTIONS.filter((q) => q.ownerPath === p).sor
 
 /**
  * One page's Elementor data on the template page's data (container settings, button, table and FAQ styles). index: 0-3, for its fixed element
- * ids. faq: {sectionId} embeds the FAQ section template; {preview: true} shows the proposed questions as text. Returns {data, problems}.
+ * ids. faq: {sectionId} embeds the FAQ section template; {preview: true} shows the proposed questions as text. A page that answer-sections.mjs
+ * lists gets its answer container from there, except in a preview. Returns {data, problems}.
  */
 export function buildPage(templateData, c, labels, index, { updated, faq }) {
   const box = templateData && templateData[0];
@@ -93,7 +97,11 @@ export function buildPage(templateData, c, labels, index, { updated, faq }) {
   els.push(w('html', { html: `<p class="ph-cmp-also">Also compare: ${c.also.map(link).join(', ')}</p><p class="ph-cmp-also">Read more: ${c.more.map(link).join(', ')}</p>` }));
   els.push(cta());
   const main = { id: root, elType: 'container', settings: clone(box.settings), elements: els, isInner: false };
-  return { data: [main, withEnd(main, updatedHtml(updated), id(), id())], problems };
+  const data = [main, withEnd(main, updatedHtml(updated), id(), id())];
+  const answers = ANSWER_PAGES.find((x) => x.path === c.path);
+  if (!answers || faq.preview) return { data, problems }; // a preview shows its questions as text: nothing would fill the container
+  const r = pageEdit(answers, data);
+  return r.problems.length ? { data: null, problems: r.problems } : { data: r.data, problems };
 }
 
 /** The Fusion Signage or Engagis page with the line that links the four pages, before its closing button. Idempotent; nothing else changes. */

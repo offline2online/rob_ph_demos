@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Answer-first sections from the question bank (22 Dec 2026, ticket LfaRMA7R22tpixAwyTDK): the empty Elementor container with CSS ID
 // ph-answers on /industries/retail-media/ (9971), /white-label-retail-media-platform/ (3266), /industries/pharmacy/ (9893), the 2027
-// guide /best-retail-media-platforms/ (11270, scheduled for 1 January 2027), /industries/grocery/ (9986) and /industries/convenience/ (9845),
-// straight before the page's FAQ.
+// guide /best-retail-media-platforms/ (11270, scheduled for 1 January 2027), /industries/grocery/ (9986), /industries/convenience/ (9845),
+// /onq-digital-alternative/ (11200) and /best-digital-signage-software-for-retail/ (11929), straight before the page's FAQ.
 // snippets/ph-industry-enhancements/faq-answers.php fills it from the page's published question bank entries that are written as a direct
 // answer plus steps. ph-website/README.md -> "Answer-first sections from the question bank: retail media capability answers".
 //
@@ -34,7 +34,7 @@ export const MOUNT_ID = 'ph-answers';
 /**
  * `embed`: the FAQ list's Template widget on the page (faq-migration.mjs idsFor()); the container goes before the band that holds it.
  * `inside`: the page is one container (the guide), so the mount goes inside it, straight before the FAQ's own elements: `before` is its
- * "Questions" heading until the FAQ moves to the question bank, `embed` after that.
+ * "Questions" heading until the FAQ moves to the question bank, `embed` after that. A page built with the FAQ list has no `before`.
  */
 export const PAGES = [
   { pageId: 9971, path: '/industries/retail-media/', name: 'Retail Media', embed: 'f0b219971', mount: 'a1f0c001' },
@@ -43,6 +43,8 @@ export const PAGES = [
   { pageId: 11270, path: '/best-retail-media-platforms/', name: 'Best retail media platforms (2027 guide)', embed: 'f0b2111270', before: 'b7d0a17', inside: true, mount: 'a1f0c004' },
   { pageId: 9986, path: '/industries/grocery/', name: 'Grocery & Supermarkets', embed: 'f0b219986', mount: 'a1f0c005' },
   { pageId: 9845, path: '/industries/convenience/', name: 'Fuel & Convenience', embed: 'f0b219845', mount: 'a1f0c006' },
+  { pageId: 11200, path: '/onq-digital-alternative/', name: 'onQ Digital alternatives', embed: 'f0b2111200', inside: true, mount: 'a1f0c007' },
+  { pageId: 11929, path: '/best-digital-signage-software-for-retail/', name: 'Best digital signage software for retail', embed: 'e2b4015', inside: true, mount: 'a1f0c008' }, // the tool that built it gave the widget its id
 ];
 
 export const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -83,8 +85,8 @@ export function pageEdit(pg, data) {
   const at = pg.inside ? -1 : out.findIndex((e) => holds(e, pg.embed));
   if (pg.inside) {
     const spots = [];
-    walk([{ elements: out }], (e) => (e.elements || []).forEach((x, i) => [pg.before, pg.embed].includes(x.id) && spots.push([e.elements, i])));
-    if (spots.length !== 1) return { data: out, changes: [], problems: [`expected one FAQ (${pg.before} or ${pg.embed}) on the page, found ${spots.length}`] };
+    walk([{ elements: out }], (e) => (e.elements || []).forEach((x, i) => [pg.before, pg.embed].filter(Boolean).includes(x.id) && spots.push([e.elements, i])));
+    if (spots.length !== 1) return { data: out, changes: [], problems: [`expected one FAQ (${[pg.before, pg.embed].filter(Boolean).join(' or ')}) on the page, found ${spots.length}`] };
     const [els, i] = spots[0];
     els.splice(i, 0, mountElement(pg.mount));
     return { data: out, changes: [`add the empty container #${MOUNT_ID} (${pg.mount}) before ${els[i + 1].id}`], problems: [] };
@@ -144,7 +146,9 @@ export function checkPage(html, entries, expect = []) {
   if (!same(secs, want.filter(isSection).map((e) => text(e.question)))) problems.push(`the sections are not the entries with steps: ${JSON.stringify(secs)}`);
   if (!same(loop, want.filter((e) => !isSection(e)).map((e) => text(e.question)))) problems.push(`the FAQ list is not the other ${want.filter((e) => !isSection(e)).length} entries in order (${loop.length} shown)`);
   const fp = faqPages(html);
-  if (fp.length !== 1) problems.push(`${fp.length} FAQPage blocks (exactly one expected)`);
+  if (!want.length) {
+    if (fp.length) problems.push(`${fp.length} FAQPage blocks on a page with no published question`);
+  } else if (fp.length !== 1) problems.push(`${fp.length} FAQPage blocks (exactly one expected)`);
   else if (!same(fp[0].questions.map(([q, a]) => [plain(q).trim(), plain(a).trim()]), want.map((e) => [text(e.question), answerText(e.answer_html)]))) problems.push('the FAQPage does not equal the published entries');
   for (const id of expect) {
     const e = want.find((w) => w.bank_id === id);
