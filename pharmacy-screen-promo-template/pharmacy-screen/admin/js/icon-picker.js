@@ -19,7 +19,7 @@ export function openPicker(btn, current, onPick) {
   const draw = (q) => {
     q = q.trim().toLowerCase().replace(/\s+/g, '_');
     const all = q ? ICONS.filter((n) => n.includes(q)) : ICONS, sug = q ? SUGGESTED.filter((n) => n.includes(q)) : SUGGESTED;
-    $('icpList').innerHTML = (sug.length ? `<div class="icp-grp">Suggested</div><div class="icp-grid">${sug.map(cell).join('')}</div>` : '') +
+    $('icpList').innerHTML = (sug.length ? `<div class="icp-grp">Pharmacy</div><div class="icp-grid">${sug.map(cell).join('')}</div>` : '') +
       (all.length ? `<div class="icp-grp">All icons · ${all.length.toLocaleString()}</div><div class="icp-grid">${all.map(cell).join('')}</div>` : '<div class="hint">No icons match. Try another word.</div>');
   };
   draw('');

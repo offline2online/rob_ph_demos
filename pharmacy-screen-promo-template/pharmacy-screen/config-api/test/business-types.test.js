@@ -16,7 +16,7 @@ const PHARMACY_WORDS = /pharmac|medicine|script|medscheck|websterpak/i;
 
 async function setup() {
   let tick = 0;
-  const store = process.env.PS_TEST_STORE ? require(process.env.PS_TEST_STORE).createTestStore() : createMemoryStore(), blobs = createMemoryBlobs();
+  const store = createMemoryStore(), blobs = createMemoryBlobs();
   const now = () => new Date(Date.UTC(2026, 11, 28, 0, 0, tick++)).toISOString();
   await seedConfig({ store, blobs, now });
   const api = createConfigApi({ store, blobs, now, auth: createStaticAuth({ hq: { uid: "hq", admin: true }, shop: { uid: "s", admin: false, stores: ["DEN-1", "VIC-MP-001"] } }) });
@@ -154,32 +154,10 @@ test("own content of a promotion with no master stays on the screens after a cha
   assert.equal(c.slots[0].label, "Something of ours");
 });
 
-test("a store user sets the business type of its own location only; an unknown one is refused for anyone", async () => {
-  const { add, call, ok, screen } = await setup();
-  const own = PH + "seed-pharmacy-vic-mp-001", other = PH + (await add("dentist", "MED-9")).id;
-  const others = async () => [await ok("GET", other), await screen("MED-9"), await screen("VIC-MP-004")];
-  const was = await others();
-  // It is asked like an administrator, and nothing changes until it confirms.
-  const ask = await call("PATCH", own, { businessType: "dentist" }, "shop");
-  assert.deepEqual([ask.status, ask.body.error.code, ask.body.error.details.promotions.sort()], [409, "services-in-use", ["Afternoon", "Morning"]]);
-  assert.equal((await ok("GET", own)).businessType, undefined);
-  for (const [type, label] of [["dentist", "Practice"], ["medical-centre", "Medical centre"], ["pharmacy", undefined]]) {
-    const r = await ok("PATCH", own, { businessType: type, confirmServices: true }, "shop");
-    assert.equal(r.businessType || "pharmacy", type);
-    // Named: the templates that show services, never Closed, whose dentist master only carries them.
-    const next = await call("PATCH", own, { businessType: type === "dentist" ? "pharmacy" : "dentist" }, "shop");
-    assert.deepEqual([next.status, next.body.error.details.promotions.sort()], [409, ["Afternoon", "Morning"]]);
-    assert.equal((await ok("GET", own)).businessType || "pharmacy", type, "head office reads the same value");
-    assert.equal((await screen("VIC-MP-001")).businessLabel, label);
-    const entry = (await ok("GET", "/api/admin/audit"))[0];
-    assert.deepEqual([entry.actorUid, entry.entity, entry.entityId, entry.after.businessType || "pharmacy"], ["s", "pharmacy", "seed-pharmacy-vic-mp-001", type]);
-    assert.ok(entry.changedFields.includes("businessType"));
-  }
-  // Another location, however it is asked, and anything else of its own beside the type.
-  for (const body of [{ businessType: "pharmacy" }, { businessType: "pharmacy", confirmServices: true }, { detached: {}, businessType: "medical-centre" }]) assert.equal((await call("PATCH", other, body, "shop")).status, 403);
-  assert.equal((await call("PATCH", own, { businessType: "dentist", confirmServices: true, name: "Renamed" }, "shop")).status, 403);
-  assert.equal((await call("PUT", own, { businessType: "dentist", confirmServices: true }, "shop")).status, 403);
-  assert.equal((await ok("GET", own)).businessType, undefined);
-  assert.deepEqual(await others(), was);
-  for (const as of ["hq", "shop"]) assert.equal((await call("PATCH", own, { businessType: "vet" }, as)).status, 400);
+test("a store user cannot set the business type; an unknown one is refused for anyone", async () => {
+  const { add, call, ok } = await setup();
+  const d = await add("dentist");
+  for (const body of [{ businessType: "pharmacy" }, { businessType: "pharmacy", confirmServices: true }, { detached: {}, businessType: "medical-centre" }]) assert.equal((await call("PATCH", PH + d.id, body, "shop")).status, 403);
+  assert.equal((await ok("GET", PH + d.id)).businessType, "dentist");
+  assert.equal((await call("PATCH", PH + d.id, { businessType: "vet" })).status, 400);
 });

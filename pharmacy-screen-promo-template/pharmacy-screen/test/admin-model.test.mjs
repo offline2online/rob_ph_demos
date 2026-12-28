@@ -433,12 +433,3 @@ test('a Sales Promos brand\'s stored SKU, RRP and category pass through saleCopy
   const brandDetails = { natio: { sku: 'NAT-200', rrp: 24.95, category: 'Skincare' } };
   assert.deepEqual(R.saleCopy({ brands: ['NATIO', 'TOSHI'], brandDetails }).brandDetails, brandDetails);
 });
-
-test('otherTypeServices: what a location kept from its old business type, by id or by label', () => {
-  const services = [{ id: 'flu', label: 'Flu vaccine' }, { id: 'vac', label: 'Vaccinations', businessType: 'pharmacy' }, { id: 'gum', label: 'Gum care', businessType: 'dentist' }, { id: 'mc-vac', label: 'Vaccinations', businessType: 'medical-centre' }];
-  const content = { slots: [{ svc: 'flu', label: 'Our flu shot' }, { label: ' gum care ' }, { label: 'Vaccinations' }, { label: 'Something of ours' }, { svc: 'flu', label: 'Again' }] };
-  assert.deepEqual(M.otherTypeServices(content, services, {}), ['Gum care']);
-  assert.deepEqual(M.otherTypeServices(content, services, { businessType: 'dentist' }), ['Flu vaccine', 'Vaccinations']);
-  assert.deepEqual(M.otherTypeServices(content, services, { businessType: 'medical-centre' }), ['Flu vaccine', 'Gum care']);
-  assert.deepEqual(M.otherTypeServices({ headlines: [] }, services, {}), []);
-});

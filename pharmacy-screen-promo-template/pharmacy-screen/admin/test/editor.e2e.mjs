@@ -1889,7 +1889,7 @@ test('Business type: changing it asks first while its services are in use, and k
   await ctx.close();
 });
 
-test('Business type: each type has its own master template', async () => {
+test('Business type: each type has its own master template; a store user has no Business type and the server refuses one', async () => {
   const { ctx, page, errors } = await open();
   await pickPh(page, '__master:medical-centre');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.businessType === 'medical-centre');
@@ -1908,6 +1908,8 @@ test('Business type: each type has its own master template', async () => {
   assert.notEqual(sale.master.sale.brands[0], 'ONLY MEDICAL');
   assert.deepEqual(errors, []);
   await ctx.close();
+  const store = await api('PATCH', '/api/admin/pharmacies/seed-pharmacy-vic-mp-004', { token: 'dev-store', body: { businessType: 'dentist' } });
+  assert.equal(store.status, 403);
 });
 
 test('Sales Promos has no SKU, RRP or category inputs; the ones stored before are kept when the copy is edited', async () => {

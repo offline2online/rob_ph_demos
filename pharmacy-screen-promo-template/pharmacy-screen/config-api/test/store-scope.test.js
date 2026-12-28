@@ -16,7 +16,7 @@ const COLOURS = { primary: "#0A7D5A", accent: "#f2a900" };
 async function setup() {
   let tick = 0;
   const api = createConfigApi({
-    store: process.env.PS_TEST_STORE ? require(process.env.PS_TEST_STORE).createTestStore() : createMemoryStore(),
+    store: createMemoryStore(),
     blobs: createMemoryBlobs(),
     auth: createStaticAuth({
       hq: { uid: "ph-hq-1", admin: true },

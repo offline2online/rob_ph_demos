@@ -71,7 +71,7 @@ it opens on **Templates** (every template, its campaign URL and Edit) since 28 D
 | PH session | Editor role | May do |
 |---|---|---|
 | HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **Templates**: every template, and the Local promo campaign, with its campaign URL to copy, New template, Duplicate and Delete. A card opens the editor (the master templates and all pharmacies) and **Settings** the rest (**← Templates** comes back). With `?store=<code>`, lands on that one store's own page, as the store sees it |
-| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | That store's page only: make, order, switch and delete its own local promos; set its own business type; edit its own version of Morning and Afternoon, or go back to the HQ default. Nothing else: not head office's other templates, not the master, not another store, not pharmacy details, logo, tokens or Settings (`403` from the server) |
+| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | That store's page only: make, order, switch and delete its own local promos; edit its own version of Morning and Afternoon, or go back to the HQ default. Nothing else: not head office's other templates, not the master, not another store, not pharmacy details, logo, tokens or Settings (`403` from the server) |
 | Anything else, no session, or opened outside PH | None | "Access denied" |
 
 A store code in the URL that is not the user's own store shows "Access denied"; the server would refuse it in any

@@ -322,9 +322,7 @@ below, which stays Pharmacy's; a type with none saved uses its starting master f
 return every type's filled in. Send one type to change it, or `null` for it to go back to its starting master. The
 location's sections resolve against its type's master. A change of `businessType` answers 409 `services-in-use`
 (`details: {services, promotions}`) while the old type's services are on its screens, until sent with
-`"confirmServices": true`. An administrator may change any location's; a store user its own location's, on the same
-`PATCH /api/admin/pharmacies/{id}` (403 for another location, or with any other detail in the body). Either is in the
-audit log (`changedFields: ["businessType", …]`, with who and the values before and after). Content sent with a newly added slot whose `svc` is another type's service answers 400.
+`"confirmServices": true`; content sent with a newly added slot whose `svc` is another type's service answers 400.
 The published screen config carries `"businessLabel"` ("Practice", "Medical centre") for these types only, used for
 the logo placeholder. All dentist and medical centre copy needs advertising review before go-live (AHPRA, TGA).
 

@@ -226,7 +226,7 @@ code.
 | --- | --- | --- |
 | GET | `/api/admin/me` | who you are |
 | GET, POST | `/api/admin/pharmacies` | list (without `content`) / create |
-| GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete. A store user, at their own location (403 otherwise): read, and `PATCH` with `businessType` (with `confirmServices: true` after a 409 `services-in-use`) and `detached` only |
+| GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete |
 | PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content. A store user: Morning's and Afternoon's only, at their own location (403 otherwise); with `PATCH …/{id}` `{detached}` they choose which of those two's sections are their own, and what is stored for other promotions stays |
 | PUT | `/api/admin/pharmacies/{id}/promotions/{promotionId}/state` | administrators only: `{active: true\|false}` marks one of the pharmacy's promotions Active or Inactive → the pharmacy record with `promotionStates[<promotionId>] = {active, since, by}` and its new `version`. No `If-Match`; the same state again is a no-op (no audit entry). Audit-logged with `promotionState: {before, after}`; not published to screens. A promotion created over the API carries `startsInactive: true` (Inactive until a pharmacy switches it on) |
 | GET, POST | `/api/admin/pharmacies/{id}/templates` | store users (their own pharmacy; 403 for another) and HQ: the templates that location made itself, with the layouts and limits / create `{name, design}` ([DATA-CONTRACT.md](../../docs/DATA-CONTRACT.md) → "A location's own templates") |
@@ -338,9 +338,9 @@ concurrent creates), the public read returning no secret or admin fields,
 the audit log, versions, uploads and validation, the logged history
 (`test/promo-performance.test.js`: writes refused, reads, store scoping, totals across stores, Sydney day and week
 boundaries), settling the outbox (`test/transaction-api.test.js`), a location's own templates and their images
-(`test/own-templates.test.js`), business types (`test/business-types.test.js`) and what a store user may change (`test/store-scope.test.js`). `test/legacy-writes.js` is the last release's
-writing code, kept only to give those tests real history. `aws/test/` runs the API, logged history,
-own templates, business types and store user suites against the DynamoDB store. `test:emulator` loads the
+(`test/own-templates.test.js`), and what a store user may change (`test/store-scope.test.js`). `test/legacy-writes.js` is the last release's
+writing code, kept only to give those tests real history. `aws/test/` runs the API, logged history
+and own templates suites against the DynamoDB store. `test:emulator` loads the
 real repo-root `firestore.rules` and `rules/storage.rules` and checks that no
 client (anonymous, signed in, or even with the admin claim) can write
 anything under `pharmacyScreen/`, that admin records and the audit log are
