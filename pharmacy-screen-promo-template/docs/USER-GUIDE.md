@@ -418,7 +418,10 @@ other store sees them. They are **drafts**: saving one does not put it on a scre
    zoom, or use the arrow keys to choose the part that shows. With only one, the other way up shows it whole over a blurred
    background. Images are never stretched.
 4. **Text** is plain. **+ Add token** puts in the suburb, store name, phone number and so on. Long text shrinks to fit.
-5. **Save draft**. **Cancel** puts back what was last saved; leaving with unsaved changes asks first, and so
+5. **Effects**: under each text, pick how it comes on: **None**, **Fade**, **Slide in**, **Pop** or **Typewriter**, and its
+   **Order** (First, Second…). The timing is worked out for you: all the text is on screen within 3 seconds and stays. Text with
+   None is there from the start. The preview plays again when you change one; **Replay** under it plays it once more.
+6. **Save draft**. **Cancel** puts back what was last saved; leaving with unsaved changes asks first, and so
    do Add location, a Business type change, Reset and Delete in Settings.
 
 Under the three dots on a template: **Edit**, **Rename**, **Duplicate** and **Delete** (asks first; it can't be undone). A
