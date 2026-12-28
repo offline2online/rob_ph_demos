@@ -10,7 +10,6 @@ import { DAYS, parseOpeningHours, parseSpecialHours, storeNow, storeDate, storeC
 import { esc, rich, fill, timeTokens, fillTemplate, applyStoreName, cleanTokens, applyTokens, DATA_TOKENS } from './tokens.js';
 import { geom, ptsPath, ptsClip, fitText, fitOccasion, fitSale } from './fit-text.js';
 import { OCCASION_DESIGNS, OCCASION_CSS } from './occasions.js';
-import { OWN_SECONDS, renderOwn } from './own-templates.js';
 
 // ---------- seasonal (internally "occasions") ----------
 // The "Seasonal" promotion (promo=occasions, the ID kept so existing campaign URLs keep working) plays one of six
@@ -541,8 +540,6 @@ export function fallbackPlay(store, play) {
 /** The scenes of a promotion and their durations in seconds. */
 export function sequence(play) {
   const d = play.content;
-  // A template the location made itself (js/own-templates.js): one picture, always the same length.
-  if (play.base === 'own') return [{ k: 'own', t: OWN_SECONDS }];
   if (play.base === 'hours') {
     // Each headline's seconds (headlineDurs[i]), else the defaults (2.7 + 2.7 + 2.6 for three).
     const n = (d.headlines || []).length || 1, def = defaultHeadlineSeconds(n), durs = Array.isArray(d.headlineDurs) ? d.headlineDurs : [];
@@ -559,7 +556,6 @@ export function sequence(play) {
 export function sceneName(play, i) {
   const s = sequence(play)[i];
   if (!s) return '';
-  if (play.base === 'own') return 'Template';
   if (play.base === 'hours') return 'Headline ' + (i + 1);
   if (play.base === 'occasion') return 'Beat ' + (i + 1);
   if (play.base === 'sale') return s.k === 'brands' ? 'The brands' : 'The offer';
@@ -671,7 +667,6 @@ export function renderScene(el, opts) {
   const { store, play } = opts;
   if (play.base === 'occasion') return renderOccasion(el, opts);
   if (play.base === 'sale') return renderSale(el, opts);
-  if (play.base === 'own') return renderOwn(el, opts, { boost, tileTop, safeUrl, storeStateFor });
   const land = opts.orientation === 'landscape';
   const hours = play.base === 'hours';
   const seq = sequence(play);
