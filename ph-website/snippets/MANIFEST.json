@@ -133,7 +133,7 @@
         "faq-entries.php": true,
         "signage-answers.php": true,
         "omni-platforms.php": true,
-        "faq-answers.php": true,
+        "faq-answers.php": false,
         "alternatives.php": true,
         "security-claim.php": true,
         "signage-platforms.php": true,
@@ -209,8 +209,10 @@
       },
       {
         "name": "faq-answers.php",
-        "bytes": 12075,
-        "sha256": "f2fa74d60f09983f222dcdf3df6432e8b22afaa6e7db9dcfc49ce3b2a9ada331"
+        "bytes": 12330,
+        "sha256": "3dadfe137477fcc8b165240abd017b536f22a9418a7927d248887fe9dc170e21",
+        "liveBytes": 12075,
+        "liveSha256": "f2fa74d60f09983f222dcdf3df6432e8b22afaa6e7db9dcfc49ce3b2a9ada331"
       },
       {
         "name": "faq-entries.php",
