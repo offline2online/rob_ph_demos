@@ -463,3 +463,43 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .sc-dlg .bad{border-color:var(--err)}
 .sc-dlg .grid2[hidden]{display:none}
 @container (min-width:320px){.sc-dlg .grid2:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Your templates (own-templates.js): the list, the layout picker, and the form with its crop frames and save bar. */
+.ow-row{display:flex;align-items:center;gap:12px;padding:0 4px 0 12px;min-height:52px;min-width:0}
+.ow-row+.ow-row{border-top:1px solid var(--divider)}
+.ow-open{flex:1 1 0;min-width:0;min-height:44px;justify-content:flex-start;border:0;background:none;padding:0;font-weight:500}
+.ow-open .ms{color:var(--muted);flex:none}
+.ow-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ow-row>.hint{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ow-row>.pill{flex:none}
+.ow-row .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
+@container edcol (max-width:520px){.ow-row>.hint{display:none}}
+.ow-layout{justify-content:flex-start;text-align:left;gap:12px;min-height:60px;padding:8px 12px;border-radius:8px}
+.ow-layout>.ms{font-size:24px;color:var(--primary);flex:none}
+.ow-layout .svct span{white-space:normal}
+.ow-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#ownForm .req{color:var(--err);font-style:normal}
+#ownForm .slot-h .infowrap{position:static}
+#ownForm .slot{position:relative}
+#ownForm .slot-h .infotip{left:12px;right:auto;top:40px;bottom:auto;max-width:min(360px,calc(100% - 24px));font-weight:400;white-space:normal}
+.ow-sides{display:grid;grid-template-columns:minmax(0,9fr) minmax(0,16fr);gap:12px 16px;align-items:start}
+@container edcol (max-width:420px){.ow-sides{grid-template-columns:minmax(0,1fr)}}
+.ow-side{display:grid;gap:8px;min-width:0}
+.ow-sh{display:flex;align-items:center;gap:4px}
+.ow-sh .ms{font-size:16px}
+.ow-crop{position:relative;overflow:hidden;width:100%;max-width:360px;border-radius:6px;background:var(--bg);border:1px solid var(--border);cursor:grab;touch-action:none}
+.ow-crop:active{cursor:grabbing}
+.ow-crop:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.ow-crop img{position:absolute;max-width:none;pointer-events:none;user-select:none}
+.ow-crop.none{display:grid;place-items:center;border-style:dashed;cursor:default;touch-action:auto;text-align:center;padding:8px;font-size:12px;color:var(--muted)}
+.ow-zoom{display:flex;align-items:center;gap:6px;max-width:360px;color:var(--muted)}
+.ow-zoom input{appearance:none;-webkit-appearance:none;padding:0;border:0;min-height:32px;min-width:0;cursor:pointer;background:linear-gradient(var(--border),var(--border)) center/100% 4px no-repeat}
+.ow-zoom input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border-radius:50%;background:var(--primary);border:0}
+.ow-zoom input::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--primary);border:0}
+.ow-acts{display:flex;flex-wrap:wrap;gap:4px}
+.ow-bar{position:sticky;bottom:0;z-index:5;display:flex;align-items:center;gap:8px;flex-wrap:wrap;background:var(--bg);border-top:1px solid var(--divider);padding:12px 0;margin-bottom:-16px}
+.ow-bar #owfState{flex:1 1 auto}
+.ow-bar #owfState.warn{color:var(--warn)}
+.ow-bar #owfErr{flex:1 1 100%;order:-1}
+/* the save bar never covers the field being typed in */
+#ownForm input,#ownForm select{scroll-margin-bottom:80px}
+#ownForm,#ownCard[hidden]+#ownForm[hidden]+.card{margin-top:0}
