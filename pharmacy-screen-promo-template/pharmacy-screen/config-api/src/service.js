@@ -223,16 +223,17 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   // ── store users ────────────────────────────────────────────────────────
   // A store user (actor.admin false, actor.stores = their store codes, from a
   // Personalisation Hub Retail Admin session) sees and edits only the
-  // pharmacies with one of those codes, and changes only their own version of
-  // Morning and Afternoon: its content, and which of its sections are detached
-  // from the master. (Their local promos: src/own-templates.js.)
+  // pharmacies with one of those codes, and changes only its business type
+  // (item 45) and their own version of Morning and Afternoon: its content, and
+  // which of its sections are detached from the master. (Their local promos:
+  // src/own-templates.js.)
   // No actor (the seed, internal calls) and admins are not narrowed.
   const narrowed = (actor) => !!actor && actor.admin !== true;
   function assertOwnPharmacy(actor, rec) {
     if (!narrowed(actor)) return;
     if (!rec || !(actor.stores || []).includes(rec.storeCode)) throw new ApiError(403, "forbidden", "This pharmacy is not one of yours");
   }
-  const STORE_USER_FIELDS = new Set(["detached"]);
+  const STORE_USER_FIELDS = new Set(["detached", "businessType"]);
   const STORE_USER_PROMO_IDS = new Set(["morning", "afternoon"]);
   const storeMayEdit = (promotion) => Boolean(promotion) && STORE_USER_PROMO_IDS.has(promotion.promoId);
   const notYours = () => new ApiError(403, "forbidden", "Only Morning and Afternoon can be changed for your location. Head office manages the other templates.");
@@ -289,12 +290,15 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   const mastersOf = (cfg, typeId) => [...cfg.promotions.values()].map((p) => masterFor(p, typeId));
 
   // The library services of type `typeId` that `rec`'s screens show, and the promotions showing them. A slot is a
-  // service by its id or, typed by hand or seeded without one, by its label.
+  // service by its id or, typed by hand or seeded without one, by its label. Only a promotion-scenes design draws its
+  // slots: the master of another (Closed) may carry some that no screen shows.
   function servicesInUse(cfg, rec, typeId) {
     const names = new Set(), promotions = new Set();
     const key = (v) => String(v || "").trim().toLowerCase();
     const library = [...cfg.services.values()].filter((s) => typeIdOf(s) === typeId);
     for (const p of cfg.promotions.values()) {
+      const { kind } = cfg.templates.get(p.templateId) || BUILTIN_BY_ID.get(p.templateId) || {};
+      if (kind && kind !== "promotion-scenes") continue;
       const plays = effectiveContent(masterFor(p, typeId), (rec.content || {})[p.id], (rec.detached || {})[p.id]);
       for (const x of slotsOf(plays)) {
         const s = library.find((v) => (x.svc ? v.id === x.svc : key(v.label) === key(x.label)));
