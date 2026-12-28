@@ -30,10 +30,10 @@ const { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, SALE_TEMPLAT
 const { ownSeasonal, seasonOfPromotion } = require("./seasonal");
 const { SECTIONS, effectiveContent } = require("./inherit");
 const { DEFAULT_TYPE, typeIdOf, typeOf, masterFor, withTypeMasters } = require("./business-types");
-const { buildScreenConfig } = require("./publish");
+const { buildScreenConfig, OWN_PROMO_ID } = require("./publish");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
 const { serviceSkuFromLabel } = require("./sku");
-const { COLLECTION: OWN_TEMPLATES, mediaPathsOf } = require("./own-templates");
+const { COLLECTION: OWN_TEMPLATES, LAUNCHES: OWN_LAUNCHES, mediaPathsOf } = require("./own-templates");
 
 const notFound = (what, id) => new ApiError(404, "not-found", `${what} ${id} does not exist`);
 const conflict = (code, message) => new ApiError(409, code, message);
@@ -114,16 +114,19 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   //     audit: { action, entity, entityId, before, after, extra },
   //     result, republish: "all" | [pharmacyIds], unpublish: [storeCodes],
   //     dropMedia: [paths that may now be unreferenced] }
-  async function write(actor, mutate, { services = false } = {}) {
+  // Options: services reads the service library too; ownTemplatesOf reads that pharmacy's own templates (cfg.ownTemplates).
+  async function write(actor, mutate, { services = false, ownTemplatesOf = null } = {}) {
     const at = now();
     let orphaned = [];
     const result = await store.transaction(async (tx) => {
-      const [pharmacies, promotions, templates, serviceRows, scheduleSets] = await Promise.all([
+      const [pharmacies, promotions, templates, serviceRows, scheduleSets, ownLaunches, ownTemplates] = await Promise.all([
         tx.list("pharmacies"),
         tx.list("promotions"),
         tx.list("templates"),
         services ? tx.list("services") : Promise.resolve([]),
         tx.list("scheduleSets"),
+        tx.list(OWN_LAUNCHES),
+        ownTemplatesOf ? tx.get(OWN_TEMPLATES, ownTemplatesOf) : Promise.resolve(null),
       ]);
       const cfg = {
         pharmacies: new Map(pharmacies.map((r) => [r.id, r])),
@@ -131,6 +134,8 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         templates: new Map(templates.map((r) => [r.id, r])),
         services: new Map(serviceRows.map((r) => [r.id, r])),
         scheduleSets: new Map(scheduleSets.map((r) => [r.id, r])),
+        ownLaunches: new Map(ownLaunches.map((r) => [r.id, r])),
+        ownTemplates,
         at,
       };
       // Seasonal content is each pharmacy's own (src/seasonal.js): before the
@@ -155,6 +160,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         promotions: new Map(cfg.promotions),
         templates: new Map(cfg.templates),
         scheduleSets: new Map(cfg.scheduleSets),
+        ownLaunches: new Map(cfg.ownLaunches),
       };
       for (const [c, id, rec] of sets) if (next[c]) next[c].set(id, { ...rec, id });
       for (const [c, id] of dels) if (next[c]) next[c].delete(id);
@@ -186,7 +192,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       const allSchedules = [...next.scheduleSets.values()];
       for (const pid of new Set(toPublish)) {
         const ph = next.pharmacies.get(pid);
-        if (ph) tx.set("screens", ph.storeCode, buildScreenConfig(ph, promos, customs, at, allSchedules.filter((x) => x.pharmacyId === pid)));
+        if (ph) tx.set("screens", ph.storeCode, buildScreenConfig(ph, promos, customs, at, allSchedules.filter((x) => x.pharmacyId === pid), (next.ownLaunches.get(pid) || {}).templates));
       }
       for (const code of out.unpublish || []) {
         if (![...next.pharmacies.values()].some((p) => p.storeCode === code)) tx.delete("screens", code);
@@ -239,6 +245,8 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   }
 
   function assertPromoIdFree(cfg, promoId, exceptId) {
+    const same = exceptId && cfg.promotions.get(exceptId);
+    if (promoId === OWN_PROMO_ID && !(same && same.promoId === promoId)) throw conflict("reserved-promo-id", `Promo ID ${OWN_PROMO_ID} plays the templates locations make themselves. Choose another.`);
     for (const p of cfg.promotions.values()) {
       if (p.promoId === promoId && p.id !== exceptId) throw conflict("duplicate-promo-id", `Promo ID ${promoId} is already used by the promotion "${p.name}"`);
     }
@@ -469,7 +477,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       if (!stored) throw notFound("Pharmacy", id);
       checkVersion(stored, expectedVersion);
       return {
-        del: [["pharmacies", id], ...scheduleSetsOf(cfg, (x) => x.pharmacyId === id), ...(own ? [[OWN_TEMPLATES, id]] : [])],
+        del: [["pharmacies", id], ...scheduleSetsOf(cfg, (x) => x.pharmacyId === id), ...(own ? [[OWN_TEMPLATES, id]] : []), ...(cfg.ownLaunches.has(id) ? [[OWN_LAUNCHES, id]] : [])],
         unpublish: [stored.storeCode],
         dropMedia: [...mediaPaths(stored), ...mediaPathsOf(own)],
         audit: { action: "delete", entity: "pharmacy", entityId: id, before: stored, after: null },
@@ -889,9 +897,11 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     if (!doc) throw notFound("Screen config for store", storeCode);
     if (promoId === undefined || promoId === null || promoId === "") return doc;
     const key = String(promoId).toLowerCase();
+    if (key === OWN_PROMO_ID) return { ...doc, promotions: {} };
     const promo = doc.promotions && doc.promotions[key];
     if (!promo) throw new ApiError(404, "unknown-promo", `No promotion with promo ID ${key}`);
-    return { ...doc, promotions: { [key]: promo } };
+    const { own: _own, ...rest } = doc;
+    return { ...rest, promotions: { [key]: promo } };
   }
 
   async function listAudit({ limit = 100, entity, entityId } = {}) {
@@ -907,7 +917,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     listTemplates, getTemplate, createTemplate, cloneTemplate, updateTemplate, deleteTemplate, setBackground, removeBackground,
     listServices, getService, createService, updateService, deleteService,
     getScreenConfig, listAudit,
-    write, // for src/schedules/ only: the same transaction, publishing and audit log
+    write, // for src/schedules/ and src/own-templates.js only: the same transaction, publishing and audit log
   };
 }
 

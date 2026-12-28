@@ -32,6 +32,10 @@
 // Scheduling: Personalisation Hub's campaign schedules decide when Morning, Afternoon, Sales Promos and Closed play.
 // Only the Seasonal promotion carries a schedule here (each season's dates). promo=sale always plays the Sales Promos
 // template: its end date is wording only ("Finishes Wednesday 2nd December"), never when it plays.
+// promo=own is one standing campaign for the templates a location makes and launches itself (js/own-rotation.js): each
+// play shows the next one that is launched for this orientation and in its schedule, once through, then holds it. With
+// none, the location's Fallback. A play counts once the page is visible: one loaded hidden, ahead of its slot, shows the
+// template it chose when it appears. With loop=1 every 10 seconds is a play.
 // Any other promotion can have schedules of the location's own (docs/SCHEDULE-CONTRACT.md): they restrict it, so outside
 // them this page plays the location's Fallback instead, and changes over on the minute. With none it always plays.
 
@@ -40,6 +44,7 @@ import { parseTestTime, parseTestDate, storeNow, storeDate, storeClock, weekdayO
 import { evaluateSchedules, storeInstant } from './schedule.js';
 import { auditScene } from './fit-text.js';
 import { ownPlay } from './own-templates.js';
+import { OWN_PROMO, ownFor, ownLive, nextOwn, playedNow, ownTurns, ownImage } from './own-rotation.js';
 import { parseServers, createLiveClient, createMockClient, createScreenData, screenView } from './live-data.js';
 
 const q = new URLSearchParams(location.search);
@@ -83,6 +88,10 @@ function keepOnDevice() {
     .catch(() => {}); // no service worker (an old player, a blocked one): the screen still plays, only uncached
 }
 keepOnDevice();
+
+// promo=own: the template whose turn it is ({id, shown, over}: shown on a visible page; over: that play has ended).
+const ownMode = params.promo === OWN_PROMO;
+let turn = null, turns = null;
 
 const ownTemplate = (params.capture && window.pharmacyScreenTemplate) || null;
 
@@ -154,17 +163,56 @@ function clockForStore() {
 function scheduleOf(p) {
   const list = p && p.promo && p.promo.schedules;
   if (!list || !list.length || !store || params.capture) return null;
-  let at = Date.now();
-  if (testNow() || testDate()) {
-    const c = clockForStore(), day = storeClock(c.now, c.today);
-    at = storeInstant(tzOf(), day.ymd, day.min);
-  }
   // PH Core is playing this campaign, so it is activated: only the schedules decide.
-  return evaluateSchedules(list, store, at);
+  return evaluateSchedules(list, store, scheduleInstant());
+}
+/** Now, or the instant the test clock stands for. */
+function scheduleInstant() {
+  if (!testNow() && !testDate()) return Date.now();
+  const c = clockForStore(), day = storeClock(c.now, c.today);
+  return storeInstant(tzOf(), day.ymd, day.min);
+}
+
+/** promo=own: the template whose turn it is while it can still play, else the next one, else the Fallback. */
+function chooseOwn() {
+  const live = ownLive(config.own, params.orientation, store, scheduleInstant());
+  let t = turn && !turn.over ? live.find((x) => x.id === turn.id) : null;
+  if (!t) {
+    if (!turns) turns = ownTurns(deviceStorage(), params.device, params.orientation);
+    t = nextOwn(live, turns.list);
+    turn = t ? { id: t.id, shown: false, over: false } : null;
+  }
+  if (!t) return fallbackPlay(store, { promo: null, promoId: OWN_PROMO });
+  return { ...ownPlay(t), promoId: OWN_PROMO, promo: t.schedules && t.schedules.length ? { schedules: t.schedules } : null };
+}
+/** The turn is taken once the template plays where a person can see it. */
+function countTurn() {
+  if (!turn || turn.shown || !playing || !play || play.base !== 'own' || document.visibilityState === 'hidden') return;
+  turn.shown = true;
+  turns.save(playedNow(turns.list, turn.id, config.own));
+}
+/** That play is over (the page was hidden, or loop=1 came round): the next one is another template's. */
+const endTurn = () => { if (turn && turn.shown) turn.over = true; };
+const playKey = (p) => (p && p.base === 'own' ? `own:${p.template.id}` : 'fallback');
+
+/** Keep the images of every template launched for this orientation on the device (sw.js), so one that has not played yet
+ *  still plays with no network. */
+const kept = new Map();
+function keepOwnImages() {
+  if (!ownMode || params.capture) return;
+  for (const t of ownFor(config.own, params.orientation)) {
+    const url = ownImage(t, params.orientation);
+    if (!/^https?:|^\//.test(url) || kept.has(url)) continue;
+    const im = new Image();
+    kept.set(url, im);
+    im.onerror = () => kept.delete(url); // tried again with the next change or play
+    im.src = url;
+  }
 }
 
 /** What promotion `promoId` plays now: itself, or the location's Fallback while its schedules keep it off. */
 function choose(promoId, opts = {}) {
+  if (ownMode) return chooseOwn();
   const p = resolvePromotion(config, store, promoId, { today: todayForStore(), ...opts });
   const s = scheduleOf(p);
   return s && s.state !== 'live' ? fallbackPlay(store, p) : p;
@@ -172,10 +220,10 @@ function choose(promoId, opts = {}) {
 
 /** Its schedules start or stop the promotion: change over, from the first scene. True when it did. */
 function changeOver() {
-  if (!play || !store || shown !== 'scene' || !(play.promo && play.promo.schedules)) return false;
+  if (!play || !store || shown !== 'scene' || !(ownMode || (play.promo && play.promo.schedules))) return false;
   let next;
   try { next = choose(play.promoId); } catch (e) { return false; }
-  if (!!next.offSchedule === !!play.offSchedule) return false;
+  if (ownMode ? playKey(next) === playKey(play) : !!next.offSchedule === !!play.offSchedule) return false;
   play = next;
   if (playing) restart(); else show(params.hold || 0, true);
   return true;
@@ -220,7 +268,12 @@ function show(i, enter) {
     return;
   }
   timers.push(setTimeout(() => el.classList.add('leaving'), Math.max(0, t - 250)));
-  timers.push(setTimeout(() => show(scene + 1, true), t));
+  timers.push(setTimeout(() => {
+    if (!ownMode || !params.loop) { show(scene + 1, true); return; }
+    endTurn();
+    play = choose(OWN_PROMO);
+    restart();
+  }, t));
 }
 
 /** Play the promotion from its first scene (the page loaded, shown again, or a new season). */
@@ -228,6 +281,7 @@ function restart() {
   held = false;
   playStart = performance.now();
   show(0, true);
+  countTurn();
 }
 
 /** Whether playback has played once through and is holding its last scene (an occasion: its last beat). */
@@ -277,7 +331,7 @@ async function apply(s) {
   }
   if (v.kind === 'offline') return message('Screen data could not load', 'No server answered. The screen will keep trying.', { badge: 'Offline · retrying' });
   if (v.kind !== 'ready') return;
-  const before = { config, store }, wasOff = !!(play && play.offSchedule);
+  const before = { config, store }, wasOff = !!(play && play.offSchedule), was = playKey(play);
   let nextPlay;
   try {
     store = storeModel(s.campaign, s.config);
@@ -287,6 +341,7 @@ async function apply(s) {
   } catch (e) { ({ config, store } = before); fail(e); return; }
   const first = !started || shown !== 'scene';
   play = nextPlay;
+  keepOwnImages();
   if (first) {
     started = true;
     if (play.base === 'occasion') await loadOccasionCss();
@@ -295,8 +350,8 @@ async function apply(s) {
     if (params.capture) show(0, false); // drawn still, so fonts and images are in before capture() plays it
     else if (params.hold === null) restart();
     else show(params.hold, true);
-  } else if (!!play.offSchedule !== wasOff && playing) {
-    restart(); // its schedules changed, or the store's hours they follow
+  } else if ((!!play.offSchedule !== wasOff || (ownMode && playKey(play) !== was)) && playing) {
+    restart(); // its schedules changed, or the store's hours they follow; or another of the location's own templates
   } else {
     // New data for the same screen: redraw the current scene in place, playback carries on.
     show(scene, false);
@@ -347,6 +402,10 @@ function minuteTick() {
   setTimeout(minuteTick, 60000 - (Date.now() % 60000) + 50);
 }
 
+function deviceStorage() {
+  try { return window.localStorage; } catch (e) { return null; }
+}
+
 function start() {
   fit();
   if (params.debug) {
@@ -358,12 +417,10 @@ function start() {
     return;
   }
   const client = params.mock ? createMockClient() : createLiveClient({ servers: parseServers(meta && meta.content) });
-  let storage = null;
-  try { storage = window.localStorage; } catch (e) { storage = null; }
   data = createScreenData({
     client,
     device: params.device,
-    storage,
+    storage: deviceStorage(),
     onUpdate: (s, changed) => {
       if (changed) apply(s);
       if (panel) panel.then((p) => p && p.update(debugInfo(s)));
@@ -374,11 +431,21 @@ function start() {
   // for the next poll.
   const catchUp = () => { if (document.visibilityState !== 'hidden') data.refresh(); };
   // Shown again (the player's next turn for this campaign): play from the first scene again, unless loop=1.
-  const replay = () => { if (document.visibilityState !== 'hidden' && play && playing && shown === 'scene' && !params.loop) restart(); };
+  // promo=own: the next template, once for each time the page was hidden.
+  let leaving = false; // the page is being left: a visibilitychange on the way out is never a play
+  const replay = () => {
+    if (leaving) return;
+    if (document.visibilityState === 'hidden') { endTurn(); return; }
+    if (!play || !playing || shown !== 'scene') return;
+    if (params.loop) { countTurn(); return; }
+    if (ownMode) play = choose(OWN_PROMO);
+    restart();
+  };
   if (params.capture) return; // one read of the data; nothing may redraw the screen while frames are captured
   document.addEventListener('visibilitychange', () => { replay(); catchUp(); });
   window.addEventListener('online', catchUp);
-  window.addEventListener('pageshow', (e) => { if (e.persisted) { replay(); catchUp(); } });
+  window.addEventListener('pagehide', () => { leaving = true; endTurn(); });
+  window.addEventListener('pageshow', (e) => { leaving = false; if (e.persisted) { replay(); catchUp(); } });
   // Ask the browser not to evict the screen's copy (the shell, images and last good data) under storage pressure.
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
   if (!params.capture) setTimeout(minuteTick, 60000 - (Date.now() % 60000) + 50);
@@ -399,7 +466,7 @@ function createDebugPanelLazy() {
 window.pharmacyScreen = {
   // A scene drawn (not only chosen: the first one waits for the fonts, and a Seasonal one for its stylesheets), or a message.
   get ready() { return (!!play && shown === 'scene') || !!el.querySelector('.s-msg,.s-setup-body'); },
-  get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, auto: !!play.auto, scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld(), schedule: (scheduleOf(play) || { state: null }).state } : null; },
+  get info() { return play ? { store: store.code, promo: play.promoId, base: play.base, occasion: play.occasion || null, auto: !!play.auto, ...(play.base === 'own' ? { template: play.template.id } : {}), scene, scenes: sequence(play).map((s, i) => sceneName(play, i)), fit: last && last.fit, state: last && last.state.state, playback: params.loop ? 'loop' : 'once', held: isHeld(), schedule: (scheduleOf(play) || { state: null }).state } : null; },
   get data() { return data ? JSON.parse(JSON.stringify({ storeCode: data.state.storeCode, deviceStatus: data.state.deviceStatus, configStatus: data.state.configStatus, fromCache: data.state.fromCache, lastStore: data.state.lastStore, lastConfig: data.state.lastConfig, view: screenView(data.state).kind })) : null; },
   promotions: () => (config ? config.promotions.map((p) => p.promoId || p.token || p.id) : []),
   occasions: () => OCCASION_IDS.slice(),

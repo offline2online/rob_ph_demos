@@ -27,11 +27,12 @@ const DEV = BUILD.startsWith('__');
 const SHELL_CACHE = 'pharmacy-screen-shell-' + (DEV ? 'dev' : BUILD);
 const MEDIA_CACHE = 'pharmacy-screen-media';
 const FIXTURE_CACHE = 'pharmacy-screen-fixtures';
-// A screen shows one logo and a background or two. Kept small because an image from a host that does not allow
+// A screen shows one logo, a background or two and up to 20 images of the location's own templates. Kept small because an image from a host that does not allow
 // cross-origin reads is stored opaque, which browsers count as several megabytes of quota each.
 const MEDIA_MAX = 40;
 // Our media's URLs end in the content's SHA-256 (config-api/src/service.js): the same URL is always the same image.
-const IMMUTABLE_URL = /[0-9a-f]{64}/i;
+// A location's own images (config-api/src/own-templates.js) have an address of their own per upload, never replaced.
+const IMMUTABLE_URL = /[0-9a-f]{64}|pharmacyScreen(\/|%2F)media(\/|%2F)own(\/|%2F)/i;
 
 // Unstamped, everything the page needs to start, relative to this file. test/offline-cache.test.mjs checks it lists
 // every file in js/ and css/, so a new module can't be left out. Stamped, the shell is FILES.
@@ -52,6 +53,7 @@ const SHELL = DEV ? [
   'js/tokens.js',
   'js/occasions.js',
   'js/own-templates.js',
+  'js/own-rotation.js',
   'js/debug-panel.js',
 ] : Object.keys(FILES);
 const shellUrls = new Set(SHELL.map((p) => new URL(p, self.location).href));

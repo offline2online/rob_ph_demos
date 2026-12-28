@@ -12,8 +12,12 @@ schedules work. PH Core can take them over later behind the same contract, with 
 ## What it applies to
 
 A schedule belongs to one **location** and one **template** (`pharmacyId` + `templateId`). Today a template is any
-promotion an administrator adds with New promotion. Templates a location makes itself use the same contract with their
-own ids once they exist.
+promotion an administrator adds with New promotion, or a template the location made itself ([DATA-CONTRACT.md](DATA-CONTRACT.md)
+→ "Launched templates"), by its own id.
+
+A location's own templates all play in one standing campaign (`promo=own`), which PH Core cannot schedule template by
+template. Their schedules therefore always stay with this app: `managers` is `["app"]`, and handing them over answers
+`409 managed-in-this-app`. For them, "activated" means launched.
 
 It never applies to **Sales Promos, Morning, Afternoon, Closed or Seasonal**. PH Core schedules those, or they play by
 date, and they keep that behaviour. The API answers `409 schedules-not-supported` for them. A promotion's own
@@ -93,6 +97,7 @@ Errors are `{"error": {"code", "message", "details"?}}`. `message` is plain word
 | 409 | `version-conflict` | Someone else changed it first |
 | 409 | `too-many-schedules` | The template has 20 at this location |
 | 409 | `managed-in-personalisation-hub` | PH Core manages these schedules, so this app cannot change them |
+| 409 | `managed-in-this-app` | Handing over the schedules of a template the location made itself |
 | 409 | `schedules-not-supported` | A standard promotion, or one on a seasonal template |
 | 503 | `ph-core-unavailable` | PH Core manages them, or would, and its provider is not on |
 
@@ -140,6 +145,9 @@ Monday before 22:00. Weekly opening hours that run into a special date stop at m
 A schedule the evaluator cannot read (a mode or repeat added later) never plays, and the others still count.
 
 ### On the screen
+
+A location's own templates carry theirs in `own[].schedules`. Outside them the next live template plays instead, and the
+Fallback only when none is live. The rest of this section is about promotions.
 
 The published config (`GET /api/screens/{storeCode}`) carries each promotion's schedules when this app manages them:
 `promotions.<promoId>.schedules`, an array of `{id, mode, timeRange, start, end, repeat}`. Names and references are not

@@ -7,24 +7,26 @@ const { ApiError } = require("../validate");
 const { CONTRACT_VERSION, APP, PH_CORE, normaliseSchedule, canHaveSchedules, setIdOf } = require("./contract");
 const { createAppProvider, createPhCoreMock, setManager, managedByPhCore } = require("./providers");
 
-// svc: the config service (service.js). phCore: "mock" turns the mock PH Core provider on; anything else is off.
-function createSchedules({ store, svc, now = () => new Date().toISOString(), phCore = "" }) {
+// svc: the config service (service.js). own: the templates a location makes itself (own-templates.js). phCore: "mock" turns the mock PH Core provider on; anything else is off.
+function createSchedules({ store, svc, own, now = () => new Date().toISOString(), phCore = "" }) {
   const providers = { [APP]: createAppProvider({ store, write: svc.write }) };
   if (phCore === "mock") providers[PH_CORE] = createPhCoreMock({ store, now });
 
   // getPharmacy refuses a store user another store's pharmacy (403), before anything else is looked at.
   async function open(actor, pharmacyId, templateId) {
     const pharmacy = await svc.getPharmacy(pharmacyId, actor);
-    // Today a location's template is a promotion other than the five standard ones. Templates a location makes itself
-    // are looked up here too once they exist; their id is all a schedule needs.
-    const template = await svc.getPromotion(templateId).catch((e) => {
-      if (e instanceof ApiError && e.status === 404) throw new ApiError(404, "not-found", `Template ${templateId} does not exist`);
+    // A promotion other than the five standard ones, or a template the location made itself.
+    const missing = (e) => {
+      if (e instanceof ApiError && e.status === 404) return null;
       throw e;
-    });
-    if (!canHaveSchedules(template)) throw new ApiError(409, "schedules-not-supported", `${template.name} is scheduled by Personalisation Hub or by its own dates, so it has no schedules here.`);
+    };
+    const promotion = await svc.getPromotion(templateId).catch(missing);
+    const template = promotion || (await own.get(actor, pharmacyId, templateId).catch(missing));
+    if (!template) throw new ApiError(404, "not-found", `Template ${templateId} does not exist`);
+    if (promotion && !canHaveSchedules(promotion)) throw new ApiError(409, "schedules-not-supported", `${template.name} is scheduled by Personalisation Hub or by its own dates, so it has no schedules here.`);
     const ref = { pharmacyId, storeCode: pharmacy.storeCode, templateId };
     const set = await store.get("scheduleSets", setIdOf(pharmacyId, templateId));
-    return { ref, managedBy: (set && set.managedBy) || APP };
+    return { ref, managedBy: (set && set.managedBy) || APP, isOwn: !promotion };
   }
 
   function providerOf(managedBy) {
@@ -33,9 +35,11 @@ function createSchedules({ store, svc, now = () => new Date().toISOString(), phC
     return p;
   }
 
-  async function view({ ref, managedBy }) {
+  // A location's own templates share one campaign (promo=own), which Personalisation Hub cannot schedule template by
+  // template, so their schedules stay with this app.
+  async function view({ ref, managedBy, isOwn }) {
     const schedules = await providerOf(managedBy).list(ref);
-    return { contractVersion: CONTRACT_VERSION, ...ref, managedBy, readOnly: managedBy !== APP, managers: Object.keys(providers), count: schedules.length, schedules };
+    return { contractVersion: CONTRACT_VERSION, ...ref, managedBy, readOnly: managedBy !== APP, managers: isOwn ? [APP] : Object.keys(providers), count: schedules.length, schedules };
   }
 
   async function writable(actor, pharmacyId, templateId) {
@@ -71,13 +75,14 @@ function createSchedules({ store, svc, now = () => new Date().toISOString(), phC
       const to = body && body.managedBy;
       if (to !== APP && to !== PH_CORE) throw new ApiError(400, "invalid-request", `managedBy must be "${APP}" or "${PH_CORE}"`);
       const at = await open(actor, pharmacyId, templateId);
+      if (at.isOwn && to !== APP) throw new ApiError(409, "managed-in-this-app", "This template plays in the location's one standing campaign, so its schedules are managed here.");
       if (to !== at.managedBy) {
         const target = providerOf(to);
         const schedules = await providerOf(at.managedBy).list(at.ref);
         await target.replaceAll(actor, at.ref, schedules);
         if (to === PH_CORE) await setManager(svc.write, actor, at.ref, PH_CORE, schedules, schedules);
       }
-      return view({ ref: at.ref, managedBy: to });
+      return view({ ...at, managedBy: to });
     },
   };
 }
