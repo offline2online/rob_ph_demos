@@ -148,6 +148,12 @@ export async function startHarness() {
           questionCalls.push({ action, body: JSON.parse(route.request().postData() || "{}") });
           return route.fulfill({ status: a.status || 200, contentType: "application/json", body: JSON.stringify(a.body || { waiting: true, check: "needs-review", live: true }) });
         }
+        // Release go-live and Complete project (functions/go-live.js): seed.goLiveAnswer[action] is {status, body}.
+        if (url.pathname.startsWith("/mcp/go-live/")) {
+          const action = url.pathname.split("/").pop(), a = (seed.goLiveAnswer || {})[action] || {};
+          questionCalls.push({ action: `go-live/${action}`, body: JSON.parse(route.request().postData() || "{}") });
+          return route.fulfill({ status: a.status || 200, contentType: "application/json", body: JSON.stringify(a.body || {}) });
+        }
         if (url.pathname.startsWith("/mcp/") && !url.pathname.startsWith("/mcp/kanban/")) {
           // /mcp/claims/sync is the background membership check.
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ role: (seed.user && seed.user.role) || "editor", email: (seed.user && seed.user.email) || "editor@ph.example", claimUpdated: false }) });

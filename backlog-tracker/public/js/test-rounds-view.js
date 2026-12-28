@@ -29,13 +29,13 @@ function hasStored(item) {
 }
 
 // Notes → send-backs, oldest first, for a card the backfill never reached.
-function fromNotes(notes) {
-  return rejectionsOf(notes).reverse().map((r) => {
+function fromNotes(item) {
+  return rejectionsOf(item.notes, item.lastFailureReason).reverse().map((r) => {
     const uncountedCategory = r.line.startsWith(`${NO_REBUILD_CATEGORY}:`);
     return {
       at: r.at, by: r.who === "automation" ? "tests" : "person", who: r.who,
       category: r.kind === "held" ? "main is broken" : (uncountedCategory ? NO_REBUILD_CATEGORY : ""),
-      line: r.line, counted: r.kind !== "held" && !uncountedCategory,
+      line: r.line, counted: r.kind !== "held" && r.kind !== "uncounted" && !uncountedCategory, ...(r.cause ? { cause: r.cause } : {}),
     };
   });
 }
@@ -49,7 +49,7 @@ export function loopOf(item) {
     const round = Math.max(Number(item.testRound) || 0, ON_BOARD.has(item.status) ? counted + 1 : counted);
     return { round, sendBacks, sendBackCount: Number(item.sendBackCount) || sendBacks.length, counted };
   }
-  const sendBacks = fromNotes(item.notes);
+  const sendBacks = fromNotes(item);
   const counted = sendBacks.filter((s) => s.counted).length;
   return { round: ON_BOARD.has(item.status) ? counted + 1 : counted, sendBacks, sendBackCount: sendBacks.length, counted };
 }

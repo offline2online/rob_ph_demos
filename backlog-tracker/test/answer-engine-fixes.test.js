@@ -137,18 +137,18 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     assert.deepStrictEqual([c.title, c.projectId, c.status, c.category, c.scheduleSeriesId, c.weeklyCheck], ["Answer Engine fixes: week of 28 Dec 2026", WEB, "backlog", "PH Website", "answer-engine-fixes", undefined]);
     assert.strictEqual(Date.parse(c.scheduledBuildAt), NINE);
     const rows = st.scheduleRows(WEB, [{ id: TICKET, ...c }], [{ id: "answer-engine-fixes", ...series() }], EIGHT);
-    assert.deepStrictEqual([rows.length, rows[0].title, rows[0].often, rows[0].itemId, st.nextRunText(rows[0], EIGHT)], [1, "Answer Engine fixes", "After each weekly check, 9:00 am", TICKET, "Mon 28 Dec 2026, 9:00 am AEDT"]);
+    assert.deepStrictEqual([rows.length, rows[0].title, rows[0].often, rows[0].itemId, st.nextRunText(rows[0], EIGHT)], [1, "Answer Engine fixes", "Mondays, 9:00 am", TICKET, "Mon 28 Dec 2026, 9:00 am AEDT"]);
     assert.strictEqual(st.scheduleRows(w.PROJECT_ID, [], [{ id: "answer-engine-fixes", ...series() }]).length, 0, "not in the console's own project");
     // Again and again: still one.
     await auto.sweepWeeklyVisibility(EIGHT + 2 * MIN); await auto.sweepWeeklyVisibility(EIGHT + 4 * MIN);
     assert.deepStrictEqual(tickets(), [TICKET]);
-    // It starts at its time as a build, and the panel waits for the next check.
+    // It starts at its time as a build, and the panel shows next week's.
     await auto.sweepScheduledBuilds(NINE + MIN);
     assert.ok(card(TICKET).rebuildRequestedAt, "a build was asked for");
     assert.strictEqual(card(TICKET).scheduledBuildAt, null);
     await auto.sweepWeeklyVisibility(NINE + 2 * MIN);
     const [after] = st.scheduleRows(WEB, [{ id: TICKET, ...card(TICKET) }], [{ id: "answer-engine-fixes", ...series() }], NINE + 2 * MIN);
-    assert.deepStrictEqual([after.running, after.nextAt, st.nextRunText(after)], [true, null, "After the next weekly check with results"]);
+    assert.deepStrictEqual([after.running, after.nextAt, st.nextRunText(after)], [true, NINE + 7 * DAY, "Mon 4 Jan 2027, 9:00 am AEDT"]);
   });
   await test("the ticket is complete at intake, is not video work, and carries its questions as targets", async () => {
     await closed();
@@ -177,7 +177,7 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     assert.match(part, /rank on Google: #7/);
     assert.match(part, /Owner page: \/four\//);
     assert.strictEqual((part.match(/no page answers this/g) || []).length, 2, "a retired answer owns nothing");
-    assert.match(d, /Broadsign 40%, Personalisation Hub 20% over one check: 20 pts behind\. No question answered in both this check and the one before, so nothing to compare\./);
+    assert.match(d, /Broadsign 40%, Personalisation Hub 20% over one check: 20 pts behind\. No question answered in both the last 7 days and the 7 days before, so nothing to compare\./);
     assert.match(d.slice(d.indexOf("### Omni")), /\(omnichannel-personalisation-05\)/);
     const q = core.normaliseQuestion("retail-media-05", { text: "retail-media question 5" });
     assert.deepStrictEqual(fx.ownerPages([bank.normaliseEntry("q-b", auto.fdoc(docs.get("siteQuestions/q-b")))])(q), { path: "/five/", status: "proposed" }, "the same question, by its wording");
@@ -190,11 +190,11 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     assert.strictEqual(t.targets.length, 9);
     assert.strictEqual(fx.ticketFor({ runDate: RUN, time: "09:00", questions, checks: [], entries: [], work: [], now: EIGHT }), null, "nothing to fix, no ticket");
   });
-  await test("a question whose fix changed nothing in two checks is left out; one with a fix on its way comes last and names it", () => {
+  await test("a question whose fix changed nothing in 14 days is left out; one with a fix on its way comes last and names it", () => {
     const q = [1, 2, 3, 4, 5].map((n) => core.normaliseQuestion(qid("retail-media", n), { industry: "retail-media", text: `q${n}`, active: true, order: n }));
-    const checks = ["2026-12-14", "2026-12-21", RUN].flatMap((d) => q.map((x) => core.normaliseCheck("c", { runDate: d, surface: "google-ai-overview", questionId: x.id, industry: "retail-media", named: false, cited: false, otherVendors: ["Broadsign"] })));
+    const checks = ["2026-12-14", "2026-12-21", "2026-12-24", RUN].flatMap((d) => q.map((x) => core.normaliseCheck("c", { runDate: d, surface: "google-ai-overview", questionId: x.id, industry: "retail-media", named: false, cited: false, otherVendors: ["Broadsign"] })));
     const work = core.workFromItems([
-      { id: "old", title: "SEO: old", status: "published-live", mergedAt: "2026-12-15T00:00:00Z", targetQuestionIds: ["retail-media-01"] },
+      { id: "old", title: "SEO: old", status: "published-live", mergedAt: "2026-12-14T00:00:00Z", targetQuestionIds: ["retail-media-01"] },
       { id: "now", title: "SEO: now", status: "ready-for-testing", targetQuestionIds: ["retail-media-02"] },
     ]);
     const b = fx.briefQuestions({ questions: q, checks, entries: [], work });
@@ -204,7 +204,7 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     assert.deepStrictEqual(t.targets, ["retail-media-03", "retail-media-04", "retail-media-02"], "it fills the three");
     assert.doesNotMatch(t.fields.desc, /retail-media-01/);
     assert.match(t.fields.desc, /already on its way: "SEO: now" \(Ready for Testing\)/);
-    assert.match(t.fields.desc, /Left out: 1 question whose fixes changed nothing in two checks/);
+    assert.match(t.fields.desc, /Left out: 1 question whose fixes changed nothing in 14 days/);
   });
   // ── Week after week: each fixes ticket goes live, the next check is recorded and closed by the real sweep ──
   // Twelve questions (or `size`), all behind the leader the same way. liveAfter: days from a check until its ticket is live.
@@ -243,18 +243,19 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     }
     return briefs;
   }
-  for (const liveAfter of [1, 3, 6]) await test(`week after week, each ticket live ${liveAfter} day${liveAfter === 1 ? "" : "s"} after its check and nothing moving: marked after two unchanged checks, never in the next brief, and no brief repeats`, async () => {
+  for (const liveAfter of [1, 3, 6]) await test(`week after week, each ticket live ${liveAfter} day${liveAfter === 1 ? "" : "s"} after its check and nothing moving: marked after 14 unchanged days, never in the next brief, and no brief repeats`, async () => {
     const briefs = await weeks({ count: 6, liveAfter, look: (n, { made, results, briefs: b }) => {
       if (n > 0) {
-        assert.ok(b[n - 1].every((id) => !b[n].includes(id)), `check ${n}: a live fix waits for its two checks`);
-        for (const id of b[n - 1]) assert.strictEqual(results.get(id), "Not moved yet", `check ${n}`);
+        const waiting = b.slice(Math.max(0, n - 2), n).flat();
+        assert.ok(waiting.every((id) => !b[n].includes(id)), `check ${n}: a live fix waits for its 14 days`);
+        for (const id of waiting) assert.strictEqual(results.get(id), "Waiting for 14 days of checks", `check ${n}`);
       }
-      if (n > 1) for (const id of b.slice(0, n - 1).flat()) {
+      if (n > 2) for (const id of b.slice(0, n - 2).flat()) {
         assert.strictEqual(results.get(id), "Needs another approach", `check ${n}: ${id}`);
         assert.ok(!b[n].includes(id), `check ${n}: ${id} is not asked for again`);
       }
-      if (made && n === 1) assert.match(made.desc, /Not asked for yet: 3 questions whose fix is live and waits for its two checks\./);
-      if (made && n === 2) assert.match(made.desc, /Left out: 3 questions whose fixes changed nothing in two checks\./);
+      if (made && n === 1) assert.match(made.desc, /Not asked for yet: 3 questions whose fix is live and waits for its 14 days of checks\./);
+      if (made && n === 3) assert.match(made.desc, /Left out: 3 questions whose fixes changed nothing in 14 days\./);
     } });
     assert.deepStrictEqual(briefs.map((b) => b.length), [3, 3, 3, 3, 0, 0], "the next questions by gap each week, and no ticket once every question had its fix");
     assert.strictEqual(new Set(briefs.flat()).size, 12);
@@ -265,24 +266,25 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     await weeks({ count: 5, liveAfter: 1, look: (n, { date, made, results, note }) => {
       seen.push(results.get(one) || "");
       if (made && !made.targetQuestionIds.includes(one)) edit(`backlogItems/answer-engine-fixes-${date}`, { targetQuestionIds: [one, ...made.targetQuestionIds] });
-      if (n === 2) assert.match(note, /- retail-media-01 \(.*\), live 29 Dec 2026 \(fixed again 5 Jan 2027\): Needs another approach\. Before: [^.]*\. After \(4 Jan 2027\)/);
+      if (n === 3) assert.match(note, /- retail-media-01 \(.*\), live 29 Dec 2026 \(fixed again 5 Jan 2027, 12 Jan 2027\): Needs another approach\. Before: [^.]*\. After \(4 Jan 2027\)/);
     } });
-    assert.deepStrictEqual(seen, ["", "Not moved yet", "Needs another approach", "Needs another approach", "Needs another approach"]);
+    assert.deepStrictEqual(seen, ["", "Waiting for 14 days of checks", "Waiting for 14 days of checks", "Needs another approach", "Needs another approach"]);
   });
   await test("week after week, the way out of needs another approach: a check that moved, or another kind of fix going live, each with a new count", async () => {
     const [moved, other] = ["retail-media-01", "retail-media-02"], seen = [];
     const briefs = await weeks({
       count: 8, liveAfter: 1,
-      // From the fourth check on, the answer to the first question names another vendor first.
-      answer: (id, n) => (id === moved && n >= 3 ? { otherVendors: ["Kevel", "Broadsign"] } : {}),
-      // A person's own fix for the second goes live the day after the third check, when it was marked.
-      before: (n, start) => { if (n === 3) put("backlogItems/person", { projectId: WEB, title: "Rebuild the comparison page", desc: `Aimed at: Broadsign · ${other}`, status: "published-live", mergedAt: new Date(start - 6 * DAY) }); },
+      // From the fifth check on, the answer to the first question names another vendor first.
+      answer: (id, n) => (id === moved && n >= 4 ? { otherVendors: ["Kevel", "Broadsign"] } : {}),
+      // A person's own fix for the second goes live the day after the fourth check, when it was marked.
+      before: (n, start) => { if (n === 4) put("backlogItems/person", { projectId: WEB, title: "Rebuild the comparison page", desc: `Aimed at: Broadsign · ${other}`, status: "published-live", mergedAt: new Date(start - 6 * DAY) }); },
       look: (n, { results }) => seen.push([results.get(moved) || "", results.get(other) || ""]),
     });
-    assert.deepStrictEqual(seen.slice(0, 6), [["", ""], ["Not moved yet", "Not moved yet"], ["Needs another approach", "Needs another approach"], ["Leader changed", "Not moved yet"], ["Not moved yet", "Needs another approach"], ["Needs another approach", "Needs another approach"]]);
+    const W = "Waiting for 14 days of checks", A = "Needs another approach";
+    assert.deepStrictEqual(seen, [["", ""], [W, W], [W, W], [A, A], ["Leader changed", W], [W, W], [W, A], [A, A]]);
     assert.ok(briefs[0].includes(moved) && briefs[0].includes(other));
-    assert.deepStrictEqual(briefs.map((b, n) => (b.includes(moved) ? n : -1)).filter((n) => n >= 0), [0, 3], "back in the brief once it moved, and out again while its new fix waits");
-    assert.deepStrictEqual(briefs.map((b, n) => (b.includes(other) ? n : -1)).filter((n) => n >= 0), [0], "its new fix waited for two checks, then it was marked again");
+    assert.deepStrictEqual(briefs.map((b, n) => (b.includes(moved) ? n : -1)).filter((n) => n >= 0), [0, 4], "back in the brief once it moved, and out again while its new fix waits");
+    assert.deepStrictEqual(briefs.map((b, n) => (b.includes(other) ? n : -1)).filter((n) => n >= 0), [0], "its new fix waited for its 14 days, then it was marked again");
   });
   // One letter per question and one word per weekly check: L names the leader and not Personalisation Hub, P
   // names Personalisation Hub, H is not shown. What Needs attention and the comment say after each check.
@@ -300,11 +302,11 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     ["one loss, then unchanged weeks", ["LLPPPP", "LLLPPP", "LLLPPP", "LLLPPP", "LLLPPP", "LLLPPP"], [1]],
     ["an answer not shown, then back unchanged", ["LLLLP", "LLLHP", "LLLLP"], []],
     ["a gain after a loss", ["PPPPL", "LLLLP", "LLLPP"], [1]],
-    ["the oldest check leaving the last four in a week of a gain", ["PPPPPP", "LLLLPP", "LLLPPP", "LLLPPP", "LLPPPP"], [1]],
+    ["the oldest check leaving the 28 days in a week of a gain", ["PPPPPP", "LLLLPP", "LLLPPP", "LLLPPP", "LLPPPP"], [1]],
   ]) await test(`the gap, week after week: ${name}`, async () => {
     const got = await gapsAfter(words);
     assert.deepStrictEqual(got.map((x, n) => (x ? n : -1)).filter((n) => n >= 0), widened);
-    for (const x of got.filter(Boolean)) { assert.match(x[0], /in this check, .* in the check before \(\d questions answered in both\)\. Questions lost: retail-media-0/); assert.ok(x[1].includes(x[0].split(". Questions")[0]), "the same two figures in the comment"); }
+    for (const x of got.filter(Boolean)) { assert.match(x[0], /in the last 7 days, .* in the 7 days before \(\d questions answered in both\)\. Questions lost: retail-media-0/); assert.ok(x[1].includes(x[0].split(". Questions")[0]), "the same two figures in the comment"); }
   });
   await test("page 2 is not close to the top, and another engine's answers are not in the brief", () => {
     const q = [1, 2].map((n) => core.normaliseQuestion(qid("retail-media", n), { industry: "retail-media", text: `q${n}`, active: true, order: n }));
@@ -435,6 +437,80 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     assert.deepStrictEqual(tickets(), [TICKET]);
     assert.strictEqual(series().lastCheckItemId, "chk");
   });
+  // ── A check a day, the fixes once a week (JxluuzDsK8nwNt897Cnh) ──
+  const NIGHT = Date.parse("2026-12-27T13:30:00Z"); // Mon 28 Dec 2026, 12:30 am in Sydney
+  // One nightly check: started at 12:30 am, closed three hours later, with five questions a group.
+  async function night(n, answers = () => ({})) {
+    const start = NIGHT + n * DAY, date = st.sydneyDay(start), id = `night-${date}`;
+    record(date, start + HOUR);
+    for (const slug of SLUGS) for (let k = 1; k <= 5; k++) { const more = answers(qid(slug, k), n); if (more) row(date, "google-ai-overview", qid(slug, k), { named: false, cited: false, otherVendors: [LEAD[slug]], ...more }, start + HOUR); }
+    weeklyCard(id, start, { daily: true, deadlineAt: new Date(st.nightEnd(start)) });
+    edit(`backlogItems/${id}`, { buildSession: { status: "done", finishedAt: new Date(start + 3 * HOUR) } });
+    await auto.sweepWeeklyVisibility(start + 3 * HOUR + MIN);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed", id);
+    for (const h of [9, 14]) { await auto.sweepWeeklyVisibility(start + h * HOUR); await auto.sweepScheduledBuilds(start + h * HOUR + MIN); await auto.sweepWeeklyVisibility(start + h * HOUR + 2 * MIN); }
+    return date;
+  }
+  await test("a check every night leaves one fixes ticket a week, on its own day at 9:00 am, from all the week's checks", async () => {
+    seedAll();
+    put("scheduleSeries/weekly-visibility", { ...w.seriesFrom(null, NIGHT - 2 * DAY), frequency: { every: 1, weekday: "monday", time: "00:30", unit: "day" } });
+    await auto.sweepWeeklyVisibility(NIGHT - 2 * HOUR);
+    assert.strictEqual(series().follows, undefined);
+    const seen = [];
+    for (let n = 0; n < 15; n++) { await night(n, (id, k) => (id === "retail-media-04" ? { named: k % 7 === 1, otherVendors: k % 7 < 5 ? ["Broadsign", "Kevel"] : ["Kevel"] } : null)); seen.push(tickets().length); }
+    assert.deepStrictEqual(seen, [1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 3]);
+    assert.deepStrictEqual(tickets(), ["answer-engine-fixes-2026-12-28", "answer-engine-fixes-2027-01-04", "answer-engine-fixes-2027-01-11"]);
+    const second = card("answer-engine-fixes-2027-01-04");
+    assert.match(second.notes.map((x) => x.text).join("\n"), /Started on schedule: set for Mon 4 Jan 2027, 9:00 am AEDT/);
+    assert.match(second.desc, /from the 7 checks of 29 Dec 2026 to 4 Jan 2027\./);
+    const part = second.desc.slice(second.desc.indexOf("(retail-media-04)"));
+    assert.match(part, /The AI answers name Broadsign, the leader, more often than Personalisation Hub\./);
+    assert.match(part, /AI answers: \(7 answers, 2026-12-29 to 2027-01-04\) name, with how many of them do: Kevel \(7\), Broadsign \(5\)\. Personalisation Hub: named in 1 of 7, cited in 0 of 7\./);
+    const [r] = st.scheduleRows(WEB, [], [{ id: "answer-engine-fixes", ...series() }], NIGHT + 15 * DAY);
+    assert.deepStrictEqual([r.often, st.nextRunText(r, NIGHT + 15 * DAY)], ["Mondays, 9:00 am", "Mon 18 Jan 2027, 9:00 am AEDT"]);
+  });
+  await test("its own weekday: changed after this week's ticket, the next comes the week after; before the day's check, nothing is made from an older one", async () => {
+    seedAll();
+    await auto.sweepWeeklyVisibility(NIGHT - 2 * HOUR);
+    await night(0);
+    assert.strictEqual(tickets().length, 1);
+    change({ frequency: { every: 1, weekday: "wednesday", time: "09:00" } }, NIGHT + 20 * HOUR);
+    for (let n = 1; n < 9; n++) await night(n);
+    assert.strictEqual(tickets().length, 1, "Wednesday 30 Dec is in the same week");
+    await auto.sweepWeeklyVisibility(NIGHT + 9 * DAY - 10 * MIN);
+    assert.strictEqual(tickets().length, 1, "just after midnight on the day: that night's check comes first");
+    await night(9);
+    assert.deepStrictEqual(tickets(), ["answer-engine-fixes-2026-12-28", "answer-engine-fixes-2027-01-06"]);
+  });
+  await test("no check with results by its time: it waits, says so, and is made when one closes; the week after keeps its day", async () => {
+    seedAll();
+    await auto.sweepWeeklyVisibility(NIGHT - 2 * HOUR);
+    await auto.sweepWeeklyVisibility(NINE + MIN);
+    assert.deepStrictEqual([tickets(), series().waitsForCheck, series().nextRunAt], [[], true, null]);
+    const [r] = st.scheduleRows(WEB, [], [{ id: "answer-engine-fixes", ...series() }], NINE + MIN);
+    assert.strictEqual(st.nextRunText(r, NINE + MIN), "After the next check with results");
+    await night(2);
+    assert.deepStrictEqual([tickets(), series().waitsForCheck], [["answer-engine-fixes-2026-12-30"], false]);
+    assert.strictEqual(st.formatSydney(Date.parse(series().nextRunAt)), "Mon 4 Jan 2027, 9:00 am AEDT");
+  });
+  await test("the earlier record, which followed the check, becomes a weekly one by itself; Run now makes one from the checks since, and the scheduled one stays", async () => {
+    seedAll();
+    put(SERIES, { ...fx.seriesFrom(NIGHT - 9 * DAY), follows: "weekly-visibility", description: "After each weekly check.", lastCheckItemId: "old", plannedAt: new Date(NIGHT - 4 * DAY) });
+    put("backlogItems/answer-engine-fixes-2026-12-24", { projectId: WEB, title: "Answer Engine fixes: week of 24 Dec 2026", desc: "d", status: "published-live", scheduleSeriesId: "answer-engine-fixes", createdAt: new Date(NIGHT - 4 * DAY) });
+    await auto.sweepWeeklyVisibility(NIGHT - 2 * HOUR);
+    assert.deepStrictEqual([series().follows, series().description, st.formatSydney(Date.parse(series().nextRunAt))], [null, fx.seriesFrom(0).description, "Mon 28 Dec 2026, 9:00 am AEDT"]);
+    await night(0);
+    assert.match(card(TICKET).desc, /from the check of 28 Dec 2026\./, "since the ticket of 24 Dec");
+    await night(1);
+    const asked = NIGHT + DAY + 15 * HOUR;
+    change({ runNowRequestedAt: new Date(asked) }, asked);
+    await auto.sweepWeeklyVisibility(asked + MIN);
+    await auto.sweepWeeklyVisibility(asked + 3 * MIN);
+    assert.deepStrictEqual(tickets(), ["answer-engine-fixes-2026-12-24", TICKET, "answer-engine-fixes-2026-12-29"]);
+    assert.strictEqual(Date.parse(series().runNowHandledAt), asked);
+    await auto.sweepScheduledBuilds(asked + 4 * MIN); await auto.sweepWeeklyVisibility(asked + 5 * MIN);
+    assert.strictEqual(st.formatSydney(Date.parse(series().nextRunAt)), "Mon 4 Jan 2027, 9:00 am AEDT");
+  });
   await test("a scheduled start that expired is a missed run in the panel", async () => {
     await closed();
     edit(`projects/${WEB}`, { trainLocked: true });
@@ -474,8 +550,8 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     weeklyCard("chk", EIGHT - HOUR);
     await auto.sweepWeeklyVisibility(EIGHT);
     const text = lastNote("chk");
-    assert.match(text, /- Retail media: Broadsign 50%, Personalisation Hub 10% over the last two checks: 40 pts behind\. 40 pts behind in this check, 40 pts behind in the check before \(5 questions answered in both\)\.\n/);
-    assert.match(text, /- retail-media-04 \(retail-media question 4\), live 22 Dec 2026: Better\. Before: Not in top 10, not named, not cited, leader Acme Screens\. After \(28 Dec 2026\): Not in top 10, named, cited, leader Broadsign\./);
+    assert.match(text, /- Retail media: Broadsign 50%, Personalisation Hub 10% over the last 28 days \(2 checks\): 40 pts behind\. 40 pts behind in the last 7 days, 40 pts behind in the 7 days before \(5 questions answered in both\)\.\n/);
+    assert.match(text, /- retail-media-04 \(retail-media question 4\), live 22 Dec 2026: Waiting for 14 days of checks\. Before: Not in top 10, not named, not cited, leader Acme Screens\. After \(28 Dec 2026\): Not in top 10, named, cited, leader Broadsign\./);
     assert.match(text, /Google's AI answer not shown after two loads, left out of every share, 1 question: retail-digital-signage-01\./);
     assert.match(text, /Google's AI answer: 15 of 15 questions checked/, "not shown is checked");
     assert.match(text, /waiting more than seven days \(3\):/);
@@ -501,7 +577,7 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     await auto.sweepWeeklyVisibility(EIGHT);
     const { groups } = auto.fdoc(docs.get("scheduleSeries/weekly-visibility")).gapAlerts;
     assert.deepStrictEqual(groups.map((g) => [g.slug, g.lost]), [["retail-media", ["retail-media-01"]]]);
-    assert.match(lastNote("chk"), /60 pts behind in this check, 40 pts behind in the check before \(5 questions answered in both\)\. The gap widened\. Questions lost: retail-media-01\./);
+    assert.match(lastNote("chk"), /60 pts behind in the last 7 days, 40 pts behind in the 7 days before \(5 questions answered in both\)\. The gap widened\. Questions lost: retail-media-01\./);
   });
   await test("the release's own trouble is the reason a fix is not live", () => {
     const items = [{ id: "a", projectId: WEB, title: "A", status: "ready-to-publish", deployCommit: "x", statusEnteredAt: EIGHT - DAY }, { id: "n", projectId: "other", title: "N", status: "ready-for-testing" }, { id: "b", projectId: WEB, title: "B", status: "backlog" }, { id: "c", projectId: WEB, title: "C", status: "backlog", patchReady: true }];

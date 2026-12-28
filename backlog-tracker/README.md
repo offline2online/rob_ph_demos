@@ -306,8 +306,10 @@ safe and moving:
   two tickets within an hour, make one Needs attention entry for that Routine
   ("Builds are not starting · since <time> · <n> tries") with the likely cause;
   its first heartbeat clears it. A ticket keeps one retry note however many
-  tries. See `REQUIREMENTS.md` → "Sessions that cannot start". Tests:
-  `test/routine-starts.test.js`.
+  tries. While a Routine does not start, its tickets are held (`startHold`), one is
+  tried every 10 minutes and the first start releases the rest in build order;
+  `onRoutineNotStarting` posts one message per spell through `NOTIFY_WEBHOOK_URL`. See `REQUIREMENTS.md` → "Sessions that cannot start". Tests:
+  `test/routine-starts.test.js`, `test/start-hold.test.js`.
 - **Questions that reach a person** (22 Dec 2026) — only one the senior model
   wrote, with two or three answers to click. See `REQUIREMENTS.md` →
   "A question that does reach a person".
@@ -410,25 +412,30 @@ runs every day, every 1, 2 or 4 weeks on a weekday, or monthly on a day from 1 t
 with the instructions as its Outcome, and records how each run went. Full rules: `REQUIREMENTS.md` →
 "Recurring scheduled tasks over MCP".
 
-### The weekly visibility check schedules itself (22 Dec 2026)
+### The weekly visibility check schedules itself (22 Dec 2026), or runs every day (27 Dec 2026)
 
-The weekly search and AI visibility check is a ticket in this project that runs,
-closes itself and is followed by next week's (Mondays 6:40 am Sydney time).
+The search and AI visibility check is a ticket in this project that runs,
+closes itself and is followed by the next (Mondays 6:40 am Sydney time unless changed). Set to
+every day (Scheduled panel → Edit time or frequency, or `set_visibility_check_schedule {cadence:
+"daily"}`) it runs overnight, 12:30 am Sydney time, is over by 6:00 am and never starts in working
+hours. It only measures; the fixes stay weekly (below).
 A run's ticket is made only 24 hours before its start; until then it is the
 "next run" time on the task's row in the Scheduled panel, with no ticket in
 Backlog (23 Dec 2026; one made earlier is withdrawn and made again a day before).
 `sweepWeeklyVisibility` in the backlog automation keeps the chain
 (`functions/weekly-visibility.js`), so a failed, stalled, dropped or archived run
-only costs that week: the next ticket says "Last weekly check was missed" under
+only costs that run: the next ticket says "Last scheduled run was missed" under
 Needs attention, with the reason in its comments. It is a data run: no patch,
 test or release. An admin changes the day, time or frequency, pauses or
 stops it in the project's Scheduled panel, or with the MCP tool
 `set_visibility_check_schedule`. **It needs `www.google.com`**: the build
-environment refused that address on 22 Dec 2026 (the other AI engines, asked
-since 23 Dec 2026, need `chatgpt.com`, `www.perplexity.ai`, `gemini.google.com` and
-`copilot.microsoft.com`; one that is refused is reported and the run carries on), and until it is allowed
-(claude.ai/code → the environment → Network access → Allowed domains) each run
-records why nothing was checked. Its Routine also needs the PH Agent Console
+environment refused that address on 22 Dec 2026 and has read all 66 questions since 24 Dec 2026.
+**ChatGPT and Perplexity are read through their official APIs** and need `OPENAI_API_KEY` and
+`PERPLEXITY_API_KEY` as environment variables, and `api.openai.com` and `api.perplexity.ai` as allowed
+domains, of the environment the check's Routine runs in (claude.ai/code → the environment). Never
+put a key in code, a ticket or a comment. Without its key an engine stays "Not set up", and the run
+reads **Needs a look** in the Scheduled panel with the reason, the first time: that goes for any
+surface with no rows. Copilot has no official route, so it is not asked; Gemini is no longer checked. Its Routine also needs the PH Agent Console
 connector, the only way to save results. Full rules: `REQUIREMENTS.md` → "The weekly
 visibility check".
 
@@ -436,22 +443,22 @@ Until Google can be opened there, a check is recorded by hand: save the rows wit
 `record_visibility_check`, then click Run now on the check's row in the Scheduled
 panel. That run closes the check with the hand-recorded rows.
 
-### Answer Engine fixes: each check leaves a ticket, and reports on the last ones (23 Dec 2026)
+### Answer Engine fixes: one ticket a week, and each check reports on the last ones (23 Dec 2026)
 
-When a weekly check closes with results, `sweepAnswerEngineFixes` creates one build
-ticket in PH Website, "Answer Engine fixes: week of <date>", for 9:00 am Sydney time that
-day (`functions/answer-engine-fixes.js`). Its brief comes from the stored rows: three
+Once a week (Mondays 9:00 am Sydney time unless changed), `sweepAnswerEngineFixes` creates one build
+ticket in PH Website, "Answer Engine fixes: week of <date>", however often the check runs
+(`functions/answer-engine-fixes.js`). Its brief comes from the stored rows of every check since the last one: three
 questions per focus group, with the vendors named, the sources, our rank and the owner
 page. A ticket's target questions (`backlogItems.targetQuestionIds`: Edit item, or MCP) let
 later checks say whether it worked: the check's comment and Search & AI visibility →
 "Did last week's fixes work" show each question before and after, on Google's results only
 (`public/js/visibility-fixes.js`; its copy in `functions/` is made by
 `node test/visibility-fixes-copy.mjs --write`). The comment also lists answers waiting
-over seven days and fixes built but not live, and a gap that widened, this check against
-the one before over the questions answered in both, is under Needs attention for that check. A question whose live fix still waits for its two checks is not asked for again,
-nor is one that reads "Needs another approach": two unchanged checks counted from the first
-of its fixes, which another weekly ticket never restarts. It leaves that state when a check
-moves, or when a fix that is not a weekly ticket goes live. Time, pause and remove: PH Website's Scheduled panel. Full rules:
+over seven days and fixes built but not live, and a gap that widened, the last 7 days against
+the 7 before over the questions answered in both, is under Needs attention. A question whose live fix still waits for its 14 days of checks is not asked for again,
+nor is one that reads "Needs another approach": 14 unchanged days counted from the first
+of its fixes, which another weekly ticket never restarts. It leaves that state when a week
+moves, or when a fix that is not a weekly ticket goes live. Day, time, pause and remove: PH Website's Scheduled panel. Full rules:
 `REQUIREMENTS.md` → "The weekly fixes ticket".
 
 ### The weekly blog post schedules itself (23 Dec 2026)
@@ -483,11 +490,50 @@ keeps its place. `version.js` conflicts on the `APP_VERSION` line resolve to
 main's line. A landed ticket records what it shares with other trains
 (`sharedWith`, chip "Also changed on <project>'s train", or "Conflicts with
 …" in the warning colour when `git merge-tree` of the tips conflicts) and
-files another project owns (`foreignPaths`, `projects.ownedPaths`, chip
-"Changes <project>'s files"). Pure rules: `functions/deploy-queue.js`
+another project's tests it changed (`foreignPaths`, chip "Changes <project>'s
+files"). Pure rules: `functions/deploy-queue.js`
 (`test/deploy-queue.test.js`); view: `public/js/train-overlap.js`
 (`test/train-overlap-view.test.mjs`). REQUIREMENTS.md → "Late arrivals",
 "Deploy queue", "Shared files between trains".
+
+**Code ownership (26 Dec 2026, 2WFBsUXFivYcDuOvTRXA).** `.github/CODEOWNERS`
+names the one project that owns each path, and who else may change it
+(`shared:`). To change ownership, edit that file, run
+`node backlog-tracker/scripts/gen-code-owners.js` and commit what it writes
+(`code-owners.json` beside `functions/ownership.js`, `public/js/code-owners.js`
+and `OWNERSHIP.md`).
+- A ticket that names another project's file is split when it is filed; the
+  owner's part is a ticket there and the original builds after it. One heading
+  for the same file as an earlier ticket in another project queues behind it. A
+  ticket that is both split and queued builds only after its part and the ticket
+  ahead; when the ticket ahead goes and an earlier one is still open, it waits
+  for that one.
+- A build that still changes another project's file does not land: that part is
+  re-filed on the owner with its diff (`backlogItems/{part}/pipeline/proposed`,
+  readable by the automation user only) and the ticket waits for it. A file moved
+  out of another project's folder counts as that project's. Tests alone, shared
+  paths and unowned paths land.
+- When a release lands, every other open deploy branch gets main merged in at
+  once (`syncOpenTrains`); a clash shows on that project then, not at its deploy.
+- Each release adds what it created or what a second project touched to the file,
+  in the commit beside the version bump. A listed unowned folder goes to the first
+  project whose release changes a file in it. So a test never names a line of the
+  real file: use `test/code-owners-fixture.js`.
+
+A split ticket whose part should not have been split off: archive the part (the
+original is released), or add the project to `shared:` for that path. Rules:
+`functions/ownership.js`; automation: `scripts/ownership-automation.js`; file
+format: `scripts/code-owners-lib.js`; view: `public/js/ownership-view.js`.
+Tests: `node test/ownership.test.js`, `ownership-automation.test.js`,
+`ownership-view.test.mjs`. REQUIREMENTS.md → "Code ownership".
+
+**Slices (28 Dec 2026, Xu0eXkY1Sp4JhyoUiIsl).** A complex ticket with several numbered
+build items in different files is cut into slices when it is filed; they build at the same
+time, show as one group and count as one ticket on the Flow page. Name the file in each item:
+a ticket whose items do not is kept whole, and its comment says why. Same module as the split
+by owner (`planSlices` in `functions/ownership.js`); reading the text:
+`functions/ticket-slices.js`; the bracket and chip: `public/js/slice-view.js`. REQUIREMENTS.md
+→ "Slices".
 
 **A fix for the closing release (25 Dec 2026, PglMzjEGriViQfHEnC4k).** A
 Backlog ticket marked with the tickets it corrects on the closing release
@@ -652,7 +698,20 @@ What the train changes:
   `public/js/rework-log.js`; after editing it run
   `scripts/gen-rework-log-cjs.sh` (its copy is `functions/rework-log.js`).
   `scripts/backfill-test-rounds.js` stores the fields on older cards.
-  REQUIREMENTS.md → "Testing rounds".
+  REQUIREMENTS.md → "Testing rounds". Every send-back has to name its cause (27 Dec 2026).
+  **Ticket flow** (27 Dec 2026, `ZLGjnoYj8TVAQkIzn6Qz`): `onBacklogItemStage` records when a
+  ticket enters each stage (`stages`); `public/js/flow-metrics.js` (copy:
+  `functions/flow-metrics.js`, made by `scripts/gen-flow-metrics-cjs.sh`) turns that into
+  build time against the 1 hour target, waits and rework; `public/js/flow-view.js` draws the
+  Flow page (⋮ menu) and each ticket's "time in each stage"; `get_flow_metrics` and
+  `scripts/flow-report.js` give agents the same. `functions/flow-review.js` is the weekly
+  review in the Scheduled panel. REQUIREMENTS.md → "Ticket flow".
+  **Test steps a build proves** (28 Dec 2026, `AgNn0g84LnDjT35oudKF`): a build hands over a
+  result for every numbered Test step (`stepResults`), and a patch with one that failed or has
+  none does not land. `public/js/step-results.js` (copy: `functions/step-results.js`, made by
+  `scripts/gen-step-results-cjs.sh`) reads the steps and results, refuses the patch and writes
+  the build's and the review's instructions; `public/js/step-results-view.js` draws them in
+  both ticket dialogs. REQUIREMENTS.md → "Test steps a build proves".
   **The advisor takes every send-back first** (23 Dec 2026, `ugWwh1Mvgc0QqSA56lRn`):
   a sent-back card is held, its commits still on the train, while an advisor
   session (`notifyOnProjectTriage`, `=== TRIAGE REQUEST ===`) picks a route:
@@ -703,7 +762,8 @@ What the train changes:
   - **Failed testing now also captures a structured reason**
     (XJoASicLGefL5c9fronl): alongside the free-text explanation, a fixed
     category (`FAILURE_REASON_CATEGORIES` in `public/js/app.js`, e.g.
-    "Wrong / unexpected behavior", "Visual or layout issue") is stored on
+    "Wrong / unexpected behavior", "Visual or layout issue") and its cause
+    are required and stored on
     the card as `lastFailureReason` and shown as a badge on the Backlog
     card. `ROUTINE_INSTRUCTIONS.md`'s "For each Backlog item found" step 2
     tells a re-fired investigation to read it before starting, so a
@@ -1297,11 +1357,47 @@ yet.
 
 ## Retiring a project — archive keeps it, delete does not
 
-The board's own control is **archive** (`archiveProject()` in
-`public/js/app.js`): the project drops off the columns, every ticket is
-kept, and the Archived projects page restores it. That is the right
-default for anything that might come back, and it is the only thing the UI
-does.
+A project leaves the board in one of three ways (28 Dec 2026, ticket
+`EW55WT89EMmXn8Bzf0Az`; `REQUIREMENTS.md` → "Release go-live and Complete
+project"). All three keep every ticket, and **Past projects** (Settings →
+Projects) lists them apart:
+
+- **Released** — a Platform project whose release went live: **Go live** on the
+  Releases page, or **Release go-live** in the project's ⋮ menu. Its release's
+  documentation is written first.
+- **Completed** — an Internal operations project: **Complete project** in its ⋮
+  menu. Its internal documentation is written first.
+- **Archived** — a project that is being **dropped**: **Archive project**
+  (`archiveProject()` in `public/js/app.js`), last in the menu. No documentation is
+  written, and the confirmation says so.
+
+Released and Completed projects are brought back with **Reopen**, an archived one
+with **Restore**. Underneath all three are `archived: true`; `completion` on the
+project says which it is (`projectState()` in `public/js/go-live-core.js`), and only
+`functions/go-live.js` writes it.
+
+**How a go-live runs** (`functions/go-live.js`): the console asks
+`POST /mcp/go-live/preview` for what the click covers and shows it; `start` sets the
+release live, makes the section and writes `goLiveRuns/{runId}` as `requested`.
+`onGoLiveRunWritten` starts a Routine session (`=== DOCUMENTATION REQUEST ===`,
+`ROUTINE_INSTRUCTIONS.md`), which saves the pages as drafts and reports `written`. The
+same trigger then checks them (every page there and in the section, no secrets,
+account ids or personal data, the fact check passed) and only then marks the projects
+and raises one Staff Kanban ticket for the account owner, which links to every page and
+to `#doc-approval/<runId>` (`public/js/go-live-review.js`). Anything wrong sets the run
+to `failed`: the project stays active, with the reason and Retry.
+`sweepGoLiveOnPipelineRun` fails a session silent for 45 minutes and raises the ticket
+again if someone closed it unapproved. Approve (`POST /mcp/go-live/approve`, the
+account owner only) publishes the whole set at once, in Documentation only.
+`public/js/go-live-core.js` is shared with the server: after editing it, run
+`scripts/gen-go-live-core-cjs.sh`. Tests: `test/go-live.test.js`,
+`test/firestore-rules.test.js`, `test/ui/console-click.test.mjs`,
+`test/ui/documentation.test.mjs`.
+
+**Internal content never reaches the public** (`functions/source-guard.js`): see
+"Internal operations content is blocked" under FAQ / Help Center in
+`REQUIREMENTS.md`. The daily check of published articles is in FAQ Management's
+header, with **Check now** for an admin.
 
 Deleting for real is for a project that was created speculatively, never
 used, and is now noise in `list_projects` for every agent that connects
@@ -1504,11 +1600,11 @@ user-visible error.
 
 What the board downloads, and when — see `SECURITY-PERFORMANCE.md` for the measurements behind it:
 
-- **Live cards only.** `app.js` listens to `backlogItems` where `status != archived` (~20 cards, not ~450). The Archived tickets page, the Archived projects page, the revision review page and anything needing an archived card call `ensureArchivedItems()`, which loads them once, **over a field-masked REST `runQuery`, never through the SDK** (2 Nov 2026: the SDK read put ~100 MB of archived tickets into the IndexedDB cache and every later load stalled scanning it; `auth-gate.js`'s `CACHE_GEN` clears such a cache once — see `SECURITY-PERFORMANCE.md`, "2 Nov 2026"). Until then, per-project archived counts, last activity and the newest `testVersion` come from `refreshArchivedStats()`, one field-masked `runQuery` read, re-run when a card enters or leaves the live set.
+- **Live cards only.** `app.js` listens to `backlogItems` where `status != archived` (~20 cards, not ~450). The Archived tickets page, the Past projects page, the revision review page and anything needing an archived card call `ensureArchivedItems()`, which loads them once, **over a field-masked REST `runQuery`, never through the SDK** (2 Nov 2026: the SDK read put ~100 MB of archived tickets into the IndexedDB cache and every later load stalled scanning it; `auth-gate.js`'s `CACHE_GEN` clears such a cache once — see `SECURITY-PERFORMANCE.md`, "2 Nov 2026"). Until then, per-project archived counts, last activity and the newest `testVersion` come from `refreshArchivedStats()`, one field-masked `runQuery` read, re-run when a card enters or leaves the live set.
 - **Persistent local cache.** Firestore runs with `persistentLocalCache` + `persistentMultipleTabManager` (IndexedDB, shared across tabs), so reloads paint from disk and the server sends only changes. The REST prime waits `PRIME_HEAD_START_MS` for a listener to claim its collection first and so only runs on a cold first visit. `js/local-cache.js` deletes the cache on sign-out. The SDK falls back to memory where IndexedDB is unavailable.
 - **Lazy listeners.** `faqArticles`, `faqCategories`, `skills`, `concepts` and `projectDocs` start (REST prime + listener, kept afterwards) the first time a page using them opens — `ensureLazy()` at the top of each page opener.
 - **Agents have a context file; people have short comments (22 Dec 2026, `9Gxdfdteegh4JzjnJ1La`).** `functions/ticket-context.js` holds the rule, and the limit (2 lines, 160 characters) is applied in three places: the MCP tools (`add_item_comment`, `fail_testing`), the automation (`notesCommitWrites`, one commit for the short note and its full text) and the trigger `onBacklogItemContext`, which catches a session writing straight to Firestore. The trigger leaves keyed automation notes alone, because the automation replaces those by value. `onTicketContextState` keeps each replaced current state, and `backfillTicketContextOnPipelineRun` converts the tickets already on the board once (marker `systemStatus/ticketContextBackfill`; archived tickets are left). Code that reads a comment's words goes through `noteText` / `isNoteOf`; before a send-back comment is shortened, the card's testing-round fields are stored. **A new automation message needs its row in `functions/note-shorts.js`**: what happened, then "Next: …". That table holds the written short form of each of the automation's own messages, because a sentence picked out of one can say the opposite (a failed live deploy read "The card stays in Merged to Main", 22 Dec 2026); `test/note-shorts.test.js` reads every `appendNote` call and fails on one that can be too long and has no row. A build's request carries at most 18,000 bytes of comments, newest first (`itemNotesBlock`), so it stays under the 64 KiB the Routine accepts. A test that checks the automation's full wording requires `test/full-notes.js`. The shared skills `ph-build-agent` (its comment and `[docs-impact]` rules) and `ph-reviewer` (the review log) need the same wording on the Skills page: full text to the context history, a 2-line comment, current state read first and rewritten last. Tests: `test/ticket-context.test.js`, `test/note-shorts.test.js`, `test/firestore-rules.test.js`.
-- **`patchFiles` never stays on the card (5 Oct 2026).** A ticket's `patchFiles` (the full content of every file it changes, up to ~180 KB) used to sit on the `backlogItems` document. The live listener can't mask fields, so every open tab downloaded it for every in-flight card, and again on every small write to that card. Firestore's bill was almost all internet egress (~99 GB a month). The Routine still writes `patchFiles` + `patchReady` on the card, unchanged. `functions/patch-offload.js` (trigger `onBacklogItemPatchFilesOffload`) then moves it in one transaction to `backlogItems/{id}/pipeline/patch`, which no client listens to or can read (no rule). `run-backlog-automation.js` reads it from either place (`patchFilesFor`). A card written before this shipped moves on its next write. Tests: `test/patch-offload.test.js`.
+- **`patchFiles` never stays on the card (5 Oct 2026).** A ticket's `patchFiles` (the full content of every file it changes, up to ~180 KB) used to sit on the `backlogItems` document. The live listener can't mask fields, so every open tab downloaded it for every in-flight card, and again on every small write to that card. Firestore's bill was almost all internet egress (~99 GB a month). The Routine still writes `patchFiles` + `patchReady` on the card, unchanged. `functions/patch-offload.js` (trigger `onBacklogItemPatchFilesOffload`) then moves it in one transaction to `backlogItems/{id}/pipeline/patch`, which no page listens to and only the automation user can read (`firestore.rules` → `pipeline/{docId}`; the server alone writes it). `run-backlog-automation.js` reads it from either place (`patchFilesFor`). A card written before this shipped moves on its next write. Tests: `test/patch-offload.test.js`.
 - **No size ceiling on a patch (16 Oct 2026).** A card is one Firestore document (1 MiB), and that used to be the most one ticket could change: a build session that hit it built a slice and filed the remainder as a new Backlog ticket, so a ticket looked like it bounced back to Backlog after every Ready for Dev click (Display Types, 24VWhzDd… → nPskZXYO… → pEbqIDwD…, all in one hour). Now the Routine writes the overflow to `backlogItems/{id}/patchParts/1..N` (each `{patchFiles, patchBaseSha}`, automation user only — `firestore.rules`) before setting `patchPartCount: N` + `patchReady` on the card. `patchFilesFor` appends parts 1..N to the card's files; a part from another build (wrong `patchBaseSha`) or a stale count is never applied; `dropPatchFiles` deletes the parts with the rest. `ROUTINE_INSTRUCTIONS.md` now forbids splitting a ticket for size. Tests: `test/patch-offload.test.js`, `test/firestore-rules.test.js`.
 - **`patchFiles` is dropped once shipped.** `run-backlog-automation.js` deletes a card's `patchFiles` when it reaches Merged to Main (`finishTrain`, `processMergePr`), and `dropPatchFiles` also deletes the `pipeline/patch` copy; `sweepShippedPatchFiles()` prunes any shipped or archived card still carrying them (hourly, 25 cards a run, clock kept in `systemStatus/pipeline.patchFilesSweptAt`).
 - **First open of the Staff Kanban (29 Oct 2026).** Measured on the live console: a 3.9 MB icon font, a 612 KB unminified `app.js`, and the Kanban modules starting a second round trip after it. Now:
@@ -2773,16 +2869,17 @@ default.
   Nothing in the ticket pipeline (Backlog → Ready for Testing → Approved →
   Deployed) touches the Help Centre any more: the Deploy flow's FAQ impact
   review, `onBacklogItemPublishedLive` and `faqAutoFlagOnLive` are gone.
-  Instead, marking a release **Live on AWS Marketplace** (Releases page)
-  starts a Help Centre audit: the Routine reviews every article against what
-  shipped and leaves proposed updates, new-article drafts and retire flags
-  (`faqArticles.pendingRevision` / `retireProposal`, `sourceReleaseId`). They
-  are reviewed as one batch at **Releases → Help Centre audit**
-  (`#releases/<id>/audit`): side-by-side diff, approve / edit / reject per
-  article or in bulk, and an audit log (`releaseAudits/{id}`) of what was
-  checked, what changed, who approved and when it went live. Approval
-  publishes straight away (`promoteFaqRevisionIfReady`, previous text kept
-  for **Revert last auto-update**). Full spec: `REQUIREMENTS.md` → "Release
+  Instead, once a release is live **and its internal documentation is approved**
+  (28 Dec 2026), its help articles and FAQs are written from that documentation
+  by themselves: new articles, updates and retirements as proposals
+  (`faqArticles.pendingRevision` / `retireProposal`, `sourceReleaseId`), and
+  questions for the Answer Engine. The release's page
+  (`#releases/<id>/audit`, Releases → **Help Centre audit**) shows the five steps
+  from Go live to the website, what each capability is covered by, and one
+  **Approve all** for the account owner, linked from one Staff Kanban ticket.
+  Everything goes live together; nobody approves one article by itself. Code:
+  `functions/release-help.js`; the ticket: `functions/owner-ticket.js` (shared with
+  `go-live.js`). Full spec: `REQUIREMENTS.md` → "Release
   audit". Publishing to WordPress is done by the
   "PH Support Centre" snippet on personalisationhub.com (hourly pull of
   `faq/data`); FAQ Management only reads its public status endpoint and shows
@@ -2791,8 +2888,8 @@ default.
   `REQUIREMENTS.md` → "WordPress publish status in FAQ Management").
 - **Releases.** The menu's **Releases** page lists every `releases` doc
   (newest first) with **+ New release** (name, optional version) and a
-  one-way **Mark live on AWS Marketplace** per draft, which starts the audit
-  above. A project is assigned to a release from its Docs page →
+  one-way **Go live** per draft (admins), which starts the audit above and the
+  release's documentation ("Retiring a project" above). A project is assigned to a release from its Docs page →
   **Release** (`projects/{id}.releaseId`); that scopes the audit. Articles can also be bound to a
   release range (editor → "Introduced in release" / "Removed in release");
   `scripts/faq-export.js` exports `faq/data/releases.json`, and the public
@@ -3625,7 +3722,8 @@ Kanban is unaffected. See `REQUIREMENTS.md` → "Project freeze".
 
 A project's Docs page (**⋮ → Project Settings**) is split into PH-style tabs:
 **General** (type, program, release, description, repo folder, routine
-instructions, FAQ automation, demote), **README**, **Requirements**,
+instructions, FAQ automation, demote), **Ownership** (the paths the project owns
+and shares, read-only from `.github/CODEOWNERS`), **README**, **Requirements**,
 **Documents**, **Interfaces** and **Revisions**. README and Requirements open
 in a reading view rendered from Markdown (`public/js/docs-markdown.js` — HTML
 is escaped first, so document text can never become markup); **Edit** reveals
@@ -4494,6 +4592,12 @@ spec in `REQUIREMENTS.md` → "Dashboard — the console's landing page". Tests:
 
 ## Documentation — the internal docs library (19 Nov 2026)
 
+**Engineering Process › Code ownership: which project owns which path**
+(`docArticles/ph-code-ownership`) is generated from `.github/CODEOWNERS` by the
+automation after each merge to main (`publishPage` in
+`scripts/ownership-automation.js`) and is read-only here. It may be moved to
+another section; the sync keeps it where it was put.
+
 **Support › Documentation** (`#documentation`, `#doc/<id>`, `#doc/<id>/edit`) is the team's
 internal product and technical documentation. It replaced the Confluence space
 (`offline2online.atlassian.net/wiki`, spaces OPTUS/"Personalisation Hub", PH
@@ -4524,8 +4628,16 @@ and PROC), which is no longer needed: every page was carried over on
   `#doc/<id>/edit`; Cancel there returns to the reader, a new or deleted
   document to its section. The reader's header comes from `docReaderInfo` in
   `documentation-core.js`.
+- **Areas** (28 Dec 2026): a section or document is **Platform** or **Internal
+  operations** (`area`; unset takes it from the section above, then from the linked
+  project's type, `areaOf` in `go-live-core.js`), shown as a badge, set under Edit
+  section and filtered by the area list. Go live writes under Platform › Release n,
+  Complete project under Internal operations › the project (ids `golive-<runId>-<key>`).
+  Those pages are published by the set's approval only; new text for an approved page
+  waits in `pendingRevision` and the reader offers it; `laterPages` links a page to the
+  later release's page that changed it.
 - **Page**: `public/js/documentation-page.js` (tree, list, search across every
-  document's text, status filter, drag to re-order, new section/folder/
+  document's text, area and status filters, drag to re-order, new section/folder/
   document); pure helpers in `documentation-core.js`
   (`test/documentation-page.test.mjs`). UI test: `test/ui/documentation.test.mjs`.
 - **Permissions**: its own section, `documentation`, in the Support group; it

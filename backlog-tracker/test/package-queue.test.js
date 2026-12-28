@@ -45,6 +45,11 @@ const bl = (id, extra = {}) => ({ id, status: "backlog", ...extra });
     assert.deepStrictEqual(r.fire, ["d"]);
   });
 
+  await test("a queue mark nobody has clicked on (crossProject, not requested) defers nothing: the batch still waits", () => {
+    const run = (more) => nextQueueStep(q(["p1", ["c"], "running"]).map((p) => ({ ...p, startedAt: 1000 })), { c: bl("c", { queuedAfter: { itemId: "z", title: "Z", crossProject: true, ...more } }) }, 5000).queue[0].status;
+    assert.deepStrictEqual([run({}), run({ requested: null }), run({ requested: true })], ["running", "running", "done"]);
+  });
+
   await test("a failing batch does not block the rest", () => {
     const queue = q(["p1", ["a"], "running"], ["p2", ["c"], "queued"], ["p3", ["d"], "queued"]); queue[0].startedAt = 1000;
     const r = nextQueueStep(queue, { a: bl("a", { buildSession: { status: "error" } }), c: bl("c"), d: bl("d") }, 5000);

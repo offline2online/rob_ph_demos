@@ -191,6 +191,23 @@ async function click(db, mod, extra = {}) {
 (async () => {
   const secrets = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", CLAUDE_ROUTINE_TOKEN: "tok" };
 
+  await test("one slice of a ticket sends the whole group: those that need nothing start at once, the other is held", async () => {
+    const s = seed();
+    const ids = ["a", "b", "c", "d"], slice = (n) => ({ sliceGroup: { id: "a", title: "Big", slice: n + 1, of: 4, itemIds: ids, laneKeys: [`file:${n}.js`] }, desc: "## Outcome\nx\n## Spec reference\nREQUIREMENTS.md → \"One section\"" });
+    ids.forEach((id, n) => { s.backlogItems[id] = { projectId: PID, status: "backlog", type: "feature", title: `Slice ${n + 1}`, ...slice(n) }; });
+    s.backlogItems.c.dependsOnItemIds = ["a"];
+    s.backlogItems.loose = { projectId: PID, status: "backlog", type: "bug", title: "Loose", desc: "x" };
+    const db = makeFakeDb(s), mod = loadIndex(db, secrets);
+    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+    try { await click(db, mod, { notifyItemIds: ["b"] }); } finally { global.fetch = realFetch; }
+    assert.deepStrictEqual(ids.map((id) => stub.calls.filter((x) => x.includes(`(ticket ${id})`)).length), [1, 1, 0, 1]);
+    assert.strictEqual(stub.calls.length, 3, "and no ticket outside the group");
+    const at = ["a", "b", "d"].map((id) => new Date(db.__state.backlogItems[id].lastFire.at).getTime());
+    assert.ok(Math.max(...at) - Math.min(...at) < 60000, "within a minute of each other");
+    assert.strictEqual(db.__state.backlogItems.c.blocked.reason, "waiting-on-dependency");
+    assert.match(db.__state.backlogItems.c.blocked.note, /Waiting for: Slice 1/);
+  });
+
   await test("a click with three buildable tickets starts three sessions, one ticket each", async () => {
     const db = makeFakeDb(seed());
     const mod = loadIndex(db, secrets);
@@ -849,6 +866,31 @@ async function click(db, mod, extra = {}) {
     for (const want of ["=== FIX NOTE", "File: a/b.js", "What is wrong: it sorts by name", "What right looks like: it sorts by date", "Test that proves it: sort.test.js"]) assert.ok(a.includes(want), want);
     assert.ok(!c.includes("FIX NOTE"));
     assert.match(stub.calls.find((x) => x.startsWith("=== REVIEW REQUEST")), /Review only the documents correction in ddd\. The code commit before it \(ccc\)/);
+  });
+
+  await test("test steps: the build's fire asks for results and a tighter step, and the review lists what the build could not run first", async () => {
+    const desc = (steps) => `## Outcome\nThe list sorts by date for everyone who opens it.\n\n## Test steps\n${steps}\n\n## Dependencies\nNone\n\n## Spec reference\nNone`;
+    const sd = seed();
+    sd.backlogItems.a.desc = desc("1. check it works");
+    Object.assign(sd.backlogItems.b, { status: "ready-for-testing", deployCommit: "ddd", buildAttemptId: "b1", desc: desc("1. Open it: newest is first.\n2. Open it on an iPad: newest is first."),
+      stepResults: { attemptId: "b1", steps: [{ step: 1, result: "passed", evidence: "ran sort.test.js, newest first" }, { step: 2, result: "not-run", reason: "it needs a real iPad" }] } });
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, secrets);
+    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+    try {
+      await click(db, mod, { notifyItemIds: ["a"] });
+      await mod.notifyOnProjectReviewBatch({ params: { projectId: PID }, data: { before: { data: () => ({}) }, after: { data: () => ({ name: "Display Types", reviewRequestedAt: ts(Date.now()) }) } } });
+    } finally { global.fetch = realFetch; }
+    const a = stub.calls.find((x) => x.includes("(ticket a)"));
+    assert.match(a, /Tighten step 1, which nobody could fail as written: "check it works"/);
+    const card = db.__state.backlogItems.a;
+    assert.strictEqual(card.lastFire.stepResults, true, "so its patch is held to them");
+    assert.ok(a.includes(`stepResults in the same PATCH as patchFiles: {attemptId: "${card.buildAttemptId}"`));
+    const review = stub.calls.find((x) => x.startsWith("=== REVIEW REQUEST"));
+    assert.ok(review.indexOf("Step 2 (it needs a real iPad)") > 0 && review.indexOf("Step 2 (it needs a real iPad)") < review.indexOf("Passed by the build: step 1."), review);
+    const { lastFireRecord } = mod.__test;
+    assert.strictEqual(lastFireRecord({ result: { sessionId: "s", buildAttemptId: "x" }, prior: { stepResults: true } }).stepResults, false, "never inherited: a weekly run is asked for none");
+    assert.ok(!("stepResults" in lastFireRecord({ result: { error: "x", status: 500 }, prior: {} })), "a fire that did not start leaves the current attempt's");
   });
 
   await test("modelGuardRefusal: an Advanced patch is never refused (21 Dec 2026); a note says which model built it", async () => {

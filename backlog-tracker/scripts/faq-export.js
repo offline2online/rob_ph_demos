@@ -23,6 +23,8 @@ const { buildIndexFromArticleFiles, validateIndexAgainstArticleFiles, serializeI
 // the two can never disagree about what a published article looks like.
 const { categoryRecord, articleRecord, releaseRecord, serializeArticle, serializeReleases, hiddenCategoryIds, isHiddenFromWebsite } = require("../functions/faq-feed");
 
+const sourceGuard = require("../functions/source-guard");
+
 const DATA_DIR = path.resolve(__dirname, "../../faq/data");
 initializeApp({ credential: applicationDefault() });
 const db = getFirestore();
@@ -35,6 +37,10 @@ async function main() {
   const hiddenCats = hiddenCategoryIds(catsSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
   const categories = catsSnap.docs.filter((d) => !hiddenCats.has(d.id)).map((d) => categoryRecord(d.id, d.data()));
 
+  // Internal content is left out too: a project link, a link or copied text
+  // from an Internal operations source (functions/source-guard.js).
+  const guard = await sourceGuard.loadContext(db);
+
   const artsSnap = await db.collection("faqArticles").get();
   const articlesDir = path.join(DATA_DIR, "articles");
   fs.mkdirSync(articlesDir, { recursive: true });
@@ -42,7 +48,7 @@ async function main() {
   for (const d of artsSnap.docs) {
     const a = d.data();
     if (a.retiredAt && a.status !== "published") continue; // retired: not part of the snapshot
-    if (isHiddenFromWebsite(a, hiddenCats)) continue; // hidden from the website: Support Inbox only
+    if (isHiddenFromWebsite(a, hiddenCats, guard)) continue; // hidden from the website, or internal content
     const record = articleRecord(d.id, a);
     keep.add(d.id);
     fs.writeFileSync(path.join(articlesDir, `${d.id}.json`), serializeArticle(record));

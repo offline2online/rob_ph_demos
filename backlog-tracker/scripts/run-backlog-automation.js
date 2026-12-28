@@ -61,6 +61,7 @@ const statsCheck = require("./stats-check-sweep");
 const { syncProjectDocs, syncAllProjectDocs, resolveRepoFolder } = require("./docs-sync-lib");
 const { syncMirroredInterfaces } = require("./interface-mirror-lib");
 const { hasIntakePlaceholder } = require("../functions/intake");
+const { stepResultsRefusal } = require("../functions/step-results");
 const { previewLinkRefusal } = require("../functions/preview-links");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependency waits, deadlocks and lanes.
 const buildOrder = require("../functions/build-order");
@@ -84,11 +85,20 @@ const routineStarts = require("../functions/routine-starts");
 const contractReview = require("../functions/contract-review");
 // Late arrivals, the deploy queue, shared files between trains (wPoSOXfp8Em06Vzp3Cz7).
 const deployQueue = require("../functions/deploy-queue");
+// Who owns which path (2WFBsUXFivYcDuOvTRXA): the build backstop, the record a
+// release updates, and the other trains synced when one lands.
+const ownership = require("../functions/ownership");
+const ownershipSteps = require("./ownership-automation").createOwnershipSteps({
+  allProjects: () => allProjectsForOverlap(), appendNote, patchItem, createItem, runQuery, getProject, patchProject, patchTrainProjects, trainProjectsById,
+  getDocOrNull, patchDocFields, getDeployQueue, deploySessionWorking, syncTrainWithMain, trainFilesVsMain, trainConflictKey, remoteBranchExists,
+  dispatchTrainTests, commitOnTrain, scrubSecrets: (t) => scrubSecrets(t),
+});
 const cardState = require("../functions/card-state");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("../functions/schedule-time");
 // The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY).
 const weekly = require("../functions/weekly-visibility");
+const flowReview = require("../functions/flow-review");
 const visibilityCore = require("../functions/visibility-core");
 // The weekly blog post (lwxXgb1dPU9d3v2Yifrj): the same kind of series, on PH Website.
 const weeklyBlog = require("../functions/weekly-blog");
@@ -1416,8 +1426,9 @@ async function putUsageCap(id, cap) {
   if (!res.ok) throw new Error(`PATCH ${USAGE_LIMITS_DOC} failed: ${res.status} ${await res.text()}`);
 }
 // A closing release holds a build's restart, but not a weekly check run: it changes data, not code.
-// Nor one that fixes the release itself.
-const waitsForTrain = async (item, project) => !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) && await heldByRelease(item, project);
+// Nor one that fixes the release itself. A daily check whose night is over is never started again: its own
+// sweep closes it (JxluuzDsK8nwNt897Cnh).
+const waitsForTrain = async (item, project, now = Date.now()) => weekly.nightOver(item, now) || !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) && await heldByRelease(item, project);
 async function sweepUsageLimits(now = Date.now()) {
   const caps = await getUsageCaps();
   const save = async (id, cap) => { if (cap) caps[id] = cap; else delete caps[id]; await putUsageCap(id, cap); };
@@ -1655,6 +1666,7 @@ function rebuildRequestOutcome(item, now = Date.now()) {
   if (item.status !== "backlog" || item.patchReady || started) return "clear";
   if (scheduleTime.scheduleWaiting(item)) return "clear"; // given a time since, or paused: its schedule starts it
   if (item.usageLimit) return "clear"; // stopped by a usage limit: sweepUsageLimits starts it, with no retries used
+  if (item.startHold) return "clear"; // its Routine does not start: planStartHolds decides the next try
   if (now - requested < REBUILD_NEVER_STARTED_MS) return "wait";
   const blocked = !!(item.blocked && item.blocked.reason);
   return !blocked && (Number(item.rebuildStartRetries) || 0) < REBUILD_START_RETRIES ? "retry" : "note";
@@ -1692,7 +1704,7 @@ function ceilingBlock(text, nowIso = new Date().toISOString()) {
 function fireRetryDue(item, now = Date.now()) {
   const f = item && item.lastFire;
   return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady && !scheduleTime.scheduleWaiting(item) &&
-    !item.usageLimit && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
+    !item.usageLimit && !item.startHold && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
 }
 async function sweepRebuildRequests() {
   const marked = await runQuery({
@@ -1872,6 +1884,7 @@ async function sweepSilentBuildSessions(now = Date.now()) {
     ] } },
   });
   for (const item of started) {
+    if (item.startHold) continue; // its Routine does not start: one ticket at a time (planStartHolds)
     const next = silentBuildSession(item, now, BUILD_SESSION_RETRIES);
     if (!next) continue;
     try {
@@ -1946,7 +1959,8 @@ async function sweepRoutineStarts(now = Date.now()) {
     from: [{ collectionId }], ...(fields ? { select: selectFields(fields) } : {}),
     where: { fieldFilter: { field: { fieldPath }, op: "GREATER_THAN", value: { timestampValue: new Date(now - routineStarts.LOOK_BACK_MS).toISOString() } } },
   });
-  const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt"]);
+  const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt",
+    "startHold", "buildAfterTrain", "revertRequested", "rebuildRequestedAt", "title", "desc", "model"]);
   const projects = await firedSince("projects", "deployRoutine.firedAt", ["name", "deployRoutine", "deploySilence", "deployNotifyRequestedByEmail"]);
   const events = [
     ...cards.filter((i) => !i.scheduledBuildAt).map((i) => routineStarts.buildStartEvent(i, now)),
@@ -1973,7 +1987,13 @@ async function sweepRoutineStarts(now = Date.now()) {
     }
   }
   records = routineStarts.describe(records, { caps, projectNames, now });
-  if (routineStarts.sameRecords(records, before)) return records;
+  // The list under Needs attention is kept even when the held tickets cannot be read.
+  const holds = await planStartHolds(records, cards, now).catch((err) => { console.error(`[start-hold] not decided this run: ${err.message}`); return null; });
+  if (!routineStarts.sameRecords(records, before)) await putRoutineStarts(records, before);
+  if (holds) await applyStartHolds(holds, now);
+  return records;
+}
+async function putRoutineStarts(records, before) {
   const put = await fetch(`${FIRESTORE_BASE}/${ROUTINE_STARTS_DOC}?updateMask.fieldPaths=routines`, {
     method: "PATCH", headers: await firestoreHeaders(),
     body: JSON.stringify({ fields: { routines: tv(routineStarts.store(records)) } }),
@@ -1981,7 +2001,65 @@ async function sweepRoutineStarts(now = Date.now()) {
   if (!put.ok) throw new Error(`PATCH ${ROUTINE_STARTS_DOC} failed: ${put.status} ${await put.text()}`);
   for (const [id, r] of Object.entries(records)) if (routineStarts.isOpen(r) && !routineStarts.isOpen(before[id])) console.log(`[routine-starts] ${id}: sessions are not starting (${r.tries} tries)`);
   for (const id of Object.keys(before)) if (routineStarts.isOpen(before[id]) && !routineStarts.isOpen(records[id])) console.log(`[routine-starts] ${id}: cleared`);
-  return records;
+}
+
+// ── Tickets held while their Routine does not start (jUQnp7cYd87YmNPZBYnM) ─
+// routineStarts.holdPlan decides. A held ticket (backlogItems.startHold) is left
+// alone by the sweeps that retry builds: one of them is tried every 10 minutes,
+// and the first session that starts releases the rest in build order. The try is
+// put on the record (probeAt) before it is asked for, so a run that stops half way
+// waits its 10 minutes rather than trying twice.
+async function planStartHolds(records, cards, now) {
+  const held = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "startHold.since" }, op: "GREATER_THAN", value: { timestampValue: "2000-01-01T00:00:00Z" } } },
+  });
+  const requested = (id) => [...pendingBuildRequests.values()].some((e) => e.ids.has(id));
+  const plan = routineStarts.holdPlan({ records, cards, held, now, asked: (c) => requested(c.id) || alreadyAskedAgain(c) });
+  plan.fire = [];
+  for (const probe of plan.probes) {
+    for (const t of probe.tries) {
+      const project = await getProject(t.card.projectId).catch(() => null);
+      if (!project || await waitsForTrain(t.card, project)) continue;
+      records[probe.id].probeAt = now;
+      plan.fire.push({ ...t, project });
+      break;
+    }
+  }
+  return plan;
+}
+async function applyStartHolds(plan, now) {
+  const stamp = new Date(now).toISOString();
+  const each = async (list, act) => {
+    for (const x of list) {
+      const id = (x.card || x).id;
+      try { await act(x, id); } catch (err) { console.error(`[start-hold] ${id}: ${err.message}`); }
+    }
+  };
+  await each(plan.clear, (card, id) => patchItem(id, { startHold: null }));
+  await each(plan.hold, async ({ card, startHold }, id) => {
+    if (card.startHold) return patchItem(id, { startHold }); // only its cause changed
+    const item = await getItem(id);
+    if (!item) return;
+    const notes = await appendNote(item, "Build sessions do not start, so this ticket is held.\nNext: it starts by itself when they do. Nothing to answer.", { key: notStartingNoteKey(item) });
+    await patchItem(id, { startHold, startRetryAt: null, rebuildRequestedAt: null, rebuildStartRetries: 0, notes, updatedAt: stamp });
+    console.log(`[start-hold] ${id}: held, ${startHold.routine} does not start`);
+  });
+  await each(plan.release, async ({ card, fallback }, id) => {
+    const project = await getProject(card.projectId).catch(() => null);
+    if (!project) return;
+    const free = { startHold: null, startRetryAt: null, noStartRounds: 0, ...((card.startNotice || {}).kind === "no-model" ? { startNotice: null } : {}), modelFallback: fallback, updatedAt: stamp };
+    if (await waitsForTrain(card, project)) { await patchItem(id, { ...free, buildAfterTrain: true }); return; }
+    const notes = await appendNote(card, "Build sessions start again.\nNext: this ticket's build starts now.", { key: notStartingNoteKey(card) });
+    await patchItem(id, { ...free, notes });
+    queueBuildRequest(project, id);
+    console.log(`[start-hold] ${id}: released`);
+  });
+  await each(plan.fire, async ({ card, fallback, project }, id) => {
+    await patchItem(id, { modelFallback: fallback, updatedAt: stamp });
+    queueBuildRequest(project, id);
+    console.log(`[start-hold] ${id}: tried, to see whether sessions start again`);
+  });
 }
 
 // A Fable ticket whose build found no Fable reports "fable-unavailable"
@@ -2092,8 +2170,8 @@ async function sweepScheduledBuilds(now = Date.now()) {
   }
 }
 
-// ── The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ───────
-// One ticket a week that runs a check and closes itself; the rules are in
+// ── The search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ──────────────
+// One ticket a week, or a night (JxluuzDsK8nwNt897Cnh), that runs a check and closes itself; the rules are in
 // functions/weekly-visibility.js. Every run of this job: settle what ended
 // (finished, failed, stalled, dropped or archived), then make sure the next run is
 // planned: a time on the series record, and a ticket from 24 hours before its start
@@ -2144,16 +2222,18 @@ async function settleWeeklyRun(card, outcome, now, lastClosedAt = 0) {
       ...(final.endedEarly ? [`Google was checked in full, so this run counts, although ${final.endedEarly.replace(/\.$/, "")}.`] : []),
       ...(await more(questions, checks, result.checkedAny ? result.runDate : null)),
     ];
-    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra, after);
+    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra, after, !!card.weeklyCheck.daily);
     if (result.checkedAny) await saveGapAlerts(questions, checks, now);
     if (action === "finish" && !result.checkedAny) reason = `${result.engineAny ? "Google could not be checked" : "nothing could be checked"}. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
   }
-  if (text == null) text = [weekly.missedText(reason, !!card.weeklyCheck.extra), ...(await more([], [], null))].join("\n");
+  if (text == null) text = [weekly.missedText(reason, !!card.weeklyCheck.extra, !!card.weeklyCheck.daily), ...(await more([], [], null))].join("\n");
   const completed = action === "finish" && result.checkedAny;
+  // Each surface with no rows, on the first run it happens in. A missed run's own reason already says it for Google.
+  const needsLook = result ? result.needsLook.filter((x) => completed || !weekly.SURFACES.includes(x.surface)) : [];
   const ended = {
     state: completed ? "completed" : "missed", settledAt: stamp,
     missedReason: completed ? null : reason,
-    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length, notShownCount: result.notShown.length } } : {}),
+    ...(result ? { runDate: result.runDate, needsLook, result: { surfaces: result.surfaces, engines: result.engines.filter((e) => e.checked).map(({ surface, checked, of }) => ({ surface, checked, of })), missedCount: result.missed.length, notShownCount: result.notShown.length } } : {}),
   };
   const notes = await appendNote(card, text);
   await patchItem(card.id, {
@@ -2176,6 +2256,8 @@ async function sweepWeeklyVisibility(now = Date.now()) {
     series = await getDocOrNull(seriesPath);
     if (!series) throw new Error("the series record could not be read back");
   }
+  const words = weekly.seriesText(series);
+  if (words.name) { await patchDocFields(seriesPath, words); Object.assign(series, words); }
   const settings = weekly.settingsFrom(series);
   const cards = await runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -2207,9 +2289,10 @@ async function sweepWeeklyVisibility(now = Date.now()) {
     h.card.scheduledBuildAt = h.at;
   }
   for (const m of plan.move) {
-    const notes = await appendNote(m.card, `${m.resumed ? "The weekly check was resumed after this run's time had passed" : "The weekly check's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
-    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at) }), title: weekly.titleFor(m.at, !!m.card.weeklyCheck.catchUp), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
-    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at } });
+    const notes = await appendNote(m.card, `${m.resumed ? "The visibility check was resumed after this run's time had passed" : "The visibility check's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
+    const cadence = weekly.cadenceOf(m.at, settings);
+    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at), ...cadence }), title: weekly.titleFor(m.at, !!m.card.weeklyCheck.catchUp), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at, ...cadence } });
   }
   // Run now: before the next-run step, so it never stands in for the scheduled run.
   const asked = weekly.runNowPlan(cards, series, now);
@@ -2242,6 +2325,16 @@ async function sweepScheduledTasks(now = Date.now()) {
   for (const series of all) {
     try { await sweepScheduledTask(series, now); } catch (err) { console.error(`[scheduled-task] ${series.id}: ${err.message}`); }
   }
+}
+// The weekly flow review (ZLGjnoYj8TVAQkIzn6Qz) is a task like those, made once here so it is
+// in the Scheduled panel from the release that ships it. A record that exists, a removed one
+// too, is left as it is.
+async function sweepFlowReviewSeries(now = Date.now()) {
+  const path = `scheduleSeries/${flowReview.SERIES_ID}`;
+  if (await getDocOrNull(path) || !(await getDocOrNull(`projects/${flowReview.PROJECT_ID}`))) return false;
+  const made = await createItem(flowReview.SERIES_ID, flowReview.series(now), "scheduleSeries");
+  if (made) console.log(`[flow-review] ${flowReview.NAME}: added to the schedule`);
+  return made;
 }
 async function sweepScheduledTask(series, now) {
   const seriesPath = `scheduleSeries/${series.id}`;
@@ -2314,7 +2407,8 @@ async function sweepScheduledTask(series, now) {
 }
 
 // ── "Answer Engine fixes: week of <date>" (VKGPBGfTuJgegLosCpiE) ───────────
-// After a weekly check closes with results: one build ticket in PH Website, due the same morning.
+// Once a week, on its own day and time: one build ticket in PH Website, from every check since the last one
+// (JxluuzDsK8nwNt897Cnh: the check may run every day, the fixes never do).
 // The rules and the brief are in functions/answer-engine-fixes.js. The series record names the last
 // check it took up (lastCheckItemId), so a pass that stops half way is finished by the next one and
 // a check is never taken up twice; the ticket's id is its check's date and the write is create-only.
@@ -2327,42 +2421,46 @@ async function sweepAnswerEngineFixes(checkCards, now) {
     series = await getDocOrNull(seriesPath);
     if (!series) throw new Error("the series record could not be read back");
   }
+  const save = async (fields) => { await patchDocFields(seriesPath, fields); Object.assign(series, fields); };
+  const words = answerFixes.recordText(series);
+  if (words.name) await save(words);
   const tickets = await runQuery({
     from: [{ collectionId: "backlogItems" }],
     where: { fieldFilter: { field: { fieldPath: "scheduleSeriesId" }, op: "EQUAL", value: { stringValue: answerFixes.SERIES_ID } } },
   });
-  const plan = answerFixes.sweepPlan(tickets, series, now);
+  const plan = answerFixes.sweepPlan(tickets, series, now, checkCards);
+  const { weekday, time } = plan.settings, planKey = `${weekday} ${time}`;
   if (plan.cancel) {
     const notes = await appendNote(plan.upcoming, "Answer Engine fixes was switched off, so this ticket was archived before it started.");
     await patchItem(plan.upcoming.id, { scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
     Object.assign(plan.upcoming, { scheduledBuildAt: null, status: "archived" });
   } else if (plan.move) {
-    const notes = await appendNote(plan.upcoming, `${plan.resumed ? "Answer Engine fixes was resumed after this ticket's time had passed" : "The time of Answer Engine fixes was changed"}: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.`);
+    const notes = await appendNote(plan.upcoming, plan.runNow ? `Run now was clicked: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.` : `${plan.resumed ? "Answer Engine fixes was resumed after this ticket's time had passed" : "The time of Answer Engine fixes was changed"}: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.`);
     await patchItem(plan.upcoming.id, { scheduledBuildAt: new Date(plan.move), notes, updatedAt: new Date(now).toISOString() });
-    await patchDocFields(seriesPath, { plannedAt: new Date(plan.move) });
+    await save({ plannedAt: new Date(plan.move), plannedFor: planKey });
     plan.upcoming.scheduledBuildAt = plan.move;
   }
-  // The latest check closed with results since this began, not taken up yet.
-  const closed = checkCards.filter((c) => c.weeklyCheck.state === "completed" && timeMs(c.weeklyCheck.settledAt) >= (timeMs(series.createdAt) || 0) - 1)
-    .sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
-  if (closed && closed.id !== series.lastCheckItemId) {
-    const why = !plan.settings.enabled ? "switched off" : plan.settings.paused ? "paused" : plan.upcoming && !plan.cancel ? `${plan.upcoming.id} is already upcoming` : now - timeMs(closed.weeklyCheck.settledAt) > scheduleTime.SCHEDULE_STALE_MS ? "the check closed over 24 hours ago" : "";
-    let made = null;
-    if (!why) {
-      const { questions, checks } = await loadVisibility();
-      const { work, entryDocs } = await loadFixesContext();
-      const next = answerFixes.ticketFor({ runDate: closed.weeklyCheck.runDate, time: plan.settings.time, questions, checks, entries: entryDocs.map((d) => siteQuestionsCore.normaliseEntry(d.id, d)), work, now });
-      if (next) {
-        // The planned time first: if this stops here, the ticket is made by the next pass.
-        await patchDocFields(seriesPath, { plannedAt: next.fields.scheduledBuildAt });
-        if (await createItem(next.id, next.fields)) made = next;
-      }
-      if (made) tickets.push({ id: made.id, ...made.fields });
-      console.log(`[answer-engine-fixes] ${closed.id}: ${made ? `created ${made.id}, starts ${scheduleTime.formatSydney(made.at)}` : next ? `${next.id} already exists` : "no question needs a fix"}`);
-    } else console.log(`[answer-engine-fixes] ${closed.id}: no ticket, ${why}`);
-    await patchDocFields(seriesPath, { lastCheckItemId: closed.id });
+  if (plan.make) {
+    const { check, at, extra } = plan.make, runDate = check.weeklyCheck.runDate;
+    const { questions, checks } = await loadVisibility();
+    const { work, entryDocs } = await loadFixesContext();
+    const next = answerFixes.ticketFor({ runDate, since: answerFixes.lastRunDateOf(tickets, series), time, at, questions, checks, entries: entryDocs.map((d) => siteQuestionsCore.normaliseEntry(d.id, d)), work, now });
+    const made = next && await createItem(next.id, next.fields) ? next : null;
+    if (made) tickets.push({ id: made.id, ...made.fields });
+    console.log(`[answer-engine-fixes] ${check.id}: ${made ? `created ${made.id}, starts ${scheduleTime.formatSydney(made.at)}` : next ? `${next.id} already exists` : "no question needs a fix"}`);
+    // Taken up. A scheduled one also uses up its week: the later of the day it was planned for and today's.
+    const day = scheduleTime.sydneyDay(Math.max(now, at));
+    await save({ lastCheckItemId: check.id, lastRunDate: runDate, ...(extra ? {} : { lastPlanDay: day, plannedAt: new Date(at), plannedFor: planKey }) });
   }
-  await syncSeries(seriesPath, series, answerFixes.seriesState(tickets, series, now), now);
+  if (plan.runNow) {
+    if (!plan.make && !plan.upcoming) console.log("[answer-engine-fixes] run now: no check with results since the last ticket, nothing created");
+    await save({ runNowHandledAt: new Date(plan.runNow) });
+  }
+  // The next start, on the record until its ticket is made. The start of a ticket still waiting stays there: it is how a change of time finds it.
+  const after = answerFixes.sweepPlan(tickets, series, now, checkCards);
+  if (after.plan && (timeMs(series.plannedAt) !== after.plan.at || series.plannedFor !== after.plan.key)) await save({ plannedAt: new Date(after.plan.at), plannedFor: after.plan.key });
+  if (Boolean(series.waitsForCheck) !== after.waits) await save({ waitsForCheck: after.waits });
+  await syncSeries(seriesPath, series, answerFixes.seriesState(tickets, series, now, after), now);
 }
 // The four fixes made before tickets had the field, once; a ticket that already has targets keeps them.
 async function setFirstFixTargets() {
@@ -2407,7 +2505,7 @@ async function saveGapAlerts(questions, checks, now) {
 // Writes the automation's half of the record only when it changed, or to say a
 // person's change has been taken up (syncedAt; it never touches updatedAt).
 async function syncSeries(seriesPath, series, state, now) {
-  const plain = (s) => JSON.stringify([s.nextItemId || null, timeMs(s.nextRunAt) || 0, (s.runs || []).map((r) => [r.itemId, r.title, r.state, timeMs(r.at) || 0, r.reason || "", r.summary || ""])]);
+  const plain = (s) => JSON.stringify([s.nextItemId || null, timeMs(s.nextRunAt) || 0, (s.runs || []).map((r) => [r.itemId, r.title, r.state, timeMs(r.at) || 0, r.reason || "", r.summary || "", r.look || ""])]);
   if (plain(state) === plain(series) && timeMs(series.syncedAt) >= timeMs(series.updatedAt)) return;
   // The moment of the change this pass read, not this pass's clock: a change made since still shows as pending.
   await patchDocFields(seriesPath, { ...state, syncedAt: new Date(Math.max(timeMs(series.updatedAt) || 0, timeMs(series.syncedAt) || 0)) });
@@ -2626,6 +2724,49 @@ function dependencyMigration(item, titleById) {
     blocked: { reason: DEPENDENCY_REASON, note: dependencyNote(ids.map((id) => titleById[id] || "another ticket")), setBy: "dependency-migration", setAt: new Date().toISOString() },
   };
 }
+// ── A place behind another project's ticket (2WFBsUXFivYcDuOvTRXA) ─────────
+// Three writers share backlogItems.queuedAfter for a ticket the ownership check
+// queued behind another project's (crossProject): the Ready for Dev click, a
+// dependency release (sweepDependencyWaits, releaseDependents) and
+// sweepBuildQueue. The rule all of them keep: the mark goes only when the ticket
+// ahead has left Backlog and no earlier open ticket heads for the same paths, or
+// when a build that was asked for and is waiting on nothing else is let go.
+//
+// What the next-in-line lookup reads: once per sweep, and only when a mark moves.
+function queueLookup(backlog = null) {
+  let loaded = null;
+  return () => loaded || (loaded = (async () => ({
+    backlog: backlog || await runQuery({ from: [{ collectionId: "backlogItems" }], where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } } }),
+    projects: await allProjectsForOverlap(),
+    files: ownership.fileIndex(((await getDocOrNull("systemStatus/ownership").catch(() => null)) || {}).files || []),
+  }))());
+}
+// The ticket ahead (`goneId`) has left Backlog: the next earlier open ticket for
+// the same paths, as intake would find it, or null.
+// `carry`: the ticket ahead is still in Backlog (stuck, or the three hours are up),
+// so the wait is counted from when it began, not from now.
+async function nextQueuePlace(w, goneId, lookup, { carry = false, requested = !!w.queuedAfter.requested, skipStuck = true, nowMs = Date.now() } = {}) {
+  const { backlog, projects, files } = await lookup();
+  return ownership.placeInLine(w, backlog, { projects, files, gone: [goneId], requested, at: carry && requested ? w.queuedAfter.at : null, skipStuck, nowMs });
+}
+// A dependency wait has ended on ticket `w`. Does it still have a place behind
+// another project's ticket?
+//   → null: it had none, release it as before
+//   → { queuedAfter: mark }: still queued, so no build is requested; the three
+//     hours a queued ticket waits at most start now
+//   → { queuedAfter: null }: the ticket ahead has gone and nothing else is ahead
+async function placeAfterDependency(w, lookup) {
+  const q = w.queuedAfter;
+  if (!q || !q.itemId || !q.crossProject) return null;
+  const pred = await getItem(q.itemId).catch(() => undefined); // unread: treated as still open
+  const at = new Date();
+  if (pred === undefined || !buildOrder.leftBacklog(pred)) return { queuedAfter: { ...q, requested: true, at } };
+  const next = await nextQueuePlace(w, q.itemId, lookup, { requested: true });
+  return { queuedAfter: next ? { ...next, requested: true, at } : null };
+}
+// Not "Released: " or "Queue: ": the flow page reads those as a build starting.
+const stillQueuedNote = (mark) => `No longer waiting for its dependency. Queued: builds after "${mark.title || "another ticket"}"${mark.projectName ? ` (${mark.projectName})` : ""}.\nNext: it builds by itself when that ticket has landed.`;
+
 // Every run: release a waiter whose dependencies have all left Backlog (or
 // will never land: deleted, archived), say so when one waits behind a ticket
 // that is itself blocked on a person ("Waiting for X, which is blocked: …"),
@@ -2654,6 +2795,7 @@ async function sweepDependencyWaits() {
     return b && b.blocked && b.blocked.reason === DEPENDENCY_REASON && Array.isArray(b.dependsOnItemIds) ? b.dependsOnItemIds : [];
   };
   const titleOf = (id) => ((docCache[id] || backlogById.get(id) || {}).title) || "another ticket";
+  const lookup = queueLookup(backlog);
   const cycled = new Set();
   for (const w of backlog) {
     const ids = dependencyIdsOf(w);
@@ -2697,9 +2839,18 @@ async function sweepDependencyWaits() {
       // release
       const project = await getProject(w.projectId).catch(() => null);
       if (!project) continue;
+      // Also queued behind another project's ticket: the block goes, the place
+      // stays, and sweepBuildQueue starts the build when that ticket settles.
+      const place = await placeAfterDependency(w, lookup);
+      if (place && place.queuedAfter) {
+        const notes = await appendNote(w, stillQueuedNote(place.queuedAfter), { key: "build-queue" });
+        await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, queuedAfter: place.queuedAfter, notes, updatedAt: stamp });
+        console.log(`[dependency] ${w.id}: released by sweep, still queued behind ${place.queuedAfter.itemId}`);
+        continue;
+      }
       const held = await heldByRelease(w, project);
       const notes = await appendNote(w, plan.note || `Released: everything this ticket was waiting for has landed (${ids.map(titleOf).join("; ")}), so it is no longer blocked.`);
-      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(held ? { buildAfterTrain: true } : {}) });
+      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(place ? { queuedAfter: null } : {}), ...(held ? { buildAfterTrain: true } : {}) });
       if (!held) queueBuildRequest(project, w.id);
       console.log(`[dependency] ${w.id}: released by sweep`);
     } catch (err) {
@@ -2782,6 +2933,7 @@ async function releaseDependents(landed) {
     if (!projects.has(id)) projects.set(id, await getProject(id).catch(() => null));
     return projects.get(id);
   };
+  const lookup = queueLookup();
   for (const [projectId, { ids, project }] of landed) {
     projects.set(projectId, project);
     for (const landedId of ids) {
@@ -2813,13 +2965,22 @@ async function releaseDependents(landed) {
         if (!wProject) continue;
         const wasBlocked = !!(w.blocked && w.blocked.reason);
         if (!wasBlocked) continue; // never held (it fired after its dependency landed): nothing to release
+        // Also queued behind another project's ticket: as in sweepDependencyWaits.
+        const place = await placeAfterDependency(w, lookup);
+        if (place && place.queuedAfter) {
+          const stamp = new Date().toISOString();
+          const queuedNotes = await appendNote(w, stillQueuedNote(place.queuedAfter), { key: "build-queue" });
+          await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, queuedAfter: place.queuedAfter, notes: queuedNotes, updatedAt: stamp });
+          console.log(`[parallel] ${w.id}: released (waited on ${deps.join(", ")}), still queued behind ${place.queuedAfter.itemId}`);
+          continue;
+        }
         const locked = await heldByRelease(w, wProject);
         const notes = await appendNote(w,
           `Released: ${titles.join("; ")} ${deps.length === 1 ? "has" : "have"} reached Ready for Testing, so this ticket is no longer blocked. ` +
           (locked
             ? `This project's train is closing (an approval locked it), so the build starts by itself as soon as that train has merged.`
             : `A build was requested for it automatically; this card will say when it starts.`));
-        await patchItem(w.id, { blocked: null, blockedClearedAt: new Date().toISOString(), notes, updatedAt: new Date().toISOString(), ...(locked ? { buildAfterTrain: true } : {}) });
+        await patchItem(w.id, { blocked: null, blockedClearedAt: new Date().toISOString(), notes, updatedAt: new Date().toISOString(), ...(place ? { queuedAfter: null } : {}), ...(locked ? { buildAfterTrain: true } : {}) });
         if (!locked) queueBuildRequest(wProject, w.id);
         console.log(`[parallel] ${w.id}: released (waited on ${deps.join(", ")})${locked ? " — train locked, not rebuilt" : ""}`);
       }
@@ -2842,6 +3003,7 @@ async function sweepBuildQueue(nowMs = Date.now()) {
     where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
   });
   const byId = new Map(backlog.map((b) => [b.id, b]));
+  const lookup = queueLookup(backlog);
   for (const w of backlog.filter((x) => x.queuedAfter && x.queuedAfter.itemId)) {
     try {
       const predId = w.queuedAfter.itemId;
@@ -2852,8 +3014,31 @@ async function sweepBuildQueue(nowMs = Date.now()) {
       const plan = buildOrder.queueReleasePlan(w, pred, nowMs, { releaseFix });
       if (!plan.release) continue;
       const stamp = new Date().toISOString();
-      if (w.blocked && w.blocked.reason) {
-        // Held for something else meanwhile: just drop the queue marker.
+      const cross = !!w.queuedAfter.crossProject;
+      const gone = buildOrder.leftBacklog(pred);
+      const held = !!(w.blocked && w.blocked.reason);
+      // Held on a dependency as well: its place stays while the ticket ahead is
+      // still in Backlog, however slow or stuck. Nothing waits on the queue yet;
+      // the three hours start when the dependency lands.
+      const heldOnDependency = cross && held && w.blocked.reason === DEPENDENCY_REASON;
+      if (heldOnDependency && !gone) continue;
+      // Three in a line: whenever the ticket ahead no longer holds it (it left
+      // Backlog, or is stuck there), the place moves to the next earlier open
+      // ticket for the same paths that does, if there is one. A same-area mark gets
+      // the same walk: the click may have written it over a place behind another
+      // project's ticket that was stuck then and is moving now. Not a fix for the
+      // closing release, which waits for nothing else.
+      const next = cross ? await nextQueuePlace(w, predId, lookup, { carry: !gone, nowMs, skipStuck: !heldOnDependency })
+        : releaseFix ? null : await nextQueuePlace(w, predId, lookup, { carry: !gone, nowMs, requested: true });
+      if (next) {
+        const notes = held || !next.requested ? null : await appendNote(w, `Still queued: ${gone ? plan.why : `"${(pred && pred.title) || "the ticket ahead"}" is not moving`}, and "${next.title}"${next.projectName ? ` (${next.projectName})` : ""} is ahead for the same files.\nNext: it builds by itself when that ticket has landed.`, { key: "build-queue" });
+        await patchItem(w.id, { queuedAfter: next, updatedAt: stamp, ...(notes ? { notes } : {}) });
+        console.log(`[build-queue] ${w.id}: now behind ${next.itemId} (${plan.why})`);
+        continue;
+      }
+      if (held || (cross && !w.queuedAfter.requested)) {
+        // Held for something else meanwhile, or marked at intake and never sent
+        // to build: just drop the queue marker.
         await patchItem(w.id, { queuedAfter: null, updatedAt: stamp });
         continue;
       }
@@ -3939,7 +4124,7 @@ const CONSOLE_TEST_WORKFLOW = TRAIN_TEST_WORKFLOWS[0].workflow;
 // starts nothing either: it held each DSP deploy ~16 minutes for the console
 // and Staff Kanban suites on 23 Oct 2026, testing nothing they read.
 function trainTestsFor(paths) {
-  const changed = (paths || []).filter((p) => typeof p === "string" && !isGeneratedOutput(p) && p !== VERSION_JS);
+  const changed = (paths || []).filter((p) => typeof p === "string" && !isGeneratedOutput(p) && p !== VERSION_JS && !ownership.GENERATED_FILES.includes(p));
   // A board-docs.json (any project's) is checked by the console tests: its
   // validator lives in test:train-lock, and a bad manifest must not reach main.
   const manifestChanged = changed.some((p) => p.split("/").pop() === "board-docs.json");
@@ -5995,6 +6180,13 @@ function tryAutoResolveTrainMergeConflict(conflicted) {
     conflicted = conflicted.filter((p) => p !== VERSION_JS);
     if (!conflicted.length) return { resolved: true, detail: v.detail };
   }
+  // The ownership record: both sides added lines (scripts/ownership-automation.js).
+  const recorded = ownershipSteps.resolveRecordConflict(conflicted);
+  if (recorded.length) {
+    notes.push(`conflicted on the ownership record (${recorded.join(", ")}): merged line by line and regenerated`);
+    conflicted = conflicted.filter((p) => !recorded.includes(p));
+    if (!conflicted.length) return { resolved: true, detail: notes.join("; ") };
+  }
   const pkg = conflicted.filter(isPackageJsonPath);
   if (pkg.length) {
     const r = tryAutoResolvePackageJsonConflict(pkg);
@@ -6709,7 +6901,7 @@ function trainTipsConflict(branchA, branchB) {
 }
 
 async function allProjectsForOverlap() {
-  const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(["name", "deployBranch", "repoFolder", "ownedPaths", "archived", "releaseGroupId"]) });
+  const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(["name", "deployBranch", "repoFolder", "ownedPaths", "archived", "releaseGroupId", "finalised"]) });
   // Each project as its train sees it: a grouped project builds on its group's branch.
   const out = [];
   for (const p of projects) out.push(p && p.releaseGroupId ? await withGroup(p) : p);
@@ -7029,6 +7221,20 @@ async function processApplyPatch(item) {
     return;
   }
 
+  // First-pass quality (AgNn0g84LnDjT35oudKF): the build proves every numbered Test
+  // step itself, so a patch with a step that failed, or has no result, does not land.
+  // The advisor putting the same change back built nothing, so it has none to give.
+  const stepsRefusal = reland ? null : stepResultsRefusal(item);
+  if (stepsRefusal) {
+    console.log(`[apply-patch] ${item.id}: refusing — ${stepsRefusal.line}`);
+    const project = await getProject(item.projectId).catch(() => null);
+    const plan = selfHealPlan(item, project, stepsRefusal.why, { ignoreLock: await fixesRelease(item, project) });
+    const notes = await appendNote(item, `${stepsRefusal.why} ${plan.sentence}`);
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: stepsRefusal.cause, line: stepsRefusal.line }), ...plan.fields });
+    if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+    return;
+  }
+
   // Preview links on PH Website tickets (73agiaIxnNmO4OGchNw4): a PH Website
   // patch lands only with at least one working preview link (a WordPress
   // draft the session checked) or a stated reason there is nothing to preview
@@ -7264,6 +7470,7 @@ async function processApplyPatch(item) {
   // replaying a stale commit.
   let sha = null;
   let changedPaths = [];
+  let landedPaths = []; // the same with both sides of a rename (ownershipSteps.stagedPaths)
   let testVersion = null;
   let docsImpactWaivers = [];
   let attempt = 0;
@@ -7313,6 +7520,31 @@ async function processApplyPatch(item) {
     testVersion = readAppVersion();
     run("git", ["add", "-A"]);
     changedPaths = stagedChangedPaths();
+
+    // The backstop (2WFBsUXFivYcDuOvTRXA): intake is a prediction. A patch that
+    // changes a file another project owns and does not share stops here, and that
+    // part becomes a ticket there, which this one waits for. What the advisor puts
+    // back unchanged landed once already, so it is not judged again.
+    if (!reland) {
+      const stray = await ownershipSteps.strayIn(project, ownershipSteps.stagedPaths());
+      if (stray) {
+        await ownershipSteps.refile(item, project, stray, headSha());
+        discardWorkingTree();
+        return;
+      }
+      const badRecord = ownershipSteps.keepInStep(changedPaths);
+      if (badRecord) {
+        discardWorkingTree();
+        const plan = selfHealPlan(item, project, "Not built: the ownership record it hands over cannot be read.", { ignoreLock: await fixesRelease(item, project) });
+        console.log(`[apply-patch] ${item.id}: ${badRecord}`);
+        const notes = await appendNote(item, `Not built: its ownership record has a mistake (${badRecord}). ${plan.sentence}`);
+        await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: badRecord }), ...plan.fields });
+        if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+        return;
+      }
+      changedPaths = stagedChangedPaths();
+    }
+    landedPaths = ownershipSteps.stagedPaths();
 
     // Put back "with identical added and removed lines", or not at all.
     if (reland && reland.exact) {
@@ -7555,6 +7787,8 @@ async function processApplyPatch(item) {
     revertBlockedBy: [],
     sharedWith: overlap.sharedWith,
     foreignPaths: overlap.foreignPaths,
+    // What it really touched; the release records it (ownershipSteps.recordOnTrain).
+    landedPaths: [...new Set([...(Array.isArray(item.landedPaths) ? item.landedPaths : []), ...landedPaths])].slice(0, 500),
     buildAfterTrain: false,
     ...spentFix,
     // This build was the review an upstream contract change asked for.
@@ -9210,6 +9444,8 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
   }
   if (held.length) followUpReasons.push(`${project.id}: ${held.length} patch(es) held for the next release can land now`);
   if (queueAfter && queueAfter.entries.length) followUpReasons.push(`${project.id}: merged — the deploy queue moves on`);
+  // The other open trains take this release now, not at their own deploy.
+  await ownershipSteps.syncOpenTrains(project, deployBranch);
 }
 
 // Uses up the Deploy to Main click(s) this run acts on: each member project's
@@ -9724,6 +9960,7 @@ async function processDeployTrain(project, opts = {}) {
   } else {
     console.log(`[deploy-train] ${project.id}: couldn't read a bumpable APP_VERSION off main — deploying without a version bump`);
   }
+  await ownershipSteps.recordOnTrain(project, onTrain);
   pushTrain(deployBranch);
   // The exact commit that has to pass CI and be merged. GitHub takes a few
   // seconds to register a push on the PR; until it does, `gh pr view` still
@@ -9736,7 +9973,7 @@ async function processDeployTrain(project, opts = {}) {
   let gateTested = [];
   try {
     const since = pushedHead === gate.head ? [] : run("git", ["diff", "--name-only", gate.head, pushedHead]).split("\n").filter(Boolean);
-    if (since.every((p) => p === VERSION_JS)) gateTested = (gate.tested || []).map((w) => workflowDisplayName(w));
+    if (since.every((p) => p === VERSION_JS || ownership.isRecordFile(p))) gateTested = (gate.tested || []).map((w) => workflowDisplayName(w));
   } catch (err) {
     console.log(`[deploy-train] ${project.id}: couldn't compare the gate's head with the pushed head (${scrubSecrets(err.message)}) — waiting for every PR check`);
   }
@@ -11037,6 +11274,7 @@ function trainConflictKey(deployBranch) {
 // new tips) if it still conflicts. Nothing changed, nothing is retried.
 async function resumeConflictedTrain(project) {
   const deployBranch = project.deployBranch;
+  if (deployBranch && ownershipSteps.parkedBySync(project)) { await ownershipSteps.retryParked(project); return; }
   if (!deployBranch || !project.trainLocked) return;
   const key = trainConflictKey(deployBranch);
   if (!key || key === project.trainConflictAt) return;
@@ -11297,6 +11535,11 @@ async function main() {
   }
   // Before the scheduler, as the weekly check is: it makes and moves the run tickets that step starts.
   try {
+    await sweepFlowReviewSeries();
+  } catch (err) {
+    console.error(`[flow-review] sweep failed: ${err.message}`);
+  }
+  try {
     await sweepScheduledTasks();
   } catch (err) {
     console.error(`[scheduled-task] sweep failed: ${err.message}`);
@@ -11488,6 +11731,7 @@ async function main() {
   dispatchFollowUpRun();
 
   await syncDocsWhenMainMoves();
+  await ownershipSteps.publishWhenMainMoves();
 
   await recordPipelineHealth("success");
 
@@ -11521,7 +11765,7 @@ module.exports = {
   // test/stats-check-sweep.test.js — the statistics page's weekly source check
   weeklyStatsCheck,
   // test/self-heal.test.js — rebuild, wait for the release, or ask a person
-  dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue, getDependency,
+  dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue, stillQueuedNote, getDependency,
   // test/contract-review.test.js — contract-change review flags
   contractChangeOf, flagContractDependents,
   patchFilesFromCommit,
@@ -11536,7 +11780,7 @@ module.exports = {
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
   autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
   // test/usage-limits.test.js
-  sweepUsageLimits, sweepRoutineStarts, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
+  sweepUsageLimits, sweepRoutineStarts, sweepRebuildRequests, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
   resolveRevertDocConflict, tryAutoResolveRevertConflict, processRevertFromTrain, staleRevertRequest, sameProjectIds, blockerLabels,
   // test/release-groups.test.js — projects in one deployable share one train
   // test/wordpress-handover.test.js — PH Website hand-over waits on the WordPress step
@@ -11571,6 +11815,8 @@ module.exports = {
   syncTrainWithMain, rebasePatchFilesOnto, unionMergeConflicts, unionInsertedLines, unionInsertedListNames, unionMergeNote, UNION_MARKER_SIZE,
   // test/docs-sync.test.js, test/docs-sync-all.test.js
   syncDocsAfterMerge, gitDocsIo, syncDocsWhenMainMoves,
+  // test/ownership-automation.test.js — the backstop, the record and the other trains
+  ownershipSteps,
   // test/train-checks.test.js — a train merges only once e2e-quick passed
   trainChecksState, rollupState, REQUIRED_TRAIN_CHECKS, approveHeldRuns, withoutGateTestedChecks, workflowDisplayName,
   // test/train-resume.test.js — GitHub-side cancellations re-run; red trains resume when green
@@ -11601,7 +11847,7 @@ module.exports = {
   sweepScheduledBuilds, sweepWeeklyVisibility, sweepWeeklyBlog,
   silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
   // test/scheduled-tasks.test.js — recurring tasks made over MCP
-  sweepScheduledTasks,
+  sweepScheduledTasks, sweepFlowReviewSeries,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,
   // test/preview-build-state.test.js — "Rebuilding test link…" until the bundle includes the ticket

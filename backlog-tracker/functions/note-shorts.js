@@ -76,8 +76,11 @@ const SHORTS = [
   // "Not built yet:" is looked for word for word by run-backlog-automation.js.
   [/^Not built yet: /, () => ["Not built yet: this release's branch conflicts with main.", "someone merges main into it by hand; this ticket then lands by itself."]],
   [/^Not built: this ticket's description still has an unfilled/, (t) => ["Not built: the ticket's description still has a section to fill in.", rebuildNext(t)]],
+  // Test steps the build did not prove (step-results.js).
+  [/^Not built: (test steps? \d[^.]*)\./, (t, m, x) => [`Not built: ${x.fit(m[1], 100)}.`, rebuildNext(t)]],
   [/^Not built: a PH Website ticket needs at least one working preview/, (t) => ["Not built: the change came without a working preview link.", rebuildNext(t)]],
   [/^Not built: since this patch was written/, (t) => ["Not built: another change landed in the same places first.", rebuildNext(t)]],
+  [/^Not built: its ownership record has a mistake/, (t) => ["Not built: the ownership record it hands over has a mistake.", rebuildNext(t)]],
   [/^Not built: this patch adds a migration/, (t) => ["Not built: another ticket already uses the same migration number.", rebuildNext(t)]],
   // The fact check before testing (fact-check.js).
   [/^Not built: its statements about other companies cannot be checked/, (t) => ["Not built: its statements about other companies came without their sources.", rebuildNext(t)]],
@@ -188,19 +191,23 @@ const SHORTS = [
   [/^This project's release is closing \(.*so it ships without this ticket/, () => ["This release ships without this ticket.", "its rebuild starts by itself once the release has merged."]],
   [/^Released: .* will not land, so this ticket no longer waits/s, () => ["No longer blocked: the ticket it waited for will not land.", "it is built by itself."]],
   [/^Released: /, (t) => ["No longer blocked: everything this ticket waited for has landed.", buildNext(t)]],
+  // Queued behind another project's ticket (run-backlog-automation.js → placeAfterDependency, sweepBuildQueue).
+  [/^No longer waiting for its dependency\. Queued: /, () => ["Its dependency is settled; still queued behind another project's ticket.", "it builds by itself when that ticket has landed."]],
+  [/^Still queued: /, () => ["Still queued: another ticket for the same files is ahead.", "it builds by itself when that ticket has landed."]],
   [/^Queue: /, (t) => ["It is this ticket's turn in the queue.", buildNext(t)]],
   [/^The scheduled start \(.+?\) expired/, () => ["Not started: the ticket was held for over 24 hours past its scheduled time.", "set a new time or click Ready for Dev."]],
   [/^The scheduled start \(.+?\) was cleared without starting a build/, () => ["Not started: only this agent ticket's owner can schedule it.", "its owner sets a time."]],
   [/^Its scheduled start \(.+?\) is due, but the ticket is flagged/, () => ["Its scheduled start is due, but the ticket is blocked.", "it starts by itself once the block is cleared."]],
   [/^Its scheduled start \(.+?\) is due, but the project's release is closing/, () => ["Its scheduled start is due, but this release is closing.", "it starts by itself once the release has merged."]],
+  [/^Its scheduled start \(.+?\) was not reached by/, () => ["Not started: it was still waiting when the night was over.", "the next night's run starts by itself."]],
   [/^Its scheduled start \(/, () => ["Its scheduled start came after it was already being built.", "nothing to do."]],
   // ── Other tickets, weekly check ─────────────────────────────────────────
   [/^Needs review: upstream contract changed\. "(.+?)", which this ticket builds after/s, (t, m, x) => [`Needs review: ${x.fit(m[1], 45)}, which this builds after, changed something it relies on.`, "its next build adapts to it."]],
   [/^This build changed an interface contract/, (t) => { const n = /Flagged (\d+) dependent/.exec(t); return [`This changed something ${n ? n[1] : "some"} other ticket${n && n[1] === "1" ? " relies" : "s rely"} on.`, "each is reviewed by its own next build."]; }],
-  [/^This week's check was missed: ([^\n]+?)\.(?=\s|$)/, (t, m, x) => [`This week's check was missed: ${x.fit(x.plain(m[1]), 70)}.`, "the next weekly check runs as planned."]],
+  [/^(This week's|Last night's) check was missed: ([^\n]+?)\.(?=\s|$)/, (t, m, x) => [`${m[1]} check was missed: ${x.fit(x.plain(m[2]), 66)}.`, "the next check runs as planned."]],
   [/^This extra run did not finish: ([^\n]+?)\.(?=\s|$)/, (t, m, x) => [`This extra run did not finish: ${x.fit(x.plain(m[1]), 70)}.`, "the scheduled runs are not affected."]],
-  [/^((?:Weekly|Extra) check of \S+ finished)\. /, (t, m) => [`${m[1]}.`, "the results are on Search & AI visibility."]],
-  [/^Nothing was checked (in this extra run|this week)/, (t, m) => [`Nothing was checked ${m[1]}, so no result was recorded.`, "the next weekly check runs as planned."]],
+  [/^((?:Weekly|Daily|Extra) check of \S+ finished)\. /, (t, m) => [`${m[1]}.`, "the results are on Search & AI visibility."]],
+  [/^Nothing was checked (in this extra run|this week|last night)/, (t, m) => [`Nothing was checked ${m[1]}, so no result was recorded.`, "the next check runs as planned."]],
   [/^The last (.+? missed)\. Latest reason: /, (t, m) => [`The last ${m[1]}.`, "this one runs at its scheduled time."]],
 ];
 

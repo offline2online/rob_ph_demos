@@ -9,7 +9,7 @@
 // Address: "#scheduled/<projectId>", with "?ticket=<id>" to point at one ticket.
 import { esc, tip } from "./ap-components.js";
 import {
-  FREQUENCY_WEEKS, MONTH_DAY_MAX, WEEKDAYS, SCHEDULE_TZ_LABEL, formatSydney, nextRunText, RUN_STATE_TEXT, scheduleOwnerOk, scheduleRows,
+  FREQUENCY_WEEKS, MONTH_DAY_MAX, WEEKDAYS, OVERNIGHT, SCHEDULE_TZ_LABEL, formatSydney, nextRunText, overnightProblem, RUN_STATE_TEXT, runShown, scheduleOwnerOk, scheduleRows,
   scheduleWaiting, seriesOf, timeProblem, toMs, toSydneyInputValue, validateNewSchedule,
 } from "./schedule-time.js";
 
@@ -23,25 +23,32 @@ export function scheduledRoute(hash) {
   return projectId ? { projectId, ticketId: new URLSearchParams(query || "").get("ticket") || "" } : null;
 }
 
+// Two series with settings of their own: the visibility check may run every day, overnight; the fixes run
+// once a week.
+const CHECK = "visibility", FIXES = "answer-engine-fixes";
 const icon = (name) => `<span class="material-symbols-outlined" aria-hidden="true">${name}</span>`;
 const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const HELP = "Tasks that start by themselves at a set time, in this project only. All times are Sydney time. A ticket waiting for its time is listed here, not in the Backlog column.";
 
 // The header icon. Badge: the number of rows in the panel, amber when a task's
-// latest run failed or was missed, absent at zero.
+// latest run failed, was missed or needs a look, absent at zero.
 export function scheduledButtonHTML(pid, rows, label = "") {
   const n = rows.length;
   const warn = rows.some((r) => r.warn);
-  const text = n ? `${plural(n, "scheduled task")}${warn ? ". The latest run of one failed or was missed" : ""}` : "Scheduled tasks: none yet";
+  const text = n ? `${plural(n, "scheduled task")}${warn ? ". The latest run of one failed, was missed or needs a look" : ""}` : "Scheduled tasks: none yet";
   return `<button type="button" class="${label ? "btn-ghost" : "icon-btn"} sched-btn" data-project-id="${esc(pid)}" data-tip="${esc(`${text}. ${n ? "Open to see when each one runs next." : "Open to schedule a ticket."}`)}" aria-haspopup="dialog" aria-label="${esc(label ? `${label}: ${text}` : text)}">${icon("schedule")}${esc(label)}${n ? `<span class="sched-badge${warn ? " sched-badge-warn" : ""}">${n}</span>` : ""}</button>`;
 }
 
 function runLine(run) {
-  const state = `<span class="sched-state sched-state-${esc(run.state)}">${esc(RUN_STATE_TEXT[run.state] || run.state)}</span>`;
+  const shown = runShown(run);
+  const state = `<span class="sched-state sched-state-${esc(shown)}">${esc(RUN_STATE_TEXT[shown] || shown)}</span>`;
   return `${state} ${esc(formatSydney(run.at))}`;
 }
 
-export function rowHTML(row, { can, why, only, expanded, focused, answer, now }) {
+// Why a run failed, was missed or needs a look: a line for each thing missing.
+const why = (run) => [run.reason, ...String(run.look || "").split("\n")].filter(Boolean);
+
+export function rowHTML(row, { can, why: refusal, only, expanded, focused, answer, now }) {
   const pills = [
     row.paused ? `<span class="ap-pill">Paused</span>` : "",
     row.running ? `<span class="ap-pill">Running now</span>` : row.starting ? `<span class="ap-pill">Starting shortly</span>` : "",
@@ -53,16 +60,16 @@ export function rowHTML(row, { can, why, only, expanded, focused, answer, now })
   const waiting = row.nextAt != null || row.paused;
   const menu = can
     ? [
-      item("edit", recurring ? (row.follows ? "Edit time" : "Edit time or frequency") : waiting ? "Edit time" : "Set a new time"),
-      item("run-now", "Run now", row.running || row.starting || (row.follows && row.nextAt == null) ? " disabled" : ""),
+      item("edit", recurring ? (row.seriesKind === FIXES ? "Edit day or time" : "Edit time or frequency") : waiting ? "Edit time" : "Set a new time"),
+      item("run-now", "Run now", row.running || row.starting ? " disabled" : ""),
       recurring || waiting ? (row.paused ? item("hold-off", "Resume") : item("hold-on", "Pause")) : "",
       item("remove", waiting || recurring ? "Remove schedule" : "Clear from this list"),
     ].join("")
-    : `<div class="options-menu-item options-menu-item-static">${esc(why)}</div>${only === "remove" ? item("remove", "Remove schedule") : ""}`;
+    : `<div class="options-menu-item options-menu-item-static">${esc(refusal)}</div>${only === "remove" ? item("remove", "Remove schedule") : ""}`;
   const past = row.runs.filter((r) => r.state !== "running");
   const pastHTML = recurring && past.length ? `
       <button type="button" class="sched-past-btn" data-act="past" data-row="${id}" aria-expanded="${expanded}">${icon(expanded ? "expand_less" : "expand_more")}${plural(past.length, "past run")}</button>
-      ${expanded ? `<ul class="sched-past">${past.map((r) => `<li><button type="button" class="sched-link" data-act="open" data-ticket="${esc(r.itemId)}">${esc(r.title || "Open the ticket")}</button><span>${runLine(r)}</span>${r.reason || r.summary ? `<span class="ap-row-sub">${esc(r.reason || r.summary)}</span>` : ""}</li>`).join("")}</ul>` : ""}` : "";
+      ${expanded ? `<ul class="sched-past">${past.map((r) => `<li><button type="button" class="sched-link" data-act="open" data-ticket="${esc(r.itemId)}">${esc(r.title || "Open the ticket")}</button><span>${runLine(r)}</span>${(why(r).length ? why(r) : [r.summary]).filter(Boolean).map((x) => `<span class="ap-row-sub">${esc(x)}</span>`).join("")}</li>`).join("")}</ul>` : ""}` : "";
   const name = row.itemId ? `<button type="button" class="sched-link sched-name" data-act="open" data-ticket="${esc(row.itemId)}">${esc(row.title)}</button>` : `<span class="sched-name">${esc(row.title)}</span>`;
   return `<li class="sched-row${focused ? " sched-row-focus" : ""}" data-row-id="${id}">
     <div class="sched-row-head"><div class="sched-row-title">${name}${pills}</div>
@@ -72,7 +79,7 @@ export function rowHTML(row, { can, why, only, expanded, focused, answer, now })
     <dl class="lead-sum-dl">
       <div class="lead-sum-row"><dt>Runs</dt><dd>${esc(row.often)}</dd></div>
       <div class="lead-sum-row"><dt>Next run</dt><dd>${esc(nextRunText(row, now))}${row.syncing ? ` <span class="ap-row-sub">Updating, within a few minutes</span>` : ""}</dd></div>
-      <div class="lead-sum-row"><dt>Last run</dt><dd>${row.lastRun ? `${runLine(row.lastRun)}${row.lastRun.reason ? `<span class="sched-reason">${esc(row.lastRun.reason)}</span>` : ""}` : "Not run yet"}</dd></div>
+      <div class="lead-sum-row"><dt>Last run</dt><dd>${row.lastRun ? `${runLine(row.lastRun)}${why(row.lastRun).map((x) => `<span class="sched-reason">${esc(x)}</span>`).join("")}` : "Not run yet"}</dd></div>
     </dl>
     ${answer ? `<p class="sched-flag">${esc(answer.line)}${answer.canAnswer ? ` <button type="button" class="btn-ghost" data-act="answer" data-ticket="${esc(row.itemId)}">Answer</button>` : ""}</p>` : ""}
     ${pastHTML}
@@ -190,22 +197,25 @@ export function createSchedulePanel(deps) {
   }
 
   async function editSeries(row) {
-    const f = row.frequency;
-    if (row.follows) { await editFollowing(row); return; }
-    if (f.unit === "day" || f.unit === "month") { await editDayOrMonth(row); return; }
+    const f = row.frequency, check = row.seriesKind === CHECK, fixes = row.seriesKind === FIXES;
+    if (!check && (f.unit === "day" || f.unit === "month")) { await editDayOrMonth(row); return; }
+    const daily = (v) => check && v.every === "day";
     const v = await deps.dialog({
-      title: "Edit time or frequency", message: `${row.title}. The upcoming run moves within a few minutes, unless its own ticket was given another time by hand.`, okLabel: "Save",
+      title: fixes ? "Edit day or time" : "Edit time or frequency", message: `${row.title}. The upcoming run moves within a few minutes, unless its own ticket was given another time by hand.`, okLabel: "Save",
       fields: [
-        { id: "every", label: "How often", type: "select", value: String(f.every), options: FREQUENCY_WEEKS.map((n) => ({ value: String(n), label: n === 1 ? "Every week" : `Every ${n} weeks` })) },
-        { id: "weekday", label: "Day", type: "select", value: f.weekday, options: WEEKDAYS.slice(1).concat(WEEKDAYS[0]).map((d) => ({ value: d, label: d[0].toUpperCase() + d.slice(1) })) },
-        { id: "time", label: `Time (${SCHEDULE_TZ_LABEL})`, type: "time", value: f.time },
+        ...(fixes ? [] : [{ id: "every", label: "How often", type: "select", value: check && f.unit === "day" ? "day" : String(f.every),
+          options: [...(check ? [{ value: "day", label: "Every day, overnight" }] : []), ...FREQUENCY_WEEKS.map((n) => ({ value: String(n), label: n === 1 ? "Every week" : `Every ${n} weeks` }))],
+          // A night time to start from, when every day is picked and the time is a daytime one.
+          ...(check ? { fills: { id: "time", with: { day: f.unit === "day" ? f.time : OVERNIGHT.time, ...Object.fromEntries(FREQUENCY_WEEKS.map((n) => [String(n), f.unit === "day" ? "06:40" : f.time])) } } } : {}) }]),
+        { id: "weekday", label: "Day", type: "select", value: f.weekday, options: WEEKDAYS.slice(1).concat(WEEKDAYS[0]).map((d) => ({ value: d, label: d[0].toUpperCase() + d.slice(1) })), showWhen: (r) => !daily(r) },
+        { id: "time", label: `Time (${SCHEDULE_TZ_LABEL})`, type: "time", value: f.time, problem: (t, r) => (daily(r) ? overnightProblem : timeProblem)(String(t || "").slice(0, 5)) },
       ],
     });
     if (!v) return;
     const time = String(v.time || "").slice(0, 5);
-    const bad = timeProblem(time);
-    if (bad) { await deps.alert(bad); return; }
-    await deps.saveSeries(row.seriesId, seriesPatch({ frequency: { every: Number(v.every), weekday: v.weekday, time, ...(f.unit ? { unit: f.unit } : {}) } }));
+    // The weekday is kept for the day it goes back to a week.
+    const frequency = daily(v) ? { every: 1, weekday: f.weekday, time, unit: "day" } : { every: fixes ? 1 : Number(v.every), weekday: v.weekday, time, ...(f.unit === "day" ? { unit: "week" } : f.unit ? { unit: f.unit } : {}) };
+    await deps.saveSeries(row.seriesId, seriesPatch({ frequency }));
   }
 
   // A task that runs every day has one setting, its time; a monthly one also its day of the month.
@@ -226,19 +236,6 @@ export function createSchedulePanel(deps) {
     await deps.saveSeries(row.seriesId, seriesPatch({ frequency: { ...f, time, ...(monthly ? { dayOfMonth: Number(v.day) } : {}) } }));
   }
 
-  // A series that follows another has one setting, its time.
-  async function editFollowing(row) {
-    const v = await deps.dialog({
-      title: "Edit time", message: `${row.title}. The day is the weekly check's. A check that closes later than this time starts its ticket at once.`, okLabel: "Save",
-      fields: [{ id: "time", label: `Time (${SCHEDULE_TZ_LABEL})`, type: "time", value: row.frequency.time }],
-    });
-    if (!v) return;
-    const time = String(v.time || "").slice(0, 5);
-    const bad = timeProblem(time);
-    if (bad) { await deps.alert(bad); return; }
-    await deps.saveSeries(row.seriesId, seriesPatch({ frequency: { ...row.frequency, time } }));
-  }
-
   async function act(name, row) {
     const allowed = permission(row);
     if (!allowed.can && allowed.only !== name) return;
@@ -248,12 +245,6 @@ export function createSchedulePanel(deps) {
       const ms = await askTime(row.nextAt == null && !row.paused ? "Set a new time" : "Edit time", `${row.title}${row.paused ? ". Saving a time also resumes it." : ""}`, toSydneyInputValue(row.nextAt || row.heldAt || NaN));
       if (ms) await deps.saveTicket(row.itemId, oneOffPatch(ms));
     } else if (name === "run-now") {
-      if (row.follows) {
-        // Its waiting ticket, now: a run of its own has no check to work from.
-        if (!row.itemId || !await deps.confirm(`Start the upcoming "${row.title}" ticket now instead of at its time?`, { title: "Run now", okLabel: "Run now" })) return;
-        await deps.saveTicket(row.itemId, oneOffPatch(Date.now()));
-        return;
-      }
       if (recurring) {
         if (!await deps.confirm(`Start one extra run of "${row.title}" now? The next scheduled run stays as it is.`, { title: "Run now", okLabel: "Run now" })) return;
         await deps.saveSeries(row.seriesId, seriesPatch({ runNowRequestedAt: deps.serverTime() }));

@@ -15,6 +15,7 @@
 "use strict";
 
 const crypto = require("crypto");
+const { articleReason } = require("./source-guard");
 
 const hash = (s) => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);
 const iso = (v) => (v && typeof v.toDate === "function" ? v.toDate().toISOString().replace(/\.\d{3}Z$/, "Z") : typeof v === "string" ? v : null);
@@ -65,9 +66,13 @@ function hiddenCategoryIds(cats) {
   return hidden;
 }
 // True when an article must not appear on the website: its own flag, or its
-// category / folder is hidden. `hiddenCats` is hiddenCategoryIds(...).
-function isHiddenFromWebsite(article, hiddenCats) {
+// category / folder is hidden. `hiddenCats` is hiddenCategoryIds(...). `guard`
+// (source-guard.js loadContext) also keeps out an article whose source is an
+// Internal operations project, one with no type, or an internal document:
+// every public reader passes it.
+function isHiddenFromWebsite(article, hiddenCats, guard = null) {
   if (!article) return false;
+  if (guard && articleReason(guard, article)) return true;
   if (article.hiddenFromWebsite === true) return true;
   return !!(hiddenCats && article.categoryId && hiddenCats.has(article.categoryId));
 }

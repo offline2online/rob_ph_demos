@@ -6,7 +6,7 @@
 // and gives every rejection (a person's Failed testing or Eject from train,
 // the automation's send-back) and every "held, main is broken" as one line,
 // newest first. Plain ESM, no DOM: test/rejection-summary.test.mjs.
-import { buildsOf, buildsText, reworkMinutesOf, formatMinutes, causeLabel, outcomeText, routeText } from "./rework-log.js";
+import { causeAt, causeCounts, buildsOf, buildsText, reworkMinutesOf, formatMinutes, causeLabel, outcomeText, routeText } from "./rework-log.js";
 
 const MAX = 280;
 const clip = (s) => (s.length > MAX ? `${s.slice(0, MAX - 1)}…` : s);
@@ -51,15 +51,17 @@ function toDate(at) {
 }
 
 // [{ kind: "sent-back" | "ejected" | "held", who, at: Date|null, line }],
-// newest first.
-export function rejectionsOf(notes) {
+// newest first. `reason`, the ticket's lastFailureReason, gives the cause of the one
+// of the same time.
+export function rejectionsOf(notes, reason) {
   const out = [];
   for (const n of notes || []) {
     const text = String((n && n.text) || "");
     for (const r of RULES) {
       const m = text.match(r.re);
       if (!m) continue;
-      out.push({ kind: r.kind, who: r.who === "person" ? (n.author && n.author !== "viewer" ? n.author : "a tester") : "automation", at: toDate(n.at), line: r.line(text.slice(m[0].length), m[1]) });
+      const cause = causeAt(reason, n.at);
+      out.push({ kind: cause && !causeCounts(cause) && r.kind !== "held" ? "uncounted" : r.kind, ...(cause ? { cause } : {}), who: r.who === "person" ? (n.author && n.author !== "viewer" ? n.author : "a tester") : "automation", at: toDate(n.at), line: r.line(text.slice(m[0].length), m[1]) });
       break;
     }
   }
@@ -97,7 +99,7 @@ function loopBuilds(item, backs) {
 // and one line per earlier rejection, each with its cause and rework, and the
 // ticket's builds and total rework time. "" when the ticket was never sent back.
 export function rejectionSummaryHTML(item) {
-  const list = storedRejections(item) || rejectionsOf(item && item.notes);
+  const list = storedRejections(item) || rejectionsOf(item && item.notes, item && item.lastFailureReason);
   if (!list.length) return "";
   const backs = list.filter((r) => r.kind !== "held" && r.kind !== "uncounted").length;
   const latest = list[0];

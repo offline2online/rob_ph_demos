@@ -17,7 +17,7 @@ const OWN_TOOL = { visibility: "set_visibility_check_schedule", "answer-engine-f
 const changedWith = (d) => (OWN_TOOL[d.kind] ? `${OWN_TOOL[d.kind]}, or the board's Scheduled panel` : "the board's Scheduled panel");
 const lc = (s) => String(s || "").trim().toLowerCase();
 const sydney = (ms) => (Number.isFinite(ms) ? { sydney: st.sydneyIso(ms), label: st.formatSydney(ms) } : null);
-const runOut = (r) => r && { itemId: r.itemId || null, title: r.title || null, state: r.state, at: sydney(st.toMs(r.at)), reason: r.reason || null, ...(r.summary ? { summary: r.summary } : {}) };
+const runOut = (r) => r && { itemId: r.itemId || null, title: r.title || null, state: r.state, at: sydney(st.toMs(r.at)), reason: r.reason || null, ...(r.summary ? { summary: r.summary } : {}), ...(r.look ? { needsLook: r.look.split("\n") } : {}) };
 
 // One series as these tools return it. A series the automation owns (the weekly check, Answer
 // Engine fixes, the weekly blog post) is listed too, with where it is changed.
@@ -30,13 +30,13 @@ function taskOut(id, d, { full = true } = {}) {
   return {
     seriesId: id, projectId: d.projectId || null, kind: d.kind || null, title: d.name || "", whatItDoes: d.description || "",
     ...(task && full ? { instructions: d.instructions || "" } : {}),
-    runs: st.seriesOften(d), recurrence: d.follows ? null : core.recurrenceOut(d.frequency),
+    runs: st.seriesOften(d), recurrence: core.recurrenceOut(d.frequency),
     ...(task ? { model: d.model || "auto", ownerEmail: d.ownerEmail || null } : {}),
     enabled, paused,
     nextRun: sydney(next),
     nextRunLabel: !enabled ? "None, its schedule was removed" : paused ? "Paused" : Number.isFinite(next) ? st.formatSydney(next) : "Being set",
     running: runs.some((r) => r && r.state === "running"),
-    lastRun: runOut(last), needsLook: !!last && (last.state === "failed" || last.state === "missed"),
+    lastRun: runOut(last), needsLook: st.badRun(last),
     pastRuns: runs.slice(0, 10).map(runOut),
     timeZone: st.SCHEDULE_TZ,
     changedWith: task ? "update_scheduled_task, pause_scheduled_task, resume_scheduled_task, delete_scheduled_task" : changedWith(d),
@@ -96,7 +96,7 @@ function scheduledTaskTools(h) {
   return [
     {
       name: "list_scheduled_tasks",
-      description: "A project's recurring scheduled tasks, exactly the recurring rows of its Scheduled panel: what each does, how often it runs, its next run, whether it is paused, and how its last runs went (pastRuns, newest first, each with its ticket). Every time is Sydney time (an ISO time with Sydney's offset, and a label); none is UTC. Tasks made with create_scheduled_task carry their instructions, model and owner. includeRemoved also lists tasks whose schedule was removed, so one can be switched on again with update_scheduled_task. A one-off scheduled ticket is not a recurring task: list_backlog_items scheduledTasks lists those too.",
+      description: "A project's recurring scheduled tasks, exactly the recurring rows of its Scheduled panel: what each does, how often it runs, its next run, whether it is paused, and how its last runs went (pastRuns, newest first, each with its ticket). needsLook is true when the last run failed, was missed or finished with something missing, which that run's own needsLook lists (for the visibility check, each surface with no rows and why). Every time is Sydney time (an ISO time with Sydney's offset, and a label); none is UTC. Tasks made with create_scheduled_task carry their instructions, model and owner. includeRemoved also lists tasks whose schedule was removed, so one can be switched on again with update_scheduled_task. A one-off scheduled ticket is not a recurring task: list_backlog_items scheduledTasks lists those too.",
       scope: "board.read",
       inputSchema: {
         type: "object",

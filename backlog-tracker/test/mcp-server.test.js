@@ -900,18 +900,19 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("backlogItems").set("aimed-only", { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Outcome.\nAimed at: Broadsign · retail-media-12", type: "feature", status: "published-live", mergedAt: new Date("2026-12-01T00:00:00Z") });
     const aimed = json(await run("get_visibility_summary", { industry: "retail-media" }));
     assert.deepStrictEqual(aimed.work.find((w) => w.id === "aimed-only").aimedAt, [{ competitors: ["Broadsign"], questions: ["retail-media-12"] }]);
-    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.checksLeft]), [["retail-media-12", [], 2]]);
+    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.verdict]), [["retail-media-12", [], "waiting"]]);
     env.store.col("backlogItems").delete("aimed-only");
     json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: [] }));
     assert.ok(!json(await run("get_visibility_summary", {})).work.some((w) => w.id === made.itemId));
-    // The fixes ticket's one setting.
+    // The fixes ticket's day and time.
     const series = env.store.col("scheduleSeries");
-    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, time: "09:00" });
+    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, weekday: "monday", time: "09:00", runs: "Mondays, 9:00 am, Sydney time" });
     assert.ok((await run("set_visibility_check_schedule", { fixesTime: "10:30" })).isError, "not before the automation has made the record");
     series.set("answer-engine-fixes", { projectId: "proj1", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false });
     const set = json(await run("set_visibility_check_schedule", { fixesTime: "10:30", fixesPaused: true }));
     assert.deepStrictEqual([set.answerEngineFixes.time, set.answerEngineFixes.paused, set.time, set.changed], ["10:30", true, "06:40", true]);
     assert.deepStrictEqual(series.get("answer-engine-fixes").frequency, { every: 1, weekday: "monday", time: "10:30" });
+    assert.strictEqual(json(await run("set_visibility_check_schedule", { fixesWeekday: "tuesday" })).answerEngineFixes.runs, "Tuesdays, 10:30 am, Sydney time");
     assert.ok((await run("set_visibility_check_schedule", { fixesTime: "02:30" })).isError);
     // Needs attention, for whoever sees every ticket.
     series.set("weekly-visibility", { projectId: "proj1", gapAlerts: { at: new Date(), groups: [{ slug: "retail-media", title: "Retail media: the gap to Broadsign widened", line: "30 pts behind in this check, Level in the check before (5 questions answered in both)" }] } });
@@ -2125,7 +2126,7 @@ async function rpc(token, method, params, id = 1) {
   });
 
   await test("defaults programId from projectId's own program when programId is omitted", async () => {
-    env.store.col("projects").set("proj1", Object.assign(env.store.col("projects").get("proj1"), { programId: "prog1" }));
+    env.store.col("projects").set("proj1", Object.assign(env.store.col("projects").get("proj1"), { programId: "prog1", type: "Platform" }));
     const res = await rpc(tokens.access_token, "tools/call", {
       name: "create_faq_article",
       arguments: { title: "Scoped via project", categoryId: "cat2", bodyMd: "<p>x</p>", projectId: "proj1" },
@@ -2235,6 +2236,15 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(!("sourceItemIds" in stored.pendingRevision) || stored.pendingRevision.sourceItemIds.length === 0);
   });
 
+  await test("update_faq_article refuses an article that waits with its release's help articles", async () => {
+    const articles = env.store.col("faqArticles"), pendingRevision = { title: "R", summary: "", bodyMd: "<p>r</p>", sourceReleaseId: "rel9", reviewStatus: "awaiting-review" };
+    articles.set("artRelease", { ...articles.get(liveArticleId), pendingRevision });
+    const r = await rpc(tokens.access_token, "tools/call", { name: "update_faq_article", arguments: { articleId: "artRelease", reason: "x", title: "Mine" } });
+    assert.strictEqual(r.body.result.isError, true);
+    assert.match(r.body.result.content[0].text, /go live together by one approval/);
+    assert.deepStrictEqual(articles.get("artRelease").pendingRevision, pendingRevision);
+    articles.delete("artRelease");
+  });
   await test("a second update_faq_article call builds on the pending proposal, not the stale live text", async () => {
     await rpc(tokens.access_token, "tools/call", {
       name: "update_faq_article", arguments: { articleId: liveArticleId, reason: "Also fix the title.", title: "Setting a local price override" },
@@ -3612,12 +3622,12 @@ async function rpc(token, method, params, id = 1) {
     for (const id of ["mg1", "mg2"]) assert.strictEqual(env.store.col("backlogItems").get(id).status, "ready-to-publish");
   });
 
-  await test("fail_testing without a cause is refused, listing the five, and writes nothing", async () => {
+  await test("fail_testing without a cause is refused, listing them, and writes nothing", async () => {
     seedItem("nc1", { status: "ready-for-testing", deployCommit: "sha-nc1" });
     for (const extra of [{}, { category: "Other" }, { cause: "bad luck" }]) {
       const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["nc1"], reason: "x", ...extra });
       assert.strictEqual(res.body.result.isError, true, JSON.stringify(extra));
-      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "unrelated-test", "ticket-conflict"]) assert.ok(res.body.result.content[0].text.includes(c), c);
+      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-unclear", "ticket-conflict", "unrelated-test", "pipeline-fault"]) assert.ok(res.body.result.content[0].text.includes(c), c);
     }
     assert.strictEqual(env.store.col("backlogItems").get("nc1").status, "ready-for-testing");
   });
@@ -3632,6 +3642,45 @@ async function rpc(token, method, params, id = 1) {
     const docs = week.byCause.find((r) => r.cause === "docs-wrong");
     assert.deepStrictEqual([docs.sendBacks, docs.minutes, docs.hours], [2, 90, 1.5]);
     assert.deepStrictEqual([week.total.sendBacks, week.total.minutes], [2, 90]);
+  });
+
+  await test("get_flow_metrics, get_pipeline_health's flow and get_backlog_item's: where the time went, in Sydney time, for who may see it", async () => {
+    env.store.col("projects").set("flowproj", { name: "Flow Playground" });
+    const ago = (min) => new Date(Date.now() - min * 60000), stage = (s, min, more) => ({ stage: s, at: ago(min).toISOString(), ...more });
+    const put = (id, stages, more = {}) => env.store.col("backlogItems").set(id, { projectId: "flowproj", title: id, desc: "x", status: "ready-for-testing", createdAt: ago(900), statusEnteredAt: ago(5), stages, ...more });
+    put("fl-fast", [stage("backlog", 900), stage("starting", 200, { model: "standard" }), stage("building", 198), stage("testing", 160)]);
+    put("fl-slow", [stage("backlog", 900), stage("queued", 500), stage("starting", 200, { model: "advanced" }), stage("building", 198), stage("testing", 100)], { status: "archived", mergedAt: ago(5) });
+    const call = async (name, args, token = tokens.access_token) => JSON.parse((await rpc(token, "tools/call", { name, arguments: args })).body.result.content[0].text);
+    const out = await call("get_flow_metrics", { projectId: "flowproj", weeks: 2 });
+    assert.deepStrictEqual([out.all.built, out.all.missed, out.standard.buildMinutes.median, out.complex.buildMinutes.median], [2, 1, 40, 400], "an archived ticket counts");
+    assert.deepStrictEqual(out.missed.map((m) => [m.id, m.why]), [["fl-slow", "Queued behind another ticket"]]);
+    assert.strictEqual(out.trend.length, 2);
+    assert.ok(!/\dZ"/.test(JSON.stringify(out)), "no UTC time");
+    const health = await call("get_pipeline_health", { projectId: "flowproj" });
+    assert.deepStrictEqual(health.flowLast7Days, { targetMinutes: 60, medianMinutes: 220, p90Minutes: 400, missedTarget: 1, slowestStage: "Queued" });
+    // Held for two days, filed long before the window: it never changed column, and counts all the same.
+    put("fl-held", [stage("backlog", 60 * 1440), stage("held", 48 * 60)], { status: "backlog", createdAt: ago(60 * 1440), statusEnteredAt: ago(60 * 1440) });
+    put("fl-done", [stage("backlog", 60 * 1440), stage("starting", 50 * 1440), stage("testing", 49 * 1440), stage("deployed", 48 * 1440)], { status: "archived", mergedAt: ago(48 * 1440), createdAt: ago(60 * 1440), statusEnteredAt: ago(48 * 1440) });
+    const held = await call("get_flow_metrics", { projectId: "flowproj", weeks: 1 });
+    assert.deepStrictEqual([held.slowest.label, held.slowest.hours, held.slowest.tickets], ["Held", 48, 1]);
+    const page = await import(require("url").pathToFileURL(require("path").join(__dirname, "../public/js/flow-metrics.js")).href);
+    const shown = page.flowReport([...env.store.col("backlogItems").entries()].filter(([, d]) => d.projectId === "flowproj").map(([id, d]) => ({ id, ...d })), { weeks: 1 });
+    assert.deepStrictEqual([held.stages, held.all, held.missed.map((m) => m.id)], [JSON.parse(JSON.stringify(shown.stages)), JSON.parse(JSON.stringify(shown.all)), shown.missed.map((m) => m.id)], "the Flow page's own figures");
+    const one = (await call("get_backlog_item", { itemId: "fl-slow" })).flow;
+    assert.deepStrictEqual([one.buildMinutes, one.complex, one.stages[1].stage, one.stages[1].waitedOn, one.stages[1].minutes], [400, true, "Queued", "automation", 300]);
+    for (const args of [{ weeks: 0 }, { weeks: 99 }, { projectId: "nope" }]) assert.strictEqual((await rpc(tokens.access_token, "tools/call", { name: "get_flow_metrics", arguments: args })).body.result.isError, true, JSON.stringify(args));
+    assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "get_flow_metrics").scope, "board.read");
+  });
+
+  await test("Test steps: filing a loose one says the build will tighten it, and get_backlog_item returns each step's result", async () => {
+    env.store.col("projects").set("stepsproj", { name: "Steps Playground" });
+    const call = async (name, args) => JSON.parse((await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result.content[0].text);
+    const desc = (steps) => `## Outcome\nThe list sorts by date for everyone who opens it.\n\n## Test steps\n${steps}\n\n## Dependencies\nNone\n\n## Spec reference\nNone`;
+    const loose = await call("create_backlog_item", { projectId: "stepsproj", desc: desc("1. Open an empty list: it says there is nothing yet.\n2. check it works") });
+    assert.deepStrictEqual(loose.intake.tightenedAtBuild, ["Step 2: check it works"]);
+    env.store.col("backlogItems").set("st-1", { projectId: "stepsproj", title: "Steps", desc: desc("1. Open it: newest is first.\n2. Open an empty list: it says so."), status: "ready-for-testing", stepResults: { attemptId: "a", steps: [{ step: 1, result: "passed", evidence: "ran sort.test.js, newest first" }] } });
+    assert.deepStrictEqual((await call("get_backlog_item", { itemId: "st-1" })).testSteps, [
+      { step: 1, text: "Open it: newest is first.", result: "passed", note: "ran sort.test.js, newest first" }, { step: 2, text: "Open an empty list: it says so.", result: null, note: null }]);
   });
 
   await test("get_ready_for_testing_board returns testRound, sendBackCount and the last send-back, looping tickets first", async () => {

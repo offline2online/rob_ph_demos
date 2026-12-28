@@ -5,7 +5,7 @@
 // and the target to beat stay in visibility-core.js, which the MCP tools share; nothing here
 // changes a figure they return. test/visibility-view-core.test.mjs drives them directly.
 import {
-  VENDORS, VENDOR_SPELLINGS, VIS_FOCUS_GROUPS, answerNotShown, industryLabel, isFocusGroup, isValidDate, isAiRow, isNotShown, hasFigures, isTop10, RANK_MAX, namesCompetitor, rankVendors, rankText, answerText, vendorKey, vendorNames,
+  VENDORS, VENDOR_SPELLINGS, VIS_FOCUS_GROUPS, answerNotShown, industryLabel, isFocusGroup, isValidDate, isAiRow, isNotShown, hasFigures, isTop10, RANK_MAX, namesCompetitor, rankVendors, rankText, answerText, vendorKey, vendorNames, sydneyDayOf, addDays, PERIOD_DAYS, routeLabel, ANSWER_SURFACE,
 } from "./visibility-core.js";
 
 // ── Colours ─────────────────────────────────────────────────────────────────
@@ -175,12 +175,13 @@ export function rankedBars(g) {
   return g.ranking.vendors.slice(0, BARS_SHOWN).concat([{ key: PH.key, name: PH.name, ...t.ph }]).map((v, i) => ({ v, i })).sort((a, b) => b.v.n - a.v.n || a.i - b.i).map((x) => x.v);
 }
 export const STALE_DAYS = 7;
-export const todayLocal = (now = new Date()) => `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+// Today in Sydney, as run dates are, wherever the page is read.
+export const todaySydney = (now = new Date()) => sydneyDayOf(now);
 export const daysBetween = (from, to) => (isValidDate(from) && isValidDate(to) ? Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000) : null);
 // The last check over the focus groups: {date, days, stale, unchecked (active questions never
 // checked on Google), groups: [{slug, name, date, days, stale, unchecked}]}. stale: more than STALE_DAYS days
-// old. A run that reached only other AI engines is not a check (that week counts as missed); one in which Google's AI answer did not show is. With a fresh date, behind names the categories whose own last check is stale.
-export function checkStatus(industries, today = todayLocal()) {
+// old. A run that reached only other AI engines is not a check (that run counts as missed); one in which Google's AI answer did not show is. With a fresh date, behind names the categories whose own last check is stale.
+export function checkStatus(industries, today = todaySydney()) {
   const groups = industries.map((g) => {
     const hidden = g.questionRows.flatMap((q) => q.history.filter(isNotShown).map((r) => r.runDate));
     const date = g.runs.filter(hasFigures).map((r) => r.date).concat(hidden).sort().pop() || "";
@@ -192,7 +193,26 @@ export function checkStatus(industries, today = todayLocal()) {
   return { date, days, stale, unchecked: groups.reduce((n, g) => n + g.unchecked, 0), groups, behind: stale ? [] : groups.filter((g) => g.stale) };
 }
 
+// ── The AI engines ──────────────────────────────────────────────────────────
+// "ChatGPT · API": an engine as a chip and a heading name it. Google's AI answer is read one way only.
+export const engineTitle = (e) => (e.surface === ANSWER_SURFACE || !e.route ? e.name : `${e.name} · ${routeLabel(e.route)}`);
+// The engines a person can choose for the detail: Google's AI answer and every one with answers.
+export const engineChoices = (engines) => engines.filter((e) => e.surface === ANSWER_SURFACE || e.latestRun);
+// An engine the check reads that has no answers in the latest check, but had some before: the day of its last ones, else "".
+export const engineSilentSince = (e, latestCheck) => (e.route === "api" && e.latestRun && e.latestRun < latestCheck ? e.latestRun : "");
+
 // ── The line charts ─────────────────────────────────────────────────────────
+// The line of a chart with a point per run: at each run, the average of the 7 days up to it, all answers
+// counted together. points: [{date, n, of}], oldest first. With a run a week it goes through the points.
+export function averageLine(points) {
+  return points.map((p) => {
+    const near = points.filter((x) => x.of && x.date <= p.date && x.date > addDays(p.date, -PERIOD_DAYS));
+    const of = near.reduce((t, x) => t + x.of, 0);
+    return { date: p.date, value: p.of ? Math.round((near.reduce((t, x) => t + x.n, 0) / of) * 1000) / 10 : null };
+  });
+}
+// From this many runs on, a chart's points are drawn small behind their line.
+export const DENSE_RUNS = 12;
 // Where each line's label goes beside its last point, in pixels from the top of a plot of the given
 // height: labels keep `gap` between them, in the order of the values (equal values keep their order).
 export function endLabels(series, height, gap) {

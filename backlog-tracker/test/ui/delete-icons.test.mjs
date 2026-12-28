@@ -397,8 +397,10 @@ run("Cancel, by keyboard, deletes nothing and leaves the ticket open", 1280, boa
 
 // A redraw between pressing and letting go used to replace the button, and the click was lost: the icon did nothing.
 run("A redraw under the pointer doesn't lose the click", 1280, board({ b1: ticket("Purple widget"), b2: ticket("Other") }), "#board", async (page) => {
-  const b = await page.locator('.delete-btn[data-id="b1"]').boundingBox();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  // The board is still drawing itself: an icon measured by hand can be hidden or just replaced (a null box),
+  // or can move before the press. hover() waits until it is shown and still; press once the pointer is on it.
+  const icon = page.locator('.delete-btn[data-id="b1"]');
+  await until(async () => { await icon.hover(); return icon.evaluate((el) => el.matches(":hover")); }, "the pointer to be over the icon");
   await page.mouse.down();
   await page.evaluate(() => { const c = globalThis.__fbStub.cols.get("backlogItems"); c.set("b2", { ...c.get("b2"), title: "Other, changed" }); globalThis.__fbStub.notify(); });
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

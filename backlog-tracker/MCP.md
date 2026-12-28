@@ -192,7 +192,7 @@ mis-edited collection can never lock everyone out.
 
 ## What the agent can and can't do
 
-**Can — read:** `whoami`, `get_pipeline_health`, `list_projects`, `list_backlog_items`,
+**Can — read:** `whoami`, `get_pipeline_health`, `get_flow_metrics`, `list_projects`, `list_backlog_items`,
 `list_ace_opportunities`, `get_ace_opportunity` (AWS ACE opportunities, see "AWS ACE opportunities over MCP"),
 `get_backlog_item`, `get_ready_for_testing_board`,
 `get_approved_for_deployment_board`, `get_project_docs`,
@@ -220,6 +220,19 @@ Aidan reads `list_backlog_items` and `get_pipeline_health` only with a
 characters of one read and 120,000 in all (REQUIREMENTS SUP-AID-16). Since
 19 Nov 2026 his first read is `get_topic_context` or `search_console`
 (REQUIREMENTS SUP-AID-51).
+
+**Project states (28 Dec 2026).** `list_projects` returns `state`: `active`,
+`released` (`releasedIn` is the release number), `completed` (an Internal operations
+project that is finished) or `archived` (dropped); and `documentation: {state: "writing" |
+"failed", error}` while a project's documentation is being written or could not be.
+`includeArchived` adds all three kinds that left the board; `archived` is still true for
+each. Go live, Complete project, Reopen, Archive and the approval of the documentation are
+a person's, in the console: no tool does them. See `REQUIREMENTS.md` → "Release go-live
+and Complete project". The same holds for a release's help articles and FAQs, written once
+its documentation is approved: starting them by hand and their one approval are in the
+console only (`POST /mcp/go-live/help-start`, `help-approve`), and
+`list_pending_faq_revisions` shows them while they wait. `update_faq_article` refuses an
+article that has a release's proposal waiting. See "Release audit" there.
 
 ### Staff Kanban (the team's own task board)
 
@@ -328,6 +341,18 @@ of the tickets it names is cleared. `get_backlog_item` returns `releaseFix`.
 release, or send the refused ticket back. See `REQUIREMENTS.md` → "A fix for the
 closing release".
 
+### Where the time goes: `get_flow_metrics`
+
+ZLGjnoYj8TVAQkIzn6Qz, 27 Dec 2026. Read-only, viewers too; optional `projectId`, and `weeks`
+of trend, 1 to 12, default 6. It returns the
+board's Flow page for the last 7 days: `all`, `standard` and `complex` (`built`,
+`withinTarget`, `missed`, `buildMinutes`, `queueMinutes`, `leadMinutes` and `cycleMinutes`
+as `{median, p90}`, `firstPassYieldPercent`, `reworkRatePercent`); `stages` (hours, median and
+`waitsOn`), `slowest` and `slowestBuild` (before Ready for Testing); `missed`, each ticket over
+the 60 minute target with `why`; `missedBecause`; `rework` by cause; and `trend`. Every time
+carries Sydney's offset. `get_backlog_item`'s `flow` is one ticket's stages. Definitions:
+REQUIREMENTS.md → "Ticket flow".
+
 ### Staff Kanban: criteria, attachments, bulk upload, API contracts
 
 **Acceptance criteria — `acceptanceCriteria` and `kanban_check_criteria`.** A ticket has a checklist of up to 50 items of at most 500 characters. `kanban_create_task` and `kanban_update_task` take `acceptanceCriteria` as an array of strings or `{text, done}` (an update replaces the list, and an item whose text is unchanged keeps its id and its tick unless you give `done`; `[]` clears it). `kanban_get_task` returns `acceptanceCriteria: [{id, text, done}]` and the list and get results carry `criteriaTotal` / `criteriaDone`. `kanban_check_criteria` (`key`, `ids`, `done`) ticks or unticks items by id without resending the list, in one transaction, and returns the new counts; an unknown id is refused and nothing is written. Each add, edit, removal, tick and untick writes an activity line. More than 50 items, an empty item or one over 500 characters is refused. The board shows the checklist in the ticket's modal and "AC n/m" on the card; the card (`kanbanCards`) carries the counts only. Storage detail: the checklist is saved as strings `<id>\t<0|1>\t<text>` so `firestore.rules` can check it whole (KB-TASK-12).
@@ -363,8 +388,8 @@ otherwise; `status` still decides when given, and `archivedHidden` says how
 many were left out) and, with `searchIn: ["notes"]`, comments; each hit then
 carries `matchedIn` and a `snippet`. `truncated: true` means the 1,500-ticket
 read limit was hit, so pass `projectId`. `get_backlog_item` includes
-`lastFailureReason` (why it last failed testing or was ejected), `reworkLog`,
-and a
+`lastFailureReason` (why it last came back), `reworkLog`,
+`testSteps`, and a
 `blocked` flag carries `question` and `options` when a person is being asked
 to pick. Example:
 `list_backlog_items({projectId: "mIPdOCAWevhrgD8g2tCZ", search: "Failed testing", searchIn: ["notes"]})`.
@@ -377,7 +402,7 @@ train's state line (what it waits for, on whom), `stuckReason`,
 every ticket or train waiting on a person (`waitingOn` tester, approver or
 decision) or past its threshold, and Routines not starting (`kind: "routine"`), oldest first, each with `id`, `line`,
 `waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy); and
-`reworkLast7Days` (send-backs, rework by cause). Every
+`reworkLast7Days` and `flowLast7Days` (the week). Every
 `list_backlog_items` summary also carries `state`, `stateLine`, `waitingOn`
 (`nobody`, `tester`, `approver`, `decision`, `automation`, `another ticket`,
 `another project`), `ageHours` (time in that state) and `overdue`. The lines
@@ -787,9 +812,9 @@ logged to `mcpAuditLog` under the caller's email.**
   first").
   `category` is one of the board's
   failure categories, default `Other`. **`cause` is required** (23 Dec 2026):
-  `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-conflict` or
-  `unrelated-test`; a call without one is refused, listing the five. The last
-  two are recorded uncounted. `get_pipeline_health` returns the last 7 days'
+  `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-unclear`,
+  `ticket-conflict`, `unrelated-test` or `pipeline-fault`; without one it is
+  refused. The last three are uncounted. `get_pipeline_health` returns the last 7 days'
   send-backs and rework by cause as `reworkLast7Days` (REQUIREMENTS.md →
   "Send-back causes and the rework log"). It refuses the whole call if a ticket
   is in neither column, already marked for revert, needs no deployment, or its
@@ -854,7 +879,7 @@ panel".
 - `competitors` (`[{key, name, source, since}]`): the fixed ones (`source`
   "fixed", `GROUP_VENDORS`), then the top performers in AI answers (`source`
   "data", `since` the first run they were in): the top 5 by share of AI answers
-  over the last four runs with an AI answer, named in at least two, once those
+  over the 28 days up to the last run with one, named in at least two, once those
   answers cover 5 different questions (`TOP_RULE`). A fixed one in the top 5
   keeps its place, so fewer are added. Spellings are merged first and an answer
   counts a vendor once; any entry starting "Salesforce" is Salesforce.
@@ -863,14 +888,14 @@ panel".
 - **Never added, never a leader**: `EXCLUDED_VENDORS`, the one list to edit:
   Criteo, Vistar Media, Zitcha, retailers and their own media networks.
 - `targetToBeat`: `{leaders, leader: {n, of, share}, ph: {n, of, share}, gap,
-  previousGap, runs, questions, provisional}` over the same runs. `gap` is the
-  points PH is behind (negative when ahead); `provisional` means too few
-  questions to rank vendors yet.
+  previousGap, runs, window, questions, provisional}` over the same days. `gap`: points
+  PH is behind (negative when ahead); `previousGap`: a week earlier; `provisional`: too few
+  questions to rank yet.
 - `targetQuestions`: active questions whose latest AI answer names a tracked
   competitor and not PH, those naming a leader first.
 
 **The weekly optimisation run** is the agent work that improves the website and
-files "Search & AI:" tickets. It is not the weekly rankings run, which only
+files "Search & AI:" tickets. It is not the visibility check, which only
 measures. For each focus group it:
 
 1. reads `targetToBeat`, and works to get PH above the leader;
@@ -922,6 +947,14 @@ posted as its first comment), always `active`, and returns its `conceptId`
 so the write tools can seed it. There is deliberately no
 `promote_concept_to_project` tool — this server has no `create_project` tool
 either, so promoting a concept into a project stays a board/human action.
+
+**Internal content is refused (28 Dec 2026).** `create_faq_article`,
+`update_faq_article`, `upsert_site_question` (optional `sourceProjectId`) and
+`record_site_question_review` (a pass) refuse content whose source is an Internal
+operations project, or a project with no type, and say why: a linked project, a link to an
+internal page or repository file, or text copied from an Internal operations document.
+`functions/source-guard.js`; `REQUIREMENTS.md` → "Internal operations content is blocked
+from the public".
 
 **The help centre tools never publish anything.** `create_faq_article`
 always writes `status: "draft"`; `update_faq_article` always writes a
@@ -1044,6 +1077,32 @@ which is why the server instructions also say to read a project's start-here
 document first. Prompts are read-only and work for every role, viewer
 included; nothing is written, not even to `mcpAuditLog`.
 
+### Code ownership: a ticket may come back split
+
+`create_backlog_item` looks up
+the files the ticket names in the code ownership record (`.github/CODEOWNERS`).
+Where another project owns one and does not share it, that part is filed as a
+ticket there and the reply carries `splitInto`:
+`[{itemId, title, projectId, project, paths}]`; those tickets are also in
+`dependsOn`, and this ticket builds after them (a part names the ticket waiting
+for it in `requiredByItemIds`). Send both to build. Where an
+earlier open ticket in another project heads for the same files the reply carries
+`queuedAfter: {itemId, title, project, paths}`. Name the files you know in the
+description: a ticket that names none is checked only when it is built. A file you
+say not to change ("do not change X", "leave X as it is", "X stays as it is"), or
+only point at ("align with …", "see …"), splits nothing. A reply with both
+`splitInto` and `queuedAfter` means the ticket builds after its part and after the
+ticket ahead, whichever is later.
+[`REQUIREMENTS.md` → "Code ownership"](REQUIREMENTS.md).
+
+A complex ticket with several numbered build items in different files is cut into slices
+that build at the same time. The reply then carries `slices`:
+`[{itemId, title, paths, needs}]`; the first is the ticket itself, `needs` the slices one
+builds after. `send_to_build` on any of them sends them all. When it could not be cut the
+reply has `keptWhole`, the reason. Name the file each item changes, and write "needs item 2"
+where one item needs another. `get_backlog_item` and `list_backlog_items` return `sliceOf`
+`{ticketId, title, slice, of, itemIds}`. [`REQUIREMENTS.md` → "Slices"](REQUIREMENTS.md).
+
 ### Ticket context: the agents' file, and short comments
 
 Every ticket has a context file for agents, apart from its comments
@@ -1089,27 +1148,27 @@ ticket".
   question is listed too, whatever its title. `weekly: true` marks a weekly fixes ticket.
 - **Did the fixes work**: `get_visibility_summary` returns `fixes`, one per question a
   live fix targets: `{id, text, industry, fix: {id, title}, liveOn, again, before, after,
-  latest, checks, checksLeft, verdict}`, each check `{date, rank, named, cited, leader}`,
-  from Google's results only. `verdict`: `waiting`,
+  latest, checks, daysLeft, verdict}`, each a week of checks `{date, from, rank, named, cited,
+  namedIn: {n, of}, citedIn, leader}`, Google's only. `verdict`: `waiting` until 14 days
+  after going live, then
   `better`, `worse`, `changed`, `same`, or `another-approach` (not named, and nothing
-  moved in two checks: do not repeat that fix).
+  moved in those 14 days: do not repeat that fix).
 - **One count for repeated fixes**: fixes of a question with no movement between them are
   counted from the first (`fix`, `liveOn`); `again` lists the later ones
-  (`[{id, title, liveOn}]`). While `checksLeft` is above 0 the question is in no weekly
-  brief. `another-approach` ends when a check moves, or when a fix that is not a weekly
+  (`[{id, title, liveOn}]`). While `verdict` is `waiting` the question is in no weekly
+  brief. `another-approach` ends when a week moves, or when a fix that is not a weekly
   "Answer Engine fixes" ticket targets the question and goes live: file one with
   `targetQuestionIds`. Another weekly ticket never ends it or restarts the count.
 - **An answer of Google's AI that did not show** after two loads: `record_visibility_check` takes the
   row with `state: "not-shown"` and no `named`, `cited`, `siteRank`, `otherVendors`,
   `citedSources` or `sourceLabels`, for `google-ai-overview` only. It is checked, but in no share or gap; each group lists them as
   `notShownQuestions`. A page that did not open gets no row.
-- **A check recorded by hand** is closed with Run now on the weekly check's row in the
+- **A check recorded by hand** is closed with Run now on the check's row in the
   Scheduled panel, within seven days.
-- `set_visibility_check_schedule` (admin) also takes `fixesTime`, `fixesPaused` and
-  `fixesEnabled`, for the ticket each check leaves in PH Website, and returns both.
+- `set_visibility_check_schedule` (admin) also takes `fixesWeekday`, `fixesTime`, `fixesPaused` and
+  `fixesEnabled`, for the one ticket a week in PH Website, and returns both.
 - `get_pipeline_health` (admin) lists a group whose gap to its leader widened, `kind:
-  "visibility"`: this check's gap against the check before, over the questions answered in
-  both. `targetToBeat` is over the last four checks and does not decide it. It also lists
+  "visibility"`: its gap in the last 7 days against the 7 before. `targetToBeat` (28 days) does not decide it. It also lists
   `kind: "answer-engine"` while answers wait for the account owner and no account is marked
   as one (24 Dec 2026): nobody can approve them until an admin sets the owner.
 
@@ -1124,7 +1183,7 @@ for the same search; WordPress only displays what the bank holds (the one-way sy
 below pushes it there) and questions are never edited in WordPress. On the page a
 signed-in editor can also edit, approve or retire a question
 (`POST /mcp/site-questions/{save,approve,retire}`): the same functions as these tools, so the
-same rules and fact check. The weekly visibility check's comment lists what has waited over
+same rules and fact check. The visibility check's comment lists what has waited over
 seven days. No MCP tool approves a held change; a proposed question whose
 text passed can be moved to approved with `upsert_site_question`.
 
@@ -1158,7 +1217,8 @@ text passed can be moved to approved with `upsert_site_question`.
     moves it forward only (`proposed`, `approved`, `published`), and an approved or
     published question needs `ownerPath`. `source` is set on create and never
     changes: `{kind: "visibility", ref: <visibility question id>}`,
-    `{kind: "search-query", ref: <the search>}` or `{kind: "existing-page"}`.
+    `{kind: "search-query", ref: <the search>}`, `{kind: "existing-page"}` or
+    `{kind: "release", ref: <release id>}` (written by a release's approval).
   - **Facts**: a new question, or a changed question, answer or source, needs `why` and
     `runId` (and take `model`), and waits for its fact check (below). `sources`
     replaces the list; `industry` is an industry slug or `all-industries`.
@@ -1172,7 +1232,7 @@ text passed can be moved to approved with `upsert_site_question`.
   `nearDuplicates` (pairs at or above the threshold, with the pages answering each),
   `noPage` (approved or published questions with no owner page path or WordPress page
   id), `flagged` and `counts`.
-- **Fed by search**: the weekly rankings run adds each of `get_visibility_summary`'s
+- **Fed by search**: the weekly "Answer Engine fixes" build adds each of `get_visibility_summary`'s
   `absentQuestions` that the bank does not already answer, with `upsert_site_question`
   and `source {kind: "visibility", ref: <its id>}`, and each new buyer question it found
   with `source {kind: "search-query", ref: <the search>}`. They go in as proposed, never
@@ -1798,7 +1858,7 @@ in the context layer:
 
 | Tool | What |
 | --- | --- |
-| `list_documentation` | The sections (`{id, name, parentId, location, documents}`) and the documents without their text (`{id, title, slug, location, categoryId, docType, status, needsReview, archived, updatedAt, url, origin}`), paged (`offset`, `limit` default 50, max 100). `categoryId` narrows to a section or folder and everything under it. Archive and drafts only with `includeArchived`. |
+| `list_documentation` | (`area`: Platform or Internal operations, returned on each section and document and accepted as a filter; internal ones are never a source for public content.) The sections (`{id, name, parentId, location, area, documents}`) and the documents without their text (`{id, title, slug, location, categoryId, docType, status, needsReview, archived, updatedAt, url, origin}`), paged (`offset`, `limit` default 50, max 100). `categoryId` narrows to a section or folder and everything under it. Archive and drafts only with `includeArchived`. |
 | `get_documentation` | One document by `docId` (or `slug`) as Markdown, with its location, document type, status, needs-review flag and `origin` (Confluence page id, space, original path, last updated there, archived, link). Paged, with `outline` and `section`, exactly like `get_project_document`. |
 
 - **Search** is `search_console` with source `documentation` (or no
@@ -2048,12 +2108,12 @@ and a turn reads through the MCP server's own read tools as that member:
 
 (12 Dec 2026; `functions/visibility.js`, rules in
 `public/js/visibility-core.js`). Buyer questions per website industry and topic
-set (one `industry` field; the enum lists every slug) and the weekly check's
+set (one `industry` field; the enum lists every slug) and the check's
 results, shown on Promote › Conversion Funnel.
 
 **The focus is three groups** (ticket CmyZ9LwO1iig8O16FmhS), one tab each on
 the page. Every `convenience`, `grocery` and `connected-experiences` question is
-**inactive, not deleted** (rows and history kept), so the weekly run skips them.
+**inactive, not deleted** (rows and history kept), so the check skips them.
 **Competitors are per group** (`GROUP_VENDORS`):
 
 | Group | Fixed competitors | Also named (not a competitor) |
@@ -2072,7 +2132,8 @@ Added from the data: "Search & AI: competitors and the target to beat".
   `named`, `cited` (AI answers naming PH / citing personalisationhub.com, of
   those checked), each `{n, of, share, date, prevShare, prevDate, change,
   baselineShare, baselineDate, baselineChange}` (points against the previous
-  run / the first run that checked it); `trend`; `namedInstead`;
+  run / the first run that checked it); `trend` (a point a week); `daily` (one a run, with `average`, its
+  7-day average); `namedInstead`;
   `absentQuestions` (active, nowhere in the top 10, named or cited on Google: the
   weekly blog routine's content gaps); `uncheckedQuestions` (active, not checked on
   Google: an answer from another engine is not a check); `headToHead`
@@ -2084,30 +2145,37 @@ Added from the data: "Search & AI: competitors and the target to beat".
   on Retail media, never a competitor ("Criteo", "CitrusAd", "PromoteIQ").
   `broadsignNamed`, `onqNamed`, `criteoNamed` stay one release. `work`: search
   and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,
-  projectId, status, column, liveDate, groups, aimedAt}`, live first (`liveDate`: UTC day
-  of `mergedAt`, else of entering Deployed); for `industry`, its own and
+  projectId, status, column, liveDate, liveOn, groups, aimedAt}`, live first (`liveOn`: the Sydney day
+  it went live, the one to show; `liveDate`: the same in UTC, for older callers); for `industry`, its own and
   site-wide; with none, the focus groups' and site-wide.
-- `set_visibility_check_schedule` (admin): `REQUIREMENTS.md` → "The weekly
+- `set_visibility_check_schedule` (admin): `cadence` "daily" (overnight, `time` 00:00 to 04:59, default
+  00:30) or "weekly" (`weekday`, `time`, `everyWeeks`), Sydney time. `REQUIREMENTS.md` → "The weekly
   visibility check".
 - `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
-  industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?,
+  route?, model?, industry?, siteRank?, named?, cited?, sourcesRead?, otherVendors?, citedSources?, sourceLabels?,
   notes?}]}`, up to 500 rows. `surface`: `google-web`, `google-ai-overview`,
-  `web-search`, `chatgpt`, `perplexity`, `gemini`, `copilot` or
-  any lower-case slug; `siteRank` 1-20 (11-20 is page 2: stored and shown, not
+  `web-search`, `chatgpt`, `perplexity`, `copilot` or
+  any lower-case slug (`gemini` is retired and refused); `siteRank` 1-20 (11-20 is page 2: stored and shown, not
   counted as ranked), `"none"` (not in the first 20) or null (no ranking); `named` /
   `cited` true, false or null; `citedSources` become domains. Any invalid id,
   surface, industry, rank or date refuses the whole call. Row id
-  `runDate_surface_questionId`: re-sending a run replaces its rows.
+  `runDate_surface_questionId`, with `_api` after it for an API reading: re-sending a run replaces its rows.
   Optional `sourceLabels` (up to 30): source names the answer shows without a
   domain, as shown, never guessed into `citedSources`.
+- **`route` says how an answer was read** (27 Dec 2026): `api` (the engine's official API; `model`, from
+  its reply, is then required), `site-signed-out` or `site-signed-in` (its website). Required for every
+  engine but Google's surfaces, which are always read signed out. An API reading and a website reading
+  are two trends, never joined. `cited: false` needs the full source list: a website reading of
+  Perplexity, which hides part of it, needs `sourcesRead: "all"`, or leave `cited` null.
 - **AI engines are never mixed** (23 Dec 2026). `named`, `cited`, `trend`,
   `ranking`, `targetToBeat`, `targetQuestions` and `namedInstead` are Google's AI
   answer (`google-ai-overview`) only; `absentQuestions` and `uncheckedQuestions`
   count Google's rows only, web results and AI answer (a question's `latest` still
   lists every engine). `engines` has each engine on its own,
-  `[{surface, name, latestRun, named, cited, trend, vendorRuns}]`: Google's,
-  ChatGPT, Perplexity, Gemini, Copilot, then any other recorded; `latestRun` null
-  means no run has reached it. `headToHead` has a line per surface. An engine a run
+  `[{surface, name, route, setUp, note, model, latestRun, named, cited, trend, daily, vendorRuns}]`, an entry per
+  route: Google's, ChatGPT, Perplexity, Copilot, then any other recorded; `latestRun` null
+  means no run has reached it, `setUp` false that it cannot be read yet (`note` says why; Copilot has no
+  official route). `headToHead` has a line per surface and route. Lists per run cover 35 days. An engine a run
   could not reach gets no rows and a reason in its report, and another source is
   never recorded under its name.
 - Each tool first runs the seed steps, each once under its own marker (66
@@ -2166,7 +2234,7 @@ ticket has to be built first. It is one `scheduleSeries/{id}` record with `kind:
   unknown project or a Finalised one; instructions too thin to be an Outcome; an
   owner other than the caller; another member's own task (except to remove it); a
   21st active task in one project; a series the automation owns (use
-  the Scheduled panel, or `set_visibility_check_schedule` for the weekly check).
+  the Scheduled panel, or `set_visibility_check_schedule` for the visibility check).
 - Each write is logged to `mcpAuditLog` under the caller's email. A pause or
   resume that changed nothing is not logged.
 

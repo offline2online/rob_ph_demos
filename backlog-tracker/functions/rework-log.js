@@ -7,7 +7,10 @@
 // cause from the short list below. When the ticket next lands, the same entry
 // gets what was done about it and how long it took:
 //
-//   cause     one of CAUSES' keys. null or missing: "Not recorded", never guessed.
+//   cause     one of CAUSES' keys. Every new send-back has one (ZLGjnoYj8TVAQkIzn6Qz):
+//             the board, the rules, boardApi and MCP refuse one without, and
+//             recordSendBack fills it in from what it is about if all else fails.
+//             Missing on one from before causes: "Not recorded", never guessed.
 //   action    one of ACTIONS' keys, or missing while the ticket is still out.
 //   endedAt   ISO time its rework ended: the next landing, or the next
 //             send-back when the rebuild was refused before it could land, so
@@ -26,8 +29,12 @@ const CAUSES = [
   { key: "code-wrong", label: "Code wrong", counts: true },
   { key: "docs-wrong", label: "Docs wrong", counts: true },
   { key: "packaging-wrong", label: "Packaging wrong", counts: true },
+  // Asked for after the build started, or the ticket could be read two ways.
+  { key: "ticket-unclear", label: "Ticket unclear or changed", counts: true },
   { key: "ticket-conflict", label: "Conflict with another ticket", counts: false },
   { key: "unrelated-test", label: "Unrelated test", counts: false },
+  // A dead preview link, a deploy or board fault: not the ticket's.
+  { key: "pipeline-fault", label: "Pipeline or preview fault", counts: false },
 ];
 const CAUSE_KEYS = CAUSES.map((c) => c.key);
 const NOT_RECORDED = "Not recorded";
@@ -43,8 +50,8 @@ const ROUTES = {
 };
 const ACTIONS = { rebuilt: "rebuilt", patched: "patched", resubmitted: "resubmitted", "carried-on": "carried on" };
 
-// The board's Failed testing categories, each mapped to a cause, so a person
-// answers nothing extra. Same names as FAILURE_REASON_CATEGORIES in app.js.
+// The board's Failed testing categories, each mapped to the cause its dialog fills
+// in, which the person may change ("Other" fills in none, so they choose one). Same names as FAILURE_REASON_CATEGORIES in app.js.
 const CATEGORY_CAUSES = {
   "Doesn't work as described": "code-wrong",
   "Wrong / unexpected behavior": "code-wrong",
@@ -74,6 +81,13 @@ function causeCounts(value) {
 function worstCause(values) {
   const keys = (Array.isArray(values) ? values : [values]).map(causeKey).filter(Boolean);
   return CAUSE_KEYS.find((k) => keys.includes(k)) || null;
+}
+
+// The cause of a send-back read from its comment, which names none: the ticket's
+// lastFailureReason says it when it is of the same moment. undefined: not known.
+function causeAt(reason, at) {
+  if (!reason || !(ms(reason.at) === ms(at))) return undefined;
+  return worstCause([reason.cause, ...(Array.isArray(reason.causes) ? reason.causes : [])]) || undefined;
 }
 
 function ms(v) {
@@ -150,4 +164,4 @@ function weeklyRework(logs, now = Date.now(), days = WEEK_DAYS) {
   };
 }
 
-module.exports = { CAUSES, CAUSE_KEYS, NOT_RECORDED, ROUTES, ACTIONS, CATEGORY_CAUSES, causeKey, causeLabel, causeCounts, worstCause, buildsOf, reworkMinutesOf, formatMinutes, buildsText, outcomeText, routeText, WEEK_DAYS, weeklyRework };
+module.exports = { CAUSES, CAUSE_KEYS, NOT_RECORDED, ROUTES, ACTIONS, CATEGORY_CAUSES, causeKey, causeLabel, causeCounts, worstCause, causeAt, buildsOf, reworkMinutesOf, formatMinutes, buildsText, outcomeText, routeText, WEEK_DAYS, weeklyRework };

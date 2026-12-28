@@ -231,7 +231,9 @@ service cloud.firestore {
       let admin = standing == "all" && !isAutomationAccount();
       // trainHold (incl. "queued", the deploy queue's hold) is the automation's too.
       // reviewScope (Flow 8/9) is the automation's automatic-review request.
-      return !changed.hasAny(["deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope",
+      // completion says a project is Released, Completed or being written up: only the
+      // server (functions/go-live.js) writes it, and only the server reopens one.
+      return !changed.hasAny(["completion", "deployBranch", "trainReady", "trainStatus", "trainPrNumber", "trainNote", "needsHumanMerge", "notifyAutomationAt", "trainHold", "reviewScope",
         // The automation's request to the advisor about sent-back tickets.
         "triageRequestedAt", "triageScope",
         // Its request for a fact check, and what a refused Deploy to Main held.
@@ -341,11 +343,18 @@ service cloud.firestore {
       return standing != ""
         && projectChangesValid(changed)
         && (standing == "all" || inList(resource.data, "memberEmails"))
-        && (isBoardAutomation() || humanProjectUpdateOk(changed, standing));
+        && (!changed.hasAny(["archived"]) || !(resource.data.get("archived", false) == true && closedByGoLive(resource.data)))
+        && (isBoardAutomation() ? !changed.hasAny(["completion"]) : humanProjectUpdateOk(changed, standing));
+    }
+    // A Released or Completed project (functions/go-live.js).
+    function closedByGoLive(p) {
+      let c = p.get("completion", null);
+      return c is map && c.get("state", "") in ["released", "completed"];
     }
     match /projects/{projectId} {
       allow read: if seesAll() || (isBoardReader() && inList(resource.data, "memberEmails"));
       allow create: if isEditor() && isNonEmptyBoundedString(incoming().name, 80)
+        && !("completion" in incoming())
         && (isBoardAutomation() || projectId == "general" || entityTypeOk(incoming().get("type", null)))
         && (isBoardAutomation() || (
           (!("deployBranch" in incoming()) || isValidNewDeployBranch(incoming().deployBranch))
@@ -430,13 +439,15 @@ service cloud.firestore {
     // range of them (faqArticles.introducedInReleaseId/removedInReleaseId,
     // below). `order` is assigned once by the client at creation (max + 1)
     // and is what those article bindings are range-compared on, so it may
-    // never move afterwards. `status` only ever advances draft -> live:
-    // marking a release live is what promotes its projects' approved FAQ
-    // proposals (functions/index.js onReleaseMarkedLive), and un-marking it
-    // can't un-promote them, so the rules refuse the attempt rather than
-    // let the board say something the help centre doesn't.
-    function releaseStatusOnlyAdvances() {
-      return !(resource.data.status == "live" && incoming().status == "draft");
+    // never move afterwards. `status` only ever advances draft -> live.
+    // Going live is the server's (functions/go-live.js, POST
+    // /mcp/go-live/start, an admin): it also starts the release's
+    // documentation and then its help articles (functions/release-help.js), so
+    // no page or session may set status, goLive or helpArticles itself.
+    function releaseGoLiveUntouched() {
+      return incoming().status == resource.data.status
+        && incoming().get("helpArticles", null) == resource.data.get("helpArticles", null)
+        && incoming().get("goLive", null) == resource.data.get("goLive", null);
     }
     function isValidRelease() {
       return isNonEmptyBoundedString(incoming().name, 120)
@@ -447,20 +458,32 @@ service cloud.firestore {
         && (!("updatedByEmail" in incoming()) || incoming().updatedByEmail == null || isNonEmptyBoundedString(incoming().updatedByEmail, 200))
         && (!("madeLiveAt" in incoming()) || incoming().madeLiveAt == null || incoming().madeLiveAt is timestamp);
     }
-    // The audit of the Help Centre run when a release goes Live on AWS
-    // Marketplace (functions/index.js onReleaseMarkedLive): what was checked,
-    // what changed, who approved it and when it went live. The cloud function
-    // and the audit Routine write the record; a console member appends log
-    // lines as they approve, edit or reject (the log only ever grows by the
-    // client's arrayUnion).
+    // The help articles and FAQs written for a release once its documentation
+    // is approved (functions/release-help.js): what was checked, what changed,
+    // who approved it and when it went live. The server writes it. The writing
+    // session (the board automation user) reports on the attempt it was started
+    // for, while it runs, and nothing else: it cannot approve. A member only
+    // adds a log line, as they reject or edit one article.
+    function helpAuditReportOk() {
+      return resource.data.status == "running"
+        && incoming().status in ["running", "written", "failed"]
+        && incoming().get("reportedAttempt", "") == resource.data.attempt
+        && incoming().diff(resource.data).affectedKeys().hasOnly(["status", "reportedAttempt", "coverage", "questions", "checked", "checkedArticleCount", "check", "summary", "errorMessage", "heartbeatAt", "updatedAt"])
+        && incoming().coverage is list && incoming().coverage.size() <= 300
+        && incoming().questions is list && incoming().questions.size() <= 60
+        && incoming().checked is list && incoming().checked.size() <= 1000
+        && incoming().summary is string && incoming().summary.size() <= 6000
+        && (incoming().errorMessage == null || (incoming().errorMessage is string && incoming().errorMessage.size() <= 2000));
+    }
+    function helpAuditLogOk() {
+      return incoming().diff(resource.data).affectedKeys().hasOnly(["log", "updatedAt"])
+        && incoming().log is list && incoming().log.size() <= 2000
+        && incoming().log.hasAll(resource.data.log);
+    }
     match /releaseAudits/{releaseId} {
       allow read: if isBoardReader();
-      allow create, update: if isEditor()
-        && incoming().size() <= 40
-        && (!("log" in incoming()) || incoming().log is list && incoming().log.size() <= 2000)
-        && (!("checked" in incoming()) || incoming().checked is list && incoming().checked.size() <= 1000)
-        && (!("summary" in incoming()) || incoming().summary is string && incoming().summary.size() <= 6000);
-      allow delete: if false;
+      allow create, delete: if false;
+      allow update: if isBoardAutomation() ? helpAuditReportOk() : (isEditor() && helpAuditLogOk());
     }
 
     // Release groups (Flow 9/9, functions/release-groups.js): projects that
@@ -484,11 +507,30 @@ service cloud.firestore {
 
     match /releases/{releaseId} {
       allow read: if isBoardReader();
-      allow create: if isEditor() && isValidRelease();
+      allow create: if isEditor() && isValidRelease()
+        && incoming().status == "draft" && !("goLive" in incoming()) && !("helpArticles" in incoming());
       allow update: if isEditor() && isValidRelease()
         && incoming().order == resource.data.order
-        && releaseStatusOnlyAdvances();
+        && releaseGoLiveUntouched();
       allow delete: if isEditor();
+    }
+
+    // Release go-live and Complete project (functions/go-live.js): the record
+    // of the documentation a release or an internal project gets. The server
+    // writes it. The writing session (the board automation user) reports on
+    // the run it was started for, and nothing else: what it saved, its fact
+    // check, and that it finished or failed. It cannot approve.
+    match /goLiveRuns/{runId} {
+      allow read: if isBoardReader();
+      allow create, delete: if false;
+      allow update: if isBoardAutomation()
+        && resource.data.status == "writing"
+        && incoming().status in ["writing", "written", "failed"]
+        && incoming().diff(resource.data).affectedKeys().hasOnly(["status", "pages", "gaps", "factCheck", "errorMessage", "heartbeatAt"])
+        && incoming().pages is list && incoming().pages.size() <= 60
+        && incoming().gaps is list && incoming().gaps.size() <= 60
+        && (incoming().factCheck == null || incoming().factCheck is map)
+        && (incoming().errorMessage == null || (incoming().errorMessage is string && incoming().errorMessage.size() <= 2000));
     }
 
     // The card-level pipeline record: which commits a ticket put on its
@@ -523,6 +565,8 @@ service cloud.firestore {
         // Claude usage limits (22 Dec 2026): the tag on a stopped ticket and
         // when it was restarted (functions/usage-limits.js).
         "usageLimit", "usageRestartAt",
+        // Held while its Routine does not start (27 Dec 2026, functions/routine-starts.js).
+        "startHold",
         // Large patches (16 Oct 2026): how many patchParts/{n} documents
         // carry the rest of patchFiles — see the match block below.
         "patchPartCount",
@@ -595,6 +639,15 @@ service cloud.firestore {
         // ticket shares with another project's live train, and the files it
         // changed that another project owns. Written by the automation only.
         "sharedWith", "foreignPaths",
+        // Code ownership (2WFBsUXFivYcDuOvTRXA): the intake check and the parts
+        // it split off, the ticket a part came from and the ones that wait for
+        // it, the last build stopped for changing another project's file, and
+        // every path a ticket landed, which the release writes into the
+        // ownership record. The server's and the automation's only.
+        "ownershipCheck", "splitFrom", "requiredByItemIds", "ownershipStray", "landedPaths",
+        // A complex ticket cut into slices (Xu0eXkY1Sp4JhyoUiIsl): the group and which
+        // slice this is. Sending one slice sends the group, so the server's only.
+        "sliceGroup",
         // Contract-change review (16 Nov 2026, ZmEWDC40NYOiojehfPjk): set on a
         // dependent when its upstream ticket's build changed an interface
         // contract, cleared when the dependent's own patch lands. The
@@ -610,7 +663,13 @@ service cloud.firestore {
         // Approval routing (5IrenAlxufZqgRYWz2Dn): who signs the ticket off
         // and who deploys it, kept by the onBacklogItemApprovalRouting
         // trigger. Never a browser's: they grant read and approval.
-        "routedApproverEmail", "routedDeployOwnerEmail"];
+        "routedApproverEmail", "routedDeployOwnerEmail",
+        // When the ticket entered each stage (ZLGjnoYj8TVAQkIzn6Qz): one trigger
+        // writes it (functions/index.js, stampFlowStage), so no timing can be made up.
+        "stages",
+        // The result a build recorded for each Test step (AgNn0g84LnDjT35oudKF). The
+        // automation lands a patch on it, so a browser never writes it.
+        "stepResults"];
     }
     // The 1,000-expression limit: rules evaluate a function call, and an argument
     // handed to a function, again at EVERY use. Only `let` evaluates once. So each
@@ -650,13 +709,14 @@ service cloud.firestore {
     // Testing to Approved for Deployment, as itself and at request.time;
     // approvedVia (how a non-browser route approved) is never a browser's.
     // An approval without them — an old open tab — is still allowed.
-    function approvalFieldsOk(changed) {
+    // `me` is callerEmail(), which itemHumanUpdateOk has already worked out.
+    function approvalFieldsOk(changed, me) {
       let d = request.resource.data;
       return !changed.hasAny(["approvedVia"])
         && (!changed.hasAny(["approvedByEmail", "approvedAt"])
           || (resource.data.status == "ready-for-testing"
             && d.status == "ready-to-publish"
-            && d.approvedByEmail == callerEmail()
+            && d.approvedByEmail == me
             && d.approvedAt == request.time));
     }
     // Approve for Deployment (Ready for Testing → Approved) is the ticket's
@@ -761,14 +821,21 @@ service cloud.firestore {
             && d.get("schedulePaused", false) is bool
             && (d.get("ownerEmail", null) == null || d.ownerEmail == callerEmail())));
     }
-    // A review kick-back always says why (23 Dec 2026): the review session
-    // writes as the automation user, so this is where a missing cause is
-    // refused. Keep in step with CAUSES in public/js/rework-log.js.
-    function reviewCauseOk() {
-      return !incoming().diff(resource.data).affectedKeys().hasAny(["lastFailureReason"])
-        || !(incoming().lastFailureReason is map)
-        || incoming().lastFailureReason.get("action", "") != "review-kickback"
-        || incoming().lastFailureReason.get("cause", "") in ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-conflict", "unrelated-test"];
+    // A send-back always says why, whoever writes it: a person's Failed testing or
+    // Eject, a review kick-back, any session (23 and 27 Dec 2026). And a ticket goes
+    // back from Ready for Testing or Approved to Backlog only as a send-back.
+    // Keep in step with CAUSES in public/js/rework-log.js.
+    function sendBackCauseOk(changed) {
+      let d = request.resource.data;
+      let r = d.get("lastFailureReason", null);
+      return changed.hasAny(["lastFailureReason"])
+        ? (r is map
+            ? r.get("cause", "") in ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-unclear", "ticket-conflict", "unrelated-test", "pipeline-fault"]
+            : !movedBack(d.status, resource.data.status))
+        : !movedBack(d.status, resource.data.status);
+    }
+    function movedBack(now, was) {
+      return now == "backlog" && was in ["ready-for-testing", "ready-to-publish"];
     }
     // The caller's standing on a ticket, worked out once per write with a single read
     // of their consoleUsers row: "all" is seesAll(), "" is whoever isEditor() refuses
@@ -789,7 +856,7 @@ service cloud.firestore {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let me = callerEmail();
       let standing = itemWriterStanding();
-      return standing != "" && itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed) && scheduleByOk(changed)
+      return standing != "" && itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed, me) && scheduleByOk(changed) && sendBackCauseOk(changed)
         && (standing == "all" || (approvalRoutingOk(me) && productOwnerFlagOk() && itemScopeUpdateOk(changed, me)));
     }
     // What a person may file: no pipeline or approval field, and unless they are an
@@ -817,7 +884,7 @@ service cloud.firestore {
         && (isBoardAutomation() ? isAutomationAccount() : itemHumanCreateOk());
       allow update: if releaseFixByAdminOk(incoming().diff(resource.data).affectedKeys());
       allow update: if isValidItemCommon()
-        && (isBoardAutomation() ? (isAutomationAccount() && reviewCauseOk()) : itemHumanUpdateOk());
+        && (isBoardAutomation() ? (isAutomationAccount() && sendBackCauseOk(incoming().diff(resource.data).affectedKeys())) : itemHumanUpdateOk());
 
       // The trash icon exists on Backlog cards only (root CLAUDE.md); a card
       // that reached a train or shipped is the audit trail and is archived,
@@ -833,6 +900,16 @@ service cloud.firestore {
       // write; nobody's tab needs to read them either.
       match /patchParts/{partId} {
         allow read, write: if isAutomationAccount();
+      }
+
+      // What is kept off the card because every open tab listens to it: a landed
+      // patch's files (patch, functions/patch-offload.js) and the diff of a part
+      // re-filed from another project's build (proposed,
+      // scripts/ownership-automation.js). The build session reads the diff as the
+      // automation user; only the server writes here, and the server skips rules.
+      match /pipeline/{docId} {
+        allow read: if isAutomationAccount();
+        allow write: if false;
       }
 
       // The words of the pages a ticket's statements rest on, for the session that
@@ -1880,6 +1957,38 @@ service cloud.firestore {
         && r.reviewStatus in ["awaiting-review", "approved", "rejected"];
     }
 
+    // The Help Centre is for the platform only (functions/source-guard.js says
+    // the rest): an article, or its proposed revision, never names an Internal
+    // operations project, or one with no type, as its source. A project that
+    // does not exist has no type, so its get() fails and the write is refused.
+    function helpSourceOk(pid) {
+      return pid == null || pid == ""
+        || get(/databases/$(database)/documents/projects/$(pid)).data.get("type", "") == "Platform";
+    }
+    function helpSourcesOk(d) {
+      let rev = d.get("pendingRevision", null);
+      return helpSourceOk(d.get("projectId", null)) && helpSourceOk(d.get("sourceProjectId", null))
+        && (!(rev is map) || helpSourceOk(rev.get("sourceProjectId", null)));
+    }
+
+    // A release's proposals go live together, by the account owner's one
+    // approval, on the server (functions/release-help.js): nobody approves one
+    // of them here, or publishes a draft while it waits as one. The writing
+    // session may only propose while its release's audit is running, so no
+    // article is proposed during development.
+    function releaseOf(p) { return p is map ? p.get("sourceReleaseId", null) : null; }
+    function releaseProposalOk(p, old) {
+      return releaseOf(p) == null || p == old
+        || (p.reviewStatus != "approved"
+          && (!isBoardAutomation() || get(/databases/$(database)/documents/releaseAudits/$(p.sourceReleaseId)).data.status == "running"));
+    }
+    function releaseProposalsOk() {
+      let old = resource == null ? {} : resource.data;
+      return releaseProposalOk(incoming().get("pendingRevision", null), old.get("pendingRevision", null))
+        && releaseProposalOk(incoming().get("retireProposal", null), old.get("retireProposal", null))
+        && (releaseOf(incoming().get("pendingRevision", null)) == null || incoming().status == old.get("status", "draft"));
+    }
+
     match /faqArticles/{articleId} {
       // A draft is not public until it's published. The article page's
       // freshness check GETs one published doc anonymously; nothing public
@@ -1892,6 +2001,8 @@ service cloud.firestore {
       allow get: if isBoardReader() || (resource.data.get("status", "published") == "published" && resource.data.get("hiddenFromWebsite", false) != true);
       allow list: if isBoardReader();
       allow create, update: if isFaqEditor()
+        && helpSourcesOk(incoming())
+        && releaseProposalsOk()
         && incoming().size() <= 40
         && (!("pendingRevision" in incoming()) || incoming().pendingRevision == null || isValidPendingRevision(incoming().pendingRevision))
         && (!("previousRevision" in incoming()) || incoming().previousRevision == null || isValidPreviousRevision(incoming().previousRevision))
@@ -1964,12 +2075,31 @@ service cloud.firestore {
         && isNonEmptyBoundedString(incoming().icon, 40)
         && incoming().order is number
         && (!("description" in incoming()) || incoming().description is string && incoming().description.size() <= 500)
-        && (!("parentId" in incoming()) || incoming().parentId == null || isNonEmptyBoundedString(incoming().parentId, 100));
+        && (!("parentId" in incoming()) || incoming().parentId == null || isNonEmptyBoundedString(incoming().parentId, 100))
+        && docAreaOk(incoming());
       allow delete: if isEditor();
+    }
+    // Which half of the library a section or document belongs to; unset (or
+    // null) takes it from the section above (public/js/go-live-core.js areaOf).
+    function docAreaOk(d) {
+      return d.get("area", null) == null || entityTypeOk(d.area);
+    }
+    // A page of a release's or project's documentation (id golive-<runId>-<key>)
+    // is published only by the account owner's one Approve, on the server. Until
+    // then nobody publishes it, and the writing session never touches the text
+    // of a page that was approved: its new text goes in pendingRevision.
+    function goLivePageOk(id) {
+      return !id.matches("^golive-.*")
+        || (resource == null ? incoming().status == "draft"
+          : (incoming().status == resource.data.status || incoming().status == "draft" && !isBoardAutomation())
+            && (!isBoardAutomation() || resource.data.status != "published"
+              || incoming().diff(resource.data).affectedKeys().hasOnly(["pendingRevision", "needsReview", "updatedAt"])));
     }
     match /docArticles/{articleId} {
       allow read: if isBoardReader();
       allow create, update: if isEditor()
+        && docAreaOk(incoming())
+        && goLivePageOk(articleId)
         && incoming().size() <= 40
         && isNonEmptyBoundedString(incoming().categoryId, 100)
         && isNonEmptyBoundedString(incoming().title, 255)

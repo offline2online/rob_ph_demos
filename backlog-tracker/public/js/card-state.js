@@ -157,10 +157,13 @@ export function passesTrainLock(item, project, trainItems) {
 // Sent to build, being built, or built and waiting to land. A fix nobody has sent
 // to build is fixing nothing yet; one with a flag is listed for that flag. One queued
 // behind a patch that is held for the next release is going nowhere: that patch waits
-// for this release, and this release for the fix. `all`: releaseTickets(items, ctx).
+// for this release, and this release for the fix. Nor is one intake marked behind another
+// project's ticket and nobody has sent (crossProject, not requested).
+// `all`: releaseTickets(items, ctx).
 function fixUnderWay(i, all) {
-  const ahead = i.queuedAfter && i.queuedAfter.itemId ? all.find((x) => x && x.id === i.queuedAfter.itemId) : null;
-  const queued = !!(i.queuedAfter && i.queuedAfter.itemId) && !(ahead && ahead.patchReady && ahead.buildAfterTrain);
+  const q = i.queuedAfter && i.queuedAfter.itemId ? i.queuedAfter : null;
+  const ahead = q ? all.find((x) => x && x.id === q.itemId) : null;
+  const queued = !!q && !(q.crossProject && !q.requested) && !(ahead && ahead.patchReady && ahead.buildAfterTrain);
   return !!(i.patchReady || i.buildAfterTrain || i.scheduledBuildAt || i.rebuildRequestedAt || i.usageLimit || i.revertRequested || queued
     || (i.blocked && i.blocked.reason) || (i.lastFire && i.lastFire.status === "retrying") || building(i));
 }
@@ -574,6 +577,14 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
   // Stopped by a Claude usage limit (Faw9GxbibepaXQxZoidk): waits on nobody.
   const limit = usageLimitTag(it, now);
   if (limit) return result("usage-limit", `${limit.title} · ${limit.detail.charAt(0).toLowerCase()}${limit.detail.slice(1)}`, "automation", toMillis(it.usageLimit.since) || entered, now);
+  // Its Routine is known not to start (jUQnp7cYd87YmNPZBYnM): one ticket is tried at a time, this one or
+  // another, until a session starts. Its own current session's heartbeat ends it at once.
+  const fired = toMillis(it.lastFire && it.lastFire.at);
+  if (it.startHold && !it.patchReady && !it.buildAfterTrain) {
+    const hb = heartbeat(it, now), bs = it.buildSession || {};
+    const ran = !!fired && ((hb && hb.at >= fired) || toMillis(bs.reportedAt) >= fired);
+    if (!ran) return result("start-hold", "Held · build sessions do not start · tried again by itself", "automation", toMillis(it.startHold.since) || entered, now);
+  }
   // One plain-language notice (n32FIBVwZb5OyPXxHDdp, 21 Dec 2026): a video
   // ticket waiting for a Fable run, or a build that has not started on any
   // model. Not a flag and nothing to answer: it is retried by itself and waits
@@ -585,7 +596,7 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
     const at = toMillis(notice.at);
     const bs = it.buildSession || {};
     if (at && !(toMillis(bs.heartbeatAt) > at) && !(toMillis(bs.reportedAt) > at)) {
-      if (notice.kind === "weekly-missed") return result("start-notice", "Last weekly check was missed · reason in the comments", "decision", at, now);
+      if (notice.kind === "weekly-missed") return result("start-notice", "Last scheduled run was missed · reason in the comments", "decision", at, now);
       const line = notice.kind === "fable-wait" ? "Waiting for a Fable 5.2 run · tried again by itself" : "Build not started · tried again by itself";
       return result("start-notice", line, "automation", at, now, notice.kind === "fable-wait" ? { threshold: "backlog-blocked" } : {});
     }
@@ -598,7 +609,6 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
   if (it.buildAfterTrain) return result("rebuild-after-train", "Rebuild waits for this release to merge", "automation", entered, now);
   if (it.queuedAfter && it.queuedAfter.itemId) return result("queued", `Queued: builds after ${titleOf(ctx, it.queuedAfter.itemId, it.queuedAfter.title)}`, "another ticket", entered, now);
   if (building(it)) {
-    const fired = toMillis(it.lastFire.at);
     const hb = heartbeat(it, now);
     if (hb) return result("building", `Building · ${hb.phase || "working"} · heard from ${ageLabel(now - hb.at) === "just now" ? "just now" : `${ageLabel(now - hb.at)} ago`}`, "automation", fired || hb.at, now, { threshold: "building" });
     return result("building", `Building · starting${age(fired)}`, "automation", fired, now, { threshold: "building" });
@@ -864,10 +874,10 @@ export function needsAttention(items, projects, now = Date.now()) {
   return out;
 }
 
-// The focus groups whose gap to the leading vendor widened at the last weekly search and AI
+// The focus groups whose gap to the leading vendor widened in the last 7 days of the search and AI
 // visibility check (ticket VKGPBGfTuJgegLosCpiE), as entries for the same list. series:
 // scheduleSeries/weekly-visibility, whose gapAlerts are written when a check is recorded or closes; a
-// check in which the gap does not widen empties them.
+// check after which the gap is no longer wider than the week before empties them.
 export function gapAttention(series, now = Date.now()) {
   const alerts = series && series.gapAlerts;
   if (!alerts || !Array.isArray(alerts.groups)) return [];

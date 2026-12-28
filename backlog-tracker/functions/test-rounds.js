@@ -126,10 +126,17 @@ function sendBackFromFailureReason(item, who) {
 }
 // The cause a lastFailureReason names: its own (`cause`, and a review's
 // `causes`, one per finding: the most serious wins), else the one a person's
-// category maps to. null when it names none: shown as "Not recorded".
+// category maps to (likelyCause).
 function reasonCause(r, by) {
-  const named = rework.worstCause([r.cause, ...(Array.isArray(r.causes) ? r.causes : [])]);
-  return named || (by === "person" ? rework.CATEGORY_CAUSES[r.category] || null : null);
+  return rework.worstCause([r.cause, ...(Array.isArray(r.causes) ? r.causes : [])]) || likelyCause({ by, category: r.category, summary: r.summary || r.text });
+}
+// Every send-back has a cause. The board, the rules, boardApi and MCP refuse one that
+// names none; if one still gets here (an old tab, a session on old instructions), this
+// is the best reading of what it does say, and "code wrong" when it says nothing.
+function likelyCause({ by, category, summary, line, text } = {}) {
+  if (category === "main is broken" || category === "flaky") return "unrelated-test";
+  if (by === "tests") return testCause(summary || line || text);
+  return rework.causeKey(category) || rework.CATEGORY_CAUSES[category] || "code-wrong";
 }
 // What a failed train test was about, from its one-line summary: a test that
 // names a document, or a generated copy left out of the patch, says so itself.
@@ -152,8 +159,9 @@ const NOTE_RULES = [
   { re: /^Not sent back: main is broken, not this ticket\.\s*/, by: "tests", held: true,
     line: (rest) => { const m = rest.match(/\)\s*:\s*(.+?)\. It stays where it is/); return clip(m ? `main is broken: ${m[1]}` : "main is broken, not this ticket"); } },
 ];
-// Oldest first, like sendBacks.
-function sendBacksFromNotes(notes) {
+// Oldest first, like sendBacks. A comment names no cause: `reason`, the ticket's
+// lastFailureReason, gives it for the send-back of the same time.
+function sendBacksFromNotes(notes, reason) {
   const out = [];
   for (const n of Array.isArray(notes) ? notes : []) {
     const text = String((n && n.text) || "");
@@ -162,7 +170,7 @@ function sendBacksFromNotes(notes) {
       if (!m) continue;
       const category = r.held ? "main is broken" : m[1];
       const who = r.by === "tests" ? "automation" : (n.author && n.author !== "viewer" ? n.author : "a tester");
-      out.push(sendBackEntry({ at: n.at, by: r.by, who, category, line: r.line(text.slice(m[0].length), m[1]), counted: r.held ? false : isCountedCategory(category) }));
+      out.push(sendBackEntry({ at: n.at, by: r.by, who, category, line: r.line(text.slice(m[0].length), m[1]), counted: r.held ? false : isCountedCategory(category), cause: rework.causeAt(reason, n.at) }));
       break;
     }
   }
@@ -193,7 +201,7 @@ function loopState(item) {
 // round 1 + its counted send-backs; one in Backlog last ran in round
 // `counted` (0 if it never reached testing).
 function backfillFields(item) {
-  const all = sendBacksFromNotes(item && item.notes);
+  const all = sendBacksFromNotes(item && item.notes, item && item.lastFailureReason);
   const counted = all.filter((s) => s.counted).length;
   const onBoard = ON_BOARD.includes(item && item.status);
   return {
@@ -209,12 +217,13 @@ function backfillFields(item) {
 // theirs at once, processRevertFromTrain records the browser's later.
 function recordSendBack(item, entry) {
   if (!entry) return null;
-  const s = loopState(item);
+  // The comments alone: this entry says more than lastFailureReason's cause.
+  const s = loopState({ ...item, lastFailureReason: null });
   // Already there. On a card with no stored fields that means its notes hold
   // it (the board's Failed testing writes the note with the same `at`): store
   // what the notes say, so the card is not read from notes again.
   // A note holds no cause, so the entry read from it takes this one's.
-  const e = sendBackEntry(entry);
+  const e = sendBackEntry({ ...entry, cause: rework.causeKey(entry.cause) || likelyCause(entry) });
   const i = s.sendBacks.findIndex((x) => timeMs(x.at) === timeMs(entry.at));
   if (i >= 0) {
     const had = s.sendBacks[i];

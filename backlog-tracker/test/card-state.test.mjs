@@ -595,6 +595,11 @@ test("a release with a fix still to land is withheld and names it, whatever is r
       // Off the train only just now, or nobody building it: held the same, and an hour later it is listed.
       const idle = [a, b, fixOf(["b"])];
       assert.match(m.deployGate(p, idle).line, /Next: send "Correct the three statements" to build\. It fixes this release\.$/);
+      // Marked at intake behind another project's ticket is not sent to build; a click's or a lane-mate's mark is.
+      const cross = { itemId: "z", title: "Z", crossProject: true };
+      for (const [queuedAfter, sent] of [[cross, false], [{ ...cross, requested: null }, false], [{ ...cross, requested: true }, true], [{ itemId: "z", title: "Z", crossProject: null, requested: null }, true]]) {
+        assert.strictEqual(/Next: send "Correct the three statements" to build/.test(m.deployGate(p, [a, b, fixOf(["b"], { queuedAfter })]).line), !sent, JSON.stringify(queuedAfter));
+      }
       assert.strictEqual(m.trainStuckReason(p, idle), "deploy-refused");
       assert.match(m.trainState({ ...p, trainStuckReason: "deploy-refused", trainStuckSince: iso(2 * H) }, idle, NOW).line, /nothing is fixing it .* Next: send "Correct the three statements" to build/);
       assert.ok(m.deployWithheld(p, [a, b, { ...fixOf([]), releaseFix: null, releaseFixLanded: { itemIds: ["b"], at: iso(H) } }]));

@@ -29,15 +29,21 @@ import { clearFirestoreLocalCache } from "./local-cache.js";
 import { INTAKE_SECTIONS, missingSections, applyAnswers } from "./ticket-intake.js";
 import { FAILED_TESTING_CHOICES, DEFAULT_FAILED_TESTING_CHOICE, sendBackFields, followUpWrites } from "./follow-up.js";
 import { rejectionSummaryHTML, lastRejectionLine } from "./rejection-summary.js";
+import { CAUSES, CATEGORY_CAUSES, formatMinutes } from "./rework-log.js";
+import { flowReport } from "./flow-metrics.js";
+import { testStepsHTML } from "./step-results-view.js";
+import { ticketFlowHTML, flowTilesHTML, flowGroupsHTML, flowStagesHTML, flowTrendHTML, flowSectionTitle } from "./flow-view.js";
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock } from "./card-state.js";
+import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock, sydneyTime } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
-import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML, parseOwnedPaths } from "./train-overlap.js";
+import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML } from "./train-overlap.js";
+import { sliceGroupId, slicesOf, sliceGroupHeadHTML, sliceChipHTML } from "./slice-view.js";
+import { ownershipRows, ownershipSummary, unownedLine, OWNERSHIP_COLUMNS, neededByChipHTML, crossQueueTitle } from "./ownership-view.js";
 import { isMirror, orderProjectDocs, mirrorEditRefusal, mirrorDeleteWarning, mirrorChipHTML, openInGithubHTML, startHereChipHTML, projectDocRowHTML, interfaceActionsHTML } from "./docs-view.js";
 import { initNavShell } from "./nav-shell.js";
-import { docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
+import { laterPagesOf, docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
 import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
 import { SCHEDULE_TZ_LABEL, toMs as scheduleMs, toSydneyInputValue, validateNewSchedule, formatSydney, scheduleOwnerOk, scheduleChipText, scheduleWaiting } from "./schedule-time.js";
@@ -49,7 +55,7 @@ import { brandKitHtml, bindBrandKit } from "./brand-kit.js";
 import { supportRoute, supportHash } from "./support-core.js";
 import { questionBankRoute, questionBankHash, movedQuestionBankHash } from "./question-bank-route.js";
 import { createDocsList } from "./docs-grid.js";
-import { classifyAudit, auditCounts, sortedLog, reviewLogEntry, AUDIT_KIND_LABELS, AUDIT_LOG_LABELS } from "./release-audit.js";
+import { classifyAudit, auditCounts, sortedLog, reviewLogEntry, helpLabel, releaseStages, stagesHTML, seenStamps, coverageHTML, questionsHTML, approveBarHTML, approveText, AUDIT_KIND_LABELS, AUDIT_LOG_LABELS } from "./release-audit.js";
 import { SETTINGS_PAGES, FALLBACK_SETTINGS_PAGE, UM_TABS, userManagementRoute, legacyUserManagementHash, settingsPageFromHash, settingsHash, projectRows, releaseRows, skillRows, bindingRows, automationRows } from "./settings-section.js";
 import { avatarHTML, setAvatarMember, setAvatarSelf, setUnknownMemberHandler, getAvatarMember, normEmail, checkAvatarFile, avatarBlobFromFile, splitName } from "./avatar.js";
 import { VERDICT_LABEL, LIMITS as CRITIQUE_LIMITS, roleOf as critiqueRoleOf, roleKey as critiqueRoleKey, roleSuggestions, textFingerprint, synthesise as synthesiseCritiques, critiqueStatus, applyAdjustment, cleanList as cleanCritiqueList } from "./concept-critiques.js";
@@ -57,6 +63,7 @@ import { parseEmailLines, memberFields, memberBoxes } from "./membership.js";
 import { GROUP_BY_OPTIONS, NO_EPIC, NO_EPIC_LABEL, NO_RELEASE_LABEL, isEpicKey, isGroupBy, readGroupBy, writeGroupBy, epicKeyOf, kanbanKeysToResolve, epicLanes, releaseLanes, laneSelectionByProject } from "./board-grouping.js";
 import { ROLE_FIELDS, normRoleEmail, canApproveItem, canDeployProject, ownDeployProjectsInGroup, membersWithRoles, routedLine } from "./approval-routing.js";
 import { ENTITY_TYPES, TYPE_PLATFORM, TYPE_INTERNAL, typeOf, matchesTypeFilter, typeBadgeHTML, typeOptionsHTML } from "./entity-type.js";
+import { AREA_PLATFORM, AREA_INTERNAL, projectState, projectStateLabel, projectWriting, planRelease, releaseShort, confirmText, areaOf } from "./go-live-core.js";
 import { buildInternalMap, internalMapHTML, internalLegendHTML } from "./internal-map.js";
 import { buildSystemMap, systemMapHTML, systemMapLegendHTML, zoomViewBox, clampViewBox, fitViewBox, layoutSystemMap, systemMapModeFor, nodeTipHTML, edgeTipHTML, ticketCounts, compareReleases, pinnedLayout, mapSnapshot, diffSystemMap, describeChanges } from "./system-map.js";
 import { pickRepoFolder } from "./promote-plan.js";
@@ -350,6 +357,8 @@ function openDialog({ title, message, fields, okLabel, cancelLabel, danger, show
     dialogOkBtn.classList.toggle("btn-danger", !!danger);
     dialogOkBtn.classList.toggle("btn-primary", !danger);
     const gate = requireText ? dialogFieldsEl.querySelector(".dialog-field-input") : null;
+    dialogFieldList = fields || [];
+    wireDialogFields();
     const syncGate = () => { dialogOkBtn.disabled = !!gate && gate.value !== requireText; };
     if (gate) gate.addEventListener("input", syncGate);
     syncGate();
@@ -365,7 +374,46 @@ function submitDialog() {
   if (!fieldEls.length) { closeDialogWith(true); return; }
   const result = {};
   fieldEls.forEach((el) => { result[el.dataset.fieldId] = el.type === "checkbox" ? el.checked : el.value; });
+  if (!dialogFieldsOk(result)) return;
   closeDialogWith(result);
+}
+// Optional on a field: `problem(value, result)` says what is wrong with its answer ("" for
+// nothing), and OK then keeps the dialog open and says it under the field; `fills: {id, with}`
+// sets another field from this one's value; `showWhen(result)` hides one that does not apply.
+let dialogFieldList = [];
+const dialogValues = () => Object.fromEntries([...dialogFieldsEl.querySelectorAll(".dialog-field-input")].map((el) => [el.dataset.fieldId, el.type === "checkbox" ? el.checked : el.value]));
+const dialogFieldEl = (id) => dialogFieldsEl.querySelector(`[data-field-id="${id}"]`);
+function wireDialogFields() {
+  const show = () => { const r = dialogValues(); for (const f of dialogFieldList) if (f.showWhen) dialogFieldEl(f.id).parentElement.hidden = !f.showWhen(r); };
+  for (const f of dialogFieldList) {
+    const el = dialogFieldEl(f.id);
+    el.addEventListener(f.type === "select" ? "change" : "input", () => {
+      if (f.fills) { dialogFieldEl(f.fills.id).value = f.fills.with[el.value] || ""; if (el.value) setDialogProblem(f.fills.id, ""); }
+      setDialogProblem(f.id, "");
+      show();
+    });
+  }
+  show();
+}
+function setDialogProblem(id, message) {
+  const el = dialogFieldEl(id), was = el.parentElement.querySelector(".dialog-field-error");
+  if (was) was.remove();
+  el.toggleAttribute("aria-invalid", !!message);
+  if (!message) return;
+  const p = document.createElement("p");
+  p.className = "dialog-field-error"; p.setAttribute("role", "alert"); p.textContent = message;
+  el.parentElement.append(p);
+}
+function dialogFieldsOk(result) {
+  let first = null;
+  for (const f of dialogFieldList) {
+    if (!f.problem) continue;
+    const message = f.problem(result[f.id], result);
+    setDialogProblem(f.id, message);
+    if (message && !first) first = f.id;
+  }
+  if (first) dialogFieldEl(first).focus();
+  return !first;
 }
 dialogOkBtn.addEventListener("click", submitDialog);
 dialogCancelBtn.addEventListener("click", () => closeDialogWith(null));
@@ -608,6 +656,8 @@ let archiveProjectId = null;
 // every project) and view ("loops" or "retested") — see openTestingLoopsPage.
 let testingLoopsProjectId = null;
 let testingLoopsView = "loops";
+// The Flow page's project: null when closed, TESTING_LOOPS_ALL for every project.
+let flowProjectId = null;
 // The Builds by model page's project (null when closed) — see openBuildsByModelPage.
 let buildsByModelProjectId = null;
 let archiveSort = { field: "date", dir: "desc" };
@@ -756,6 +806,7 @@ function closeAllSubPages() {
   if (deniedPage) deniedPage.hidden = true;
   closeArchivePage();
   closeTestingLoopsPage();
+  closeFlowPage();
   closeBuildsByModelPage();
   closeArchivedProjectsPage();
   closeDocsPage();
@@ -766,6 +817,7 @@ function closeAllSubPages() {
   closeQuestionBankPage();
   closeDocumentationPage();
   closeDocReaderPage();
+  closeDocApprovalPage();
   closeFaqArticlesPage();
   closeFaqArticleEditorPage();
   closeFaqRevisionReviewPage();
@@ -1449,7 +1501,7 @@ function cardHTML(item) {
       ${previewLinksBlock}
       ${cardSt.state === "usage-limit" ? usageLimitTagHTML(usageLimitTag(item)) : cardStateLineHTML(cardSt)}
       ${sentBackLastTimeHTML(item)}
-      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${releaseFixChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
+      ${roundChipHTML(item, { expanded: expandedRoundChips.has(item.id) })}${noDeployBadge}${carriedBadge}${ownerBadge}${scheduleBadge}${contractReviewChip}${releaseFixChip}${modelBadge}${priorityBadge}${effortBadge}${lastFailureBadge}${blockedFlag}${sliceChipHTML(item)}${isBacklog ? buildOrderChipHTML(item) : ""}${kanbanBlocksChipHTML(item)}${neededByChipHTML(item, (id) => allItems.find((i) => i.id === id), (pid) => (projects.find((p) => p.id === pid) || {}).name)}${reviewFlag}${e2eFixBadge}${trainTestChipHTML(item)}${sharedWithChipsHTML(item)}${foreignPathsChipsHTML(item)}${approvedByHTML}${signOffHTML}${testVersionBadge}${prBadge}${deployBadge}
       <div class="card-footer">
         <div class="card-footer-left">
           <span class="card-cat">${escapeHTML(item.category || "Uncategorised")}</span>
@@ -1529,7 +1581,7 @@ function buildOrderChipHTML(item) {
   if (item.queuedAfter && item.queuedAfter.itemId && !isBlockedItem(item)) {
     const ahead = allItems.find((i) => i.id === item.queuedAfter.itemId);
     const t = (ahead && ahead.title) || item.queuedAfter.title || "another ticket";
-    return `<span class="order-chip order-chip-queued" title="${escapeHTML(`Same area as "${t}": this builds once that one has landed, so the two don't collide. Nothing to do.`)}"><span class="material-symbols-outlined">queue</span><span class="order-chip-label">Queued: builds after ${escapeHTML(t)}</span></span>`;
+    return `<span class="order-chip order-chip-queued" title="${escapeHTML(item.queuedAfter.crossProject ? crossQueueTitle(item.queuedAfter, t) : `Same area as "${t}": this builds once that one has landed, so the two don't collide. Nothing to do.`)}"><span class="material-symbols-outlined">queue</span><span class="order-chip-label">Queued: builds after ${escapeHTML(t)}</span></span>`;
   }
   if (item.blocked && item.blocked.reason === "waiting-on-dependency") return "";
   const ids = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds : [];
@@ -1941,6 +1993,9 @@ function optionsMenuHTML(project) {
     <button type="button" class="options-menu-item project-loops-btn" data-project-id="${escapeHTML(pid)}">
       Testing loops
     </button>
+    <button type="button" class="options-menu-item project-flow-btn" data-project-id="${escapeHTML(pid)}">
+      Flow
+    </button>
     <button type="button" class="options-menu-item project-models-btn" data-project-id="${escapeHTML(pid)}">
       Builds by model
     </button>
@@ -1986,8 +2041,10 @@ function optionsMenuHTML(project) {
       ${isProjectFinalised(project) ? "Unfreeze project…" : "Finalise project…"}
       <span class="options-menu-sub">${isProjectFinalised(project) ? "Admin only · needs a recorded reason" : "Admin only · permanent freeze"}</span>
     </button>`;
+  html += finishMenuItemHTML(project);
   html += `<button type="button" class="options-menu-item options-menu-item-danger project-archive-project-btn" data-project-id="${escapeHTML(pid)}">
     Archive project
+    <span class="options-menu-sub">For dropped work · no documentation</span>
   </button>`;
   return html;
 }
@@ -2964,9 +3021,13 @@ function archiveSelectedButtonHTML(project) {
 // Testing column as one group and say "ships together" about the column
 // itself, which is what the columns already say. The PR is the useful
 // grain — it is the thing that merges.
+// The slices of one complex ticket (slice-view.js) bracket together the same way, with
+// the group's one time, until a PR says what they ship with. In every column that holds
+// one of them, so the group reads the same wherever its slices are.
 function deploymentGroupKey(item) {
   if (isNoDeployCard(item)) return null;
   if (item.prNumber) return "pr:" + item.prNumber;
+  if (sliceGroupId(item)) return "slices:" + sliceGroupId(item);
   // Pre-train cards, which had a branch of their own before they had a PR.
   const branch = (item.patchBranch || "").trim();
   if (branch && (item.patchReady || item.status !== "backlog")) {
@@ -2989,10 +3050,12 @@ function columnCardsHTML(listItems) {
   const drawn = new Set();
   return listItems.map((item) => {
     const key = deploymentGroupKey(item);
-    if (!key || counts.get(key) < 2) return cardHTML(item);
+    const slices = key && key.startsWith("slices:") ? slicesOf(sliceGroupId(item), allItems) : [];
+    if (!key || (counts.get(key) < 2 && slices.length < 2)) return cardHTML(item);
     if (drawn.has(key)) return "";
     drawn.add(key);
     const members = listItems.filter((i) => deploymentGroupKey(i) === key);
+    if (slices.length) return `<div class="card-group" data-group-key="${escapeHTML(key)}">${sliceGroupHeadHTML(slices)}${members.map(cardHTML).join("")}</div>`;
     // Once there's a PR, its number is the one useful handle on the group —
     // it's what's on each card's own PR badge and what gets merged. Before
     // that the only name available is the branch, which in a 260px column
@@ -3116,6 +3179,7 @@ function projectSectionHTML(project) {
          ${project.id === GENERAL_PROJECT_ID ? "" : typeBadgeHTML(project, escapeHTML)}
          ${projectReleaseBadgeHTML(project)}
          ${finalisedBadgeHTML(project)}
+         ${goLiveNoteHTML(project)}
          <button type="button" class="project-star-btn${isProjectStarred(project.id) ? " starred" : ""}" data-project-id="${escapeHTML(project.id)}" aria-pressed="${isProjectStarred(project.id)}" title="${isProjectStarred(project.id) ? "Unstar project (unpin from top)" : "Star project (pin to top)"}">${isProjectStarred(project.id) ? "&#9733;" : "&#9734;"}</button>
        </div>`;
 
@@ -4105,6 +4169,8 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // PH Website preview links (73agiaIxnNmO4OGchNw4), drawn at the top of a
   // Ready for Testing card.
   "previewLinks", "previewNotApplicable",
+  // The result its build recorded for each Test step, in both ticket dialogs.
+  "stepResults",
   // The deployment train: which integration branch a ticket is on, the
   // commit(s) it put there, and whether it's on its way back off again.
   // deployCommit is what the Deploy to Main gate counts (trainItemsForProject),
@@ -4140,6 +4206,8 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // waits for, and each ticket's own build-session report — the Ready for
   // Dev spinner reads the last one (perItemRoutineFinished).
   "blocked", "dependsOnItemIds", "buildSession", "usageLimit",
+  // The slices of one complex ticket: the bracket around them and its time.
+  "sliceGroup",
   // Cross-board dependencies: the Staff Kanban tickets waiting on this one.
   "kanbanBlocks",
 ];
@@ -4284,13 +4352,15 @@ function scheduleArchivedRefresh() {
 // never touches the cache. The SDK read stays only as the fallback for a
 // failed REST call (offline, or the test harness, which refuses REST).
 let archivedLoading = null;
+// What the Flow and Testing loops pages read of a ticket that has shipped, beyond what a card draws.
+const FLOW_FIELDS = ["stages", "sendBacks", "sendBackCount", "countedSendBacks", "testRound", "buildCount", "reworkMinutes", "statusEnteredAt", "model", "modelEscalatedAt", "preflight.model", "lastFire.requestedAt", "lastFire.at", "lastFire.status"];
 async function fetchArchivedItems() {
   if (SCOPED_BOARD) return archivedItems;
   try {
     const docs = await restRunQuery({
       from: [{ collectionId: "backlogItems" }],
       where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "archived" } } },
-      select: { fields: BACKLOG_ITEM_RENDER_FIELDS.map((f) => ({ fieldPath: f })) },
+      select: { fields: [...BACKLOG_ITEM_RENDER_FIELDS, ...FLOW_FIELDS].map((f) => ({ fieldPath: f })) },
     });
     return docs.map((d) => ({ id: d.name.split("/").pop(), ...restFields(d.fields) }));
   } catch (err) {
@@ -4307,6 +4377,7 @@ function loadArchivedItems() {
     render();
     if (archiveProjectId) renderArchivePage();
     if (testingLoopsProjectId) renderTestingLoopsPage();
+    if (flowProjectId) renderFlowPage();
     if (buildsByModelProjectId) renderBuildsByModelPage();
     if (archivedProjectsPage && !archivedProjectsPage.hidden) renderArchivedProjectsPage();
     if (typeof faqRevisionReviewPage !== "undefined" && faqRevisionReviewPage && !faqRevisionReviewPage.hidden) renderFaqRevisionReviewPage();
@@ -4429,6 +4500,7 @@ lazyStarters.faqArticles = () => primeFromRest("faqArticles", (rows) => {
   faqArticles = rows;
   if (faqArticlesPage && !faqArticlesPage.hidden) renderFaqArticlesPage();
   resolvePendingFaqArticleRoute();
+  resolvePendingFaqReviewRoute();
 }, byNumber("order"));
 
 // Live cards only (everything not archived): ~20 documents instead of ~450.
@@ -4470,6 +4542,7 @@ watchItems((snap, scopedRows) => {
   render();
   if (archiveProjectId) renderArchivePage();
   if (testingLoopsProjectId) renderTestingLoopsPage();
+  if (flowProjectId) renderFlowPage();
   if (buildsByModelProjectId) renderBuildsByModelPage();
   if (archivedProjectsPage && !archivedProjectsPage.hidden) renderArchivedProjectsPage();
   // The review page's "goes live when…" hint tracks the source tickets' status.
@@ -4828,6 +4901,19 @@ async function withWriteLock(key, fn) {
   try { await fn(); } finally { writesInFlight.delete(key); }
 }
 
+// What both send-back dialogs ask. Nothing goes back without a cause (ZLGjnoYj8TVAQkIzn6Qz):
+// the kind of miss fills it in, except "Other", and the person may change it.
+const CHOOSE_ONE = { value: "", label: "Choose one" };
+const CAUSE_FOR = { ...CATEGORY_CAUSES, Other: "" };
+function sendBackReasonFields(when = () => true) {
+  const need = (message) => (value, result) => (when(result) && !String(value || "").trim() ? message : "");
+  return [
+    { id: "category", label: "What kind of miss was this?", type: "select", options: [CHOOSE_ONE, ...FAILURE_REASON_CATEGORIES], problem: need("Choose what kind of miss this was."), fills: { id: "cause", with: CAUSE_FOR }, showWhen: when },
+    { id: "cause", label: "Cause", type: "select", options: [CHOOSE_ONE, ...CAUSES.map((c) => ({ value: c.key, label: c.label }))], problem: need("Choose a cause. A ticket is not sent back without one."), showWhen: when },
+    { id: "text", label: "Details", multiline: true, rows: 4, problem: (value) => (String(value || "").trim() ? "" : "Say what happened.") },
+  ];
+}
+
 async function failTesting(id) {
   const item = items.find((i) => i.id === id);
   if (!item || item.status !== "ready-for-testing") return;
@@ -4853,18 +4939,15 @@ async function failTestingNow(id, item) {
         { value: FAILED_TESTING_CHOICES.SEND_BACK, label: "Something's wrong — send it back" },
         { value: FAILED_TESTING_CHOICES.FOLLOW_UP, label: "It works, but I want something more" },
       ] },
-      { id: "category", label: "What kind of miss was this? (send it back only)", type: "select", options: FAILURE_REASON_CATEGORIES },
-      { id: "text", label: "Details", multiline: true, rows: 4 },
+      ...sendBackReasonFields((r) => r.choice === FAILED_TESTING_CHOICES.SEND_BACK),
     ],
     okLabel: "Failed testing",
   });
   if (result === null) return;
-  const trimmed = (result.text || "").trim();
-  if (!trimmed) return;
+  const trimmed = result.text.trim();
   if (result.choice === FAILED_TESTING_CHOICES.FOLLOW_UP) return fileFollowUp(item, trimmed);
-  const category = result.category || FAILURE_REASON_CATEGORIES[FAILURE_REASON_CATEGORIES.length - 1];
   const at = new Date();
-  const send = sendBackFields({ category, text: trimmed, at, who: (auth.currentUser && auth.currentUser.email) || "" });
+  const send = sendBackFields({ category: result.category, cause: result.cause, text: trimmed, at, who: (auth.currentUser && auth.currentUser.email) || "" });
   await updateDoc(doc(db, "backlogItems", id), {
     status: send.status,
     revertRequested: send.revertRequested,
@@ -4977,16 +5060,13 @@ async function ejectFromTrainNow(id, item) {
   const result = await showFieldDialog({
     title: "Eject from train",
     message: "Why eject this from the train? This reverts its commits off the branch and sends it back to Backlog so the rest of the train's tickets can still reach Deploy to Main — the existing PR/branch history stay linked, so a fresh Ready for Dev sweep re-patches it rather than starting over.",
-    fields: [
-      { id: "category", label: "What kind of miss was this?", type: "select", options: FAILURE_REASON_CATEGORIES },
-      { id: "text", label: "Details", multiline: true, rows: 4 },
-    ],
+    fields: sendBackReasonFields(),
     okLabel: "Eject from train",
   });
   if (result === null) return;
-  const trimmed = (result.text || "").trim();
-  if (!trimmed) return;
-  const category = result.category || FAILURE_REASON_CATEGORIES[FAILURE_REASON_CATEGORIES.length - 1];
+  const { category, cause } = result, trimmed = result.text.trim();
+  // One time for both, so the comment and the reason are known to be the same send-back.
+  const at = new Date();
   await updateDoc(doc(db, "backlogItems", id), {
     status: "backlog",
     // Same hand-off failTesting uses — see processRevertFromTrain in
@@ -4995,8 +5075,8 @@ async function ejectFromTrainNow(id, item) {
     // the notes/board history); nothing in the automation branches on it.
     revertRequested: true,
     ejectedFromTrain: true,
-    lastFailureReason: { category, text: trimmed, action: "ejected-from-train", at: new Date(), ...(auth.currentUser && auth.currentUser.email ? { who: auth.currentUser.email } : {}) },
-    notes: arrayUnion({ author: "viewer", text: `Ejected from train [${category}]: ${trimmed}`, at: new Date() }),
+    lastFailureReason: { category, cause, text: trimmed, action: "ejected-from-train", at, ...(auth.currentUser && auth.currentUser.email ? { who: auth.currentUser.email } : {}) },
+    notes: arrayUnion({ author: "viewer", text: `Ejected from train [${category}]: ${trimmed}`, at }),
     updatedAt: serverTimestamp(),
   });
 }
@@ -5821,14 +5901,61 @@ async function createRelease(name, version) {
   return ref.id;
 }
 
-async function markReleaseLive(id) {
-  const email = (auth.currentUser && auth.currentUser.email) || null;
-  await updateDoc(doc(db, "releases", id), {
-    status: "live",
-    madeLiveAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-    ...(email ? { updatedByEmail: email } : {}),
-  });
+// ── Release go-live and Complete project (functions/go-live.js) ──────────
+// The server plans, checks and writes everything; this asks it what one click
+// would cover, shows that as the confirmation, and starts it. Admins only: an
+// admin is who sees every project and open ticket the confirmation lists.
+async function goLiveApi(action, body) {
+  const resp = await fetch(`/mcp/go-live/${action}`, { method: "POST", headers: await consoleApiHeaders(), body: JSON.stringify(body) });
+  const out = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error(out.error || `HTTP ${resp.status}`);
+  return out;
+}
+const goLiveBusy = new Set();
+async function finishWithDocs(target, { title, okLabel }) {
+  const key = target.releaseId || target.projectId;
+  if (goLiveBusy.has(key)) return;
+  goLiveBusy.add(key);
+  try {
+    const facts = await goLiveApi("preview", target);
+    if (!(await showConfirmDialog(confirmText(facts), { title: `${title}: ${facts.name}`, okLabel }))) return;
+    await goLiveApi("start", target);
+  } catch (err) {
+    await showAlert((err && err.message) || String(err), { title });
+  } finally { goLiveBusy.delete(key); }
+}
+const goLiveRelease = (id) => finishWithDocs({ releaseId: id }, { title: "Go live", okLabel: "Go live" });
+const completeProject = (id) => finishWithDocs({ projectId: id }, { title: "Complete project", okLabel: "Complete project" });
+async function reopenProject(id) {
+  if (!(await showConfirmDialog(`Reopen "${projectName(id)}"? It goes back on the board. Its documentation stays, and finishing it again updates the same pages.`, { title: "Reopen project", okLabel: "Reopen" }))) return;
+  try { await goLiveApi("reopen", { projectId: id }); } catch (err) { await showAlert((err && err.message) || String(err), { title: "Reopen project" }); }
+}
+// ⋮ menu, above Archive: how this project is finished, by its type.
+function finishMenuItemHTML(project) {
+  if (project.id === GENERAL_PROJECT_ID) return "";
+  const type = typeOf(project), rel = project.releaseId ? releases.find((r) => r.id === project.releaseId) : null;
+  const [label, sub] = type === TYPE_PLATFORM ? ["Release go-live", rel ? releaseLabel(rel) : "No release assigned"]
+    : type === TYPE_INTERNAL ? ["Complete project", "Writes its internal documentation"] : ["Finish project", "Choose a type first"];
+  return `<button type="button" class="options-menu-item project-finish-btn" data-admin-only data-project-id="${escapeHTML(project.id)}">
+      ${label}
+      <span class="options-menu-sub">${escapeHTML(sub)}</span>
+    </button>`;
+}
+async function finishProject(pid) {
+  const project = projects.find((p) => p.id === pid);
+  if (!project) return;
+  const type = typeOf(project);
+  if (type === TYPE_INTERNAL) { await completeProject(pid); return; }
+  if (type === TYPE_PLATFORM && project.releaseId) { await goLiveRelease(project.releaseId); return; }
+  await showAlert(type ? "Assign this project to a release first, in Project Settings." : "Choose a type for this project first, in Project Settings.", { title: type ? "Release go-live" : "Finish project" });
+  openDocsPage(pid);
+}
+// Beside the name while its documentation is being written, or when that failed.
+function goLiveNoteHTML(project) {
+  const w = projectWriting(project);
+  if (!w) return "";
+  if (w.state === "writing") return `<span class="badge badge-status-draft" role="status">Writing documentation</span>`;
+  return `<span class="project-golive-failed" role="status"><span class="badge badge-needs-review">Documentation not written</span> ${escapeHTML(w.error)} <button type="button" class="btn-ghost project-finish-btn" data-admin-only data-project-id="${escapeHTML(project.id)}">Retry</button></span>`;
 }
 
 async function setProjectRelease(id, releaseId) {
@@ -6102,6 +6229,8 @@ projectsRoot.addEventListener("click", async (e) => {
   if (archiveNavBtn) { closeAllOptionMenus(); openArchivePage(archiveNavBtn.dataset.projectId); return; }
   const loopsNavBtn = e.target.closest(".project-loops-btn");
   if (loopsNavBtn) { closeAllOptionMenus(); openTestingLoopsPage(loopsNavBtn.dataset.projectId); return; }
+  const flowNavBtn = e.target.closest(".project-flow-btn");
+  if (flowNavBtn) { closeAllOptionMenus(); openFlowPage(flowNavBtn.dataset.projectId); return; }
   const modelsNavBtn = e.target.closest(".project-models-btn");
   if (modelsNavBtn) { closeAllOptionMenus(); openBuildsByModelPage(modelsNavBtn.dataset.projectId); return; }
   const docsNavBtn = e.target.closest(".project-docs-btn");
@@ -6112,14 +6241,16 @@ projectsRoot.addEventListener("click", async (e) => {
   if (ifaceOpenBtn) { closeAllOptionMenus(); openInterfaceModal(ifaceOpenBtn.dataset.interfaceId, ifaceOpenBtn.dataset.anchorId); return; }
   const ifaceAddBtn = e.target.closest(".interface-add-btn");
   if (ifaceAddBtn) { closeAllOptionMenus(); openInterfaceModal(null, ifaceAddBtn.dataset.projectId); return; }
+  const finishBtn = e.target.closest(".project-finish-btn");
+  if (finishBtn) { closeAllOptionMenus(); finishProject(finishBtn.dataset.projectId); return; }
   const archiveProjectBtn = e.target.closest(".project-archive-project-btn");
   if (archiveProjectBtn) {
     closeAllOptionMenus();
     const pid = archiveProjectBtn.dataset.projectId;
     const activeCount = activeItemCountForProject(pid);
     const warning = activeCount
-      ? `"${projectName(pid)}" still has ${activeCount} active item${activeCount === 1 ? "" : "s"} (not yet Merged to Main). Archive it anyway? You can restore it later from Archived projects.`
-      : `Archive "${projectName(pid)}"? You can restore it later from Archived projects.`;
+      ? `"${projectName(pid)}" still has ${activeCount} active item${activeCount === 1 ? "" : "s"} (not yet Merged to Main). Archive is for a project that is being dropped: no documentation is written. You can restore it later from Past projects.`
+      : `Archive "${projectName(pid)}"? Archive is for a project that is being dropped: no documentation is written. You can restore it later from Past projects.`;
     if (await showConfirmDialog(warning, { title: "Archive project", okLabel: "Archive" })) archiveProject(pid);
     return;
   }
@@ -6387,7 +6518,22 @@ function renderEiNotes() {
   // sent back and why (rejection-summary.js), so nobody reads every comment
   // to find out.
   document.getElementById("ei-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  document.getElementById("ei-steps").innerHTML = testStepsHTML(item);
+  renderTicketFlow("ei-flow", item);
   document.getElementById("ei-standing").innerHTML = ticketStandingHTML(item);
+}
+// Its time in each stage (flow-view.js), in both ticket dialogs. The ticket whose list
+// is open stays open through a redraw; another ticket's starts closed.
+let ticketFlowOpenId = null;
+function renderTicketFlow(boxId, item) {
+  const box = document.getElementById(boxId);
+  box.innerHTML = ticketFlowHTML(item, { expanded: !!item && ticketFlowOpenId === item.id });
+  const toggle = box.querySelector(".flow-toggle");
+  if (toggle) toggle.addEventListener("click", () => {
+    ticketFlowOpenId = ticketFlowOpenId === item.id ? null : item.id;
+    renderTicketFlow(boxId, item);
+    box.querySelector(".flow-toggle").focus();
+  });
 }
 // Where the ticket stands, first thing above its comments (9Gxdfdteegh4JzjnJ1La).
 function ticketStandingHTML(item) {
@@ -6878,6 +7024,8 @@ function renderQcNotes() {
     ? notes.slice().reverse().map(eiNoteRowHTML).join("")
     : '<p class="interface-row-empty">No comments yet.</p>';
   document.getElementById("qc-rejection-summary").innerHTML = rejectionSummaryHTML(item);
+  document.getElementById("qc-steps").innerHTML = testStepsHTML(item);
+  renderTicketFlow("qc-flow", item);
   document.getElementById("qc-standing").innerHTML = ticketStandingHTML(item);
   // The count in the title is read from the same array the card's badge
   // counts, so the two can't disagree.
@@ -8112,6 +8260,80 @@ function renderTestingLoopsPage() {
   getTestingLoopsList().setRows(rows);
 }
 
+// ── Flow page (project ⋮ menu; ZLGjnoYj8TVAQkIzn6Qz) ─────────────────────
+// Read-only: Ready for Dev to Ready for Testing against the 1 hour target, the time in
+// each stage, the tickets that missed it, rework by cause and the weeks before. The
+// figures are flow-metrics.js's, the same get_flow_metrics returns over MCP. Routed:
+// "#flow" for every project, "#flow/<projectId>" for one.
+let flowMissedList = null;
+let flowReady = false; // the shipped tickets are in
+const FLOW_ROUTE = /^#flow(?:\/([^?/]+))?$/;
+function openFlowPage(pid) {
+  closeAllSubPages();
+  flowProjectId = pid || TESTING_LOOPS_ALL;
+  if (!flowReady) ensureArchivedItems().then(() => { flowReady = true; renderFlowPage(); });
+  document.getElementById("projects-root").hidden = true;
+  document.getElementById("board-page-header").hidden = true;
+  document.getElementById("flow-page").hidden = false;
+  setRouteHash(flowProjectId === TESTING_LOOPS_ALL ? "#flow" : `#flow/${encodeURIComponent(flowProjectId)}`, { replace: true });
+  updateTopbarTitle();
+  renderFlowPage();
+}
+function openFlowRouteFromHash(hash) {
+  if (!sectionAllowed("agent-board")) { showAccessDenied("agent-board"); return; }
+  const m = FLOW_ROUTE.exec(hash);
+  const pid = m[1] ? decodeURIComponent(m[1]) : TESTING_LOOPS_ALL;
+  if (document.getElementById("flow-page").hidden || flowProjectId !== pid) openFlowPage(pid);
+}
+function closeFlowPage() {
+  const page = document.getElementById("flow-page");
+  flowProjectId = null;
+  if (!page || page.hidden) return;
+  page.hidden = true;
+  document.getElementById("projects-root").hidden = false;
+  document.getElementById("board-page-header").hidden = false;
+}
+document.getElementById("flow-project").addEventListener("change", (e) => openFlowPage(e.target.value));
+function getFlowMissedList() {
+  const pad = (n) => String(n == null ? -1 : n).padStart(14, "0");
+  flowMissedList = flowMissedList || createDocsList(document.getElementById("flow-missed-grid"), {
+    id: "flow-missed", searchLabel: "Search title or cause", emptyText: "Every ticket built in the last 7 days made it within 1 hour.",
+    columns: [
+      { key: "title", header: "Ticket", flex: 1, minWidth: 220, text: (r) => `${r.title} ${projectName(r.projectId || GENERAL_PROJECT_ID)}`,
+        html: (r) => `<a class="archive-row-title" href="#item-${escapeHTML(r.id)}">${escapeHTML(r.title || r.id)}</a><p class="archive-row-desc">${flowProjectId === TESTING_LOOPS_ALL ? `${escapeHTML(projectName(r.projectId || GENERAL_PROJECT_ID))} · ` : ""}${r.complex ? "Complex" : "Standard"}${r.slices ? ` · ${r.slices} slices` : ""}${r.estimated ? " · estimated" : ""}</p>` },
+      { key: "minutes", header: "Ready for Dev → Testing", width: 190, text: (r) => pad(r.minutes), html: (r) => escapeHTML(formatMinutes(r.minutes)) },
+      { key: "why", header: "Took longest", flex: 1, minWidth: 220, text: (r) => r.why, html: (r) => `${escapeHTML(r.why)}${r.whyMinutes ? ` <span class="archive-row-desc">${escapeHTML(formatMinutes(r.whyMinutes))}</span>` : ""}` },
+      { key: "built", header: "Ready for Testing", width: 170, text: (r) => pad(r.builtAt), html: (r) => escapeHTML(sydneyTime(r.builtAt)) },
+    ],
+  });
+  return flowMissedList;
+}
+function renderFlowPage() {
+  if (!flowProjectId) return;
+  const all = flowProjectId === TESTING_LOOPS_ALL;
+  const select = document.getElementById("flow-project");
+  const options = [[TESTING_LOOPS_ALL, "All projects"], ...getRenderedProjects().map((p) => [p.id, p.name || p.id])];
+  if (!options.some(([id]) => id === flowProjectId)) options.push([flowProjectId, projectName(flowProjectId)]);
+  // Not while it is open: rebuilding the options would close it.
+  if (document.activeElement !== select || select.options.length !== options.length) select.innerHTML = options.map(([id, name]) => `<option value="${escapeHTML(id)}">${escapeHTML(name)}</option>`).join("");
+  select.value = flowProjectId;
+  document.getElementById("flow-missed-grid").hidden = !flowReady;
+  if (!flowReady) {
+    document.getElementById("flow-body").innerHTML = '<p class="flow-empty" role="status">Loading…</p>';
+    for (const id of ["flow-missed-title", "flow-tail"]) document.getElementById(id).innerHTML = "";
+    return;
+  }
+  const scoped = all ? allItems : allItems.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === flowProjectId);
+  const report = flowReport(scoped);
+  document.getElementById("flow-body").innerHTML = flowTilesHTML(report)
+    + flowSectionTitle("Ready for Dev to Ready for Testing", "groups") + flowGroupsHTML(report)
+    + flowSectionTitle("Time in each stage", "stages") + flowStagesHTML(report);
+  document.getElementById("flow-missed-title").innerHTML = flowSectionTitle("Over 1 hour", "missed");
+  getFlowMissedList().setRows(report.missed);
+  document.getElementById("flow-tail").innerHTML = flowSectionTitle("Rework by cause", "causes") + weeklyReworkHTML(scoped)
+    + flowSectionTitle("Week by week", "trend") + flowTrendHTML(report);
+}
+
 // ── Builds by model page (project ⋮ menu; Flow 8/9, CCPnRjXOH4YMsfy3C49r) ──
 // Read-only: the last 30 days of this project's tickets grouped by the model
 // that built them (builtByModel), with how many testing rounds and rebuilds
@@ -8160,7 +8382,9 @@ function renderBuildsByModelPage() {
   getBuildsByModelList().setRows(rows.map((r) => ({ ...r, id: r.model })));
 }
 
-// ── Archived projects page (top-level — a whole project, not one ticket) ──
+// ── Past projects page (top-level — whole projects, not one ticket) ──────
+// Projects off the board, by how they got there (go-live-core.js): Released and
+// Completed ones reopen through the server, an Archived (dropped) one is restored.
 const archivedProjectsPage = document.getElementById("archived-projects-page");
 
 function openArchivedProjectsPage() {
@@ -8178,33 +8402,43 @@ function closeArchivedProjectsPage() {
   document.getElementById("board-page-header").hidden = false;
 }
 
-let archivedProjectsList = null;
-function getArchivedProjectsList() {
-  if (!archivedProjectsList) {
-    archivedProjectsList = createDocsList(document.getElementById("archived-projects-grid"), {
-      id: "archived-projects", searchLabel: "Search archived projects", emptyText: "No archived projects.",
+const PAST_PROJECTS = [
+  { state: "released", grid: "released-projects-grid", when: "Released", word: "released" },
+  { state: "completed", grid: "completed-projects-grid", when: "Completed", word: "completed" },
+  { state: "archived", grid: "archived-projects-grid", when: "Archived", word: "archived" },
+];
+const pastProjectLists = {};
+const pastProjectDate = (p) => (p.archivedAt && p.archivedAt.toDate ? p.archivedAt.toDate() : null);
+function getPastProjectsList({ state, grid, when, word }) {
+  if (!pastProjectLists[state]) {
+    const reopen = state !== "archived";
+    pastProjectLists[state] = createDocsList(document.getElementById(grid), {
+      id: `${word}-projects`, searchLabel: `Search ${word} projects`, emptyText: `No ${word} projects.`,
       columns: [
         { key: "name", header: "Project", flex: 1, minWidth: 220, text: (p) => p.name || "", html: (p) => escapeHTML(p.name) },
+        ...(state === "released" ? [{ key: "release", header: "Release", width: 190, text: (p) => p.completion.releaseLabel || "", html: (p) => `<span class="badge badge-status-published">${escapeHTML(projectStateLabel(p))}</span>` }] : []),
         { key: "active", header: "Active items", width: 150, text: (p) => String(activeItemCountForProject(p.id)).padStart(6, "0"),
           html: (p) => { const n = activeItemCountForProject(p.id); return `${n} active item${n === 1 ? "" : "s"}`; } },
-        { key: "archived", header: "Archived", width: 140, text: (p) => (p.archivedAt && p.archivedAt.toDate ? p.archivedAt.toDate().toISOString() : ""),
-          html: (p) => (p.archivedAt && p.archivedAt.toDate ? escapeHTML(p.archivedAt.toDate().toLocaleDateString()) : "—") },
-        { key: "action", header: "", width: 110, sortable: false, text: () => "", html: (p) => `<button type="button" class="restore-btn restore-project-btn" data-project-id="${escapeHTML(p.id)}">Restore</button>` },
+        { key: "closed", header: when, width: 140, text: (p) => (pastProjectDate(p) ? pastProjectDate(p).toISOString() : ""),
+          html: (p) => (pastProjectDate(p) ? escapeHTML(pastProjectDate(p).toLocaleDateString()) : "—") },
+        { key: "action", header: "", width: 110, sortable: false, text: () => "", html: (p) => (reopen
+          ? `<button type="button" class="restore-btn reopen-project-btn" data-admin-only data-project-id="${escapeHTML(p.id)}">Reopen</button>`
+          : `<button type="button" class="restore-btn restore-project-btn" data-project-id="${escapeHTML(p.id)}">Restore</button>`) },
       ],
     });
-    document.getElementById("archived-projects-grid").addEventListener("click", (e) => {
-      const btn = e.target.closest(".restore-project-btn");
-      if (btn) restoreProject(btn.dataset.projectId);
+    document.getElementById(grid).addEventListener("click", (e) => {
+      const btn = e.target.closest(".restore-project-btn, .reopen-project-btn");
+      if (btn) (reopen ? reopenProject : restoreProject)(btn.dataset.projectId);
     });
   }
-  return archivedProjectsList;
+  return pastProjectLists[state];
 }
 
 function renderArchivedProjectsPage() {
   const rows = projects.filter((p) => p.archived);
   document.getElementById("archived-projects-count").textContent =
     `${rows.length} project${rows.length === 1 ? "" : "s"}`;
-  getArchivedProjectsList().setRows(rows);
+  for (const x of PAST_PROJECTS) getPastProjectsList(x).setRows(rows.filter((p) => projectState(p) === x.state));
 }
 
 // Reached from the Settings page now, not the nav drawer — see the
@@ -8378,10 +8612,10 @@ function renderDocsPage() {
     docsRepoFolderInput.value = (project && project.repoFolder) || "";
     docsRepoFolderInput.disabled = docsRepoFolderNone.checked;
   }
-  const docsOwnedPathsInput = document.getElementById("docs-owned-paths-input");
-  if (docsOwnedPathsInput && document.activeElement !== docsOwnedPathsInput) {
-    docsOwnedPathsInput.value = Array.isArray(project && project.ownedPaths) ? project.ownedPaths.join("\n") : "";
-  }
+  // Ownership: read-only, straight from the code owners file (ownership-view.js).
+  document.getElementById("docs-ownership-summary").textContent = ownershipSummary(project);
+  document.getElementById("docs-ownership-unowned").textContent = unownedLine();
+  docsOwnershipList().setRows(ownershipRows(docsProjectId));
   // Required tools and the project's own Routine (Flow 8/9).
   const docsConnectorsInput = document.getElementById("docs-connectors-input");
   if (docsConnectorsInput && document.activeElement !== docsConnectorsInput) {
@@ -8444,7 +8678,7 @@ function renderDocsPage() {
 // ── Docs page tabs, reading views and lists (the PH restyle) ─────────────
 let docsTab = "general";
 const docsEditing = new Set();
-const DOCS_TABS = ["general", "readme", "requirements", "documents", "interfaces", "revisions"];
+const DOCS_TABS = ["general", "ownership", "readme", "requirements", "documents", "interfaces", "revisions"];
 
 function applyDocsTab() {
   document.querySelectorAll("#docs-page [data-docs-tab]").forEach((el) => {
@@ -8524,6 +8758,9 @@ function docsLists() {
           html: (f) => `<div class="interface-row-actions">${interfaceActionsHTML(f, f.anchorId)}</div>` },
       ],
     }),
+    ownership: createDocsList(document.getElementById("docs-ownership-list"), {
+      id: "ownership", searchLabel: "Search paths", emptyText: "No paths in the code owners file for this project.", columns: OWNERSHIP_COLUMNS,
+    }),
     revisions: createDocsList(document.getElementById("docs-revisions-list"), {
       id: "revisions", searchLabel: "Search revisions", emptyText: "No revisions recorded for this project yet.",
       columns: [
@@ -8542,6 +8779,7 @@ function docsLists() {
 const docsDocumentsList = () => docsLists().documents;
 const docsInterfacesList = () => docsLists().interfaces;
 const docsRevisionsList = () => docsLists().revisions;
+const docsOwnershipList = () => docsLists().ownership;
 
 // Revisions are read over REST with a field mask: contentMd (up to 200k
 // characters a row) never comes down just to draw a list.
@@ -8614,27 +8852,6 @@ document.getElementById("docs-repo-folder-save").addEventListener("click", async
     await setProjectRepoFolder(docsProjectId, { folder });
   } catch (err) {
     await showAlert(describeSaveError(err, [{ label: "Repo folder", value: folder, max: 80 }]));
-  }
-});
-
-// Owned paths (wPoSOXfp8Em06Vzp3Cz7): which files are this project's, for the
-// "Changes <project>'s files" warning on another project's tickets. Empty
-// means the default (the repo folder).
-document.getElementById("docs-owned-paths-save").addEventListener("click", async () => {
-  if (!docsProjectId) return;
-  const input = document.getElementById("docs-owned-paths-input");
-  const parsed = parseOwnedPaths(input.value);
-  if (parsed.error) {
-    await showAlert(parsed.error);
-    input.focus();
-    return;
-  }
-  try {
-    await setDoc(doc(db, "projects", docsProjectId), {
-      ownedPaths: parsed.paths.length ? parsed.paths : deleteField(), updatedAt: serverTimestamp(),
-    }, { merge: true });
-  } catch (err) {
-    await showAlert(describeSaveError(err, [{ label: "Owned paths", value: parsed.paths.join("\n"), max: 30 }]));
   }
 });
 
@@ -10100,13 +10317,12 @@ document.getElementById("pc-submit").addEventListener("click", async () => {
 // other three dictation controllers — see the note on SpeechRecognitionCtor.
 
 // ── Releases page ─────────────────────────────────────────────────────────
-// Every release, in version order (earliest first), with the one thing you can
-// do to one: mark a draft live. Reading needs only sign-in (firestore.rules
-// isBoardReader on `releases`); creating or marking live needs editor
-// access, same gate as the Skills page below. Marking live is one-way —
-// a live row has no action at all — and is what fires
-// functions/index.js's onReleaseMarkedLive, promoting every approved FAQ
-// proposal waiting on that release's projects.
+// Every release, in version order (earliest first). Reading needs only sign-in
+// (firestore.rules isBoardReader on `releases`); creating one needs editor
+// access, same gate as the Skills page below. Go live is an admin's and
+// one-way: it starts the release's documentation (goLiveRelease above); once
+// that is approved, its help articles (functions/release-help.js). A live
+// release offers it again only while one of its Platform projects is active.
 const releasesPage = document.getElementById("releases-page");
 
 function openReleasesPage() {
@@ -10129,10 +10345,34 @@ function closeReleasesPage() {
 async function requireReleaseEditor() {
   if (!(await requireFaqEditor())) return false;
   if (currentConsoleRole() === "viewer" || !canEditSection("releases")) {
-    await showAlert("You have read-only access to this console, so you can't create releases or mark them live. An admin can change your role in User Management → Users.");
+    await showAlert("You have read-only access to this console, so you can't create or edit releases. An admin can change your role in User Management → Users.");
     return false;
   }
   return true;
+}
+
+// Go live: a draft, or a live one with a Platform project active again; never
+// while its documentation is being written.
+function canGoLive(r) {
+  if (r.goLive && r.goLive.status === "writing") return false;
+  return r.status !== "live" || planRelease(r, projects).finishing.length > 0;
+}
+const RELEASE_DOCS_LABELS = { writing: "Being written", failed: "Not written", "awaiting-approval": "Waiting for approval", approved: "Approved" };
+const releaseDocsText = (r) => (r.goLive && RELEASE_DOCS_LABELS[r.goLive.status]) || "";
+function releaseDocsHTML(r) {
+  const g = r.goLive || {}, label = releaseDocsText(r);
+  if (!label) return "—";
+  const badge = `<span class="badge ${g.status === "approved" ? "badge-status-published" : g.status === "failed" ? "badge-needs-review" : "badge-status-draft"}">${label}</span>`;
+  if (g.status === "failed") return `${badge} <span class="info-tip" tabindex="0" role="note" aria-label="${escapeHTML(g.error || "")}" data-tip="${escapeHTML(g.error || "")}"><span class="material-symbols-outlined" aria-hidden="true">info</span></span>`;
+  return badge + (g.status === "awaiting-approval" && g.kanbanKey ? ` <a href="#staff-kanban/ticket/${encodeURIComponent(g.kanbanKey)}">${escapeHTML(g.kanbanKey)}</a>` : "");
+}
+
+function releaseHelpHTML(r) {
+  const label = helpLabel(r), h = r.helpArticles || {}, own = label && !/documentation/.test(label);
+  if (!label) return "—";
+  const cls = own && h.status === "on-website" ? "badge-status-published" : own && h.status === "failed" ? "badge-needs-review" : "badge-status-draft";
+  return `<span class="badge ${cls}">${escapeHTML(label)}</span>`
+    + (own && h.status === "awaiting-approval" && h.kanbanKey ? ` <a href="#staff-kanban/ticket/${encodeURIComponent(h.kanbanKey)}">${escapeHTML(h.kanbanKey)}</a>` : "");
 }
 
 let releasesList = null;
@@ -10141,7 +10381,7 @@ function releaseCells(r) {
   const isLive = r.status === "live";
   const current = currentLiveRelease();
   const isCurrent = !!(current && current.id === r.id);
-  const projectCount = projects.filter((p) => p.releaseId === r.id && !p.archived).length;
+  const projectCount = projects.filter((p) => p.releaseId === r.id && projectState(p) !== "archived").length;
   const conceptCount = releaseConceptIds(r).length;
   return { liveOn, isLive, isCurrent, projectCount, conceptCount };
 }
@@ -10152,17 +10392,18 @@ function getReleasesList() {
       columns: [
         { key: "name", header: "Release", flex: 1, minWidth: 200, text: (r) => r.name || "",
           html: (r) => `<a href="#" class="release-edit-link" data-release-id="${escapeHTML(r.id)}">${escapeHTML(r.name || "")}</a>` },
-        { key: "version", header: "Version", width: 110, text: (r) => r.version || "", html: (r) => (r.version ? escapeHTML(r.version) : "—") },
-        { key: "status", header: "Status", width: 260, text: (r) => RELEASE_STATUS_LABELS[r.status] || r.status || "",
+        { key: "version", header: "Version", width: 95, text: (r) => r.version || "", html: (r) => (r.version ? escapeHTML(r.version) : "—") },
+        { key: "status", header: "Status", width: 235, text: (r) => RELEASE_STATUS_LABELS[r.status] || r.status || "",
           html: (r) => { const c = releaseCells(r); return `<span class="badge ${c.isLive ? "badge-status-published" : "badge-status-draft"}">${escapeHTML(RELEASE_STATUS_LABELS[r.status] || r.status || "")}</span>${c.liveOn ? ` <span class="field-hint">${escapeHTML(c.isCurrent ? `current · ${c.liveOn}` : c.liveOn)}</span>` : ""}`; } },
+        { key: "action", header: "", width: 230, sortable: false, text: () => "",
+          html: (r) => (r.status === "live" ? `<button type="button" class="restore-btn release-audit-btn" data-release-id="${escapeHTML(r.id)}">Help Centre audit</button> ` : "")
+            + (canGoLive(r) ? `<button type="button" class="restore-btn release-go-live-btn" data-release-id="${escapeHTML(r.id)}" data-admin-only>${r.goLive && r.goLive.status === "failed" ? "Retry" : "Go live"}</button>` : "") },
+        { key: "docs", header: "Documentation", width: 240, text: (r) => releaseDocsText(r), html: (r) => releaseDocsHTML(r) },
+        { key: "help", header: "Help articles", width: 230, text: (r) => helpLabel(r), html: (r) => releaseHelpHTML(r) },
         { key: "projects", header: "Projects", width: 170, text: (r) => String(releaseCells(r).projectCount).padStart(6, "0"),
           html: (r) => { const c = releaseCells(r); return `${c.projectCount} project${c.projectCount === 1 ? "" : "s"}${c.conceptCount ? `, ${c.conceptCount} concept${c.conceptCount === 1 ? "" : "s"}` : ""}`; } },
         { key: "created", header: "Created", width: 130, text: (r) => (r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toISOString() : ""),
           html: (r) => escapeHTML(r.createdAt && r.createdAt.toDate ? r.createdAt.toDate().toLocaleDateString() : "—") },
-        { key: "action", header: "", width: 230, sortable: false, text: () => "",
-          html: (r) => (r.status === "live"
-            ? `<button type="button" class="restore-btn release-audit-btn" data-release-id="${escapeHTML(r.id)}">Help Centre audit</button>`
-            : `<button type="button" class="restore-btn release-mark-live-btn" data-release-id="${escapeHTML(r.id)}" data-editor-only>Mark live on AWS Marketplace</button>`) },
       ],
     });
   }
@@ -10270,6 +10511,7 @@ async function saveReleaseEditor() {
       if (kept.length !== releaseConceptIds(other).length) await updateDoc(doc(db, "releases", other.id), { conceptIds: kept });
     }
     for (const p of projects) {
+      if (p.archived) continue; // not listed above: a Released project stays in its release
       const inRelease = p.releaseId === id;
       if (projectIds.includes(p.id) && !inRelease) await setProjectRelease(p.id, id);
       else if (!projectIds.includes(p.id) && inRelease) await setProjectRelease(p.id, null);
@@ -10298,36 +10540,25 @@ document.getElementById("releases-grid").addEventListener("click", async (e) => 
   }
   const auditBtn = e.target.closest(".release-audit-btn");
   if (auditBtn) { openReleaseAuditPage(auditBtn.dataset.releaseId); return; }
-  const btn = e.target.closest(".release-mark-live-btn");
-  if (!btn) return;
-  const r = releases.find((x) => x.id === btn.dataset.releaseId);
-  if (!r || r.status === "live") return;
-  if (!(await requireReleaseEditor())) return;
-  const projectCount = projects.filter((p) => p.releaseId === r.id).length;
-  const ok = await showConfirmDialog(
-    `Mark "${releaseLabel(r)}" Live on AWS Marketplace? This can't be undone. It starts an audit of every Help Centre article against what shipped in ${projectCount === 1 ? "the 1 project" : `the ${projectCount} projects`} assigned to this release. Nothing is published until you approve it in the audit.`,
-    { title: "Mark release Live on AWS Marketplace", okLabel: "Mark live and start audit" },
-  );
-  if (!ok) return;
-  try {
-    await markReleaseLive(r.id);
-  } catch (err) {
-    console.error("backlog-tracker: couldn't mark release live", err);
-    await showAlert(`Couldn't mark the release live: ${err && err.code ? err.code : err}`);
-  }
+  const btn = e.target.closest(".release-go-live-btn");
+  if (btn && releases.some((x) => x.id === btn.dataset.releaseId)) goLiveRelease(btn.dataset.releaseId);
 });
 
 // ── Release audit (#releases/<id>/audit) ─────────────────────────────────
 // What the audit Routine proposed for one release, as a single batch:
 // updates and new-article drafts (faqArticles.pendingRevision with
-// sourceReleaseId) and retire flags (faqArticles.retireProposal). Each row can
-// be reviewed side by side (the existing proposed-update view), approved,
-// edited or rejected; "Approve selected" / "Reject selected" act on a batch.
-// The audit's own record and log live in releaseAudits/{releaseId}.
+// sourceReleaseId), retire flags (faqArticles.retireProposal) and questions for
+// the Answer Engine, under the release's five steps from Go live to the
+// website. A row is reviewed side by side, edited or rejected; everything left
+// is approved at once, by the account owner only (functions/release-help.js,
+// POST /mcp/go-live/help-approve). The record and log live in
+// releaseAudits/{releaseId}, which the server writes.
 const releaseAuditPage = document.getElementById("release-audit-page");
 let auditReleaseId = null;
 let auditDoc = null;
 let auditUnsub = null;
+let auditOwner = false; // the account owner is looking: they get Approve
+let auditBusy = false;
 const auditSelected = new Set();
 
 function openReleaseAuditPage(releaseId) {
@@ -10341,6 +10572,7 @@ function openReleaseAuditPage(releaseId) {
   document.getElementById("board-page-header").hidden = true;
   releaseAuditPage.hidden = false;
   setRouteHash(`#releases/${encodeURIComponent(releaseId)}/audit`);
+  signedInAsOwner().then((yes) => { auditOwner = yes; renderReleaseAuditPage(); });
   if (auditUnsub) auditUnsub();
   auditUnsub = onSnapshot(doc(db, "releaseAudits", releaseId), (snap) => {
     auditDoc = snap.exists() ? snap.data({ serverTimestamps: "estimate" }) : null;
@@ -10364,104 +10596,110 @@ function auditTimeText(v) {
 
 function renderReleaseAuditPage() {
   if (!releaseAuditPage || releaseAuditPage.hidden || !auditReleaseId) return;
-  const release = releases.find((r) => r.id === auditReleaseId);
+  const release = releases.find((r) => r.id === auditReleaseId), a = auditDoc || {}, st = a.status;
   document.getElementById("ra-title").textContent = `Help Centre audit${release ? ` — ${releaseLabel(release)}` : ""}`;
-  const rows = classifyAudit(faqArticles, auditReleaseId);
-  const counts = auditCounts(rows);
-  document.getElementById("ra-count").textContent = `${rows.length} proposed change${rows.length === 1 ? "" : "s"}`;
+  const rows = classifyAudit(faqArticles, auditReleaseId), counts = auditCounts(rows);
+  const finished = st === "publishing" || st === "published";
+  const total = finished ? (a.articles || []).length : rows.length;
+  document.getElementById("ra-count").textContent = `${total} ${finished ? "" : "proposed "}change${total === 1 ? "" : "s"}`;
+  document.getElementById("ra-stages").innerHTML = stagesHTML(releaseStages(release, auditDoc));
 
-  const st = auditDoc ? auditDoc.status : null;
-  const stText = !auditDoc ? "No audit has been started for this release. An audit starts when the release is marked Live on AWS Marketplace."
-    : st === "requested" ? "Audit requested — waiting for the audit session to start."
-    : st === "running" ? "Audit running — proposals appear here as the session writes them."
-    : st === "failed" ? `Audit failed to run: ${auditDoc.errorMessage || "see the log"}.`
-    : `Audit finished — ${Number(auditDoc.checkedArticleCount) || 0} article${Number(auditDoc.checkedArticleCount) === 1 ? "" : "s"} checked.`;
-  document.getElementById("ra-status").innerHTML =
-    `${escapeHTML(stText)}${auditDoc && auditDoc.sessionUrl ? ` <a href="${escapeHTML(auditDoc.sessionUrl)}" target="_blank" rel="noopener">Open session ↗</a>` : ""}` +
-    (auditDoc && auditDoc.summary ? `<p>${escapeHTML(auditDoc.summary)}</p>` : "") +
-    (rows.length ? `<p>${counts.update} update${counts.update === 1 ? "" : "s"}, ${counts.new} new article${counts.new === 1 ? "" : "s"}, ${counts.retire} to retire — ${counts.awaiting} awaiting review.</p>` : "");
+  const ticket = st === "awaiting-approval" && a.kanbanKey ? ` <a href="#staff-kanban/ticket/${encodeURIComponent(a.kanbanKey)}">${escapeHTML(a.kanbanKey)}</a>` : "";
+  document.getElementById("ra-status").innerHTML = (a.sessionUrl && (st === "running" || st === "failed") ? `<a href="${escapeHTML(a.sessionUrl)}" target="_blank" rel="noopener">Open session ↗</a>` : "")
+    + (a.summary ? `<p>${escapeHTML(a.summary)}</p>` : "")
+    + (st === "publishing" && a.errorMessage ? `<p role="status">${escapeHTML(a.errorMessage)}</p>` : "")
+    + ((a.notes || []).length ? `<ul>${a.notes.map((x) => `<li>${escapeHTML(x)}</li>`).join("")}</ul>` : "")
+    + ((a.websiteWaiting || []).length && st === "published" ? `<p>Not on the website yet: ${escapeHTML(a.websiteWaiting.join(", "))}.</p>` : "")
+    + (rows.length && !finished ? `<p>${counts.update} update${counts.update === 1 ? "" : "s"}, ${counts.new} new article${counts.new === 1 ? "" : "s"}, ${counts.retire} to retire${ticket ? ` —${ticket}` : ""}</p>` : "");
 
-  const batch = document.getElementById("ra-batch");
-  if (!rows.length) {
-    batch.innerHTML = `<p class="field-hint">${auditDoc && (st === "done" || st === "finished") ? "The audit proposed no changes." : "Nothing to review yet."}</p>`;
+  // By hand: a live release whose documentation is approved, or that has none.
+  const docs = release && release.goLive && release.goLive.status;
+  const start = document.getElementById("ra-start");
+  start.hidden = !(release && release.status === "live" && (!docs || docs === "approved") && !["requested", "running", "written", "publishing"].includes(st));
+  start.textContent = st === "failed" ? "Retry" : st ? "Write them again" : "Write the help articles";
+  document.getElementById("ra-approval").innerHTML = approveBarHTML(auditDoc, rows.length, auditOwner);
+  const approveBtn = document.getElementById("ra-approve-all");
+  if (approveBtn) approveBtn.disabled = auditBusy;
+  document.getElementById("ra-bulk").hidden = finished || !rows.length;
+
+  const batch = document.getElementById("ra-batch"), kinds = ["update", "new", "retire"];
+  if (finished) {
+    const said = { published: "Published", rejected: "Rejected", skipped: "Left as it was" };
+    batch.innerHTML = kinds.map((k) => {
+      const group = (a.articles || []).filter((i) => i.kind === k);
+      return group.length ? `<h3>${escapeHTML(k === "retire" ? "Retired articles" : k === "new" ? "New articles" : "Changed articles")} (${group.length})</h3>` + group.map((i) =>
+        `<div class="ra-row"><strong>${escapeHTML(i.title)}</strong><span class="badge ${i.state === "published" ? "badge-status-published" : "badge-status-draft"}">${escapeHTML(k === "retire" && i.state === "published" ? "Retired" : said[i.state] || "Being published")}</span>${i.note ? `<div class="ra-note">${escapeHTML(i.note)}</div>` : ""}</div>`).join("") : "";
+    }).join("") || '<p class="ra-note">Nothing needed changing.</p>';
+  } else if (!rows.length) {
+    batch.innerHTML = '<p class="ra-note">No help articles are proposed.</p>';
   } else {
-    const kinds = ["update", "new", "retire"];
     batch.innerHTML = kinds.map((k) => {
       const group = rows.filter((r) => r.kind === k);
       if (!group.length) return "";
       return `<h3>${escapeHTML(AUDIT_KIND_LABELS[k])} (${group.length})</h3>` + group.map((r) => {
-        const a = r.article;
-        const approved = r.state === "approved";
-        return `<div class="ra-row" data-article-id="${escapeHTML(a.id)}" data-kind="${k}">
-          <label><input type="checkbox" class="ra-pick" data-article-id="${escapeHTML(a.id)}" data-kind="${k}"${auditSelected.has(`${k}:${a.id}`) ? " checked" : ""}${approved ? " disabled" : ""}> <strong>${escapeHTML((k === "update" || k === "retire") ? a.title : (a.pendingRevision && a.pendingRevision.title) || a.title)}</strong></label>
-          <span class="badge ${approved ? "badge-status-published" : "badge-status-draft"}">${approved ? "Approved" : "Awaiting review"}</span>
-          <div class="field-hint">${escapeHTML(r.reason || "(no reason given)")}</div>
+        const art = r.article, id = escapeHTML(art.id);
+        return `<div class="ra-row" data-article-id="${id}" data-kind="${k}">
+          <label><input type="checkbox" class="ra-pick" data-article-id="${id}" data-kind="${k}"${auditSelected.has(`${k}:${art.id}`) ? " checked" : ""}> <strong>${escapeHTML(k === "retire" ? art.title : art.pendingRevision.title || art.title)}</strong></label>
+          <div class="ra-note">${escapeHTML(r.reason || "(no reason given)")}</div>
           <div class="ra-actions">
-            ${k === "retire" ? "" : `<button type="button" class="restore-btn ra-review" data-article-id="${escapeHTML(a.id)}">Review side by side</button>`}
-            ${approved ? "" : `<button type="button" class="restore-btn ra-approve" data-article-id="${escapeHTML(a.id)}" data-kind="${k}" data-editor-only>Approve</button>`}
-            ${approved || k === "retire" ? "" : `<button type="button" class="restore-btn ra-edit" data-article-id="${escapeHTML(a.id)}" data-editor-only>Edit</button>`}
-            <button type="button" class="restore-btn ra-reject" data-article-id="${escapeHTML(a.id)}" data-kind="${k}" data-editor-only>Reject</button>
+            ${k === "retire" ? `<a class="restore-btn" href="https://personalisationhub.com/support-centre/article.html?id=${encodeURIComponent(art.id)}" target="_blank" rel="noopener">Open the article ↗</a>` : `<button type="button" class="restore-btn ra-review" data-article-id="${id}">${k === "new" ? "Read it" : "Review side by side"}</button>`}
+            ${k === "retire" ? "" : `<button type="button" class="restore-btn ra-edit" data-article-id="${id}" data-editor-only>Edit</button>`}
+            <button type="button" class="restore-btn ra-reject" data-article-id="${id}" data-kind="${k}" data-editor-only>Reject</button>
           </div>
         </div>`;
       }).join("");
     }).join("");
   }
+  document.getElementById("ra-coverage").innerHTML = questionsHTML(auditDoc) + coverageHTML(auditDoc, faqArticles);
 
   const log = sortedLog(auditDoc);
   document.getElementById("ra-log").innerHTML = log.length
-    ? `<table class="ra-log-table"><thead><tr><th>When</th><th>Event</th><th>Article</th><th>By</th><th>Note</th></tr></thead><tbody>${log.map((e) =>
-        `<tr><td>${escapeHTML(auditTimeText(e.at))}</td><td>${escapeHTML(AUDIT_LOG_LABELS[e.type] || e.type || "")}</td><td>${escapeHTML(e.title || "")}</td><td>${escapeHTML(e.by || "")}</td><td>${escapeHTML(e.note || "")}</td></tr>`).join("")}</tbody></table>`
-    : `<p class="field-hint">Nothing logged yet.</p>`;
+    ? `<div class="ra-scroll"><table class="ra-log-table"><thead><tr><th>When</th><th>Event</th><th>Article</th><th>By</th><th>Note</th></tr></thead><tbody>${log.map((e) =>
+        `<tr><td>${escapeHTML(auditTimeText(e.at))}</td><td>${escapeHTML(AUDIT_LOG_LABELS[e.type] || e.type || "")}</td><td>${escapeHTML(e.title || "")}</td><td>${escapeHTML(e.by || "")}</td><td>${escapeHTML(e.note || "")}</td></tr>`).join("")}</tbody></table></div>`
+    : `<p class="ra-note">Nothing logged yet.</p>`;
   const checked = auditDoc && Array.isArray(auditDoc.checked) ? auditDoc.checked : [];
   if (checked.length) {
     document.getElementById("ra-log").innerHTML += `<details><summary>What was checked (${checked.length})</summary><ul>${checked.map((c) => `<li>${escapeHTML(typeof c === "string" ? c : `${c.title || c.id || ""}${c.outcome ? ` — ${c.outcome}` : ""}`)}</li>`).join("")}</ul></details>`;
   }
 }
 
-async function approveRetirement(id, a) {
-  const ret = a.retireProposal;
-  const who = (auth.currentUser && auth.currentUser.email) || "editor";
-  // Retiring unpublishes the article (it drops out of the next export) and
-  // keeps the proposal's reason on it; "retiredAt" marks why it is a draft.
-  await setDoc(doc(db, "faqArticles", id), {
-    status: "draft", retiredAt: new Date().toISOString(), retiredBy: who,
-    retireProposal: { ...ret, reviewStatus: "approved", approvedAt: new Date().toISOString(), approvedBy: who },
-    updatedAt: serverTimestamp(),
-  }, { merge: true });
-  await logReleaseAudit(ret.sourceReleaseId, { type: "retire-approved", articleId: id, title: a.title });
-  await logReleaseAudit(ret.sourceReleaseId, { type: "went-live", articleId: id, title: a.title, note: "Unpublished from the Help Centre" });
-}
-async function rejectRetirement(id, a) {
-  const ret = a.retireProposal;
-  await setDoc(doc(db, "faqArticles", id), { retireProposal: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
-  await logReleaseAudit(ret.sourceReleaseId, { type: "retire-rejected", articleId: id, title: a.title });
+// Reject one proposal: the live article stays as it is. A draft the audit made
+// is deleted; one that was there before goes back to being that draft.
+async function rejectAuditItem(kind, id) {
+  const a = faqArticles.find((x) => x.id === id), p = a && (kind === "retire" ? a.retireProposal : a.pendingRevision);
+  if (!p) return;
+  const log = (type, note) => logReleaseAudit(p.sourceReleaseId, { type, articleId: id, title: p.title || a.title, note });
+  if (kind === "retire") { await setDoc(doc(db, "faqArticles", id), { retireProposal: deleteField(), needsReview: false, updatedAt: serverTimestamp() }, { merge: true }); await log("retire-rejected"); return; }
+  if (p.isNew && !p.reused) { await deleteOnServer("faqArticles", id); dropFromList("faqArticles"); await log("rejected", "New article draft deleted"); return; }
+  await setDoc(doc(db, "faqArticles", id), { pendingRevision: deleteField(), needsReview: false, updatedAt: serverTimestamp() }, { merge: true });
+  await log("rejected");
 }
 
-async function auditAct(action, kind, id) {
-  const a = faqArticles.find((x) => x.id === id);
-  if (!a) return;
-  if (kind === "retire") { if (a.retireProposal) await (action === "approve" ? approveRetirement(id, a) : rejectRetirement(id, a)); return; }
-  if (!a.pendingRevision) return;
-  if (action === "approve") await approveFaqRevisionNow(id, a);
-  else if (a.pendingRevision.isNew) { await deleteOnServer("faqArticles", id); dropFromList("faqArticles"); await logReleaseAudit(a.pendingRevision.sourceReleaseId, { type: "rejected", articleId: id, title: a.pendingRevision.title, note: "New article draft deleted" }); }
-  else { await setDoc(doc(db, "faqArticles", id), { pendingRevision: deleteField(), needsReview: false, updatedAt: serverTimestamp() }, { merge: true }); await logReleaseAudit(a.pendingRevision.sourceReleaseId, { type: "rejected", articleId: id, title: a.pendingRevision.title || a.title }); }
-}
-
-async function auditBulk(action) {
+async function rejectSelected() {
   if (!(await requireFaqEditor())) return;
   const picks = Array.from(auditSelected).map((k) => { const i = k.indexOf(":"); return { kind: k.slice(0, i), id: k.slice(i + 1) }; });
-  if (!picks.length) { await showAlert("Tick the changes to act on first."); return; }
-  const verb = action === "approve" ? "Approve" : "Reject";
-  const ok = await showConfirmDialog(
-    action === "approve"
-      ? `Approve ${picks.length} change${picks.length === 1 ? "" : "s"}? Updates and new articles are published to the Help Centre straight away; approved retirements unpublish their article.`
-      : `Reject ${picks.length} proposed change${picks.length === 1 ? "" : "s"}? The live articles stay as they are and new-article drafts are deleted.`,
-    { title: `${verb} selected`, okLabel: verb, danger: action !== "approve" });
-  if (!ok) return;
+  if (!picks.length) { await showAlert("Tick the changes to reject first."); return; }
+  if (!(await showConfirmDialog(`Reject ${picks.length} proposed change${picks.length === 1 ? "" : "s"}? The live articles stay as they are and new-article drafts are deleted.`, { title: "Reject selected", okLabel: "Reject", danger: true }))) return;
   for (const p of picks) {
-    try { await auditAct(action, p.kind, p.id); } catch (err) { console.error("backlog-tracker: audit action failed", err); await showAlert(`Couldn't ${action} one change: ${err && err.code ? err.code : err}`); break; }
+    try { await rejectAuditItem(p.kind, p.id); } catch (err) { console.error("backlog-tracker: audit reject failed", err); await showAlert(`Couldn't reject one change: ${err && err.code ? err.code : err}`); break; }
   }
   auditSelected.clear();
+}
+
+// What was on screen is what is approved: the server refuses a set written, or an article edited, since.
+async function approveReleaseHelp() {
+  if (auditBusy || !auditDoc) return;
+  const body = { releaseId: auditReleaseId, attempt: auditDoc.attempt, seen: seenStamps(auditDoc, faqArticles) };
+  const what = approveText(auditDoc, classifyAudit(faqArticles, auditReleaseId).length);
+  if (!(await showConfirmDialog(`Put ${what} on personalisationhub.com now?`, { title: "Approve all", okLabel: "Approve all" }))) return;
+  auditBusy = true; renderReleaseAuditPage();
+  try { await goLiveApi("help-approve", body); } catch (err) { await showAlert((err && err.message) || String(err), { title: "Not approved" }); }
+  auditBusy = false; renderReleaseAuditPage();
+}
+async function startReleaseHelp() {
+  const id = auditReleaseId, again = auditDoc && auditDoc.status && auditDoc.status !== "failed";
+  if (again && !(await showConfirmDialog("Read this release's articles again? What still waits for approval is brought up to date. Nothing on the website changes until it is approved.", { title: "Write them again", okLabel: "Start" }))) return;
+  try { await goLiveApi("help-start", { releaseId: id }); } catch (err) { await showAlert((err && err.message) || String(err), { title: "Help articles" }); }
 }
 
 releaseAuditPage.addEventListener("change", (e) => {
@@ -10475,19 +10713,16 @@ releaseAuditPage.addEventListener("click", async (e) => {
   if (review) { openFaqRevisionReviewPage(review.dataset.articleId); return; }
   const edit = e.target.closest(".ra-edit");
   if (edit) { openFaqArticleEditorPage(edit.dataset.articleId, { pendingRevision: true }); return; }
-  const btn = e.target.closest(".ra-approve, .ra-reject");
+  if (e.target.closest("#ra-approve-all")) { approveReleaseHelp(); return; }
+  if (e.target.closest("#ra-start")) { startReleaseHelp(); return; }
+  const btn = e.target.closest(".ra-reject");
   if (!btn) return;
   if (!(await requireFaqEditor())) return;
-  const action = btn.classList.contains("ra-approve") ? "approve" : "reject";
   const a = faqArticles.find((x) => x.id === btn.dataset.articleId);
-  const ok = await showConfirmDialog(
-    action === "approve" ? `Approve the change to "${a ? a.title : "this article"}"?` : `Reject the change to "${a ? a.title : "this article"}"? The live article stays as it is.`,
-    { title: action === "approve" ? "Approve" : "Reject", okLabel: action === "approve" ? "Approve" : "Reject", danger: action !== "approve" });
-  if (!ok) return;
-  try { await auditAct(action, btn.dataset.kind, btn.dataset.articleId); } catch (err) { console.error(err); await showAlert(`Couldn't ${action} it: ${err && err.code ? err.code : err}`); }
+  if (!(await showConfirmDialog(`Reject the change to "${a ? a.title : "this article"}"? The live article stays as it is.`, { title: "Reject", okLabel: "Reject", danger: true }))) return;
+  try { await rejectAuditItem(btn.dataset.kind, btn.dataset.articleId); } catch (err) { console.error(err); await showAlert(`Couldn't reject it: ${err && err.code ? err.code : err}`); }
 });
-document.getElementById("ra-approve-selected").addEventListener("click", () => auditBulk("approve"));
-document.getElementById("ra-reject-selected").addEventListener("click", () => auditBulk("reject"));
+document.getElementById("ra-reject-selected").addEventListener("click", rejectSelected);
 document.getElementById("ra-back").addEventListener("click", () => openReleasesPage());
 // ── Skills page ───────────────────────────────────────────────────────────
 // An organisation-wide, shared library of packaged instructions any team
@@ -12167,6 +12402,7 @@ const startFaqArticlesListener = () => onSnapshot(query(faqArticlesRef, orderBy(
   renderReleaseAuditPage();
   refreshQuestionBank();
   resolvePendingFaqArticleRoute();
+  resolvePendingFaqReviewRoute();
 }, onListenerError("faqArticles"));
 // Documentation's two collections: listeners only (no REST prime), so the
 // document bodies are downloaded once, when the page or a document opens.
@@ -13462,6 +13698,7 @@ function ensureDocsUi() {
         deleteCategory: (c) => deleteDocument("docCategories", c.id, { ask: [`Delete "${c.name}"? This can't be undone.`, { title: "Delete section" }], what: "Section" }),
         prompt: (m, v, opts) => showPromptDialog(m, v, opts),
         fields: (opts) => showFieldDialog(opts),
+        getProjects: () => projects,
       });
       return docsUi;
     });
@@ -13502,6 +13739,12 @@ document.getElementById("documentation-btn")?.addEventListener("click", () => { 
 // the article editor at "#doc/<id>/edit"; Back returns to its section.
 const docReaderPage = document.getElementById("doc-reader-page");
 let docReaderId = null;
+let docReaderNew = false;
+document.getElementById("doc-reader-meta")?.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-doc-new]")) return;
+  docReaderNew = !docReaderNew;
+  renderDocReader();
+});
 function renderDocReader() {
   const $ = (id) => document.getElementById(id);
   const a = docArticles.find((x) => x.id === docReaderId);
@@ -13511,23 +13754,29 @@ function renderDocReader() {
   $("doc-reader-edit").hidden = !a || isSyncedDoc(a);
   if (!a) { $("doc-reader-back-label").textContent = "Documentation"; return; }
   const info = docReaderInfo(a, docCategories);
+  // New text of an approved page, waiting for its set's approval: read on request.
+  const rev = a.pendingRevision && a.goLive ? a.pendingRevision : null, shown = rev && docReaderNew ? { ...a, ...rev } : a;
   $("doc-reader-back-label").textContent = info.path.length ? info.path[info.path.length - 1] : "Documentation";
   // The back button already names the section; the full path only adds
   // something once the document sits in a folder.
   $("doc-reader-path").hidden = info.path.length < 2;
   $("doc-reader-path").textContent = info.path.join(" › ");
-  $("doc-reader-title").textContent = a.title || "(untitled)";
+  $("doc-reader-title").textContent = shown.title || "(untitled)";
   const meta = $("doc-reader-meta");
-  meta.innerHTML = info.badges.map((b) => `<span class="badge ${b.cls}">${escapeHTML(b.label)}</span>`).join("") +
-    [info.typeLabel, info.updated].filter(Boolean).map((t) => `<span class="doc-reader-meta-item">${escapeHTML(t)}</span>`).join("");
+  meta.innerHTML = typeBadgeHTML({ type: areaOf(a, docCategories, projects) }, escapeHTML) + info.badges.map((b) => `<span class="badge ${b.cls}">${escapeHTML(b.label)}</span>`).join("") +
+    [info.typeLabel, info.updated].filter(Boolean).map((t) => `<span class="doc-reader-meta-item">${escapeHTML(t)}</span>`).join("") +
+    (rev ? `<button type="button" class="btn-ghost" data-doc-new aria-pressed="${docReaderNew}">${docReaderNew ? "Read the approved text" : "Read the new text, waiting for approval"}</button>` : "");
   meta.hidden = !meta.innerHTML;
-  $("doc-reader-summary").hidden = !a.summary;
-  $("doc-reader-summary").textContent = a.summary || "";
+  $("doc-reader-summary").hidden = !shown.summary;
+  $("doc-reader-summary").textContent = shown.summary || "";
   const body = $("doc-reader-body");
-  const html = renderFaqBodyMd(a.bodyMd || "");
+  const html = renderFaqBodyMd(shown.bodyMd || "");
   if (body.dataset.src !== html) { body.innerHTML = html || '<p class="empty-hint">This document has no text yet.</p>'; body.dataset.src = html; }
   $("doc-reader-source").hidden = !info.source;
   $("doc-reader-source").textContent = info.source;
+  const later = laterPagesOf(a);
+  $("doc-reader-later").hidden = !later.length;
+  $("doc-reader-later").innerHTML = later.length ? `Changed later: ${later.map((p) => `<a href="#doc/${encodeURIComponent(p.id)}">${escapeHTML(p.label ? `${p.title} (${p.label})` : p.title)}</a>`).join(", ")}` : "";
   document.title = `${a.title || "Document"} — PH Agent Console`;
 }
 function openDocReaderPage(id) {
@@ -13535,6 +13784,7 @@ function openDocReaderPage(id) {
   closeAllSubPages();
   ensureLazy("docCategories", "docArticles");
   docReaderId = id;
+  docReaderNew = false;
   document.getElementById("projects-root").hidden = true;
   document.getElementById("board-page-header").hidden = true;
   document.getElementById("doc-reader-body").dataset.src = "";
@@ -13551,6 +13801,36 @@ function closeDocReaderPage() {
   document.getElementById("projects-root").hidden = false;
   document.getElementById("board-page-header").hidden = false;
 }
+// ── The approval of a release's or project's documentation ───────────────
+// "#doc-approval/<runId>", linked from its Staff Kanban ticket: every page of
+// the set and one Approve (go-live-review.js; only the account owner has it).
+const docApprovalPage = document.getElementById("doc-approval-page");
+let docApprovalStop = null;
+function openDocApprovalPage(runId) {
+  if (!docApprovalPage || !pageAllowed("documentation")) return;
+  closeAllSubPages();
+  document.getElementById("projects-root").hidden = true;
+  document.getElementById("board-page-header").hidden = true;
+  docApprovalPage.hidden = false;
+  setRouteHash(`#doc-approval/${encodeURIComponent(runId)}`);
+  updateTopbarTitle();
+  window.scrollTo(0, 0);
+  const el = document.getElementById("doc-approval");
+  let gone = false, stop = null;
+  docApprovalStop = () => { gone = true; if (stop) stop(); };
+  import("./go-live-review.js").then((m) => m.mountGoLiveReview(el, { db, runId, isOwner: signedInAsOwner, apiHeaders: consoleApiHeaders }))
+    .then((s) => { stop = s; if (gone) s(); })
+    .catch((err) => { console.warn("backlog-tracker: documentation approval", err); if (!gone) el.innerHTML = '<p class="empty-hint">The pages could not be loaded. Reload the page to try again.</p>'; });
+}
+function closeDocApprovalPage() {
+  if (!docApprovalPage || docApprovalPage.hidden) return;
+  if (docApprovalStop) docApprovalStop();
+  docApprovalStop = null;
+  docApprovalPage.hidden = true;
+  document.getElementById("projects-root").hidden = false;
+  document.getElementById("board-page-header").hidden = false;
+}
+document.getElementById("doc-approval-back")?.addEventListener("click", () => openDocumentationPage());
 function docReaderBack() {
   const a = docArticles.find((x) => x.id === docReaderId);
   openDocumentationPage({ categoryId: a ? a.categoryId : null });
@@ -14428,6 +14708,28 @@ document.getElementById("mcp-copy-btn")?.addEventListener("click", async () => {
 // clickable header counts; omitted (undefined) by callers that just want to
 // reopen the page as it was, e.g. backToFaqArticleList(), which keeps
 // whatever filter was already active rather than resetting it.
+// The daily check that nothing internal is on the public Help Centre
+// (functions/source-guard.js runScan): what it found, and Check now for an admin.
+function renderInternalScan(scan) {
+  const el = document.getElementById("faq-internal-scan"), list = document.getElementById("faq-internal-found");
+  const found = (scan && scan.found) || [], at = scan && scan.at ? (scan.at.toDate ? scan.at.toDate() : new Date(scan.at)) : null;
+  el.textContent = !scan ? "Internal content check: not run yet" : `Internal content check: ${found.length ? `${found.length} found` : "none found"}${at && !Number.isNaN(at.getTime()) ? ` · ${at.toLocaleDateString()}` : ""}`;
+  list.hidden = !found.length;
+  list.innerHTML = found.length ? `<h3>Internal content in published articles</h3><ul>${found.map((f) => `<li><a href="#faq-article/${encodeURIComponent(f.id)}">${escapeHTML(f.title || f.id)}</a>: ${escapeHTML(f.reason)}</li>`).join("")}</ul>` : "";
+}
+async function loadInternalScan() {
+  try {
+    const snap = await getDoc(doc(db, "systemStatus", "helpInternalScan"));
+    renderInternalScan(snap.exists() ? snap.data() : null);
+  } catch (err) { console.warn("backlog-tracker: internal content check not read", err); }
+}
+document.getElementById("faq-internal-check").addEventListener("click", async (e) => {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  try { renderInternalScan(await goLiveApi("internal-check", {})); } catch (err) { await showAlert((err && err.message) || String(err), { title: "Internal content check" }); }
+  btn.disabled = false;
+});
+
 function openFaqArticlesPage(filter) {
   if (!pageAllowed("faq")) return;
   closeAllSubPages();
@@ -14442,6 +14744,7 @@ function openFaqArticlesPage(filter) {
   updateTopbarTitle();
   renderFaqArticlesPage();
   startWpRefresh();
+  loadInternalScan();
   maybeRestoreInitialScroll();
 }
 function closeFaqArticlesPage() {
@@ -14922,7 +15225,8 @@ function renderFaqArticlesPage() {
 
   const prevProjVal = faProjectSelect.value;
   faProjectSelect.innerHTML = '<option value="">None — general article</option>' +
-    projects.map((p) => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}</option>`).join("");
+    // A help article is never linked to an internal project (or one with no type).
+    projects.filter((p) => faLibrary === "docs" || typeOf(p) === TYPE_PLATFORM || p.id === prevProjVal).map((p) => `<option value="${escapeHTML(p.id)}">${escapeHTML(p.name)}</option>`).join("");
   faProjectSelect.value = prevProjVal;
 
   // Land somewhere useful on first open rather than on an empty pane.
@@ -15245,6 +15549,7 @@ const ROUTE_TITLES = {
   "#concept-incubator": "Concept Incubator",
   "#staff-kanban": "Staff Kanban",
   "#testing-loops": "Retested tickets",
+  "#flow": "Flow",
   "#staff-kanban/report": "Release report",
   "#staff-kanban/settings": "Kanban settings",
 };
@@ -15255,6 +15560,20 @@ const ROUTE_TITLES = {
 // the onSnapshot listener below) — never re-checked after that, so it can't
 // later clobber real in-progress edits sitting in an already-open editor.
 let pendingFaqArticleRoute = null;
+// "#faq-review/<articleId>": an article's proposed change, old and new side by
+// side. Linked from a release's approval ticket; held on a cold load likewise.
+let pendingFaqReviewRoute = null;
+function openFaqReviewRouteFromHash(hash) {
+  ensureLazy("faqCategories", "faqArticles");
+  const id = decodeURIComponent(hash.slice("#faq-review/".length));
+  if (faqArticles.some((a) => a.id === id)) openFaqRevisionReviewPage(id); else pendingFaqReviewRoute = id;
+}
+function resolvePendingFaqReviewRoute() {
+  const id = pendingFaqReviewRoute;
+  if (!id || !faqArticles.some((a) => a.id === id)) return;
+  pendingFaqReviewRoute = null;
+  openFaqRevisionReviewPage(id);
+}
 function resolvePendingFaqArticleRoute() {
   if (!pendingFaqArticleRoute) return;
   const { id, pendingRevision } = pendingFaqArticleRoute;
@@ -15402,6 +15721,7 @@ function applyRouteFromHash() {
   }
   else if (promotePageFromHash(hash)) { const k = promotePageFromHash(hash); const ps = promotePartnerFromHash(hash) || ""; const ms = promoteMarketFromHash(hash) || ""; if (promotePageKey !== k || promotePartnerSlug !== ps || promoteMarketSlug !== ms || (k === "leads" ? leadsPage.hidden : k === "prospects" ? prospectsPage.hidden : k === "conversion-funnel" ? funnelPage.hidden : k === "license-manager" ? licencesPage.hidden : promotePage.hidden)) openPromotePage(k, ps, ms); }
   else if (supportRoute(hash)) openSupportPage(supportRoute(hash));
+  else if (hash.startsWith("#doc-approval/")) openDocApprovalPage(decodeURIComponent(hash.slice("#doc-approval/".length)));
   else if (hash === "#documentation" || hash.startsWith("#documentation?")) { if (!documentationPage || documentationPage.hidden) openDocumentationPage(); }
   else if (hash.startsWith("#doc/")) openDocRouteFromHash(hash);
   else if (hash === "#skills") openSkillsPage();
@@ -15410,8 +15730,10 @@ function applyRouteFromHash() {
   else if (hash === "#concept-incubator") openConceptIncubatorPage();
   else if (hash.startsWith("#concept-")) openConceptRouteFromHash(hash);
   else if (hash.startsWith("#faq-article/")) openFaqArticleRouteFromHash(hash);
+  else if (hash.startsWith("#faq-review/")) openFaqReviewRouteFromHash(hash);
   else if (hash.startsWith("#docs/")) openDocsRouteFromHash(hash);
   else if (testingLoopsRoute(hash)) openTestingLoopsRouteFromHash(hash);
+  else if (FLOW_ROUTE.test(hash)) openFlowRouteFromHash(hash);
   else if (hash === "#staff-kanban" || hash.startsWith("#staff-kanban/") || hash.startsWith("#staff-kanban?")) openStaffKanbanRouteFromHash(hash);
   else if (conceptDetailId) closeConceptDetailPage();
   else if (docsOpenedByRoute && !docsPage.hidden) closeDocsPage();
@@ -15419,7 +15741,7 @@ function applyRouteFromHash() {
 }
 function anySubPageOpen() {
   const dash = document.getElementById("dashboard-page");
-  return !faqArticlesPage.hidden || !faqSettingsPage.hidden || !rolePage.hidden || !promotePage.hidden || !leadsPage.hidden || !prospectsPage.hidden || !funnelPage.hidden || !licencesPage.hidden || (supportPage && !supportPage.hidden) || (questionBankPage && !questionBankPage.hidden) || (documentationPage && !documentationPage.hidden) || (docReaderPage && !docReaderPage.hidden) || !faqArticleEditorPage.hidden || !skillsPage.hidden || !releasesPage.hidden || !conceptIncubatorPage.hidden || !staffKanbanPage.hidden || (dash && !dash.hidden);
+  return !faqArticlesPage.hidden || !faqSettingsPage.hidden || !rolePage.hidden || !promotePage.hidden || !leadsPage.hidden || !prospectsPage.hidden || !funnelPage.hidden || !licencesPage.hidden || (supportPage && !supportPage.hidden) || (questionBankPage && !questionBankPage.hidden) || (documentationPage && !documentationPage.hidden) || (docReaderPage && !docReaderPage.hidden) || !faqArticleEditorPage.hidden || !skillsPage.hidden || !releasesPage.hidden || !conceptIncubatorPage.hidden || !staffKanbanPage.hidden || (dash && !dash.hidden) || !!flowProjectId;
 }
 // popstate (back/forward) and hashchange (a typed-in or pasted #hash) both
 // need to re-sync the visible page — pushState/replaceState above never
@@ -16318,6 +16640,26 @@ async function submitFaqArticleFromEditor(publish) {
   // faq/README.md "Article scoping" and backlog item
   // GiceSVMWdEiETinAVLVM, where every console-related article having no
   // programId is exactly what made that review silently review nothing.
+  // The Help Centre is for the platform only: firestore.rules and the server
+  // refuse an article whose source is internal, so say why here.
+  if (faLibrary === "faq" && !faEditingPendingRevision && faProjectSelect.value) {
+    const src = projects.find((p) => p.id === faProjectSelect.value);
+    if (typeOf(src) !== TYPE_PLATFORM) {
+      await showAlert(`This article can't be saved: its linked project is ${src && typeOf(src) ? "an Internal operations project" : "a project with no type"}. Internal operations content never goes to the Help Centre.`, { title: "Internal content" });
+      return;
+    }
+  }
+  if (faLibrary === "docs" && publish && faLoadedStatus !== "published" && /^golive-/.test(editingFaqArticleId || "")) {
+    await showAlert("This page is published with the rest of its set, by one approval, linked from its Staff Kanban ticket. Save it as a draft instead.", { title: "Waiting for approval" });
+    return;
+  }
+  if (faLibrary === "faq" && publish && faLoadedStatus !== "published" && !faEditingPendingRevision) {
+    const waiting = (faqArticles.find((x) => x.id === editingFaqArticleId) || {}).pendingRevision;
+    if (waiting && waiting.sourceReleaseId) {
+      await showAlert("This article is published with the rest of its release, by one approval, linked from its Staff Kanban ticket. Save it as a draft instead.", { title: "Waiting for approval" });
+      return;
+    }
+  }
   if (faLibrary === "faq" && !faEditingPendingRevision && !(faProgramSelect.value && faProgramSelect.value !== "__new__")) {
     await showAlert("Add a program/product first — every article needs one so deploy's FAQ impact review and the help centre's product grouping can find it.");
     return;
@@ -16434,6 +16776,7 @@ document.getElementById("fa-publish").addEventListener("click", () => submitFaqA
 // for the "Revert last auto-update" row action.
 const faqRevisionReviewPage = document.getElementById("faq-revision-review-page");
 let reviewingFaqArticleId = null;
+let reviewingReleaseId = null; // the release its proposal came from
 let frMode = "changes";
 
 // A pending/approved revision's badge is itself the fast path into the
@@ -16591,6 +16934,7 @@ function faqRevisionSourceItems(rev) {
 function faqRevisionGoLiveHint(rev) {
   return rev.reviewStatus === "approved"
     ? "Approved — going live now (the page updates when it has)."
+    : rev.sourceReleaseId ? "It goes on the website with the rest of its release, by one approval on the release's page."
     : "Approving publishes this to the Help Centre straight away.";
 }
 
@@ -16608,12 +16952,13 @@ function renderFaqRevisionReviewPage() {
   if (!a || !rev) {
     // Promoted, rejected, or deleted from another tab while open — nothing
     // left to review, so drop back to the list rather than showing stale text.
-    if (!faqRevisionReviewPage.hidden) backToFaqArticleList();
+    if (!faqRevisionReviewPage.hidden) backFromFaqReview();
     return;
   }
   const approved = rev.reviewStatus === "approved";
   document.getElementById("fr-title").textContent = approved ? "Approved update — going live" : "Review proposed update";
-  document.getElementById("fr-approve").hidden = approved;
+  // One of a release's articles goes live with the rest, by one approval on the release's page.
+  document.getElementById("fr-approve").hidden = approved || !!rev.sourceReleaseId;
   document.getElementById("fr-edit").hidden = approved;
   document.getElementById("fr-reject").textContent = approved ? "Withdraw approval" : "Reject";
 
@@ -16671,11 +17016,18 @@ function openFaqRevisionReviewPage(articleId) {
   ensureLazy("faqCategories", "faqArticles");
   ensureArchivedItems();
   reviewingFaqArticleId = articleId;
-  setFrMode("changes");
+  setRouteHash(`#faq-review/${encodeURIComponent(articleId)}`);
+  const rev = (faqArticles.find((x) => x.id === articleId) || {}).pendingRevision;
+  reviewingReleaseId = (rev && rev.sourceReleaseId) || null;
+  setFrMode(reviewingReleaseId ? "side" : "changes");
   renderFaqRevisionReviewPage();
   document.getElementById("projects-root").hidden = true;
   document.getElementById("board-page-header").hidden = true;
   faqRevisionReviewPage.hidden = false;
+}
+// Back to where it was opened from: the release's page, or the article list.
+function backFromFaqReview() {
+  if (reviewingReleaseId) openReleaseAuditPage(reviewingReleaseId); else backToFaqArticleList();
 }
 function closeFaqRevisionReviewPage() {
   faqRevisionReviewPage.hidden = true;
@@ -16726,7 +17078,7 @@ async function rejectFaqRevision(id) {
   const a = faqArticles.find((x) => x.id === id);
   if (!a || !a.pendingRevision) return;
   const rev = a.pendingRevision;
-  if (rev.isNew) {
+  if (rev.isNew && !rev.reused) {
     if (!(await deleteDocument("faqArticles", id, { ask: ["This proposal created a brand-new draft article. Rejecting deletes the draft entirely. Continue?", { title: "Reject new article", okLabel: "Delete draft" }], what: "Draft" }))) return;
     await logReleaseAudit(rev.sourceReleaseId, { type: "rejected", articleId: id, title: rev.title || a.title, note: "New article draft deleted" });
     return;
@@ -16755,7 +17107,7 @@ async function revertFaqArticleRevision(id) {
   }, { merge: true });
 }
 
-document.getElementById("fr-back").addEventListener("click", backToFaqArticleList);
+document.getElementById("fr-back").addEventListener("click", backFromFaqReview);
 document.getElementById("fr-approve").addEventListener("click", () => approveFaqRevision(reviewingFaqArticleId));
 document.getElementById("fr-reject").addEventListener("click", () => rejectFaqRevision(reviewingFaqArticleId));
 document.getElementById("fr-edit").addEventListener("click", () => openFaqArticleEditorPage(reviewingFaqArticleId, { pendingRevision: true }));
