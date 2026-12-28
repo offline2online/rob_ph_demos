@@ -44,7 +44,9 @@ Personalisation Hub API; **Settings** on the Templates page opens it too. **Back
 The page an administrator lands on: every template there is, ready to use as a campaign in Personalisation Hub. It says
 nothing about which one is active or playing: Personalisation Hub decides that.
 
-Each card shows a preview, the template's name and its code.
+Each card shows a preview in portrait, as most screens are, the template's name and its code. To see a template in landscape,
+open it and switch to **Landscape** above the preview: the editor starts in Portrait and then remembers your choice. The
+campaign URL plays both.
 
 - **Copy URL** copies its campaign URL. There is one per template, the same for every location and both orientations. Leave
   `${UniqueDeviceID}` in it as it is: Personalisation Hub fills it in for each screen. If your browser does not allow

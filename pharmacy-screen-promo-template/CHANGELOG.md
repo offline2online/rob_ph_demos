@@ -10,7 +10,7 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
-- **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a preview, its code
+- **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a portrait preview, its code
   and **Copy URL** for its campaign URL, the playback duration to enter beside it. A card opens its master in the editor.
   **New template** starts from a copy of any template or from a layout, under a code of its own, and works for every location
   at once; **Duplicate** and **Delete** are under the three dots, and there is a search from the 13th template

@@ -1,5 +1,5 @@
 // Templates: head office's landing page (REQUIREMENTS.md item 51, docs/USER-GUIDE.md → "Templates"). One card per
-// template: a still preview, its name and code, Copy URL with the campaign's playback duration beside it, and, under the
+// template: a still preview in portrait (what most screens are), its name and code, Copy URL with the campaign's playback duration beside it, and, under the
 // three dots, Edit, Duplicate and Delete (not on a built-in). New template starts one from any other, or from a layout.
 // Last comes the Local promo card: the one campaign that plays each location's own promo. Only its URL is used here.
 //
@@ -66,7 +66,7 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
     return `<article class="tl-card" data-id="${esc(t.id)}" aria-labelledby="${id}">
         <div class="tl-stage" aria-hidden="true"><div class="tl-screen" id="${id}-s"></div></div>
         <div class="tl-body">
-          <div class="tl-top"><h2 id="${id}"><button type="button" class="tl-name" data-act="edit" title="${esc(t.name)}">${esc(t.name)}</button></h2>
+          <div class="tl-top"><h2 id="${id}"><button type="button" class="tl-name" data-act="edit" title="${esc(t.name)}"><span>${esc(t.name)}</span></button></h2>
             <div class="pf-more"><button type="button" class="pf-dots" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}-m" aria-label="More actions for ${esc(t.name)}" title="More actions"><span class="ms">more_horiz</span></button>
               <div class="pf-menu" role="menu" id="${id}-m" hidden><button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit</button><button type="button" role="menuitem" data-act="duplicate"><span class="ms">content_copy</span>Duplicate</button>${canDeletePromotion(t) ? '<button type="button" role="menuitem" data-act="delete"><span class="ms">delete</span>Delete</button>' : ''}</div></div></div>
           ${urlHtml(t, id, n, playbackHelp(n, 'template'))}
@@ -74,7 +74,8 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
       </article>`;
   }
 
-  const fitStage = (stage) => { stage.firstElementChild.style.transform = `scale(${stage.clientWidth / 1920})`; };
+  // The box is 9:16 like the 1080x1920 drawing, so its width alone sets the scale; unrounded, so no edge is lost.
+  const fitStage = (stage) => { stage.firstElementChild.style.transform = `scale(${stage.getBoundingClientRect().width / 1080})`; };
   const sizes = new ResizeObserver((es) => es.forEach((e) => { if (e.target.isConnected) fitStage(e.target); else sizes.unobserve(e.target); }));
 
   /** Its opening scene, held still, drawn by the screen's own engine; its icon and name if that fails: never blank. */
@@ -82,7 +83,7 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
     const t = byId(card.dataset.id), stage = card.querySelector('.tl-stage');
     if (!t || t === LOCAL || !stage) return;
     try {
-      renderScene(stage.firstElementChild, { ...previewOf(t), orientation: 'landscape', scene: 0, enter: false });
+      renderScene(stage.firstElementChild, { ...previewOf(t), orientation: 'portrait', scene: 0, enter: false });
     } catch (e) {
       stage.firstElementChild.className = 'tl-none';
       stage.firstElementChild.innerHTML = `<span class="ms">${esc(iconOf(t))}</span><span>${esc(t.name)}</span>`;

@@ -175,6 +175,7 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_DEV_VIEWER_TOKEN` | `config-api` dev server: a signed-in non-admin | `dev-viewer` |
 | `PS_DEV_API_DELAY_MS` | Local dev server and the browser tests that use it: every API answer arrives this many milliseconds late, as on a slow connection (the tests must pass with `150`) | 0 |
 | `CHROMIUM_PATH` | Browser tests, the copy-fit audit and the dev server's Download MP4: Chromium binary | Playwright's own |
+| `API_DELAY_MS` | The Templates page's browser test (`admin/test/library.e2e.mjs`): holds back every admin API answer by this many milliseconds, to show that no test depends on timing | `0` |
 | `PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` | Local promo browser test only, which sets it itself: lets Playwright answer the service worker's requests | `1` |
 | `FFMPEG_PATH` | The dev server's Download MP4 and `test/e2e/video.test.mjs`: ffmpeg binary (the cloud workers use `ffmpeg-static`) | `ffmpeg` on the `PATH`, else the npm build in `pharmacy-screen/tools/.ffmpeg/` (`tools/ffmpeg-bin.mjs`) |
 | `FFPROBE_PATH` | `test/e2e/video.test.mjs`: ffprobe binary, to check the MP4's format | `ffprobe` on the `PATH`, else the npm build in `pharmacy-screen/tools/.ffmpeg/` |

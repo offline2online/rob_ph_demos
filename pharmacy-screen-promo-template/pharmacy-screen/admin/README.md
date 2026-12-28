@@ -31,7 +31,7 @@ Spec: the project's requirements 7, 9-19, 51 (Templates) and 52 (the store's pag
 
 **Templates** (`js/library.js`, REQUIREMENTS.md item 51): the page an administrator lands on (`openLibrary` in `editor.js`).
 One card (`.tl-card`) per promotion record, in tab order. The preview is `renderScene` on the Pharmacy master's first scene,
-held still, at 1920x1080 scaled to the card, redrawn when the fonts are in; a design that can't be drawn shows its icon and
+held still, in portrait at 1080x1920 scaled to the card (a 9:16 box, whatever the editor's orientation), redrawn when the fonts are in; a design that can't be drawn shows its icon and
 name. The seconds are the longest of the business types' masters (`masterSeconds`). The page is drawn from the editor's own
 records and reads them again when it is shown after the editor or comes back into view (`refresh`); an answer that arrives
 after it was left is dropped, because the editor is then bound to those records. A card, or Edit, calls `editTemplate`: always

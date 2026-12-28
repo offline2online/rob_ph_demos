@@ -370,27 +370,31 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pr-stl{min-width:56px;text-align:left}
 
 /* ---- Templates (js/library.js): the page an administrator lands on ----
-   Cards in as many columns as the content frame holds. The preview is the screen's own 1920x1080 drawing, scaled to the
-   card. A menu or tooltip opens over the next card, so the cards themselves never clip. */
-.tl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:16px;min-width:0}
+   Portrait cards, five or six across in HQ Admin's frame on a laptop and two on a phone. The preview is the screen's own
+   1080x1920 drawing, scaled to the card and shown whole. A menu or tooltip opens over the next card, so the cards
+   themselves never clip. */
+.tl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(204px,1fr));gap:16px;min-width:0}
 .tl-find{position:relative;display:flex;align-items:center;flex:1 1 200px;min-width:0}
 .tl-find .ms{position:absolute;left:10px;color:var(--muted);pointer-events:none}
 .tl-find input{min-height:44px;padding-left:36px}
 .tl-card{position:relative;display:grid;grid-template-rows:auto 1fr;min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--bg);cursor:pointer}
 .tl-card:hover{border-color:var(--primary)}
-.tl-stage{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:7px 7px 0 0;background:var(--panel);border-bottom:1px solid var(--divider)}
-.tl-stage>*{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;pointer-events:none}
-.tl-none{display:grid;place-content:center;justify-items:center;gap:32px;color:var(--muted);font-size:96px;line-height:1.2;text-align:center}
+.tl-stage{position:relative;aspect-ratio:9/16;overflow:hidden;border-radius:7px 7px 0 0;background:var(--panel)}
+.tl-stage>*{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;pointer-events:none}
+/* Without the day designs' black backing, which shows as a hairline along the edge at some card widths. */
+.tl-list .tl-stage>.occasion{background:none}
+.tl-none{display:grid;place-content:center;justify-items:center;gap:32px;padding:0 64px;color:var(--muted);font-size:96px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .tl-none .ms{font-size:240px}
-.tl-body{display:grid;align-content:start;min-width:0;padding:4px 4px 8px 12px}
+.tl-body{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0;padding:4px 4px 8px 12px;border-top:1px solid var(--divider)}
 .tl-top{display:flex;align-items:center;gap:4px;min-width:0}
 .tl-top h2{flex:1;min-width:0;margin:0;font:inherit}
-.tl-name{display:block;width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-name{width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-weight:500}
+.tl-name>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-width:0;overflow:hidden;overflow-wrap:anywhere;line-height:20px}
 .tl-card .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
 .tl-card .pf-menu{min-width:180px}
 .tl-code{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:-6px;font:12px/20px ui-monospace,Menlo,Consolas,monospace;color:var(--muted)}
-.tl-url{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-right:8px;cursor:default}
-.tl-copy{min-height:44px;white-space:nowrap}
+.tl-url{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 4px;margin-top:8px;padding-right:8px;cursor:default}
+.tl-copy{min-height:44px;padding:4px 10px;white-space:nowrap}
 .tl-url .pbdur .ms{font-size:16px}
 .tl-url .infowrap{position:static}
 .tl-url .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
@@ -399,6 +403,8 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-local:hover{border-color:var(--border)}
 .tl-local h2{display:flex;align-items:center;min-height:44px;font-weight:500}
 .tl-body .cpfield{width:calc(100% - 8px)}
+@container frame (max-width:480px){.tl-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .tl-card .pf-menu{min-width:140px}}
 #tlNew .ms.help{font-size:14px}
 
 #typeDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
