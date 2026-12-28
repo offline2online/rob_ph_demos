@@ -4,8 +4,8 @@ For the people who set up pharmacies and their screen content. The editor opens 
 **Pharmacy Promos** in HQ Admin and **On your screens** in Retail Admin. There is no separate sign-in: it
 uses your Personalisation Hub sign-in, and signing out of Personalisation Hub closes it.
 
-- **HQ Admin users with the `ADMIN` role are administrators**: they land on [On your screens](#on-your-screens) for
-  every store, and **Manage templates** there opens the full editor: everything in this guide.
+- **HQ Admin users with the `ADMIN` role are administrators**: they land on [Templates](#templates), every
+  template there is, and open the full editor from there: everything in this guide.
 - **Retail Admin users are store users** for their own store: they land on [On your screens](#on-your-screens) for
   that store, and **Manage templates** opens the [pharmacy view](#pharmacy-view) of that one pharmacy. They edit its
   copy of each promotion, choose which sections it manages itself and can **Restore to default**. They cannot see
@@ -34,10 +34,44 @@ opening and closing hours from Personalisation Hub, for the day and time the pro
 It stays beside the editor when Personalisation Hub's left menu is expanded (it just gets narrower), so you can
 keep the menu open while you edit.
 
-The editor has two pages. The **promotions** page (the one it opens on) has the **Promo preview** drop-down at
+The editor has two pages. The **templates** page (the one a card opens) has the **Promo preview** drop-down at
 the top: pick a pharmacy there to edit and preview its copy for each promotion. **Settings** (the cog beside
 it) holds everything about the pharmacies themselves (adding one, its details and its branding) and the
-Personalisation Hub API. **Back to promotions** returns.
+Personalisation Hub API; **Settings** on the Templates page opens it too. **Back to editing** returns, and
+**← Templates** goes back to every template.
+
+## Templates
+
+The page an administrator lands on: every template there is, ready to use as a campaign in Personalisation Hub. It says
+nothing about which one is active or playing: Personalisation Hub decides that.
+
+Each card shows a preview, the template's name and its code.
+
+- **Copy URL** copies its campaign URL. There is one per template, the same for every location and both orientations. Leave
+  `${UniqueDeviceID}` in it as it is: Personalisation Hub fills it in for each screen. If your browser does not allow
+  copying, the URL appears selected: press Ctrl+C, or Cmd+C on a Mac.
+- **The seconds beside it** are the campaign's playback duration. In the campaign's **Creative** tab, turn on **Experience
+  URL**, paste the URL in and set the playback duration to that number. It is long enough for every business type's master
+  template. A location that made its own version longer needs more: pick it in Promo preview in the editor to see its
+  own playback duration.
+- **Click the card**, or **Edit** under its three dots, to change its [master template](#master-template). Pick a business type
+  or a location in **Promo preview** there. **← Templates** comes back.
+- **Duplicate** (three dots) starts a new template as a copy of this one.
+- **Delete** (three dots) asks first. Campaigns using its URL stop working: their screens show "Promotion not found". Take it
+  out of those campaigns first. The ten built-in templates (Sales Promos, Morning, Afternoon, Closed, Christmas, New Year's,
+  Australia Day, Valentine's Day, Easter and Anzac Day) can't be deleted.
+- **Settings** opens the locations, their details and branding, and the Personalisation Hub API.
+- With more than 12 templates, **Search by name** shows at the top.
+
+**To add a template**, for example for Mother's Day:
+
+1. Click **New template** and type its **Name**. The **Code** fills in from it (`mothers-day`); change it now if you want to,
+   as it can't be changed later. It is lower-case letters, digits and hyphens, and must not be in use.
+2. **Start from** any template, to begin with a copy of its design and wording, or from a layout, to begin with sample
+   wording: **Promotion scenes** (a greeting, services and a close) or **Opening hours**.
+3. **Save**. Its card appears, and its URL works for every location, in each location's own colours and logo where the design
+   shows them.
+4. Click the card and edit the wording. The template you started from does not change.
 
 ## Add a pharmacy
 
@@ -118,21 +152,16 @@ In **Settings** → *Branding*, for the pharmacy picked in *Locations*:
 
 ## Promotions
 
-Promotions are **shared by all pharmacies**: the tabs across the top. Each has a name, a **promo ID** (what the
+A template on the [Templates](#templates) page is a **promotion** in the editor. Promotions are **shared by all pharmacies**: the tabs across the top. Each has a name, a **promo ID** (what the
 campaign URL's `promo=` names) and a template. The defaults, in tab order, are Sales Promos (`sale`), Morning
 (`morning`), Afternoon (`afternoon`), Closed (`closed`) and the [day templates](#christmas-new-years-and-the-other-day-templates):
 Christmas (`christmas`), New Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`),
 Easter (`easter`) and Anzac Day (`anzac-day`). Each pharmacy fills in its own
-copy for each one. The editor opens on the first tab, Sales Promos.
+copy for each one. The editor opens on the template you clicked.
 
-- **New promotion**: Name, Promo ID (lower-case letters, digits and hyphens, unique; it can't be changed later, and `local-promo` is reserved), Template, **Schedule** →
-  **Create promotion**. It appears for every pharmacy. Schedule is **No schedule** by default; choose **Annual**
-  to give it a start and an end date (day and month, inclusive) that repeat every year.
-- Change an existing promotion's **Schedule** under its promo ID and template (No schedule, or Annual with
-  Starts / Ends). Personalisation Hub Core still decides when a campaign plays; the dates go out with the
-  promotion's screen config.
-- Rename it in **Promotion name**. Its **Promo ID** is fixed, because campaign URLs in PH use it.
-- **Delete promotion** (click again to delete for all pharmacies).
+- Make, duplicate and delete them on the [Templates](#templates) page.
+- Rename one in **Template name**. Its **Code** is fixed, because campaign URLs in PH use it. (Sales Promos and the day
+  templates can't be renamed.)
 - **Copy experience URL** beside the preview gives the campaign URL for this promotion: one URL for every location, portrait and landscape
   screens alike, as each screen picks its orientation from its own shape (if
   your browser does not allow copying, the URL appears selected under the button: press Ctrl+C, or Cmd+C on a Mac);
@@ -146,8 +175,8 @@ can loop it instead: add `&loop=1` to the end of its campaign URL. The preview h
 
 ### Schedules for one pharmacy
 
-A promotion you added with **New promotion** has a **Schedules** section under its settings, for the pharmacy you are
-editing. A store user has it too, for their own store. Sales Promos, Morning, Afternoon, Closed and the day templates don't: they are
+In the [pharmacy view](#pharmacy-view), a template head office added has a **Schedules** section, for that pharmacy: a store
+user sees it for their own store, and an administrator on a `?store=` link. Head office's own editor has none. Sales Promos, Morning, Afternoon, Closed and the day templates don't: they are
 scheduled in Personalisation Hub.
 
 1. Select the promotion's tab, then **Add New Schedule**.
@@ -164,9 +193,6 @@ scheduled in Personalisation Hub.
   changes. Times are the store's own.
 - To change or remove one, use its three dots: **Edit** or **Delete**.
 - **Managed by Personalisation Hub** means the schedules are shown here but changed there.
-
-The **Schedule** field in the promotion's settings (No schedule or Annual) is different: it is shared by every pharmacy and is
-information for Personalisation Hub.
 
 ## Sales Promos
 
@@ -302,29 +328,29 @@ and no URL.
 master and for each location. Season dates and **Activate on display** are gone, and so is `promo=occasions`: a screen sent
 that URL shows "Promotion not found".
 
-## Templates
+## Designs and Edit HTML
 
-A template is the layout a promotion uses. Built-ins: **Promotion scenes**, **Opening hours**, **Sales promo** and
+A design is the layout a template uses. Built-ins: **Promotion scenes**, **Opening hours**, **Sales promo** and
 the six day templates. Built-ins are read-only; **Sales promo** and the day templates can't be cloned (they
 have no editable HTML: change their copy on their own tabs).
 
-1. Select the promotion and click **Edit HTML** beside its Template.
+1. Open the template and click **Edit HTML** beside its Design.
 2. On a built-in, click **Clone template**, and give the copy a **Template name**.
 3. Edit its **HTML**: click a token chip to insert it (`${Headline}`, `${Logo}`, `${Footer}`, …; the full list is in
    [DATA-CONTRACT.md](DATA-CONTRACT.md) → "Template tokens") and its **CSS** (applies only inside the screen).
    Scripts, frames and external styles are refused.
 4. **Background**: upload a portrait and a landscape image (PNG, JPEG or WebP, up to 5 MB; 4 MB on AWS).
 5. **Done**. **Reset to default** puts the HTML back to the built-in's.
-6. Pick the template for any promotion in the Template drop-down: templates are reusable across promotions.
+6. Pick the design for any template in the Design drop-down: designs can be used by several templates.
 
-Deleting a custom template moves the promotions that used it back to the built-in of the same kind.
+Deleting a custom design moves the templates that used it back to the built-in of the same kind. A copy of Sales Promos or a
+day template keeps that design: it has no Edit HTML and its Design can't be changed.
 
 ## On your screens
 
-The page everyone lands on: which promotions are set up for a store's screens, and which ones the store is running.
+The page a store user lands on: which promotions are set up for the store's screens, and which ones it is running. An
+administrator sees it on a store's `?store=` link; their own page is [Templates](#templates).
 
-- **Store users** see their own store's promotions. **Administrators** see every store, one list per store; the
-  **store drop-down** (All stores first) shows one of them.
 - **Each line** is a promotion, in the editor's order (Sales Promos, Morning, Afternoon, Closed, the day templates and
   any other): its name, the orientations it plays in, its state, and three dots.
 - **Active / Inactive**: **Sales Promos, Morning and Afternoon** (and any promotion built from them) have a switch.
@@ -335,8 +361,7 @@ The page everyone lands on: which promotions are set up for a store's screens, a
 - **Active is the store's own record of what it is running.** Personalisation Hub decides which promotion plays, and
   when, so this page never says that one is playing.
 - **Edit** (under the three dots) opens the editor on that promotion. **Manage templates** opens the editor: the
-  [pharmacy view](#pharmacy-view) for a store user, everything for an administrator. **← On your screens** at the top
-  comes back.
+  [pharmacy view](#pharmacy-view). **← On your screens** at the top comes back.
 
 Performance is not shown here: it is read in Personalisation Hub. Until 28 December 2026 this page (Promo Performance)
 was also where staff logged enquiries and sales by hand, and head office managed brand campaigns and saw results. That
@@ -354,7 +379,7 @@ drop-down and no Settings. An administrator opening such a link lands first on t
 `https://<site>?store=VIC-MP-002` (the Experience URL set in Personalisation Hub's CTA Settings), goes to the same
 place: it opens that store's On your screens, for a store user or an administrator. A store code no pharmacy has, or
 a link opened outside Personalisation Hub (its store code still reads `${StoreCode}`), shows
-"Location not found"; the link without a store code opens [On your screens](#on-your-screens) for every store, with Manage templates to the full editor.
+"Location not found"; the link without a store code opens [Templates](#templates) for an administrator.
 
 In the pharmacy view:
 
@@ -372,7 +397,7 @@ In the pharmacy view:
 - **No promotion settings.** The promotion name, promo ID, template, **Edit HTML** and the `promo=` line are shared by every
   pharmacy, so only an administrator changes them, in the full editor.
 - **Not shown**: the promotion name, promo ID and template section, scene timings, Promo preview, Settings (the pharmacy's details, tokens and branding, the other pharmacies and
-  the Personalisation Hub API settings), the master template, New promotion and Delete promotion, the
+  the Personalisation Hub API settings), the master template, the Templates page, the
   "Use ${Suburb} in any line…" hint and "Remote config for this pharmacy" under the promotions, and **Copy experience
   URL** with the **Playback duration** and its info tooltip under the preview. An administrator sets the
   pharmacy's details, tokens and branding, and sets up the campaign, in the full editor.

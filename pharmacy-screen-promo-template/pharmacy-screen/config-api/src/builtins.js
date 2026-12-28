@@ -46,6 +46,8 @@ const occasionTemplateId = (occasion) => `builtin-occasion-${occasion}`;
 const DAY_CODES = Object.freeze(OCCASIONS.map(([id]) => id).filter((id) => id !== FALLBACK_OCCASION));
 /** Code -> the built-in template reserved for it. The promotion with that code is built in: it can't be deleted. */
 const BUILTIN_PROMOTIONS = new Map([[SALE_PROMO_ID, SALE_TEMPLATE_ID], ...DAY_CODES.map((code) => [code, occasionTemplateId(code)])]);
+/** The codes of the templates every installation has: none of them can be deleted. */
+const PERMANENT_CODES = Object.freeze([SALE_PROMO_ID, "morning", "afternoon", "closed", ...DAY_CODES]);
 /** Codes kept for something this app plays itself, so no promotion can be created with one. */
 const RESERVED_CODES = Object.freeze(["local-promo"]);
 
@@ -110,4 +112,4 @@ function builtInView(t) {
   return { ...t, backgrounds: { ...t.backgrounds } };
 }
 
-module.exports = { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASIONS, FALLBACK_OCCASION, OCCASION_KIND, SALE_KIND, SALE_TEMPLATE_ID, SALE_PROMO_ID, DAY_CODES, BUILTIN_PROMOTIONS, RESERVED_CODES, occasionTemplateId, builtInFor, isBuiltInId, builtInView };
+module.exports = { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASIONS, FALLBACK_OCCASION, OCCASION_KIND, SALE_KIND, SALE_TEMPLATE_ID, SALE_PROMO_ID, DAY_CODES, BUILTIN_PROMOTIONS, PERMANENT_CODES, RESERVED_CODES, occasionTemplateId, builtInFor, isBuiltInId, builtInView };

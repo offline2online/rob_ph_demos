@@ -1,13 +1,13 @@
-// On your screens: the page everyone lands on (REQUIREMENTS.md item 47, docs/USER-GUIDE.md → "On your screens"). It lists
-// promotions by store, in the editor's tab order: a store user (Retail Admin), and an administrator's ?store= link, see
-// one store; an administrator sees every store, or the one picked in the store drop-down.
+// On your screens: the page a store user (Retail Admin), and an administrator's ?store= link, land on (REQUIREMENTS.md
+// item 47, docs/USER-GUIDE.md → "On your screens"). It lists that one store's promotions, in the editor's tab order.
+// (An administrator lands on Templates instead: js/library.js.)
 //
-// Each row is a promotion of one store: its name, the orientations it plays in, its state and, under the three dots,
+// Each row is a promotion: its name, the orientations it plays in, its state and, under the three dots,
 // Edit, which opens it in the editor. Sales Promos, Morning, Afternoon and their clones have the Active / Inactive
 // switch (model.js → hasActiveSwitch), which is the store's own declaration. Nothing here says a promotion is playing:
 // only Personalisation Hub knows that, so Closed and the day templates (Christmas, …), which have no switch, say what decides them instead.
 //
-// The stores and promotions are the editor's own lists; refresh() reads the stores again, so a switch another person
+// The store and promotions are the editor's own records; refresh() reads the store again, so a switch another person
 // changed shows when the page is opened again or comes back into view.
 //
 //   GET  /api/admin/pharmacies                                       (via onLoad)
@@ -16,7 +16,6 @@
 import { esc } from '../../js/tokens.js';
 import { promotionState, hasActiveSwitch, orientationsOf, sinceText } from './model.js';
 
-const ALL = 'all';
 const ORIENTATION = {
   portrait: { name: 'Portrait', icon: 'stay_current_portrait' },
   landscape: { name: 'Landscape', icon: 'stay_current_landscape' },
@@ -24,25 +23,21 @@ const ORIENTATION = {
 
 /**
  * @param {object} o
- * @param {() => object[]} o.stores      the pharmacies to list (one for a store user or a ?store= link)
- * @param {boolean} o.manyStores         an administrator's page: the store drop-down and a heading per store
+ * @param {() => object} o.store         the pharmacy
  * @param {() => object[]} o.promotions  the promotions, in the editor's tab order
  * @param {() => object[]} o.templates   the templates (which promotions have a switch)
  * @param {(p: object) => string} o.iconOf  the Material Symbol the editor's tab shows for a promotion
- * @param {() => Promise<void>} o.onLoad    read the stores again
- * @param {(storeId: string, promotionId: string, active: boolean) => Promise<object>} o.onSetState  save the switch
- * @param {(storeId: string|null, promotionId: string|null) => void} o.onEdit  open the editor on a store's promotion,
- *                                       or (nulls, Manage templates) as it was
+ * @param {() => Promise<void>} o.onLoad    read the store again
+ * @param {(promotionId: string, active: boolean) => Promise<object>} o.onSetState  save the switch
+ * @param {(promotionId: string|null) => void} o.onEdit  open the editor on a promotion, or (null, Manage templates) as it was
  */
-export function createOverview({ stores, manyStores, promotions, templates, iconOf, onLoad, onSetState, onEdit }) {
+export function createOverview({ store, promotions, templates, iconOf, onLoad, onSetState, onEdit }) {
   const $ = (id) => document.getElementById(id);
   const root = $('ovView');
-  const O = { store: ALL, ready: false, changing: new Map() }; // changing: "<store id>/<promotion id>" -> {active}
+  const O = { ready: false, changing: new Map() }; // changing: promotion id -> {active}
 
-  const keyOf = (s, p) => `${s.id}/${p.id}`;
-  const stateOf = (s, p) => O.changing.get(keyOf(s, p)) || promotionState(s, p);
+  const stateOf = (p) => O.changing.get(p.id) || promotionState(store(), p);
   const switchable = (p) => hasActiveSwitch(p, templates());
-  const shown = () => (O.store === ALL ? stores() : stores().filter((s) => s.id === O.store));
 
   // ── rendering ────────────────────────────────────────────────────────
 
@@ -52,23 +47,23 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
     return `<div class="pr-or">${list.map((o) => `<span class="ms" aria-hidden="true">${o.icon}</span>`).join('')}<span>${text}</span></div>`;
   }
 
-  function stateHtml(s, p) {
+  function stateHtml(p) {
     if (!switchable(p)) {
       return '<span class="pr-set">Set in Personalisation Hub</span>';
     }
-    const st = stateOf(s, p), since = sinceText(st.since);
-    return `<button type="button" role="switch" class="pr-switch" aria-checked="${st.active}" aria-label="${esc(p.name)}${manyStores ? ` at ${esc(s.name)}` : ''} active"${since ? ` title="Since ${esc(since)}"` : ''}><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${st.active ? 'Active' : 'Inactive'}</span></button>`;
+    const st = stateOf(p), since = sinceText(st.since);
+    return `<button type="button" role="switch" class="pr-switch" aria-checked="${st.active}" aria-label="${esc(p.name)} active"${since ? ` title="Since ${esc(since)}"` : ''}><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${st.active ? 'Active' : 'Inactive'}</span></button>`;
   }
 
-  function rowHtml(s, p) {
-    const id = `ov-${s.id}-${p.id}`.replace(/[^A-Za-z0-9_-]/g, '_');
-    return `<div class="pr" data-store="${esc(s.id)}" data-id="${esc(p.id)}" role="group" aria-labelledby="${id}">
+  function rowHtml(p) {
+    const id = `ov-${p.id}`.replace(/[^A-Za-z0-9_-]/g, '_');
+    return `<div class="pr" data-id="${esc(p.id)}" role="group" aria-labelledby="${id}">
         <div class="pr-in">
           <div class="pr-name"><span class="ms" aria-hidden="true">${esc(iconOf(p))}</span><span id="${id}">${esc(p.name)}</span></div>
           ${orientationHtml(p)}
           <div class="pr-acts">
-            ${stateHtml(s, p)}
-            <div class="pf-more"><button type="button" class="pf-dots" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}-m" aria-label="More actions for ${esc(p.name)}${manyStores ? ` at ${esc(s.name)}` : ''}" title="More actions"><span class="ms">more_horiz</span></button>
+            ${stateHtml(p)}
+            <div class="pf-more"><button type="button" class="pf-dots" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}-m" aria-label="More actions for ${esc(p.name)}" title="More actions"><span class="ms">more_horiz</span></button>
               <div class="pf-menu" role="menu" id="${id}-m" hidden><button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit</button></div></div>
           </div>
         </div>
@@ -76,18 +71,17 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
   }
 
   function renderCount() {
-    const list = shown(), promos = promotions(), n = list.length * promos.length;
-    const active = list.reduce((sum, s) => sum + promos.filter((p) => switchable(p) && stateOf(s, p).active).length, 0);
-    $('ovCount').innerHTML = `${manyStores ? `<b>${list.length}</b> store${list.length === 1 ? '' : 's'} · ` : ''}<b>${n}</b> promotion${n === 1 ? '' : 's'} · <b>${active}</b> active`;
+    const promos = promotions(), n = promos.length, active = promos.filter((p) => switchable(p) && stateOf(p).active).length;
+    $('ovCount').innerHTML = `<b>${n}</b> promotion${n === 1 ? '' : 's'} · <b>${active}</b> active`;
   }
 
   /** The switches and the count as they are now, in the rows already drawn: focus and an open three-dots menu stay. */
   function drawStates() {
     for (const row of root.querySelectorAll('.pr')) {
       const b = row.querySelector('.pr-switch');
-      const s = stores().find((x) => x.id === row.dataset.store), p = promotions().find((x) => x.id === row.dataset.id);
-      if (!b || !s || !p) continue;
-      const st = stateOf(s, p), since = sinceText(st.since);
+      const p = promotions().find((x) => x.id === row.dataset.id);
+      if (!b || !p) continue;
+      const st = stateOf(p), since = sinceText(st.since);
       b.setAttribute('aria-checked', String(st.active));
       b.querySelector('.pr-stl').textContent = st.active ? 'Active' : 'Inactive';
       if (since) b.title = `Since ${since}`; else b.removeAttribute('title');
@@ -97,21 +91,9 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
 
   function render() {
     openMenu = null;
-    const list = shown(), promos = promotions();
-    if (manyStores) {
-      if (O.store !== ALL && !list.length) { O.store = ALL; render(); return; } // the store picked was deleted
-      $('ovStore').innerHTML = `<option value="${ALL}">All stores</option>${stores().map((s) => `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.storeCode)}</option>`).join('')}`;
-      $('ovStore').value = O.store;
-    }
+    const promos = promotions();
     renderCount();
-    if (!list.length) $('ovList').innerHTML = '<span class="hint">No stores yet. Add one under Manage templates, in Settings.</span>';
-    else if (!promos.length) $('ovList').innerHTML = '<span class="hint">No promotions yet.</span>';
-    else {
-      $('ovList').innerHTML = list.map((s) => `<section class="ov-store"${manyStores ? ` aria-label="${esc(s.name)}"` : ' aria-labelledby="pageTitle"'}>
-        ${manyStores ? `<h2 class="sect">${esc(s.name)} · ${esc(s.storeCode)}</h2>` : ''}
-        <div class="pf-own">${promos.map((p) => rowHtml(s, p)).join('')}</div>
-      </section>`).join('');
-    }
+    $('ovList').innerHTML = promos.length ? `<div class="pf-own">${promos.map(rowHtml).join('')}</div>` : '<span class="hint">No promotions yet.</span>';
   }
 
   // ── messages ─────────────────────────────────────────────────────────
@@ -127,22 +109,22 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
 
   // ── Active / Inactive ────────────────────────────────────────────────
 
-  const rowOf = (storeId, id) => root.querySelector(`.pr[data-store="${CSS.escape(storeId)}"][data-id="${CSS.escape(id)}"]`);
+  const rowOf = (id) => root.querySelector(`.pr[data-id="${CSS.escape(id)}"]`);
 
   /** Shown at once, saved, and put back with a message if the server refuses it. */
-  async function setState(storeId, id, active) {
-    const s = stores().find((x) => x.id === storeId), p = promotions().find((x) => x.id === id);
-    if (!s || !p || !switchable(p) || O.changing.has(keyOf(s, p))) return;
-    O.changing.set(keyOf(s, p), { active, since: null });
+  async function setState(id, active) {
+    const p = promotions().find((x) => x.id === id);
+    if (!p || !switchable(p) || O.changing.has(id)) return;
+    O.changing.set(id, { active, since: null });
     drawStates();
     try {
-      await onSetState(storeId, id, active);
+      await onSetState(id, active);
       showErr('');
       announce(`${p.name} marked ${active ? 'active' : 'inactive'}.`);
     } catch (e) {
       showErr(`${p.name} was not marked ${active ? 'active' : 'inactive'}. ${e.message || ''}`.trim());
     }
-    O.changing.delete(keyOf(s, p));
+    O.changing.delete(id);
     drawStates();
   }
 
@@ -169,17 +151,16 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
   root.addEventListener('keydown', (e) => { if (openMenu && e.key === 'Escape') { e.preventDefault(); closeMenu(true); } });
 
   root.addEventListener('click', (e) => {
-    if (e.target.closest('#ovManage')) { onEdit(null, null); return; }
+    if (e.target.closest('#ovManage')) { onEdit(null); return; }
     const row = e.target.closest('.pr');
     if (!row) return;
-    const { store, id } = row.dataset;
+    const { id } = row.dataset;
     const sw = e.target.closest('.pr-switch');
-    if (sw) { setState(store, id, sw.getAttribute('aria-checked') !== 'true'); return; }
+    if (sw) { setState(id, sw.getAttribute('aria-checked') !== 'true'); return; }
     const dots = e.target.closest('.pf-dots');
     if (dots) { toggleMenu(dots); return; }
-    if (e.target.closest('[data-act=edit]')) { closeMenu(false); onEdit(store, id); }
+    if (e.target.closest('[data-act=edit]')) { closeMenu(false); onEdit(id); }
   });
-  $('ovStore').onchange = (e) => { O.store = e.target.value; render(); };
 
   async function refresh() {
     try {
@@ -192,16 +173,14 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
     if (!openMenu) {
       const el = document.activeElement, row = el && el.closest && el.closest('#ovView .pr'), cls = row && ['pr-switch', 'pf-dots'].find((c) => el.classList.contains(c));
       render();
-      const again = cls && rowOf(row.dataset.store, row.dataset.id);
+      const again = cls && rowOf(row.dataset.id);
       if (again) again.querySelector(`.${cls}`).focus();
     }
   }
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && !root.hidden) refresh(); });
 
-  $('ovStore').hidden = !manyStores;
   return {
     get ready() { return O.ready; },
-    get store() { return O.store; },
     refresh,
     show() { render(); root.hidden = false; O.ready = true; },
     hide() { closeMenu(false); root.hidden = true; },

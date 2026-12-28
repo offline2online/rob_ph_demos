@@ -96,15 +96,15 @@ test("pharmacies: create, read, list, update, delete", async () => {
 
 test("promotions: create, read, list, update, delete", async () => {
   const { call } = setup();
-  const c = await call("POST", "/api/admin/promotions", { body: { name: "Morning", promoId: "Morning", templateId: "builtin-promotion-scenes" } });
+  const c = await call("POST", "/api/admin/promotions", { body: { name: "Evening", promoId: "Evening", templateId: "builtin-promotion-scenes" } });
   assert.equal(c.status, 201);
-  assert.equal(c.body.promoId, "morning", "promo ID lower-cased");
+  assert.equal(c.body.promoId, "evening", "promo ID lower-cased");
   const id = c.body.id;
-  assert.equal((await call("GET", `/api/admin/promotions/${id}`)).body.name, "Morning");
+  assert.equal((await call("GET", `/api/admin/promotions/${id}`)).body.name, "Evening");
   assert.equal((await call("GET", "/api/admin/promotions")).body.length, 1);
-  const u = await call("PUT", `/api/admin/promotions/${id}`, { body: { name: "Mornings", promoId: "morning" } });
+  const u = await call("PUT", `/api/admin/promotions/${id}`, { body: { name: "Evenings", promoId: "evening" } });
   assert.equal(u.status, 200);
-  assert.equal(u.body.promoId, "morning");
+  assert.equal(u.body.promoId, "evening");
   assert.equal(u.body.templateId, "builtin-promotion-scenes", "unsent fields kept");
   assert.equal((await call("POST", "/api/admin/promotions", { body: { name: "X", promoId: "x", templateId: "nope" } })).status, 400, "unknown template refused");
   assert.equal((await call("DELETE", `/api/admin/promotions/${id}`)).status, 200);
@@ -326,8 +326,12 @@ test("published config follows every change: rename, store code change, promotio
   assert.equal((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).status, 404, "old code unpublished");
   assert.equal((await call("GET", "/api/screens/VIC-MP-010", { auth: null })).status, 200);
 
-  await call("DELETE", `/api/admin/promotions/${morning.id}`);
-  assert.deepEqual((await call("GET", "/api/screens/VIC-MP-010", { auth: null })).body.promotions, {});
+  const lunch = (await call("POST", "/api/admin/promotions", { body: { name: "Lunch", promoId: "lunch", templateId: "builtin-promotion-scenes" } })).body;
+  const codes = async () => Object.keys((await call("GET", "/api/screens/VIC-MP-010", { auth: null })).body.promotions);
+  assert.deepEqual(await codes(), ["lunch", "morning"]);
+  assert.equal((await call("DELETE", `/api/admin/promotions/${lunch.id}`)).status, 200);
+  assert.equal((await call("DELETE", `/api/admin/promotions/${morning.id}`)).status, 409, "Morning is built in");
+  assert.deepEqual(await codes(), ["morning"]);
 });
 
 test("promotion schedule: no schedule by default; Annual keeps a start and end date and is published", async () => {
@@ -374,7 +378,8 @@ test("every write is audit-logged with who, what and which fields", async () => 
   await call("PATCH", `/api/admin/services/${s.id}`, { body: { label: "S2" } });
   await call("DELETE", `/api/admin/services/${s.id}`);
   await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { name: "M2" } });
-  await call("DELETE", `/api/admin/promotions/${morning.id}`);
+  const lunch = (await call("POST", "/api/admin/promotions", { body: { name: "Lunch", promoId: "lunch", templateId: "builtin-promotion-scenes" } })).body;
+  await call("DELETE", `/api/admin/promotions/${lunch.id}`);
   await call("DELETE", `/api/admin/pharmacies/${ph.id}`);
   // Refused writes are not logged.
   await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { auth: VIEWER, body: { name: "x" } });
@@ -384,7 +389,7 @@ test("every write is audit-logged with who, what and which fields", async () => 
   assert.deepEqual(actions, [
     "pharmacy:create", "promotion:create", "pharmacy:update", "pharmacy:update", "pharmacy:upload", "pharmacy:remove-media",
     "template:clone", "template:update", "template:upload", "template:remove-media", "template:delete",
-    "service:create", "service:update", "service:delete", "promotion:update", "promotion:delete", "pharmacy:delete",
+    "service:create", "service:update", "service:delete", "promotion:update", "promotion:create", "promotion:delete", "pharmacy:delete",
   ]);
   assert.ok(audit.every((a) => a.actorUid === "u-admin" && a.at), "actor and time on every entry");
   const rename = audit.find((a) => a.entity === "pharmacy" && a.action === "update" && a.changedFields.includes("name"));
@@ -783,7 +788,7 @@ test("Sales Promos: a built-in that can't be deleted or re-pointed; the sale tem
   // It can't be deleted.
   const del = await call("DELETE", `/api/admin/promotions/${sale.id}`);
   assert.equal(del.status, 409);
-  assert.match(del.body.error.message, /built-in promotion and can't be deleted/);
+  assert.match(del.body.error.message, /built-in template and can't be deleted/);
   // A pharmacy with no sale copy of its own publishes the master's; its own copy, once saved, wins.
   let pub = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
   assert.equal(pub.promotions.sale.template.kind, "sale");

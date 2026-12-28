@@ -10,6 +10,12 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a preview, its code
+  and **Copy URL** for its campaign URL, the playback duration to enter beside it. A card opens its master in the editor.
+  **New template** starts from a copy of any template or from a layout, under a code of its own, and works for every location
+  at once; **Duplicate** and **Delete** are under the three dots, and there is a search from the 13th template
+  (`admin/js/library.js`). `POST /api/admin/promotions` takes `from`, the promotion to copy; a copy of Sales Promos or a day
+  template plays that design under its own code.
 - **Business types: Pharmacy, Dentist and Medical centre.** Settings has a **Business type** per location (administrators
   only). It decides the location's master template, the services Add promotion offers and the wording (Pharmacy,
   Practice, Medical centre). 24 new library services (12 dental, 12 medical) and Morning, Afternoon, Closed and day template
@@ -38,6 +44,11 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **Head office no longer sees what is active.** For administrators the per-store On your screens, the Active / Inactive
+  states and switches, the Annual schedule setting, the Schedules section, and New / Delete promotion in the editor are gone:
+  Personalisation Hub decides what is active, and when. A store user, and an administrator's `?store=` link, still land on On
+  your screens. An Annual schedule already stored is kept and published as before; no screen acts on it.
+- **Morning, Afternoon and Closed can't be deleted**, like Sales Promos and the day templates (`409 builtin-promotion`).
 - **Seasonal is now six templates, each with its own code and campaign URL (REQUIREMENTS.md items 3, 9, 11 and 23).**
   Christmas (`christmas`), New Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`),
   Easter (`easter`) and Anzac Day (`anzac-day`), with the approved designs unchanged. Each plays whenever its URL is opened;

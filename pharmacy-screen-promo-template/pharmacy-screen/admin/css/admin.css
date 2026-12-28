@@ -104,12 +104,10 @@ button.text{border-color:transparent;background:none;color:var(--primary);paddin
 .meta-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:10px 12px;align-items:end}
 @container edcol (max-width:700px){.meta-row{grid-template-columns:minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.7fr)}}
 @container (max-width:480px){.meta-row{grid-template-columns:minmax(0,1fr)}}
-.mdpick{display:flex;gap:6px;min-width:0}.mdpick select:first-child{flex:0 0 72px}.mdpick select:last-child{flex:1;min-width:0}
 .tplpick{display:flex;gap:6px;min-width:0}.tplpick select{flex:1;min-width:0}.tplpick button{flex:none;white-space:nowrap}
 .pm-row{display:flex;gap:8px;align-items:center;min-width:0}
 .pm-row #pmUrl{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pm-row #pmErr{flex:1 1 0;min-width:0}
-.pm-row #pmDel{flex:none;white-space:nowrap}
 .tmeta{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;align-items:end;padding:0 16px 8px}
 .tmeta .acts{display:flex;gap:6px;flex-wrap:wrap}
 .lockmsg{display:flex;gap:8px;align-items:center;background:var(--primary-tint);border-radius:6px;padding:6px 10px;font-size:13px}
@@ -335,7 +333,7 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .devsum #sDevSum{font-weight:500;overflow-wrap:anywhere;min-width:0}
 .devsum .help{font-size:14px;color:var(--muted);cursor:help}
 
-/* ---- On your screens (js/overview.js): the page everyone lands on ----
+/* ---- On your screens (js/overview.js): the page a store user lands on ----
    Sized by the content frame, never the window (PH's left menu is 70 px collapsed, 256 px expanded): the layout changes
    by container query on the row (pr). Touch targets are at least 44 px. Explanations live in the info tooltip. */
 .titlebar{position:relative}
@@ -349,12 +347,8 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .ov-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap;margin-top:-8px}
 .ov-head .count{margin:0}
 .ov-acts{display:flex;gap:8px;flex-wrap:wrap;min-width:0}
-.ov-acts select{width:auto;min-width:min(220px,100%);max-width:100%;min-height:44px;border:1px solid var(--border);border-radius:6px;padding:0 10px;font:14px var(--ui);color:var(--text);background:var(--field)}
-.ov-acts select[hidden]{display:none}
 .ov-acts button{min-height:44px;padding:0 16px;font-weight:500;white-space:nowrap}
 .ov-list{display:grid;gap:24px;min-width:0}
-.ov-store{display:grid;gap:8px;min-width:0}
-.ov-store h2.sect{margin:0;justify-content:flex-start;overflow-wrap:anywhere}
 .pf-err{color:var(--err);background:rgba(255,77,79,.06);border:1px solid rgba(255,77,79,.35);border-radius:6px;padding:8px 12px}
 .pf-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .pf-more{position:relative;flex:none;display:flex}
@@ -363,7 +357,7 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-menu [role=menuitem]{border:0;background:none;justify-content:flex-start;min-height:44px;width:100%;padding:0 12px;white-space:nowrap;color:var(--text)}
 .pf-menu [role=menuitem]:hover:not([disabled]){background:var(--primary-tint);color:var(--primary)}
 .pf-menu [role=menuitem] .ms{font-size:18px}
-/* A promotion of one store: its name, its orientations, its state (the Active / Inactive switch, whose whole button is
+/* A promotion: its name, its orientations, its state (the Active / Inactive switch, whose whole button is
    the 44 px target, or what decides it instead) and the three dots, on one line; the orientations go under the name when
    the row is narrow. */
 .pf-own{border:1px solid var(--border);border-radius:8px;min-width:0}
@@ -387,6 +381,35 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pr-acts{grid-area:acts;display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}
 .pr-acts .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
 @container pr (max-width:420px){.pr-set{max-width:120px;font-size:13px}}
+
+/* ---- Templates (js/library.js): the page an administrator lands on ----
+   Cards in as many columns as the content frame holds. The preview is the screen's own 1920x1080 drawing, scaled to the
+   card. A menu or tooltip opens over the next card, so the cards themselves never clip. */
+.tl-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));gap:16px;min-width:0}
+.tl-find{position:relative;display:flex;align-items:center;flex:1 1 200px;min-width:0}
+.tl-find .ms{position:absolute;left:10px;color:var(--muted);pointer-events:none}
+.tl-find input{min-height:44px;padding-left:36px}
+.tl-card{position:relative;display:grid;grid-template-rows:auto 1fr;min-width:0;border:1px solid var(--border);border-radius:8px;background:var(--bg);cursor:pointer}
+.tl-card:hover{border-color:var(--primary)}
+.tl-stage{position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:7px 7px 0 0;background:var(--panel);border-bottom:1px solid var(--divider)}
+.tl-stage>*{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;pointer-events:none}
+.tl-none{display:grid;place-content:center;justify-items:center;gap:32px;color:var(--muted);font-size:96px;line-height:1.2;text-align:center}
+.tl-none .ms{font-size:240px}
+.tl-body{display:grid;align-content:start;min-width:0;padding:4px 4px 8px 12px}
+.tl-top{display:flex;align-items:center;gap:4px;min-width:0}
+.tl-top h2{flex:1;min-width:0;margin:0;font:inherit}
+.tl-name{display:block;width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tl-card .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
+.tl-card .pf-menu{min-width:180px}
+.tl-code{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:-6px;font:12px/20px ui-monospace,Menlo,Consolas,monospace;color:var(--muted)}
+.tl-url{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-right:8px;cursor:default}
+.tl-copy{min-height:44px;white-space:nowrap}
+.tl-url .pbdur .ms{font-size:16px}
+.tl-url .infowrap{position:static}
+.tl-url .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
+.tl-url .infotip{left:-4px;right:0;width:auto;max-width:none;bottom:calc(100% + 4px)}
+.tl-body .cpfield{width:calc(100% - 8px)}
+#tlNew .ms.help{font-size:14px}
 
 #typeDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
 #typeDlg::backdrop{background:rgba(0,0,0,.45)}

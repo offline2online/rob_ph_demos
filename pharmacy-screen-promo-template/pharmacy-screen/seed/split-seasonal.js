@@ -32,8 +32,9 @@ const sameData = (a, b) => JSON.stringify(canon(a)) === JSON.stringify(canon(b))
 /** The season id a template's copy was stored under. */
 const oldKey = (code) => (code === "new-years" ? "new-year" : code);
 const OLD_TEMPLATE = /^builtin-occasion-/;
-/** A promotion of the old kind: a season template under a code that is not that template's own. */
-const isSeasonal = (p) => OLD_TEMPLATE.test(p.templateId) && !(DAY_CODES.includes(p.promoId) && p.templateId === occasionTemplateId(p.promoId));
+/** A promotion of the old kind: a season template under a code that is not that template's own, and not a copy head
+ *  office made of one of the six (basedOn). */
+const isSeasonal = (p) => OLD_TEMPLATE.test(p.templateId) && !p.basedOn && !(DAY_CODES.includes(p.promoId) && p.templateId === occasionTemplateId(p.promoId));
 
 const timed = (b) => isObj(b) && b.dur !== undefined && b.dur !== null;
 

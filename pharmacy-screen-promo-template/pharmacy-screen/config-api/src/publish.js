@@ -71,10 +71,10 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt, schedul
   const detached = pharmacy.detached || {};
   const promos = {};
   for (const p of [...promotions].sort((a, b) => a.promoId.localeCompare(b.promoId))) {
-    // A day template plays only under its own code: the old Seasonal promotion, until the seed has split it
+    // A day template plays only under its own code, or the code of a copy head office made of it: the old Seasonal promotion, until the seed has split it
     // (../../seed/split-seasonal.js), is an unknown code to a screen, never one of the designs.
     const t = BUILTIN_BY_ID.get(p.templateId);
-    if (p.templateId.startsWith("builtin-occasion-") && !(t && t.occasion === p.promoId)) continue;
+    if (p.templateId.startsWith("builtin-occasion-") && !(t && t.occasion === p.promoId) && !p.basedOn) continue;
     promos[p.promoId] = {
       promoId: p.promoId,
       name: p.name,

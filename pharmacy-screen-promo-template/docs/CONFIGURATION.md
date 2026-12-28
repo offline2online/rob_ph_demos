@@ -215,7 +215,7 @@ Typed into the editor's link to open the **pharmacy view**: the editor locked to
 
 | Parameter | Meaning |
 |---|---|
-| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that pharmacy's On your screens, with the editor locked to that pharmacy behind Manage templates; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (On your screens for every store, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
+| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that pharmacy's On your screens, with the editor locked to that pharmacy behind Manage templates; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
 | `storeCode` | Same as `store`; `store` wins if both are set |
 
 Set by the identity provider when it sends a signer-in back to the editor (AWS, OIDC authorization code + PKCE);

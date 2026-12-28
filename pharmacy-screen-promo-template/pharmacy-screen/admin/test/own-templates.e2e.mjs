@@ -49,7 +49,7 @@ async function open(token = 'dev-store', { viewport = { width: 1280, height: 100
   await page.fill('#gateTokenIn', token);
   await page.click('#gateToken button[type=submit]');
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready);
-  await page.click('#ovManage');
+  if (await page.isVisible('#tlView')) { await page.click('#tlSet'); await page.waitForFunction(() => !!window.pharmacyAdmin.state.cur && !document.getElementById('settingsView').hidden); await page.click('#setBtn'); } else await page.click('#ovManage');
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur);
   if (pharmacy) {
     await page.selectOption('#pvSel', pharmacy);

@@ -16,8 +16,8 @@ let dev, browser;
 before(async () => { dev = await startDevServer({ quiet: true, phEmbed: true }); browser = await chromium.launch(); });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
 
-// An HQ Admin session lands on On your screens; unless told not to (editor: false), host() then opens the template
-// editor with Manage templates, as most of these tests are about the editor.
+// An HQ Admin session lands on Templates; unless told not to (editor: false), host() then opens the template editor
+// from its first card, as most of these tests are about the editor.
 async function host(query, { ready = true, editor = true } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
   const page = await ctx.newPage();
@@ -26,8 +26,8 @@ async function host(query, { ready = true, editor = true } = {}) {
   await page.goto(`${dev.hostBase}/__ph-host.html?${query}`);
   const frame = page.frames().find((f) => f !== page.mainFrame()) || (await page.waitForEvent('frameattached'));
   if (ready) await frame.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  if (ready && editor && (await frame.evaluate(() => window.pharmacyAdmin.view)) === 'overview' && query.startsWith('as=hq')) {
-    await frame.click('#ovManage');
+  if (ready && editor && (await frame.evaluate(() => window.pharmacyAdmin.view)) === 'library') {
+    await frame.click('.tl-name');
     await frame.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   }
   return { ctx, page, frame, requests };
@@ -37,12 +37,12 @@ const blocked = async (frame) => {
   return { title: await frame.$eval('#gateTitle', (e) => e.textContent), text: await frame.$eval('#gateBlockedTx', (e) => e.textContent), signIn: await frame.$eval('#gateFirebase', (e) => !e.hidden) };
 };
 
-test('HQ Admin: lands on On your screens with no sign-in prompt; Manage templates opens the editor with every pharmacy', async () => {
+test('HQ Admin: lands on Templates with no sign-in prompt; a card opens the editor, with every pharmacy in Promo preview', async () => {
   const { ctx, frame, requests } = await host('as=hq', { editor: false });
   assert.equal(await frame.$eval('#gate', (e) => e.hidden), true);
-  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'overview');
-  assert.equal(await frame.textContent('#pageTitle'), 'On your screens');
-  await frame.click('#ovManage');
+  assert.equal(await frame.evaluate(() => window.pharmacyAdmin.view), 'library');
+  assert.equal(await frame.textContent('#pageTitle'), 'Templates');
+  await frame.click('.tl-name');
   await frame.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
   assert.equal((await frame.$$eval('#storeSel option', (o) => o.length)), 5);
   assert.equal(await frame.$eval('#toolbar', (e) => e.hidden), false);
@@ -127,7 +127,7 @@ test('the session renews from the parent before it runs out, and ends when PH si
     const n = dev.sessions.size;
     await frame.evaluate(() => window.pharmacyAdmin.flush());
     // Any API call asks for a token; with a short-lived one that means asking the parent again.
-    await frame.evaluate(() => document.querySelector('#storeSel').dispatchEvent(new Event('change', { bubbles: true })));
+    await frame.evaluate(() => { const e = document.querySelector('#pvSel'); e.value = 'seed-pharmacy-vic-mp-001'; e.dispatchEvent(new Event('change', { bubbles: true })); });
     await page.waitForFunction((b) => window.phHost.posts > b, before, { timeout: 10000 });
     for (let i = 0; i < 100 && dev.sessions.size <= n; i++) await new Promise((r) => setTimeout(r, 50));
     assert.ok(dev.sessions.size > n, 'no new session was exchanged');

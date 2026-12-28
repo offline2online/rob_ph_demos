@@ -136,7 +136,7 @@ to the built-in of that kind.
 promotion's (`promo=sale`): drawn by the screen (`../js/render.js` →
 `renderSale`) from each pharmacy's `content[<promotion id>].sale`, which the
 API checks (`src/validate.js` → `saleValue`: brands 1-6, value 1-99, a real
-`endDate`, seconds 1-60). It is reserved for that promotion: another
+`endDate`, seconds 1-60). It is reserved for that promotion and copies of it: another
 promotion can't use it (400), and the Sales Promos promotion can't be deleted
 or have its promo ID or template changed (409 `builtin-promotion`). It can't
 be cloned (400). `sale` is in no master section (`src/inherit.js`), so a
@@ -150,9 +150,11 @@ screen draws it (`../js/render.js` → `OCCASIONS`, the standalone designs in
 `../js/occasions.js`, the Christmas photo and fonts self-hosted in `../css/`;
 the built-ins carry no html, css or backgrounds). Each is reserved for the
 promotion whose promo ID is its `occasion` (`BUILTIN_PROMOTIONS` in
-`src/builtins.js`): another promotion can't use it (400), and those six
+`src/builtins.js`) and for copies made with `from` (they carry `basedOn`):
+another promotion can't use it (400), and those six
 promotions, like Sales Promos, can't be deleted or have their promo ID or
-template changed (409 `builtin-promotion`). `builtin-occasion-fallback` is the
+template changed (409 `builtin-promotion`). Morning, Afternoon and Closed
+can't be deleted either (`PERMANENT_CODES`). `builtin-occasion-fallback` is the
 Fallback, what a screen shows when there is nothing to play: no promotion can
 use it. Its copy is published as `fallback` where the location's differs from
 the screen's default (`src/publish.js`). They can't be cloned (400: there is
@@ -240,7 +242,7 @@ code.
 | GET, PATCH, DELETE | `…/templates/{templateId}`; POST `…/duplicate` | store users (own pharmacy) and HQ: read / change / delete / copy one; `If-Match` with its version |
 | POST | `/api/admin/pharmacies/{id}/template-images` | store users (own pharmacy) and HQ: an image for such a template (raw PNG, JPEG or WebP body, at most 4 MB) → `201 {imageId, url, width, height}` |
 | PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove |
-| GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId}` |
+| GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId, master?}`, or `{name, promoId, from}` to start as a copy of promotion `from`: its design (one with HTML of its own is copied too), `master` and every business type's master (`service.js` → `copyOf`) |
 | GET, PATCH, PUT, DELETE | `/api/admin/promotions/{id}` | read / update / delete |
 | GET, POST | `/api/admin/templates` | list (built-ins first) / create a custom `{name, kind, html?, css?}` |
 | GET, PATCH, PUT, DELETE | `/api/admin/templates/{id}` | read / update / delete (custom only; delete falls back) |

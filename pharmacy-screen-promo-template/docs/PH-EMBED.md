@@ -52,7 +52,8 @@ says "Pharmacy not found" rather than opening the editor.
 Promotions" before 4 Dec 2026): set the CTA Name of the Retail Admin left-hand nav item that frames the editor (Company
 Settings → Retail Settings → CTA Settings → RETAIL ADMIN - LEFT HAND NAV MENU) to **On your screens**. The Experience
 URL does not change, and the editor works whatever the link is called. A store user lands on On your screens; **Manage
-templates** there opens the promotion editor. HQ Admin's **Pharmacy Promos** link is unchanged.
+templates** there opens the promotion editor. HQ Admin's **Pharmacy Promos** link is unchanged; it opens on **Templates**
+(every template, its campaign URL and Edit) since 28 Dec 2026.
 
 ## What the editor does with it
 
@@ -69,8 +70,8 @@ templates** there opens the promotion editor. HQ Admin's **Pharmacy Promos** lin
 
 | PH session | Editor role | May do |
 |---|---|---|
-| HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **On your screens** for every store, with a store drop-down; **Manage templates** opens everything else: all pharmacies, the master template, promotions, templates and Settings (**← On your screens** comes back). With `?store=<code>`, lands on that one pharmacy's, as the store sees it |
-| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | On your screens first: that store's promotions, each switched Active or Inactive. See that pharmacy only; edit its own copy of each promotion, choose which sections it manages itself, **Restore to default**. Nothing else: not the master, not another store, not pharmacy details, logo, tokens or Settings |
+| HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **Templates**: every template, with its campaign URL to copy, New template, Duplicate and Delete. A card opens the editor (the master templates and all pharmacies) and **Settings** the rest (**← Templates** comes back). With `?store=<code>`, lands on that one pharmacy's On your screens, as the store sees it |
+| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | On your screens first: that store's promotions, each switched Active or Inactive. See that pharmacy only; edit its own copy of each promotion, choose which sections it manages itself, **Restore to default**. Nothing else: not the Templates page (its API answers `403`), not the master, not another store, not pharmacy details, logo, tokens or Settings |
 | Anything else, no session, or opened outside PH | None | "Access denied" |
 
 A store code in the URL that is not the user's own store shows "Access denied"; the server would refuse it in any

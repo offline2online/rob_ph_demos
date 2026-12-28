@@ -12,7 +12,7 @@ schedules work. PH Core can take them over later behind the same contract, with 
 ## What it applies to
 
 A schedule belongs to one **location** and one **template** (`pharmacyId` + `templateId`). Today a template is any
-promotion an administrator adds with New promotion. Templates a location makes itself use the same contract with their
+promotion an administrator adds with New template. Templates a location makes itself use the same contract with their
 own ids once they exist.
 
 It never applies to **Sales Promos, Morning, Afternoon, Closed or the day templates (Christmas, New Year's, …)**. PH Core schedules

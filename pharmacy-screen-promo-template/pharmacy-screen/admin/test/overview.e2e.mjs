@@ -1,5 +1,5 @@
-// On your screens, the page everyone lands on (REQUIREMENTS.md item 47), end to end on the local dev server with its
-// seeded pharmacies: a store user's own promotions, an administrator's every store and store drop-down, the Active /
+// On your screens, the page a store user and an administrator's ?store= link land on (REQUIREMENTS.md item 47), end to
+// end on the local dev server with its seeded pharmacies: that store's own promotions, the Active /
 // Inactive switch, Edit and the way back, the site root with ?store=, that nothing about logging or brand campaigns is
 // left, and the layout in the Personalisation Hub content frame.
 //
@@ -55,7 +55,7 @@ async function open({ token = 'dev-store', viewport = { width: 1210, height: 100
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
   return { ctx, page, errors, calls };
 }
-const row = (page, name, store = '') => page.locator(`.ov-store${store ? `[aria-label="${store}"]` : ''} .pr`, { has: page.locator('.pr-name', { hasText: name }) });
+const row = (page, name) => page.locator('.pr', { has: page.locator('.pr-name', { hasText: name }) });
 const names = (page) => page.$$eval('.pr .pr-name span:last-child', (b) => b.map((x) => x.textContent));
 const view = (page) => page.evaluate(() => window.pharmacyAdmin.view);
 const inEditor = (page) => page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
@@ -80,8 +80,6 @@ test('a store user lands on On your screens: only their own promotions, with ori
   assert.equal(await page.title(), 'On your screens');
   assert.deepEqual(await names(page), PROMOS);
   assert.equal(await page.textContent('#ovCount'), '10 promotions · 3 active');
-  assert.equal(await page.isHidden('#ovStore'), true, 'no store drop-down');
-  assert.equal(await page.locator('.ov-store h2').count(), 0);
   for (const name of PROMOS) assert.match(await row(page, name).locator('.pr-or').textContent(), /Portrait and landscape/, name);
   for (const name of ['Sales Promos', 'Morning', 'Afternoon']) {
     assert.equal(await row(page, name).locator('[role=switch]').getAttribute('aria-checked'), 'true', name);
@@ -104,50 +102,6 @@ test('a store user lands on On your screens: only their own promotions, with ori
   await ctx.close();
 });
 
-test('an administrator lands on every store; the drop-down picks one, and stays picked after editing', async () => {
-  const { ctx, page, errors } = await open({ token: 'dev-admin' });
-  const all = await stores();
-  assert.equal(await view(page), 'overview');
-  assert.equal(await page.textContent('#ovCount'), `${all.length} stores · ${all.length * 10} promotions · ${all.length * 3} active`);
-  assert.deepEqual(await page.$$eval('.ov-store h2', (h) => h.map((x) => x.textContent)), all.map((s) => `${s.name} · ${s.storeCode}`));
-  assert.deepEqual(await page.$$eval('#ovStore option', (o) => o.map((x) => x.textContent)), ['All stores', ...all.map((s) => `${s.name} · ${s.storeCode}`)]);
-  assert.equal(await page.inputValue('#ovStore'), 'all');
-
-  const og = all.find((s) => s.storeCode === STORE);
-  await page.selectOption('#ovStore', og.id);
-  assert.deepEqual(await page.$$eval('.ov-store h2', (h) => h.map((x) => x.textContent)), [`${og.name} · ${STORE}`]);
-  assert.deepEqual(await names(page), PROMOS);
-  assert.equal(await page.textContent('#ovCount'), '1 store · 10 promotions · 3 active');
-
-  // Edit opens that store on that promotion; back keeps the store.
-  await edit(row(page, 'Afternoon'));
-  await inEditor(page);
-  assert.equal(await page.textContent('#pageTitle'), 'Pharmacy Screen Template');
-  assert.deepEqual(await page.evaluate(() => [window.pharmacyAdmin.state.cur.storeCode, window.pharmacyAdmin.state.dpTab]), [STORE, await promoId('Afternoon')]);
-  await back(page);
-  assert.equal(await page.inputValue('#ovStore'), og.id);
-
-  // All stores again, then Edit another store's promotion while the editor holds the first, left on Settings.
-  await page.click('#ovManage');
-  await inEditor(page);
-  await page.click('#setBtn');
-  await back(page);
-  await page.selectOption('#ovStore', 'all');
-  const other = all.find((s) => s.storeCode !== STORE);
-  await edit(row(page, 'Closed', other.name));
-  await page.waitForFunction((c) => window.pharmacyAdmin.state.cur.storeCode === c, other.storeCode);
-  await page.waitForFunction((id) => window.pharmacyAdmin.state.dpTab === id, await promoId('Closed'));
-  assert.equal(await page.isVisible('#contentView'), true, 'on the promotions, not Settings');
-
-  // A store that cannot be loaded: back on the overview, never the editor on the store it held before.
-  await back(page);
-  await page.route(`**/api/admin/pharmacies/${og.id}`, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"internal","message":"Something went wrong"}}' }));
-  await edit(row(page, 'Morning', og.name));
-  await page.waitForFunction(() => window.pharmacyAdmin.view === 'overview');
-  assert.deepEqual(errors, []);
-  await ctx.close();
-});
-
 for (const delay of [0, 150]) test(`the switch: Inactive is saved, holds after a reload, and shows in the editor and to the administrator; a refused change is put back${delay ? ` (every answer ${delay} ms late)` : ''}`, async () => {
   const id = await promoId('Morning');
   const { ctx, page, errors } = await open({ delay });
@@ -162,23 +116,23 @@ for (const delay of [0, 150]) test(`the switch: Inactive is saved, holds after a
   if (await page.isVisible('#gateTokenIn')) { await page.fill('#gateTokenIn', 'dev-store'); await page.click('#gateToken button[type=submit]'); await page.waitForFunction(() => window.pharmacyAdmin.ready); }
   assert.equal(await row(page, 'Morning').locator('.pr-stl').textContent(), 'Inactive', 'after a reload');
 
-  // The administrator sees it, and only at that store.
-  const hq = await open({ token: 'dev-admin', delay });
+  // The administrator's link to that store shows it.
+  const hq = await open({ token: 'dev-admin', delay, path: `/admin/?store=${STORE}` });
   const og = (await stores()).find((s) => s.storeCode === STORE);
-  assert.equal(await row(hq.page, 'Morning', og.name).locator('.pr-stl').textContent(), 'Inactive');
+  assert.equal(await row(hq.page, 'Morning').locator('.pr-stl').textContent(), 'Inactive');
   assert.equal(await hq.page.locator('.pr-stl', { hasText: 'Inactive' }).count(), 1);
   // Switched on in the editor: the overview follows on the way back.
-  await edit(row(hq.page, 'Morning', og.name));
+  await edit(row(hq.page, 'Morning'));
   await inEditor(hq.page);
   assert.equal(await hq.page.getAttribute('#pmActive', 'aria-checked'), 'false');
   await hq.page.click('#pmActive');
   await waitState(STORE, id, true);
   await back(hq.page);
-  await shows(row(hq.page, 'Morning', og.name), 'Active');
+  await shows(row(hq.page, 'Morning'), 'Active');
   // ... and the other way: switched off on the overview, the editor already open on it follows.
-  await row(hq.page, 'Morning', og.name).locator('[role=switch]').click();
+  await row(hq.page, 'Morning').locator('[role=switch]').click();
   await waitState(STORE, id, false);
-  await edit(row(hq.page, 'Morning', og.name));
+  await edit(row(hq.page, 'Morning'));
   await hq.page.waitForFunction(() => document.getElementById('pmActive').getAttribute('aria-checked') === 'false');
   await hq.ctx.close();
 
@@ -275,7 +229,7 @@ test('Sales Promos has no SKU, RRP or category inputs; the ones stored before ar
 test('Settings shows the Transaction API only while a sale still waits for it; sending the last one closes it', async () => {
   const TX = 'txn-ingest-editor-token-9876WXYZ';
   const { ctx, page, errors } = await open({ token: 'dev-admin' });
-  await page.click('#ovManage');
+  await page.click('.tl-name');
   await inEditor(page);
   const settings = async () => {
     const answered = page.waitForResponse((r) => r.url().endsWith('/api/admin/settings/transaction-api'));
@@ -341,7 +295,6 @@ test('the site root with ?store= (the PH Experience URL) keeps its query through
     assert.equal(u.pathname + u.search, '/admin/?store=VIC-MP-004', token);
     assert.equal(await view(page), 'overview', token);
     assert.deepEqual(await names(page), PROMOS, token);
-    assert.equal(await page.isHidden('#ovStore'), true, token);
     assert.equal(await page.isHidden('#app'), true, `${token}: the editor stays closed`);
     await page.click('#ovManage');
     await inEditor(page);
@@ -372,7 +325,7 @@ test('the site root with ?store= (the PH Experience URL) keeps its query through
 for (const width of [1210, 1024, 768, 698, 390]) {
   test(`layout at ${width}px: nothing clipped, overlapping or scrolling sideways; touch targets at least 44px`, async () => {
     for (const token of ['dev-store', 'dev-admin']) {
-      const { ctx, page, errors } = await open({ token, viewport: { width, height: 900 } });
+      const { ctx, page, errors } = await open({ token, viewport: { width, height: 900 }, path: `/admin/?store=${STORE}` });
       const r = await page.evaluate(() => {
         const rect = (e) => e.getBoundingClientRect();
         const overlap = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
@@ -384,7 +337,7 @@ for (const width of [1210, 1024, 768, 698, 390]) {
           const n = c.querySelector('.pr-name span:last-child');
           if (n.scrollWidth > n.clientWidth + 1) problems.push(`"${n.textContent}" is clipped`);
         }
-        for (const b of document.querySelectorAll('.pr button:not([role=menuitem]), #ovManage, #ovStore:not([hidden])')) if (rect(b).height < 44 || rect(b).width < 44) problems.push(`${b.className || b.id} is ${rect(b).width}x${rect(b).height}`);
+        for (const b of document.querySelectorAll('.pr button:not([role=menuitem]), #ovManage')) if (rect(b).height < 44 || rect(b).width < 44) problems.push(`${b.className || b.id} is ${rect(b).width}x${rect(b).height}`);
         return { overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth, problems };
       });
       assert.ok(r.overflow <= 0, `${token}: the page scrolls sideways by ${r.overflow}px`);

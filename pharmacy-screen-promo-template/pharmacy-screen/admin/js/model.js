@@ -9,7 +9,7 @@
 // and maps them to the shape the shared render engine (../js/render.js) takes, so the live preview draws
 // exactly what a screen draws.
 
-import { saleCopy, saleSeconds, saleDatePassed as saleDatePassedOn, defaultContent, occasionCopy, OCCASION_IDS, FALLBACK_OCCASION, DEFAULT_HTML, footerConfig, beatSeconds, defaultHeadlineSeconds, sceneSeconds, fmtMonthDay, occasionOf, LANDSCAPE_INTRO, LANDSCAPE_CLOSE } from '../../js/render.js';
+import { saleCopy, saleSeconds, saleDatePassed as saleDatePassedOn, defaultContent, occasionCopy, OCCASION_IDS, FALLBACK_OCCASION, DEFAULT_HTML, footerConfig, beatSeconds, defaultHeadlineSeconds, sceneSeconds, occasionOf, LANDSCAPE_INTRO, LANDSCAPE_CLOSE } from '../../js/render.js';
 import { storeDate, storeNow, parseOpeningHours, weeklyRows } from '../../js/hours.js';
 import { DATA_TOKENS, isSettableToken, tokensIn, cleanTokens } from '../../js/tokens.js';
 
@@ -26,6 +26,9 @@ export const DAY_CODES = OCCASION_IDS.filter((id) => id !== FALLBACK_OCCASION);
 export const RESERVED_CODES = ['local-promo'];
 /** Whether promotion `p` is built in: its code and design are fixed and it can't be deleted. */
 export const isBuiltInPromotion = (p) => !!p && (p.promoId === SALE_PROMO_ID ? p.templateId === BUILTIN_SALE : DAY_CODES.includes(p.promoId) && p.templateId === occasionTemplateId(p.promoId));
+/** Whether head office can delete it: not the ones every installation has (config-api/src/builtins.js PERMANENT_CODES). */
+export const PERMANENT_CODES = [SALE_PROMO_ID, 'morning', 'afternoon', 'closed', ...DAY_CODES];
+export const canDeletePromotion = (p) => !!p && !PERMANENT_CODES.includes(p.promoId);
 const RENDER_BUILTIN = { [BUILTIN_SCENES]: 't_scenes', [BUILTIN_HOURS]: 't_hours', [BUILTIN_SALE]: 't_sale', ...Object.fromEntries(OCCASION_IDS.map((id) => [occasionTemplateId(id), 't_occ_' + id])) };
 
 /** 'scenes', 'hours', 'occasion' or 'sale' for a template kind. */
@@ -433,36 +436,21 @@ export function previewDataLabel({ live = null, master = false, hasDevice = fals
   return { live: false, label: 'Sample opening hours', tip: `${sample}${how} Each screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the promotion plays.` };
 }
 
-// A promotion's schedule. "No schedule" is the default (Personalisation Hub Core decides when it plays); "Annual" adds a
-// start and an end date (month and day, inclusive) that repeat every year. A record without one has no schedule.
-export const SCHEDULE_TYPES = [{ id: 'none', name: 'No schedule' }, { id: 'annual', name: 'Annual' }];
-const MONTH_DAY = /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
-export function scheduleOf(p) {
-  const s = p && p.schedule;
-  return s && s.type === 'annual' && MONTH_DAY.test(s.from) && MONTH_DAY.test(s.to) ? { type: 'annual', from: s.from, to: s.to } : { type: 'none' };
-}
-/** The dates a promotion switched to Annual starts with: today to the last day of the year. */
-export function defaultAnnual(now = new Date()) {
-  return { type: 'annual', from: String(now.getMonth() + 1).padStart(2, '0') + '-' + String(now.getDate()).padStart(2, '0'), to: '12-31' };
-}
 // A location's own schedules (js/schedules.js) are for any promotion but the standard ones, which Personalisation
 // Hub Core schedules (config-api/src/schedules/contract.js canHaveSchedules refuses them too).
 const STANDARD_PROMO_IDS = ['sale', 'morning', 'afternoon', 'closed'];
 export const canHaveSchedules = (p) => !!p && !STANDARD_PROMO_IDS.includes(p.promoId) && !occasionOfTemplate(p.templateId);
-export const scheduleText = (s) => {
-  const x = scheduleOf({ schedule: s });
-  return x.type === 'annual' ? `Every year, ${fmtMonthDay(x.from)}${x.to !== x.from ? ' to ' + fmtMonthDay(x.to) : ''}` : 'No schedule';
-};
+/** A code suggested from a name: "Mother's Day" -> mothers-day. */
+export const slug = (v) => String(v || '').toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 
-export const slug = (v) => String(v || '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
-
-/** '' or why this promo ID can't be used (the config API checks the same, and uniqueness, on save). */
-export function promoIdError(id, promotions, selfId) {
-  if (!id) return 'Add a promo ID.';
-  if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(id)) return 'Use lower-case letters, digits and hyphens.';
-  if (RESERVED_CODES.includes(id)) return `Promo ID ${id} is reserved. Choose another.`;
-  const other = (promotions || []).find((p) => p.id !== selfId && p.promoId === id);
-  return other ? `Promo ID ${id} is already used by another promotion.` : '';
+/** '' or why a new template can't have this code (the config API checks the same on save). */
+export function codeError(code, promotions) {
+  if (!code) return 'Add a code.';
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(code)) return 'Use only lower-case letters, digits and hyphens, with no spaces.';
+  if (code.length > 40) return 'Use at most 40 characters.';
+  if (RESERVED_CODES.includes(code)) return `Code ${code} is reserved. Choose another.`;
+  const other = (promotions || []).find((p) => p.promoId === code);
+  return other ? `Code ${code} is already used by ${other.name}. Choose another.` : '';
 }
 
 export const normStoreCode = (v) => String(v || '').toUpperCase().replace(/\s+/g, '');
@@ -546,7 +534,7 @@ export const saleDatePassed = (content, today = storeToday()) => saleDatePassedO
  *  the last scene finishes before the player moves on. */
 export const playbackSeconds = (total) => Math.ceil(Math.round(((+total || 0) + 1) * 1000) / 1000);
 /** The setup tooltip beside "Playback duration". */
-export const playbackHelp = (n) => `To run this promotion, open the campaign's Creative tab, turn on Experience URL and paste this URL in. Set the playback duration to ${n} seconds, which is one second longer than the promotion so the last scene finishes. Then save and activate the campaign to put it live.`;
+export const playbackHelp = (n, what = 'promotion') => `To run this ${what}, open the campaign's Creative tab, turn on Experience URL and paste this URL in. Set the playback duration to ${n} seconds, which is one second longer than the ${what} so the last scene finishes. Then save and activate the campaign to put it live.`;
 /** Scene durations are 1-60 seconds; anything else falls back to the default. */
 export const clampDur = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(60, n)) : undefined; };
 

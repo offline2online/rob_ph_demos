@@ -221,10 +221,11 @@ test('an admin edit in the editor reaches a running screen at its next config po
   await admin.fill('#gateTokenIn', 'dev-admin');
   await admin.click('#gateToken button[type=submit]');
   await admin.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
-  // An administrator lands on On your screens; Manage templates opens the template editor.
-  assert.equal(await admin.evaluate(() => window.pharmacyAdmin.view), 'overview');
-  await admin.click('#ovManage');
-  await admin.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
+  // An administrator lands on Templates; Settings, then Back to editing, is the editor on the first location.
+  assert.equal(await admin.evaluate(() => window.pharmacyAdmin.view), 'library');
+  await admin.click('#tlSet');
+  await admin.waitForFunction(() => !!window.pharmacyAdmin.state.cur && !document.getElementById('settingsView').hidden, null, { timeout: 20000 });
+  await admin.click('#setBtn');
   assert.match(await admin.$eval('#storeSel', (e) => e.selectedOptions[0].textContent), /VIC-MP-001/);
   await admin.click('#dpTabs button:has-text("Morning")'); // the editor opens on Sales Promos, the first tab
   // The seeded pharmacies inherit the master template, so the edit is made there and reaches every screen.

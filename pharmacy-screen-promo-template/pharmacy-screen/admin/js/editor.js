@@ -9,6 +9,7 @@ import { signIn, showBlocked, hideGate } from './auth.js';
 import { createClient } from './api.js';
 import { createSaveQueue } from './save-queue.js';
 import { createOverview } from './overview.js';
+import { createLibrary } from './library.js';
 import { rt, pt, bindRichText, bindPlainText, tokenWording } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import * as M from './model.js';
@@ -354,7 +355,7 @@ function renderDp() {
   const bf = S.cur ? `${S.cur.id}|${S.dpTab}` : '';
   if (bf !== barFor) { barFor = bf; barState = null; lastKey = ''; }
   const B = $('dpBody');
-  if (!S.promotions.length) { B.innerHTML = '<span class="hint">No promotions yet. Add one with New promotion.</span>'; return; }
+  if (!S.promotions.length) { B.innerHTML = '<span class="hint">No templates yet. Add one on the Templates page.</span>'; return; }
   const s = S.cur, d = content();
   if (isHours()) {
     // Each headline is a scene with its own seconds on screen (headlineDurs[i]; blank: the default).
@@ -604,16 +605,15 @@ const MASTER_ID = '__master';
 const masterId = (type) => (type === M.PHARMACY ? MASTER_ID : `${MASTER_ID}:${type}`);
 const isMasterId = (id) => id === MASTER_ID || S.types.some((x) => masterId(x.id) === id);
 const masterName = (x) => (x.id === M.PHARMACY ? 'Master template' : `Master template · ${x.name}`);
+const masterRecord = (type) => ({ id: '', isMaster: true, businessType: type.id, name: masterName(type), storeCode: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: masterContent(type) });
 /** Open a master template: the promotions' masters for its business type, previewed with the default branding. */
 async function selectMaster(id = MASTER_ID) {
   const type = S.types.find((x) => masterId(x.id) === id) || { id: M.PHARMACY };
   await Save.flush();
   const src = S.pharmacies.find((x) => M.typeIdOf(x) === M.PHARMACY);
   if (!S.masterSrc && src && S.promotions.some((p) => !p.master)) S.masterSrc = await api.getPharmacy(src.id);
-  S.cur = { id: '', isMaster: true, businessType: type.id, name: masterName(type), storeCode: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null,
-    content: masterContent(type) };
+  S.cur = masterRecord(type);
   S.note = null;
-  pref.set('pharmacy', masterId(type.id));
   renderStoreSel(); loadStore();
 }
 
@@ -637,38 +637,6 @@ function showMasterChrome(on) {
   if (!on) return;
   $('masterHelp').title = say('Every pharmacy, including each new one, uses these promotions by default. A pharmacy can manage any section separately, and keeps its own name, logo and colours.');
   $('masterTx').textContent = say('Default content for every pharmacy');
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-/** A day and month picker for one end of a promotion's Annual schedule ("MM-DD"). */
-function monthDayPick(id, label, md) {
-  const [m, d] = md.split('-').map(Number);
-  return `<label class="f"><span>${label}</span><span class="mdpick"><select id="${id}d" aria-label="${label}: day">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${i + 1 === d ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
-    <select id="${id}m" aria-label="${label}: month">${MONTHS.map((x, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>${x}</option>`).join('')}</select></span></label>`;
-}
-const readMonthDay = (id) => { const m = +$(id + 'm').value, d = Math.min(+$(id + 'd').value, DAYS_IN[m - 1]); return String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); };
-
-// A promotion's Schedule: No schedule (the default) or Annual, which shows a start and an end date that repeat every
-// year. Drawn into #npSched (New promotion) and #pmSched (the selected promotion), with ids prefixed np / pm.
-const SCHEDULE_HELP = 'When this promotion runs. No schedule (the default): it plays whenever Personalisation Hub Core plays its promo ID. Annual: from the start date to the end date every year, inclusive; the dates are saved with the promotion and go out in its screen config.';
-function scheduleFields(prefix, s) {
-  const x = M.scheduleOf({ schedule: s }), annual = x.type === 'annual';
-  return `<label class="f"><span>Schedule <span class="ms help" title="${esc(SCHEDULE_HELP)}">info</span></span><select id="${prefix}Sch" aria-label="Schedule">${M.SCHEDULE_TYPES.map((t) => `<option value="${t.id}" ${t.id === x.type ? 'selected' : ''}>${t.name}</option>`).join('')}</select></label>`
-    + (annual ? monthDayPick(prefix + 'From', 'Starts', x.from) + monthDayPick(prefix + 'To', 'Ends', x.to) : '');
-}
-const readSchedule = (prefix) => ($(prefix + 'Sch').value === 'annual' ? { type: 'annual', from: readMonthDay(prefix + 'From'), to: readMonthDay(prefix + 'To') } : { type: 'none' });
-function drawSchedule(prefix, s, onChange) {
-  const el = $(prefix + 'Sched');
-  el.innerHTML = scheduleFields(prefix, s);
-  el.onchange = (e) => {
-    if (e.target.id === prefix + 'Sch') {
-      // Switching to Annual shows its dates (today to 31 Dec until changed); back to No schedule hides them.
-      el.innerHTML = scheduleFields(prefix, e.target.value === 'annual' ? M.defaultAnnual() : null);
-      $(prefix + 'Sch').focus();
-    }
-    if (onChange) onChange(readSchedule(prefix));
-  };
 }
 
 /**
@@ -791,12 +759,15 @@ function renderSale(B, d) {
 // ───────────────────────── promotions (shared) ─────────────────────────
 
 function selectPromo(id) {
-  S.dpTab = id; $('newPromo').hidden = true; S.note = null; renderDp();
+  S.dpTab = id; S.note = null; renderDp();
   scene = 0; elapsed = 0; renderUrl(); renderJson(); lastKey = '';
 }
 $('dpTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) selectPromo(b.dataset.dp); };
 function renderPromoTabs() {
   $('dpTabs').innerHTML = S.promotions.map((x) => `<button role="tab" data-dp="${esc(x.id)}" aria-selected="${x.id === S.dpTab}" title="promo=${esc(x.promoId)}"><span class="ms" style="font-size:16px">${isHours(x.id) ? 'schedule' : isOcc(x.id) ? 'celebration' : isSale(x.id) ? 'sell' : 'campaign'}</span>${esc(x.name)}</button>`).join('');
+  // A tab can change width after it is drawn, when its fonts come in: the selected one is brought back into view then too.
+  tabSizes.disconnect();
+  for (const el of [$('dpTabs'), ...$('dpTabs').children]) tabSizes.observe(el);
   tabsActiveIntoView();
 }
 
@@ -824,32 +795,35 @@ const tabsStep = (dir) => { const el = $('dpTabs'); el.scrollBy({ left: dir * Ma
 $('dpPrev').onclick = () => tabsStep(-1);
 $('dpNext').onclick = () => tabsStep(1);
 $('dpTabs').addEventListener('scroll', tabsSync, { passive: true });
-new ResizeObserver(tabsActiveIntoView).observe($('dpTabs'));
-// The template drop-down: built-ins and custom templates. The sale and day templates are their own built-in promotions'
-// (the config API refuses them for any other), and the Fallback is no promotion's.
+const tabSizes = new ResizeObserver(tabsActiveIntoView);
+tabSizes.observe($('dpTabs'));
+// The Design drop-down: built-ins and custom ones. The sale's and the day templates' designs are not offered (the config
+// API refuses to switch to them); a copy of one of those keeps the design it was copied with, so it shows that alone.
+const fixedDesign = (t) => !!t && (t.kind === 'occasion' || t.kind === 'sale');
 function tplOptions(sel) {
-  const g = (lab, arr) => (arr.length ? `<optgroup label="${lab}">${arr.map((t) => `<option value="${esc(t.id)}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>` : '');
-  return g('Built-in', S.templates.filter((t) => t.builtIn && t.kind !== 'occasion' && t.kind !== 'sale')) + g('Custom', S.templates.filter((t) => !t.builtIn));
+  const opt = (t) => `<option value="${esc(t.id)}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`;
+  const now = S.templates.find((t) => t.id === sel);
+  if (fixedDesign(now)) return opt(now);
+  const g = (lab, arr) => (arr.length ? `<optgroup label="${lab}">${arr.map(opt).join('')}</optgroup>` : '');
+  return g('Built-in', S.templates.filter((t) => t.builtIn && !fixedDesign(t))) + g('Custom', S.templates.filter((t) => !t.builtIn));
 }
-let pmArm = false;
 function renderPromoMeta() {
   renderActiveSwitch();
   renderSchedules();
   const x = promo();
-  // Pharmacy view: the grey promotion section (name, promo ID, template, promo= line) is not shown: it is shared by every
-  // location. Built-ins (Sales Promos, Christmas, New Year's, …) have no settings in either view: their name, promo ID and
-  // template are fixed, and they can't be deleted (the config API refuses both).
+  // Pharmacy view: the grey section (template name, code, design, promo= line) is not shown: it is shared by every
+  // location. Sales Promos and the day templates have none in either view: their name, code and design are fixed.
+  // Making, duplicating and deleting a template is on the Templates page (js/library.js).
   $('promoMeta').hidden = !x || !!S.lock || M.isBuiltInPromotion(x);
   if (!x) return;
   $('pmName').value = x.name; $('pmToken').value = x.promoId; $('pmTpl').innerHTML = tplOptions(x.templateId);
-  $('pmName').readOnly = $('pmTpl').disabled = !!S.lock;
-  drawSchedule('pm', x.schedule, (sch) => { if (S.lock) return; const p = promo(); p.schedule = sch; savePromotion(p); });
-  $('pmUrl').textContent = 'promo=' + x.promoId; $('pmErr').hidden = true; $('pmDel').hidden = !!S.lock || S.promotions.length < 2;
-  pmArm = false; $('pmDelTx').textContent = 'Delete promotion';
+  const fixed = fixedDesign(tmpl(x.templateId));
+  $('pmName').readOnly = !!S.lock; $('pmTpl').disabled = !!S.lock || fixed; $('pmHtml').hidden = fixed; // no HTML of its own
+  $('pmUrl').textContent = 'promo=' + x.promoId; $('pmErr').hidden = true;
 }
 // ───────────────────────── Active / Inactive (this pharmacy) ─────────────────────────
-// The switch above the promotion's settings, on a saved pharmacy (not the master template, which has no screens) in
-// both views, for Sales Promos, Morning, Afternoon and their clones only (M.hasActiveSwitch: Closed and the
+// Pharmacy view only (Personalisation Hub Core decides what is active, so head office's editor has none): the switch above
+// the content, for Sales Promos, Morning, Afternoon and their clones only (M.hasActiveSwitch: Closed and the
 // day templates promote nothing). Same state, same endpoint as the switch on On your screens' rows
 // (REQUIREMENTS.md item 37).
 
@@ -868,7 +842,7 @@ function savePromotionState(phId, promotionId, active) {
 }
 
 function renderActiveSwitch() {
-  const x = promo(), show = !!x && !!S.cur && !S.cur.isMaster && !!S.cur.id && M.hasActiveSwitch(x, S.templates);
+  const x = promo(), show = !!S.lock && !!x && !!S.cur && !!S.cur.id && M.hasActiveSwitch(x, S.templates);
   $('pmState').hidden = !show;
   if (!show) return;
   const st = M.promotionState(S.cur, x), since = M.sinceText(st.since);
@@ -880,7 +854,7 @@ function renderActiveSwitch() {
 
 $('pmActive').onclick = async () => {
   const x = promo(), ph = S.cur;
-  if (!x || !ph || ph.isMaster || !ph.id || !M.hasActiveSwitch(x, S.templates)) return;
+  if (!S.lock || !x || !ph || !ph.id || !M.hasActiveSwitch(x, S.templates)) return;
   const was = M.promotionState(ph, x), active = !was.active;
   // Shown at once; put back if the server refuses it.
   const keep = ph.promotionStates;
@@ -896,16 +870,16 @@ $('pmActive').onclick = async () => {
 };
 
 // ───────────────────────── Schedules (this pharmacy) ─────────────────────────
-// js/schedules.js draws the section, for a saved pharmacy and any promotion but the standard ones.
+// js/schedules.js draws the section, in the pharmacy view only, for any promotion but the standard ones.
 
 let schedules = null, me = null;
 function scheduleInfo() {
   const x = promo(), ph = S.cur;
-  if (!x || !ph || ph.isMaster || !ph.id || !M.canHaveSchedules(x)) return null;
+  if (!S.lock || !x || !ph || !ph.id || !M.canHaveSchedules(x)) return null;
   const live = liveFor(ph);
   let store = null;
   try { store = previewModel().store; } catch (e) { /* no preview: the list still shows, without its state */ }
-  return { pharmacyId: ph.id, templateId: x.id, name: x.name, admin: !!me && me.admin === true && !S.lock, store, sampleHours: !live,
+  return { pharmacyId: ph.id, templateId: x.id, name: x.name, admin: !!me && me.admin === true, store, sampleHours: !live,
     // Only a promotion with an Active switch can be off here; any other is on whenever its campaign is.
     activated: !M.hasActiveSwitch(x, S.templates) || M.promotionState(ph, x).active };
 }
@@ -952,7 +926,7 @@ async function reloadPromotions() {
 function savePromotion(p) {
   Save.later(`promo:${p.id}`, `promo:${p.id}`, async () => {
     try {
-      const res = await api.updatePromotion(p.id, { name: p.name, promoId: p.promoId, templateId: p.templateId, schedule: M.scheduleOf(p) }, p.version);
+      const res = await api.updatePromotion(p.id, { name: p.name, promoId: p.promoId, templateId: p.templateId }, p.version);
       p.version = res.version;
       showPmErr('');
     } catch (e) {
@@ -974,39 +948,6 @@ $('pmTpl').onchange = (e) => {
   scene = 0; elapsed = 0; ver++; renderDp(); renderJson();
 };
 $('pmName').oninput = (e) => { if (S.lock) return; const p = promo(); p.name = e.target.value || 'Untitled'; savePromotion(p); renderPromoTabs(); lastKey = ''; };
-$('pmDel').onclick = async () => {
-  if (S.lock) return;
-  if (!pmArm) { pmArm = true; $('pmDelTx').textContent = 'Click again to delete for all locations'; setTimeout(() => { pmArm = false; $('pmDelTx').textContent = 'Delete promotion'; }, 4000); return; }
-  const p = promo();
-  await Save.flush();
-  try {
-    await Save.queue(`promo:${p.id}`, () => api.deletePromotion(p.id, p.version));
-    S.promotions = S.promotions.filter((x) => x.id !== p.id);
-    selectPromo(S.promotions[0] && S.promotions[0].id);
-  } catch (e) { showPmErr(e.message); }
-};
-let npTouched = false;
-$('newPromoBtn').onclick = () => { if (S.lock) return; $('npType').innerHTML = tplOptions(M.BUILTIN_SCENES); $('newPromo').hidden = false; $('npName').value = ''; $('npToken').value = ''; $('npErr').hidden = true; drawSchedule('np', null); npTouched = false; $('npName').focus(); };
-$('npCancel').onclick = () => { $('newPromo').hidden = true; };
-$('npName').oninput = (e) => { if (!npTouched) $('npToken').value = M.slug(e.target.value); };
-$('npToken').oninput = () => { npTouched = true; };
-$('npCreate').onclick = async () => {
-  if (S.lock) return;
-  const name = $('npName').value.trim(), t = M.slug($('npToken').value);
-  const er = name ? M.promoIdError(t, S.promotions) : 'Add a name.';
-  const show = (m) => { $('npErr').textContent = m; $('npErr').hidden = !m; };
-  show(er); if (er) return;
-  $('npCreate').disabled = true;
-  try {
-    const schedule = readSchedule('np');
-    const rec = await Save.queue('promo:new', () => api.createPromotion({ name, promoId: t, templateId: $('npType').value, ...(schedule.type === 'annual' ? { schedule } : {}) }));
-    S.promotions.push(rec);
-    $('newPromo').hidden = true;
-    selectPromo(rec.id);
-  } catch (e) { show(e.message); }
-  finally { $('npCreate').disabled = false; }
-};
-
 // ───────────────────────── templates (Edit HTML modal) ─────────────────────────
 
 let tmArm = false;
@@ -1726,7 +1667,7 @@ $('resetBtn').onclick = async () => {
 $('setBtn').onclick = () => {
   const on = $('settingsView').hidden;
   $('settingsView').hidden = !on; $('contentView').hidden = on; $('toolbar').classList.toggle('inSettings', on);
-  $('setBtn').setAttribute('aria-pressed', on); $('setTx').textContent = on ? 'Back to promotions' : 'Settings';
+  $('setBtn').setAttribute('aria-pressed', on); $('setTx').textContent = on ? 'Back to editing' : 'Settings';
   $('setBtn').firstChild.textContent = on ? 'arrow_back' : 'settings';
   if (on) { if (!S.lock) { loadPhApi(); loadTxApi(); } if (!S.cur.isMaster) renderTokens(); }
   // Settings works on pharmacies, never the master template: show the first pharmacy there.
@@ -1903,22 +1844,11 @@ async function main() {
     S.lock = lock;
     applyLock();
     hideGate();
-    openOverview([mine.id]);
+    openOverview(mine.id);
     return;
   }
   hideGate();
-  openOverview();
-}
-
-/** The template editor's first pharmacy, as it has always opened: the pharmacy or master template last picked, else
- *  the first pharmacy. */
-async function loadEditor() {
-  const want = pref.get('pharmacy');
-  const first = S.pharmacies.find((p) => p.id === want) || S.pharmacies[0];
-  if (isMasterId(want)) await selectMaster(want);
-  else if (first) await selectPharmacy(first.id);
-  else { S.cur = newDraft(); renderStoreSel(); loadStore(); }
-  startPreview();
+  openLibrary();
 }
 
 let previewStarted = false;
@@ -1931,39 +1861,132 @@ function startPreview() {
   try { document.fonts.ready.then(() => { lastKey = ''; }); document.fonts.addEventListener('loadingdone', () => { lastKey = ''; }); } catch (e) {}
 }
 
-// ───────────────────────── On your screens ─────────────────────────
-// js/overview.js draws the page everyone lands on; here it is switched with the editor. A store user, and an
-// administrator's ?store= link, see the one store the editor is locked to; an administrator sees every store. The editor
-// loads the first time it is opened (Manage templates, or Edit on a row), and ← On your screens comes back.
-
-let overview = null;
 const tabIcon = (p) => (isHours(p.id) ? 'schedule' : isOcc(p.id) ? 'celebration' : isSale(p.id) ? 'sell' : 'campaign');
 
-function openOverview(only = null) {
+/** Leave the editor for the page it was opened from: true once unsaved work is dealt with. */
+async function leaveEditor() {
+  if (!(await ownLeave())) return false;
+  if (own) own.reset();
+  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
+  return true;
+}
+/** The title bar of the editor, or (`page`: {title, tip}) of the page it is opened from. */
+function titleBar(page) {
+  document.title = $('pageTitle').textContent = page ? page.title : S.lock ? 'Display Promotions' : 'Pharmacy Screen Template';
+  if (page) { $('ovTip').textContent = page.tip; $('ovInfo').firstElementChild.setAttribute('aria-label', `About ${page.title}`); }
+  $('ovInfo').hidden = !page; $('ovBack').hidden = !!page; $('app').hidden = !!page;
+}
+
+// ───────────────────────── Templates ─────────────────────────
+// js/library.js draws the page an administrator lands on (REQUIREMENTS.md item 51). A card opens that template's master
+// here, and ← Templates comes back; the business type and location are picked in the editor (Promo preview).
+
+let library = null, editing = null; // editing: the template the editor was opened on
+const LIBRARY_PAGE = { title: 'Templates', tip: 'Every template, ready to use as a campaign in Personalisation Hub. Each has one URL, the same for every location, and shows that location\'s own branding. Personalisation Hub decides which template plays, and when.' };
+
+/** What a template's card draws and lasts, from each business type's master. */
+function masterPlay(p, type) {
+  const ph = { ...M.previewPharmacy(masterRecord(type)), storeCode: 'NEW', businessLabel: type.label };
+  const cfg = M.renderConfig({ pharmacies: [ph], promotions: S.promotions, templates: S.templates });
+  const store = storeModel(M.campaignForPreview(null, 'NEW', ph.name), cfg);
+  return { store, play: resolvePromotion(cfg, store, p.promoId) };
+}
+const pharmacyType = () => M.typeOf(S.types, null);
+/** One campaign plays at every location, so it lasts as long as the longest business type's. */
+const masterSeconds = (p) => M.playbackSeconds(Math.max(...(S.types.length ? S.types : [pharmacyType()]).map((type) => sequence(masterPlay(p, type).play).reduce((a, s) => a + s.t, 0))));
+
+function openLibrary() {
+  $('ovBack').lastElementChild.textContent = LIBRARY_PAGE.title;
+  $('promoSect').textContent = 'Templates';
+  library = createLibrary({
+    templates: () => S.promotions,
+    // The designs with editable HTML, and any made from them that no template uses.
+    layouts: () => S.templates.filter((t) => !fixedDesign(t) && (t.builtIn || !S.promotions.some((p) => p.templateId === t.id))),
+    previewOf: (p) => masterPlay(p, pharmacyType()),
+    secondsOf: masterSeconds,
+    urlOf: (p) => M.templateUrl(screenPage(), p.promoId),
+    iconOf: tabIcon,
+    onLoad: async () => {
+      await Save.flush();
+      const [pharmacies, promotions, templates] = await Promise.all([api.listPharmacies(), api.listPromotions(), api.listTemplates()]);
+      return () => { S.pharmacies = pharmacies; S.templates = templates; S.promotions = M.orderPromotions(promotions); };
+    },
+    onCreate: async ({ name, code, from, layout }) => {
+      const body = from ? { from } : { templateId: layout, master: M.newContentFor({ templateId: layout }, M.baseOfTemplate(S.templates, layout)) };
+      const rec = await api.createPromotion({ name, promoId: code, ...body });
+      // A copy of a template with HTML of its own came with a design of its own.
+      if (!S.templates.some((t) => t.id === rec.templateId)) S.templates = await api.listTemplates();
+      S.promotions = M.orderPromotions([...S.promotions, rec]);
+      return rec;
+    },
+    onDelete: async (p) => {
+      await api.deletePromotion(p.id, p.version);
+      S.promotions = S.promotions.filter((x) => x.id !== p.id);
+    },
+    onEdit: (id) => editTemplate(id).catch(Save.fail),
+    onSettings: () => openSettings().catch(Save.fail),
+    copyText,
+  });
+  showLibrary();
+}
+function showLibrary(focusId) {
+  titleBar(LIBRARY_PAGE);
+  scrollTo(0, 0);
+  library.show(focusId);
+}
+/** The editor, on the master of template `id`. */
+async function editTemplate(id) {
+  library.hide(); titleBar(null);
+  editing = id;
+  if (!$('settingsView').hidden) $('setBtn').click();
+  S.dpTab = id;
+  try { await selectMaster(); } catch (e) { showLibrary(id); throw e; }
+  selectPromo(id);
+  startPreview();
+  scrollTo(0, 0);
+}
+/** Settings, on the location last picked. */
+async function openSettings() {
+  library.hide(); titleBar(null);
+  editing = null;
+  const at = S.pharmacies.find((p) => p.id === pref.get('pharmacy')) || S.pharmacies[0];
+  if (at) await selectPharmacy(at.id); else { S.cur = newDraft(); renderStoreSel(); loadStore(); }
+  if ($('settingsView').hidden) $('setBtn').click();
+  startPreview();
+  scrollTo(0, 0);
+}
+
+// ───────────────────────── On your screens ─────────────────────────
+// js/overview.js draws the page a store user, and an administrator's ?store= link, land on: the one store the editor is
+// locked to. The editor loads the first time it is opened (Manage templates, or Edit on a row), and ← On your screens
+// comes back.
+
+let overview = null;
+const OVERVIEW_PAGE = { title: 'On your screens', tip: "The promotions set up for your screens. Switch one to Active while you are running it, and Inactive when you stop. Closed, Christmas, New Year's and the other day templates have no switch. Personalisation Hub decides which promotion plays, and when." };
+
+function openOverview(storeId) {
   overview = createOverview({
-    stores: () => (only ? S.pharmacies.filter((p) => only.includes(p.id)) : S.pharmacies),
-    manyStores: !only,
+    store: () => S.pharmacies.find((p) => p.id === storeId),
     promotions: () => S.promotions,
     templates: () => S.templates,
     iconOf: tabIcon,
     onLoad: reloadStates,
-    onSetState: async (storeId, promotionId, active) => {
+    onSetState: async (promotionId, active) => {
       const rec = await savePromotionState(storeId, promotionId, active);
       if ($('ovView').hidden) renderActiveSwitch(); // Edit was chosen while this was being saved
       return rec;
     },
-    onEdit: (storeId, promotionId) => openEditor(storeId, promotionId).catch(Save.fail),
+    onEdit: (promotionId) => openEditor(storeId, promotionId).catch(Save.fail),
   });
   showOverview();
 }
 
-/** The stores as they are now on the server: their switches and names, stores added or deleted elsewhere. An answer
+/** The store as it is now on the server: its switches and name. An answer
  *  older than what this page saved meanwhile is ignored; the editor's open copy keeps its own content and version, so an
  *  edit in progress is never touched. */
 async function reloadStates() {
   await Save.flush();
   const fresh = await api.listPharmacies();
-  if (!S.lock) S.pharmacies = S.pharmacies.filter((p) => (S.cur && S.cur.id === p.id) || fresh.some((r) => r.id === p.id));
   for (const rec of fresh) {
     const row = S.pharmacies.find((p) => p.id === rec.id);
     if (!row) { S.pharmacies.push(rec); continue; }
@@ -1977,38 +2000,26 @@ async function reloadStates() {
 }
 
 function showOverview() {
-  $('app').hidden = true;
-  document.title = $('pageTitle').textContent = 'On your screens';
-  $('ovInfo').hidden = false; $('ovBack').hidden = true;
+  titleBar(OVERVIEW_PAGE);
   overview.show();
   scrollTo(0, 0);
 }
 
-/** The editor, on a store's promotion (Edit) or as it was last (Manage templates). */
+/** The pharmacy view, on one of the store's promotions (Edit) or as it was last (Manage templates). */
 async function openEditor(storeId, promotionId) {
-  overview.hide();
-  document.title = $('pageTitle').textContent = S.lock ? 'Display Promotions' : 'Pharmacy Screen Template';
-  $('ovInfo').hidden = true; $('ovBack').hidden = false;
-  $('app').hidden = false;
-  if (storeId ? !S.cur || S.cur.id !== storeId : !S.cur) {
-    const one = storeId || (S.lock && S.pharmacies.find((p) => p.storeCode === S.lock).id);
-    try {
-      if (one) { await selectPharmacy(one); startPreview(); } else await loadEditor();
-    } catch (e) { showOverview(); throw e; } // never the editor on another store than the one asked for
+  overview.hide(); titleBar(null);
+  if (!S.cur) {
+    try { await selectPharmacy(storeId); startPreview(); } catch (e) { showOverview(); throw e; }
   }
-  if (promotionId && S.promotions.some((p) => p.id === promotionId)) {
-    if ($('contentView').hidden) $('setBtn').click(); // left on Settings
-    selectPromo(promotionId);
-  }
+  if (promotionId && S.promotions.some((p) => p.id === promotionId)) selectPromo(promotionId);
   renderActiveSwitch(); // it may have changed on the overview
   requestAnimationFrame(() => { fit(); lastKey = ''; });
   scrollTo(0, 0);
 }
 
 $('ovBack').onclick = async () => {
-  if (!(await ownLeave())) return;
-  if (own) own.reset();
-  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
+  if (!(await leaveEditor())) return;
+  if (library) { showLibrary(editing); if (!editing) $('tlSet').focus(); await library.refresh(); return; }
   showOverview();
   $('ovManage').focus();
   await overview.refresh();
@@ -2016,14 +2027,14 @@ $('ovBack').onclick = async () => {
 
 /** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
  *  hidden: the Promo preview drop-down, Settings (other pharmacies, details, tokens, branding, the PH API), the
- *  master template, creating or deleting promotions, every scene timing (hideTimings), the ${Suburb} hint, the
+ *  master template, every scene timing (hideTimings), the ${Suburb} hint, the
  *  remote config, and Copy experience URL with the playback duration. "Restore to default"
  *  replaces "shared by all pharmacies" (renderRestore), and Add promotion stops at 3 slots (maxSlots). Every write
  *  handler checks S.lock as well. */
 function applyLock() {
   document.title = $('pageTitle').textContent = 'Display Promotions';
   $('toolbar').hidden = true; // Promo preview, the lock pill and Settings
-  for (const id of ['newPromoBtn', 'newPromo', 'settingsView']) $(id).hidden = true;
+  $('settingsView').hidden = true;
   // Administrator-only page furniture: the ${Suburb} hint, the remote config, and Copy experience URL with the
   // playback duration and its tooltip (the campaign is set up by an administrator in the full editor).
   for (const id of ['dpHint', 'cfgBox', 'cpRow', 'dlBtn', 'dlMsg']) $(id).hidden = true;
@@ -2031,9 +2042,9 @@ function applyLock() {
 
 // Hook for the editor's end-to-end tests.
 window.pharmacyAdmin = {
-  // Ready once the overview it opens on is drawn.
-  get ready() { return !!(overview && overview.ready); },
-  get view() { return overview && !$('ovView').hidden ? 'overview' : 'editor'; },
+  // Ready once the page it opens on is drawn.
+  get ready() { return !!((overview && overview.ready) || (library && library.ready)); },
+  get view() { return !$('tlView').hidden ? 'library' : !$('ovView').hidden ? 'overview' : 'editor'; },
   state: S, flush: () => Save.flush(), pending: () => Save.pending(),
 };
 

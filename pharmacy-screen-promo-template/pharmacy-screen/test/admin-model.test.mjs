@@ -70,9 +70,11 @@ test('campaignForPreview re-points a looked-up record at the pharmacy, keeping i
 
 test('validation mirrors the config API: promo IDs and store codes, unique', () => {
   assert.equal(M.slug(' Late Night! Offers '), 'late-night-offers');
-  assert.equal(M.promoIdError('', promotions), 'Add a promo ID.');
-  assert.match(M.promoIdError('closed', promotions, 'p-m'), /already used/);
-  assert.equal(M.promoIdError('closed', promotions, 'p-c'), '');
+  assert.deepEqual(["Mother's Day", 'New Year’s', '  '].map(M.slug), ['mothers-day', 'new-years', '']);
+  assert.equal(M.codeError('', promotions), 'Add a code.');
+  assert.match(M.codeError('closed', promotions), /already used by Closed/);
+  assert.match(M.codeError('two words', promotions), /no spaces/);
+  assert.match(M.codeError('a'.repeat(41), promotions), /40/);
   const phs = [{ id: 'a', storeCode: 'VIC-MP-001' }];
   assert.equal(M.normStoreCode(' vic mp 2 '), 'VICMP2');
   assert.match(M.storeCodeError('VIC-MP-001', phs, 'b'), /already used/);
@@ -162,11 +164,11 @@ test('day templates: six built-in promotions, each with its own code, default co
 
 test('codes and URLs: reserved codes are refused; one URL per template, with no orientation', async () => {
   const { createRequire } = await import('node:module');
-  const { RESERVED_CODES, DAY_CODES } = createRequire(import.meta.url)('../config-api/src/builtins.js');
-  assert.deepEqual([M.RESERVED_CODES, M.DAY_CODES], [[...RESERVED_CODES], [...DAY_CODES]], 'the config API\'s lists');
-  assert.match(M.promoIdError('local-promo', []), /reserved/);
-  assert.match(M.promoIdError('Christmas!', []), /lower-case/);
-  assert.equal(M.promoIdError('winter-sale', []), '');
+  const { RESERVED_CODES, DAY_CODES, PERMANENT_CODES } = createRequire(import.meta.url)('../config-api/src/builtins.js');
+  assert.deepEqual([M.RESERVED_CODES, M.DAY_CODES, M.PERMANENT_CODES], [[...RESERVED_CODES], [...DAY_CODES], [...PERMANENT_CODES]], 'the config API\'s lists');
+  assert.match(M.codeError('local-promo', []), /reserved/);
+  assert.match(M.codeError('Christmas!', []), /lower-case/);
+  assert.equal(M.codeError('winter-sale', []), '');
   assert.equal(M.templateUrl('https://x.example/pharmacy-screen.html', 'new-years'), 'https://x.example/pharmacy-screen.html?device=${UniqueDeviceID}&promo=new-years');
 });
 
@@ -275,16 +277,6 @@ test('pharmacy view: storeFromQuery reads ?store= or ?storeCode=, normalised lik
   assert.equal(M.storeFromQuery(''), null);
   assert.equal(M.storeFromQuery('?store='), null);
   assert.equal(M.storeFromQuery('?code=abc&state=x'), null);
-});
-
-test('schedule: No schedule by default; Annual keeps a start and an end date', () => {
-  assert.deepEqual(M.SCHEDULE_TYPES.map((t) => t.name), ['No schedule', 'Annual']);
-  assert.deepEqual(M.scheduleOf({}), { type: 'none' });
-  assert.deepEqual(M.scheduleOf({ schedule: { type: 'annual', from: '11-01', to: '01-15' } }), { type: 'annual', from: '11-01', to: '01-15' });
-  assert.deepEqual(M.scheduleOf({ schedule: { type: 'annual', from: '13-01', to: '01-15' } }), { type: 'none' }, 'a bad date is no schedule');
-  assert.deepEqual(M.defaultAnnual(new Date(2026, 2, 5)), { type: 'annual', from: '03-05', to: '12-31' });
-  assert.equal(M.scheduleText({ type: 'none' }), 'No schedule');
-  assert.equal(M.scheduleText({ type: 'annual', from: '11-01', to: '01-15' }), 'Every year, 1 Nov to 15 Jan');
 });
 
 test('master template preview: ${Suburb}, ${StoreName} and ${Phone} show as written; a pharmacy is unchanged', async () => {

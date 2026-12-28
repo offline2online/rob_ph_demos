@@ -157,12 +157,15 @@ the transition adds 0.65 s) and `footer` (`{custom: true, line1, line2}` only wh
 The config API refuses a bad value (400). `sale` belongs to no master section: a pharmacy's own copy, once saved,
 always wins, and the promotion's master supplies the copy of a pharmacy that has none (seeded: the Big Brand Sale).
 
-Admins can add more (Admin → New promotion). Which promotion plays when is scheduled in Personalisation Hub
+Admins can add more (Admin → Templates → New template or Duplicate). One made as a copy carries `basedOn`, the code of the
+template it was first copied from, set by the server only: it is what lets a copy of Sales Promos or a day template use that
+reserved design under its own code. The ten in the table can't be deleted (`409 builtin-promotion`). Which promotion plays when is scheduled in Personalisation Hub
 Core, not here. The **Fallback** (the pharmacy's brand colours, logo and name, "Thank you, ${Suburb}, for supporting your
 local pharmacy", exactly 7 s) has no promo ID: a screen shows it when a location's own schedules leave nothing to play. A
 promotion can carry a **Schedule**: No schedule (the default, nothing stored) or Annual, a start
 and an end date (`"MM-DD"`, inclusive) that repeat every year. The dates are saved with the promotion and published
-in its screen config (`schedule`) for scheduling; the screen itself still plays whatever promotion `promo=` names.
+in its screen config (`schedule`) for scheduling; the screen itself still plays whatever promotion `promo=` names. The
+editor no longer sets one (28 Dec 2026); the API still takes it.
 Any promotion other than the defaults can also have a location's own **schedules**, which the screen does follow:
 [SCHEDULE-CONTRACT.md](SCHEDULE-CONTRACT.md).
 
@@ -354,7 +357,7 @@ Tokens set by hand: a pharmacy's optional `"tokens": { "<token name>": "<text>" 
 blank values are dropped and the field is left out when none are set. The published screen config carries it
 as it is.
 
-Promotion: `{ "name", "promoId", "templateId", "schedule"?, "master"? }`, where `schedule` is `{ "type": "none" }`
+Promotion: `{ "name", "promoId", "templateId", "schedule"?, "master"?, "typeMasters"?, "basedOn"? }`, where `schedule` is `{ "type": "none" }`
 (the default; nothing is stored) or `{ "type": "annual", "from": "MM-DD", "to": "MM-DD" }`. Custom template: `{ "name", "kind", "basedOn", "html", "css",
 "backgrounds": { "portrait", "landscape" } }`. Service (library slot): `{ "label", "icon", "category",
 "headline", "accent", "line1", "line2", "offeredBy": [store codes] }`.

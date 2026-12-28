@@ -452,6 +452,9 @@ function normalisePromotion(input, stored = {}) {
     // createPromotion); the launch promotions don't carry it, so they stay Active.
     // Taken only from what the service passes as stored, never from a request body.
     ...(stored.startsInactive === true ? { startsInactive: true } : {}),
+    // The code of the template this one was copied from (service.js createPromotion `from`), never from a request body:
+    // it is what lets a copy of a built-in template play that design under its own code.
+    ...(stored.basedOn ? { basedOn: stored.basedOn } : {}),
   };
 }
 

@@ -53,7 +53,8 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   2. each location's edited copy, its seconds on screen included, becomes its own on the matching template (managed
      separately). Copy equal to its type's master, or still the default nobody edited, is inherited. An edited Fallback goes
      to `pharmacy.fallback`;
-  3. Seasonal is deleted. What a location stored under it stays on its record, unpublished.
+  3. Seasonal is deleted. What a location stored under it stays on its record, unpublished. A copy head office made of a day
+     template (`basedOn`) is not Seasonal and is left alone.
 
   Season dates, the Season pick and Activate on display are not carried. Copy still in the three-scene shape from before the
   standalone designs is converted (never edited, `fixtures/occasions-legacy.json`: the default copy), and seeded copy with no
