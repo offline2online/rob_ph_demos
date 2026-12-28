@@ -2,7 +2,7 @@
   {
     "id": 10063,
     "title": "PH Industry Enhancements",
-    "version": "1.9.54",
+    "version": "1.9.55",
     "folder": "ph-industry-enhancements",
     "live": {
       "matchesRepo": false,
@@ -121,8 +121,8 @@
         "cta.css": true,
         "simple-lead.php": true,
         "simple-model.php": true,
-        "industry-answers.php": true,
-        "industry-faq.php": true,
+        "industry-answers.php": false,
+        "industry-faq.php": false,
         "tour-assets-rmn.php": false,
         "tour-assets-std.php": false,
         "seo-hygiene.php": true,
@@ -201,8 +201,8 @@
       },
       {
         "name": "enhance.css",
-        "bytes": 28794,
-        "sha256": "e96bf970cc5901ad5cb284743b4375eb2882bc622093f5086e83c4532f74c0d1",
+        "bytes": 29932,
+        "sha256": "451fc3b2e04b50bb43e9759ab14b9e70258b2529d9b9f2c0d2079471ac4d7506",
         "liveBytes": 25334,
         "liveSha256": "3c5aee5d93b680a3fbbb1291dd49d16c460f604fd04c6c144a3f315138c7dbaa"
       },
@@ -245,13 +245,17 @@
       },
       {
         "name": "industry-answers.php",
-        "bytes": 31259,
-        "sha256": "613a612c35eeb487d5f61d00db00c6ad87d6ac79565797a98775e1697debb68d"
+        "bytes": 31690,
+        "sha256": "63690d1b602f35b91a49efb0a1fcdd6479f80546e3d1d47d3fb104e954d16bfe",
+        "liveBytes": 31259,
+        "liveSha256": "613a612c35eeb487d5f61d00db00c6ad87d6ac79565797a98775e1697debb68d"
       },
       {
         "name": "industry-faq.php",
-        "bytes": 63331,
-        "sha256": "c7365f6da6528b866ea66ce9f0fc3ae35bf34da3725ec30396cafec90a1e6ff6"
+        "bytes": 63606,
+        "sha256": "15c0afd21e3f301384dd63dc565c3d217034b4320addc8561b5c3922f60cee9e",
+        "liveBytes": 63331,
+        "liveSha256": "c7365f6da6528b866ea66ce9f0fc3ae35bf34da3725ec30396cafec90a1e6ff6"
       },
       {
         "name": "ld.php",
@@ -301,7 +305,7 @@
       {
         "name": "main.php",
         "bytes": 9839,
-        "sha256": "51b4269f5507cbe57cb76110e4e6736357ca8de55b7729ea7005a734b7687584",
+        "sha256": "c902c379389391b6cc218848b68af8af0e3fc8d62e506b1da8d5415f1467cdd2",
         "liveBytes": 9839,
         "liveSha256": "15f198001995f1b8671c560636e47cc697e2c33957b979a1b704f993afb83ff5"
       },
@@ -446,8 +450,8 @@
       },
       {
         "name": "answer-layouts.php",
-        "bytes": 29060,
-        "sha256": "3dafb592d118874fe87231304ca669daa448cfd69f7c69b8bb71717bf2914987",
+        "bytes": 29225,
+        "sha256": "da718164585a49e3ade02b4ddb7b4884d9a3630741fa4a8bb8da3e2da4387639",
         "liveBytes": 26215,
         "liveSha256": "c2b494f2e1c2cf296fc659bdd0f33cc2e6a6760a0c0ae5d3af28858fe094c707"
       }

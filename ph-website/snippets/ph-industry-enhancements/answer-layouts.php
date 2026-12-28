@@ -58,8 +58,11 @@ const ANS_ICONS = array(
 );
 /** The eyebrow, number and icon colour: the accent of the page the section is on. */
 const ANS_TONES = array( 'orange', 'pink', 'green', 'blue' );
-/** A page's own content width in px at desktop: 1160 (industry pages), 1216 (Run Your Own RMN), 1280 (the feature pages). */
-const ANS_WIDTHS = array( 1160, 1216, 1280 );
+/**
+ * A page's own content width in px at a 1440px window: 1160 (industry pages), 1216 (Run Your Own RMN), 1260 (the White Label page, whose
+ * content runs to 90px from the window's edges at any width) or 1280 (the feature pages). 1216 and 1260 also carry their page's H2 style.
+ */
+const ANS_WIDTHS = array( 1160, 1216, 1260, 1280 );
 /** The longest opening a tile shows, in characters of text; the first sentence is always shown whole. */
 const ANS_OPENING = 220;
 

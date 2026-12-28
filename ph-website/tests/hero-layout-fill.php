@@ -9,8 +9,10 @@
  * (ticket rNOqtnZaCZHwubKVORvu). An optional argument loads another copy of industry-answers.php (to prove the check catches the old one).
  */
 define( 'PH_IND_ANSWERS_TEST', true );
+define( 'ABSPATH', '/' );
 $snippet = $argv[1] ?? dirname( __DIR__ ) . '/snippets/ph-industry-enhancements/industry-answers.php';
 require_once $snippet;
+require_once dirname( __DIR__ ) . '/snippets/ph-industry-enhancements/answer-layouts.php';
 $all = require dirname( __DIR__ ) . '/snippets/ph-industry-enhancements/industry-faq.php';
 $esc = function ( $s ) {
 	return htmlspecialchars( (string) $s, ENT_QUOTES, 'UTF-8' );

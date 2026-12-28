@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { band, icons, php, splitBand, splitHtml, stepsHtml, tilesHtml } from '../tools/answer-layouts.mjs';
 import { page as reviewPage } from '../tools/build-answer-layouts-review.mjs';
 import { reviewHtml as signagePage } from '../tools/signage-answers-pages.mjs';
+import { filled, page as howToPage } from '../tools/build-how-to-steps-review.mjs';
 import { excuse, exitCode, LISTED } from './answer-layouts.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -47,9 +48,9 @@ eq(words(tiles), words(`E Questions "answered" What is it? ${LONG} What is it? S
 ok(!markdown(tiles).includes('Read the full answer') && !/^### *$/m.test(markdown(tiles)), 'the control adds nothing to the twin');
 ok(tiles.includes('Questions &quot;answered&quot;'), 'headings are escaped');
 
-const old = execFileSync('php', ['-r', `define('ABSPATH','/');require ${JSON.stringify(path.join(SNIP, 'industry-answers.php'))};$n='AngieSnippets\\\\PhIndustryEnhancements_10063\\\\';echo json_encode(array(($n.'ind_howto_html')('retail-media'),($n.'ind_answers')('retail-media')['howto']));`], { encoding: 'utf8' });
-const [oldList, howto] = JSON.parse(old);
-const steps = stepsHtml({ id: 'ph-ind-howto', hid: 'ph-ind-howto-h', heading: howto.q, steps: howto.steps.map(([a, b]) => [a + '.', b]) });
+const howto = JSON.parse(execFileSync('php', ['-r', `define('ABSPATH','/');require ${JSON.stringify(path.join(SNIP, 'industry-answers.php'))};echo json_encode(AngieSnippets\\PhIndustryEnhancements_10063\\ind_answers('retail-media')['howto']);`], { encoding: 'utf8' }));
+const oldList = `<h2>${howto.q}</h2><ol>${howto.steps.map(([a, b]) => `<li><strong>${a}.</strong> ${b}</li>`).join('')}</ol>`;
+const steps = stepsHtml({ hid: 'ph-ind-howto-h', heading: howto.q, steps: howto.steps.map(([a, b]) => [a + '.', b]) });
 eq(markdown(steps), markdown(oldList), 'the step tiles have the same twin as the plain list they replace');
 ok(steps.includes('<h2 class="ph-ans-h" id="ph-ind-howto-h">'), 'the anchor the HowTo JSON-LD links to can be kept');
 
@@ -79,13 +80,14 @@ const main = fs.readFileSync(path.join(SNIP, 'main.php'), 'utf8');
 ok(/require_once __DIR__ \. '\/answer-layouts\.php';/.test(main) && /ans_in\( get_post_meta\( get_queried_object_id\(\), '_elementor_data', true \) \)/.test(main), 'main.php loads the stylesheet for a page with a layout');
 ok(icons().length > 20 && icons().includes('help'), 'the icon set has its fallback');
 const files = JSON.parse(fs.readFileSync(path.join(root, 'snippets', 'MANIFEST.json'), 'utf8')).find((e) => e.id === 10063).files;
-for (const f of ['answer-layouts.php', 'enhance.css', 'main.php']) {
+for (const f of ['answer-layouts.php', 'enhance.css', 'industry-answers.php', 'industry-faq.php', 'main.php']) {
   const b = fs.readFileSync(path.join(SNIP, f)), m = files.find((x) => x.name === f);
   ok(m && m.bytes === b.length && m.sha256 === createHash('sha256').update(b).digest('hex'), 'MANIFEST.json lists ' + f + ' with its bytes and sha256');
 }
 
 /* 3. The review page; the README rule */
 eq(fs.readFileSync(path.join(root, 'review', 'answer-layouts.html'), 'utf8'), reviewPage(), 'review/answer-layouts.html is current (node ph-website/tools/build-answer-layouts-review.mjs)');
+eq(fs.readFileSync(path.join(root, 'review', 'how-to-steps.html'), 'utf8'), howToPage(), 'review/how-to-steps.html is current (node ph-website/tools/build-how-to-steps-review.mjs)');
 ok(/^## Questions in the top half of a page/m.test(fs.readFileSync(path.join(root, 'README.md'), 'utf8')), 'README has the rule');
 
 /* 5a. The check's own logic */
@@ -108,6 +110,10 @@ const PAGES = {
   '/faq/': doc('<div class="ph-faq-loop"><h3>In the FAQ?</h3></div><section class="ph-ai-facts"><h2>What should I know?</h2></section><h2 style="display:none">Hidden?</h2><h2>No question</h2>'),
   '/nocss/': '<!doctype html><head><link rel="stylesheet" href="/busy.css"></head><body><p>x</p></body>',
 };
+// The how-to steps where the three retail media pages show them (ticket u7ejVOHRq0KHR9sTPVck): in Elementor containers with their own width and padding.
+const HOW = { '/how-rmn/': 'run-your-own-rmn', '/how-retail/': 'retail-media', '/how-white/': 'white-label-retail-media-platform' };
+const mounts = filled();
+for (const [url, key] of Object.entries(HOW)) PAGES[url] = doc(`<style>body{margin:0}.kit>div[id]{max-width:1200px;padding:8px 24px 48px;margin:0 auto;box-sizing:border-box}</style><div class="kit">${mounts[key]}</div>`);
 const KIT = '<style>.kit h1,.kit h2,.kit h3{font:600 40px/1.2 Roboto,Arial;text-transform:capitalize;color:#181A1F;margin:0 0 20px}.kit p{margin:0 0 14px;font:400 18px/1.5 Arial;color:#181A1F}.kit a{font:500 18px Arial;text-transform:capitalize;color:#179BC2}.kit li{font-size:18px}</style>';
 let index = [];
 const server = http.createServer((q, r) => {
@@ -192,9 +198,35 @@ try {
   eq(parts.map((x) => x.row), ['table-row', 'table-row', 'block'], 'a table row is a card on a phone only');
   ok(parts.every((x) => x.inside && x.whole && x.tall) && parts[0].left === 80, 'text stays inside its card, the whole tile is the link, and the left edge is the feature pages\' 80px');
 
+  /* 4c. The three how-to sections: their page's left edge, H2 and columns at each width; the table in line with the cards */
+  const how = async (url, width) => {
+    const g = await browser.newPage({ viewport: { width, height: 900 } });
+    await g.goto(base + url, { waitUntil: 'load' });
+    const m = await g.evaluate(() => {
+      const left = (s) => { const e = document.querySelector(s); return e && Math.round(e.getBoundingClientRect().left); }, h = getComputedStyle(document.querySelector('#ph-ind-howto-h'));
+      const cards = [...document.querySelectorAll('.ph-ans-card')], frame = document.querySelector('.ph-ind-compare-scroll'), empty = document.querySelector('#ph-ind-compare');
+      const table = frame && [left('.ph-ind-compare-scroll'), left('#ph-ind-compare-h'), Math.round(frame.getBoundingClientRect().right - cards[cards.length - 1].getBoundingClientRect().right), getComputedStyle(document.querySelector('#ph-ind-compare-h')).fontSize === h.fontSize, frame.scrollWidth > frame.clientWidth];
+      return { at: [left('.ph-ans-eyebrow'), left('#ph-ind-howto-h'), left('.ph-ans-card')], h: [h.fontSize, h.fontWeight, h.color], cols: new Set(cards.map((c) => Math.round(c.getBoundingClientRect().left))).size, fit: cards.every((c) => c.scrollWidth <= c.clientWidth), scroll: document.documentElement.scrollWidth - innerWidth, table, empty: empty.getBoundingClientRect().height };
+    });
+    await g.close();
+    return m;
+  };
+  const INK = 'rgb(24, 26, 31)', NAVY = 'rgb(28, 37, 64)';
+  await Promise.all([
+    ['/how-rmn/', 1440, 112, ['40px', '600', INK], 5], ['/how-rmn/', 1100, 32, ['40px', '600', INK], 5], ['/how-rmn/', 1024, 32, ['34px', '600', INK], 2], ['/how-rmn/', 390, 16, ['28px', '600', INK], 1],
+    ['/how-retail/', 1440, 140, ['46px', '700', NAVY], 5], ['/how-retail/', 1024, 40, ['38px', '700', NAVY], 2], ['/how-retail/', 390, 20, ['30px', '700', NAVY], 1],
+    ['/how-white/', 1920, 90, ['40px', '600', INK], 5, false], ['/how-white/', 1440, 90, ['40px', '600', INK], 5, false], ['/how-white/', 1100, 90, ['40px', '600', INK], 2, false], ['/how-white/', 1024, 30, ['40px', '600', INK], 2, false], ['/how-white/', 390, 30, ['30px', '600', INK], 1, true],
+  ].map(async ([url, width, left, h, cols, scrolls]) => {
+    const m = await how(url, width);
+    eq([m.at, m.h, m.cols, m.fit, m.scroll], [[left, left, left], h, cols, true, 0], `${url} at ${width}px: left edge, heading, columns, nothing cut off, no sideways scroll`);
+    if (url === '/how-white/') eq([m.table, m.empty], [[left, left, 0, true, scrolls], 0], `${url} at ${width}px: the table has the cards' edges and the section heading, scrolls only in its own frame, and its old container takes no room`);
+  }));
+
   /* 5b. The check against the local site */
   index = ['/good/', '/low/', '/faq/'];
   const [good, bad, busy, gone, draft] = await Promise.all([cli(), cli('--pages', '/plain/,/text-only/,/good/'), cli('--pages', 'nocss'), cli('--pages', '/missing/,/plain/'), cli('--url', `draft=${base}/plain/`)]);
+  const steps3 = await cli('--pages', Object.keys(HOW).join(','));
+  ok(steps3.code === 0 && /3 pages, 0 with/.test(steps3.out) && (steps3.out.match(/steps layout/g) || []).length === 4, 'the three how-to sections pass, the table heading included: ' + steps3.out);
   ok(good.code === 0 && /3 pages, 0 with/.test(good.out) && ['split', 'tiles', 'steps'].every((k) => good.out.includes(k + ' layout')) && good.out.includes('designed section'), 'the three layouts, a designed section, the lower half and the FAQ pass: ' + good.out);
   ok(bad.code === 1 && /FAIL +\/plain\/\n.*"Is this plain\?" \(plain text in #ph-x\)/.test(bad.out) && /FAIL +\/text-only\/\n.*text-only section #lead/.test(bad.out) && /PASS +\/good\//.test(bad.out), 'plain and text-only questions fail, named: ' + bad.out);
   ok(busy.code === 2 && /COULD NOT CHECK/.test(busy.out), 'a rate-limited stylesheet is could-not-check: ' + busy.out);

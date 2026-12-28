@@ -30,6 +30,7 @@ function wp_json_encode( $v ) { return json_encode( $v ); }
 function angie_cs_get_snippet_asset_url( $f, $n ) { return 'http://x.test/' . $n; }
 function get_queried_object() { return new WP_Post(); }
 require dirname( __DIR__ ) . '/snippets/ph-industry-enhancements/operator.php';
+require_once dirname( __DIR__ ) . '/snippets/ph-industry-enhancements/answer-layouts.php';
 }
 
 namespace AngieSnippets\PhIndustryEnhancements_10063 {
