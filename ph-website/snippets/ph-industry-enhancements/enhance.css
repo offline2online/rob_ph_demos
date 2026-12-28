@@ -210,3 +210,41 @@
 .ph-ans .ph-ans-full[open] .ph-ans-more::after{margin-top:4px;transform:rotate(225deg)}
 @media (max-width:1024px){.ph-ans.ph-ans{padding:80px 0}.ph-ans.ph-ans .ph-ans-h{font-size:38px}.ph-ans .ph-ans-grid.ph-ans-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ph-ans .ph-ans-grid>.ph-ans-card:last-child:nth-child(odd){grid-column:1/-1}}
 @media (max-width:767px){.ph-ans.ph-ans{--ph-ans-pad:20px;padding:64px 0}.ph-ans.ph-ans .ph-ans-h{font-size:30px}.ph-ans .ph-ans-head{margin-bottom:36px}.ph-ans .ph-ans-row,.ph-ans .ph-ans-grid.ph-ans-grid{grid-template-columns:minmax(0,1fr)}.ph-ans .ph-ans-media{order:-1}.ph-ans .ph-ans-below{margin-top:36px}}
+/* The parts under or beside a question (answer-layouts.php, 1.9.54, ticket XB84WtQed68HSlhf2WU6): an icon list, link tiles and a table with
+   the look of .ph-ind-compare-t. */
+.ph-ans.ph-ans .ph-ans-points{gap:16px}
+.ph-ans.ph-ans .ph-ans-points .ph-ans-card{padding:20px}
+@media (min-width:1025px){.ph-ans.ph-ans .ph-ans-points{grid-template-columns:repeat(12,minmax(0,1fr))}.ph-ans.ph-ans .ph-ans-points .ph-ans-card{grid-column:span 4}.ph-ans.ph-ans .ph-ans-n7 .ph-ans-card:nth-child(-n+4),.ph-ans.ph-ans .ph-ans-n4 .ph-ans-card{grid-column:span 3}}
+.ph-ans .ph-ans-points .ph-ans-ic{flex:none}
+.ph-ans .ph-ans-points .ph-ans-card-h{margin-bottom:4px}
+.ph-ans.ph-ans-links .ph-ans-card{position:relative;transition:border-color .15s}
+.ph-ans.ph-ans-links .ph-ans-card:hover{border-color:var(--ph-ans-n)}
+.ph-ans.ph-ans .ph-ans-link{color:var(--ph-ans-c);text-decoration:none}
+.ph-ans .ph-ans-link::after{content:"";position:absolute;inset:0;border-radius:20px}
+.ph-ans .ph-ans-link:hover{text-decoration:underline;text-underline-offset:3px}
+.ph-ans .ph-ans-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre}
+.ph-ans .ph-ans-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px;margin-top:20px}
+.ph-ans .ph-ans-scroll{overflow-x:auto;border:1px solid rgba(127,135,155,.35);border-radius:8px;background:#FFFFFF}
+.ph-ans .ph-ans-scroll:focus-visible{outline:3px solid var(--ph-ans-n);outline-offset:2px}
+.ph-ans.ph-ans .ph-ans-table{width:100%;margin:0;border:0;border-collapse:collapse;font-size:16px;line-height:1.5}
+.ph-ans.ph-ans .ph-ans-table :is(th,td){padding:14px 16px;border:0;border-bottom:1px solid rgba(127,135,155,.25);background:#FFFFFF;color:#1C2540;font-size:16px;font-weight:400;line-height:1.5;text-align:left;text-transform:none;vertical-align:top}
+.ph-ans.ph-ans .ph-ans-table :is(th,td)+:is(th,td){border-left:1px solid rgba(127,135,155,.25)}
+.ph-ans.ph-ans .ph-ans-table tbody tr:last-child>*{border-bottom:0}
+.ph-ans.ph-ans .ph-ans-table thead th{font-weight:700}
+.ph-ans.ph-ans .ph-ans-table tbody th{width:20%;font-weight:600}
+.ph-ans.ph-ans .ph-ans-table .ph-ans-us{background:#ECF6FA}
+.ph-ans.ph-ans .ph-ans-table thead .ph-ans-us{color:#0F7A9A}
+.ph-ans .ph-ans-src{display:block;margin-top:6px;font-size:14px;color:#5A6479}
+.ph-ans.ph-ans .ph-ans-src a{font:inherit;color:inherit;text-transform:none;text-decoration:underline;overflow-wrap:anywhere}
+.ph-ans.ph-ans .ph-ans-body .ph-ans-fine{font-size:14px}
+@media (max-width:1024px){.ph-ans.ph-ans .ph-ans-points .ph-ans-card{flex-direction:row;gap:16px}}
+@media (max-width:767px){.ph-ans .ph-ans-notes{grid-template-columns:minmax(0,1fr)}
+.ph-ans .ph-ans-scroll{border:0;border-radius:0;background:none}
+.ph-ans.ph-ans .ph-ans-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ph-ans.ph-ans .ph-ans-table :is(tbody,tr,th,td),.ph-ans.ph-ans .ph-ans-table{display:block;width:auto}
+.ph-ans.ph-ans .ph-ans-table tr{overflow:hidden;margin:0 0 12px;border:1px solid rgba(127,135,155,.35);border-radius:8px}
+.ph-ans.ph-ans .ph-ans-table :is(th,td)+:is(th,td){border-left:0}
+.ph-ans.ph-ans .ph-ans-table tr>:last-child{border-bottom:0}
+.ph-ans.ph-ans .ph-ans-table tbody th{width:auto;font-weight:700}
+.ph-ans .ph-ans-table td::before{content:attr(data-label);display:block;margin:0 0 4px;font-size:14px;font-weight:600;color:#5A6479}}
+/* end of the parts */

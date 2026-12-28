@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { band, icons, php, splitBand, splitHtml, stepsHtml, tilesHtml } from '../tools/answer-layouts.mjs';
 import { page as reviewPage } from '../tools/build-answer-layouts-review.mjs';
+import { reviewHtml as signagePage } from '../tools/signage-answers-pages.mjs';
 import { excuse, exitCode, LISTED } from './answer-layouts.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -56,6 +57,14 @@ const IMG = ['https://x/i.webp', 'A "store"', 800, 600];
 const split = splitHtml({ heading: 'Why?', html: '<p>Because.</p>', img: IMG, flip: true, width: 1280, tone: 'pink', below: '<table></table>' });
 ok(/^<section class="ph-ans ph-ans-split ph-ans-t-pink ph-ans-w1280 ph-ans-flip"/.test(split) && split.includes('alt="A &quot;store&quot;" width="800" height="600" loading="lazy"') && split.includes('<div class="ph-ans-below"><table>'), 'split: classes, a lazy image with its size and alt text, the detail under the columns');
 ok(/ph-ans-t-orange"/.test(splitHtml({ heading: 'Why?', html: '<p>B.</p>', img: IMG, tone: 'x"', width: 5 })), 'an unknown tone or width falls back');
+
+const points = php('ans_points_html', [['Lead.', 'Text &amp; more.', 'lock'], ['Two.', 'Text.', 'nope']]);
+eq(markdown(points), '- **Lead.** Text & more.\n- **Two.** Text.\n', 'the icon list has a plain list\'s twin');
+const links = php('ans_links_html', { heading: 'Pages', intro: '<p>Pick.</p>', items: [{ label: 'A "b"', href: '/a/', text: 'about a.', icon: 'tv' }] });
+eq(markdown(links), markdown('<h2>Pages</h2><p>Pick.</p><ul><li><a href="/a/">A "b"</a>: about a.</li></ul>'), 'link tiles have a plain list\'s twin');
+const table = php('ans_table_html', { label: 'T "x"', cols: ['K', 'Us', 'Them'], rows: [['r', 'a', '<em>b</em>']], us: 1 });
+ok(markdown(table).includes('| K | Us | Them |') && (table.match(/class="ph-ans-us"/g) || []).length === 2 && table.includes('aria-label="T &quot;x&quot;"') && table.includes('<td data-label="Them"><em>b</em></td>'), 'table: twin, one tinted column, labels for the phone cards');
+ok(!php('ans_table_html', { label: 'T', cols: ['K', 'V'], rows: [['r', 'a']], us: -1 }).includes('ph-ans-us'), 'no column is tinted when none is ours');
 
 /* 2. The Elementor builder */
 for (const [bad, why] of [
@@ -109,6 +118,7 @@ const server = http.createServer((q, r) => {
   if (p === '/sitemaps.xml') return send(200, 'text/xml', `<loc>${at}/page-sitemap1.xml</loc><loc>${at}/post-sitemap1.xml</loc>`);
   if (p === '/page-sitemap1.xml') return send(200, 'text/xml', index.map((x) => `<loc>${at}${x}</loc>`).join(''));
   if (p === '/review/answer-layouts.html') return send(200, 'text/html', reviewPage().replace('</head>', KIT + '</head>').replace('<body>', '<body class="kit">'));
+  if (p === '/review/digital-signage.html') return send(200, 'text/html', signagePage().replace('</head>', KIT + '</head>').replace('<body>', '<body class="kit">'));
   return PAGES[p] ? send(200, 'text/html', PAGES[p]) : send(404, 'text/html', 'none');
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -159,6 +169,28 @@ try {
   const both = await view(1440, '?view=both');
   await both.waitForFunction(() => [...document.querySelectorAll('iframe')].every((f) => f.contentDocument.querySelector('.ph-ans') && parseInt(f.style.height) > 1000));
   eq(await both.evaluate(() => [...document.querySelectorAll('iframe')].map((f) => f.contentWindow.innerWidth)), [1440, 390], 'the side by side view has a true 1440px and 390px page');
+
+  /* 4b. The parts, on the /digital-signage/ review page */
+  const parts = await Promise.all([1440, 820, 390].map(async (width) => {
+    const g = await browser.newPage({ viewport: { width, height: 900 } });
+    await g.route((u) => u.hostname !== '127.0.0.1', (r) => r.abort());
+    await g.goto(base + '/review/digital-signage.html?bare', { waitUntil: 'load' });
+    return g.evaluate(() => {
+      const rows = (s) => { const m = new Map(); for (const e of document.querySelectorAll(s)) { const y = Math.round(e.getBoundingClientRect().top); m.set(y, (m.get(y) || 0) + 1); } return [...m.values()]; };
+      const link = document.querySelector('.ph-ans-link'), card = link.closest('.ph-ans-card').getBoundingClientRect();
+      return {
+        scroll: document.documentElement.scrollWidth - innerWidth, points: rows('.ph-ans-points > li'), links: rows('.ph-ans-links li'),
+        row: getComputedStyle(document.querySelector('.ph-ans-table tbody tr')).display, left: document.querySelector('.ph-ans-h').getBoundingClientRect().left,
+        inside: [...document.querySelectorAll('.ph-ans-card')].every((c) => c.scrollWidth <= c.clientWidth + 1),
+        whole: (() => { link.scrollIntoView({ block: 'center' }); const b = link.closest('.ph-ans-card').getBoundingClientRect(); return document.elementFromPoint(b.right - 30, b.bottom - 12) === link; })(), tall: card.height >= 44,
+      };
+    });
+  }));
+  eq(parts.map((x) => x.scroll), [0, 0, 0], 'the parts: no sideways scroll at 1440, 820 or 390');
+  eq(parts.map((x) => x.points), [[4, 3], [2, 2, 2, 1], [1, 1, 1, 1, 1, 1, 1]], 'seven points: four and three, then two in a row, then one');
+  eq(parts.map((x) => x.links), [[4, 4], [2, 2, 2, 2], [1, 1, 1, 1, 1, 1, 1, 1]], 'eight link tiles: two rows of four, then two in a row, then one');
+  eq(parts.map((x) => x.row), ['table-row', 'table-row', 'block'], 'a table row is a card on a phone only');
+  ok(parts.every((x) => x.inside && x.whole && x.tall) && parts[0].left === 80, 'text stays inside its card, the whole tile is the link, and the left edge is the feature pages\' 80px');
 
   /* 5b. The check against the local site */
   index = ['/good/', '/low/', '/faq/'];
