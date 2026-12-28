@@ -38,7 +38,9 @@ Afternoon and their clones (`model.js` `hasActiveSwitch`) have the Active / Inac
 `promotionState`); Closed and Seasonal say what decides them instead (`.pr-set`), and nothing says a promotion is
 playing. The switch saves through `savePromotionState` (`api.setPromotionState`), queued on the pharmacy's save chain so
 its version stays current, and is put back with a message if refused; the editor's own **Active** switch (`#pmActive`,
-`renderActiveSwitch`) is the same state (item 37). **Manage templates** (`#ovManage`) and **Edit** call `openEditor`,
+`renderActiveSwitch`) is the same state (item 37). A save's answer updates the
+switches and the count in the rows already drawn (`drawStates`), so focus and an open three-dots menu stay, and redraws
+the editor's switch when Edit was chosen meanwhile. **Manage templates** (`#ovManage`) and **Edit** call `openEditor`,
 which loads a pharmacy the first time (the one edited, else `loadEditor`: the pharmacy or master template last picked,
 else the first), and **← On your screens** (`#ovBack`) comes back with the same store picked and reads the stores again
 (`reloadStates`), as coming back into view does. The page is drawn from the editor's own lists, so it makes no call of
@@ -189,7 +191,7 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `js/icons.js` | The Material Symbols names for the icon picker. |
 | `tools/dev-server.mjs` | Everything on one local origin, in memory, loaded with the seed (below). For tests it also returns `downHosts` (add a PH base URL's host and the mock Location API refuses it: failover) and `logLines` (every line the config API and the proxy logged). Used by `test/editor.e2e.mjs` and `../test/e2e/full-stack.test.mjs`. |
 | `test/editor.e2e.mjs` | End-to-end tests in Chromium against the dev server. |
-| `test/overview.e2e.mjs` | On your screens end to end as a store user and an administrator: the list, the store drop-down, the switch, Edit and the way back, the site root with `?store=`, stored SKUs kept, the Transaction API section with and without a waiting sale, and the layout at the Personalisation Hub frame widths. |
+| `test/overview.e2e.mjs` | On your screens end to end as a store user and an administrator: the list, the store drop-down, the switch (also with every answer 150 ms late, and with a save still under way), Edit and the way back, the site root with `?store=`, stored SKUs kept, the Transaction API section with and without a waiting sale, and the layout at the Personalisation Hub frame widths. |
 | `test/schedules.e2e.mjs` | The Schedules section end to end: as a store user, handed to the mock Personalisation Hub and back, a change by someone else, and tablet and phone widths. |
 
 ## Run it locally

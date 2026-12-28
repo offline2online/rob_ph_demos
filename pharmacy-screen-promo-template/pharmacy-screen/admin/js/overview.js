@@ -76,6 +76,26 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
       </div>`;
   }
 
+  function renderCount() {
+    const list = shown(), promos = promotions(), n = list.length * promos.length;
+    const active = list.reduce((sum, s) => sum + promos.filter((p) => switchable(p) && stateOf(s, p).active).length, 0);
+    $('ovCount').innerHTML = `${manyStores ? `<b>${list.length}</b> store${list.length === 1 ? '' : 's'} · ` : ''}<b>${n}</b> promotion${n === 1 ? '' : 's'} · <b>${active}</b> active`;
+  }
+
+  /** The switches and the count as they are now, in the rows already drawn: focus and an open three-dots menu stay. */
+  function drawStates() {
+    for (const row of root.querySelectorAll('.pr')) {
+      const b = row.querySelector('.pr-switch');
+      const s = stores().find((x) => x.id === row.dataset.store), p = promotions().find((x) => x.id === row.dataset.id);
+      if (!b || !s || !p) continue;
+      const st = stateOf(s, p), since = sinceText(st.since);
+      b.setAttribute('aria-checked', String(st.active));
+      b.querySelector('.pr-stl').textContent = st.active ? 'Active' : 'Inactive';
+      if (since) b.title = `Since ${since}`; else b.removeAttribute('title');
+    }
+    renderCount();
+  }
+
   function render() {
     openMenu = null;
     const list = shown(), promos = promotions();
@@ -84,9 +104,7 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
       $('ovStore').innerHTML = `<option value="${ALL}">All stores</option>${stores().map((s) => `<option value="${esc(s.id)}">${esc(s.name)} · ${esc(s.storeCode)}</option>`).join('')}`;
       $('ovStore').value = O.store;
     }
-    const n = list.length * promos.length;
-    const active = list.reduce((sum, s) => sum + promos.filter((p) => switchable(p) && stateOf(s, p).active).length, 0);
-    $('ovCount').innerHTML = `${manyStores ? `<b>${list.length}</b> store${list.length === 1 ? '' : 's'} · ` : ''}<b>${n}</b> promotion${n === 1 ? '' : 's'} · <b>${active}</b> active`;
+    renderCount();
     if (!list.length) $('ovList').innerHTML = '<span class="hint">No stores yet. Add one under Manage templates, in Settings.</span>';
     else if (!promos.length) $('ovList').innerHTML = '<span class="hint">No promotions yet.</span>';
     else {
@@ -116,14 +134,8 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
   async function setState(storeId, id, active) {
     const s = stores().find((x) => x.id === storeId), p = promotions().find((x) => x.id === id);
     if (!s || !p || !switchable(p) || O.changing.has(keyOf(s, p))) return;
-    const redraw = () => {
-      const had = rowOf(storeId, id), focused = !!had && had.contains(document.activeElement);
-      render();
-      const b = focused && rowOf(storeId, id);
-      if (b) b.querySelector('.pr-switch').focus();
-    };
     O.changing.set(keyOf(s, p), { active, since: null });
-    redraw();
+    drawStates();
     try {
       await onSetState(storeId, id, active);
       showErr('');
@@ -132,7 +144,7 @@ export function createOverview({ stores, manyStores, promotions, templates, icon
       showErr(`${p.name} was not marked ${active ? 'active' : 'inactive'}. ${e.message || ''}`.trim());
     }
     O.changing.delete(keyOf(s, p));
-    redraw();
+    drawStates();
   }
 
   // ── the three-dots menus ─────────────────────────────────────────────

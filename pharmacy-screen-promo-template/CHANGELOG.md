@@ -76,6 +76,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Fixed
 
+- **The Active / Inactive switch on a slow connection.** Choosing Edit while a switch on On your screens was still being
+  saved left the editor's Active switch on the old state; it now follows as soon as the save is answered. That answer also
+  no longer closes a three-dots menu opened meanwhile (`admin/js/editor.js`, `admin/js/overview.js`). The switch's
+  end-to-end test waits for the page instead of the server, and also runs with every admin API answer 150 ms late.
 - **`seed --reset` stopped with "Store code VIC-MP-004 is already used by …"** when VIC-MP-004 belonged to a pharmacy
   the seed did not make: Ocean Grove's move to it was refused with a warning, but `--reset` then still tried to give
   it that code. `--reset` now leaves Ocean Grove on its current code, with a warning, as a plain run does, and carries

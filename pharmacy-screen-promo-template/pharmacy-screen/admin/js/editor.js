@@ -2064,7 +2064,11 @@ function openOverview(only = null) {
     templates: () => S.templates,
     iconOf: tabIcon,
     onLoad: reloadStates,
-    onSetState: savePromotionState,
+    onSetState: async (storeId, promotionId, active) => {
+      const rec = await savePromotionState(storeId, promotionId, active);
+      if ($('ovView').hidden) renderActiveSwitch(); // Edit was chosen while this was being saved
+      return rec;
+    },
     onEdit: (storeId, promotionId) => openEditor(storeId, promotionId).catch(Save.fail),
   });
   showOverview();

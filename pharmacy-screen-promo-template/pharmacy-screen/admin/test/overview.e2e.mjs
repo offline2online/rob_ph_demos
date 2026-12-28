@@ -33,8 +33,18 @@ after(async () => {
   if (dev) await dev.close();
 });
 
-async function open({ token = 'dev-store', viewport = { width: 1210, height: 1000 }, path = '/admin/' } = {}) {
+// `delay`: every admin API answer reaches the page that many ms after the server gave it, as on a slow connection.
+async function open({ token = 'dev-store', viewport = { width: 1210, height: 1000 }, path = '/admin/', delay = 0 } = {}) {
   const ctx = await browser.newContext({ viewport });
+  if (delay) {
+    await ctx.route('**/api/admin/**', async (route) => {
+      try {
+        const response = await route.fetch();
+        await new Promise((r) => setTimeout(r, delay));
+        await route.fulfill({ response });
+      } catch (e) { /* the page was reloaded or closed meanwhile */ }
+    });
+  }
   const page = await ctx.newPage();
   const errors = [], calls = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -50,6 +60,10 @@ const names = (page) => page.$$eval('.pr .pr-name span:last-child', (b) => b.map
 const view = (page) => page.evaluate(() => window.pharmacyAdmin.view);
 const inEditor = (page) => page.waitForFunction(() => window.pharmacyAdmin.view === 'editor' && !!window.pharmacyAdmin.state.cur, null, { timeout: 20000 });
 const edit = async (r) => { await r.locator('.pf-dots').click(); await r.locator('[role=menuitem]').click(); };
+// Back to On your screens: the editor sends its waiting saves first, so the page changes once they have answered.
+const back = async (page) => { await page.click('#ovBack'); await page.waitForFunction(() => window.pharmacyAdmin.view === 'overview'); };
+const shows = (r, text) => r.locator('.pr-stl', { hasText: new RegExp(`^${text}$`) }).waitFor();
+const announced = (page, text) => page.waitForFunction((t) => document.getElementById('ovLive').textContent.includes(t), text);
 const waitState = async (storeCode, id, active) => {
   for (let i = 0; i < 50; i++) {
     const s = (await stores()).find((p) => p.storeCode === storeCode);
@@ -110,15 +124,14 @@ test('an administrator lands on every store; the drop-down picks one, and stays 
   await inEditor(page);
   assert.equal(await page.textContent('#pageTitle'), 'Pharmacy Screen Template');
   assert.deepEqual(await page.evaluate(() => [window.pharmacyAdmin.state.cur.storeCode, window.pharmacyAdmin.state.dpTab]), [STORE, await promoId('Afternoon')]);
-  await page.click('#ovBack');
-  assert.equal(await view(page), 'overview');
+  await back(page);
   assert.equal(await page.inputValue('#ovStore'), og.id);
 
   // All stores again, then Edit another store's promotion while the editor holds the first, left on Settings.
   await page.click('#ovManage');
   await inEditor(page);
   await page.click('#setBtn');
-  await page.click('#ovBack');
+  await back(page);
   await page.selectOption('#ovStore', 'all');
   const other = all.find((s) => s.storeCode !== STORE);
   await edit(row(page, 'Closed', other.name));
@@ -127,7 +140,7 @@ test('an administrator lands on every store; the drop-down picks one, and stays 
   assert.equal(await page.isVisible('#contentView'), true, 'on the promotions, not Settings');
 
   // A store that cannot be loaded: back on the overview, never the editor on the store it held before.
-  await page.click('#ovBack');
+  await back(page);
   await page.route(`**/api/admin/pharmacies/${og.id}`, (r) => r.fulfill({ status: 500, contentType: 'application/json', body: '{"error":{"code":"internal","message":"Something went wrong"}}' }));
   await edit(row(page, 'Morning', og.name));
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'overview');
@@ -135,13 +148,14 @@ test('an administrator lands on every store; the drop-down picks one, and stays 
   await ctx.close();
 });
 
-test('the switch: Inactive is saved, holds after a reload, and shows in the editor and to the administrator; a refused change is put back', async () => {
+for (const delay of [0, 150]) test(`the switch: Inactive is saved, holds after a reload, and shows in the editor and to the administrator; a refused change is put back${delay ? ` (every answer ${delay} ms late)` : ''}`, async () => {
   const id = await promoId('Morning');
-  const { ctx, page, errors } = await open();
+  const { ctx, page, errors } = await open({ delay });
   await row(page, 'Morning').locator('[role=switch]').click();
   assert.equal(await row(page, 'Morning').locator('.pr-stl').textContent(), 'Inactive', 'at once');
   assert.equal(await page.textContent('#ovCount'), '5 promotions · 2 active');
   await waitState(STORE, id, false);
+  await announced(page, 'marked inactive'); // the page has drawn the answer
   assert.equal(await row(page, 'Morning').locator('[role=switch]').evaluate((b) => b === document.activeElement), true, 'focus stays on the switch');
   await page.reload();
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 }).catch(async () => {});
@@ -149,7 +163,7 @@ test('the switch: Inactive is saved, holds after a reload, and shows in the edit
   assert.equal(await row(page, 'Morning').locator('.pr-stl').textContent(), 'Inactive', 'after a reload');
 
   // The administrator sees it, and only at that store.
-  const hq = await open({ token: 'dev-admin' });
+  const hq = await open({ token: 'dev-admin', delay });
   const og = (await stores()).find((s) => s.storeCode === STORE);
   assert.equal(await row(hq.page, 'Morning', og.name).locator('.pr-stl').textContent(), 'Inactive');
   assert.equal(await hq.page.locator('.pr-stl', { hasText: 'Inactive' }).count(), 1);
@@ -159,8 +173,8 @@ test('the switch: Inactive is saved, holds after a reload, and shows in the edit
   assert.equal(await hq.page.getAttribute('#pmActive', 'aria-checked'), 'false');
   await hq.page.click('#pmActive');
   await waitState(STORE, id, true);
-  await hq.page.click('#ovBack');
-  assert.equal(await row(hq.page, 'Morning', og.name).locator('.pr-stl').textContent(), 'Active');
+  await back(hq.page);
+  await shows(row(hq.page, 'Morning', og.name), 'Active');
   // ... and the other way: switched off on the overview, the editor already open on it follows.
   await row(hq.page, 'Morning', og.name).locator('[role=switch]').click();
   await waitState(STORE, id, false);
@@ -183,6 +197,46 @@ test('the switch: Inactive is saved, holds after a reload, and shows in the edit
   await ctx.close();
 });
 
+test('while a switch is being saved: an open three-dots menu stays open and its Edit works, and the editor catches up when the answer comes', async () => {
+  const { ctx, page, errors } = await open();
+  // Each save waits here until the test lets its answer through.
+  const held = [];
+  await page.route('**/state', async (route) => { const response = await route.fetch(); held.push(() => route.fulfill({ response })); });
+  const isHeld = async () => { for (let i = 0; i < 100 && !held.length; i++) await new Promise((r) => setTimeout(r, 50)); assert.equal(held.length, 1, 'one save under way'); };
+  const morning = row(page, 'Morning'), editorSwitch = () => page.getAttribute('#pmActive', 'aria-checked');
+  await edit(morning);
+  await inEditor(page);
+  assert.equal(await editorSwitch(), 'true');
+  await back(page);
+
+  // Edit before the save has answered.
+  await morning.locator('[role=switch]').click();
+  await isHeld();
+  await edit(morning);
+  await inEditor(page);
+  await held.pop()();
+  await page.waitForFunction(() => document.getElementById('pmActive').getAttribute('aria-checked') === 'false');
+  assert.equal(await page.textContent('#pmActiveLbl'), 'Inactive');
+  await back(page);
+  await shows(morning, 'Inactive');
+
+  // The menu opened before the save has answered.
+  await morning.locator('[role=switch]').click();
+  await isHeld();
+  await morning.locator('.pf-dots').click();
+  await held.pop()();
+  await announced(page, 'marked active');
+  assert.equal(await morning.locator('.pf-menu').isVisible(), true, 'the menu is still open');
+  assert.equal(await morning.locator('[role=menuitem]').evaluate((b) => b === document.activeElement), true, 'focus stays in it');
+  assert.equal(await morning.locator('.pr-stl').textContent(), 'Active');
+  assert.equal(await page.textContent('#ovCount'), '5 promotions · 3 active');
+  await morning.locator('[role=menuitem]').click();
+  await inEditor(page);
+  assert.equal(await editorSwitch(), 'true');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('a store user: Edit and Manage templates open their own editor, and the back link returns', async () => {
   const { ctx, page, errors } = await open();
   await edit(row(page, 'Sales Promos'));
@@ -190,7 +244,7 @@ test('a store user: Edit and Manage templates open their own editor, and the bac
   assert.equal(await page.textContent('#pageTitle'), 'Display Promotions');
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.dpTab), await promoId('Sales Promos'));
   assert.equal(await page.isHidden('#toolbar'), true, 'no Settings or other pharmacies');
-  await page.click('#ovBack');
+  await back(page);
   assert.equal(await page.textContent('#pageTitle'), 'On your screens');
   assert.equal(await page.isHidden('#app'), true);
   await page.click('#ovManage');
