@@ -64,7 +64,7 @@ import { GROUP_BY_OPTIONS, NO_EPIC, NO_EPIC_LABEL, NO_RELEASE_LABEL, isEpicKey, 
 import { ROLE_FIELDS, normRoleEmail, canApproveItem, canDeployProject, ownDeployProjectsInGroup, membersWithRoles, routedLine } from "./approval-routing.js";
 import { ENTITY_TYPES, TYPE_PLATFORM, TYPE_INTERNAL, typeOf, matchesTypeFilter, typeBadgeHTML, typeOptionsHTML } from "./entity-type.js";
 import { AREA_PLATFORM, AREA_INTERNAL, projectState, projectStateLabel, projectWriting, planRelease, releaseShort, confirmText, areaOf } from "./go-live-core.js";
-import { buildInternalMap, internalMapHTML, internalLegendHTML } from "./internal-map.js";
+import { buildInternalMap, internalMapHTML, internalLegendHTML, internalTipHTML, INTERNAL_SCALE } from "./internal-map.js";
 import { buildSystemMap, systemMapHTML, systemMapLegendHTML, zoomViewBox, clampViewBox, fitViewBox, layoutSystemMap, systemMapModeFor, nodeTipHTML, edgeTipHTML, ticketCounts, compareReleases, pinnedLayout, mapSnapshot, diffSystemMap, describeChanges } from "./system-map.js";
 import { pickRepoFolder } from "./promote-plan.js";
 import { packageBacklog, groomButtonVisible, DEFAULT_GROOM_THRESHOLD, DEFAULT_PACKAGE_BUDGET } from "./groom-packages.js";
@@ -9467,11 +9467,21 @@ let systemMapModel = null;
 // null means the whole map, whatever size the layout gave it at this width.
 let systemMapView = null;
 const systemMapFit = () => fitViewBox(systemMapModel);
+// The Internal operations map is bigger than the page: by default it is drawn at
+// a readable size and scrolls sideways inside its own frame. "Fit the whole map"
+// (or zooming out) shows all of it at once instead.
+let internalMapWhole = false;
+const internalMapScrolls = () => systemMapType === TYPE_INTERNAL && !internalMapWhole && !systemMapView;
 function setSystemMapView(vb) {
   systemMapView = vb;
   const v = vb || systemMapFit();
   const svg = document.querySelector("#system-map-canvas svg");
   if (svg) svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`);
+  const canvas = document.getElementById("system-map-canvas");
+  const internal = systemMapType === TYPE_INTERNAL;
+  canvas.classList.toggle("intmap-frame", internal && !internalMapWhole);
+  canvas.classList.toggle("intmap-scrolls", internalMapScrolls());
+  if (svg) svg.style.minWidth = internal && !internalMapWhole ? `${Math.round(systemMapModel.layout.w * INTERNAL_SCALE)}px` : "";
 }
 // Which of the two maps is showing: Platform (the PH platform map, pinned and
 // saved) or Internal operations (a fixed layout, js/internal-map.js). Remembered
@@ -9483,6 +9493,7 @@ function setSystemMapType(type) {
   systemMapType = type;
   try { localStorage.setItem("bt-system-map-type", type); } catch (_) { /* private mode */ }
   systemMapView = null;
+  internalMapWhole = false;
   renderSystemMap();
 }
 function renderSystemMap() {
@@ -9508,7 +9519,7 @@ function renderSystemMap() {
     document.getElementById("system-map-legend").innerHTML = internalLegendHTML();
     systemMapModel = buildInternalMap({ projects, concepts });
     systemMapLayoutMode = "internal";
-    canvas.innerHTML = internalMapHTML(systemMapModel);
+    canvas.innerHTML = internalMapHTML(systemMapModel, { canOpen: sectionAllowed });
     setSystemMapView(systemMapView);
     hideSystemMapTip();
     return;
@@ -9529,6 +9540,7 @@ function renderSystemMap() {
   systemMapLayoutMode = systemMapModel.layout.mode;
   canvas.innerHTML = systemMapHTML(systemMapModel, { release: sel.value, viewBox: systemMapView });
   hideSystemMapTip();
+  canvas.classList.remove("intmap-frame", "intmap-scrolls");
   scheduleSystemMapSave();
 }
 let systemMapLayoutMode = null;
@@ -9681,12 +9693,18 @@ document.getElementById("system-map-type").addEventListener("click", (e) => {
   if (b) setSystemMapType(b.dataset.mapType);
 });
 function zoomSystemMap(factor, fx = 0.5, fy = 0.5) {
+  if (systemMapType === TYPE_INTERNAL && !systemMapView && internalMapWhole === factor > 1) {
+    // Between the whole map and the readable size: one step, no window to move.
+    internalMapWhole = !internalMapWhole;
+    setSystemMapView(null);
+    return;
+  }
   const v = systemMapView || systemMapFit();
   setSystemMapView(zoomViewBox(v, factor, v.x + v.w * fx, v.y + v.h * fy, systemMapFit()));
 }
 document.getElementById("system-map-zoom-in").addEventListener("click", () => zoomSystemMap(1.4));
 document.getElementById("system-map-zoom-out").addEventListener("click", () => zoomSystemMap(1 / 1.4));
-document.getElementById("system-map-fit").addEventListener("click", () => setSystemMapView(null));
+document.getElementById("system-map-fit").addEventListener("click", () => { internalMapWhole = systemMapType === TYPE_INTERNAL; setSystemMapView(null); });
 document.getElementById("system-map-canvas").addEventListener("wheel", (e) => {
   if (!e.ctrlKey && !e.metaKey) return; // plain scrolling still scrolls the page
   const svg = e.target.closest("svg");
@@ -9702,7 +9720,8 @@ document.getElementById("system-map-canvas").addEventListener("wheel", (e) => {
   canvasEl.addEventListener("pointerdown", (e) => {
     const svg = e.target.closest("svg");
     if (!svg || e.button !== 0) return;
-    drag = { sx: e.clientX, sy: e.clientY, view: systemMapView || systemMapFit(), w: svg.getBoundingClientRect().width, moved: false };
+    if (e.pointerType === "touch" && internalMapScrolls()) return; // a finger scrolls the frame itself
+    drag = { left: canvasEl.scrollLeft, sx: e.clientX, sy: e.clientY, view: systemMapView || systemMapFit(), w: svg.getBoundingClientRect().width, moved: false };
   });
   window.addEventListener("pointermove", (e) => {
     if (!drag) return;
@@ -9710,6 +9729,7 @@ document.getElementById("system-map-canvas").addEventListener("wheel", (e) => {
     const dy = e.clientY - drag.sy;
     if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
     if (!drag.moved) return;
+    if (internalMapScrolls()) { canvasEl.scrollLeft = drag.left - dx; return; }
     const k = drag.view.w / drag.w;
     setSystemMapView(clampViewBox({ ...drag.view, x: drag.view.x - dx * k, y: drag.view.y - dy * k }, systemMapFit()));
   });
@@ -9742,13 +9762,13 @@ function placeSystemMapTip(x, y) {
   systemMapTip.style.top = Math.max(8, Math.min(top, window.innerHeight - th - 8)) + "px";
 }
 function showSystemMapTip(target, x, y) {
-  if (!systemMapModel || systemMapType !== TYPE_PLATFORM) return false;
+  if (!systemMapModel) return false;
   const nodeEl = target.closest("[data-tip-node]");
   const edgeEl = nodeEl ? null : target.closest("[data-tip-edge]");
   const el = nodeEl || edgeEl;
   if (!el) { hideSystemMapTip(); return false; }
   if (systemMapTipTarget !== el) {
-    systemMapTip.innerHTML = nodeEl
+    systemMapTip.innerHTML = systemMapType === TYPE_INTERNAL ? internalTipHTML(systemMapModel, nodeEl.dataset.tipNode) : nodeEl
       ? nodeTipHTML(systemMapModel, nodeEl.dataset.tipNode, ticketCounts(items))
       : edgeTipHTML(systemMapModel, Number(edgeEl.dataset.tipEdge));
     systemMapTipTarget = el;
@@ -9772,8 +9792,10 @@ function systemMapActivate(target, touch) {
   if (systemMapType === TYPE_INTERNAL) {
     const el = target.closest("[data-node-id]");
     const n = el && systemMapModel && systemMapModel.byId[el.dataset.nodeId];
-    if (!n) return;
-    if (n.kind === "bridge") setSystemMapType(TYPE_PLATFORM); // a bridge opens the Platform map
+    if (!n) { if (touch) { const r = target.getBoundingClientRect(); showSystemMapTip(target, r.left + r.width / 2, r.top + r.height / 2); } return; }
+    hideSystemMapTip();
+    if (n.opens) window.location.hash = n.opens; // applyRouteFromHash opens the section
+    else if (n.kind === "bridge") setSystemMapType(TYPE_PLATFORM); // a bridge opens the Platform map
     else if (n.kind === "concept") openConceptDetailPage(n.id);
     else if (n.kind === "project") openDocsPage(n.id);
     return;

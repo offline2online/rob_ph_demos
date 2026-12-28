@@ -4255,14 +4255,49 @@ not "Product". Ticket ufOwuueuj1f5vmeN0xi2.
   that agents vote on and prioritise, Case studies), PH in the middle,
   Sales on the right (PH website, Sales agents, Prospects & brands, Ads,
   Social posts & PR, Support email); **Feature Release** along the top
-  (prioritised requests, a release pipeline with a gate, live releases) is
-  **step 2**; the **FAQs DB** under PH (connected to PH by API, to live
-  releases, Support email and the PH website) is **step 1**; a dotted line
+  (prioritised requests, Staff Kanban, Agent Board, a release pipeline with a
+  gate, live releases, then the Go live flow) is
+  **step 2**; the **FAQs DB** under PH (connected to PH by API, to the approved
+  help articles, Support email and the PH website) is **step 1**; a dotted line
   runs from PH releases to Ads, Social posts and PR. There are no notes
   under the sketch (the September focus notes were personal and were
   removed). Internal operations
   and unassigned concepts and projects sit in a strip under the sketch.
   It is not pinned or saved (no Re-arrange, History or release filter).
+- **How PH runs today** (ticket xKJW9qXsJS66CMnw7ubg, 28 Dec 2026). The
+  Internal operations map also shows:
+  - *Build, then Go live*: Prioritised requests → Staff Kanban → Agent Board →
+    Release pipeline → Live releases → Go live → Internal documentation →
+    Approval → Help articles and FAQs → Approval → PH website. Approved help
+    articles go to the FAQs DB, new FAQs to the Answer Engine, and the internal
+    documentation to Documentation. There is no direct line from Live releases
+    to the FAQs DB. The flow itself is "Release go-live" below.
+  - *Internal projects*, in a box of their own: Complete project → Internal
+    operations documentation ("never public"), with no line to the FAQs DB, the
+    Answer Engine or the PH website.
+  - *Client upgrades*, a full-width Customer Success row: Release or security
+    fix → Client opts in → Backup → Upgrade → End-to-end tests → Upgrade
+    complete, with a dashed line from the tests back to Backup ("tests fail:
+    restore"). A concept only: nothing of it is built.
+  - *Support and knowledge*: FAQs DB, Documentation and Aidan (fed by both,
+    linked both ways with Support email). Support email stands for the Support
+    Inbox, which has no node.
+  - *Marketing and sales*: Answer Engine, Weekly content, Conversion Funnel and
+    Run Your Own RMN. *Sales process*: Self-serve free trial (step 3 to step 10,
+    "converts to paid") and License Manager after step 10.
+  - **Section nodes.** Staff Kanban, Agent Board, Go live (Releases),
+    Documentation, Aidan (Support › Aidan), Answer Engine, Conversion Funnel and
+    License Manager open their console section when clicked (`opens`, a console
+    route). A section the person's role cannot view is drawn but is no link.
+  - **Readable by default.** The map is drawn at 1.15 or larger
+    (`INTERNAL_SCALE`), so its detail text is 12px or more on a desktop and a
+    tablet, and scrolls sideways inside its own frame; the page never does.
+    "Fit the whole map", or zooming out, shows all of it at once. Explanations
+    are in each node's tooltip. The Platform map is not affected.
+  - **Nothing overlaps.** Boxes, labels, titles and lines are checked against
+    each other in `test/entity-type.test.mjs`; two lines may cross, never run
+    along each other or through a box or label. Add a node by placing it there.
+  - Tools PH no longer uses are never named on the map.
 - **Sales process** (ticket 3FXpHzR1vEqhXzyiyEis, 6 Nov 2026; replaces the
   five Sales lanes of 6nnKlR0vVtRjNBnRUQzc). One lane under the three columns
   reads as a single process, process first and documents second, in two rows

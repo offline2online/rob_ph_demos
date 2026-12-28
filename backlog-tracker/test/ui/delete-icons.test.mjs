@@ -63,8 +63,21 @@ const kbToast = (page) => page.evaluate(() => { const e = document.getElementByI
 async function press(page, sel, width) {
   const el = page.locator(sel).first();
   await el.waitFor({ state: "visible", timeout: 10000 });
-  if (width < 600) await el.tap(); // (waits for an enabled button by itself; a key press doesn't)
-  else { await until(() => el.isEnabled(), `${sel} to be enabled`); await el.focus(); await page.keyboard.press("Enter"); }
+  if (width < 600) { await el.tap(); return; } // (waits for an enabled button by itself; a key press doesn't)
+  await until(() => el.isEnabled(), `${sel} to be enabled`);
+  // A late redraw (an open ticket reads its child tickets, then draws them again) can replace the button after it got
+  // the focus: the key then goes to the page and nothing happens. Press again only when the key never reached the button.
+  await until(async () => {
+    const focused = await el.evaluate((b) => {
+      globalThis.__keyReached = false;
+      b.addEventListener("keydown", () => { globalThis.__keyReached = true; }, { once: true });
+      b.focus();
+      return document.activeElement === b;
+    });
+    if (!focused) return false;
+    await page.keyboard.press("Enter");
+    return page.evaluate(() => globalThis.__keyReached);
+  }, `the key press to reach ${sel}`);
 }
 const openTicket = (id = "b1") => async (page) => { await page.locator(`.edit-item-btn[data-id="${id}"]`).first().click(); await page.locator("#ei-title-input").waitFor({ state: "visible" }); };
 
