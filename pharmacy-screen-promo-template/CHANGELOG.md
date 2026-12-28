@@ -32,6 +32,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   Drafts only: no screen, published config or campaign URL changes. Download MP4 works for them. New store collection
   `ownTemplates` and endpoints under `/api/admin/pharmacies/{id}/templates`; no new setting, dependency or permission.
 - **Uploads for these templates are checked by content and stripped of metadata** on the server (`config-api/src/image.js`).
+- **Text effects on a location's own templates (REQUIREMENTS.md item 49).** Each text block has an Effect (None, Fade, Slide in,
+  Pop or Typewriter; Fade unless changed) and an Order; the timing is worked out, with all copy on screen within 3 seconds.
+  The preview plays again on a change, with a **Replay** button, and Download MP4 shows the same. Two new optional fields per
+  text block, `effect` and `order`; templates saved earlier play with Fade.
 - **Location-level schedules for a location's own templates**, in the pattern of Personalisation Hub's campaign Scheduling
   tab. On any promotion other than Sales Promos, Morning, Afternoon, Closed and the day templates, a pharmacy (or an administrator)
   adds schedules with a name, a mode (all day, a time range, or the store's opening hours), a start, an end and a repeat.
