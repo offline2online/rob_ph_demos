@@ -34,8 +34,6 @@ config-api/
                               settings (write-only token, Test connection), sending with retry and backoff until the
                               outbox is empty
   src/secret-store.js         the Transaction API token's envelope encryption (twin of ../ph-proxy/src/secret-store.js)
-  src/own-templates.js        the templates a location makes itself: layouts, checks, store scoping, their images
-  src/image.js                an uploaded image checked by its content and stripped of metadata (no dependency)
   src/schedules/              a location's schedules for a template (../../docs/SCHEDULE-CONTRACT.md):
     contract.js               the schedule object, its checks, and which templates can have schedules
     service.js                who may read and change them, who manages them, hand-over
@@ -91,7 +89,6 @@ Firestore (`PS_FIRESTORE_ROOT`, default `pharmacyScreen`):
 | --- | --- | --- |
 | `pharmacyScreen/config/pharmacies/{id}` | `storeCode`, `name`, `businessType` (`dentist` \| `medical-centre`; none: a pharmacy; `src/business-types.js`), `device` (only when set: the PH device ID Download MP4 reads the store's data with; never published), `phFields` (only with a device: the values Personalisation Hub supplies, `name` / `storeCode` / `Suburb` / `State` / `Phone` / `StoreCode` / `logo`; while set, a save keeps the stored name and store code, drops a hand-set token of those names, and a logo upload gets 409 `managed-in-personalisation-hub`; taken only when the device is set or changed, dropped when it is cleared; `src/validate.js` `lockPhFields`; never published), `colours {primary, accent}`, `logo {path, url, contentType} \| null`, `content {<promotion id>: {...}}`, `detached {<promotion id>: [section ids]}` (only when a section is managed separately), `tokens {<token name>: text}` (only when a token is set by hand; names as `js/tokens.js` `isSettableToken`, never a template slot or `StoreName` / `CloseTime` / `OpenTime`, which are dropped; text up to 200 characters, 50 per pharmacy; blank values dropped) | none |
 | `pharmacyScreen/config/promotions/{id}` | `name`, `promoId`, `templateId`, `schedule {type: "annual", from, to}` (`"MM-DD"`, inclusive, every year; only for an annual schedule, none stored for No schedule), `master {...}` (the master template's content; only once saved), `typeMasters {<business type>: {...}}` (the other business types' masters; only once saved) | none |
-| `pharmacyScreen/config/ownTemplates/{pharmacy id}` | the templates that location made itself: `templates [...]`, `media {…}`; drafts, never published |
 | `pharmacyScreen/config/scheduleSets/{pharmacy id}__{template id}` | a location's schedules for one template: `pharmacyId`, `storeCode`, `templateId`, `managedBy`, `schedules [...]` (`phCoreMockSchedules` beside it holds the mock PH Core's, when that is on) | none |
 | `pharmacyScreen/config/templates/{id}` | custom templates: `name`, `kind`, `basedOn`, `html`, `css`, `backgrounds {portrait, landscape}` | none |
 | `pharmacyScreen/config/services/{id}` | `businessType` (none: `pharmacy`), `label`, `icon`, `category`, `headline`, `accent`, `line1`, `line2`, `offeredBy [store codes]` | none |
@@ -174,8 +171,6 @@ at it (a cloned template shares its source's backgrounds until one is
 replaced). Logos: PNG or WebP, up to 2 MB. Backgrounds: PNG, JPEG or WebP,
 up to 5 MB. Brand campaign thumbnails uploaded
 before 28 Dec 2026 stay under `pharmacyScreen/media/brand-campaigns/{id}/…`. SVG is refused. The file's bytes must match its type.
-Images for a location's own templates are under `pharmacyScreen/media/own/{pharmacyId}/`: their type is read from the content,
-and only the parts of the file that draw the picture are stored (`src/image.js`).
 
 ### Published screen config
 
@@ -242,9 +237,6 @@ code.
 | GET, POST | `/api/admin/pharmacies/{id}/templates/{templateId}/schedules` | store users (their own pharmacy; 403 for another) and HQ: that pharmacy's schedules for one template, and who manages them / add one. Full reference: [docs/SCHEDULE-CONTRACT.md](../../docs/SCHEDULE-CONTRACT.md), [docs/schedules.openapi.json](../../docs/schedules.openapi.json) |
 | GET, PUT, DELETE | `…/schedules/{scheduleId}` | store users (own pharmacy) and HQ: read / replace / delete one; `If-Match` with its version |
 | PUT | `…/schedules-manager` | administrators: `{managedBy: "app"\|"ph-core"}`, the hand-over |
-| GET, POST | `/api/admin/pharmacies/{id}/templates` | store users (their own pharmacy; 403 for another) and HQ: the templates that location made itself, with the layouts and limits / create `{name, design}` ([DATA-CONTRACT.md](../../docs/DATA-CONTRACT.md) → "A location's own templates") |
-| GET, PATCH, DELETE | `…/templates/{templateId}`; POST `…/duplicate` | store users (own pharmacy) and HQ: read / change / delete / copy one; `If-Match` with its version |
-| POST | `/api/admin/pharmacies/{id}/template-images` | store users (own pharmacy) and HQ: an image for such a template (raw PNG, JPEG or WebP body, at most 4 MB) → `201 {imageId, url, width, height}` |
 | PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove |
 | GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId}` |
 | GET, PATCH, PUT, DELETE | `/api/admin/promotions/{id}` | read / update / delete |
@@ -268,7 +260,7 @@ code.
 | DELETE | `/api/admin/settings/transaction-api/token` | Remove the token (audit-logged) |
 | POST | `/api/admin/settings/transaction-api/test` | Test connection: the API's ping, then an empty batch with the token → `{ok, step, message}` |
 | POST | `/api/admin/settings/transaction-api/send-pending` | Send every sale still waiting now → `{sent, failed, pending, settings}` |
-| POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation, occasion?}`, or `{pharmacyId, templateId, orientation}` for one of the location's own templates → `201 {id, status: "queued", …}`. `409 no-device` when the pharmacy has no screen device ID, `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
+| POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation, occasion?}` → `201 {id, status: "queued", …}`. `409 no-device` when the pharmacy has no screen device ID, `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
 | GET | `/api/admin/videos/{id}` | `{id, status, progress, orientation, seconds, fileName, url, error}`: `url` (a download link that expires after an hour) once `done`, `error` (a plain message) once `failed` |
 
 Rules the API enforces:
@@ -347,11 +339,10 @@ template-delete fallback, unique store codes and promo IDs (including
 concurrent creates), the public read returning no secret or admin fields,
 the audit log, versions, uploads and validation, the logged history
 (`test/promo-performance.test.js`: writes refused, reads, store scoping, totals across stores, Sydney day and week
-boundaries), settling the outbox (`test/transaction-api.test.js`), a location's own templates and their images
-(`test/own-templates.test.js`), and a location's schedules
+boundaries), settling the outbox (`test/transaction-api.test.js`), and a location's schedules
 (`test/schedules.test.js`: the contract tests on both providers, and every answer checked against the OpenAPI file). `test/legacy-writes.js` is the last release's
 writing code, kept only to give those tests real history. `aws/test/` runs the API, logged history
-schedules and own templates suites against the DynamoDB store. `test:emulator` loads the
+and schedules suites against the DynamoDB store. `test:emulator` loads the
 real repo-root `firestore.rules` and `rules/storage.rules` and checks that no
 client (anonymous, signed in, or even with the admin claim) can write
 anything under `pharmacyScreen/`, that admin records and the audit log are

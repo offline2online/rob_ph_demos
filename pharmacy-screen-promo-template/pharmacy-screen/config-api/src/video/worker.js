@@ -75,7 +75,7 @@ function cloudRender({ launch, ffmpegPath, tmp = os.tmpdir() } = {}) {
   return async (job, onProgress) => {
     const file = path.join(tmp, `video-${process.pid}-${Date.now()}.mp4`);
     try {
-      const r = await renderVideo({ launch: launch || cloudLaunch(), url: job.pageUrl, orientation: job.orientation, template: job.template, out: file, ffmpegPath: ffmpegPath || require("ffmpeg-static"), onProgress });
+      const r = await renderVideo({ launch: launch || cloudLaunch(), url: job.pageUrl, orientation: job.orientation, out: file, ffmpegPath: ffmpegPath || require("ffmpeg-static"), onProgress });
       return { file, seconds: r.seconds };
     } catch (e) {
       removeFile(file);

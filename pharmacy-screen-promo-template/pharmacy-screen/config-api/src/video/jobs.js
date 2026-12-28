@@ -4,7 +4,6 @@
 // deployment lets one request run (Firebase Hosting's rewrites 60 s, API Gateway 30 s).
 //
 //   POST /api/admin/videos {pharmacyId, promotionId, orientation, occasion?}   201 {id, status: "queued", …}
-//                          {pharmacyId, templateId, orientation}               one of the location's own templates
 //   GET  /api/admin/videos/{id}                                              {id, status, progress, fileName, url, error}
 //
 // status: queued → rendering → done (url: a short-lived download link) | failed (error: a plain message).
@@ -17,9 +16,6 @@
 // store name, opening hours and suburb come from Personalisation Hub through the PH API proxy exactly as on a
 // screen; a pharmacy with no device ID cannot be exported (the button says so). It uses what is saved: the editor
 // asks for unsaved changes to be saved first.
-//
-// A template a location made itself is a draft no public address serves, so the job (server only) carries it as it was
-// saved and the renderer hands it to the page it opens (render.js, js/player.js).
 
 const { ApiError, bad } = require("../validate");
 const { OCCASIONS } = require("../builtins");
@@ -52,11 +48,10 @@ function publicJob(id, j) {
 /**
  * screenPageUrl: the screen page the worker loads (this deployment's own pharmacy-screen.html); a string, or a
  * function returning one (the local dev server knows its port only once it listens).
- * own: the location's own templates (own-templates.js).
  * dispatch(jobId): start the worker (a Cloud Tasks task, an asynchronous Lambda invoke); null when this deployment
  * has no worker, and then the endpoint answers 503.
  */
-function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () => Date.now(), log = () => {} }) {
+function createVideoJobs({ store, svc, screenPageUrl, dispatch, now = () => Date.now(), log = () => {} }) {
   const at = () => new Date(now()).toISOString();
 
   async function start(actor, body) {
@@ -66,27 +61,24 @@ function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () =>
     const orientation = body.orientation === "landscape" ? "landscape" : body.orientation === "portrait" ? "portrait" : null;
     if (!orientation) throw bad("orientation must be portrait or landscape");
     if (typeof body.pharmacyId !== "string" || !ID_RE.test(body.pharmacyId)) throw bad("pharmacyId is required");
-    const isId = (v) => typeof v === "string" && ID_RE.test(v);
-    if (body.templateId !== undefined ? !isId(body.templateId) : !isId(body.promotionId)) throw bad("promotionId or templateId is required");
+    if (typeof body.promotionId !== "string" || !ID_RE.test(body.promotionId)) throw bad("promotionId is required");
     const occasion = body.occasion === undefined || body.occasion === null || body.occasion === "" ? "" : String(body.occasion);
     if (occasion && !OCCASION_NAMES.has(occasion)) throw bad(`occasion must be one of ${[...OCCASION_NAMES.keys()].join(", ")}`);
     const ph = await svc.getPharmacy(body.pharmacyId, actor);
-    const template = body.templateId === undefined ? null : await own.get(actor, ph.id, body.templateId);
-    const promo = template || (await svc.getPromotion(body.promotionId));
+    const promo = await svc.getPromotion(body.promotionId);
     if (!ph.device) throw new ApiError(409, "no-device", "Add this pharmacy's screen device ID in Settings first: the video uses its store's own name and opening hours from Personalisation Hub.");
-    const q = new URLSearchParams({ device: ph.device, ...(template ? {} : { promo: promo.promoId }), orientation, capture: "1" });
-    if (occasion && !template) q.set("occasion", occasion);
+    const q = new URLSearchParams({ device: ph.device, promo: promo.promoId, orientation, capture: "1" });
+    if (occasion) q.set("occasion", occasion);
     const job = {
       status: "queued",
       progress: 0,
       pharmacyId: ph.id,
       storeCode: ph.storeCode,
       pharmacyName: ph.name,
-      promotionId: template ? null : promo.id,
-      ...(template ? { template: { id: template.id, name: template.name, design: template.design } } : {}),
-      promotionName: occasion && !template ? `${promo.name} ${OCCASION_NAMES.get(occasion)}` : promo.name,
+      promotionId: promo.id,
+      promotionName: occasion ? `${promo.name} ${OCCASION_NAMES.get(occasion)}` : promo.name,
       orientation,
-      occasion: (!template && occasion) || null,
+      occasion: occasion || null,
       // What the job rendered from: the records' versions when it was asked for.
       pharmacyVersion: ph.version ?? null,
       promotionVersion: promo.version ?? null,
