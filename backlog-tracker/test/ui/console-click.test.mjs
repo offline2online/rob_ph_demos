@@ -3543,6 +3543,78 @@ const scenarios = [
     },
   },
   {
+    // xKJW9qXsJS66CMnw7ubg
+    name: "internal map: readable by default, fits on request, tooltips explain, and section nodes open their section",
+    seed: () => relSeed(),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "build", "concept-incubator-btn", "concept-incubator-page");
+      const svgBox = () => c.page.evaluate(() => { const s = document.querySelector("#system-map-canvas svg"); return { box: s.getAttribute("viewBox"), html: s.innerHTML, w: Math.round(s.getBoundingClientRect().width) }; });
+      await c.visible("#system-map-canvas svg.sysmap-svg", "Platform map renders");
+      const before = await svgBox();
+      const openInternal = async () => { await c.click('#system-map-type [data-map-type="Internal operations"]', "Internal operations view"); await c.visible("#system-map-canvas .intmap-link", "section nodes"); };
+      await openInternal();
+      const look = () => c.page.evaluate(() => {
+        const cv = document.getElementById("system-map-canvas");
+        const svg = cv.querySelector("svg");
+        const px = [...svg.querySelectorAll("text")].map((t) => parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a);
+        const spill = [...svg.querySelectorAll(".sysmap-node")].filter((g) => { const r = g.querySelector("rect").getBoundingClientRect(); return [...g.querySelectorAll(".sysmap-node-name, .sysmap-node-sub")].some((t) => { const b = t.getBoundingClientRect(); return b.left < r.left - 1 || b.right > r.right + 1 || b.bottom > r.bottom + 1; }); }).map((g) => g.textContent.trim().replace(/\s+/g, " "));
+        const cut = [...svg.querySelectorAll(".sysmap-node-name")].filter((t) => t.textContent.includes("…")).map((t) => t.textContent);
+        const wide = [...svg.querySelectorAll(".sysmap-edge")].filter((g) => g.querySelector(".sysmap-edge-bg")).filter((g) => { const r = g.querySelector(".sysmap-edge-bg").getBoundingClientRect(); return [...g.querySelectorAll("text")].some((t) => t.getBoundingClientRect().width > r.width); }).map((g) => g.textContent.trim());
+        return { min: Math.min(...px), sub: Math.min(...[...svg.querySelectorAll(".sysmap-node-sub:not(.intmap-skill)")].map((t) => parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a)), spill, cut, wide, inner: cv.scrollWidth, frame: cv.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      const l = await look();
+      assert.ok(l.sub >= 12 && l.min >= 11, `readable by default: detail ${l.sub}px, smallest ${l.min}px`);
+      assert.deepStrictEqual([l.spill, l.cut, l.wide], [[], [], []], "no text leaves its box or is cut off");
+      assert.ok(l.page <= 1, "the page itself never scrolls sideways");
+      assert.ok(l.inner > l.frame, "the map scrolls inside its own frame");
+      // dragging with a mouse moves the frame, opens nothing, and a redraw keeps the place
+      const g = await c.page.locator('[data-node-id="int:staffkanban"]').boundingBox();
+      const cvb = await c.page.locator("#system-map-canvas").boundingBox();
+      const sx = Math.min(g.x + 20, cvb.x + cvb.width - 10);
+      await c.page.mouse.move(sx, g.y + 20);
+      await c.page.mouse.down();
+      await c.page.mouse.move(sx - 150, g.y + 20, { steps: 5 });
+      await c.page.mouse.up();
+      const left = () => c.page.evaluate(() => document.getElementById("system-map-canvas").scrollLeft);
+      assert.ok(Math.abs((await left()) - 150) <= 2, `dragged by 150: ${await left()}`);
+      assert.strictEqual(await c.page.evaluate(() => location.hash), "#concept-incubator", "a drag opens nothing");
+      await c.page.evaluate(() => { document.querySelector("#system-map-canvas svg").dataset.old = "1"; });
+      await c.page.selectOption("#concept-type-filter", "Internal operations"); // redraws the page, the map included
+      assert.strictEqual(await c.page.locator("#system-map-canvas svg[data-old]").count(), 0, "the map was redrawn");
+      assert.ok(Math.abs((await left()) - 150) <= 2, `the redraw keeps the place: ${await left()}`);
+      await c.click("#system-map-fit", "Fit the whole map");
+      const f = await look();
+      assert.ok(f.inner <= f.frame + 1, "the whole map shows at once");
+      await c.click("#system-map-zoom-in", "zoom in from the whole map");
+      assert.ok((await look()).sub >= 12, "back at the readable size");
+      await c.click("#system-map-zoom-in", "zoom in further");
+      assert.ok((await look()).sub > 15, "closer still");
+      await c.click("#system-map-fit", "Fit again");
+      await c.click("#system-map-zoom-in", "readable again");
+      // a tooltip carries the explanation
+      await c.page.focus('[data-node-id="int:golive"]');
+      await c.waitText(".sysmap-tip", "Opens Releases", "the tooltip says where a click goes");
+      const text = await c.page.evaluate(() => document.getElementById("system-map-hero").textContent);
+      assert.ok(!/freshdesk|confluence|jira|atlassian/i.test(text), "no retired tools on the map");
+      // every section node opens its section
+      const pages = { staffkanban: ["#staff-kanban", "#staff-kanban-page"], agentboard: ["#board", "#projects-root"], golive: ["#releases", "#releases-page"], documentation: ["#documentation", "#documentation-page"], aidan: ["#support/aidan", '[data-support-tab="aidan"][aria-selected="true"]'], answers: ["#question-bank", "#question-bank-page"], funnel: ["#promote/conversion-funnel", "#funnel-page"], licences: ["#promote/license-manager", "#licences-page"] };
+      for (const [key, [hash, sel]] of Object.entries(pages)) {
+        await c.click(`[data-node-id="int:${key}"]`, `click ${key}`);
+        await c.visible(sel, `${key} opens its section`);
+        const at = await c.page.evaluate(() => location.hash);
+        assert.ok(at === hash || at.startsWith(hash + "/") || at.startsWith(hash + "?"), `${key}: ${at}`);
+        await openFromNav(c, "build", "concept-incubator-btn", "concept-incubator-page");
+        await c.visible('[data-node-id="int:golive"]', `the map is still on Internal operations after ${key}`);
+      }
+      // Platform and back: the Platform map is as it was
+      await c.click('#system-map-type [data-map-type="Platform"]', "Platform view");
+      assert.deepStrictEqual(await svgBox(), before, "the Platform map is unchanged");
+      await openInternal();
+      assert.ok((await look()).sub >= 12, "and the Internal map is readable again");
+    },
+  },
+  {
     name: "Promote: Brand Guidelines opens from the nav and shows the mirrored guidelines",
     seed: () => seed({ projectDocs: {
       bg: { projectId: PID, name: "6 — Brand Guidelines (Promote)", mirrorKey: "brand-guidelines", sourcePath: "backlog-tracker/promote/brand-guidelines.md",
