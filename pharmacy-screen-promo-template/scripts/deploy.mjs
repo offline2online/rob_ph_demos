@@ -276,7 +276,7 @@ export const APIS = [
   "firebase.googleapis.com",
   "cloudtasks.googleapis.com", // Download MP4's worker is a Cloud Tasks queue function
   "iamcredentials.googleapis.com", // ...and signs its one-hour download links (signBlob)
-  "cloudscheduler.googleapis.com", // pharmacyScreenTransactionOutbox: sales still pending to the PH Transaction API, every 5 min
+  "cloudscheduler.googleapis.com", // pharmacyScreenTransactionOutbox: settles the sales still waiting for the PH Transaction API
   "cloudresourcemanager.googleapis.com", // checkDeployAccess asks it which permissions the deploying account holds
 ];
 
@@ -371,7 +371,7 @@ export function readTargets(projectId, root = ROOT) {
 export function urls({ project, site }) {
   const origin = `https://${site}.web.app`;
   return {
-    screen: `${origin}/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1`,
+    screen: `${origin}/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1`,
     admin: `${origin}/admin/`,
     api: `${origin}/api`,
     health: `${origin}/api/health`,

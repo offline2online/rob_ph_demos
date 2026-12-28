@@ -447,7 +447,9 @@ function createAceDraft({ db, partnerCentral, logger = console, now = () => new 
     if (oppId) {
       try {
         const raw = await partnerCentral.getOpportunity(oppId, ctx);
-        const o = normaliseOpportunity(null, { Id: oppId, ...raw });
+        // The quality score is only on AWS's summary (GetAwsOpportunitySummary), never on GetOpportunity.
+        const awsSummary = typeof partnerCentral.getAwsSummary === "function" ? await partnerCentral.getAwsSummary(oppId, ctx).catch(() => null) : null;
+        const o = normaliseOpportunity(null, { Id: oppId, ...raw }, awsSummary);
         const life = (raw && (raw.LifeCycle || raw.Lifecycle)) || {};
         opportunity = { id: o.id, name: o.name, stage: o.stage, reviewStatus: o.reviewStatus, score: o.score, targetCloseDate: o.targetCloseDate, lastModifiedDate: o.lastModifiedDate, nextSteps: o.nextSteps, closedLostReason: str(life.ClosedLostReason, 200) || null, partnerCentralUrl: o.partnerCentralUrl };
       } catch (e) {

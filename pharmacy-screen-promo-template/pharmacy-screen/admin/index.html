@@ -6,7 +6,7 @@
 <title>Pharmacy Screen Template</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&family=Figtree:wght@400;500;600;700;800&family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200&display=swap">
-<!-- The live preview draws the Seasonal templates with the screen's own self-hosted fonts and photo. -->
+<!-- The live preview draws the day templates with the screen's own self-hosted fonts and photo. -->
 <link rel="stylesheet" href="../css/occasion-fonts.css">
 <link rel="stylesheet" href="../css/occasion-media.css">
 <link rel="stylesheet" href="../css/screen.css">
@@ -14,102 +14,45 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="perfBack" hidden><span class="ms">arrow_back</span>Promo Performance</button><button type="button" class="text perf-back" id="bcBack" hidden><span class="ms">arrow_back</span>Brand Campaigns</button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="titleInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Promo Performance" aria-describedby="titleTip">info</span><span class="infotip" id="titleTip" role="tooltip">Tap Log an enquiry or Log a sale each time a customer asks about, or buys, something a brand campaign on your screens is about. One tap logs one event. Undo takes back today's last one.</span></span><span class="infowrap" id="bcInfo" hidden><span class="ms" tabindex="0" role="img" aria-label="About Brand Campaigns" aria-describedby="bcTitleTip">info</span><span class="infotip" id="bcTitleTip" role="tooltip">Each card here is exactly what pharmacy staff see at the top of Promo Performance, where they add Log an enquiry and Log a sale. Status, schedules, pharmacies and screens are managed in Personalisation Hub.</span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span><span>Templates</span></button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip"></span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
 
-<!-- Brand Campaigns (js/brand-campaigns.js): head office's page for the brand campaigns pharmacies see, where an
-     administrator lands. Manage templates opens the template editor below (#app); ← Brand Campaigns comes back. -->
-<section id="bcView" class="perf bcv" hidden aria-labelledby="pageTitle">
-  <div class="bcv-head"><p class="count" id="bcCount"></p><div class="bcv-acts"><button type="button" class="outline" id="bcManage"><span class="ms">edit_square</span>Manage templates</button><button type="button" class="primary" id="bcNew"><span class="ms">add</span>New Brand Campaign</button></div></div>
-  <div class="pf-err" id="bcErr" role="alert" hidden></div>
-  <div class="pf-tabs" role="tablist" aria-label="Brand Campaigns" id="bcTabs"><button type="button" role="tab" id="bcTabCampaigns" data-tab="campaigns" aria-controls="bcCampaigns" aria-selected="true"><span class="ms" aria-hidden="true">campaign</span>Brand campaigns</button><button type="button" role="tab" id="bcTabResults" data-tab="results" aria-controls="hqResults" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">monitoring</span>Results</button><button type="button" role="tab" id="bcTabLog" data-tab="log" aria-controls="hqLog" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">receipt_long</span>Activity log</button></div>
-  <div class="pf-panel" id="bcCampaigns" role="tabpanel" aria-labelledby="bcTabCampaigns">
-    <h2 class="sect pf-h" id="bcSeeH">As pharmacies see them <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About the brand campaign cards" aria-describedby="bcSeeTip">info</span><span class="infotip" id="bcSeeTip" role="tooltip">Each card is shown in store exactly as here. Use the three dots to edit or remove it. Their enquiries and sales are on the Results tab.</span></span></h2>
-    <div class="bcv-list" id="bcList" aria-labelledby="bcSeeH"></div>
-  </div>
-  <!-- Results (js/hq-results.js): the pharmacy Results tab's controls, tiles, chart and table, for all pharmacies or
-       the one chosen in the Pharmacy drop-down. -->
-  <div class="pf-panel" id="hqResults" role="tabpanel" aria-labelledby="bcTabResults" aria-busy="false" hidden>
-    <div class="pf-err" id="hqResErr" role="alert" hidden></div>
-    <div class="pf-rctl">
-      <select id="hqStore" aria-label="Pharmacy"><option value="all">All pharmacies</option></select>
-      <select id="hqRange" aria-label="Date range"><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="28">Last 28 days</option></select>
-      <button type="button" role="switch" class="pf-switch" id="hqCompare" aria-checked="true"><span class="ph-switch" aria-hidden="true"></span><span>Compare to previous period</span></button>
-      <div class="pf-period pf-metric" role="tablist" aria-label="Measure" id="hqMetric"><button type="button" role="tab" data-m="sale" aria-selected="true">Sales</button><button type="button" role="tab" data-m="enquiry" aria-selected="false">Enquiries</button></div>
+<!-- Templates (js/library.js): where an administrator lands. A card, or Edit under its three dots, opens the editor below
+     (#app) on that template's master; ← Templates comes back. -->
+<section id="tlView" class="perf" hidden aria-labelledby="pageTitle">
+  <div class="ov-head"><p class="count" id="tlCount" role="status"></p><div class="ov-acts"><label class="tl-find" id="tlFind" hidden><span class="ms" aria-hidden="true">search</span><input type="search" id="tlQ" placeholder="Search by name" aria-label="Search templates by name" autocomplete="off"></label><button type="button" id="tlSet"><span class="ms">settings</span>Settings</button><button type="button" class="primary" id="tlAdd"><span class="ms">add</span>New template</button></div></div>
+  <div class="pf-err" id="tlErr" role="alert" hidden></div>
+  <div class="tl-list" id="tlList"></div>
+  <span class="pf-sr" id="tlLive" aria-live="polite"></span>
+  <dialog id="tlNew" class="sc-dlg" aria-labelledby="tlNewT"><form id="tlNewForm" novalidate>
+    <div class="dlg-h"><h2 id="tlNewT">New template</h2></div>
+    <div class="dlg-b">
+      <label class="f"><span><i class="req">*</i> Name</span><input id="tlName" maxlength="120" autocomplete="off" placeholder="e.g. Mother's Day" aria-describedby="tlNameErr"></label><span class="hint err" id="tlNameErr" role="alert" hidden></span>
+      <label class="f"><span><i class="req">*</i> Code <span class="ms help" title="Goes in the campaign URL as promo=<code>: lower-case letters, digits and hyphens. It can't be changed later.">info</span></span><input id="tlCode" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. mothers-day" aria-describedby="tlCodeErr"></label><span class="hint err" id="tlCodeErr" role="alert" hidden></span>
+      <label class="f" id="tlFromRow"><span>Start from <span class="ms help" title="A template: starts with a copy of its design and wording. A layout: starts with sample wording. The two are separate afterwards.">info</span></span><select id="tlFrom"></select></label>
+      <span class="hint err" id="tlNewErr" role="alert" hidden></span>
     </div>
-    <div class="pf-tiles" id="hqTiles"></div>
-    <div class="pf-chart" id="hqChart">
-      <div class="pf-chart-h"><h3 class="pf-chart-t"><span id="hqChartT">Sales per day</span> <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About this chart" aria-describedby="hqChartTip">info</span><span class="infotip" id="hqChartTip" role="tooltip">Logged each day over the period, for the pharmacy chosen or all pharmacies. Turn lines on or off with the buttons under the chart. With Compare to previous period on, the dashed lines are the period before, day for day. By promotion counts a brand or service in every promotion featuring it, so those lines can add up to more than Total.</span></span></h3>
-        <label class="pf-show">Show <select id="hqShow"><option value="items">Brands and services</option><option value="promos">By promotion</option><option value="total">Total</option></select></label></div>
-      <div class="pf-graph"><div class="pf-yaxis" id="hqYAxis" aria-hidden="true"></div><div class="pf-plotcol"><div class="pf-plot" id="hqPlot"></div><div class="pf-xaxis" id="hqXAxis" aria-hidden="true"></div></div></div>
-      <div class="pf-legend" id="hqLegend" role="group" aria-label="Lines shown"></div>
-    </div>
-    <h2 class="sect pf-h" id="hqTableH">Brands and services <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About brands and services" aria-describedby="hqTableTip">info</span><span class="infotip" id="hqTableTip" role="tooltip">Each brand campaign, then each brand and service pharmacies logged, for the pharmacy chosen or all pharmacies, against the previous period. Pharmacies: how many logged it.</span></span></h2>
-    <div class="pf-table"><table aria-labelledby="hqTableH"><thead><tr><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Promotion</th><th scope="col">Pharmacies</th><th scope="col" class="n" id="hqTableNow">Last 14 days</th><th scope="col" class="n">Previous period</th><th scope="col" class="n">Change</th></tr></thead><tbody id="hqTableBody"></tbody></table></div>
-  </div>
-  <!-- Activity log (js/activity-log.js, item 43): every enquiry, sale and undo error across the pharmacies, newest first,
-       paged, with the filters and the icon-only Export to Excel at the right of the filters row. -->
-  <div class="pf-panel al" id="hqLog" role="tabpanel" aria-labelledby="bcTabLog" aria-busy="false" hidden>
-    <div class="al-head">
-      <h2 class="sect pf-h" id="alH">Activity log <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About the activity log" aria-describedby="alTip">info</span><span class="infotip" id="alTip" role="tooltip">Every enquiry, sale and undo error staff logged, newest first. Export includes every row for the filters.</span></span></h2>
-      <p class="count al-count" id="alCount" aria-live="polite"></p>
-    </div>
-    <div class="pf-err" id="alErr" role="alert" hidden></div>
-    <div class="pf-rctl al-ctl">
-      <select id="alStore" aria-label="Pharmacy"><option value="all">All pharmacies</option></select>
-      <select id="alRange" aria-label="Date range"><option value="1">Today</option><option value="3" selected>Last 3 days</option><option value="7">Last 7 days</option><option value="custom">Custom range</option></select>
-      <span class="al-custom" id="alCustom" hidden><input type="date" id="alFrom" aria-label="From"><span aria-hidden="true">to</span><input type="date" id="alTo" aria-label="To"></span>
-      <select id="alEvent" aria-label="Event"><option value="all">Enquiries, sales and undo errors</option><option value="sale">Sales only</option><option value="enquiry">Enquiries only</option><option value="undo">Undo errors only</option></select>
-      <select id="alPromo" aria-label="Campaign or promotion"><option value="all">All campaigns and promotions</option><option value="brandCampaigns">Brand campaigns</option><option value="salesPromos">Sales Promos</option><option value="morning">Morning</option><option value="afternoon">Afternoon</option></select>
-      <button type="button" class="al-export" id="alExport" aria-label="Export to Excel" title="Export to Excel"><span class="ms" aria-hidden="true">download</span></button>
-    </div>
-    <div class="pf-table al-table"><table aria-labelledby="alH"><thead><tr><th scope="col">Date</th><th scope="col">Time</th><th scope="col">Store code</th><th scope="col">Pharmacy</th><th scope="col">Event</th><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Category</th><th scope="col">Campaign or promotion</th><th scope="col">Logged by</th><th scope="col">Transaction API</th></tr></thead><tbody id="alBody"></tbody></table></div>
-    <nav class="al-pager" id="alPager" aria-label="Activity log pages"></nav>
-  </div>
-  <span class="pf-sr" id="bcLive" aria-live="polite"></span>
+    <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="tlCreate">Save</button></div></form></dialog>
+  <dialog id="tlDel" class="sc-dlg" aria-labelledby="tlDelT" aria-describedby="tlDelTx"><div class="dlg-h"><h2 id="tlDelT"></h2></div>
+    <div class="dlg-b"><span id="tlDelTx">Campaigns using its URL will stop working: their screens will show an error. It is deleted for every location, and this can't be undone.</span><span class="hint err" id="tlDelErr" role="alert" hidden></span></div>
+    <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="button" class="primary danger" id="tlDelOk">Delete</button></div></dialog>
 </section>
 
-<dialog id="bcDelDlg" aria-labelledby="bcDelTitle">
-  <div class="dlg-h"><h2 id="bcDelTitle">Remove from pharmacies?</h2></div>
-  <div class="dlg-b"><span>Pharmacies stop seeing it on Promo Performance. Its enquiries and sales so far stay in the totals. This can't be undone.</span></div>
-  <span class="hint err dlg-err" id="bcDelErr" hidden></span>
-  <div class="dlg-f"><span style="margin-right:auto"></span><button type="button" id="bcDelCancel">Cancel</button><button type="button" class="primary danger" id="bcDelOk">Remove</button></div>
-</dialog>
-
-<!-- Promo Performance (js/performance.js): where a store user from Retail Admin, and an administrator's ?store= link,
-     land. Manage promotions opens the promotion editor below (#app), unchanged. -->
-<section id="perfView" class="perf" hidden aria-labelledby="pageTitle">
-  <p class="count" id="pfCount"></p>
-  <div class="pf-err" id="pfErr" role="alert" hidden></div>
-  <div class="pf-tabs" role="tablist" aria-label="Promo Performance" id="pfTabs"><button type="button" role="tab" id="pfTabScreens" data-tab="screens" aria-controls="pfScreens" aria-selected="true"><span class="ms" aria-hidden="true">campaign</span>On your screens</button><button type="button" role="tab" id="pfTabResults" data-tab="results" aria-controls="pfResults" aria-selected="false" tabindex="-1"><span class="ms" aria-hidden="true">monitoring</span>Results</button></div>
-  <div class="pf-panel" id="pfScreens" role="tabpanel" aria-labelledby="pfTabScreens">
-    <div class="pf-celes" id="pfCele" aria-live="polite"></div>
-    <div class="pf-period" role="tablist" aria-label="Period" id="pfPeriod"><button type="button" role="tab" data-p="today" aria-selected="true">Today</button><button type="button" role="tab" data-p="week" aria-selected="false">This week</button><button type="button" role="tab" data-p="toDate" aria-selected="false">Totals to date</button></div>
-    <h2 class="sect pf-h" id="pfBrandsH">Brand campaigns <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About brand campaigns" aria-describedby="pfBrandsTip">info</span><span class="infotip" id="pfBrandsTip" role="tooltip">Campaigns head office runs for partner brands on your screens. Head office sets them up; log the enquiries and sales they bring in.</span></span></h2>
-    <div class="pf-brands" id="pfBrands" aria-labelledby="pfBrandsH"></div>
-    <div class="pf-ownh"><h2 class="sect pf-h" id="pfItemsH">What your screens are promoting <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About what your screens are promoting" aria-describedby="pfItemsTip">info</span><span class="infotip" id="pfItemsTip" role="tooltip">The services and brands your active promotions feature, each once however many promotions show it. Log an enquiry or a sale against the service or brand the customer asked about or bought. When a promotion is marked inactive, what only it featured leaves this list and keeps its counts.</span></span></h2></div>
-    <div class="pf-items" id="pfItems" aria-labelledby="pfItemsH"></div>
-    <div class="pf-ownh"><h2 class="sect pf-h" id="pfOwnH">Your promotions <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About your promotions" aria-describedby="pfOwnTip">info</span><span class="infotip" id="pfOwnTip" role="tooltip">Switch on the promotions running on your screens. Their brands and services appear above for logging. Closed and Seasonal have no switch: Closed promotes nothing and Seasonal plays by its season's dates.</span></span></h2><button type="button" class="text pf-manage" id="pfManage"><span class="ms">edit_square</span>Manage promotions</button></div>
-    <div class="pf-own" id="pfOwn" aria-labelledby="pfOwnH"></div>
-  </div>
-  <div class="pf-panel" id="pfResults" role="tabpanel" aria-labelledby="pfTabResults" aria-busy="false" hidden>
-    <div class="pf-err" id="pfResErr" role="alert" hidden></div>
-    <div class="pf-rctl">
-      <select id="pfRange" aria-label="Date range"><option value="7">Last 7 days</option><option value="14" selected>Last 14 days</option><option value="28">Last 28 days</option></select>
-      <button type="button" role="switch" class="pf-switch" id="pfCompare" aria-checked="true"><span class="ph-switch" aria-hidden="true"></span><span>Compare to previous period</span></button>
-      <div class="pf-period pf-metric" role="tablist" aria-label="Measure" id="pfMetric"><button type="button" role="tab" data-m="sale" aria-selected="true">Sales</button><button type="button" role="tab" data-m="enquiry" aria-selected="false">Enquiries</button></div>
-    </div>
-    <div class="pf-tiles" id="pfTiles"></div>
-    <div class="pf-chart" id="pfChart">
-      <div class="pf-chart-h"><h3 class="pf-chart-t"><span id="pfChartT">Sales per day</span> <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About this chart" aria-describedby="pfChartTip">info</span><span class="infotip" id="pfChartTip" role="tooltip">Logged each day over the period. Turn lines on or off with the buttons under the chart. With Compare to previous period on, the dashed lines are the period before, day for day. By promotion counts a brand or service in every promotion featuring it, so those lines can add up to more than Total.</span></span></h3>
-        <label class="pf-show">Show <select id="pfShow"><option value="items">Brands and services</option><option value="promos">By promotion</option><option value="total">Total</option></select></label></div>
-      <div class="pf-graph"><div class="pf-yaxis" id="pfYAxis" aria-hidden="true"></div><div class="pf-plotcol"><div class="pf-plot" id="pfPlot"></div><div class="pf-xaxis" id="pfXAxis" aria-hidden="true"></div></div></div>
-      <div class="pf-legend" id="pfLegend" role="group" aria-label="Lines shown"></div>
-    </div>
-    <div class="pf-records" id="pfRecords" hidden></div>
-    <div class="pf-table"><table><thead><tr><th scope="col">Brand or service</th><th scope="col">SKU</th><th scope="col">Promotion</th><th scope="col" class="n" id="pfTableNow">Last 14 days</th><th scope="col" class="n">Previous period</th><th scope="col" class="n">Change</th></tr></thead><tbody id="pfTableBody"></tbody></table></div>
-  </div>
-  <span class="pf-sr" id="pfLive" aria-live="polite"></span>
-</section>
+<!-- A location's own page, where a store user and an administrator's ?store= link land: Local promos (js/own-templates.js)
+     first, then Morning and Afternoon (js/store-page.js), then its settings (js/details-form.js). Edit opens the editor below (#app). -->
+<div id="stView" class="st" hidden>
+  <div class="inh-alert warn st-missing" id="stMissing" role="status" hidden><span class="ms" aria-hidden="true">warning</span><span></span><button type="button">Fill them in</button></div>
+  <section class="card sc" id="stOwn" aria-labelledby="owH" hidden></section>
+  <section class="card sc" aria-labelledby="stH">
+    <div class="sc-head"><h2 class="sect" id="stH">Morning and Afternoon <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Morning and Afternoon" aria-describedby="stTip">info</span><span class="infotip" id="stTip" role="tooltip" data-say>Head office makes these. Edit one to add your own services or change the wording: only this pharmacy's screens change. What you leave alone keeps following head office. Personalisation Hub decides when they play.</span></span></h2>
+      <label class="f st-type"><span>Business type <span class="ms help" data-say title="Decides which services this pharmacy can add, and the HQ default for the sections it has not changed. What it changed itself is kept.">info</span></span><select id="stType"></select></label></div>
+    <div class="st-cards" id="stCards"></div>
+  </section>
+  <section class="card sc" id="stDetails" aria-labelledby="stDetH">
+    <div class="sc-head"><h2 class="sect" id="stDetH"><span data-say>Pharmacy settings</span> <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About these settings" aria-describedby="stDetTip">info</span><span class="infotip" id="stDetTip" role="tooltip" data-say>Previews need every field here. Head office can fill them in too: you both change the same details, and the last save counts. This pharmacy's screens keep reading the store's own details from Personalisation Hub.</span></span></h2></div>
+    <div id="stDetailsForm"></div>
+  </section>
+  <div class="pf-err" id="stErr" role="alert" hidden></div>
+</div>
 
 <section id="gate" class="gate">
   <div class="card gate-card">
@@ -139,6 +82,12 @@
     <span class="hint err" id="gateMsg" hidden></span>
   </div>
 </section>
+
+<dialog id="typeDlg" aria-labelledby="typeTitle">
+  <div class="dlg-h"><h2 id="typeTitle">Change business type?</h2></div>
+  <div class="dlg-b" id="typeTx"></div>
+  <div class="dlg-f"><span style="margin-right:auto"></span><button type="button" id="typeCancel">Cancel</button><button type="button" class="primary" id="typeOk">Change type</button></div>
+</dialog>
 
 <dialog id="htmlDlg" aria-labelledby="hdTitle">
   <div class="dlg-h"><h2 id="hdTitle">Template</h2><button type="button" class="text" id="hdClose" aria-label="Close"><span class="ms">close</span></button></div>
@@ -173,100 +122,62 @@
 <div class="wrap" id="app" hidden>
   <div class="edcol">
     <div class="toolbar" id="toolbar">
-      <label class="f pick"><span>Promo preview <span class="ms help" id="pvHelp" title="The pharmacy whose content you are editing and previewing. Add pharmacies and set their details and branding in Settings.">info</span></span><select id="pvSel"></select></label>
-      <button id="setBtn" aria-pressed="false" title="Pharmacies, their details and branding, and the Personalisation Hub API settings"><span class="ms">settings</span><span id="setTx" class="tlb">Settings</span></button>
+      <label class="f pick"><span>Promo preview <span class="ms help" id="pvHelp" title="The location whose content you are editing and previewing, or a business type's master template. Add locations and set their details and branding in Settings.">info</span></span><select id="pvSel"></select></label>
+      <button id="setBtn" aria-pressed="false" title="Locations, their details and branding, and the Personalisation Hub API settings"><span class="ms">settings</span><span id="setTx" class="tlb">Settings</span></button>
     </div>
 
     <div id="contentView">
+    <!-- This location's local promos (js/own-templates.js): the list (on the store's page for a store user, #stOwn), or the
+         form of the one being filled in, which takes the place of the promotions. Not on a master template. -->
+    <section class="card sc" id="ownCard" aria-labelledby="owH" hidden></section>
+    <section class="card sc" id="ownForm" aria-label="Local promo" hidden></section>
     <div class="card promo-mod">
-      <div class="sect">Promotions <span class="tag" id="promoShared" title="Promotions are shared by all pharmacies. Personalisation Hub Core schedules which one plays, using its promo ID.">shared by all pharmacies</span>
-        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" title="Puts every section of every promotion back to the master template. This pharmacy's own changes are discarded.">info</span></span></div>
+      <div class="sect"><span id="promoSect">Promotions</span> <span class="tag" id="promoShared" title="Templates are shared by all locations. Personalisation Hub decides which one plays, using its code.">shared by all locations</span>
+        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" data-say title="Puts every section of Morning and Afternoon back to the HQ default. This pharmacy's own changes are discarded.">info</span></span></div>
       <div class="promo-bar">
         <div class="tabscroll" id="dpScroll">
           <button type="button" class="tsarrow" id="dpPrev" tabindex="-1" aria-label="Scroll promotions left" hidden><span class="ms">chevron_left</span></button>
           <div class="tabs" role="tablist" id="dpTabs" aria-label="Promotions"></div>
           <button type="button" class="tsarrow" id="dpNext" tabindex="-1" aria-label="Scroll promotions right" hidden><span class="ms">chevron_right</span></button>
         </div>
-        <button type="button" id="newPromoBtn"><span class="ms">add</span>New promotion</button>
-      </div>
-      <!-- Active / Inactive for this pharmacy (REQUIREMENTS.md item 37): the same state as the switch on Promo
-           Performance's rows, for Sales Promos, Morning, Afternoon and their clones only. Not on the master template,
-           which has no screens. -->
-      <div class="pm-state" id="pmState" hidden><button type="button" role="switch" class="ph-switch" id="pmActive" aria-checked="false" aria-labelledby="pmActiveLbl"></button><span id="pmActiveLbl">Active</span><span class="hint" id="pmActiveSince"></span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Active" aria-describedby="pmActiveTip">info</span><span class="infotip" id="pmActiveTip" role="tooltip">Switch on when this promotion is running on this pharmacy's screens. Active promotions are listed on Promo Performance; inactive ones keep their counts. Personalisation Hub still schedules what plays.</span></span></div>
-      <div id="newPromo" class="slot" hidden>
-        <div class="slot-h">New promotion</div>
-        <div class="grid3">
-          <label class="f"><span>Name</span><input id="npName" placeholder="e.g. Weekend"></label>
-          <label class="f"><span>Promo ID</span><input id="npToken" placeholder="e.g. weekend"></label>
-          <label class="f"><span>Template</span><select id="npType"></select></label>
-        </div>
-        <div class="grid3" id="npSched"></div>
-        <span class="hint" id="npErr" style="color:var(--err)" hidden></span>
-        <div style="display:flex;gap:8px"><button type="button" class="primary" id="npCreate">Create promotion</button><button type="button" class="text" id="npCancel">Cancel</button></div>
       </div>
       <div class="slot" id="promoMeta">
         <div class="meta-row">
-          <label class="f"><span>Promotion name</span><input id="pmName"></label>
-          <label class="f"><span>Promo ID <span class="ms" style="font-size:14px;cursor:help" title="Personalisation Hub Core plays this promotion with promo=&lt;ID&gt; in the campaign URL.">info</span></span><input id="pmToken"></label>
-          <label class="f"><span>Template</span><span class="tplpick"><select id="pmTpl" autocomplete="off"></select><button type="button" id="pmHtml" title="Edit or clone this template"><span class="ms">code</span><span class="tlb">Edit HTML</span></button><button type="button" id="pmActivate" class="primary" hidden><span class="ms">cast</span>Activate on display</button></span></label>
+          <label class="f"><span>Template name</span><input id="pmName"></label>
+          <label class="f"><span>Code <span class="ms" style="font-size:14px;cursor:help" title="Personalisation Hub plays this template with promo=&lt;code&gt; in the campaign URL. It can't be changed once the template is created.">info</span></span><input id="pmToken" readonly></label>
+          <label class="f"><span>Design</span><span class="tplpick"><select id="pmTpl" autocomplete="off"></select><button type="button" id="pmHtml" title="Edit or clone this design"><span class="ms">code</span><span class="tlb">Edit HTML</span></button></span></label>
         </div>
-        <div class="grid3" id="pmSched"></div>
-        <div class="pm-row"><code class="pill" id="pmUrl" style="font:12px ui-monospace,Menlo,Consolas,monospace"></code><span class="hint" id="pmErr" style="color:var(--err)" hidden></span>
-          <button type="button" class="text" id="pmDel" style="color:var(--err);margin-left:auto"><span class="ms">delete</span><span id="pmDelTx">Delete promotion</span></button></div>
+        <div class="pm-row"><code class="pill" id="pmUrl" style="font:12px ui-monospace,Menlo,Consolas,monospace"></code><span class="hint" id="pmErr" style="color:var(--err)" hidden></span></div>
       </div>
       <div id="dpBody" style="display:grid;gap:12px"></div>
       <span class="hint" id="dpHint">Use ${Suburb} in any line to insert the suburb. In headlines, Enter adds a line break.</span>
-      <details id="cfgBox"><summary>Remote config for this pharmacy</summary><pre class="json" id="cfgJson"></pre></details>
+      <details id="cfgBox"><summary data-say>Remote config for this pharmacy</summary><pre class="json" id="cfgJson"></pre></details>
     </div>
     </div>
 
     <div id="settingsView" hidden>
     <div class="card" id="pharmaciesCard">
-      <div class="sect">Pharmacies <span class="ms help" title="Add a pharmacy here, then set its details and branding below. Each pharmacy's promotion content is edited on the promotions page, picked with Promo preview.">info</span></div>
+      <div class="sect">Locations <span class="ms help" title="Add a location here, then set its business type, details and branding below. Each location's promotion content is edited on the promotions page, picked with Promo preview.">info</span></div>
       <div class="toolbar phbar">
-        <label class="f pick"><span>Pharmacy</span><select id="storeSel"></select></label>
-        <button type="button" id="addBtn" class="primary"><span class="ms">add</span>Add pharmacy</button>
-        <button type="button" id="resetBtn" class="text" title="Restore this pharmacy's sample content"><span class="ms">restart_alt</span><span class="tlb">Reset</span></button>
+        <label class="f pick"><span>Location</span><select id="storeSel"></select></label>
+        <button type="button" id="addBtn" class="primary"><span class="ms">add</span>Add location</button>
+        <button type="button" id="resetBtn" class="text" data-say title="Restore this pharmacy's sample content"><span class="ms">restart_alt</span><span class="tlb">Reset</span></button>
         <button type="button" id="delBtn" class="text" style="color:var(--err)"><span class="ms">delete</span><span id="delTx">Delete</span></button>
       </div>
     </div>
     <div class="card" id="detailsCard" style="margin-top:16px">
-      <div class="sect">Pharmacy details</div>
-      <!-- Screen device ID first: its store details are read live from Personalisation Hub (editor.js "Screen device ID"). -->
-      <div class="devrow" id="sDevRow">
-        <label class="f" for="sDev"><span>Screen device ID</span></label>
-        <div class="devpick"><input id="sDev" placeholder="Paste a device ID" autocomplete="off" spellcheck="false" aria-describedby="sDevHelp sDevInfo"><button type="button" id="sDevCheck" title="Read this device's store details from Personalisation Hub again"><span class="ms">refresh</span><span class="tlb">Check</span></button></div>
-        <span class="hint" id="sDevHelp">Paste the Personalisation Hub device ID of one of this pharmacy's screens. Its store details are then read live from Personalisation Hub.</span>
-        <div id="sDevInfo" class="devinfo" role="status" aria-live="polite"></div>
-      </div>
+      <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Previews and Download MP4 need every field marked *. This pharmacy can fill them in too, under Pharmacy settings on its own page: you both change the same details. Its screens keep reading the store's own details from Personalisation Hub.">info</span></div>
       <div class="grid2">
-        <label class="f"><span>Pharmacy name * <code class="tok" id="sNameTok" title="On screens ${StoreName} is the store name from the Location API. This name is shown only when the store has none there.">${StoreName}</code></span><input id="sName" placeholder="e.g. Brighton Pharmacy"></label>
         <label class="f"><span>Store code *</span><input id="sCode" placeholder="e.g. VIC-MP-006" autocapitalize="characters"></label>
+        <label class="f"><span>Business type <span class="ms help" title="Decides which master template and which services this location gets. Its own content is kept when it changes.">info</span></span><select id="sType"></select></label>
       </div>
       <span class="hint" id="codeErr" style="color:var(--err)" hidden></span>
+      <div id="detailsForm"></div>
     </div>
     <div class="card" id="tokensCard" style="margin-top:16px">
-      <div class="sect">Tokens <span class="ms help" title="The tokens this pharmacy's promotions and templates use, including the master template's. Leave a token blank to show the store's own data. Type a value to show it on this pharmacy's screens instead. ${StoreName} is the store name from the Location API (the Pharmacy name above when it has none), and ${CloseTime} and ${OpenTime} are today's hours, filled in live, so they are not listed.">info</span></div>
+      <div class="sect">Tokens <span class="ms help" data-say title="The tokens this pharmacy's promotions and templates use, including the master template's. Leave a token blank to show the store's own data. Type a value to show it on this pharmacy's screens instead. ${StoreName} is the store name from the Location API (the Pharmacy name above when it has none), and ${CloseTime} and ${OpenTime} are today's hours, filled in live, so they are not listed.">info</span></div>
       <div class="grid2" id="tokList"></div>
       <span class="hint" id="tokEmpty" hidden>No promotion or template uses a token yet.</span>
-    </div>
-    <div class="card" id="brandingCard" style="margin-top:16px">
-      <div class="sect">Branding <span class="tag">template config</span></div>
-      <div class="grid3">
-        <label class="f"><span>Primary</span><input id="cP" type="color"></label>
-        <label class="f"><span>Accent</span><input id="cA" type="color"></label>
-      </div>
-      <div class="logo-row">
-        <div class="logo-prev" id="logoPrev"></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-          <input id="logoIn" type="file" accept="image/png" hidden>
-          <button type="button" id="logoBtn"><span class="ms">upload</span><span id="logoBtnTx">Upload logo</span></button>
-          <button type="button" id="logoRm" class="text" hidden><span class="ms">delete</span>Remove</button>
-          <span class="hint" id="logoPh" hidden>From Personalisation Hub</span>
-          <span class="ms help" title="Transparent PNG, light artwork for the dark header. Shown top centre on every screen.">info</span>
-        </div>
-      </div>
-      <span class="hint" id="logoErr" style="color:var(--err)" hidden></span>
     </div>
     <div class="card" id="phApiCard" style="margin-top:16px">
       <div class="sect">Personalisation Hub API <span class="tag" title="Used by every screen to call the Location API. The token is encrypted at rest on the server, never sent to a screen or back to this page, and added to Location API calls by a server-side proxy.">authentication</span></div>
@@ -281,10 +192,10 @@
       </div>
       <span class="hint" id="apiErr" style="color:var(--err)" hidden></span>
     </div>
-    <!-- PH Transaction API (config-api/src/transaction-api.js): every logged sale is published so PH Core can match it to
-         campaign playback by SKU. Administrators only; the token is write-only (last 4 shown). editor.js "Transaction API". -->
-    <div class="card" id="txApiCard" style="margin-top:16px">
-      <div class="sect">Transaction API <span class="tag" title="Every sale staff log is published to the Personalisation Hub Transaction API, so it can be matched to campaign playback by SKU. Enquiries are not sent. The token is encrypted at rest on the server and never sent back to this page.">sales publishing</span></div>
+    <!-- Sales logged by hand before 28 Dec 2026 and still waiting for the PH Transaction API (config-api/src/
+         transaction-api.js). Shown to administrators only while any wait; the token is write-only (last 4 shown). -->
+    <div class="card" id="txApiCard" style="margin-top:16px" hidden>
+      <div class="sect">Transaction API <span class="tag" title="Sales are no longer logged here. The ones logged before that and not sent yet are retried every 5 minutes for about a day, then recorded as failed. This section goes away when none are waiting.">finishing up</span></div>
       <div class="grid2">
         <label class="f"><span>Transaction API address</span><input id="txBase" placeholder="https://your-ph-server.example.com" inputmode="url" autocomplete="off"></label>
         <label class="f"><span>Transaction API token (Transaction Ingest)</span><input id="txTok" type="password" placeholder="Paste token" autocomplete="new-password" spellcheck="false"></label>
@@ -299,7 +210,6 @@
         <span class="hint" id="txPending"></span>
         <button type="button" class="text" id="txSend" hidden><span class="ms">send</span>Send pending now</button>
       </div>
-      <label class="txvoid"><input type="checkbox" id="txVoids"><span>Correct undone sales in the Transaction API <span class="ms help" title="Off until the Transaction API supports voids. Until then, a sale undone after it was sent stays in the Transaction API and shows as Undo (error) in the Activity log. A return is never sent for an undo.">info</span></span></label>
       <span class="hint" id="txMsg" role="status" aria-live="polite" hidden></span>
       <span class="hint" id="txErr" style="color:var(--err)" hidden></span>
     </div>
@@ -308,6 +218,7 @@
 
   <div class="pv">
     <div class="tabs" role="tablist" id="orTabs" style="justify-self:center"><button role="tab" data-or="portrait" aria-selected="true"><span class="ms">stay_current_portrait</span>Portrait</button><button role="tab" data-or="landscape" aria-selected="false"><span class="ms">stay_current_landscape</span>Landscape</button></div>
+    <div class="pv-missing" id="pvMissing" role="status" hidden><span class="ms" aria-hidden="true">visibility_off</span><b>No preview yet</b><span id="pvMissingTx"></span><button type="button" id="pvMissingBtn"></button></div>
     <div class="stage" id="stage"><div class="screen" id="screen"></div></div>
     <div class="tl" id="tl" role="tablist" aria-label="Scenes"></div>
     <span class="tltime" id="tlTime"></span>
@@ -317,6 +228,7 @@
         <span class="pill" id="pvData">Sample opening hours</span>
         <span class="infowrap"><span class="ms" id="pvInfo" tabindex="0" role="img" aria-label="About the opening hours in the preview" aria-describedby="pvTip">info</span><span class="infotip" id="pvTip" role="tooltip">The preview uses sample opening hours (Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm). Each screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the promotion plays.</span></span>
       </div>
+      <button type="button" id="rpBtn" title="Replay the text effects" hidden><span class="ms">replay</span><span id="rpTx">Replay</span></button>
       <button type="button" id="dlBtn" class="dl" aria-disabled="true"><span class="ms" id="dlIc">download</span><span id="dlTx">Download MP4</span></button>
     </div>
     <span class="hint dlmsg" id="dlMsg" role="status" hidden></span>

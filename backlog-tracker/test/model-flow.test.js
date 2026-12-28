@@ -23,7 +23,7 @@ const assert = require("assert");
 const Module = require("module");
 process.env.FIRE_SPACING_MS = "0";
 
-const { modelEscalation, ESCALATE_AFTER, modelGuardRefusal, requiredModelForBuild, modelRequirementBlock, advisorBlock, isAdvisorModelId, isAdvancedModelId, ADVISOR_MODEL, ADVISOR_AGENT_MODEL, ADVISOR_NOTE_PREFIX } = require("../functions/model-requirement");
+const { modelEscalation, ESCALATE_AFTER, modelGuardRefusal, advancedFallbackNote, requiredModelForBuild, modelRequirementBlock, advisorBlock, isAdvisorModelId, isAdvancedModelId, ADVISOR_MODEL, ADVISOR_AGENT_MODEL, ADVISOR_NOTE_PREFIX } = require("../functions/model-requirement");
 const skillBindings = require("../functions/skill-bindings");
 const auto = require("../scripts/run-backlog-automation.js");
 
@@ -333,16 +333,17 @@ async function withFetch(stub, fn) {
     const raised = { model: "advanced", modelAuto: true, buildAttemptId: "a1", patchAttemptId: "a1", lastFire: fired("standard"), builtByModel: "claude-fable-5-2" };
     assert.strictEqual(requiredModelForBuild(raised), "standard");
     assert.strictEqual(modelGuardRefusal(raised), null);
-    // Fired Advanced: refused on a non-Opus, whatever the classifier did since.
+    // Fired Advanced and built on a lesser model: since 21 Dec 2026
+    // (n32FIBVwZb5OyPXxHDdp) it lands, with a note, never refused.
     const lowered = { ...raised, model: "standard", lastFire: fired("advanced") };
-    assert.ok(modelGuardRefusal(lowered), "fired Advanced, built on a lesser model");
-    assert.strictEqual(modelGuardRefusal({ ...lowered, builtByModel: "claude-opus-5-5" }), null, "built on Opus");
-    // A person's choice is binding as it stands.
-    assert.ok(modelGuardRefusal({ ...raised, modelAuto: false }), "a person chose Advanced");
-    assert.ok(modelGuardRefusal({ ...raised, modelAuto: undefined }), "a model set before modelAuto existed counts as chosen");
-    // No record of the fire for this attempt: the card's model, as before.
-    assert.ok(modelGuardRefusal({ ...raised, lastFire: { ...fired("standard"), buildAttemptId: "older" } }), "another attempt's fire");
-    assert.ok(modelGuardRefusal({ ...raised, lastFire: { status: "started", buildAttemptId: "a1" } }), "a fire from before lastFire.model existed");
+    assert.strictEqual(modelGuardRefusal(lowered), null, "fired Advanced, built on a lesser model: lands");
+    assert.ok(advancedFallbackNote(lowered), "...with a note");
+    assert.strictEqual(advancedFallbackNote({ ...lowered, builtByModel: "claude-opus-5-5" }), null, "built on Opus");
+    // A person's choice is judged as it stands: a note, not a refusal.
+    assert.ok(advancedFallbackNote({ ...raised, modelAuto: false }), "a person chose Advanced");
+    assert.ok(advancedFallbackNote({ ...raised, modelAuto: undefined }), "a model set before modelAuto existed counts as chosen");
+    assert.strictEqual(advancedFallbackNote(raised), null, "fired Standard: no note");
+    assert.strictEqual(modelGuardRefusal({ ...raised, modelAuto: false }), null);
     assert.strictEqual(modelGuardRefusal({ model: "standard", builtByModel: "claude-haiku-5-5" }), null);
   });
 
@@ -457,10 +458,9 @@ async function withFetch(stub, fn) {
     assert.ok(!isAdvisorModelId("claude-opus-5-5") && !isAdvisorModelId("") && !isAdvisorModelId(null));
     assert.ok(!isAdvancedModelId(ADVISOR_MODEL), "the advisor is not an Opus");
     const card = { model: "advanced", modelAuto: false, buildAttemptId: "a1", patchAttemptId: "a1", builtByModel: ADVISOR_MODEL };
-    const refusal = modelGuardRefusal(card);
-    assert.ok(refusal, "an Advanced patch built on Fable is refused");
-    assert.strictEqual(refusal.blocked.reason, "model-unavailable");
-    assert.ok(refusal.why.includes("claude-fable-5-2"));
+    // Since 21 Dec 2026 a model never blocks: it lands with a note naming it.
+    assert.strictEqual(modelGuardRefusal(card), null, "an Advanced patch built on Fable lands");
+    assert.ok(advancedFallbackNote(card).includes("claude-fable-5-2"));
     assert.strictEqual(modelGuardRefusal({ ...card, builtByModel: "claude-opus-5-5" }), null, "built on Opus, advised by Fable: lands");
     assert.strictEqual(modelGuardRefusal({ ...card, model: "standard" }), null, "a Standard ticket is judged as before");
   });
@@ -471,6 +471,57 @@ async function withFetch(stub, fn) {
     const plan = auto.autoAnswerPlan(card, now);
     assert.ok(plan && plan.fromRecommendation);
     assert.strictEqual(plan.answer, "Fable advises: keep the CSV export");
+  });
+
+  // ── Fable 5.2 for video and animation (YLtR6cSO9U9fwLHf3uXY) ─────────────
+  await test("fable: a third model value, kept as a person's choice, and the classifier never picks it", async () => {
+    const req = require("../functions/model-requirement");
+    const ms = require("../functions/model-suggest");
+    assert.deepStrictEqual(req.MODEL_REQUIREMENTS, ["standard", "advanced", "fable"]);
+    assert.strictEqual(req.normaliseModelRequirement("fable"), "fable");
+    assert.strictEqual(req.normaliseModelRequirement("bogus"), "standard");
+    assert.ok(req.requiresFableModel({ model: "fable" }));
+    assert.ok(!req.requiresAdvancedModel({ model: "fable" }), "Fable is not Advanced");
+    assert.strictEqual(req.FABLE_MODEL, "claude-fable-5-2");
+    assert.ok(ms.explicitModel({ model: "fable", modelAuto: false }));
+    assert.ok(!ms.explicitModel({ model: "fable", modelAuto: true }), "Auto hands a Fable card back to the suggestion");
+    const security = ms.suggestModel({ title: "Change firestore.rules", desc: "## Outcome\nTighten firestore.rules for editors." });
+    assert.notStrictEqual(security.model, "fable");
+    assert.deepStrictEqual(ms.autoModelFields({ model: "fable", modelAuto: false }, security).model, undefined, "a chosen Fable is never overwritten");
+    assert.strictEqual(ms.modelChipText({ model: "fable" }), "Fable 5.2");
+  });
+
+  await test("fable: the fire carries the Fable block, and the guard lands only a Fable build", async () => {
+    const card = { model: "fable", modelAuto: false, buildAttemptId: "f1", patchAttemptId: "f1" };
+    const block = modelRequirementBlock(card);
+    assert.ok(block.includes("=== MODEL REQUIREMENT: FABLE (Claude Fable 5.2) ==="));
+    assert.ok(block.includes('model "fable"'), "delegates to a Fable subagent");
+    assert.ok(block.includes('errorMessage starting "fable-unavailable"') && block.includes("do NOT set blocked"), "reports, never flags, when none is available");
+    assert.ok(!block.includes("ADVANCED (Claude Opus)"));
+    assert.ok(block.includes("=== ADVISOR: Fable"), "still carries the advisor rule");
+    assert.strictEqual(modelGuardRefusal({ ...card, builtByModel: "claude-fable-5-2" }), null, "built on Fable: lands");
+    for (const other of ["claude-opus-5-5", "claude-sonnet-5-5", undefined]) {
+      const r = modelGuardRefusal({ ...card, builtByModel: other });
+      assert.ok(r, `built on ${other || "nothing recorded"}: refused`);
+      assert.ok(r.requeue && !r.blocked, "queued for Fable again, never flagged");
+      assert.ok(/Fable 5\.2/.test(r.why));
+    }
+    // Fired Fable, then the card changed: still judged as fired when the classifier moved it.
+    const fired = { status: "started", buildAttemptId: "f1", model: "fable", at: "2026-12-14T02:00:00Z" };
+    assert.ok(modelGuardRefusal({ ...card, model: "standard", modelAuto: true, lastFire: fired, builtByModel: "claude-opus-5-5" }));
+  });
+
+  await test("fable: never escalated to Advanced, and the review counts only on Fable", async () => {
+    const ms = require("../functions/model-suggest");
+    assert.strictEqual(modelEscalation({ model: "fable", countedSendBacks: 3 }), null);
+    assert.strictEqual(modelEscalation({ model: "fable", autoRebuilds: 2 }), null);
+    const { reviewModelTag } = require("../functions/model-requirement");
+    assert.ok(reviewModelTag({ model: "fable" }).includes("Fable 5.2"));
+    const reviewed = { model: "fable", reviewStatus: "passed", deployCommit: "s1", reviewedCommit: "s1" };
+    assert.ok(ms.reviewedForCommit({ ...reviewed, reviewedByModel: "claude-fable-5-2" }));
+    assert.ok(!ms.reviewedForCommit({ ...reviewed, reviewedByModel: "claude-opus-5-5" }), "a Fable ticket reviewed on Opus is not reviewed");
+    assert.ok(ms.reviewNeedsFable({ ...reviewed, reviewedByModel: "claude-opus-5-5" }));
+    assert.ok(!ms.reviewNeedsOpus({ ...reviewed, reviewedByModel: "claude-opus-5-5" }));
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed`);

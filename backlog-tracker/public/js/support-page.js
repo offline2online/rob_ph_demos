@@ -90,7 +90,7 @@ async function api(apiHeaders, path, { method = "POST", body } = {}) {
 }
 
 // ── The page ──────────────────────────────────────────────────────────────
-export function mountSupportPage({ db, canEdit, apiHeaders, go, alert, confirm, openSettings, openKanbanTicket }) {
+export function mountSupportPage({ db, canEdit, apiHeaders, go, alert, confirm, openSettings, openKanbanTicket, runDelete }) {
   const $ = (id) => document.getElementById(id);
   const view = $("support-view");
   let tickets = [], loaded = false, listError = "";
@@ -114,7 +114,7 @@ export function mountSupportPage({ db, canEdit, apiHeaders, go, alert, confirm, 
   let busy = false, syncTimer = null, visible = false, stale = false;
   const opened = readOpened();
   // The Test lab draws into the same view; its own data redraws through render().
-  const lab = mountSupportLab({ db, view, canEdit, apiHeaders, go, alert, confirm, requestRender: (force) => render(force) });
+  const lab = mountSupportLab({ db, view, canEdit, apiHeaders, go, alert, confirm, runDelete, requestRender: (force) => render(force) });
   // The rows ticked on the list on show, and the message left by the last
   // action on them. Both go when the tab or queue changes (show()); a redraw
   // from new data keeps the ticks of every thread still in the list.
@@ -715,7 +715,7 @@ const SAVE_CONTROLS = {
   "save-settings": ["support-auto", "support-threshold", "support-from", "support-signature", "support-assignee", "support-vip"],
   "save-aidan": ["support-aidan-on", "support-aidan-senders", "support-aidan-sigline-on", "support-aidan-sigline", "support-aidan-first", "support-aidan-last"],
 };
-export function mountSupportSettings({ host, apiHeaders, isAdmin, alert, confirm, db }) {
+export function mountSupportSettings({ host, apiHeaders, isAdmin, alert, confirm, db, runDelete }) {
   let status = null, members = [];
   // What each Save button's controls held when the page was last drawn.
   let savedState = {};
@@ -816,7 +816,12 @@ export function mountSupportSettings({ host, apiHeaders, isAdmin, alert, confirm
         await load();
         await alert(`Read ${r.newMessages} new message${r.newMessages === 1 ? "" : "s"} (${r.newTickets} new ticket${r.newTickets === 1 ? "" : "s"}).`);
       } else if (a === "disconnect") {
-        if (await confirm("Disconnect the support mailbox? New mail stops arriving and replies can't be sent until it is connected again. Tickets already here are kept.", { title: "Disconnect mailbox", okLabel: "Disconnect", danger: true })) { await api(apiHeaders, "disconnect"); await load(); }
+        if (await confirm("Disconnect the support mailbox? New mail stops arriving and replies can't be sent until it is connected again. Tickets already here are kept.", { title: "Disconnect mailbox", okLabel: "Disconnect", danger: true })) {
+          await runDelete({
+            key: "supportMail/connection", button: b, remove: () => api(apiHeaders, "disconnect"),
+            busyText: "Disconnecting mailbox…", doneText: "Mailbox disconnected", failTitle: "Mailbox not disconnected", kept: "The mailbox is still connected",
+          }) && await load();
+        }
       } else if (a === "save-settings") {
         await api(apiHeaders, "settings", { body: {
           autoReply: host.querySelector("#support-auto").checked, autoReplyThreshold: Number(val("support-threshold")) / 100,

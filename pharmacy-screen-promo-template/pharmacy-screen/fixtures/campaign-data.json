@@ -179,7 +179,7 @@
    "data": {
     "store_location": {
      "store_code": "VIC-MP-002",
-     "store_name": "North Ringwood Family Pharmacy",
+     "store_name": "Aspendale Pharmacy",
      "store_timezone": "Australia/Melbourne"
     },
     "store_info": {
@@ -235,11 +235,11 @@
       }
      ],
      "address_info": {
-      "address": "196-198 Warrandyte Road, Ringwood North",
-      "suburb": "North Ringwood",
-      "postcode": "",
+      "address": "Station Street, Aspendale",
+      "suburb": "Aspendale",
+      "postcode": "3195",
       "state": "Victoria",
-      "phone_number": "03 8820 8001"
+      "phone_number": "03 9580 4000"
      }
     }
    }
@@ -248,69 +248,7 @@
    "data": {
     "store_location": {
      "store_code": "VIC-MP-003",
-     "store_name": "Ocean Grove Terrace Pharmacy",
-     "store_timezone": "Australia/Melbourne"
-    },
-    "store_info": {
-     "opening_hours": [
-      {
-       "open_day": "MONDAY",
-       "open_time": "08:45:00",
-       "close_day": "MONDAY",
-       "close_time": "17:30:00",
-       "is_active": true
-      },
-      {
-       "open_day": "TUESDAY",
-       "open_time": "08:45:00",
-       "close_day": "TUESDAY",
-       "close_time": "17:30:00",
-       "is_active": true
-      },
-      {
-       "open_day": "WEDNESDAY",
-       "open_time": "08:45:00",
-       "close_day": "WEDNESDAY",
-       "close_time": "17:30:00",
-       "is_active": true
-      },
-      {
-       "open_day": "THURSDAY",
-       "open_time": "08:45:00",
-       "close_day": "THURSDAY",
-       "close_time": "17:30:00",
-       "is_active": true
-      },
-      {
-       "open_day": "FRIDAY",
-       "open_time": "08:45:00",
-       "close_day": "FRIDAY",
-       "close_time": "17:30:00",
-       "is_active": true
-      },
-      {
-       "open_day": "SATURDAY",
-       "open_time": "09:00:00",
-       "close_day": "SATURDAY",
-       "close_time": "14:00:00",
-       "is_active": true
-      }
-     ],
-     "address_info": {
-      "address": "The Terrace, Ocean Grove",
-      "suburb": "Ocean Grove",
-      "postcode": "",
-      "state": "Victoria",
-      "phone_number": "03 5255 1331"
-     }
-    }
-   }
-  },
-  "DEVICE-VIC-MP-004": {
-   "data": {
-    "store_location": {
-     "store_code": "VIC-MP-004",
-     "store_name": "Vermont South Pharmacy",
+     "store_name": "Edithvale Pharmacy",
      "store_timezone": "Australia/Melbourne"
     },
     "store_info": {
@@ -366,11 +304,73 @@
       }
      ],
      "address_info": {
-      "address": "",
-      "suburb": "Vermont South",
+      "address": "240 Nepean Highway, Edithvale",
+      "suburb": "Edithvale",
+      "postcode": "3196",
+      "state": "Victoria",
+      "phone_number": "03 9772 2332"
+     }
+    }
+   }
+  },
+  "DEVICE-VIC-MP-004": {
+   "data": {
+    "store_location": {
+     "store_code": "VIC-MP-004",
+     "store_name": "Ocean Grove Terrace Pharmacy",
+     "store_timezone": "Australia/Melbourne"
+    },
+    "store_info": {
+     "opening_hours": [
+      {
+       "open_day": "MONDAY",
+       "open_time": "08:45:00",
+       "close_day": "MONDAY",
+       "close_time": "17:30:00",
+       "is_active": true
+      },
+      {
+       "open_day": "TUESDAY",
+       "open_time": "08:45:00",
+       "close_day": "TUESDAY",
+       "close_time": "17:30:00",
+       "is_active": true
+      },
+      {
+       "open_day": "WEDNESDAY",
+       "open_time": "08:45:00",
+       "close_day": "WEDNESDAY",
+       "close_time": "17:30:00",
+       "is_active": true
+      },
+      {
+       "open_day": "THURSDAY",
+       "open_time": "08:45:00",
+       "close_day": "THURSDAY",
+       "close_time": "17:30:00",
+       "is_active": true
+      },
+      {
+       "open_day": "FRIDAY",
+       "open_time": "08:45:00",
+       "close_day": "FRIDAY",
+       "close_time": "17:30:00",
+       "is_active": true
+      },
+      {
+       "open_day": "SATURDAY",
+       "open_time": "09:00:00",
+       "close_day": "SATURDAY",
+       "close_time": "14:00:00",
+       "is_active": true
+      }
+     ],
+     "address_info": {
+      "address": "The Terrace, Ocean Grove",
+      "suburb": "Ocean Grove",
       "postcode": "",
       "state": "Victoria",
-      "phone_number": ""
+      "phone_number": "03 5255 1331"
      }
     }
    }
@@ -441,7 +441,7 @@
    "data": {
     "store_location": {
      "store_code": "VIC-MP-002",
-     "store_name": "North Ringwood Family Pharmacy",
+     "store_name": "Aspendale Pharmacy",
      "store_timezone": "Australia/Melbourne"
     },
     "store_info": {
@@ -497,11 +497,11 @@
       }
      ],
      "address_info": {
-      "address": "196-198 Warrandyte Road, Ringwood North",
+      "address": "Station Street, Aspendale",
       "suburb": "",
-      "postcode": "",
+      "postcode": "3195",
       "state": "Victoria",
-      "phone_number": "03 8820 8001"
+      "phone_number": "03 9580 4000"
      }
     }
    }
@@ -509,8 +509,8 @@
   "TEST-LATE-NIGHT": {
    "data": {
     "store_location": {
-     "store_code": "VIC-MP-004",
-     "store_name": "Vermont South Pharmacy",
+     "store_code": "VIC-MP-003",
+     "store_name": "Edithvale Pharmacy",
      "store_timezone": "Australia/Melbourne"
     },
     "store_info": {
@@ -573,11 +573,11 @@
       }
      ],
      "address_info": {
-      "address": "",
-      "suburb": "Vermont South",
-      "postcode": "",
+      "address": "240 Nepean Highway, Edithvale",
+      "suburb": "Edithvale",
+      "postcode": "3196",
       "state": "Victoria",
-      "phone_number": ""
+      "phone_number": "03 9772 2332"
      }
     }
    }

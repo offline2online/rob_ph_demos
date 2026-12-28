@@ -12,20 +12,26 @@
 //   POST /api/csp-report                                   public: Content-Security-Policy violation reports, logged
 //   /api/admin/...                                         admin role required
 //     pharmacies, pharmacies/{id}, pharmacies/{id}/content/{promotionId}, pharmacies/{id}/logo,
-//     pharmacies/{id}/promotions/{promotionId}/state
+//     pharmacies/{id}/details, pharmacies/{id}/promotions/{promotionId}/state
+//     pharmacies/{id}/templates[/{templateId}], .../duplicate, .../state, pharmacies/{id}/template-order,
+//     pharmacies/{id}/template-images                the templates a location makes itself (store users: own store)
 //     promotions, promotions/{id}
 //     templates, templates/{id}, templates/{id}/clone, templates/{id}/backgrounds/{orientation}
-//     services, services/{id}
+//     services, services/{id}, business-types
 //     audit
-//     brand-campaigns, brand-campaigns/{id}, brand-campaigns/{id}/thumbnail     Promo Performance (store users read)
-//     promo-taps, promo-taps/undo, promo-totals, promo-series, promo-records    Promo Performance (store users: own store)
-//     promo-activity                                                            HQ's Activity log (administrators only)
+//     brand-campaigns, brand-campaigns/{id}, promo-totals, promo-series, promo-records   logged history, read only
+//                                                                               (store users: own store)
+//     promo-activity                                                            logged history (administrators only)
+//     promo-taps, promo-taps/undo, brand campaign writes                        410: ended 28 Dec 2026 (item 47)
 //     settings/transaction-api, settings/transaction-api/token, .../test, .../send-pending
-//                                                                               PH Transaction API (administrators only)
+//                                                                               sales still waiting for the PH
+//                                                                               Transaction API (administrators only)
 
 const crypto = require("node:crypto");
 const { ApiError, bad } = require("./validate");
 const { createConfigService } = require("./service");
+const { BUSINESS_TYPES } = require("./business-types");
+const { createOwnTemplates } = require("./own-templates");
 const { createRateLimiter } = require("./rate-limit");
 const { createVideoJobs } = require("./video/jobs");
 const { createPromoPerformance } = require("./promo-performance");
@@ -91,13 +97,14 @@ const PUBLIC_MAX_AGE = 5;
 // dev servers don't. clock: milliseconds, for that limit (tests).
 // video: {screenPageUrl, dispatch(jobId), now?} turns on Download MP4 (src/video/jobs.js); without it the two
 // /api/admin/videos routes answer 503.
-// transactionApi: {secretStore, defaultBaseUrl, allowedHosts, fetchImpl, timeoutMs, sendNowMs} for publishing sales to
-// the PH Transaction API (src/transaction-api.js); without a secretStore no token can be saved, so nothing is sent.
+// transactionApi: {secretStore, defaultBaseUrl, allowedHosts, fetchImpl, timeoutMs} for settling the sales still waiting
+// for the PH Transaction API (src/transaction-api.js); without a secretStore no token can be saved or read.
 function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = () => {}, screensPerClientLimit = 600, clock, video = {}, transactionApi = {} }) {
   const svc = createConfigService({ store, blobs, now, log });
   const transactions = createTransactionApi({ store, log, ...(now ? { now } : {}), ...transactionApi });
-  const perf = createPromoPerformance({ store, blobs, now, log, transactions });
-  const videos = createVideoJobs({ store, svc, screenPageUrl: video.screenPageUrl, dispatch: video.dispatch, now: video.now, log });
+  const perf = createPromoPerformance({ store, ...(now ? { now } : {}) });
+  const own = createOwnTemplates({ store, blobs, svc, ...(now ? { now } : {}), log });
+  const videos = createVideoJobs({ store, svc, own, screenPageUrl: video.screenPageUrl, dispatch: video.dispatch, now: video.now, log });
   const origins = new Set(allowedOrigins.filter(Boolean));
   const screensLimiter = createRateLimiter({ limit: screensPerClientLimit, now: clock });
   const cspLimiter = createRateLimiter({ limit: CSP_REPORTS_PER_CLIENT_PER_MIN, now: clock });
@@ -146,10 +153,24 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", "/api/admin/pharmacies/{id}", (r) => svc.updatePharmacy(r.actor, r.params.id, r.json(), v(r)));
   route("DELETE", "/api/admin/pharmacies/{id}", (r) => svc.deletePharmacy(r.actor, r.params.id, v(r)));
   route("PUT", "/api/admin/pharmacies/{id}/content/{promotionId}", (r) => svc.setPharmacyContent(r.actor, r.params.id, r.params.promotionId, r.json(), v(r)), STORE);
-  // Active / Inactive per promotion for this pharmacy (Promo Performance and the editor's switch): store users too.
-  route("PUT", "/api/admin/pharmacies/{id}/promotions/{promotionId}/state", (r) => svc.setPromotionState(r.actor, r.params.id, r.params.promotionId, r.json()), STORE);
-  route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { raw: true });
-  route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id));
+  // Active / Inactive per promotion for this pharmacy: administrators only (a location switches its own local promos).
+  route("PUT", "/api/admin/pharmacies/{id}/promotions/{promotionId}/state", (r) => svc.setPromotionState(r.actor, r.params.id, r.params.promotionId, r.json()));
+  // The templates a location makes itself, its local promos (src/own-templates.js): the first active one is what
+  // promo=local-promo plays there. A store user reads and changes only their own location's; an administrator any.
+  const OWN = "/api/admin/pharmacies/{id}/templates";
+  route("GET", OWN, ({ actor, params: p }) => own.list(actor, p.id), STORE);
+  route("POST", OWN, ({ actor, params: p, json }) => created(own.create(actor, p.id, json())), STORE);
+  route("GET", `${OWN}/{templateId}`, ({ actor, params: p }) => own.get(actor, p.id, p.templateId), STORE);
+  route("PATCH", `${OWN}/{templateId}`, (r) => own.update(r.actor, r.params.id, r.params.templateId, r.json(), v(r)), STORE);
+  route("DELETE", `${OWN}/{templateId}`, (r) => own.remove(r.actor, r.params.id, r.params.templateId, v(r)), STORE);
+  route("POST", `${OWN}/{templateId}/duplicate`, ({ actor, params: p }) => created(own.duplicate(actor, p.id, p.templateId)), STORE);
+  route("PUT", `${OWN}/{templateId}/state`, ({ actor, params: p, json }) => own.setState(actor, p.id, p.templateId, json()), STORE);
+  route("PUT", "/api/admin/pharmacies/{id}/template-order", ({ actor, params: p, json }) => own.reorder(actor, p.id, json()), STORE);
+  route("POST", "/api/admin/pharmacies/{id}/template-images", ({ actor, params: p, body }) => created(own.upload(actor, p.id, body)), { store: true, raw: true });
+  // What a location's previews need (src/details.js): head office for any location, a store user for its own.
+  route("PUT", "/api/admin/pharmacies/{id}/details", ({ actor, params: p, json }) => svc.setPharmacyDetails(actor, p.id, json()), STORE);
+  route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { store: true, raw: true });
+  route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id), STORE);
 
   route("GET", "/api/admin/promotions", () => svc.listPromotions(), STORE);
   route("POST", "/api/admin/promotions", ({ actor, json }) => created(svc.createPromotion(actor, json())));
@@ -168,6 +189,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", "/api/admin/templates/{id}/backgrounds/{orientation}", (r) => svc.setBackground(r.actor, r.params.id, r.params.orientation, r.headers["content-type"], r.body), { raw: true });
   route("DELETE", "/api/admin/templates/{id}/backgrounds/{orientation}", (r) => svc.removeBackground(r.actor, r.params.id, r.params.orientation));
 
+  route("GET", "/api/admin/business-types", () => BUSINESS_TYPES, STORE);
   route("GET", "/api/admin/services", () => svc.listServices(), STORE);
   route("POST", "/api/admin/services", ({ actor, json }) => created(svc.createService(actor, json())));
   route("GET", "/api/admin/services/{id}", ({ params }) => svc.getService(params.id));
@@ -177,26 +199,31 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
 
   route("GET", "/api/admin/audit", ({ query }) => svc.listAudit(query));
 
-  // Promo Performance (src/promo-performance.js). Brand campaigns: HQ writes, store users read.
+  // Logging by hand and brand campaign management ended on 28 Dec 2026 (REQUIREMENTS.md item 47): the Transaction API
+  // monitors performance. The writes answer 410 to anyone who could make them before, so an editor tab still open on
+  // the last release says why; nothing is stored. The body is never read.
+  const RETIRED = {
+    taps: "Enquiries and sales are no longer logged here. Performance is monitored in Personalisation Hub. Reload the page.",
+    campaigns: "Brand campaigns are no longer managed here. Reload the page.",
+  };
+  const retired = (what) => () => { throw new ApiError(410, "retired", RETIRED[what]); };
+  route("POST", "/api/admin/promo-taps", retired("taps"), STORE);
+  route("POST", "/api/admin/promo-taps/undo", retired("taps"), STORE);
+  route("POST", "/api/admin/brand-campaigns", retired("campaigns"));
+  for (const method of ["PATCH", "PUT", "DELETE"]) route(method, "/api/admin/brand-campaigns/{id}", retired("campaigns"));
+  for (const method of ["PUT", "DELETE"]) route(method, "/api/admin/brand-campaigns/{id}/thumbnail", retired("campaigns"), { raw: true });
+  // What was logged, read only (src/promo-performance.js); the editor reads none of it. A store user only their own
+  // store (held to it in the service).
   route("GET", "/api/admin/brand-campaigns", () => perf.listBrandCampaigns(), STORE);
-  route("POST", "/api/admin/brand-campaigns", ({ actor, json }) => created(perf.createBrandCampaign(actor, json())));
   route("GET", "/api/admin/brand-campaigns/{id}", ({ params }) => perf.getBrandCampaign(params.id), STORE);
-  route("PATCH", "/api/admin/brand-campaigns/{id}", (r) => perf.updateBrandCampaign(r.actor, r.params.id, r.json(), v(r)));
-  route("PUT", "/api/admin/brand-campaigns/{id}", (r) => perf.updateBrandCampaign(r.actor, r.params.id, r.json(), v(r)));
-  route("DELETE", "/api/admin/brand-campaigns/{id}", (r) => perf.deleteBrandCampaign(r.actor, r.params.id, v(r)));
-  route("PUT", "/api/admin/brand-campaigns/{id}/thumbnail", (r) => perf.setThumbnail(r.actor, r.params.id, r.headers["content-type"], r.body), { raw: true });
-  route("DELETE", "/api/admin/brand-campaigns/{id}/thumbnail", (r) => perf.removeThumbnail(r.actor, r.params.id));
-  // Enquiry and sale taps, and their totals: a store user only for their own store (held to it in the service).
-  route("POST", "/api/admin/promo-taps", ({ actor, json }) => created(perf.logTap(actor, json())), STORE);
-  route("POST", "/api/admin/promo-taps/undo", ({ actor, json }) => perf.undoLast(actor, json()), STORE);
   route("GET", "/api/admin/promo-totals", ({ actor, query }) => perf.totals(actor, { storeCode: query.storeCode, byStore: ["1", "true"].includes(String(query.byStore || "").toLowerCase()) }), STORE);
   route("GET", "/api/admin/promo-series", ({ actor, query }) => perf.series(actor, { storeCode: query.storeCode, from: query.from, to: query.to, metric: query.metric }), STORE);
   route("GET", "/api/admin/promo-records", ({ actor, query }) => perf.records(actor, { storeCode: query.storeCode }), STORE);
-  // HQ's Activity log and its Excel export (item 43): every tap and undo, administrators only (no STORE).
+  // Every tap and undo, with each sale's publish status (item 43): administrators only (no STORE).
   route("GET", "/api/admin/promo-activity", ({ actor, query }) => perf.activity(actor, { storeCode: query.storeCode, from: query.from, to: query.to, event: query.event, promo: query.promo, offset: query.offset, limit: query.limit, all: query.all }));
 
-  // PH Transaction API (src/transaction-api.js): administrators only (the default). The token is write-only: no route
-  // returns it, only whether one is saved and its last 4 characters.
+  // PH Transaction API (src/transaction-api.js): administrators only (the default), and open only while sales
+  // are waiting. The token is write-only: no route returns it, only whether one is saved and its last 4 characters.
   route("GET", "/api/admin/settings/transaction-api", ({ actor }) => transactions.getSettings(actor));
   route("PUT", "/api/admin/settings/transaction-api", ({ actor, json }) => transactions.saveSettings(actor, json()));
   route("DELETE", "/api/admin/settings/transaction-api/token", ({ actor }) => transactions.removeToken(actor));
@@ -318,7 +345,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
     }
   }
 
-  // transactions.drain(): the scheduled retry of unsent sales (index.js, aws/lambda/config-api.js).
+  // transactions.drain(): the scheduled send of the sales still waiting (index.js, aws/lambda/config-api.js).
   return { handle, service: svc, transactions };
 }
 

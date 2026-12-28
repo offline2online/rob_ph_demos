@@ -14,11 +14,11 @@ This is a static site repository used to publish HTML and static resources (CSS,
 - `ph-website/` — PHP snippets for the WordPress site personalisationhub.com (versioned and reviewed here, deployed through the Elementor MCP; not served by GitHub Pages). Start with `ph-website/snippets/ph-agent-endpoint/README.md`
 - Static assets (CSS, JS, images) go directly in the repo root or organized subdirectories
 - `media-studio/` — image and video generation for the website and blog (Nano Banana Pro, Veo 3.1, LTX 2.5): a local API + web UI + CLI, and `.github/workflows/media-studio.yml` to run it on a runner. Its provider keys are kept **encrypted in the PH Agent Console** (Settings → Integrations & MCP → Media Studio API keys, `backlog-tracker/functions/media-keys.js`) and fetched at run time with `BOARD_API_KEY`. Not served by GitHub Pages. See `media-studio/README.md`
-- `ph-website/` — the PHP, JS and CSS running on personalisationhub.com (Angie snippets, `snippets/MANIFEST.json`); the PH Website session deploys it through the personalisationhub.com WordPress MCP (`ph-mcp`), never offline2online.com. See `ph-website/README.md`
+- `ph-website/` — the PHP, JS and CSS running on personalisationhub.com (Angie snippets, `snippets/MANIFEST.json`); the PH Website session deploys it through the personalisationhub.com WordPress MCP (`ph-wordpress` in `.mcp.json`, as `ph-mcp`), never offline2online.com. See `ph-website/README.md`
 
 ## The offline2online.com WordPress site is an MCP server — `.mcp.json`
 
-**Not for PH Website work.** offline2online.com is an unrelated company's site. PH Website (`ph-website/`, personalisationhub.com) builds and deploys use only the personalisationhub.com WordPress MCP as the `ph-mcp` admin user, never the server below. Leave `ELEMENTOR_MCP_AUTH` unset in PH Website routine environments. The Calendly link `rob-offline2online` is a booking URL, not a reason to connect to offline2online.com.
+**Not for PH Website work.** offline2online.com is an unrelated company's site. PH Website (`ph-website/`, personalisationhub.com) builds and deploys use only the personalisationhub.com WordPress MCP (`ph-wordpress`, next section) as the `ph-mcp` admin user, never the server below. Leave `ELEMENTOR_MCP_AUTH` unset in PH Website routine environments. The Calendly link `rob-offline2online` is a booking URL, not a reason to connect to offline2online.com.
 
 `.mcp.json` at the repo root registers the Elementor MCP endpoint on
 offline2online.com (`https://offline2online.com/wp-json/elementor/mcp/`)
@@ -47,6 +47,89 @@ password removed). **Never commit that value — this repo is public.**
   variable there.
 - Rotate or revoke the application password from the WordPress user's
   profile → Application Passwords; the file needs no change.
+
+## The personalisationhub.com WordPress site is an MCP server too — `ph-wordpress` in `.mcp.json`
+
+**PH Website sessions use `ph-wordpress`, and only that.** `.mcp.json`
+also registers personalisationhub.com's **default MCP Adapter server**
+(`https://personalisationhub.com/wp-json/mcp/mcp-adapter-default-server`)
+as the project-scoped server `ph-wordpress`, acting as the dedicated
+`ph-mcp` WordPress user. It is the default server and not the
+`/wp-json/elementor/mcp/` route used for offline2online above, because the
+Elementor plugin itself calls that route its legacy endpoint ("switch to
+the default MCP server, which exposes the same Elementor abilities"), and
+the legacy route lists only `elementor-*` tools. The deploy work needs the
+default server's `mcp-adapter-discover-abilities` /
+`mcp-adapter-execute-ability` (the `ph-blog/*` post abilities) and the
+`angie-*` snippet tools. It follows the pattern above exactly: no
+credential in the file, and its `Authorization` header reads
+`PH_WP_MCP_AUTH`, the base64 of `ph-mcp:<application-password>` (spaces in
+the application password removed). **Never commit that value — this repo
+is public.**
+
+- **Cloud environments** (the PH Website build environment the board's
+  Routine runs in): set `PH_WP_MCP_AUTH=<value>` in the environment's
+  Environment variables, and set its Network access to **Custom** with
+  `personalisationhub.com` in Allowed domains (tick "Also include default
+  list of common package managers"). Sessions started afterwards show
+  `ph-wordpress` connected.
+- Without the variable the server is inert: `claude mcp list` shows a
+  "Missing environment variables: PH_WP_MCP_AUTH" warning and the
+  connection fails; nothing else breaks.
+- **Wait for `ph-wordpress`, prefer it, fall back to the script** (14 Dec
+  2026, JGOn4JkrP6FRwx8L93Q5). A Routine session started with the repo
+  attached loads `ph-wordpress` from `.mcp.json`, but it is often still
+  connecting when the session begins: search for it with `ToolSearch`
+  (which waits) before deciding it is absent. A Routine fired with no repo
+  attached clones the repo itself and never reads `.mcp.json`, so it has no
+  `ph-wordpress` tools even with `PH_WP_MCP_AUTH` set. Without native tools,
+  use `node backlog-tracker/scripts/ph-wp-mcp.js` (`check`, `tools`,
+  `call`): the same server, the same credential and the same `ph-mcp` user
+  over MCP's HTTP transport, URL read from `.mcp.json`, credential never
+  printed. It retries Cloudflare's 429s and "Just a moment..." challenges
+  with bounded backoff (never repeating a call that may have reached
+  WordPress). Attaching the repo (or the WordPress MCP as a connector) to a
+  Routine at claude.ai/code/routines gives its sessions the native tools.
+- **No WordPress MCP, no deploy.** If neither the tools nor `ph-wp-mcp.js
+  check` work, a PH Website deploy changes nothing on the site, flags each
+  ticket with a WordPress side waiting-on-input with the exact error and
+  reports "error", so nothing merges. There is no desktop-prompt fallback.
+  The pipeline enforces it: `processDeployTrain` merges a PH Website train
+  only when every such ticket carries a `wordpressStep` record for that
+  Deploy to Main click saying applied with its live checks passed
+  (`ph-website/README.md` → "How a deploy works").
+- **When the WordPress side is applied**: by the "Notify Claude — Deploy"
+  session, from the verified train head, after the train checks pass and
+  before it hands the train over for the merge (no session runs after the
+  merge): `backlog-tracker/ROUTINE_INSTRUCTIONS.md` → "The 'Notify Claude —
+  Deploy' flow", step 3d. The site goes live a few minutes before `main`
+  merges; a failed apply is restored from its snapshot and refuses the
+  deploy.
+- **The board waits for it** (14 Dec 2026): the Deploy session writes
+  `deployRoutine.heartbeatAt` as its first action and at least every 10
+  minutes (and `deployRoutine.lastAppliedItemId` after each ticket). While it beats, the
+  train is not handed over: the 25-minute "never reported back" window runs
+  from the latest heartbeat, not from the fire. A hard cap of 2 hours from
+  the fire (or 25 minutes without a heartbeat), or no Deploy session at all
+  after 5 minutes and two automatic retries, does NOT hand a PH Website train over: each ticket with a
+  WordPress side is flagged waiting-on-input with the reason (naming the last
+  ticket applied, if any) and stays Approved for Deployment until Deploy to
+  Main is clicked again. A PH Website train on which no ticket has a
+  WordPress side is handed over as usual. Other projects' trains are unchanged
+  (`trainHandover` in `backlog-tracker/functions/train-lock.js`).
+- **Check it is the right server**: once connected, its tool list must
+  include `mcp-adapter-discover-abilities` and
+  `mcp-adapter-execute-ability`, and `angie-list-snippets` must answer
+  (directly, or as an ability through execute-ability). If, with valid
+  credentials, neither the tool list nor discovery shows
+  `angie-list-snippets`, add a second server `ph-wordpress-elementor` on
+  `/wp-json/elementor/mcp/` with the same header and document which tools
+  come from which server. A 401, 403 or 404 is an auth or route fault, not
+  a reason to add it.
+- Rotate or revoke the password from the `ph-mcp` user's profile →
+  Application Passwords, then update the variable; the file needs no change.
+- PH Website work never uses `offline2online-elementor`, and
+  `ELEMENTOR_MCP_AUTH` stays unset in PH Website environments.
 
 ## Only `menu-board-demo/functions` needs a separate manual deploy
 
@@ -239,7 +322,8 @@ Routine's `patchFiles` hand-back: that blocked six tickets at once on
 - **A value that truly has to name someone is configuration**: a User
   Management row, a Firestore config doc (`consoleConfig/identity`), a
   repository secret or Secret Manager — never the repo. (The owner claim's
-  `CONSOLE_OWNER_EMAIL` secret is optional: admins are User Management rows.)
+  `CONSOLE_OWNER_EMAIL` secret is not needed for admins, who are User Management
+  rows; the Answer Engine's review ticket and the owner's Approve do need it.)
   Scripts that use one must not print it (Actions logs here are public).
 - **Tests use fixture identities** on reserved domains: `owner@example.com`
   (with `owner: true` on its token), `owner.alias@example.com`,
@@ -478,12 +562,19 @@ board:
   `fail_testing` and an automatic send-back rebuild the ticket once its
   commits are off the train, with the failure as its brief (not for "Blocking
   a release, not a rebuild"; while a release is closing the rebuild follows
-  the merge, `buildAfterTrain`). After 3 automatic rebuilds, or when a build
-  can't be started at all, the card is flagged waiting on your answer with
-  the reason and an Answer button. Every train test workflow starts the
-  automation when it finishes (`wake-automation`), so nothing waits on
-  GitHub's throttled schedule. See `backlog-tracker/REQUIREMENTS.md` → "A
-  failing ticket heals itself or asks a person".
+  the merge, `buildAfterTrain`). A ticket refused at deploy for its own
+  content comes off the same way by itself and the rest deploys
+  (`deployRefusal`). After 3 automatic rebuilds, the same words
+  sent back three times, or a build over the 3-hour limit, the ticket goes to
+  the senior model, not to a person. A build that can't be started or goes
+  silent is started again by itself ("Build not started"), and one stopped by a
+  Claude usage limit shows "Usage limit reached" and restarts when the limit
+  lifts; neither is a question. A build's question gets an Answer button only
+  when the senior model wrote it, with two or three answers to click. Every
+  train test workflow starts the automation when it finishes
+  (`wake-automation`), so nothing waits on GitHub's throttled schedule. See
+  `backlog-tracker/REQUIREMENTS.md` → "A failing ticket heals itself or asks a
+  person" and "Claude usage limits".
 - **Deploy to Main appears only when the whole train is approved** —
   merging the branch ships everything on it, so Ready for Testing has to be
   empty for that project first.
@@ -538,8 +629,11 @@ board:
   each added a test to adjacent lines of `backlog-tracker/test/package.json`,
   and Deploy to Main stopped at every click until this existed. A conflict
   the merge genuinely can't resolve is reported on the card and the project.
-  The header then shows **Deploy blocked — retry**, and the approved deploy
-  retries by itself once a person merges main into the branch. Before
+  One found at Deploy to Main shows the reason and no button, and the approved
+  deploy carries on by itself once a person merges main into the branch
+  (`deployRefused`, 23 Dec 2026). **Deploy blocked — retry** is left for a
+  deploy run that failed for another reason, and for a conflict found while
+  landing a ticket. Before
   merging straight to `main`, check open `deploy/*` branches for the same
   files anyway.
 - **A push straight to `main` is not done until main's tests are green.**
@@ -692,7 +786,7 @@ the ticket and in `mcpAuditLog`.
 - **Tickets: read/file/comment only, deliberately.** Read: `whoami`,
   `list_projects`, `list_backlog_items`, `get_backlog_item`, `search_faq`,
   `get_faq_article`. Write: `create_backlog_item` (always into Backlog;
-  optional `model`, `standard` | `advanced`), `update_backlog_item` (title,
+  optional `model`, `standard` | `advanced` | `fable` — Fable 5.2 for video and animation), `update_backlog_item` (title,
   desc, type, category, model — **no status**),
   `archive_backlog_items` / `delete_backlog_items` (Backlog tickets only),
   `add_item_comment`. **Owner scoping**: reads return `ownerEmail` and

@@ -36,8 +36,15 @@
 //     without recreating it (every write is a transaction update on an
 //     existing document).
 //
-// Route (answered before partner-central.js's own routes, editors):
+// Routes (answered before partner-central.js's own routes, editors):
 //   POST /partnerCentral/v1/leads/{id}/enrich   send again / refresh
+//   POST /partnerCentral/v1/leads/enrich-all    "Send all to Partner Central" on the Leads page:
+//        {dryRun: true} answers what would happen (catalogue, how many to send, skipped by
+//        reason); without it every lead never sent, "not-sent" or "error" is sent one at a
+//        time through send(), BATCH_PAUSE_MS apart (Partner Central's rate limits), and the
+//        answer counts sent, skipped (by reason) and failed (with AWS's error text). Leads done,
+//        sending or running are left alone (no force). Stops before the function's time limit
+//        and says how many it did not reach, so a second press carries on.
 
 const core = require("./leads-core");
 
@@ -48,6 +55,9 @@ const STALE_SENDING_MS = 10 * 60 * 1000;
 const BY = "AWS Partner Central lead enrichment";
 const TEST_CONTACT = { FirstName: "Test", LastName: "Lead", Email: "test-lead@example.com", BusinessTitle: "Not provided" };
 const ROUTE = /^\/v1\/leads\/([A-Za-z0-9_-]{1,128})\/enrich$/;
+const BATCH_ROUTE = /^\/v1\/leads\/enrich-all$/;
+const BATCH_PAUSE_MS = 1500;
+const BATCH_BUDGET_MS = 150 * 1000; // inside the partnerCentral function's 180 s limit
 
 const str = (v, max) => String(v == null ? "" : v).trim().slice(0, max);
 const isoOf = (v) => {
@@ -86,6 +96,19 @@ function notSendable(lead) {
   if (!str(l.company && l.company.name, 200)) return "no company name";
   if (l.test !== true && !firstContact(l)) return "contact incomplete";
   return "";
+}
+// What "Send all to Partner Central" does with one lead: { send, force } or { send: false, reason }.
+// Only a lead never sent, or whose status is "not-sent" or "error", is sent; "error" needs
+// send()'s force, since send() otherwise leaves a lead that has been sent once alone.
+function batchPlan(lead) {
+  const why = notSendable(lead);
+  if (why) return { send: false, reason: why };
+  const pc = lead && lead.partnerCentral && typeof lead.partnerCentral === "object" ? lead.partnerCentral : null;
+  const st = pc ? String(pc.status || "") : "";
+  if (st === "done") return { send: false, reason: "already enriched" };
+  if (st === "sending" || st === "running") return { send: false, reason: "being enriched now" };
+  if (st && st !== "not-sent" && st !== "error") return { send: false, reason: "already sent" };
+  return { send: true, force: st === "error" };
 }
 function firstContact(l) {
   return (Array.isArray(l.contacts) ? l.contacts : []).find((k) => k && str(k.name, 120) && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str(k.email, 200))) || null;
@@ -163,6 +186,7 @@ function readEngagement(eng, contextId) {
 function createPcLeadEnrich({
   db, partnerCentral, logger = console, now = () => new Date(),
   sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = POLL_MS, followMs = FOLLOW_MS, maxChecks = MAX_CHECKS,
+  batchPauseMs = BATCH_PAUSE_MS, batchBudgetMs = BATCH_BUDGET_MS,
 }) {
   const leadRef = (id) => db.collection("leads").doc(id);
   const warn = (msg, extra) => { try { logger.warn(msg, extra); } catch { /* logging only */ } };
@@ -249,6 +273,42 @@ function createPcLeadEnrich({
     }
   }
 
+  // "Send all to Partner Central": every eligible lead, one at a time, through send().
+  // { ok, dryRun?, catalog, toSend, testLeads, skipped: {reason: n}, sent, failed: [{id, name, reason}], notReached }
+  async function sendAll({ dryRun = false, by = BY } = {}) {
+    let cfg;
+    try { cfg = await partnerCentral.loadConfig(); } catch (err) { return { ok: false, reason: `Couldn't read the Partner Central setting: ${str(err && err.message, 200)}` }; }
+    const snap = await db.collection("leads").get();
+    const queue = [];
+    const skipped = {};
+    const skip = (reason) => { skipped[reason] = (skipped[reason] || 0) + 1; };
+    for (const d of snap.docs) {
+      const lead = d.data() || {};
+      const plan = batchPlan(lead);
+      if (plan.send) queue.push({ id: d.id, name: str(lead.company && lead.company.name, 200), force: plan.force, test: lead.test === true });
+      else skip(plan.reason);
+    }
+    const base = { ok: true, catalog: cfg.catalog, toSend: queue.length, testLeads: queue.filter((q) => q.test).length };
+    if (dryRun) return { ...base, dryRun: true, skipped };
+    const started = now().getTime();
+    const failed = [];
+    let sent = 0;
+    let notReached = 0;
+    for (let i = 0; i < queue.length; i++) {
+      if (i > 0) {
+        if (now().getTime() - started + batchPauseMs > batchBudgetMs) { notReached = queue.length - i; break; }
+        await sleep(batchPauseMs);
+      }
+      const q = queue[i];
+      let out;
+      try { out = await send(q.id, { force: q.force, by }); } catch (err) { out = { ok: false, status: "error", reason: str(err && err.message, 400) || "unknown error" }; }
+      if (out.ok) sent++;
+      else if (out.status === "error") failed.push({ id: q.id, name: q.name, reason: str(out.reason, 400) });
+      else skip(out.reason || "not sent"); // changed since it was read (sent by its trigger, deleted)
+    }
+    return { ...base, skipped, sent, failed, notReached };
+  }
+
   // Read the finished engagement, store it, and promote the lead when its score says so.
   async function finish(id, pc, contextId, cfg) {
     const ctx = { by: BY, sandbox: pc.catalog === "Sandbox", config: { ...cfg, catalog: pc.catalog } };
@@ -330,10 +390,19 @@ function createPcLeadEnrich({
   // POST /partnerCentral/v1/leads/{id}/enrich. Returns true when it answered.
   async function handle(req, res) {
     const path = String((req.path || req.url || "/").split("?")[0]).replace(/^\/partnerCentral(?=\/|$)/, "").replace(/\/+$/, "") || "/";
-    const m = ROUTE.exec(path);
-    if (!m) return false;
+    const batch = BATCH_ROUTE.test(path);
+    const m = batch ? null : ROUTE.exec(path);
+    if (!batch && !m) return false;
     const reply = (status, body) => res.status(status).set("Cache-Control", "no-store").json(body);
     if (req.method !== "POST") { reply(405, { error: "use POST" }); return true; }
+    if (batch) {
+      const who = await partnerCentral.authorise(req, "editor");
+      if (!who.ok) { reply(who.status, { error: who.status === 403 ? "only an editor or admin can send leads to Partner Central" : who.error }); return true; }
+      const body = req.body && typeof req.body === "object" ? req.body : {};
+      const out = await sendAll({ dryRun: body.dryRun === true, by: who.user.email });
+      reply(out.ok ? 200 : 503, out);
+      return true;
+    }
     const who = await partnerCentral.authorise(req, "editor");
     if (!who.ok) { reply(who.status, { error: who.status === 403 ? "only an editor or admin can send a lead to Partner Central" : who.error }); return true; }
     const out = await send(m[1], { force: true, by: who.user.email });
@@ -341,7 +410,7 @@ function createPcLeadEnrich({
     return true;
   }
 
-  return { onLeadWrite, send, follow, finish, handle };
+  return { onLeadWrite, send, sendAll, follow, finish, handle };
 }
 
-module.exports = { createPcLeadEnrich, buildEngagement, readEngagement, notSendable, countryCode, leadContact, TEST_CONTACT, POLL_MS, FOLLOW_MS, MAX_CHECKS };
+module.exports = { createPcLeadEnrich, buildEngagement, readEngagement, notSendable, batchPlan, BATCH_PAUSE_MS, BATCH_BUDGET_MS, countryCode, leadContact, TEST_CONTACT, POLL_MS, FOLLOW_MS, MAX_CHECKS };

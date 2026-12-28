@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.43';
+const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.52';
 require_once __DIR__ . '/redirects.php';
 require_once __DIR__ . '/telco-lead.php';
 require_once __DIR__ . '/pharmacy-lead.php';
@@ -14,13 +14,25 @@ require_once __DIR__ . '/simple-lead.php';
 require_once __DIR__ . '/leads.php';
 require_once __DIR__ . '/tour.php';
 require_once __DIR__ . '/operator.php';
+require_once __DIR__ . '/connected.php';
+require_once __DIR__ . '/stats.php';
+require_once __DIR__ . '/signage-answers.php';
+require_once __DIR__ . '/faq-entries.php';
+require_once __DIR__ . '/faq-answers.php';
+require_once __DIR__ . '/comparison.php';
+require_once __DIR__ . '/omni-platforms.php';
 require_once __DIR__ . '/cta.php';
+require_once __DIR__ . '/alternatives.php';
+require_once __DIR__ . '/signage-platforms.php';
+require_once __DIR__ . '/signage-angles.php';
+require_once __DIR__ . '/self-hosted-retail-media.php';
 require_once __DIR__ . '/calculators-wp.php';
 require_once __DIR__ . '/home-industries.php';
 require_once __DIR__ . '/legacy-copy.php';
 require_once __DIR__ . '/legacy-copy-v2.php';
 require_once __DIR__ . '/legacy-copy-v3.php';
 require_once __DIR__ . '/legacy-copy-v4.php';
+require_once __DIR__ . '/legacy-copy-v5.php';
 require_once __DIR__ . '/legacy-logos.php';
 
 const KEYS = [ 'industries', 'convenience', 'hospitality', 'telco', 'pharmacy', 'retail-media', 'grocery', 'fashion', 'qsr', 'banking' ];
@@ -57,8 +69,10 @@ function page_url( $key ) {
 	return 'industries' === $key ? home_url( '/industries/' ) : home_url( '/industries/' . $key . '/' );
 }
 
+require_once __DIR__ . '/industry-answers.php';
 require_once __DIR__ . '/ai-hygiene.php';
 require_once __DIR__ . '/ai-surface.php';
+require_once __DIR__ . '/seo-hygiene.php';
 
 add_action( 'wp_enqueue_scripts', function () {
 	wp_enqueue_style( 'ph-ind-footer-10063', angie_cs_get_snippet_asset_url( __FILE__, 'footer.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
@@ -66,6 +80,10 @@ add_action( 'wp_enqueue_scripts', function () {
 	wp_enqueue_style( 'ph-ind-nav-10063', angie_cs_get_snippet_asset_url( __FILE__, 'nav.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
 	$key = page_key();
 	if ( '' === $key ) {
+		// Run Your Own RMN and the White Label page show the answer-first blocks (industry-answers.php): their styles only.
+		if ( '' !== ind_answers_current_key() ) {
+			wp_enqueue_style( 'ph-ind-enhance-10063', angie_cs_get_snippet_asset_url( __FILE__, 'enhance.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
+		}
 		return;
 	}
 	$ver = PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063;
@@ -81,7 +99,15 @@ add_action( 'wp_head', function () {
 	}
 	$ld = data( 'ld.php' );
 	if ( isset( $ld[ $key ] ) ) {
-		echo '<script type="application/ld+json">' . $ld[ $key ] . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded JSON with < escaped.
+		// The FAQPage follows the visible FAQ: generated from industry-faq.php once the page has the ph-ind-faq container (industry-answers.php).
+		// The retail media page carries its own SoftwareApplication (ind_retail_software_json(), industry-answers.php).
+		// Fuel & Convenience, Grocery and Retail Media: the WebPage's dateModified is the page's modified time, as its end-of-page "Last updated".
+		$mod = (string) get_post_modified_time( 'c', true, get_queried_object() );
+		$json = ind_webpage_modified_json( ind_retail_software_json( ind_ld_json( $ld[ $key ], $key, ind_faq_live( $key ) ), $key ), $key, $mod );
+		// A page that moved its FAQ to the question bank (faq-entries.php) prints its one FAQPage from the entries: none here.
+		$json = function_exists( __NAMESPACE__ . '\\ind_page_moved' ) && ind_page_moved( $key ) ? faq_ld_without_faqpage( $json ) : $json;
+		echo '<script type="application/ld+json">' . $json . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput -- pre-encoded JSON with < escaped.
+		do_action( 'ph_org_ld_printed' ); // the shared Organization is on this page (PH Agent Endpoint's site-wide fallback stays quiet).
 	}
 	echo '<link rel="alternate" type="text/markdown" href="' . esc_url( add_query_arg( 'format', 'md', page_url( $key ) ) ) . '">' . "\n";
 }, 20 );

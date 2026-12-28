@@ -193,6 +193,7 @@ mis-edited collection can never lock everyone out.
 ## What the agent can and can't do
 
 **Can — read:** `whoami`, `get_pipeline_health`, `list_projects`, `list_backlog_items`,
+`list_ace_opportunities`, `get_ace_opportunity` (AWS ACE opportunities, see "AWS ACE opportunities over MCP"),
 `get_backlog_item`, `get_ready_for_testing_board`,
 `get_approved_for_deployment_board`, `get_project_docs`,
 `list_project_documents`, `get_project_document`,
@@ -244,14 +245,15 @@ server instructions. `test/kanban-mcp.test.js` checks both.
 | --- | --- |
 | `kanban_list_people` (members by short name and the full name the board shows, releases, sprints, projects, current release) | `kanban_create_task` (always into Backlog, next PH-n key) |
 | `kanban_list_tasks` (the board's filters: assignee or `me`, release, status, type, priority, sprint, project, label, flagged, search) | `kanban_update_task` (any field but the column) |
-| `kanban_get_task` (everything, with comments, activity, `descriptionHtml`, links (stored on both tickets), the ticket's `level` / `levelName` and its children, and `agentRollup` for a ticket sent to agents: x of y built and each agent ticket's column, owner, blocked state and last failure reason) | `kanban_move_task` (status, plus `completed` / `withdrawn` for the last column; applies the testing hand-off; a parent whose children are then all done moves to Ready for Testing by itself, `parentsMovedToTesting`; `needsMoreWork` (the reason) sends a ticket in Ready for Testing back stamped Needs more work and returned to its developer, and it goes straight back to the tester who sent it when it reaches Ready for Testing again, KB-BOARD-5a) |
+| `kanban_get_task` (everything, with `standing` (one or two lines on where the ticket stands), comments (one the board shortened is marked `shortened: true`; its full text is in the agent context), activity, `descriptionHtml`, links (stored on both tickets), the ticket's `level` / `levelName` and its children, and `agentRollup` for a ticket sent to agents: x of y built and each agent ticket's column, owner, blocked state and last failure reason) | `kanban_move_task` (status, plus `completed` / `withdrawn` for the last column; applies the testing hand-off; a parent whose children are then all done moves to Ready for Testing by itself, `parentsMovedToTesting`, unless it is locked by a cross-board or same-board blocker, `parentsLocked`; `needsMoreWork` (the reason) sends a ticket in Ready for Testing back stamped Needs more work and returned to its developer, and it goes straight back to the tester who sent it when it reaches Ready for Testing again, KB-BOARD-5a) |
 | `kanban_search_tickets` (number or words, best 50, server-side) | `kanban_assign_task`, `kanban_flag_task` |
 | | `kanban_send_to_my_agents` (a ticket assigned to you → your own agent tickets; a dry run unless `dryRun: false`; see below) |
-| `kanban_release_report` (outstanding, remaining effort, per-person capacity) | `kanban_comment` (`mention` notifies people on the board's bell) |
+| `kanban_release_report` (outstanding, remaining effort, per-person capacity) | `kanban_comment` (2 lines, 160 characters; a longer one is shortened and kept whole in the agent context; `mention` notifies people on the board's bell) |
 | `kanban_list_notifications` (your notifications, unread first; only the unread ones, `limit`: "what's new for me on the board?") | `kanban_check_criteria` (tick or untick acceptance criteria by id; see below) |
 | | `kanban_edit_comment`, `kanban_delete_comment` (your own comment by `commentId` from `kanban_get_task`; an admin may delete any; an edit notifies only newly named people) |
 | | `kanban_attach_file` (a small screenshot, image or pdf as base64), `kanban_create_upload_url` + `kanban_attach_uploaded` (the route for anything over ~20 KB), `kanban_remove_attachment`; see below |
 | | `kanban_capture_screenshot`, `kanban_capture_screenshots` (the board renders an artifact page itself and puts the screenshot on the ticket; see below) |
+| `kanban_active_context` (what you are working on, with each ticket's agent context: In Progress, then Ready for Dev; an admin may name an `assignee`; see below) | `set_ticket_state`, `append_ticket_context` (a PH key as `itemId`; see "Ticket context") |
 | `kanban_my_work` (your open tickets by column, overdue, due this week, flagged, unread count; see below) | `kanban_mark_notifications_read` (`ids` or `all: true`; the open bell updates without a reload) |
 | | `kanban_create_tasks` (up to 100 tickets in one call; see below) |
 | | `kanban_create_contract_ticket` (API contract first: interface, ticket and blocks in one step; see below) |
@@ -298,6 +300,34 @@ it). Anyone else is refused. Recorded in the audit log.
 
 The small-file tool `kanban_attach_file`, screenshots the board takes itself and the rest follow below.
 
+### AWS ACE opportunities over MCP
+
+Two read tools return the AWS ACE opportunities on Promote › Leads from the console's synced copy of AWS Partner Central (17 Dec 2026). Read scope, no role, like `list_leads`; both are in `run_script`.
+
+- `list_ace_opportunities`: per opportunity `id`, `title`, `customer`, `stage` (Prospect to Launched, or Closed Lost), `reviewStatus`, `score`, `businessProblem`, `nextSteps`, `expectedMonthlyRevenue`, `targetCloseDate`, `awsProducts`, `solutions`, `marketplaceOffers` (identifiers as AWS returns them), `awsAccountTeam`, `collaborationChannel`, `lead` and `leadMatch` (`opportunity-id`, `aws-account-id`, `website`, `company-name`, `ambiguous`, `none`), `listed`, `lastSyncedAt`. Optional filters: `stage`, `reviewStatus`, `customer`, `q`, `leadId`, `includeUnlisted`; `limit` (50, max 200), `offset`. The answer also has `catalog`, `lastSyncedAt`, `syncError`, `total`, `byStage`.
+- `get_ace_opportunity` (`opportunityId`, or a `customer` naming one): that entry plus the customer's details and contacts, the partner team, `aws` (AWS's side), every expected-spend line, software revenue, marketing, review comments and the next-steps history.
+
+A call answers from the copy (synced hourly, on a Leads page load after 15 minutes, and by Sync now); `refresh: true` syncs from AWS first, and a copy missing or over two hours old syncs by itself. If the latest sync failed, `syncError` says why and the entries are the last good sync's. `collaborationChannel.status` is `unknown` unless AWS reports one: the Partner Central API does not expose it. No tool creates or edits an opportunity. See REQUIREMENTS.md → "ACE opportunities: the synced copy".
+
+### A fix for the release that is closing (25 Dec 2026)
+
+`update_backlog_item` takes `releaseFix` (admin only, ticket
+`PglMzjEGriViQfHEnC4k`): the ids of the tickets on the closing release that this
+Backlog ticket corrects; `[]` takes the mark off. Refused, writing nothing, for
+anyone who is not an admin, and unless every id is on the project's train now (in
+a release group, the group's).
+
+While a release is closing, `send_to_build` refuses every ticket except these: the
+call goes through when every ticket it names is a fix for a ticket on that release
+and its merge is not running. Marking starts nothing by itself. The ticket then
+lands on that release and is tested and approved like any other, and the refusal
+of the tickets it names is cleared. `get_backlog_item` returns `releaseFix`.
+
+`get_pipeline_health` lists a refused release that nothing has fixed for an hour as
+"Deploy refused · nothing is fixing it", with the way out: file a fix for this
+release, or send the refused ticket back. See `REQUIREMENTS.md` → "A fix for the
+closing release".
+
 ### Staff Kanban: criteria, attachments, bulk upload, API contracts
 
 **Acceptance criteria — `acceptanceCriteria` and `kanban_check_criteria`.** A ticket has a checklist of up to 50 items of at most 500 characters. `kanban_create_task` and `kanban_update_task` take `acceptanceCriteria` as an array of strings or `{text, done}` (an update replaces the list, and an item whose text is unchanged keeps its id and its tick unless you give `done`; `[]` clears it). `kanban_get_task` returns `acceptanceCriteria: [{id, text, done}]` and the list and get results carry `criteriaTotal` / `criteriaDone`. `kanban_check_criteria` (`key`, `ids`, `done`) ticks or unticks items by id without resending the list, in one transaction, and returns the new counts; an unknown id is refused and nothing is written. Each add, edit, removal, tick and untick writes an activity line. More than 50 items, an empty item or one over 500 characters is refused. The board shows the checklist in the ticket's modal and "AC n/m" on the card; the card (`kanbanCards`) carries the counts only. Storage detail: the checklist is saved as strings `<id>\t<0|1>\t<text>` so `firestore.rules` can check it whole (KB-TASK-12).
@@ -311,6 +341,8 @@ The small-file tool `kanban_attach_file`, screenshots the board takes itself and
 **API contract first — `kanban_create_contract_ticket`** (`title`, `project`, `interface` {`name`, `contentMd`, `with` {`type`, `id`}}, `blocks` [PH keys]; optional `artifactVersion`, usual ticket fields). One all-or-nothing step: it creates the interface (`create_interface`'s rules and 20,000-character cap, between `project` and `with`), a Backlog ticket labelled `api-contract` with `project` and `interfaceId`, and a "blocks" link to each story, stored on both tickets. Every problem (unknown story key, oversized `contentMd`, a missing endpoint, an `artifactVersion` the project lacks) comes back together and nothing is created. `artifactVersion` (PH-20) is stored on the ticket. `kanban_get_task` returns `interface` {`id`, `name`, `docsUrl`}; the modal shows "Interface: <name>", opening that project's Docs page at it (`#docs/<projectId>?interface=<id>`). Needs `board.write`.
 
 **Your own work — `kanban_my_work`** (no arguments): your open tickets grouped by column (`columns`, in board order, empty columns left out), `overdue` (due before today), `dueThisWeek` (today to Sunday, UTC), `flagged`, and `unreadNotifications`: the board's "My tasks" in one call. It reads only your tickets (up to 500; `truncated` says if there are more).
+
+**Start on your work — `kanban_active_context`** (optional `assignee`, admins only for anyone but themselves). One call for an agent picking up a person's work: `active` lists each of their tickets in In Progress, then in Ready for Dev, with `currentState`, `updatedAt`, `updatedBy`, `url` and any `agentTickets` (title, column, built). Backlog is left out. A ticket with no current state yet has `description` instead. Current states share 60,000 characters; one that did not fit whole says so in `cut` and is read with `get_ticket_context`.
 
 Example prompts: *"Create these 20 tasks from this list in Staff Kanban: one epic 'Menu Board launch' and the rest as its stories, assign the first five to Huy, with kanban_create_tasks. Do a dry run first."* and *"What's on my plate? Use kanban_my_work and tell me what is overdue."* and *"Finalise the Staff Kanban artifact: draft the API contract and block the FE and BE stories on it."*.
 
@@ -331,7 +363,8 @@ otherwise; `status` still decides when given, and `archivedHidden` says how
 many were left out) and, with `searchIn: ["notes"]`, comments; each hit then
 carries `matchedIn` and a `snippet`. `truncated: true` means the 1,500-ticket
 read limit was hit, so pass `projectId`. `get_backlog_item` includes
-`lastFailureReason` (why it last failed testing or was ejected), and a
+`lastFailureReason` (why it last failed testing or was ejected), `reworkLog`,
+and a
 `blocked` flag carries `question` and `options` when a person is being asked
 to pick. Example:
 `list_backlog_items({projectId: "mIPdOCAWevhrgD8g2tCZ", search: "Failed testing", searchIn: ["notes"]})`.
@@ -342,14 +375,14 @@ to pick. Example:
 train's state line (what it waits for, on whom), `stuckReason`,
 `trainStuckSince`, `ageHours`, `overdue` and `escalated`; and `needsAttention`:
 every ticket or train waiting on a person (`waitingOn` tester, approver or
-decision) or stuck past its threshold, oldest first, each with `id`, `line`,
-`waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy). Every
+decision) or past its threshold, and Routines not starting (`kind: "routine"`), oldest first, each with `id`, `line`,
+`waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy); and
+`reworkLast7Days` (send-backs, rework by cause). Every
 `list_backlog_items` summary also carries `state`, `stateLine`, `waitingOn`
 (`nobody`, `tester`, `approver`, `decision`, `automation`, `another ticket`,
 `another project`), `ageHours` (time in that state) and `overdue`. The lines
-come from `public/js/card-state.js` (its CommonJS copy is
-`functions/card-state.js`), the same module the board draws, so an agent and
-the board say the same thing. `whoami` points to it (`pipelineHealth`).
+come from `public/js/card-state.js` (CommonJS copy: `functions/card-state.js`),
+the module the board draws from. `whoami` points to it (`pipelineHealth`).
 
 **What the agent is told on connect.** The server instructions (`SERVER_INSTRUCTIONS`
 in `functions/mcp-server.js`) are the first text a connected agent reads. They
@@ -382,19 +415,28 @@ delivers whole).
   link may be out of date") and "Test this (previous build)" while rebuilding.
 - **Testing rounds** (15 Nov 2026; `REQUIREMENTS.md` → "Testing rounds").
   `get_ready_for_testing_board` also returns, per card, `testRound` (at least
-  1), `sendBackCount` (every send-back ever, counted or not), `inTestingLoop`
-  (`true` from round 3, `FIRST_CAP` in `functions/test-rounds.js`) and
-  `lastSendBack` (`{at, by, who, category, line}` of the last counted
-  send-back, `by` being `"person"`, `"tests"` or `"review"`, or `null`).
+  1), `sendBackCount` (all, counted or not), `inTestingLoop`
+  (`true` from round 3, `LOOP_ROUND` in `functions/test-rounds.js`) and
+  `lastSendBack` (`{at, by, who, category, line, cause, route}` of the last counted
+  one, `by` being `"person"`, `"tests"` or `"review"`, or `null`).
   Tickets in a testing loop are listed first, highest round first; the rest
   stay newest first. The first text line then starts its counts with "N in a
   testing loop (round 3 or later, listed first)". The MCP App card shows a
   "Round N" pill from round 2 (warning colour from round 3) and, from round
-  2, "Sent back last time: <line>" under the title. The rounds are read with
-  `loopState`, so a card written before the fields existed is read from its
-  notes.
+  2, "Sent back last time: <line>" under the title.
 - `get_backlog_item`'s `train` block adds `previewState`, `previewSha`,
   `previewUpdatedAt`.
+- **Preview links** (14 Dec 2026; `REQUIREMENTS.md` → "Preview links on PH
+  Website tickets"). `get_ready_for_testing_board`,
+  `get_approved_for_deployment_board` and `get_backlog_item`'s `train` block
+  also return, per card, `previewLinks` (`[{label, url, kind, working}]`: the
+  WordPress drafts a PH Website build checked, one per post or page changed;
+  `kind` is `"post"` or `"page"`, `working` is `true` only when the build
+  recorded `httpStatus` 200; only https links on personalisationhub.com are
+  kept, at most 20; `[]` when there are none) and `previewNotApplicable` (the
+  build's one-sentence reason there is nothing to preview, or `null`). Both
+  are read with `previewLinksOf` / `previewNotApplicableReason` in
+  `functions/preview-links.js`, the same as the board's Preview buttons.
 - `list_projects` adds per project `trainTestsRed` (workflow → `{sha, url, at}`
   or `null`; hides Deploy to Main), `trainHold` (`"tests-running"`,
   `"tests-red"` or `null`) and `trainNote`, `e2eStatus`
@@ -487,22 +529,41 @@ as text until Anthropic switches on its MCP Apps host.
 
 | Tickets | Documentation | Help centre | Skills library | Release (admin only) | Your own routine binding |
 | --- | --- | --- | --- | --- | --- |
-| `create_backlog_item` (always into the Backlog column; optional `dependsOnItemIds`, plus ids and exact titles from the Dependencies section, added automatically) | `set_project_requirements` | `create_faq_article` (always a draft) | `upload_skill` | `send_to_build` (says what fired, queued, held), `approve_for_deployment`, `fail_testing`, `approve_deploy_to_main`, `set_advanced_routine_binding` (the Advanced (Opus) Routine; see below) | `set_my_routine_binding` |
-| `update_backlog_item` (title, description, type, area, model, `dependsOnItemIds`); `archive_backlog_items`, `delete_backlog_items` (Backlog only) | `set_project_readme` | `update_faq_article` (always a pending revision) | `update_skill` (rename/re-version/replace files) | | |
-| `add_item_comment` | `set_project_artifact`, `set_project_description`, `snapshot_project_artifact` (sign-off: the next frozen, numbered artifact version) | `comment_on_faq_revision` | `delete_skill` | | |
+| `create_backlog_item` (always into the Backlog column; optional `scheduledBuildAt` — see "Scheduled builds" below; optional `dependsOnItemIds`, plus ids and exact titles from the Dependencies section, added automatically) | `set_project_requirements` | `create_faq_article` (always a draft) | `upload_skill` | `send_to_build` (says what fired, queued, held), `approve_for_deployment`, `fail_testing`, `approve_deploy_to_main`, `set_advanced_routine_binding` (the Advanced (Opus) Routine; see below) | `set_my_routine_binding` |
+| `update_backlog_item` (title, description, type, area, model, `dependsOnItemIds`, `scheduledBuildAt`); `archive_backlog_items`, `delete_backlog_items` (Backlog only) | `set_project_readme` | `update_faq_article` (always a pending revision) | `update_skill` (rename/re-version/replace files) | | |
+| `add_item_comment`, `set_ticket_state`, `append_ticket_context` | `set_project_artifact`, `set_project_description`, `snapshot_project_artifact` (sign-off: the next frozen artifact version) | `comment_on_faq_revision` | `delete_skill` | | |
 | | `create_project_document` / `update_project_document` / `delete_project_document` | | `report_skill_miss` (tags a real gap, never edits the skill's own content) | | |
 | | `create_interface` / `update_interface` / `delete_interface` (an interface joins any two projects or concepts: pass `endpoints` `[{type, id}, {type, id}]`, or `projectIds` for two projects; `update_interface` can re-point with `endpoints`) | | | | |
 | | `demote_project` (project → new concept carrying its docs; re-points its interfaces; archives the project; refused with open tickets unless `acknowledgeOpenTickets`) | | `mark_skill_reviewed` (clears the review nudge and restarts the clock) | | |
 | | `create_concept` (requires `type`) / `add_concept_comment` / `set_concept_readme` / `set_concept_requirements` / `set_concept_artifact` / `set_concept_description` / `set_concept_type` (Concept Incubator; the last five refused once a concept is promoted, except comments) / `set_project_type` | | | | |
 | | `upsert_prospects`, leads | `list_prospects`, `list_leads`, `get_lead` | | | |
+| | `record_visibility_check`, `set_visibility_check_schedule` (admin) | `list_visibility_questions`, `get_visibility_summary` | | | |
+| recurring tasks (admin; see the end of this file) | | | | | |
+| | `upsert_site_question`, `retire_site_question`, `record_site_question_review`, `sync_site_questions` (Answer Engine: one owner page per question, one-way sync to personalisationhub.com FAQ entries), `set_site_question_page_sync` (admin only) | `list_site_questions`, `get_site_question`, `get_duplicate_report`, `get_sync_status` | | | |
 | | `add_concept_critique` (a structured review of a concept: verdict, arguments for/against, assumptions, recommended changes, optional free-text `role`) | `list_concept_critiques` (also returns every role already used, to reuse) / `synthesise_concept_critiques` (agreement, disagreement, recommended adjustments; optional `role` filter) | | | |
 
-**Model: chosen for you unless you choose.** `create_backlog_item` and
-`update_backlog_item` take `model`: `auto` (the default on create — the
-board's classifier suggests `standard` or `advanced` from the description and
-records why, and works it out again whenever the description is saved),
-`standard` or `advanced` (Claude Opus). A model you give is never overridden
-by a suggestion; `auto` hands it back. `list_backlog_items` and
+**Model: chosen for you unless you choose, and never a blocker.**
+`create_backlog_item` and `update_backlog_item` take `model`: `auto` (the
+default on create — the board's classifier suggests `standard` or `advanced`
+from the description and records why, and works it out again whenever the
+description is saved), `standard`, `advanced` (Claude Opus first) or `fable`
+(Claude Fable 5.2, for video and animation work). A model you give is never
+overridden by a suggestion; `auto` hands it back.
+
+When the ticket is sent to build, the **advisor pre-flight** (21 Dec 2026)
+picks the model the build fires on and writes the choice and the reason on
+the card (`preflight`, and a "[pre-flight]" note): cost versus quality for
+`auto` (Standard for copy, content and small fixes, Advanced for complex or
+multi-file code), your `standard`/`advanced` kept. The session then reviews
+the ticket with the Fable advisor and may tighten Test steps, Dependencies
+and Spec reference, never the Outcome. **No ticket is skipped or flagged for
+a model any more**: a session that sends no heartbeat within 6 minutes is
+re-routed to the next best model (Advanced ↔ Standard) and the card says so,
+and an Advanced ticket built without Opus lands with a note. **Video and
+animation work always builds on Fable 5.2** — animation, LinkedIn, website
+and promotional campaign videos, detected from the description even when
+`model` is not set — and never falls back: with no Fable run it stays queued
+for Fable, is retried by itself, and one notice goes on the card. Other tickets never wait on it. `list_backlog_items` and
 `get_backlog_item` return `model`, `modelAuto`, `modelSuggested`
 (`{model, reasons}`, the reasons in words) and `modelEscalatedAt` (set when
 two failed rounds raised a Standard ticket to Advanced). See
@@ -510,7 +571,18 @@ two failed rounds raised a Standard ticket to Advanced). See
 
 **Build order: what a ticket builds after.** `create_backlog_item` takes an
 optional `dependsOnItemIds`: up to 20 ticket ids, from any project, that
-this ticket must build after. An id that names no ticket, or a list that
+this ticket must build after, or Staff Kanban keys (`PH-12`): a Staff Kanban
+ticket holds the build until it is Completed (cross-board dependencies, 13 Dec
+2026). `get_backlog_item` gives each dependency its `board` (`agent` or
+`kanban`), `column`, `delivered` (Merged to Main for an agent ticket, Completed
+for a Kanban one) and `satisfied` (no longer holds the build), plus `locked`
+(true while any still holds it) and `blocks` (the Staff Kanban tickets waiting
+on this one). On the Staff Kanban side, links in `kanban_create_task`,
+`kanban_create_tasks` and `kanban_update_task` take an Agent Board ticket id on
+blocks / is blocked by; `kanban_get_task` returns `dependencies` (direction,
+board, key, title, column, delivered) and `locked`; `kanban_move_task` refuses
+a locked ticket's move past Ready for Dev, naming the blocker
+(`kanban-staff-board/REQUIREMENTS.md` → KB-TASK-5b). An id that names no ticket, or a list that
 would close a loop, is refused. Ticket ids and the exact titles of open
 tickets named in the description's Dependencies section are added to the
 list automatically. `update_backlog_item` takes the same argument and
@@ -523,6 +595,8 @@ one `{id, title, status, statusLabel}` per dependency (`status` is
 `"deleted"` for a ticket that no longer exists). `list_backlog_items` adds
 `dependsOn` only to a ticket that has dependencies. How the order is used is in
 [`REQUIREMENTS.md` → "Build order"](REQUIREMENTS.md#build-order-14-nov-2026-ticket-ze8h8cfaezob0etsrjsh).
+
+### Write tools: your own Routine, agent tickets, owner scoping and approvals
 
 **Setting up your own personal Notify Claude Routine** (so board clicks you
 make fire a session under your own Claude account instead of the one
@@ -562,7 +636,11 @@ parallel. A project's own Routine, a member's own Routine and agent tickets
 are unchanged. It is write-only like `set_my_routine_binding` (stored in
 `modelRoutineBindings/advanced`, which no browser and no tool can read) and
 `""`/`""` clears it. Without it, Advanced tickets fire on the shared Routine,
-which hands the build to an Opus subagent. A card fired on it shows
+which hands the build to an Opus subagent, or builds it on its own model when
+no Opus is available (never skipped). Since 21 Dec 2026 the advisor
+pre-flight decides which tickets go here (its Advanced picks), and a session
+on it that sends no heartbeat within 6 minutes is re-routed to the shared
+Routine on Standard. A card fired on it shows
 `lastFire.firedVia: "advanced"`. See `REQUIREMENTS.md` → "Per-ticket model
 requirement".
 
@@ -638,7 +716,8 @@ shows that button in the first place — every ticket on the project's
 deployment train already Approved for Deployment, and Ready for Testing
 empty for that project — and refuses otherwise, naming what's blocking it,
 so calling it directly can never fire a deploy the console's own button
-would currently be hiding. Gated to `board.write` like every other write
+would currently be hiding. A release already going is refused ("Already
+deploying, no need to click."), writing nothing. Gated to `board.write` like every other write
 tool here (never a viewer), and every call is logged to `mcpAuditLog`
 under the caller's email, same as any other write.
 
@@ -681,8 +760,8 @@ logged to `mcpAuditLog` under the caller's email.**
   `notifyItemIds` (plus `notifyRequestedByEmail`, so a member's own bound
   Routine fires, and `notifyRequestedVia: "mcp"`). The existing Cloud Function
   then starts one build session per ticket; the tool moves no card. It
-  refuses when the project's train is locked (a release is closing — the
-  board hides Ready for Dev for the same reason), or a ticket is not in this
+  refuses when the project's train is locked (a release is closing;
+  a `releaseFix` ticket still passes), or a ticket is not in this
   project's Backlog, is blocked (e.g. waiting on an answer), is already
   packaged (`patchReady`), or is already being built.
 - **`approve_for_deployment`** (`projectId`, `itemIds`, optional
@@ -698,29 +777,112 @@ logged to `mcpAuditLog` under the caller's email.**
   first, because an approved ticket that goes red is not sent back
   automatically.
 
-- **`fail_testing`** (25 Oct 2026; `projectId`, `itemIds`, optional `reason`
-  and `category`) is the board's **Failed testing → "Something's wrong — send
-  it back"**, admin only like the two above. Each named Ready for Testing
-  ticket goes to Backlog with `revertRequested: true` (the automation reverts
-  its commits off the train), `lastFailureReason` `{category, text, action:
-  "failed-testing", at, who}` and a note, and `rebuildAfterRevert: true`, so a
-  rebuild is queued by itself once the revert has landed (the board button
-  leaves that to a later Ready for Dev). `category` is one of the board's
-  failure categories, default `Other`. It refuses the whole call if a ticket
-  is not in this project's Ready for Testing or is already marked for revert,
-  and logs to `mcpAuditLog` with the reason. It records the send-back on the
+- **`fail_testing`** (25 Oct 2026; `projectId`, `itemIds`, `cause`, optional
+  `reason` and `category`) is the board's **Failed testing → "Something's wrong — send
+  it back"**, admin only. Each named Ready for Testing or
+  Approved for Deployment ticket goes to Backlog with `revertRequested: true`, `lastFailureReason`
+  `{category, cause, text, action: "failed-testing", at, who}`, a note and
+  `rebuildAfterRevert: true`. The advisor picks the quickest safe fix, or its commits
+  come off and it is rebuilt (REQUIREMENTS.md → "The advisor takes every send-back
+  first").
+  `category` is one of the board's
+  failure categories, default `Other`. **`cause` is required** (23 Dec 2026):
+  `code-wrong`, `docs-wrong`, `packaging-wrong`, `ticket-conflict` or
+  `unrelated-test`; a call without one is refused, listing the five. The last
+  two are recorded uncounted. `get_pipeline_health` returns the last 7 days'
+  send-backs and rework by cause as `reworkLast7Days` (REQUIREMENTS.md →
+  "Send-back causes and the rework log"). It refuses the whole call if a ticket
+  is in neither column, already marked for revert, needs no deployment, or its
+  release is merging, and logs to `mcpAuditLog` (`fromApproved`: the approved ones). It records the send-back on the
   card at once (`recordSendBack` in `functions/test-rounds.js`: a `sendBacks`
-  entry by `"person"`, `who` the caller's email, and `sendBackCount` /
-  `countedSendBacks` raised; category "Blocking a release, not a rebuild" is
-  recorded uncounted), so the automation does not record it again when it
-  reverts the ticket, and applies the loop cap there: the 3rd counted
-  send-back leaves the ticket in Backlog flagged needs-decision instead of
-  rebuilding it. It does not offer the dialog's
+  entry by `"person"`, `who` the caller's email; category "Blocking a release,
+  not a rebuild" uncounted). From the 2nd counted send-back the advisor owns the
+  ticket. `get_backlog_item`'s `reworkLog` lists every send-back, newest last: `{at,
+  by, line, counted, cause, route, triageMinutes, action, minutes, summary}`.
+  `route` is the advisor's (`docs-fix`, `repackage`, `rerun-test`, `reapply`,
+  `rebuild`), or `fallback` for the usual revert and rebuild; it and
+  `triageMinutes` are `null` when the advisor was never asked. It does not offer the dialog's
   "it works, but I want something more" choice; file that with
   `create_backlog_item`.
 
 No MCP tool moves a card any other way, and `update_backlog_item` still has
 no `status`.
+
+### Usage limits and questions
+
+`list_backlog_items` and `get_pipeline_health` give the board's own status
+line. "Usage limit reached · restarts Mon 21 Dec, 8:00 pm Sydney time" means a
+Claude usage limit has stopped the ticket: it waits on the automation, restarts
+by itself, and needs no `send_to_build` (which would leave it stopped).
+"Build not started · tried again by itself" means a run never got going and the
+board cannot read why. Neither is in `needsAttention`. "Needs your pick" is the
+only question the pipeline puts to a person: one the senior model wrote, with
+two or three answers. A finished ticket with nothing to deploy ("Live · nothing
+to deploy") is not in `needsAttention`; a failed deploy is.
+
+### Scheduled builds (Sydney time)
+
+`create_backlog_item` and `update_backlog_item` take `scheduledBuildAt`: the
+build starts by itself at (or within a few minutes after) that time, as if
+Ready for Dev were clicked then. **Every time is Sydney time**
+(`Australia/Sydney`, AEST/AEDT), the one time zone the board and every agent
+share: send a Sydney wall time with no offset (`2026-12-22T09:00`) or an ISO
+8601 instant with an offset (`2026-12-21T22:00:00Z`); `""` clears it. A time
+that does not exist or happens twice at a daylight-saving change is refused.
+Reads (`get_backlog_item`, `list_backlog_items`) return `scheduledBuildAt`
+(UTC), `scheduledBuildAtSydney`, `scheduledBuildLabel` and `scheduledBuildBy`;
+`whoami` returns `timeZone` and `nowSydney`. Only an agent ticket's owner can
+schedule it. See `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
+
+They also return `scheduled` (true: it waits in the project's Scheduled panel, not
+the Backlog column), `schedulePaused` (setting a new time resumes it),
+`scheduledRun` (what became of its last schedule) and `scheduleSeriesId` (the
+recurring task it is a run of). `list_backlog_items` with a `projectId` and no
+`search`, on its first page, adds `scheduledTasks`: the same rows as that panel,
+soonest first, `{kind: "once" | "recurring", title, whatItDoes, runs, itemId,
+seriesId, paused, nextRun: {at, sydney, label}, nextRunLabel, running, lastRun:
+{itemId, state, at, sydney, label, reason}, needsLook}`, and for a recurring task
+`frequency` and its last 10 `pastRuns`. See `REQUIREMENTS.md` → "The Scheduled
+panel".
+
+
+### Search & AI: competitors and the target to beat
+
+(22 Dec 2026, ticket goHunyb85omM2rNY1m70; `visibility-core.js`.) What
+`get_visibility_summary` adds per group to "Search & AI visibility over MCP":
+
+- `competitors` (`[{key, name, source, since}]`): the fixed ones (`source`
+  "fixed", `GROUP_VENDORS`), then the top performers in AI answers (`source`
+  "data", `since` the first run they were in): the top 5 by share of AI answers
+  over the last four runs with an AI answer, named in at least two, once those
+  answers cover 5 different questions (`TOP_RULE`). A fixed one in the top 5
+  keeps its place, so fewer are added. Spellings are merged first and an answer
+  counts a vendor once; any entry starting "Salesforce" is Salesforce.
+- `droppedCompetitors`: added before, no longer in the top 5 (`since`, `until`,
+  `history` per run). `ranking`: the ranking itself.
+- **Never added, never a leader**: `EXCLUDED_VENDORS`, the one list to edit:
+  Criteo, Vistar Media, Zitcha, retailers and their own media networks.
+- `targetToBeat`: `{leaders, leader: {n, of, share}, ph: {n, of, share}, gap,
+  previousGap, runs, questions, provisional}` over the same runs. `gap` is the
+  points PH is behind (negative when ahead); `provisional` means too few
+  questions to rank vendors yet.
+- `targetQuestions`: active questions whose latest AI answer names a tracked
+  competitor and not PH, those naming a leader first.
+
+**The weekly optimisation run** is the agent work that improves the website and
+files "Search & AI:" tickets. It is not the weekly rankings run, which only
+measures. For each focus group it:
+
+1. reads `targetToBeat`, and works to get PH above the leader;
+2. works through `targetQuestions` in order, then `absentQuestions`;
+3. writes on each ticket, in the description or a comment, one line per change:
+   `Aimed at: OptiSigns · retail-digital-signage-01` (competitors, then question
+   ids, each separated by commas). `work[].aimedAt` and the Search & AI work list
+   read it back. Better, set the ids as the ticket's `targetQuestionIds`;
+4. compares `gap` with `previousGap` to see whether earlier changes helped.
+
+Tracking a vendor is measurement only: never create a comparison page for it, or
+name it on the website, because it is tracked.
 
 ### Write tools: skills library, help centre, copied documents and limits
 
@@ -791,8 +953,8 @@ Three things worth knowing before pointing an agent at them:
   tools are safe to offer at all; they are also the only tools flagged
   `destructiveHint`, so a client that asks before destructive actions will
   ask before those and not before an ordinary update.
-- **Size ceilings differ, on purpose.** Requirements and README allow 800k
-  characters each. They live in `projects/{id}/docs/{kind}` (one document
+- **Size ceilings differ, on purpose.** Requirements and README allow
+  1,000,000 bytes (UTF-8) each; a concept's two allow 800k characters each. They live in `projects/{id}/docs/{kind}` (one document
   per kind, so each has Firestore's 1 MiB to itself); the project doc
   carries only a pointer (`docs.<kind>`: size, hash, source commit). Project documents and interfaces allow 20k — the same ceiling
   `firestore.rules` gives the board's own editor, because a longer document
@@ -815,7 +977,7 @@ Every change to a mirror, by the sync or by a person on the Docs page, is
 kept: the `onProjectDocWritten` trigger records the text it replaced in
 `docRevisions` (`target` `projectDoc`, or `projectDoc.deleted`), so
 `list_doc_revisions` with the `docId` finds it. Sync writes to
-Requirements/README are not recorded — they reach 800k characters, which
+Requirements/README are not recorded — they can reach 1,000,000 bytes, which
 may not fit through a trigger event.
 
 **Cannot, deliberately, apart from the one exception above:** merge a
@@ -881,6 +1043,269 @@ list it as a prompt to attach. An agent never calls `prompts/get` by itself,
 which is why the server instructions also say to read a project's start-here
 document first. Prompts are read-only and work for every role, viewer
 included; nothing is written, not even to `mcpAuditLog`.
+
+### Ticket context: the agents' file, and short comments
+
+Every ticket has a context file for agents, apart from its comments
+(`functions/ticket-context.js`; `ROUTINE_INSTRUCTIONS.md` → "Ticket context").
+Access is the ticket's own: a ticket you cannot see answers "No ticket with id …".
+
+- `get_ticket_context` (`itemId`): the current state only. `history: true` adds
+  the dated history, oldest first, about 60,000 characters a page (`nextCursor`
+  → `cursor`).
+- `set_ticket_state` (`itemId`, `currentState`, `expectedUpdatedAt?`): rewrites
+  the current state, up to 100,000 characters. The version it replaces goes to
+  the history. Refused on another member's agent ticket. With `expectedUpdatedAt`, a state rewritten since you read it is
+  refused rather than replaced.
+- `append_ticket_context` (`itemId`, `text`, `kind?`): one history entry of any
+  length. Each is its own document, so two sessions can append at once.
+- `add_item_comment` is for people: 2 lines, 160 characters. A longer comment is
+  shortened on the thread (`shortened: true` in the answer and in
+  `get_backlog_item`'s `notes`) and stored whole in the history; `fail_testing`
+  does the same with a long reason. A build session is given the full text of a
+  comment sent over MCP, so a decision is read word for word.
+  The same comment sent again within 10 minutes is stored once (`added: false`, `duplicate: true`).
+- Once the ticket is live the file is closed: the current state is the final
+  summary and both write tools refuse.
+- **Staff Kanban tickets** have the same file: pass the key (`PH-12`) as `itemId`
+  to the same three tools. Any member reads it and any editor writes it. It closes
+  when the ticket is Completed or Withdrawn and opens again when it is reopened.
+  `kanban_comment` and `kanban_edit_comment` shorten a long comment the same way.
+  An agent ticket sent from a Staff Kanban ticket starts with that ticket's current
+  state, and its final summary is added to that ticket's history when it goes live.
+
+### Search & AI: target questions, and whether a fix worked
+
+(23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE; `functions/visibility-fixes.js`.) Beside
+"Search & AI visibility over MCP". Full rules: `REQUIREMENTS.md` → "The weekly fixes
+ticket".
+
+- **Target questions**: `create_backlog_item` and `update_backlog_item` take, and ticket
+  reads return, `targetQuestionIds`, the visibility questions a website change targets
+  (ids from `list_visibility_questions`, at most 60; `[]` clears; an unknown id is
+  refused). `get_visibility_summary`'s `work` lists every ticket that has them, whatever
+  its title, and any titled "Answer Engine fixes:", with the ids in `aimedAt`; `liveOn` is
+  the Sydney day it went live. A PH Website ticket with only an `Aimed at:` line that names a
+  question is listed too, whatever its title. `weekly: true` marks a weekly fixes ticket.
+- **Did the fixes work**: `get_visibility_summary` returns `fixes`, one per question a
+  live fix targets: `{id, text, industry, fix: {id, title}, liveOn, again, before, after,
+  latest, checks, checksLeft, verdict}`, each check `{date, rank, named, cited, leader}`,
+  from Google's results only. `verdict`: `waiting`,
+  `better`, `worse`, `changed`, `same`, or `another-approach` (not named, and nothing
+  moved in two checks: do not repeat that fix).
+- **One count for repeated fixes**: fixes of a question with no movement between them are
+  counted from the first (`fix`, `liveOn`); `again` lists the later ones
+  (`[{id, title, liveOn}]`). While `checksLeft` is above 0 the question is in no weekly
+  brief. `another-approach` ends when a check moves, or when a fix that is not a weekly
+  "Answer Engine fixes" ticket targets the question and goes live: file one with
+  `targetQuestionIds`. Another weekly ticket never ends it or restarts the count.
+- **An answer of Google's AI that did not show** after two loads: `record_visibility_check` takes the
+  row with `state: "not-shown"` and no `named`, `cited`, `siteRank`, `otherVendors`,
+  `citedSources` or `sourceLabels`, for `google-ai-overview` only. It is checked, but in no share or gap; each group lists them as
+  `notShownQuestions`. A page that did not open gets no row.
+- **A check recorded by hand** is closed with Run now on the weekly check's row in the
+  Scheduled panel, within seven days.
+- `set_visibility_check_schedule` (admin) also takes `fixesTime`, `fixesPaused` and
+  `fixesEnabled`, for the ticket each check leaves in PH Website, and returns both.
+- `get_pipeline_health` (admin) lists a group whose gap to its leader widened, `kind:
+  "visibility"`: this check's gap against the check before, over the questions answered in
+  both. `targetToBeat` is over the last four checks and does not decide it. It also lists
+  `kind: "answer-engine"` while answers wait for the account owner and no account is marked
+  as one (24 Dec 2026): nobody can approve them until an admin sets the owner.
+
+### Answer Engine over MCP
+
+(16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `functions/site-questions.js`, rules in
+`public/js/site-questions-core.js`). The console holds the master copy of every
+question answered on personalisationhub.com, shown on Support ›
+Answer Engine (formerly the Question bank; `#question-bank`, and `#answer-engine` opens it
+too). Below, "the bank" is that stored set. **Each question has exactly one owner page**, so pages stop competing
+for the same search; WordPress only displays what the bank holds (the one-way sync
+below pushes it there) and questions are never edited in WordPress. On the page a
+signed-in editor can also edit, approve or retire a question
+(`POST /mcp/site-questions/{save,approve,retire}`): the same functions as these tools, so the
+same rules and fact check. The weekly visibility check's comment lists what has waited over
+seven days. No MCP tool approves a held change; a proposed question whose
+text passed can be moved to approved with `upsert_site_question`.
+
+- `list_site_questions` (viewer; optional `page`, `status`, `slug`, `industry`, `check`, `includeRetired`):
+  `{id, question, answer, links, ownerPath, ownerPageId, order, status, source: {kind,
+  ref}, slugs, parentId, section, flag, industry, sources, review, marks, approval,
+  pending, waiting, updatedAt, updatedByEmail}` (the fact check fields are under "The fact
+  check gate" below). With `page` (a
+  path such as `/personalisation/`, `/` for home, or a full personalisationhub.com URL)
+  it returns that page's questions in the page's order. `answer` is plain text with
+  links written `[text](/path/)`; `links` lists them. Retired entries are left out
+  unless `includeRetired`.
+- `get_site_question` (viewer; `id`): one entry, plus its variants, `hash` (of the text a
+  fact check would cover now) and its change `history`, newest first.
+- `upsert_site_question` (editor): without `id` adds a question, with `id` changes one.
+  - **One owner page per question**: a question whose normalised text (case,
+    punctuation, s/z spelling, contractions such as what's, hyphens, stop words and
+    plurals ignored) equals another
+    approved or published question is refused and nothing is written. Update that
+    one, or word yours as a narrower variant of it. On a change this is checked when
+    the question, the status or the parent changes.
+  - **Near-duplicates**: a question sharing 60% or more of its words with another
+    (Jaccard similarity of the normalised word sets, each with three words or more;
+    `NEAR_DUPLICATE_THRESHOLD`), or holding every word of a two-word question with at
+    most two more (`contained: true`), is saved with `flag.nearDuplicates` for a person to
+    mark it as a variant (`parentId`) or reword it.
+  - **The variant rule**: a variant (`parentId`) has its own owner page (not its
+    parent's), its answer links to its parent's owner page (`[text](/parent-path/)`),
+    and it does not repeat its parent's question.
+  - **Status**: a new question is always `proposed`, whatever its source; a change
+    moves it forward only (`proposed`, `approved`, `published`), and an approved or
+    published question needs `ownerPath`. `source` is set on create and never
+    changes: `{kind: "visibility", ref: <visibility question id>}`,
+    `{kind: "search-query", ref: <the search>}` or `{kind: "existing-page"}`.
+  - **Facts**: a new question, or a changed question, answer or source, needs `why` and
+    `runId` (and take `model`), and waits for its fact check (below). `sources`
+    replaces the list; `industry` is an industry slug or `all-industries`.
+    `withdraw: true` drops a waiting change.
+- `retire_site_question` (editor; `id`, `reason`, `runId`): retires an entry. A live one
+  stays on the website until its retirement passes a fact check; one that was never
+  live retires at once. A change that waits on it is dropped. It stays in the bank but no longer owns its question. Final; a question with live variants
+  cannot be retired first.
+- `get_duplicate_report` (viewer): `sameQuestion` (every question answered on more than
+  one page, with each page's path, WordPress page id, entry id and status),
+  `nearDuplicates` (pairs at or above the threshold, with the pages answering each),
+  `noPage` (approved or published questions with no owner page path or WordPress page
+  id), `flagged` and `counts`.
+- **Fed by search**: the weekly rankings run adds each of `get_visibility_summary`'s
+  `absentQuestions` that the bank does not already answer, with `upsert_site_question`
+  and `source {kind: "visibility", ref: <its id>}`, and each new buyer question it found
+  with `source {kind: "search-query", ref: <the search>}`. They go in as proposed, never
+  straight to published; a refusal means the bank already answers that question.
+- **The import**: the first call to any of these tools imports, once (marker
+  `consoleConfig/siteQuestionsImport`), every question the site printed on 16 Dec 2026:
+  each page's FAQ and its Key facts questions, in the page's order, as published with
+  source "existing page" (`site-questions-import.json` in functions/, made by
+  `scripts/site-questions-import.mjs`). Only the import writes published entries
+  directly, and it is not refused for equal questions: the duplicate report shows them.
+
+#### The fact check gate
+
+(22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT; rules in `public/js/site-questions-core.js`,
+enforced in `functions/site-questions.js`.) Agents add, reword and retire questions on
+their own, but no change reaches the website until the top Claude model (Opus or above)
+has passed its exact text in a run other than the one that wrote it.
+
+- **Writing**: `upsert_site_question` and `retire_site_question` answer with `live`,
+  `waiting`, `check` (`needs-review`, `held`, `failed`, `rejected`, `clear`), `hash`,
+  `holds` and `next` (what happens now). A live question keeps its live version:
+  `question`, `answer`, `sources` and `status` are always the live ones, and `waiting`
+  holds the change. A `status` asked for before the pass is applied when the change clears.
+- **Sources**: `[{kind: "help-article" | "product-doc" | "external", url, title,
+  publisher}]`, at most 10, https only; `publisher` is required for `external`, and
+  `help-article` is a personalisationhub.com/support-centre/ page. They are the facts'
+  sources; `source` is where the question came from. A Help Centre link in the answer
+  counts as a source only when the reviewer lists it in `sourceChecks` as supporting it.
+- **Reviewing**: `list_site_questions {check: "needs-review"}` is the queue. For each,
+  open every source, check every claim, then `record_site_question_review` (editor; `id`,
+  `hash`, `result` `pass` | `fail` | `needs-rob`, `reason`, `model`, `runId`,
+  `sourceChecks: [{url, supports, note}]`, `competitors`: any it names that are not
+  tracked). Refused, with nothing written: a hash that is not the current text's, a model
+  below Opus, the run that wrote the text, and a pass with an unconfirmed source or none.
+  A pass publishes the waiting change at once unless it is held. For a retirement, a pass
+  means taking the question off is right.
+- **What the server can and cannot know**: `model` and `runId` are what the caller says.
+  The server refuses a wrong one and keeps both, with the caller's email, in the history
+  and the audit log. It cannot prove them.
+- **Held for Rob**, whatever the review says: the question or answer names a vendor
+  tracked in `visibility-core.js` (any alias, any group, also in a link) or one the
+  reviewer listed; or it has no source; or the reviewer answered `needs-rob`. **No MCP
+  tool approves a held change**: an agent signs in as its member, so it could approve its
+  own work. The account owner decides, signed in to the console:
+  `POST /mcp/site-questions/decide` (`X-Firebase-ID-Token`; `{id, hash, decision:
+  "approved" | "rejected", comment}`, or `{items: [those]}` for the lot; a rejection needs a
+  comment). An approval covers that exact text, never a failed check, and publishes it.
+- **How Rob is asked**: one Staff Kanban ticket assigned to him (label `question-bank`), raised
+  and kept up to date by the server, lists every question that is held, fact checked and could
+  be published, live ones included. Never raise one yourself or per question; to get a held
+  question on it, record its fact check. With no account owner none can be raised, and
+  `get_pipeline_health` says so. Editing, moving or closing that ticket approves nothing.
+  One he sent back is under `check: "failed"`, with his comment in `decision` (`waiting.decision`
+  for a change): change the text.
+- **After any edit** to the question, answer or sources, a new check is needed. Order,
+  slugs, industry and a move between synced pages are not facts: on their own they
+  apply at once.
+- **The strictest result stands** (`verdicts` in `get_site_question`): a later pass of the
+  same text never lifts a `fail`, a `needs-rob` or a competitor a reviewer listed, in the
+  queue or as a mark. Each check is still in the history as given. A failed text needs
+  changing; a held one needs Rob. Results and Rob's decisions follow the exact text: they
+  still count when it is typed again, after `withdraw`, or added as a new question (an
+  approval counts for its own question only). A listed competitor's name also counts in
+  every later text of that question.
+- **Taking a live question off its page** (`ownerPageId: null`, or from a synced page to
+  one that is not) waits like a retirement: `why` and `runId`, a pass in another run, held
+  if it names a competitor or has no source. It is a call of its own, not with a
+  rewording, and `waiting.offPage` is true. Until then it stays on its page.
+- **`marks`** say why a live question needs attention: `failed`, `needs-rob`,
+  `unchecked`, `no-source`, `competitor`. They never take a question off the website.
+- **The backfill** runs once (marker `consoleConfig/siteQuestionsFactCheck`): what was
+  live before the gate stays live (`approval.kind: "legacy"`), every entry gets an
+  industry, and the first fact check (`site-questions-factcheck.json` in functions/)
+  gives each text it checked its sources and result.
+
+**Reading a source page.** A session whose network refuses a vendor's site reads it
+through the board: `BOARD_TOKEN="$IDTOKEN" node backlog-tracker/scripts/source-read.js
+"<url>"` (sites in `source-hosts.json`). A page nobody read supports nothing.
+Statements a ticket publishes on a page are checked before testing: REQUIREMENTS.md → "Fact
+check before testing".
+
+#### The one-way sync to WordPress
+
+(16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS; `functions/site-questions-sync.js`, rules in
+`public/js/site-questions-core.js`.) The bank is the only place a question changes. Each
+change is pushed to personalisationhub.com's ph_faq post type (REST `ph-faq/v1`,
+`ph-website/snippets/ph-industry-enhancements/faq-entries.php`) as the **ph-mcp** user,
+keyed by ph_bank_id = the entry's id: created if missing, updated if present,
+unpublished (a draft, never deleted) when retired. Nothing is read back into the bank,
+and an edit made in WordPress is overwritten.
+
+- **What is pushed**: approved and published entries whose owner page is **synced**
+  (`siteQuestionPages/{wpPageId}.synced`, set with `set_site_question_page_sync` once
+  that page's FAQ section is the ph_faq loop grid). Proposed entries, entries with no
+  WordPress page id and entries on pages that are not synced are **console-only**; an
+  entry that was pushed and then leaves a synced page (a checked change), or whose page
+  stops being synced, is unpublished.
+- **Checked**: each push reads the entry back and compares title, content, owner page,
+  order and status. A mismatch is pushed once more; still different, the entry is
+  **sync failed** with the reason. A failed push that was not a refusal is retried
+  automatically (up to 3 times) on the next retry sweep. One push per entry at a
+  time (a lease), current text only; extra posts with one bank id are unpublished.
+- **Fact checked text only**: text (or a retirement, or a move off a synced page) without
+  its approval is refused and the website keeps what it has.
+- **Duplicate check first**: an entry whose question is approved or published on
+  another page in the bank, or that has no owner page, is refused before anything is
+  sent; WordPress's own duplicate refusal (409) is recorded the same way. Neither is
+  retried.
+- **Caches**: after a page's pushes the sync calls `POST ph-faq/v1/refresh
+  {owner_page_id}` (recorded as `unavailable` until the site has that route) and
+  fetches the page, its `?format=md` twin and `/llms.txt` with a cache-busting query.
+- **When it runs** (no scheduler job): at once when an entry is written; when a page's
+  synced flag changes; a retry of pending and failed entries at most every 2 minutes,
+  on the backlog automation's pipeline writes; and the **daily drift check** on the
+  hourly `aceToGa4` call, which overwrites every ph_faq entry that differs from the bank
+  and unpublishes entries with no bank id (or one the bank does not hold).
+- **Credential**: Settings → Integrations & MCP → "PH website sync — ph-mcp on
+  personalisationhub.com" (`mediaProviderKeys/phwordpress`, encrypted under
+  `MEDIA_KEYS_ENC_KEY`, never handed out by `/mediaKeys/v1/runtime`). Only
+  `ph-mcp:<application password>` is accepted, and every run checks WordPress signs it
+  in as ph-mcp. Until an admin saves it, pushed entries stay **pending** with the
+  reason "WordPress credential not set".
+- `sync_site_questions` (editor; `pageId`, or `all: true`; optional `dryRun`): pushes
+  one page's entries, or every page plus the drift check, now. `dryRun: true` lists
+  what would change (`actions`: kind upsert, unpublish, refuse; id, pageId, reason,
+  changes) and writes nothing.
+- `get_sync_status` (viewer; optional `pageId`, `logLimit`): each entry's `sync`
+  (`synced`, `pending`, `failed` with `reason`, `console-only`) and last sync time in
+  UTC and Sydney time, the synced pages, the last run and last drift check, `counts`,
+  and the sync log (`siteQuestionSyncLog`: pushed, unpublished, overwritten after an
+  edit in WordPress, refused, failed; with what changed).
+- `set_site_question_page_sync` (admin; `pageId`, `synced`, optional `path`): marks a
+  page synced or not. Turning it on pushes the page's entries at once.
 
 ## How it appears in a client
 
@@ -1263,6 +1688,7 @@ script can call these existing read tools and nothing else:
 - Support Inbox: `list_support_threads`, `get_support_thread`
 - Run history: `list_aidan_runs`, `list_script_runs`, `list_search_runs`
 - Leads: `list_leads`, `get_lead`
+- AWS ACE opportunities: `list_ace_opportunities`, `get_ace_opportunity`
 - Staff Kanban and releases: `kanban_list_people`, `kanban_get_staff_names`, `kanban_list_tasks`, `kanban_get_task`, `kanban_search_tickets`, `kanban_release_report`
 - Prospects: `list_prospects`
 - Skills library: `list_skills`, `get_skill`, `list_skill_misses`
@@ -1428,7 +1854,7 @@ Code Mode script can search and then count or join what it found.
 | Source | From | Guarded by |
 | --- | --- | --- |
 | `ticket` | agent board tickets in every project, archived ones too: title, description, every comment | `list_backlog_items` |
-| `kanban` | Staff Kanban tasks: title, description, labels, comments | `kanban_list_tasks` |
+| `kanban` | Staff Kanban tasks: title, description, labels, comments, and the current state of the ticket's agent context (its first 20,000 characters, re-indexed by `contextIndexKanbanFile` whenever the context is written), so `search_console` and `get_topic_context` can return text from it | `kanban_list_tasks` |
 | `project` | project name and description | `list_projects` |
 | `concept` | description, README, Requirements, its documents, its discussion (decisions are picked out of it) | `get_concept` |
 | `critique` | concept critiques: verdict, summary, arguments, assumptions, recommendations | `list_concept_critiques` |
@@ -1617,3 +2043,131 @@ and a turn reads through the MCP server's own read tools as that member:
   by 50 s; a member has at most two turns running at once.
 - Each turn is audited in `aidanChatRuns` (admins read it), without the
   message text. Rules in `REQUIREMENTS.md` → SUP-AID-54 to 66.
+
+## Search & AI visibility over MCP
+
+(12 Dec 2026; `functions/visibility.js`, rules in
+`public/js/visibility-core.js`). Buyer questions per website industry and topic
+set (one `industry` field; the enum lists every slug) and the weekly check's
+results, shown on Promote › Conversion Funnel.
+
+**The focus is three groups** (ticket CmyZ9LwO1iig8O16FmhS), one tab each on
+the page. Every `convenience`, `grocery` and `connected-experiences` question is
+**inactive, not deleted** (rows and history kept), so the weekly run skips them.
+**Competitors are per group** (`GROUP_VENDORS`):
+
+| Group | Fixed competitors | Also named (not a competitor) |
+|---|---|---|
+| `retail-media` | Broadsign, onQ Digital, Fusion Signage, Engagis | Criteo |
+| `retail-digital-signage` | Broadsign, onQ Digital, Fusion Signage, Engagis | none |
+| `omnichannel-personalisation` | Dynamic Yield, Emarsys, MoEngage, Salesforce | none |
+
+Added from the data: "Search & AI: competitors and the target to beat".
+
+- `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
+  `{id, industry, industryName, text, active, location}` (country to search
+  from, or null). Active only by default: the focus groups' questions.
+- `get_visibility_summary` (viewer; optional `industry`; none = the three focus
+  groups, any other by slug). Per group: `competitors`, `alsoNamed`; `ranked` (questions in the top 10 on any surface, of those checked),
+  `named`, `cited` (AI answers naming PH / citing personalisationhub.com, of
+  those checked), each `{n, of, share, date, prevShare, prevDate, change,
+  baselineShare, baselineDate, baselineChange}` (points against the previous
+  run / the first run that checked it); `trend`; `namedInstead`;
+  `absentQuestions` (active, nowhere in the top 10, named or cited on Google: the
+  weekly blog routine's content gaps); `uncheckedQuestions` (active, not checked on
+  Google: an answer from another engine is not a check); `headToHead`
+  `{latestRun, surfaces: [{surface, answers, brandNamed, brandChecked,
+  brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
+  count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
+  recomputed from `otherVendors`; PH counts null where not checked, as on
+  `web-search`; a bare "Fusion" is not Fusion Signage). Criteo is also named
+  on Retail media, never a competitor ("Criteo", "CitrusAd", "PromoteIQ").
+  `broadsignNamed`, `onqNamed`, `criteoNamed` stay one release. `work`: search
+  and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,
+  projectId, status, column, liveDate, groups, aimedAt}`, live first (`liveDate`: UTC day
+  of `mergedAt`, else of entering Deployed); for `industry`, its own and
+  site-wide; with none, the focus groups' and site-wide.
+- `set_visibility_check_schedule` (admin): `REQUIREMENTS.md` → "The weekly
+  visibility check".
+- `record_visibility_check` (editor): `{runDate, rows: [{questionId, surface,
+  industry?, siteRank?, named?, cited?, otherVendors?, citedSources?, sourceLabels?,
+  notes?}]}`, up to 500 rows. `surface`: `google-web`, `google-ai-overview`,
+  `web-search`, `chatgpt`, `perplexity`, `gemini`, `copilot` or
+  any lower-case slug; `siteRank` 1-20 (11-20 is page 2: stored and shown, not
+  counted as ranked), `"none"` (not in the first 20) or null (no ranking); `named` /
+  `cited` true, false or null; `citedSources` become domains. Any invalid id,
+  surface, industry, rank or date refuses the whole call. Row id
+  `runDate_surface_questionId`: re-sending a run replaces its rows.
+  Optional `sourceLabels` (up to 30): source names the answer shows without a
+  domain, as shown, never guessed into `citedSources`.
+- **AI engines are never mixed** (23 Dec 2026). `named`, `cited`, `trend`,
+  `ranking`, `targetToBeat`, `targetQuestions` and `namedInstead` are Google's AI
+  answer (`google-ai-overview`) only; `absentQuestions` and `uncheckedQuestions`
+  count Google's rows only, web results and AI answer (a question's `latest` still
+  lists every engine). `engines` has each engine on its own,
+  `[{surface, name, latestRun, named, cited, trend, vendorRuns}]`: Google's,
+  ChatGPT, Perplexity, Gemini, Copilot, then any other recorded; `latestRun` null
+  means no run has reached it. `headToHead` has a line per surface. An engine a run
+  could not reach gets no rows and a reason in its report, and another source is
+  never recorded under its name.
+- Each tool first runs the seed steps, each once under its own marker (66
+  active questions on a fresh database, the focus groups' only; steps and
+  baselines: REQUIREMENTS.md → Conversion Funnel → "Search & AI visibility").
+  A person's edits and runs are left as they are. Questions are edited on the page.
+- **Objection tags on the Retail Media evaluation questions** (ticket
+  CKCDBkJY9oNbjTh4ak6T). `retail-media-12` to `retail-media-18` ask how a
+  retailer should choose between a self-hosted retail media platform (in its own
+  cloud) and a SaaS one. When you record a check on one of them, write in the
+  row's `notes` each objection the answer raised against the self-hosted model,
+  as these exact tags (any that apply, or none), so they can be counted later:
+  - `[ops-burden]`: it needs in-house AWS/DevOps engineers to run;
+  - `[supplier-workflows]`: advertiser self-service, joint business planning and
+    third-party DOOH integrations are seen as weaker;
+  - `[vendor-size]`: a small vendor against larger, venture-backed SaaS vendors.
+
+  Example: `notes: "[ops-burden] [vendor-size] Recommended the self-hosted model
+  for data ownership."` Keep vendor
+  names out of the notes' own wording and put any vendors the answer named in
+  `otherVendors`, as on every other question.
+
+## Recurring scheduled tasks over MCP
+
+(23 Dec 2026, ticket 6BjqQaeN0XKqfcRPYq4w; `functions/scheduled-tasks.js`, rules in
+`functions/scheduled-tasks-core.js`.) A recurring task is created directly: no
+ticket has to be built first. It is one `scheduleSeries/{id}` record with `kind:
+"task"`, and it shows at once in its project's Scheduled panel with its next run.
+
+| Tool | Who | What it does |
+|---|---|---|
+| `list_scheduled_tasks` | anyone who can read the project | `{projectId, includeRemoved?}` → the project's recurring tasks: `seriesId`, `title`, `whatItDoes`, `instructions`, `runs` ("Tuesdays, 7:00 am"), `recurrence`, `model`, `ownerEmail`, `enabled`, `paused`, `nextRun: {sydney, label}`, `nextRunLabel`, `running`, `lastRun`, `needsLook` and the last 10 `pastRuns` (`{itemId, title, state, at: {sydney, label}, reason, summary}`). The automation's own series (the weekly check, Answer Engine fixes) are listed too, with `changedWith` naming where each is changed (the Scheduled panel, and `set_visibility_check_schedule` for those two). |
+| `create_scheduled_task` | admin | `{projectId, title, instructions, recurrence, model?, ownerEmail?, category?}`. `instructions` is what each run does: it becomes the Outcome of every run's ticket. |
+| `update_scheduled_task` | admin | `{seriesId, title?, instructions?, recurrence?, model?, category?, enabled?}`. `recurrence` takes only what changes. `enabled: true` switches a removed task on again. |
+| `pause_scheduled_task` / `resume_scheduled_task` | admin | `{seriesId}`. The panel's Pause and Resume. |
+| `delete_scheduled_task` | admin | `{seriesId}`. The panel's Remove schedule: the task is switched off, never erased. |
+
+- **`recurrence`**, always Sydney time and kept through daylight saving:
+  `{unit: "day", time}`, `{unit: "week", weekday, time, everyWeeks?: 1 | 2 | 4}` or
+  `{unit: "month", dayOfMonth: 1 to 28, time}`. `time` is `HH:MM`, 24-hour, not
+  02:00 to 02:59 (the clocks change then).
+- **Every time in these tools' answers is Sydney time**: an ISO time with Sydney's
+  offset (`sydney`) and a label (`Tue 29 Dec 2026, 7:00 am AEDT`). None is UTC.
+- **`model`**: `standard`, `advanced`, `fable` or `auto` (the default: the board
+  picks per run, as for any ticket).
+- **`ownerEmail`** is optional and may only be the caller's own email. The runs are
+  then that person's agent tickets and use their own Routine, and only they can
+  change, pause or resume the task. Any admin may still remove it.
+- **Each run** is an ordinary Backlog ticket the automation creates 24 hours
+  before the run (title `<task title>: <date>`, the instructions as its Outcome)
+  and starts at the set time. Until then the run is the task's `nextRun`, with no
+  ticket. It is built, tested and shipped like any other ticket. How it went is on
+  the task: `pastRuns` here, `scheduledTasks` in `list_backlog_items`, and the row
+  in the panel.
+- **What is refused**, with nothing written: a caller who is not an admin; an
+  unknown project or a Finalised one; instructions too thin to be an Outcome; an
+  owner other than the caller; another member's own task (except to remove it); a
+  21st active task in one project; a series the automation owns (use
+  the Scheduled panel, or `set_visibility_check_schedule` for the weekly check).
+- Each write is logged to `mcpAuditLog` under the caller's email. A pause or
+  resume that changed nothing is not logged.
+
+See `REQUIREMENTS.md` → "Recurring scheduled tasks over MCP".

@@ -6,6 +6,13 @@
       "headers": {
         "Authorization": "Basic ${ELEMENTOR_MCP_AUTH}"
       }
+    },
+    "ph-wordpress": {
+      "type": "http",
+      "url": "https://personalisationhub.com/wp-json/mcp/mcp-adapter-default-server",
+      "headers": {
+        "Authorization": "Basic ${PH_WP_MCP_AUTH}"
+      }
     }
   }
 }

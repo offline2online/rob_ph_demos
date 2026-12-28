@@ -1,0 +1,172 @@
+{
+  "about": "One primary buyer search per retail media, fuel and grocery page (14 Dec 2026, ticket tz5M5gWst5PQ1QM3X97Z). The deploy session writes title and description into SEOPress (seopress-update-post-title-description) and the same values into the Facebook and X fields (seopress-update-post-social-settings) for every page with source \"seopress\". Run Your Own RMN prints its own title, meta and Open Graph tags from code (operator.php), so it has source \"code\". tests/seo-targets.test.php keeps this file, ld.php's WebPage nodes and operator.php in step. Since 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, Search & AI) it also gives the omnichannel page (/personalisation/), the retail signage page (/digital-signage/), /ai-agents/ (no longer competing for omnichannel) and the hardware page (/amazon-signage/) one target each. Their titles are the ticket's, word for word, so two run past 60 characters; their H1s are set in Elementor by legacy-copy-v5.php. The home page stays the brand page and is not listed. Since 15 Dec 2026 (ticket HUjKekXDdgYX69DEh6wy) it also gives the six other industry pages (pharmacy, telco, pubs and hospitality, fashion, QSR, banking) one target each, \"<industry> digital signage\" with personalisation, in the title and one H2 (\"h2\", written in Elementor by tools/industry-search-pages.mjs); their slogan H1s stay. Five of those titles run past 60 characters, as the ticket's example does. Since 27 Dec 2026 (ticket MnuJ1OTkT79uO25C6JV1, Search & AI) the Retail Media page targets \"retail media network software for retailers\" in its title and H1, and the White Label page's title and description also name \"physical stores\" (its H1 stays as it is: the longer one wraps to four lines at 1280 and fails the rendered layout check); both titles hold the search phrase word for word, so they run past 60 characters. tools/page-one-pages.mjs writes them.",
+  "retiredUrl": {
+    "from": "/retail-media-platform/",
+    "to": "/white-label-retail-media-platform/",
+    "how": "redirects.php redirect_map(): 301, query string kept. No page has the old slug; it is not in any sitemap."
+  },
+  "pages": [
+    {
+      "path": "/industries/retail-media/",
+      "postId": 9971,
+      "source": "seopress",
+      "target": "retail media network software for retailers",
+      "secondary": ["in-store"],
+      "title": "Retail Media Network Software for Retailers | Personalisation Hub",
+      "description": "Retail media network software for retailers: sell advertising on the in-store screens you already own, and keep shopper data in your own cloud account.",
+      "h1": "Retail media network software for retailers."
+    },
+    {
+      "path": "/white-label-retail-media-platform/",
+      "postId": 3266,
+      "source": "seopress",
+      "target": "white label retail media platform",
+      "secondary": ["physical stores"],
+      "title": "White Label Retail Media Platform for Physical Stores | Personalisation Hub",
+      "description": "A white label retail media platform for physical stores: your own brand, self-hosted in your AWS account, with a built-in SSP and closed-loop measurement.",
+      "h1": "White Label Retail Media Platform"
+    },
+    {
+      "path": "/run-your-own-rmn/",
+      "postId": 10785,
+      "source": "code",
+      "target": "run your own retail media network",
+      "title": "Run Your Own Retail Media Network (RMN) | Personalisation Hub",
+      "description": "Run your own retail media network across venues you don't own, on a white label platform in your own AWS account. Estimate your earnings and take the tour.",
+      "h1": "Run Your Own Retail Media Network"
+    },
+    {
+      "path": "/industries/convenience/",
+      "postId": 9845,
+      "source": "seopress",
+      "target": "fuel and convenience retail media",
+      "secondary": ["forecourt digital signage", "gas station"],
+      "title": "Fuel and Convenience Retail Media | Personalisation Hub",
+      "description": "Fuel and convenience retail media and forecourt digital signage: personalised pump, shopfront and counter screens that turn gas station stops into sales.",
+      "h1": "Turn every fuel stop into a basket."
+    },
+    {
+      "path": "/industries/grocery/",
+      "postId": 9986,
+      "source": "seopress",
+      "target": "grocery retail media",
+      "secondary": ["supermarket digital signage"],
+      "title": "Grocery Retail Media for Supermarkets | Personalisation Hub",
+      "description": "Grocery retail media and supermarket digital signage: personalised in-store screens driven by your loyalty data, supplier-funded and in your own cloud.",
+      "h1": "Bigger baskets on every shop."
+    },
+    {
+      "path": "/personalisation/",
+      "postId": 3566,
+      "source": "seopress",
+      "target": "omnichannel personalisation",
+      "secondary": ["platform", "retail"],
+      "title": "Omnichannel Personalisation Platform for Retail | Personalisation Hub",
+      "description": "An omnichannel personalisation platform for retail: one campaign across web, app and in-store screens, driven by your first-party data in your own cloud.",
+      "h1": "Omnichannel personalisation for retail, online and in-store."
+    },
+    {
+      "path": "/ai-agents/",
+      "postId": 6254,
+      "source": "seopress",
+      "target": "AI agents for retail personalisation",
+      "title": "AI Agents for Retail Personalisation | Personalisation Hub",
+      "description": "AI agents for retail personalisation: your own agents and models write the brief, storyboard and creative for each campaign, inside your own AWS account.",
+      "h1": "An AI-First Platform Since Day One"
+    },
+    {
+      "path": "/digital-signage/",
+      "postId": 7020,
+      "source": "seopress",
+      "target": "digital signage software",
+      "secondary": ["retail"],
+      "title": "AI Digital Signage Software for Retail | Personalisation Hub",
+      "description": "AI digital signage software for retail: screens that play what suits the store and the shopper, on the hardware you have, in your own AWS account.",
+      "h1": "Retail digital signage, made personal"
+    },
+    {
+      "path": "/amazon-signage/",
+      "postId": 8877,
+      "source": "seopress",
+      "target": "Amazon Signage Stick",
+      "title": "Amazon Signage Stick for Retail Screens | Personalisation Hub",
+      "description": "Amazon Signage Stick for retail screens: an affordable 4K player with Personalisation Hub preloaded, managed remotely and run in your own AWS account.",
+      "h1": "Professional Signage Made Simple"
+    },
+    {
+      "path": "/industries/pharmacy/",
+      "postId": 9893,
+      "source": "seopress",
+      "target": "pharmacy digital signage",
+      "secondary": ["personalisation"],
+      "title": "Pharmacy Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Pharmacy digital signage and personalisation: screens, app and web that show the right offer and queue update for every customer, in your own AWS account.",
+      "h1": "Sell more. Serve better.",
+      "h2": "Pharmacy Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/telco/",
+      "postId": 9878,
+      "source": "seopress",
+      "target": "telco digital signage",
+      "secondary": ["personalisation"],
+      "title": "Telco Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Telco digital signage and personalisation: store screens, app and web that turn walk-ins into new plans, with virtual queues, in your own AWS account.",
+      "h1": "More walk-ins. More new subscriptions.",
+      "h2": "Telco Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/hospitality/",
+      "postId": 9861,
+      "source": "seopress",
+      "target": "hospitality digital signage",
+      "secondary": ["personalisation"],
+      "title": "Hospitality Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Hospitality digital signage and personalisation for pubs and venues: screens, bookings and offers that follow each session, in your own AWS account.",
+      "h1": "Higher revenue per head, every session.",
+      "h2": "Pub and Hospitality Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/fashion/",
+      "postId": 10002,
+      "source": "seopress",
+      "target": "fashion digital signage",
+      "secondary": ["personalisation"],
+      "title": "Fashion Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Fashion digital signage and personalisation: window, floor and fitting-room screens joined to your app and web, with first-party data in your own cloud.",
+      "h1": "Turn browsers into buyers.",
+      "h2": "Fashion Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/qsr/",
+      "postId": 10018,
+      "source": "seopress",
+      "target": "QSR digital signage",
+      "secondary": ["personalisation"],
+      "title": "QSR Digital Signage & Personalisation | Personalisation Hub",
+      "description": "QSR digital signage and personalisation: menu boards, drive-thru and order screens that change by daypart, weather and stock, in your own AWS account.",
+      "h1": "Sell more from every screen you own.",
+      "h2": "QSR Digital Signage & Personalisation"
+    },
+    {
+      "path": "/industries/banking/",
+      "postId": 10034,
+      "source": "seopress",
+      "target": "banking digital signage",
+      "secondary": ["personalisation"],
+      "title": "Banking Digital Signage & Personalisation | Personalisation Hub",
+      "description": "Banking digital signage and personalisation: branch screens, app and web that join online journeys and the branch, inside your own AWS account.",
+      "h1": "Turn branch visits into home loans.",
+      "h2": "Banking Digital Signage & Personalisation"
+    }
+  ],
+  "oldUrlLinks": [
+    { "postId": 2389, "page": "Home", "elementId": "205de96" },
+    { "postId": 2389, "page": "Home", "elementId": "972d063", "widget": "icon" },
+    { "postId": 9845, "page": "Fuel & Convenience", "elementId": "31e83cd0" },
+    { "postId": 9986, "page": "Grocery & Supermarkets", "elementId": "280d065a" },
+    { "postId": 9893, "page": "Pharmacy", "elementId": "4fd6bd63" },
+    { "postId": 10002, "page": "Fashion & Department Stores", "elementId": "58dbeb02" },
+    { "postId": 10018, "page": "Quick Service Restaurants", "elementId": "1c858fa" }
+  ]
+}

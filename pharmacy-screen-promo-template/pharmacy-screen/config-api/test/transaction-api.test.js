@@ -1,17 +1,16 @@
 "use strict";
 
-// Publishing logged sales to the PH Transaction API (src/transaction-api.js, REQUIREMENTS.md item 44), over the HTTP
-// surface against the in-memory store (or PS_TEST_STORE, as promo-performance.test.js) and a mock Transaction API
-// server on a local port that behaves as the design says (Confluence "Transaction API - API Design"): GET
-// /transactions-api/ping, POST /transactions-api/v1/transactions with a Bearer token, per-transaction results,
-// idempotent per transaction_id. The ticket's test steps:
-//   1. an administrator saves a token: only the last 4 show; Test connection reports success
-//   2. a sale on a brand campaign with SKU and RRP: one transaction arrives with SKU, quantity 1, totals 0, RRP, store
-//      code, AUD and the Sydney offset
-//   3. an enquiry: nothing is sent
-//   4. the API down: the sale stays pending and is sent on retry with the same transaction_id (no duplicate)
-//   5. undo a sale: no RETURN is sent; the log shows the undo
-//   6. the token never appears in any response, log line or stored record in plain text
+// Settling the sales still waiting for the PH Transaction API when staff stopped logging by hand
+// (src/transaction-api.js, REQUIREMENTS.md items 44 and 47), over the HTTP surface against the in-memory store (or
+// PS_TEST_STORE, as promo-performance.test.js) and a mock Transaction API server on a local port that behaves as the
+// design says (Confluence "Transaction API - API Design"): GET /transactions-api/ping, POST
+// /transactions-api/v1/transactions with a Bearer token, per-transaction results, idempotent per transaction_id.
+//   1. a waiting sale is sent once, with the same transaction_id, whatever happened on the way
+//   2. a sale that cannot be sent (refused, no token, no key service, voids off) ends as failed with its reason
+//   3. with nothing waiting: the drain sends and changes nothing, and the settings are closed (410), except reading
+//      them and removing the token
+//   4. the token never appears in any response, log line or stored record in plain text
+// The waiting sales are written by test/legacy-writes.js, the last release's own code.
 
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -23,7 +22,8 @@ const { createMemoryBlobs } = require("../src/adapters/blobs");
 const { createStaticAuth } = require("../src/adapters/auth");
 const { createEnvelopeSecretStore, localKmsProvider } = require("../src/secret-store");
 const proxySecretStore = require("../../ph-proxy/src/secret-store");
-const { buildTransaction, sydneyIso, backoffMs, TOKEN_AAD, MAX_ATTEMPTS } = require("../src/transaction-api");
+const { backoffMs, TOKEN_AAD, MAX_ATTEMPTS } = require("../src/transaction-api");
+const { createLegacyWrites } = require("./legacy-writes");
 
 const COLOURS = { primary: "#0A7D5A", accent: "#f2a900" };
 const TOKEN = "txn-ingest-" + "a1b2c3d4".repeat(14) + "WXYZ"; // 128 characters, like a real Transaction Ingest token
@@ -76,6 +76,7 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0), withSecretStore 
   const mock = await mockApi();
   const store = process.env.PS_TEST_STORE ? require(process.env.PS_TEST_STORE).createTestStore() : createMemoryStore();
   const clock = { t: start };
+  const now = () => new Date((clock.t += 1000)).toISOString();
   const logs = [];
   const secretStore = withSecretStore ? createEnvelopeSecretStore({ kms: localKmsProvider({ keyBase64: KEY, env: {} }) }) : null;
   const api = createConfigApi({
@@ -83,11 +84,11 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0), withSecretStore 
     blobs: createMemoryBlobs(),
     auth: createStaticAuth({
       hq: { uid: "ph-hq-1", email: "hq@example.com", admin: true },
-      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-003"] },
+      ocean: { uid: "ph-store-7", admin: false, stores: ["VIC-MP-004"] },
     }),
-    now: () => new Date((clock.t += 1000)).toISOString(),
+    now,
     log: (level, msg) => logs.push(`${level} ${msg}`),
-    transactionApi: { secretStore, defaultBaseUrl: mock.url, timeoutMs: 2000, sendNowMs: 3000 },
+    transactionApi: { secretStore, defaultBaseUrl: mock.url, timeoutMs: 2000 },
   });
   const responses = [];
   const call = async (method, path, { as = "hq", body, query = {} } = {}) => {
@@ -99,29 +100,43 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0), withSecretStore 
     responses.push(JSON.stringify(out));
     return out;
   };
-  await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-003", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } });
-  const sale = (await call("POST", "/api/admin/promotions", { body: { name: "Sales Promos", promoId: "sale", templateId: "builtin-sale" } })).body;
-  const lamisil = (await call("POST", "/api/admin/brand-campaigns", { body: { brand: "Lamisil", campaign: "Tinea and fungal nail treatment", sku: "LAM-TINEA-15G", rrp: 19.99, category: "Antifungals" } })).body;
-  const nosku = (await call("POST", "/api/admin/brand-campaigns", { body: { brand: "Voltaren", campaign: "Back pain relief" } })).body;
-  const tap = (kind, itemId, as = "ocean") => call("POST", "/api/admin/promo-taps", { as, body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId, kind } });
-  const undo = (kind, itemId, as = "ocean") => call("POST", "/api/admin/promo-taps/undo", { as, body: { storeCode: "VIC-MP-003", promoKind: "brandCampaign", itemId, kind } });
-  const saveToken = (body = { token: TOKEN }) => call("PUT", "/api/admin/settings/transaction-api", { body });
-  return { api, store, mock, clock, logs, responses, call, tap, undo, saveToken, lamisil, nosku, sale };
+  await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } });
+  const legacy = createLegacyWrites({ store, now });
+  const lamisil = await legacy.addCampaign({ brand: "Lamisil", campaign: "Tinea and fungal nail treatment", sku: "LAM-TINEA-15G", rrp: 19.99, category: "Antifungals" });
+  const OCEAN = { uid: "ph-store-7", admin: false, stores: ["VIC-MP-004"] };
+  const body = { storeCode: "VIC-MP-004", promoKind: "brandCampaign", itemId: lamisil.id, kind: "sale" };
+  // A sale the last release logged and had not sent: its tap event and its outbox row, due now. (That release only
+  // wrote a row once a token was saved; a token saved for a moment stands in for that.)
+  const waiting = async () => {
+    const saved = await store.get("settings", "transactionApi");
+    if (!saved || !saved.token) await store.transaction(async (tx) => { tx.set("settings", "transactionApi", { ...(saved || { baseUrl: null, version: 0 }), token: { last4: "GONE" } }); });
+    const { event } = await legacy.logTap(OCEAN, body);
+    if (!saved || !saved.token) await store.transaction(async (tx) => { if (saved) tx.set("settings", "transactionApi", saved); else tx.delete("settings", "transactionApi"); });
+    assert.equal(event.publish.status, "pending");
+    return event;
+  };
+  const undo = () => legacy.undoLast(OCEAN, body);
+  const publish = async (id) => (await store.get("promoTaps", id)).publish;
+  const saveToken = (b = { token: TOKEN }) => call("PUT", "/api/admin/settings/transaction-api", { body: b });
+  const outbox = () => store.list("txOutbox");
+  return { api, store, mock, clock, logs, responses, call, waiting, undo, publish, saveToken, outbox };
 }
 
 const later = (clock, ms) => { clock.t += ms; };
 
 // ── 1. settings ─────────────────────────────────────────────────────────
 
-test("settings: write-only token (last 4 only), audit-logged, administrators only; Test connection in plain words", async (t) => {
+test("settings, while a sale is waiting: write-only token (last 4 only), audit-logged, administrators only; Test connection in plain words", async (t) => {
   const s = await setup();
   t.after(s.mock.close);
+  await s.waiting();
   let r = await s.call("GET", "/api/admin/settings/transaction-api");
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.token, { set: false });
   assert.equal(r.body.baseUrl, s.mock.url, "the address defaults to the PH instance's");
   assert.equal(r.body.baseUrlIsDefault, true);
   assert.equal(r.body.sendVoids, false, "voids are off by default");
+  assert.deepEqual([r.body.pending, r.body.retired], [1, false]);
 
   // Store users and anonymous callers: no.
   assert.equal((await s.call("GET", "/api/admin/settings/transaction-api", { as: "ocean" })).status, 403);
@@ -181,204 +196,169 @@ test("settings: write-only token (last 4 only), audit-logged, administrators onl
   assert.ok(!s.logs.join("\n").includes(TOKEN.slice(0, 40)), "no log line carries the token");
 });
 
-test("settings without a key-management service: a token cannot be saved (503) and nothing is sent", async (t) => {
-  const s = await setup({ withSecretStore: false });
-  t.after(s.mock.close);
-  const r = await s.saveToken();
-  assert.equal(r.status, 503);
-  assert.equal(r.body.error.code, "secret-store-not-configured");
-  const sale = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.equal(sale.publish.status, "off");
-  assert.equal(s.mock.sent().length, 0);
-});
+// ── 2. a waiting sale is sent ───────────────────────────────────────────
 
-// ── 2-3. a sale is sent; an enquiry is not ──────────────────────────────
-
-test("a sale is published right after the tap; an enquiry is not; a sale with no SKU is flagged, not sent", async (t) => {
+test("a waiting sale is sent by the drain, as it was logged, and only once", async (t) => {
   // 4 Dec 2026 00:00 UTC = 11:00 on 4 Dec in Sydney (daylight saving: +11:00).
   const s = await setup({ start: Date.UTC(2026, 11, 4, 0, 0, 0) });
   t.after(s.mock.close);
+  const sale = await s.waiting();
   await s.saveToken();
-
-  const enquiry = (await s.tap("enquiry", s.lamisil.id)).body.event;
-  assert.equal(enquiry.publish, undefined, "an enquiry has no publish status");
-  assert.equal(s.mock.sent().length, 0, "an enquiry is not sent");
-
-  const r = await s.tap("sale", s.lamisil.id);
-  assert.equal(r.status, 201);
-  const sale = r.body.event;
-  assert.equal(sale.publish.status, "sent", JSON.stringify(sale.publish));
-  assert.ok(sale.publish.apiEventId, "the API's event_id is recorded");
-  const sent = s.mock.sent();
-  assert.equal(sent.length, 1, "one transaction");
-  const tx = sent[0];
+  assert.deepEqual(await s.api.transactions.drain(), { sent: 1, failed: 0, pending: 0 });
+  const p = await s.publish(sale.id);
+  assert.equal(p.status, "sent");
+  assert.ok(p.apiEventId, "the API's event_id is recorded");
+  const [tx, ...more] = s.mock.sent();
+  assert.equal(more.length, 0, "one transaction");
   assert.equal(tx.transaction_id, sale.id, "transaction_id is our tap event id");
-  assert.equal(tx.store_code, "VIC-MP-003");
-  assert.equal(tx.store_name, "Ocean Grove Terrace Pharmacy");
-  assert.equal(tx.currency_code, "AUD");
-  assert.match(tx.timestamp, /^2026-12-04T11:00:\d\d\.\d{3}\+11:00$/, "Sydney time with its offset");
-  assert.equal(tx.transaction_at, tx.timestamp);
+  assert.equal(tx.store_code, "VIC-MP-004");
+  assert.match(tx.timestamp, /^2026-12-04T11:00:\d\d\.\d{3}\+11:00$/, "the time it was logged, not the time it was sent");
   assert.deepEqual(tx.items, [{ item_type: "SALE", sku: "LAM-TINEA-15G", name: "Lamisil", quantity: 1, offer_price_minor_units: 0, rrp_price_minor_units: 1999 }]);
-  assert.deepEqual([tx.subtotal_minor_units, tx.tax_minor_units, tx.total_minor_units], [0, 0, 0]);
-  assert.deepEqual(tx.totals, { subtotal_minor_units: 0, tax_minor_units: 0, total_minor_units: 0 });
-  for (const k of ["campaign_id", "staff", "customer"]) assert.equal(tx[k], undefined, `no ${k}`);
-  const auth = s.mock.requests.find((q) => q.json && q.json.transactions && q.json.transactions.length).auth;
-  assert.equal(auth, `Bearer ${TOKEN}`, "the token goes only to the Transaction API, as a Bearer token");
-  assert.equal((await s.store.list("txOutbox")).length, 0, "nothing left to send");
-
-  // No SKU: not sent, flagged.
-  const plain = (await s.tap("sale", s.nosku.id)).body.event;
-  assert.equal(plain.publish.status, "skipped");
-  assert.match(plain.publish.reason, /No SKU/);
-  assert.equal(s.mock.sent().length, 1);
-
-  // HQ's Activity log shows each sale's status; the enquiry has none.
-  const log = (await s.call("GET", "/api/admin/promo-activity")).body.rows;
-  const byId = Object.fromEntries(log.map((x) => [x.id, x]));
-  assert.equal(byId[sale.id].publish.status, "sent");
-  assert.equal(byId[plain.id].publish.status, "skipped");
-  assert.equal(byId[enquiry.id].publish, undefined);
-  assert.ok(!JSON.stringify(s.responses).includes(TOKEN.slice(0, 40)));
+  assert.equal(s.mock.requests.find((q) => q.json && q.json.transactions).auth, `Bearer ${TOKEN}`, "the token goes only to the Transaction API");
+  assert.equal((await s.outbox()).length, 0);
+  // The history says so too.
+  const rows = (await s.call("GET", "/api/admin/promo-activity")).body.rows;
+  assert.deepEqual(rows.map((x) => [x.id, x.publish.status]), [[sale.id, "sent"]]);
 });
 
-// ── 4. the API down ─────────────────────────────────────────────────────
-
-test("the API down: the sale stays pending, and the drain sends it later with the same transaction_id, once", async (t) => {
+test("the API down, an answer lost, no answer: the sale waits, and goes later with the same transaction_id, once", async (t) => {
   const s = await setup();
   t.after(s.mock.close);
+  const sale = await s.waiting();
   await s.saveToken();
-
   s.mock.mode = "down";
-  const sale = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.equal(sale.publish.status, "pending");
-  assert.match(sale.publish.reason, /HTTP 503/);
-  let rows = await s.store.list("txOutbox");
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].attempts, 1);
-
+  assert.deepEqual(await s.api.transactions.drain(), { sent: 0, failed: 0, pending: 1 });
+  assert.match((await s.publish(sale.id)).reason, /HTTP 503/);
+  assert.equal((await s.outbox())[0].attempts, 1);
   // Not due yet (backoff 1 minute): the drain leaves it.
-  let d = await s.api.transactions.drain();
-  assert.deepEqual([d.sent, d.pending], [0, 0]);
-
-  // Back up, a minute later: sent.
-  s.mock.mode = "up";
-  later(s.clock, backoffMs(1));
-  d = await s.api.transactions.drain();
-  assert.equal(d.sent, 1);
-  const stored = [...s.mock.stored.values()];
-  assert.equal(stored.length, 1);
-  assert.equal(stored[0].t.transaction_id, sale.id, "the same transaction_id");
-  assert.equal((await s.store.get("promoTaps", sale.id)).publish.status, "sent");
-  assert.equal((await s.store.list("txOutbox")).length, 0);
-
-  // An answer lost after the API stored it: the retry is a duplicate the API recognises, never a second sale.
+  assert.deepEqual(await s.api.transactions.drain(), { sent: 0, failed: 0, pending: 0 });
+  // Stored by the API but its answer lost: the retry is a duplicate the API recognises, never a second sale.
   s.mock.mode = "lost";
-  const second = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.equal(second.publish.status, "pending");
   later(s.clock, backoffMs(1));
-  d = await s.api.transactions.drain();
-  assert.equal(d.sent, 1);
-  const p = (await s.store.get("promoTaps", second.id)).publish;
+  assert.equal((await s.api.transactions.drain()).pending, 1);
+  later(s.clock, backoffMs(2));
+  assert.equal((await s.api.transactions.drain()).sent, 1);
+  const p = await s.publish(sale.id);
   assert.deepEqual([p.status, p.duplicate], ["sent", true]);
-  assert.equal(s.mock.stored.size, 2, "two sales, two transactions");
+  assert.equal(s.mock.stored.size, 1, "one sale, one transaction");
 
-  // No answer at all (connection dropped): pending, then sent.
+  // No answer at all (connection dropped), then an administrator's Send pending now, whatever the backoff said.
+  const second = await s.waiting();
   s.mock.mode = "silent";
-  const third = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.equal(third.publish.status, "pending");
+  assert.equal((await s.api.transactions.drain()).pending, 1);
   s.mock.mode = "up";
-  // An administrator's Send pending now: whatever the backoff said.
-  const r = await s.call("POST", "/api/admin/settings/transaction-api/send-pending");
-  assert.equal(r.status, 200);
-  assert.equal(r.body.sent, 1);
-  assert.equal(r.body.settings.pending, 0);
   assert.equal((await s.call("POST", "/api/admin/settings/transaction-api/send-pending", { as: "ocean" })).status, 403);
+  const r = await s.call("POST", "/api/admin/settings/transaction-api/send-pending");
+  assert.deepEqual([r.status, r.body.sent, r.body.settings.pending, r.body.settings.retired], [200, 1, 0, true]);
+  assert.equal((await s.publish(second.id)).status, "sent");
 });
 
-test("a validation error is recorded and not retried; a Firehose per-record error is retried; retries end after MAX_ATTEMPTS", async (t) => {
+// ── 3. a waiting sale that cannot be sent ends as failed ────────────────
+
+// Drains as the schedule would until the outbox is empty; returns how many times it took.
+async function drainOut(s) {
+  let n = 0;
+  while ((await s.outbox()).length) {
+    assert.ok(n < MAX_ATTEMPTS, "every row ends within MAX_ATTEMPTS");
+    await s.api.transactions.drain();
+    n += 1;
+    later(s.clock, backoffMs(n));
+  }
+  return n;
+}
+
+test("a sale the API refuses is failed at once with its reason; a Firehose error or a refused token is retried, then failed", async (t) => {
   const s = await setup();
   t.after(s.mock.close);
+  const bad = await s.waiting();
   await s.saveToken();
-
   s.mock.recordError = { code: "VALIDATION_FAILED", message: "store_code too long" };
-  const bad = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.equal(bad.publish.status, "failed");
-  assert.match(bad.publish.reason, /VALIDATION_FAILED/);
-  assert.equal((await s.store.list("txOutbox")).length, 0, "a failed sale is not retried");
-  const before = s.mock.requests.length;
-  later(s.clock, 3600000);
-  await s.api.transactions.drain();
-  assert.equal(s.mock.requests.length, before, "nothing re-sent");
+  assert.deepEqual(await s.api.transactions.drain(), { sent: 0, failed: 1, pending: 0 });
+  assert.match((await s.publish(bad.id)).reason, /VALIDATION_FAILED/);
+  assert.equal((await s.outbox()).length, 0, "not retried");
 
+  const flaky = await s.waiting();
   s.mock.recordError = { code: "FIREHOSE_PUBLISH_FAILED", message: "try again" };
-  const flaky = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.equal(flaky.publish.status, "pending");
+  assert.equal((await s.api.transactions.drain()).pending, 1);
   s.mock.recordError = null;
   later(s.clock, backoffMs(1));
   assert.equal((await s.api.transactions.drain()).sent, 1);
+  assert.equal((await s.publish(flaky.id)).status, "sent");
 
-  // A refused token is retried (it may be replaced), up to MAX_ATTEMPTS, then failed.
+  const refused = await s.waiting();
   s.mock.token = "rotated";
-  const refused = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.match(refused.publish.reason, /refused the saved token/);
-  for (let i = 1; i < MAX_ATTEMPTS; i++) {
-    later(s.clock, backoffMs(i));
-    await s.api.transactions.drain();
-  }
-  const p = (await s.store.get("promoTaps", refused.id)).publish;
+  assert.equal(await drainOut(s), MAX_ATTEMPTS);
+  const p = await s.publish(refused.id);
   assert.equal(p.status, "failed");
-  assert.match(p.reason, new RegExp(`Gave up after ${MAX_ATTEMPTS} attempts`));
-  assert.equal((await s.store.list("txOutbox")).length, 0);
+  assert.match(p.reason, new RegExp(`Gave up after ${MAX_ATTEMPTS} attempts.*refused the saved token`));
 });
 
-// ── 5. undo ─────────────────────────────────────────────────────────────
+test("no token, or no key service to read it: a waiting sale is not left for ever; it is failed after the same number of attempts", async (t) => {
+  for (const withSecretStore of [true, false]) {
+    const s = await setup({ withSecretStore });
+    t.after(s.mock.close);
+    const sale = await s.waiting();
+    if (!withSecretStore) assert.equal((await s.saveToken()).body.error.code, "secret-store-not-configured");
+    await s.api.transactions.drain();
+    assert.deepEqual([(await s.publish(sale.id)).status, (await s.outbox()).length], ["pending", 1], "time to save a token first");
+    later(s.clock, backoffMs(1));
+    await drainOut(s);
+    const p = await s.publish(sale.id);
+    assert.equal(p.status, "failed");
+    assert.match(p.reason, /No Transaction API token is saved/);
+    assert.equal(s.mock.sent().length, 0);
+    assert.ok(await s.store.get("promoTaps", sale.id), "the sale itself stays in the history");
+  }
+});
 
-test("undo: never a RETURN; a sent sale is recorded as not corrected; a pending one is cancelled; voids only when switched on", async (t) => {
+test("a token saved while a sale waits without one: the sale is sent", async (t) => {
   const s = await setup();
   t.after(s.mock.close);
+  const sale = await s.waiting();
+  await s.api.transactions.drain();
   await s.saveToken();
+  assert.equal((await s.call("POST", "/api/admin/settings/transaction-api/send-pending")).body.sent, 1);
+  assert.equal((await s.publish(sale.id)).status, "sent");
+});
 
-  const sale = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.equal(sale.publish.status, "sent");
-  const u = await s.undo("sale", s.lamisil.id);
-  assert.equal(u.status, 200);
-  const undoEvent = await s.store.get("promoTaps", u.body.undoId);
-  assert.equal(undoEvent.publish.status, "not-corrected");
-  assert.equal((await s.store.get("promoTaps", sale.id)).publish.status, "sent", "the sale stays sent");
-  assert.equal((await s.store.list("txOutbox")).length, 0, "nothing queued");
+test("a waiting void is sent when voids are on, else failed in the end; never a RETURN", async (t) => {
+  for (const on of [true, false]) {
+    const s = await setup();
+    t.after(s.mock.close);
+    const sale = await s.waiting();
+    await s.saveToken({ token: TOKEN, sendVoids: true });
+    await s.api.transactions.drain();
+    const { undoId } = await s.undo();
+    if (!on) await s.saveToken({ sendVoids: false });
+    await drainOut(s);
+    assert.equal((await s.publish(undoId)).status, on ? "sent" : "failed");
+    assert.equal((await s.publish(sale.id)).status, "sent");
+    const voids = s.mock.requests.filter((q) => q.path === "/transactions-api/v1/transactions/void");
+    assert.deepEqual(voids.map((v) => v.json.voids[0].transaction_id), on ? [sale.id] : []);
+    assert.ok(s.mock.sent().flatMap((x) => x.items).every((i) => i.item_type === "SALE"));
+  }
+});
 
-  // A pending sale undone before it was sent: cancelled, never sent.
-  s.mock.mode = "down";
-  const pending = (await s.tap("sale", s.lamisil.id)).body.event;
-  assert.equal(pending.publish.status, "pending");
-  await s.undo("sale", s.lamisil.id);
-  assert.equal((await s.store.get("promoTaps", pending.id)).publish.status, "cancelled");
-  assert.equal((await s.store.list("txOutbox")).length, 0);
-  s.mock.mode = "up";
+// ── 4. nothing waiting: the sender is off ───────────────────────────────
+
+test("with an empty outbox the drain calls nothing and the settings are closed; the token can still be removed", async (t) => {
+  const s = await setup();
+  t.after(s.mock.close);
+  await s.waiting();
+  await s.saveToken();
+  await s.api.transactions.drain();
+  const calls = s.mock.requests.length;
   later(s.clock, 3600000);
-  await s.api.transactions.drain();
-  assert.ok(![...s.mock.stored.values()].some((x) => x.t.transaction_id === pending.id), "an undone pending sale is never stored by the API");
-  assert.equal(s.mock.sent().filter((x) => x.transaction_id === pending.id).length, 1, "only the one attempt made while the API was down");
-
-  // Voids switched on: an undo of a sent sale queues a void for that transaction_id (still never a RETURN).
-  await s.saveToken({ sendVoids: true });
-  const third = (await s.tap("sale", s.lamisil.id)).body.event;
-  const u3 = await s.undo("sale", s.lamisil.id);
-  const v = await s.store.get("promoTaps", u3.body.undoId);
-  assert.equal(v.publish.op, "void");
-  await s.api.transactions.drain();
-  const voidCall = s.mock.requests.find((q) => q.path === "/transactions-api/v1/transactions/void");
-  assert.equal(voidCall.json.voids[0].transaction_id, third.id);
-  assert.equal((await s.store.get("promoTaps", u3.body.undoId)).publish.status, "sent");
-
-  // Across everything: no RETURN item was ever sent.
-  const items = s.mock.sent().flatMap((x) => x.items);
-  assert.ok(items.length >= 2);
-  assert.ok(items.every((i) => i.item_type === "SALE"), "only SALE items");
-
-  // The Activity log: the undo rows carry their own status.
-  const rows = (await s.call("GET", "/api/admin/promo-activity", { query: { event: "undo" } })).body.rows;
-  assert.deepEqual(rows.map((x) => (x.publish || {}).status), ["sent", undefined, "not-corrected"]);
+  assert.deepEqual(await s.api.transactions.drain(), { sent: 0, failed: 0, pending: 0 });
+  for (const [method, path, body] of [["PUT", "", { token: TOKEN }], ["POST", "/test"], ["POST", "/send-pending"]]) {
+    const r = await s.call(method, `/api/admin/settings/transaction-api${path}`, { body });
+    assert.deepEqual([r.status, r.body.error.code], [410, "retired"], `${method} ${path}`);
+  }
+  assert.equal(s.mock.requests.length, calls, "nothing reaches the Transaction API");
+  assert.equal((await s.call("GET", "/api/admin/settings/transaction-api")).body.retired, true);
+  assert.deepEqual((await s.call("DELETE", "/api/admin/settings/transaction-api/token")).body.token, { set: false });
+  assert.ok(!JSON.stringify(s.responses).includes(TOKEN.slice(0, 40)), "no response carries the token");
+  assert.ok(!s.logs.join("\n").includes(TOKEN.slice(0, 40)), "no log line carries the token");
 });
 
 // ── helpers and the twin secret store ───────────────────────────────────
@@ -393,13 +373,6 @@ test("the config API's secret store opens what the proxy's twin sealed, and the 
   assert.throws(() => localKmsProvider({ keyBase64: KEY, env: { K_SERVICE: "x" } }), { code: "SECRET_STORE_NOT_CONFIGURED" });
 });
 
-test("Sydney offsets follow daylight saving; the transaction is built from the tap alone", () => {
-  assert.equal(sydneyIso("2026-12-04T00:00:00.000Z"), "2026-12-04T11:00:00.000+11:00");
-  assert.equal(sydneyIso("2026-07-01T02:30:05.250Z"), "2026-07-01T12:30:05.250+10:00");
-  assert.equal(sydneyIso("2026-04-04T15:59:59.000Z"), "2026-04-05T02:59:59.000+11:00");
-  assert.equal(sydneyIso("2026-04-04T16:00:00.000Z"), "2026-04-05T02:00:00.000+10:00");
-  const tx = buildTransaction({ id: "VIC-1-x", storeCode: "VIC-1", at: "2026-07-01T02:30:05.250Z", sku: "PHS-FLU", name: "Flu vaccine", rrp: null }, null);
-  assert.equal(tx.store_name, undefined);
-  assert.deepEqual(tx.items[0], { item_type: "SALE", sku: "PHS-FLU", quantity: 1, offer_price_minor_units: 0, name: "Flu vaccine" });
+test("the retry backoff doubles from a minute to an hour", () => {
   assert.deepEqual([1, 2, 3, 7, 8, 20].map(backoffMs), [60000, 120000, 240000, 3600000, 3600000, 3600000]);
 });

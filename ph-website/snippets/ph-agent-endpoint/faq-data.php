@@ -4,14 +4,78 @@
  * Every answer is a direct answer (1-2 sentences), then detail, then Help Centre links.
  * Live features only. Kept consistent with the Help Centre articles linked in each entry;
  * tests/run.php checks every link against faq/data/index.json.
+ * Page 3266 (White label retail media platform, 12 Dec 2026, ticket 18TIejjalRgqyUgGvkFJ) carries ten questions: the five it had,
+ * four answer-first ones (what it includes, which screens and players, pricing, DSPs) and, since Release 5.0 (14 Dec 2026, ticket
+ * j8412XmF0hPmSjpKvtCI), "Can DSPs see our shopper or loyalty data?". Each answer and its detail are 40 to 80 words together. DSP
+ * selling is available and only those two answers talk about it; no DSP is named, nothing is "coming", and "Can it sell to DSPs?"
+ * carries the page's one positioning line ("DSPs bid on the slot. ..."). The page's definition, "If you are a ..."
+ * pointers and main question with numbered steps come from PH Industry Enhancements (industry-faq.php).
+ * 14 Dec 2026 (ticket caZ3r0V9DylWxr6e9Xn6): the heading is Title Case, "white label" is never hyphenated, the install time reads
+ * "about 1 hour 15 minutes" as everywhere else on the page, and "How is it priced?" states the pricing cards' figures
+ * (retail_media_prices() in lib.php, which the SoftwareApplication's offers use too; tests/faq.test.php keeps them equal).
+ * Page 2389 (home, 14 Dec 2026, ticket ocCZWvzRxaZXwiOvhXsa) describes the AWS architecture as Support > Documentation > Personalisation Hub
+ * Core Platform Architecture does: OpenSearch holds logs only, analytics events go Kinesis Data Firehose > S3 > Glue > Athena, queues run on
+ * ElastiCache (Redis), and there is no Amazon MSK or Kafka. The Squid proxy line stays.
+ * Pages 7020 (/digital-signage/) and 3566 (/personalisation/), 15 Dec 2026 (ticket nFeLypYPSzSufeVsJzDQ, Search & AI): each opens its FAQ
+ * with five buyer questions sourced from search (the questions buyers ask about retail digital signage software and omnichannel
+ * personalisation; sources on the ticket), so each now has eleven. Headings "Retail digital signage questions" and "Omnichannel
+ * personalisation questions". The cost answer states the AI-Native Digital Signage and Base Platform Licence cards
+ * (retail_media_prices() in lib.php; tests/faq.test.php keeps them equal). No client, vendor or player brand names in the new answers.
+ * Value copy follows the owner's 15 Dec 2026 comments (and ticket KmslnZNbO5nA4kXK3Ftp): retail media revenue first, then the joint
+ * incremental in-store sales from personalised offers as a clear second layer; no new statistics.
  */
 if ( ! defined( 'ABSPATH' ) && ! defined( 'PH_AE_TESTS' ) ) {
 	return array();
 }
 return array(
 	7020 => array(
-		'heading'   => 'Digital signage questions',
+		'heading'   => 'Retail digital signage questions',
 		'questions' => array(
+			array(
+				'q'     => 'What is retail digital signage software?',
+				'a'     => 'Retail digital signage software runs the screens in your stores: it decides what each screen plays, when and for whom. AI-native digital signage adds live store data, the shopper in front of the screen and AI agents that create the campaigns.',
+				'd'     => 'Personalisation Hub runs it in your own AWS account and connects it to queueing, appointments, store sites and your customer data, so the screens are part of the same journey as your website and app.',
+				'links' => array(
+					array( 'About Personalisation Hub', '/support-centre/getting-started/about-personalisation-hub/' ),
+					array( 'Enable digital signage', '/support-centre/digital-signage/enable-digital-signage/' ),
+				),
+			),
+			array(
+				'q'     => 'How much does digital signage software cost?',
+				'a'     => 'AI-Native Digital Signage is USD 99 per display per month, on top of the Base Platform Licence of USD 5,000 per instance per month. Both are billed through your AWS account, after a 30-day free trial.',
+				'd'     => 'The player runs on the screens and players you already have, so new hardware is often not needed. Large display volumes and 1, 2 or 3-year terms are negotiable.',
+				'links' => array(
+					array( 'Enable digital signage', '/support-centre/digital-signage/enable-digital-signage/' ),
+					array( 'About Personalisation Hub', '/support-centre/getting-started/about-personalisation-hub/' ),
+				),
+			),
+			array(
+				'q'     => 'Does digital signage increase sales?',
+				'a'     => 'Yes, in two ways. First, your screens earn retail media revenue when brands buy slots on them; second, personalised offers shown at the moment of decision drive incremental in-store sales that the retailer and the brand share.',
+				'd'     => 'Offers are matched to the shopper and the store using your first-party and loyalty data, computer vision, edge models and AI agents, all in your own AWS account, and what played is connected to in-store transactions.',
+				'links' => array(
+					array( 'Target a campaign', '/support-centre/launching-campaigns/target-a-campaign/' ),
+					array( 'Review campaign performance in Insights / Analytics', '/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/' ),
+				),
+			),
+			array(
+				'q'     => 'How do you measure whether digital signage is working?',
+				'a'     => 'Check two things: that each screen plays what it should, and that what it plays changes what people buy. Proof of play shows the first; linking plays to transactions shows the second.',
+				'd'     => 'The campaign playback audit shows what each display played, and Insights / Analytics reports campaign performance, in-store transactions included.',
+				'links' => array(
+					array( 'View the campaign playback audit for a display', '/support-centre/digital-signage/view-the-campaign-playback-audit-for-a-display/' ),
+					array( 'Review campaign performance in Insights / Analytics', '/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/' ),
+				),
+			),
+			array(
+				'q'     => 'How do you keep digital signage content fresh?',
+				'a'     => 'Schedule and target it, so each screen plays what suits its store, the time of day and the audience instead of one loop for weeks. AI agents can draft a new campaign from a short brief.',
+				'd'     => 'Content can follow store opening hours, weather and stock, and each campaign\'s next version is optimised from how the last one performed.',
+				'links' => array(
+					array( 'Localise campaigns with store segments', '/support-centre/launching-campaigns/localise-campaigns-with-store-segments/' ),
+					array( 'Generate storyboard, copy and creative with AI', '/support-centre/launching-campaigns/generate-storyboard-copy-and-creative-with-ai/' ),
+				),
+			),
 			array(
 				'q'     => 'What is AI-native digital signage?',
 				'a'     => 'It is digital signage you run on your own domain, in your own AWS account, with AI agents that help create the campaigns the screens play. Screens play the playlist of their display type, so one upload reaches every screen of that type.',
@@ -72,8 +136,53 @@ return array(
 		),
 	),
 	3566 => array(
-		'heading'   => 'In-store personalisation questions',
+		'heading'   => 'Omnichannel personalisation questions',
 		'questions' => array(
+			array(
+				'q'     => 'What is omnichannel personalisation?',
+				'a'     => 'Omnichannel personalisation gives each customer one connected experience across your website, app and stores, using the same first-party data in every channel. What a shopper did online shapes what they see in-store, and the other way round.',
+				'd'     => 'Personalisation Hub is an omnichannel personalisation platform for retail: you build one campaign and launch it on the website, the mobile app and the store\'s screens, store sites and staff tablets.',
+				'links' => array(
+					array( 'About Personalisation Hub', '/support-centre/getting-started/about-personalisation-hub/' ),
+					array( 'Use cases supported by Personalisation Hub', '/support-centre/getting-started/use-cases-supported-by-personalisation-hub/' ),
+				),
+			),
+			array(
+				'q'     => 'What is the difference between omnichannel and multichannel personalisation?',
+				'a'     => 'Multichannel personalisation tailors each channel on its own, with its own data. Omnichannel personalisation joins every channel to one view of the customer, so the store knows what the website knows.',
+				'd'     => 'In Personalisation Hub the Visitor API brings your CDP, CRM or loyalty data into the store visit, so a screen, a store site and a staff tablet all react to the same visitor.',
+				'links' => array(
+					array( 'Connect your mobile app or third-party system to the Visitor API', '/support-centre/personalisation-and-ai/connect-your-mobile-app-or-third-party-system-to-the-visitor-api/' ),
+					array( 'Use customer and decisioning data to personalise the store visit', '/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/' ),
+				),
+			),
+			array(
+				'q'     => 'How do you personalise the in-store experience?',
+				'a'     => 'Start with check-in: when a shopper joins a queue, books an appointment, collects an order, scans a QR code or comes within range, the store knows who is there and why. Screens, store sites and staff tablets then adapt to that visitor.',
+				'd'     => 'Campaigns can be targeted by store segment, display, reason for visit or customer data, and staff see the visitor\'s context before they serve them.',
+				'links' => array(
+					array( 'Use customer and decisioning data to personalise the store visit', '/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/' ),
+					array( 'Trigger campaigns from customer or decisioning data', '/support-centre/personalisation-and-ai/trigger-campaigns-from-customer-or-decisioning-data/' ),
+				),
+			),
+			array(
+				'q'     => 'What are the benefits of omnichannel personalisation for retailers?',
+				'a'     => 'Your in-store screens earn retail media revenue from the brands you sell, and on top of that, personalised offers matched to each shopper drive incremental sales for the retailer and the brand together. One campaign also replaces separate builds for web, app and store.',
+				'd'     => 'Because the loop is closed, attribution includes in-store transactions, so brands see what their spend sold and the platform optimises each campaign\'s next version.',
+				'links' => array(
+					array( 'Review campaign performance in Insights / Analytics', '/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/' ),
+					array( 'Launch a new campaign', '/support-centre/launching-campaigns/launch-a-new-campaign/' ),
+				),
+			),
+			array(
+				'q'     => 'Is omnichannel personalisation safe for customer data?',
+				'a'     => 'It is when the data stays under your control. Personalisation Hub is self-hosted in your own AWS account, so customer data is used where it already lives and is never passed to us.',
+				'd'     => 'It sits behind your own security, privacy and compliance controls, and computer vision, when you use it, stores no images of shoppers.',
+				'links' => array(
+					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
+					array( 'Does computer vision store images of shoppers?', '/support-centre/personalisation-and-ai/does-computer-vision-store-images-of-shoppers/' ),
+				),
+			),
 			array(
 				'q'     => 'What is in-store personalisation?',
 				'a'     => 'It is personalisation that follows a visitor through one store visit, across their phone, the store\'s screens and the staff tablet. It uses what the platform knows about the visitor and the store at that moment.',
@@ -392,7 +501,7 @@ return array(
 		),
 	),
 	3266 => array(
-		'heading'   => 'White label retail media platform questions',
+		'heading'   => 'White Label Retail Media Platform Questions',
 		'questions' => array(
 			array(
 				'q'     => 'What is a white label retail media platform?',
@@ -401,6 +510,24 @@ return array(
 				'links' => array(
 					array( 'Use cases supported by Personalisation Hub', '/support-centre/getting-started/use-cases-supported-by-personalisation-hub/' ),
 					array( 'Benefits by industry', '/support-centre/getting-started/benefits-by-industry/' ),
+				),
+			),
+			array(
+				'q'     => 'What does a white label retail media platform include?',
+				'a'     => 'It includes what you need to run a retail media network under your own brand: advertiser self-service, first-party audience targeting, campaigns on your screens, app and website, and closed loop measurement.',
+				'd'     => 'It runs on your own domain in your own AWS account, so the network, its data and its advertiser relationships stay yours. Built-in SSP features let you sell your screen slots to outside buyers too.',
+				'links' => array(
+					array( 'Use cases supported by Personalisation Hub', '/support-centre/getting-started/use-cases-supported-by-personalisation-hub/' ),
+					array( 'Target a campaign', '/support-centre/launching-campaigns/target-a-campaign/' ),
+				),
+			),
+			array(
+				'q'     => 'Which in-store screens and players does it run on?',
+				'a'     => 'It runs on the screens and signage players you already have: the player is a progressive web app (PWA) that runs on any digital signage hardware.',
+				'd'     => 'It is easily extended to the players already in your stores, so you can start with your entrance, aisle and counter screens, see every display\'s status centrally and add screens only where you want more reach.',
+				'links' => array(
+					array( 'How displays and devices work in Personalisation Hub', '/support-centre/digital-signage/how-displays-and-devices-work-in-personalisation-hub/' ),
+					array( 'Register a new display or device', '/support-centre/digital-signage/register-a-new-display-or-device/' ),
 				),
 			),
 			array(
@@ -413,11 +540,20 @@ return array(
 			),
 			array(
 				'q'     => 'How quickly can we launch our own retail media network?',
-				'a'     => 'Install it from AWS Marketplace and go live in about an hour and a quarter, then add advertisers at your own pace. A 30-day free trial lets you run it in one store first.',
+				'a'     => 'Install it from AWS Marketplace and go live in about 1 hour 15 minutes, then add advertisers at your own pace. A 30-day free trial lets you run it in one store first.',
 				'd'     => 'After the trial it is billed through your AWS account, and you can cancel any time.',
 				'links' => array(
 					array( 'Install Personalisation Hub from AWS Marketplace', '/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/' ),
 					array( 'Is there a free trial?', '/support-centre/getting-started/is-there-a-free-trial/' ),
+				),
+			),
+			array(
+				'q'     => 'How is it priced?',
+				'a'     => 'It is a monthly subscription in USD, billed through your own AWS account after a 30-day free trial: USD 5,000 per instance per month for the base platform licence, plus USD 99 per display per month for signage and USD 99 per store per month where store personalisation is used.',
+				'd'     => 'Billing annually saves 20%, and pricing is negotiable for large store or display volumes and for 1, 2 or 3-year terms. You can cancel any time.',
+				'links' => array(
+					array( 'Is there a free trial?', '/support-centre/getting-started/is-there-a-free-trial/' ),
+					array( 'Install Personalisation Hub from AWS Marketplace', '/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/' ),
 				),
 			),
 			array(
@@ -432,10 +568,27 @@ return array(
 			array(
 				'q'     => 'How do advertisers see the results of their campaigns?',
 				'a'     => 'With closed loop measurement, the platform connects ad exposure to in-store and online sales, so advertisers see the sales their campaigns drove. Advertisers see reach and sales results, never the underlying shopper data.',
-				'd'     => 'Selling your inventory to outside buyers through built-in SSP features is coming soon.',
+				'd'     => 'Results are measured against real sales inside your own cloud, so the proof stays in your environment too.',
 				'links' => array(
 					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
 					array( 'Benefits by industry', '/support-centre/getting-started/benefits-by-industry/' ),
+				),
+			),
+			array(
+				'q'     => 'Can it sell to DSPs?',
+				'a'     => 'Yes: built-in SSP features sell your screen slots to DSP buyers over standard OpenRTB, through direct deals, programmatic guaranteed and open auction.',
+				'd'     => 'Buyers bid on the slot and your platform decides what plays, so shopper data and targeting rules never reach the buyer. DSPs bid on the slot. Your environment decides what plays. Your data and targeting rules are never sent to the buyer.',
+				'links' => array(
+					array( 'Target a campaign', '/support-centre/launching-campaigns/target-a-campaign/' ),
+					array( 'Benefits by industry', '/support-centre/getting-started/benefits-by-industry/' ),
+				),
+			),
+			array(
+				'q'     => 'Can DSPs see our shopper or loyalty data?',
+				'a'     => 'No. A DSP\'s bid carries a price, the advertiser and a creative reference, and nothing about your shoppers.',
+				'd'     => 'Your audiences and targeting rules stay inside your own AWS account, and the choice of which campaign plays is made on the screen.',
+				'links' => array(
+					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
 				),
 			),
 		),
@@ -465,7 +618,7 @@ return array(
 			array(
 				'q'     => 'Where is my data stored and how is it secured?',
 				'a'     => 'In your own AWS account, in private subnets. It is encrypted at rest with customer-managed KMS keys and in transit with TLS.',
-				'd'     => 'The core database is Amazon RDS for PostgreSQL. Campaign assets and backups are in Amazon S3, logs and analytics are in Amazon OpenSearch Service, and cache and session data are in Amazon ElastiCache. You can also restrict platform access by IP address.',
+				'd'     => 'The core database is Amazon RDS for PostgreSQL, and cache, session data and queues are in Amazon ElastiCache (Redis). Campaign assets and backups are in Amazon S3, logs are in Amazon OpenSearch Service, and analytics event data flows through Amazon Kinesis Data Firehose to Amazon S3, where AWS Glue and Amazon Athena query it. You can also restrict platform access by IP address.',
 				'links' => array(
 					array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
 					array( 'AWS deployment: resources provisioned', '/support-centre/platform-installation/aws-deployment-resources-provisioned/' ),
@@ -474,7 +627,7 @@ return array(
 			),
 			array(
 				'q'     => 'What does the platform run on?',
-				'a'     => 'A set of microservices on Amazon EKS, with managed AWS services for data, messaging, search and encryption.',
+				'a'     => 'A set of microservices on Amazon EKS, with managed AWS services for data, analytics, generative AI (Amazon Bedrock), email and SMS (Amazon SES and Amazon SNS), search and encryption.',
 				'd'     => 'Components scale independently. Outbound calls, such as those to AI model providers, leave through a Squid proxy.',
 				'links' => array(
 					array( 'AWS deployment: architecture', '/support-centre/platform-installation/aws-deployment-architecture/' ),

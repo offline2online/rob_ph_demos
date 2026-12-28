@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { serve } from '../../tools/serve.mjs';
+import { trackRequests, answered } from './answered.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -67,6 +68,7 @@ async function open(query, api, { viewport = { width: 540, height: 960 }, clock 
     }
     return route.fulfill({ status: 404, body: 'no route' });
   });
+  trackRequests(page);
   if (clock) await page.clock.install();
   await page.goto(`${base}?${query}`);
   await page.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready);
@@ -79,6 +81,7 @@ async function pass(page, ms) {
   for (let t = 0; t < ms; t += 2000) {
     await page.clock.runFor(Math.min(2000, ms - t));
     await new Promise((r) => setTimeout(r, 40));
+    await answered(page);
   }
 }
 const copy = (d) => JSON.parse(JSON.stringify(d));

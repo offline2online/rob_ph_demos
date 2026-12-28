@@ -3,12 +3,12 @@
 //   - with the service worker (sw.js): the second start downloads none of the page, scripts, stylesheets or fonts;
 //     a deploy that changes nothing downloads nothing; a deploy that changes js/player.js is picked up by the
 //     player's update check, which downloads sw.js, the page and that one script only, and the page reloads itself
-//     onto it; with the server gone, the screen still starts and plays the promotion, a Seasonal one included;
+//     onto it; with the server gone, the screen still starts and plays the promotion, a day template included;
 //   - without it (nosw=1): the second load asks for the page only, never a script, stylesheet or font;
-//   - a Morning promotion in landscape never loads the Seasonal stylesheets; the Seasonal promotion does, and shows
+//   - a Morning promotion in landscape never loads the day templates' stylesheets; Christmas does, and shows
 //     its fonts and the Christmas photo.
 // The data is the seed fixtures (mockapi=1); sw=1 turns the worker on for a local server; now= pins the store's
-// clock to a weekday noon and date= the season (Christmas), so the screen reads the same whatever day the suite runs.
+// clock to a weekday noon, so the screen reads the same whatever day the suite runs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -48,35 +48,35 @@ async function playing(page, promo = 'morning') {
 }
 const shellCaches = (page) => page.evaluate(async () => (await caches.keys()).filter((k) => k.startsWith('pharmacy-screen-shell-')));
 const occasionSheets = (page) => page.evaluate(() => [...document.querySelectorAll('link[rel=stylesheet]')].map((l) => l.getAttribute('href')).filter((h) => /occasion-/.test(h)));
-// A Seasonal promotion as drawn: its display font in use and the Christmas photo behind it.
-const seasonal = (page) => page.evaluate(async () => {
+// A day template as drawn: its display font in use and the Christmas photo behind it.
+const christmas = (page) => page.evaluate(async () => {
   const occ = document.querySelector('.occ');
   const photo = occ ? getComputedStyle(occ).getPropertyValue('--occ-photo') : '';
   const fonts = [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family.replace(/"/g, ''));
   return { design: occ ? occ.className : '', photo: /\.jpg/.test(photo), fonts };
 });
 
-test('a Morning promotion in landscape loads no Seasonal stylesheet; the Seasonal promotion loads them and shows its fonts and photo', async () => {
+test('a Morning promotion in landscape loads no day template stylesheet; Christmas loads them and shows its fonts and photo', async () => {
   const context = await browser.newContext({ viewport: { width: 960, height: 540 } });
   const page = await context.newPage();
   reset();
   await page.goto(url('promo=morning&orientation=landscape'));
   await playing(page);
   assert.deepEqual(await occasionSheets(page), []);
-  assert.deepEqual(Object.keys(hits).filter((f) => /occasion-|\.jpg$/.test(f)), [], 'no Seasonal stylesheet, font or photo is downloaded');
+  assert.deepEqual(Object.keys(hits).filter((f) => /occasion-|\.jpg$/.test(f)), [], 'no day template stylesheet, font or photo is downloaded');
   assert.ok(!Object.keys(hits).some((f) => /debug/.test(f)), 'nor the debug panel and its Roboto');
   // The page links only the small stylesheets; its fonts are .woff2 files.
   assert.ok(Object.keys(hits).some((f) => /^assets\/fonts\/[0-9a-f]{16}\.woff2$/.test(f)), 'the fonts come as their own files');
 
-  await page.goto(url('promo=occasions&orientation=landscape'));
-  await playing(page, 'occasions');
+  await page.goto(url('promo=christmas&orientation=landscape'));
+  await playing(page, 'christmas');
   assert.equal(await occasionSheets(page).then((s) => s.length), 2);
-  const s = await seasonal(page);
+  const s = await christmas(page);
   assert.match(s.design, /occ-christmas/);
   assert.ok(s.photo, 'the Christmas photo is set');
   await page.waitForFunction(() => performance.getEntriesByType('resource').some((e) => /\/assets\/media\/[0-9a-f]{16}\.jpg$/.test(e.name) && e.responseEnd > 0), null, { timeout: 10000 });
   assert.ok(Object.keys(hits).some((f) => /^assets\/media\/[0-9a-f]{16}\.jpg$/.test(f)), 'the photo is downloaded as a file');
-  assert.ok(s.fonts.includes('Playfair Display'), `the Seasonal fonts are in (${s.fonts.join(', ')})`);
+  assert.ok(s.fonts.includes('Playfair Display'), `its fonts are in (${s.fonts.join(', ')})`);
   await context.close();
 });
 
@@ -133,19 +133,19 @@ test('cached start, only changed files downloaded after a deploy, and an offline
   assert.deepEqual(await shellCaches(page), [`pharmacy-screen-shell-${build2}`], 'the old build is deleted');
   assert.ok(await page.evaluate((p) => [...document.scripts].some((s) => s.src.endsWith(p)), player2), 'the page runs the new player');
 
-  // The network gone (the server stopped): the screen still starts and plays from the device, a Seasonal
-  // promotion with its fonts and photo too.
+  // The network gone (the server stopped): the screen still starts and plays from the device, Christmas
+  // with its fonts and photo too.
   server.closeAllConnections();
   await new Promise((r) => server.close(r));
   await page.reload();
   const offline = await playing(page);
   assert.ok(offline.logo.includes('Beaumaris Pharmacy'), 'plays offline');
   assert.match(offline.text, /Open today|Opens today|Closing soon|Closed now/i);
-  await page.goto(url('sw=1&promo=occasions&orientation=portrait'));
-  await playing(page, 'occasions');
-  const s = await seasonal(page);
+  await page.goto(url('sw=1&promo=christmas&orientation=portrait'));
+  await playing(page, 'christmas');
+  const s = await christmas(page);
   assert.match(s.design, /occ-christmas/);
   assert.ok(s.photo, 'the Christmas photo, offline');
-  assert.ok(s.fonts.includes('Playfair Display'), `the Seasonal fonts, offline (${s.fonts.join(', ')})`);
+  assert.ok(s.fonts.includes('Playfair Display'), `its fonts, offline (${s.fonts.join(', ')})`);
   await context.close();
 });

@@ -522,6 +522,117 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(stored.notes[stored.notes.length - 1].author, TEAMMATE);
   });
 
+  // Ticket context (9Gxdfdteegh4JzjnJ1La): two layers, short comments for people and one file for agents.
+  await test("a long agent comment is shortened on the thread and kept whole in the context history", async () => {
+    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const json = (r) => JSON.parse(r.content[0].text);
+    const long = `The filter now keeps its choice after a reload. ${"More detail about how it was checked. ".repeat(90)}`.trim();
+    assert.ok(long.length > 3000);
+    const payload = json(await call("add_item_comment", { itemId: "old1", text: long }));
+    assert.strictEqual(payload.shortened, true);
+    const note = env.store.col("backlogItems").get("old1").notes.at(-1);
+    assert.strictEqual(note.text, "The filter now keeps its choice after a reload.");
+    assert.deepStrictEqual([note.author, note.via], [TEAMMATE, "mcp"]);
+    const entry = env.store.col("backlogItems/old1/contextHistory").get(note.contextId);
+    assert.strictEqual(entry.text, long, "nothing is lost");
+    const seen = json(await call("get_backlog_item", { itemId: "old1" })).notes.at(-1);
+    assert.deepStrictEqual([seen.text, seen.shortened], [note.text, true]);
+  });
+
+  await test("the same agent comment sent twice is stored once, long or short; another author, a later time or a new blocked flag still adds one", async () => {
+    const send = async (id, text) => JSON.parse((await rpc(tokens.access_token, "tools/call", { name: "add_item_comment", arguments: { itemId: id, text } })).body.result.content[0].text);
+    const seed = (id, notes = []) => env.store.col("backlogItems").set(id, { title: "Repeat", desc: "d", projectId: "proj1", status: "backlog", type: "feature", notes });
+    const notesOf = (id) => env.store.col("backlogItems").get(id).notes;
+    const history = (id) => [...env.store.col(`backlogItems/${id}/contextHistory`).values()];
+    const long = `The filter now keeps its choice after a reload. ${"More detail about how it was checked. ".repeat(90)}`.slice(0, 3000).trim();
+    const short = "Checked on the preview link: it works.";
+
+    for (const [id, text, entries] of [["rep-long", long, 1], ["rep-short", short, 0]]) {
+      seed(id);
+      assert.strictEqual((await send(id, text)).added, true);
+      await new Promise((r) => setTimeout(r, 5)); // a different time on the second call
+      const again = await send(id, text);
+      assert.deepStrictEqual([again.added, again.duplicate, again.comment], [false, true, notesOf(id)[0].text]);
+      assert.strictEqual(notesOf(id).length, 1, `${id}: one comment`);
+      assert.deepStrictEqual(history(id).map((e) => e.text), entries ? [text] : [], `${id}: the full text once`);
+      assert.strictEqual((await send(id, `${text} And more.`)).added, true, "other words are another comment");
+      assert.strictEqual(notesOf(id).length, 2);
+
+      // The same words sent much later are a new comment.
+      seed(id, [{ ...notesOf(id)[0], at: new Date(Date.now() - 11 * 60 * 1000) }]);
+      assert.strictEqual((await send(id, text)).added, true, `${id}: 11 minutes later`);
+      assert.strictEqual(notesOf(id).length, 2);
+
+      // So are another person's, and the ones this person typed on the board.
+      const { via, ...typed } = notesOf(id)[1];
+      seed(id, [{ ...typed, via, author: "other@ph.example" }, typed]);
+      assert.strictEqual((await send(id, text)).added, true, `${id}: another author, or typed`);
+      assert.strictEqual(notesOf(id).length, 3);
+    }
+
+    // A flag set after the comment: the same answer given again is a new one, and clears it.
+    seed("rep-flag");
+    await send("rep-flag", short);
+    env.store.col("backlogItems").get("rep-flag").blocked = { reason: "needs-decision", note: "And now?", setBy: "claude" };
+    await new Promise((r) => setTimeout(r, 5));
+    assert.strictEqual((await send("rep-flag", short)).added, true);
+    assert.strictEqual(notesOf("rep-flag").length, 2);
+    assert.strictEqual(env.store.col("backlogItems").get("rep-flag").blocked, null);
+
+    // Two at the same moment. The stub does not isolate transactions, so they
+    // are run one after the other here, as Firestore's locks do.
+    seed("rep-both");
+    const real = env.db.runTransaction;
+    let last = Promise.resolve();
+    env.db.runTransaction = (fn) => { const run = last.then(() => real.call(env.db, fn)); last = run.catch(() => {}); return run; };
+    try {
+      const both = await Promise.all([send("rep-both", long), send("rep-both", long)]);
+      assert.deepStrictEqual(both.map((r) => r.added).sort(), [false, true]);
+    } finally { env.db.runTransaction = real; }
+    assert.strictEqual(notesOf("rep-both").length, 1);
+    assert.strictEqual(history("rep-both").length, 1);
+  });
+
+  await test("get_ticket_context: the current state only by default, the whole history in order on request", async () => {
+    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const json = (r) => JSON.parse(r.content[0].text);
+    env.store.col("backlogItems").set("ctx1", { title: "Context", desc: "d", projectId: "proj1", status: "backlog", type: "feature", notes: [] });
+    assert.strictEqual(json(await call("get_ticket_context", { itemId: "ctx1" })).currentState, null, "nothing written yet");
+    const first = json(await call("set_ticket_state", { itemId: "ctx1", currentState: "## Now\nFirst plan" }));
+    assert.ok(first.updatedAt);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.strictEqual(json(await call("set_ticket_state", { itemId: "ctx1", currentState: "## Now\nSecond plan", expectedUpdatedAt: first.updatedAt })).saved, true);
+    const stale = await call("set_ticket_state", { itemId: "ctx1", currentState: "third", expectedUpdatedAt: first.updatedAt });
+    assert.strictEqual(stale.isError, true, "a state rewritten since it was read is not replaced unseen");
+    assert.match(stale.content[0].text, /Read it again/);
+    // Two sessions append at the same moment: both entries are kept.
+    await Promise.all([call("append_ticket_context", { itemId: "ctx1", text: "[build] from session A" }), call("append_ticket_context", { itemId: "ctx1", text: "from session B", kind: "advisor" })]);
+    const big = "y".repeat(140000);
+    await new Promise((r) => setTimeout(r, 5));
+    await call("append_ticket_context", { itemId: "ctx1", text: big });
+    const byDefault = json(await call("get_ticket_context", { itemId: "ctx1" }));
+    assert.strictEqual(byDefault.currentState, "## Now\nSecond plan");
+    assert.ok(!("history" in byDefault), "current state only by default");
+    const rows = [];
+    for (let cursor = null, n = 0; n < 9; n++) {
+      const page = json(await call("get_ticket_context", { itemId: "ctx1", history: true, ...(cursor ? { cursor } : {}) }));
+      rows.push(...page.history);
+      cursor = page.nextCursor;
+      if (!cursor) { assert.strictEqual(rows.length, page.historyTotal); break; }
+    }
+    assert.deepStrictEqual(rows.map((r) => r.kind).sort(), ["advisor", "build", "note", "state"]);
+    assert.strictEqual(rows[0].text, "## Now\nFirst plan", "the version that was replaced is kept, oldest first");
+    assert.strictEqual(rows.at(-1).text, big);
+    assert.ok(rows.every((r, i) => !i || r.at >= rows[i - 1].at), "in order");
+    assert.match((await call("get_ticket_context", { itemId: "ctx1", history: true, cursor: "x" })).content[0].text, /cursor is not valid/);
+    const over = await call("set_ticket_state", { itemId: "ctx1", currentState: "z".repeat(100001) });
+    assert.match(over.content[0].text, /limit is 100000/);
+    await env.db.collection("backlogItems").doc("ctx1").collection("context").doc("state").set({ closed: true }, { merge: true });
+    for (const [name, args] of [["set_ticket_state", { currentState: "s" }], ["append_ticket_context", { text: "t" }]]) {
+      assert.match((await call(name, { itemId: "ctx1", ...args })).content[0].text, /closed/, `${name} on a live ticket`);
+    }
+  });
+
   await test("updates a ticket's area but has no way to change its status", async () => {
     const res = await rpc(tokens.access_token, "tools/call", { name: "update_backlog_item", arguments: { itemId: "old1", category: "PH Website", status: "published-live" } });
     // status isn't in the schema; the handler ignores it entirely.
@@ -560,11 +671,255 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(detail.reviewedByModel, null);
     const listed = JSON.parse((await call("list_backlog_items", { projectId: "proj1", status: "backlog" })).content[0].text);
     assert.strictEqual(listed.items.find((i) => i.id === created.itemId).model, "advanced");
+
+    // Fable 5.2 for video and animation work (YLtR6cSO9U9fwLHf3uXY).
+    r = await call("create_backlog_item", { projectId: "proj1", desc: "Outcome: an animated video for the weekly blog post.", model: "fable" });
+    const video = JSON.parse(r.content[0].text);
+    assert.strictEqual(video.model, "fable");
+    assert.strictEqual(env.store.col("backlogItems").get(video.itemId).model, "fable");
+    assert.strictEqual(env.store.col("backlogItems").get(video.itemId).modelAuto, false);
+    r = await call("update_backlog_item", { itemId: plain.itemId, model: "fable" });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.strictEqual(env.store.col("backlogItems").get(plain.itemId).model, "fable");
+    assert.strictEqual(JSON.parse((await call("get_backlog_item", { itemId: plain.itemId })).content[0].text).model, "fable");
     // No train field rides in with it.
     const schema = JSON.stringify(mcp.__test.TOOLS.find((t) => t.name === "update_backlog_item").inputSchema);
     assert.ok(!schema.includes("builtByModel") && !schema.includes("reviewedByModel"));
   });
 
+  await test("scheduledBuildAt: Sydney time on create and update, read back, owner-only for an agent ticket, cleared with \"\"", async () => {
+    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const me = JSON.parse((await call("whoami", {})).content[0].text);
+    assert.strictEqual(me.timeZone, "Australia/Sydney");
+    assert.match(me.nowSydney, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+1[01]:00$/);
+    const st = require("../functions/schedule-time.js");
+    const soon = st.toSydneyInputValue(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    let r = await call("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that starts on a timer.", scheduledBuildAt: soon });
+    assert.ok(!r.isError, JSON.stringify(r));
+    const made = JSON.parse(r.content[0].text);
+    const want = st.sydneyWallToInstant(soon).ms;
+    assert.strictEqual(made.scheduledBuildAt, new Date(want).toISOString(), "a wall time with no offset is Sydney time");
+    assert.match(made.scheduledBuildLabel, /AE[DS]T$/);
+    const stored = env.store.col("backlogItems").get(made.itemId);
+    assert.strictEqual(st.toMs(stored.scheduledBuildAt), want);
+    assert.strictEqual(stored.scheduledBuildBy, me.email);
+    const detail = JSON.parse((await call("get_backlog_item", { itemId: made.itemId })).content[0].text);
+    assert.strictEqual(detail.scheduledBuildAt, new Date(want).toISOString());
+    assert.strictEqual(detail.scheduledBuildAtSydney, st.sydneyIso(want));
+    // In the past, at a daylight-saving gap, or garbage: refused, nothing written.
+    for (const bad of ["2020-01-01T09:00", "2026-10-04T02:30", "next tuesday"]) {
+      r = await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: bad });
+      assert.strictEqual(r.isError, true, bad);
+    }
+    assert.strictEqual(st.toMs(env.store.col("backlogItems").get(made.itemId).scheduledBuildAt), want, "a refused value changes nothing");
+    r = await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: new Date(want + 3600000).toISOString() });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.strictEqual(st.toMs(env.store.col("backlogItems").get(made.itemId).scheduledBuildAt), want + 3600000, "an ISO instant with an offset is taken as is");
+    r = await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
+    assert.ok(!r.isError, JSON.stringify(r));
+    assert.strictEqual(env.store.col("backlogItems").get(made.itemId).scheduledBuildAt, null);
+    // Someone else's agent ticket: refused (owner scoping says whose it is).
+    env.store.col("backlogItems").get(made.itemId).ownerEmail = "someone.else@ph.example";
+    r = await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: soon });
+    assert.strictEqual(r.isError, true);
+    assert.match(r.content[0].text, /someone\.else@ph\.example/);
+    delete env.store.col("backlogItems").get(made.itemId).ownerEmail;
+    // The Scheduled panel's rows (36KDXzYu1f8PehhD51rM), and the series' own settings tool.
+    await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: soon });
+    assert.strictEqual(JSON.parse((await call("get_backlog_item", { itemId: made.itemId })).content[0].text).scheduled, true, "waiting: in the panel, not the column");
+    assert.strictEqual((await call("set_visibility_check_schedule", { paused: true })).isError, true, "admins only");
+    const tool = mcp.__test.TOOLS.find((x) => x.name === "set_visibility_check_schedule");
+    const set = async (args) => JSON.parse((await tool.run(args, { email: TEAMMATE, role: "admin", scopes: ["board.write"] })).content[0].text);
+    const was = await set({});
+    assert.deepStrictEqual([was.enabled, was.paused, was.everyWeeks, was.weekday, was.time, was.changed], [true, false, 1, "monday", "06:40", false]);
+    assert.strictEqual(env.store.col("scheduleSeries").get("weekly-visibility"), undefined, "reading makes nothing");
+    assert.match((await set({ time: "07:00", everyWeeks: 2, paused: true })).runs, /^Every 2 weeks on Monday, 7:00 am, Sydney time \(paused\)$/);
+    const series = env.store.col("scheduleSeries").get("weekly-visibility");
+    assert.deepStrictEqual(series.frequency, { every: 2, weekday: "monday", time: "07:00" });
+    assert.ok(series.paused && series.projectId && series.name, "the whole record is made");
+    await set({ paused: false });
+    assert.ok(env.store.col("scheduleSeries").get("weekly-visibility").resumedAt);
+    series.projectId = env.store.col("scheduleSeries").get("weekly-visibility").projectId = "proj1";
+    const list = JSON.parse((await call("list_backlog_items", { projectId: "proj1", limit: 1 })).content[0].text);
+    const once = list.scheduledTasks.find((x) => x.itemId === made.itemId), weekly = list.scheduledTasks.find((x) => x.kind === "recurring");
+    assert.strictEqual(once.runs, "Once");
+    assert.strictEqual(once.nextRun.sydney, st.sydneyIso(want));
+    assert.strictEqual(weekly.runs, "Every 2 weeks on Monday, 7:00 am");
+    assert.strictEqual(weekly.seriesId, "weekly-visibility");
+    env.store.col("scheduleSeries").delete("weekly-visibility");
+    await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
+  });
+  await test("recurring scheduled tasks over MCP (6BjqQaeN0XKqfcRPYq4w): create, list, update, pause, resume and delete; admin only; Sydney time only; every write audited", async () => {
+    const st = require("../functions/schedule-time.js");
+    const tasks = require("../functions/scheduled-tasks-core.js");
+    const call = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const admin = { email: TEAMMATE, role: "admin", scopes: ["board.read", "board.write"] };
+    const other = { email: "other.admin@ph.example", role: "admin", scopes: ["board.read", "board.write"] };
+    const run = (name, args, as = admin) => mcp.__test.TOOLS.find((x) => x.name === name).run(args, as);
+    const json = (r) => { assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    const refused = async (p, re) => { const r = await p; assert.strictEqual(r.isError, true, JSON.stringify(r)); if (re) assert.match(r.content[0].text, re); };
+    const series = env.store.col("scheduleSeries");
+    const audits = (tool) => [...env.store.col("mcpAuditLog").values()].filter((r) => r.tool === tool);
+    const WRITES = ["create_scheduled_task", "update_scheduled_task", "pause_scheduled_task", "resume_scheduled_task", "delete_scheduled_task"];
+    for (const name of WRITES) {
+      const tool = mcp.__test.TOOLS.find((x) => x.name === name);
+      assert.deepStrictEqual([tool.role, tool.scope], ["admin", "board.write"], name);
+      assert.match(tool.description, /Logged to mcpAuditLog/);
+    }
+    assert.strictEqual(mcp.__test.TOOLS.find((x) => x.name === "list_scheduled_tasks").scope, "board.read");
+    const instructions = "Write this week's blog post for the website from the latest release notes and leave it as a draft for review.";
+    const weekly = { projectId: "proj1", title: "Weekly blog post", instructions, recurrence: { unit: "week", weekday: "tuesday", time: "07:00" }, model: "standard" };
+    // Not an admin: refused by the server before the tool runs, nothing written.
+    await refused(call("create_scheduled_task", weekly), /requires the admin role/);
+    assert.strictEqual(series.size, 0);
+    // Refused with nothing created.
+    for (const [bad, re] of [
+      [{ ...weekly, projectId: "nope" }, /No project with id nope/], [{ ...weekly, title: " " }, /title is needed/], [{ ...weekly, instructions: "blog" }, /too thin/],
+      [{ ...weekly, model: "opus-please" }, /model must be one of/], [{ ...weekly, recurrence: { unit: "week", time: "07:00" } }, /recurrence\.weekday/],
+      [{ ...weekly, recurrence: { unit: "month", dayOfMonth: 31, time: "07:00" } }, /from 1 to 28/], [{ ...weekly, recurrence: { unit: "day", time: "02:30" } }, /clocks change/],
+      [{ ...weekly, ownerEmail: "someone.else@ph.example" }, /only be your own email/], [{ ...weekly, category: "Nope" }, /category is one of/],
+    ]) await refused(run("create_scheduled_task", bad), re);
+    assert.strictEqual(series.size, 0);
+    assert.strictEqual(audits("create_scheduled_task").length, 0);
+
+    const before = Date.now();
+    const made = json(await run("create_scheduled_task", weekly));
+    const id = made.task.seriesId;
+    assert.ok(made.created && id.startsWith("task-"));
+    const want = st.nextStart(weekly.recurrence, before);
+    assert.deepStrictEqual([made.task.title, made.task.runs, made.task.model, made.task.ownerEmail, made.task.enabled, made.task.paused, made.task.timeZone],
+      ["Weekly blog post", "Tuesdays, 7:00 am", "standard", null, true, false, "Australia/Sydney"]);
+    assert.deepStrictEqual(made.task.nextRun, { sydney: st.sydneyIso(want), label: st.formatSydney(want) });
+    assert.deepStrictEqual(made.task.recurrence, { unit: "week", time: "07:00", weekday: "tuesday", everyWeeks: 1, timeZone: "Australia/Sydney", text: "Tuesdays, 7:00 am" });
+    const stored = series.get(id);
+    assert.deepStrictEqual([stored.kind, stored.projectId, stored.name, stored.instructions, stored.model, stored.createdByEmail, stored.createdVia], ["task", "proj1", "Weekly blog post", instructions, "standard", TEAMMATE, "mcp"]);
+    assert.deepStrictEqual(stored.frequency, { every: 1, weekday: "tuesday", time: "07:00", unit: "week" });
+    assert.deepStrictEqual(audits("create_scheduled_task").map((r) => [r.email, r.seriesId, r.projectId, r.title, r.runs]), [[TEAMMATE, id, "proj1", "Weekly blog post", "Tuesdays, 7:00 am"]]);
+    // Straight away in the project's Scheduled panel, before the automation has made a ticket.
+    const [row] = st.scheduleRows("proj1", [], [{ id, ...stored }], Date.now());
+    assert.deepStrictEqual([row.kind, row.title, row.nextAt, st.nextRunText(row)], ["recurring", "Weekly blog post", want, st.formatSydney(want)]);
+    const board = JSON.parse((await call("list_backlog_items", { projectId: "proj1", limit: 1 })).content[0].text);
+    const inList = board.scheduledTasks.find((x) => x.seriesId === id);
+    assert.deepStrictEqual([inList.kind, inList.runs, inList.nextRun.sydney], ["recurring", "Tuesdays, 7:00 am", st.sydneyIso(want)]);
+
+    // Daily and monthly.
+    const daily = json(await run("create_scheduled_task", { ...weekly, title: "Daily link check", recurrence: { unit: "day", time: "06:30" }, ownerEmail: TEAMMATE.toUpperCase() }));
+    const monthly = json(await run("create_scheduled_task", { ...weekly, title: "Monthly numbers", recurrence: { unit: "month", dayOfMonth: 1, time: "09:00" }, model: "auto" }));
+    assert.deepStrictEqual([daily.task.runs, daily.task.ownerEmail, daily.task.nextRun.sydney], ["Every day, 6:30 am", TEAMMATE, st.sydneyIso(st.nextStart({ unit: "day", time: "06:30" }, Date.now()))]);
+    assert.deepStrictEqual([monthly.task.runs, monthly.task.model, monthly.task.recurrence.dayOfMonth], ["Monthly on the 1st, 9:00 am", "auto", 1]);
+    assert.match(monthly.task.nextRun.sydney, /-01T09:00:00\+1[01]:00$/);
+
+    // list: any reader of the project; the automation's own series is listed with its own tool.
+    series.set("weekly-visibility", { projectId: "proj1", kind: "visibility", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, runs: [{ itemId: "wk1", title: "Weekly check: 21 Dec", state: "completed", at: new Date("2026-12-20T19:40:00Z"), summary: "ok" }] });
+    const listRaw = (await call("list_scheduled_tasks", { projectId: "proj1" })).content[0].text;
+    const list = JSON.parse(listRaw);
+    assert.deepStrictEqual(list.tasks.map((t) => t.title).sort(), ["Daily link check", "Monthly numbers", "Weekly blog post", "Weekly check"]);
+    const wk = list.tasks.find((t) => t.kind === "visibility");
+    assert.deepStrictEqual([wk.changedWith, wk.instructions, wk.lastRun.state, wk.lastRun.at.sydney], ["set_visibility_check_schedule, or the board's Scheduled panel", undefined, "completed", "2026-12-21T06:40:00+11:00"]);
+    assert.strictEqual(list.tasks.find((t) => t.seriesId === id).instructions, instructions);
+    await refused(call("list_scheduled_tasks", { projectId: "nope" }), /No project with id nope/);
+
+    // update: the time, then the unit; refused values change nothing.
+    await refused(run("update_scheduled_task", { seriesId: id }), /Nothing to change/);
+    await refused(run("update_scheduled_task", { seriesId: id, recurrence: { time: "02:15" } }), /clocks change/);
+    await refused(run("update_scheduled_task", { seriesId: id, recurrence: { unit: "month" } }), /recurrence\.time is needed/);
+    await refused(run("update_scheduled_task", { seriesId: "weekly-visibility", title: "Mine now" }), /set_visibility_check_schedule/);
+    await refused(run("update_scheduled_task", { seriesId: "task-nope", title: "x" }), /No scheduled task with id task-nope/);
+    assert.deepStrictEqual(series.get(id).frequency, { every: 1, weekday: "tuesday", time: "07:00", unit: "week" });
+    const moved = json(await run("update_scheduled_task", { seriesId: id, recurrence: { time: "08:30", everyWeeks: 2 }, title: "Fortnightly blog post", model: "auto" }));
+    assert.deepStrictEqual([moved.changed, moved.task.runs, moved.task.model, moved.task.title], [["title", "model", "recurrence"], "Every 2 weeks on Tuesday, 8:30 am", "auto", "Fortnightly blog post"]);
+    assert.strictEqual(moved.task.nextRun.sydney, st.sydneyIso(st.nextStart({ weekday: "tuesday", time: "08:30" }, Date.now())));
+    assert.deepStrictEqual([series.get(id).frequency, series.get(id).model, series.get(id).updatedByEmail], [{ every: 2, weekday: "tuesday", time: "08:30", unit: "week" }, null, TEAMMATE]);
+    assert.strictEqual(audits("update_scheduled_task").length, 1);
+
+    // pause and resume, as the panel's own writes.
+    const paused = json(await run("pause_scheduled_task", { seriesId: id }));
+    assert.deepStrictEqual([paused.changed, paused.task.paused, paused.task.nextRun, paused.task.nextRunLabel], [true, true, null, "Paused"]);
+    assert.ok(series.get(id).paused === true && series.get(id).pausedAt);
+    assert.strictEqual(st.scheduleRows("proj1", [], [{ id, ...series.get(id) }])[0].paused, true);
+    assert.strictEqual(json(await run("pause_scheduled_task", { seriesId: id })).changed, false);
+    const resumed = json(await run("resume_scheduled_task", { seriesId: id }));
+    assert.deepStrictEqual([resumed.changed, resumed.task.paused, !!resumed.task.nextRun], [true, false, true]);
+    assert.ok(series.get(id).paused === false && series.get(id).resumedAt);
+    assert.strictEqual(json(await run("resume_scheduled_task", { seriesId: id })).changed, false);
+    assert.deepStrictEqual([audits("pause_scheduled_task").length, audits("resume_scheduled_task").length], [1, 1], "a call that changed nothing is not logged");
+
+    // An owner's task: only the owner changes it; any admin may remove it.
+    const mine = daily.task.seriesId;
+    for (const [name, args] of [["update_scheduled_task", { seriesId: mine, title: "Taken" }], ["pause_scheduled_task", { seriesId: mine }], ["resume_scheduled_task", { seriesId: mine }]]) {
+      await refused(run(name, args, other), new RegExp(`${TEAMMATE.replace(/\./g, "\\.")}'s task`));
+    }
+    assert.strictEqual(series.get(mine).name, "Daily link check");
+    assert.strictEqual(json(await run("delete_scheduled_task", { seriesId: mine }, other)).deleted, true);
+    assert.deepStrictEqual([series.get(mine).enabled, series.get(mine).removedByEmail], [false, "other.admin@ph.example"]);
+    await refused(run("update_scheduled_task", { seriesId: mine, enabled: true }, other), /only they can change it/);
+
+    // delete: switched off, out of the list and the panel, history kept; switched on again.
+    const gone = json(await run("delete_scheduled_task", { seriesId: id }));
+    assert.deepStrictEqual([gone.deleted, gone.changed, gone.task.enabled, gone.task.nextRun], [true, true, false, null]);
+    assert.ok(series.has(id), "nothing is erased");
+    assert.deepStrictEqual(st.scheduleRows("proj1", [], [{ id, ...series.get(id) }]), []);
+    assert.ok(!JSON.parse((await call("list_scheduled_tasks", { projectId: "proj1" })).content[0].text).tasks.some((t) => t.seriesId === id));
+    assert.ok(JSON.parse((await call("list_scheduled_tasks", { projectId: "proj1", includeRemoved: true })).content[0].text).tasks.some((t) => t.seriesId === id && !t.enabled));
+    await refused(run("pause_scheduled_task", { seriesId: id }), /was removed/);
+    await refused(run("update_scheduled_task", { seriesId: id, title: "x" }), /enabled true/);
+    await refused(run("update_scheduled_task", { seriesId: id, enabled: false }), /delete_scheduled_task/);
+    const back = json(await run("update_scheduled_task", { seriesId: id, enabled: true }));
+    assert.deepStrictEqual([back.task.enabled, back.task.paused, !!back.task.nextRun], [true, false, true]);
+    assert.strictEqual(audits("delete_scheduled_task").length, 2);
+
+    // No answer of these tools carries a UTC time.
+    const texts = [listRaw, JSON.stringify(made), JSON.stringify(moved), JSON.stringify(paused), JSON.stringify(resumed), JSON.stringify(gone), JSON.stringify(back)];
+    for (const t of texts) assert.ok(!/\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z"/.test(t) && !/UTC/.test(t), t.slice(0, 300));
+
+    // The cap on tasks per project.
+    for (let n = series.size; [...series.values()].filter((d) => d.kind === "task" && d.projectId === "proj1" && d.enabled !== false).length < tasks.MAX_ACTIVE_PER_PROJECT; n++) {
+      series.set(`task-fill-${n}`, { kind: "task", projectId: "proj1", name: `Fill ${n}`, enabled: true });
+    }
+    await refused(run("create_scheduled_task", weekly), /at most 20 recurring tasks/);
+    for (const k of [...series.keys()]) series.delete(k);
+    const log = env.store.col("mcpAuditLog");
+    for (const [k, r] of [...log]) if (r.email === other.email) log.delete(k);
+  });
+  await test("target questions (VKGPBGfTuJgegLosCpiE): set and returned over MCP, unknown ids refused, in the work list whatever the title; the fixes ticket's time; a widened gap in pipeline health", async () => {
+    const admin = { email: TEAMMATE, role: "admin", scopes: ["board.read", "board.write"] };
+    const run = (name, args) => mcp.__test.TOOLS.find((x) => x.name === name).run(args, admin);
+    const json = (r) => { assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    await run("list_visibility_questions", {});
+    const made = json(await run("create_backlog_item", { projectId: "proj1", title: "Alternatives pages", desc: "Outcome: pages that answer the question first.", targetQuestionIds: ["retail-media-11", "retail-media-11", "retail-media-20"] }));
+    assert.deepStrictEqual(made.targetQuestionIds, ["retail-media-11", "retail-media-20"]);
+    const bad = await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["retail-media-11", "retail-media-999"] });
+    assert.ok(bad.isError); assert.match(bad.content[0].text, /No visibility question retail-media-999/);
+    assert.ok((await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["not an id"] })).isError);
+    json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: ["retail-media-23"] }));
+    assert.deepStrictEqual(json(await run("get_backlog_item", { itemId: made.itemId })).targetQuestionIds, ["retail-media-23"]);
+    const summary = json(await run("get_visibility_summary", {}));
+    assert.deepStrictEqual(summary.work.find((w) => w.id === made.itemId).aimedAt, [{ competitors: [], questions: ["retail-media-23"] }]);
+    assert.ok(Array.isArray(summary.fixes));
+    // Only an "Aimed at:" line, whatever its title: a PH Website ticket still returns its ids.
+    env.store.col("backlogItems").set("aimed-only", { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Outcome.\nAimed at: Broadsign · retail-media-12", type: "feature", status: "published-live", mergedAt: new Date("2026-12-01T00:00:00Z") });
+    const aimed = json(await run("get_visibility_summary", { industry: "retail-media" }));
+    assert.deepStrictEqual(aimed.work.find((w) => w.id === "aimed-only").aimedAt, [{ competitors: ["Broadsign"], questions: ["retail-media-12"] }]);
+    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.checksLeft]), [["retail-media-12", [], 2]]);
+    env.store.col("backlogItems").delete("aimed-only");
+    json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: [] }));
+    assert.ok(!json(await run("get_visibility_summary", {})).work.some((w) => w.id === made.itemId));
+    // The fixes ticket's one setting.
+    const series = env.store.col("scheduleSeries");
+    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, time: "09:00" });
+    assert.ok((await run("set_visibility_check_schedule", { fixesTime: "10:30" })).isError, "not before the automation has made the record");
+    series.set("answer-engine-fixes", { projectId: "proj1", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false });
+    const set = json(await run("set_visibility_check_schedule", { fixesTime: "10:30", fixesPaused: true }));
+    assert.deepStrictEqual([set.answerEngineFixes.time, set.answerEngineFixes.paused, set.time, set.changed], ["10:30", true, "06:40", true]);
+    assert.deepStrictEqual(series.get("answer-engine-fixes").frequency, { every: 1, weekday: "monday", time: "10:30" });
+    assert.ok((await run("set_visibility_check_schedule", { fixesTime: "02:30" })).isError);
+    // Needs attention, for whoever sees every ticket.
+    series.set("weekly-visibility", { projectId: "proj1", gapAlerts: { at: new Date(), groups: [{ slug: "retail-media", title: "Retail media: the gap to Broadsign widened", line: "30 pts behind in this check, Level in the check before (5 questions answered in both)" }] } });
+    assert.ok(json(await run("get_pipeline_health", {})).needsAttention.some((e) => e.kind === "visibility" && e.id === "retail-media"));
+    assert.ok(!json(await run("get_pipeline_health", { projectId: "proj1" })).needsAttention.some((e) => e.kind === "visibility"), "not in another project's view");
+    for (const id of ["weekly-visibility", "answer-engine-fixes"]) series.delete(id);
+    env.store.col("backlogItems").delete(made.itemId);
+  });
   await test("archive_backlog_items / delete_backlog_items: Backlog only, batch, all-or-nothing, audited", async () => {
     const col = env.store.col("backlogItems");
     for (const id of ["bk1", "bk2", "bk3", "bk4"]) col.set(id, { projectId: "proj1", title: `Junk ${id}`, desc: "x", type: "feature", category: "HQ Admin", status: "backlog" });
@@ -1145,6 +1500,32 @@ async function rpc(token, method, params, id = 1) {
     for (const n of ["list_artifact_versions", "get_artifact_version"]) assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === n).scope, "board.read");
   });
 
+  // Search & AI visibility (functions/visibility.js): a viewer reads the questions and the summary, and record_visibility_check is refused.
+  await test("a viewer can read search and AI visibility but cannot record a check", async () => {
+    const VIEWER4 = "visibilityviewer@ph.example";
+    const idToken = signIn(VIEWER4);
+    addConsoleUser(VIEWER4, { role: "viewer" });
+    const v = b64url(crypto.randomBytes(32));
+    const ch = b64url(crypto.createHash("sha256").update(v).digest());
+    const auth = await call({
+      method: "POST", path: "/mcp/authorize/complete",
+      body: { idToken, clientId, redirectUri: REDIRECT, codeChallenge: ch, codeChallengeMethod: "S256", scope: "board.read board.write" },
+    });
+    const tok = await call({
+      method: "POST", path: "/mcp/token",
+      body: { grant_type: "authorization_code", code: new URL(auth.body.redirect).searchParams.get("code"), code_verifier: v, client_id: clientId, redirect_uri: REDIRECT },
+    });
+    const viewerToken = tok.body.access_token;
+    const list = await rpc(viewerToken, "tools/call", { name: "list_visibility_questions", arguments: {} });
+    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 66, "the baseline questions are seeded on first use; active, the focus groups' only (CmyZ9LwO1iig8O16FmhS): 33 Retail Media (seven of them the onQ Digital questions, four the Fusion Signage and Engagis ones), 19 Omni-channel personalisation and 14 Digital signage for retail (the even coverage step, 23 Dec 2026)");
+    const summary = await rpc(viewerToken, "tools/call", { name: "get_visibility_summary", arguments: { industry: "grocery" } });
+    assert.strictEqual(JSON.parse(summary.body.result.content[0].text).industries[0].ranked.share, 0);
+    const before = env.store.col("visibilityChecks").size;
+    const write = await rpc(viewerToken, "tools/call", { name: "record_visibility_check", arguments: { runDate: "2026-12-19", rows: [{ questionId: "grocery-01", surface: "google-web", siteRank: 4 }] } });
+    assert.ok(write.body.error || write.body.result.isError, "refused");
+    assert.strictEqual(env.store.col("visibilityChecks").size, before, "nothing written");
+  });
+
   await test("get_pipeline_health: train lines and Needs attention, viewers may call it, it writes nothing", async () => {
     const items = env.store.col("backlogItems");
     const H = 3600 * 1000;
@@ -1176,6 +1557,24 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(Array.isArray(out.trains));
     assert.strictEqual(out.thresholdsHours["ready-for-testing"], 24);
     assert.strictEqual(snapshot(), before, "it changes nothing");
+    // Answers held for the account owner while no account is marked as one: for whoever sees every ticket.
+    env.store.col("consoleConfig").set("siteQuestionsReview", { key: "", noOwner: { since: new Date(Date.now() - 3 * H).toISOString(), count: 83 } });
+    const owed = async (token) => JSON.parse((await rpc(token, "tools/call", { name: "get_pipeline_health", arguments: {} })).body.result.content[0].text).needsAttention.filter((e) => e.kind === "answer-engine");
+    assert.deepStrictEqual(await owed(tok.body.access_token), [], "not a member's own work");
+    assert.match((await owed(await accessTokenFor("healthadmin@ph.example", "admin")))[0].line, /^83 answers are waiting .*no account is marked as the account owner/);
+    env.store.col("consoleConfig").delete("siteQuestionsReview");
+    // Sessions that cannot start (GLSHHTwOUCcuz7VshLUF): one entry per Routine, all of them for an admin, a member's own for a member.
+    const routine = (account, label, projectId) => ({ kind: "build", account, label, openedAt: new Date(Date.now() - H), since: new Date(Date.now() - 2 * H), tries: 3, cause: "The board cannot read why.", action: "Next: check.", fails: [{ itemId: "x", projectId, model: "standard", n: 3 }], starts: {} });
+    env.store.col("systemStatus").set("routineStarts", { routines: { build_console: routine("console", "The console's Routine", "proj1"), build_mine: routine(`member:${VIEWER4}`, "Yours", "proj1") } });
+    const notStarting = async (token, args) => JSON.parse((await rpc(token, "tools/call", { name: "get_pipeline_health", arguments: args })).body.result.content[0].text).needsAttention.filter((e) => e.kind === "routine");
+    const healthAdmin = await accessTokenFor("healthadmin@ph.example", "admin");
+    const seen = await notStarting(healthAdmin, { projectId: "proj1" });
+    assert.deepStrictEqual(seen.map((e) => e.id).sort(), ["build_console", "build_mine"]);
+    assert.match(seen[0].line, /^Builds are not starting · since .* Sydney time · 3 tries\. The board cannot read why\. Next: check\.$/);
+    assert.deepStrictEqual([seen[0].waitingOn, seen[0].projectId, seen[0].ageHours], ["decision", "proj1", 2]);
+    assert.deepStrictEqual(await notStarting(healthAdmin, { projectId: "another" }), [], "not in a project it never failed for");
+    assert.deepStrictEqual((await notStarting(tok.body.access_token, {})).map((e) => e.id), ["build_mine"]);
+    env.store.col("systemStatus").delete("routineStarts");
     assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "get_pipeline_health").scope, "board.read");
     // list_backlog_items summaries carry the same state.
     const listed = JSON.parse((await rpc(tok.body.access_token, "tools/call", { name: "list_backlog_items", arguments: { projectId: "proj1", status: "ready-for-testing" } })).body.result.content[0].text);
@@ -2359,7 +2758,7 @@ async function rpc(token, method, params, id = 1) {
 
   await test("only the delete tools are flagged destructive", async () => {
     const destructive = mcp.__test.TOOLS.filter((t) => t.destructive).map((t) => t.name).sort();
-    assert.deepStrictEqual(destructive, ["delete_backlog_items", "delete_interface", "delete_lead", "delete_project_document", "delete_skill"]);
+    assert.deepStrictEqual(destructive, ["delete_backlog_items", "delete_interface", "delete_lead", "delete_project_document", "delete_scheduled_task", "delete_skill"]);
   });
 
   // ── Composable UI: Ready for Testing / Approved for Deployment boards ────
@@ -2619,6 +3018,47 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(auditRow.projectId, "depproj");
   });
 
+  await test("approve_deploy_to_main is refused while the release is already going, and writes nothing; a new click after a refusal works (23 Dec 2026)", async () => {
+    const projects = env.store.col("projects");
+    const first = new Date(Date.now() - 30 * 60000).toISOString();
+    const fire = () => asAdmin(() => rpc(tokens.access_token, "tools/call", { name: "approve_deploy_to_main", arguments: { projectId: "goingproj" } }));
+    const board = async () => (await rpc(tokens.access_token, "tools/call", { name: "get_approved_for_deployment_board", arguments: { projectId: "goingproj" } })).body.result.structuredContent;
+    env.store.col("backlogItems").set("going1", { projectId: "goingproj", title: "Approved", desc: "x", type: "bug", category: "HQ Admin", status: "ready-to-publish", deployCommit: "sha-going1" });
+    const base = { name: "Going", deployBranch: "deploy/goingproj", trainLocked: true, deployNotifyRequestedAt: first, deployRequestHandledAt: first };
+    const audits = () => [...env.store.col("mcpAuditLog").values()].filter((r) => r.tool === "approve_deploy_to_main" && r.projectId === "goingproj").length;
+    for (const [what, state] of Object.entries({
+      resuming: { trainReady: true, trainStatus: "deploying" },
+      "waiting for its tests": { trainReady: true, trainStatus: "deploying", trainHold: "tests-running" },
+      "waiting for a person to merge": { trainReady: false, trainStatus: "awaiting-human-merge" },
+      "its session still running": { trainReady: false, trainStatus: "idle", deployRequestHandledAt: null, deployNotifyRequestedAt: new Date(Date.now() - 60000).toISOString() },
+    })) {
+      projects.set("goingproj", { ...base, ...state });
+      const before = JSON.stringify(projects.get("goingproj"));
+      const res = await fire();
+      assert.strictEqual(res.body.result.isError, true, what);
+      assert.strictEqual(res.body.result.content[0].text, "Already deploying, no need to click.", what);
+      assert.strictEqual(JSON.stringify(projects.get("goingproj")), before, `${what}: nothing written`);
+      const shown = await board();
+      assert.strictEqual(shown.readyToDeploy, true, "the train itself is ready");
+      assert.strictEqual(shown.readyLine, "Already deploying, no need to click.");
+    }
+    // The pipeline resumes the release between the guard's read and the write.
+    projects.set("goingproj", { ...base, trainReady: false, trainStatus: "conflict" });
+    const real = env.db.runTransaction;
+    env.db.runTransaction = (fn) => { Object.assign(projects.get("goingproj"), { trainReady: true, trainStatus: "deploying" }); return real.call(env.db, fn); };
+    try { assert.match((await fire()).body.result.content[0].text, /^Already deploying/); } finally { env.db.runTransaction = real; }
+    assert.strictEqual(projects.get("goingproj").deployNotifyRequestedAt, first);
+    assert.strictEqual(audits(), 0, "a refused click is not logged as a deploy");
+    // Refused for real: a new click goes through.
+    projects.set("goingproj", { ...base, trainReady: false, trainStatus: "idle", trainNote: "Not merged: …" });
+    const ok = await fire();
+    assert.ok(!ok.body.result.isError, JSON.stringify(ok.body.result));
+    assert.notStrictEqual(projects.get("goingproj").deployNotifyRequestedAt, first);
+    assert.strictEqual(audits(), 1);
+    env.store.col("backlogItems").delete("going1");
+    projects.delete("goingproj");
+  });
+
   await test("approve_deploy_to_main refuses while a pending revert sits on the train", async () => {
     env.store.col("projects").set("revertproj", { name: "Revert Playground", deployBranch: "deploy/revertproj" });
     env.store.col("backlogItems").set("rev1", {
@@ -2629,6 +3069,24 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(res.body.result.isError, true);
     assert.match(res.body.result.content[0].text, /pending revert/);
     assert.ok(!("deployNotifyRequestedAt" in env.store.col("projects").get("revertproj")));
+  });
+
+  await test("approve_deploy_to_main refuses the same train again after a refusal, with the reason and what clears it; a changed train is offered again", async () => {
+    const { deployTrainKey } = require("../functions/card-state");
+    const items = env.store.col("backlogItems"), projects = env.store.col("projects");
+    const ticket = { id: "ref1", projectId: "refproj", title: "Alternatives", desc: "x", type: "bug", category: "PH Website", status: "ready-to-publish", deployCommit: "sha-ref1", blocked: { reason: "waiting-on-input", note: "x" } };
+    items.set("ref1", ticket);
+    projects.set("refproj", { name: "Refused Playground", deployBranch: "deploy/refproj", deployRefused: { key: deployTrainKey([ticket]), reason: "The hero check failed.", action: "Clear the flag on Alternatives.", at: new Date().toISOString() } });
+    const fire = () => asAdmin(() => rpc(tokens.access_token, "tools/call", { name: "approve_deploy_to_main", arguments: { projectId: "refproj" } }));
+    let res = await fire();
+    assert.strictEqual(res.body.result.isError, true);
+    assert.match(res.body.result.content[0].text, /nothing on this project's deployment train has changed since\. Why: The hero check failed\. What clears it: Clear the flag on Alternatives\./);
+    assert.ok(!("deployNotifyRequestedAt" in projects.get("refproj")));
+    const board = await rpc(tokens.access_token, "tools/call", { name: "get_approved_for_deployment_board", arguments: { projectId: "refproj" } });
+    assert.strictEqual(board.body.result.structuredContent.readyToDeploy, false);
+    items.set("ref1", { ...ticket, blocked: null });
+    res = await fire();
+    assert.strictEqual(res.body.result.isError, undefined);
   });
 
   // Release groups (Flow 9/9): two projects, one deployable, one train.
@@ -2842,6 +3300,102 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(!("notifyRequestedAt" in env.store.col("projects").get("voiceproj")), "a refused call must not write the trigger");
   });
 
+  // PglMzjEGriViQfHEnC4k (25 Dec 2026), Test steps 1, 4 and 6: a fix for the closing release.
+  await test("releaseFix: an admin marks a fix for a ticket on that release, send_to_build then accepts it while locked, and a non-admin or a ticket not on the release is refused", async () => {
+    const projects = env.store.col("projects"), items = env.store.col("backlogItems");
+    const text = (res) => res.body.result.content[0].text;
+    const refused = async (res, re) => { const r = await res; assert.strictEqual(r.body.result.isError, true, text(r)); assert.match(text(r), re); };
+    const lockedProject = (more = {}) => projects.set("fixproj", { name: "Fix Project", deployBranch: "deploy/fixproj", trainLocked: true, ...more });
+    const seedFix = (id, over) => seedItem(id, { projectId: "fixproj", ...over });
+    lockedProject();
+    seedFix("fx-a", { status: "ready-to-publish", deployCommit: "c1", approvedAt: "2026-12-24T08:00:00Z", deployRefusal: { status: "open", reason: "x" } });
+    seedFix("fx-b", { status: "ready-to-publish", deployCommit: "c2", approvedAt: "2026-12-24T08:00:00Z" });
+    seedFix("fx-fix"); seedFix("fx-plain"); seedFix("fx-old", { deployCommit: null });
+    seedItem("fx-other", { status: "ready-to-publish", deployCommit: "c3" });
+    const build = (...ids) => adminCall("send_to_build", { projectId: "fixproj", itemIds: ids });
+    await refused(build("fx-fix"), /train is locked[\s\S]*file a fix for this release/);
+    // Who may set it, and what it may name.
+    const asEditor = await rpc(tokens.access_token, "tools/call", { name: "update_backlog_item", arguments: { itemId: "fx-fix", releaseFix: ["fx-a"] } });
+    assert.strictEqual(asEditor.body.result.isError, true); assert.match(text(asEditor), /Only an admin/);
+    for (const [ids, re] of [[["fx-old"], /Not on this project's release: fx-old/], [["fx-a", "fx-other"], /Not on this project's release: fx-other/], [["fx-fix"], /Not on this project's release/], ["fx-a", /list of ticket ids/]]) await refused(adminCall("update_backlog_item", { itemId: "fx-fix", releaseFix: ids }), re);
+    await refused(adminCall("update_backlog_item", { itemId: "fx-b", releaseFix: ["fx-a"] }), /Only a Backlog ticket/);
+    assert.ok(!items.get("fx-fix").releaseFix, "a refused call writes nothing");
+    const ok = await adminCall("update_backlog_item", { itemId: "fx-fix", releaseFix: ["fx-a"] });
+    assert.ok(!ok.body.result.isError, text(ok));
+    assert.deepStrictEqual([items.get("fx-fix").releaseFix.itemIds, items.get("fx-fix").releaseFix.setBy, !!items.get("fx-fix").releaseFix.setAt], [["fx-a"], TEAMMATE, true]);
+    assert.deepStrictEqual(JSON.parse(text(await adminCall("get_backlog_item", { itemId: "fx-fix" }))).releaseFix.itemIds, ["fx-a"]);
+    // Only that one gets through, and never while the merge runs.
+    await refused(build("fx-plain"), /train is locked/);
+    await refused(build("fx-fix", "fx-plain"), /train is locked/);
+    lockedProject({ trainStatus: "deploying" });
+    await refused(build("fx-fix"), /train is locked/);
+    lockedProject();
+    const sent = await build("fx-fix");
+    assert.ok(!sent.body.result.isError, text(sent));
+    assert.deepStrictEqual(projects.get("fixproj").notifyItemIds, ["fx-fix"]);
+    // What it names has left the release: the mark lets nothing through.
+    items.get("fx-a").status = "backlog";
+    lockedProject();
+    await refused(build("fx-fix"), /train is locked/);
+    // In a release group the release is the group's: a fix here may correct the other project's ticket.
+    env.store.col("releaseGroups").set("fxg", { name: "Pair", deployBranch: "deploy/pair", projectIds: ["fixproj", "fixmate"] });
+    projects.set("fixmate", { name: "Mate", releaseGroupId: "fxg", trainLocked: true });
+    lockedProject({ releaseGroupId: "fxg" });
+    seedItem("fx-mate", { projectId: "fixmate", status: "ready-to-publish", deployCommit: "c4" });
+    assert.ok(!(await adminCall("update_backlog_item", { itemId: "fx-fix", releaseFix: ["fx-mate"] })).body.result.isError);
+    assert.ok(!(await build("fx-fix")).body.result.isError);
+    assert.ok(!(await adminCall("update_backlog_item", { itemId: "fx-fix", releaseFix: [] })).body.result.isError);
+    assert.strictEqual(items.get("fx-fix").releaseFix, null, "[] takes the mark off");
+    // The fix has landed and is approved: Deploy to Main is accepted, with no second approval of the others.
+    const { deployTrainKey } = require("../functions/card-state");
+    const was = [{ id: "fx-b", ...items.get("fx-b") }];
+    env.store.col("releaseGroups").delete("fxg"); projects.delete("fixmate"); items.delete("fx-mate");
+    lockedProject({ deployRefused: { key: deployTrainKey(was), reason: "Three statements failed.", action: "x", at: new Date().toISOString() } });
+    await refused(adminCall("approve_deploy_to_main", { projectId: "fixproj" }), /refused and nothing on/);
+    seedFix("fx-fix", { status: "ready-for-testing", deployCommit: "c9", releaseFixLanded: { itemIds: ["fx-b"], at: new Date() } });
+    await refused(adminCall("approve_deploy_to_main", { projectId: "fixproj" }), /still in Ready for Testing/);
+    Object.assign(items.get("fx-fix"), { status: "ready-to-publish", approvedAt: new Date().toISOString() });
+    const deployed = await adminCall("approve_deploy_to_main", { projectId: "fixproj" });
+    assert.ok(!deployed.body.result.isError, text(deployed));
+    assert.strictEqual(items.get("fx-b").approvedAt, "2026-12-24T08:00:00Z");
+    // Test step 7: a refused release nothing is fixing, for over an hour.
+    const long = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+    Object.assign(items.get("fx-fix"), { status: "backlog", deployCommit: null, releaseFixLanded: null });
+    lockedProject({ trainStuckReason: "deploy-refused", trainStuckSince: long, deployRefused: { key: deployTrainKey(was), reason: "Three statements failed.", action: "x", at: long } });
+    const health = async () => JSON.parse(text(await adminCall("get_pipeline_health", { projectId: "fixproj" }))).needsAttention.find((e) => e.kind === "train");
+    assert.match((await health()).line, /^Deploy refused · nothing is fixing it · .*Next: file a fix for this release, or send the refused ticket back/);
+    Object.assign(items.get("fx-fix"), { releaseFix: { itemIds: ["fx-b"] }, buildAfterTrain: true });
+    assert.strictEqual(await health(), undefined, "a fix is on its way");
+    for (const id of [...items.keys()].filter((k) => String(k).startsWith("fx-"))) items.delete(id);
+    projects.delete("fixproj");
+  });
+
+  await test("approve_deploy_to_main refuses while a fix for the release is still to land, with no refusal on record, and accepts once it has landed and is approved", async () => {
+    const items = env.store.col("backlogItems"), projects = env.store.col("projects");
+    const seed = (id, more) => items.set(id, { projectId: "holdproj", title: id, desc: "x", type: "bug", category: "PH Website", status: "ready-to-publish", approvedAt: "2026-12-24T08:00:00Z", ...more });
+    const deploy = () => adminCall("approve_deploy_to_main", { projectId: "holdproj" });
+    seed("hd-a", { deployCommit: "c1" }); seed("hd-b", { deployCommit: "c2" }); // b's wordpress-step flag went when its fix landed
+    for (const deployRefused of [null, undefined]) {
+      projects.set("holdproj", { name: "Held", deployBranch: "deploy/holdproj", trainLocked: true, deployRefused });
+      // Sent back since; or a second fix still being built while the first is approved.
+      for (const first of [false, true]) {
+        if (first) seed("hd-g", { deployCommit: "c3", releaseFixLanded: { itemIds: ["hd-a"], at: new Date() } }); else items.delete("hd-g");
+        seed("hd-f", { title: "Correct b", status: "backlog", approvedAt: null, releaseFix: { itemIds: ["hd-b"], setBy: "backlog-automation", setAt: new Date() } });
+        const res = await deploy();
+        assert.strictEqual(res.body.result.isError, true);
+        assert.match(res.body.result.content[0].text, /This release waits for "Correct b" to be built and approved\. What clears it: When "Correct b" has landed, approve it and click Deploy to Main\./);
+        assert.ok(!projects.get("holdproj").deployNotifyRequestedAt);
+      }
+    }
+    const board = await adminCall("get_approved_for_deployment_board", { projectId: "holdproj" });
+    assert.strictEqual(board.body.result.structuredContent.readyToDeploy, false);
+    seed("hd-f", { title: "Correct b", deployCommit: "c4", releaseFix: null, releaseFixLanded: { itemIds: ["hd-b"], at: new Date() } });
+    const res = await deploy();
+    assert.ok(!res.body.result.isError, res.body.result.content[0].text);
+    for (const id of ["hd-a", "hd-b", "hd-f", "hd-g"]) items.delete(id);
+    projects.delete("holdproj");
+  });
+
   await test("send_to_build refuses while the train is locked and while a ticket is already being built", async () => {
     env.store.col("projects").set("voiceproj", { name: "Voice Project", trainLocked: true });
     let res = await adminCall("send_to_build", { projectId: "voiceproj", itemIds: ["v1"] });
@@ -2884,7 +3438,8 @@ async function rpc(token, method, params, id = 1) {
     // get_backlog_item returns each dependency with its title and status.
     env.store.col("backlogItems").set("dA00000000000000000a", Object.assign({}, env.store.col("backlogItems").get("dA00000000000000000a"), { status: "ready-for-testing" }));
     const detail = JSON.parse((await call("get_backlog_item", { itemId: "dB00000000000000000b" })).body.result.content[0].text);
-    assert.deepStrictEqual(detail.dependsOn, [{ id: "dA00000000000000000a", title: "Flow 1/9: train tests stop failing", status: "ready-for-testing", statusLabel: detail.dependsOn[0].statusLabel }]);
+    assert.deepStrictEqual(detail.dependsOn, [{ id: "dA00000000000000000a", board: "agent", title: "Flow 1/9: train tests stop failing", status: "ready-for-testing", statusLabel: detail.dependsOn[0].statusLabel, column: detail.dependsOn[0].statusLabel, delivered: false, satisfied: true }]);
+    assert.strictEqual(detail.locked, false, "a dependency on the train no longer holds it");
     assert.ok(detail.dependsOn[0].statusLabel, "with a readable status");
     const list = JSON.parse((await call("list_backlog_items", { projectId: "voiceproj", search: "Ticket dB" })).body.result.content[0].text);
     const row = list.items.find((i) => i.id === "dB00000000000000000b");
@@ -3006,7 +3561,7 @@ async function rpc(token, method, params, id = 1) {
   await test("fail_testing sends named tickets back with the reason, queues a rebuild and is audited", async () => {
     seedItem("f1", { status: "ready-for-testing", deployCommit: "sha-f1" });
     seedItem("f2", { status: "ready-for-testing", deployCommit: "sha-f2" });
-    const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["f1"], reason: "Button does nothing", category: "Doesn't work as described" });
+    const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["f1"], reason: "Button does nothing", category: "Doesn't work as described", cause: "code-wrong" });
     assert.strictEqual(res.body.result.isError, undefined);
     const f1 = env.store.col("backlogItems").get("f1");
     assert.strictEqual(f1.status, "backlog");
@@ -3027,6 +3582,56 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(f1.sendBacks[0].line, "Button does nothing");
     assert.strictEqual(f1.sendBacks[0].counted, true);
     assert.strictEqual(f1.lastFailureReason.who, TEAMMATE);
+    assert.strictEqual(f1.sendBacks[0].cause, "code-wrong");
+    assert.strictEqual(f1.lastFailureReason.cause, "code-wrong");
+  });
+
+  await test("fail_testing takes an Approved for Deployment ticket off the train the same way, and the audit log says it was approved (a1url1yfUzDeQ2TIRPyZ)", async () => {
+    seedItem("ap1", { status: "ready-to-publish", deployCommit: "sha-ap1", approvedByEmail: TEAMMATE });
+    seedItem("ap2", { status: "ready-to-publish", deployCommit: "sha-ap2" });
+    const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["ap1"], reason: "Two sources do not say it", cause: "code-wrong" });
+    assert.strictEqual(res.body.result.isError, undefined);
+    assert.deepStrictEqual(JSON.parse(res.body.result.content[0].text).fromApproved, ["ap1"]);
+    const t = env.store.col("backlogItems").get("ap1");
+    assert.deepStrictEqual([t.status, t.revertRequested, t.rebuildAfterRevert, t.lastFailureReason.text, t.lastFailureReason.action, t.sendBackCount], ["backlog", true, true, "Two sources do not say it", "failed-testing", 1]);
+    assert.strictEqual(env.store.col("backlogItems").get("ap2").status, "ready-to-publish", "the rest of the release stays approved");
+    const row = [...env.store.col("mcpAuditLog").values()].find((r) => r.tool === "fail_testing" && r.itemIds.join() === "ap1");
+    assert.deepStrictEqual([row.email, row.cause, row.fromApproved], [TEAMMATE, "code-wrong", ["ap1"]]);
+  });
+
+  await test("fail_testing refuses an approved ticket that is merging, or that has nothing to deploy", async () => {
+    seedItem("mg1", { status: "ready-to-publish", deployCommit: "sha-mg1" });
+    seedItem("mg2", { status: "ready-to-publish", noDeploymentRequired: true });
+    const projects = env.store.col("projects"), was = projects.get("voiceproj");
+    const call = async (id) => (await adminCall("fail_testing", { projectId: "voiceproj", itemIds: [id], cause: "code-wrong" })).body.result;
+    try {
+      projects.set("voiceproj", { ...was, trainStatus: "deploying", trainHold: null });
+      assert.match((await call("mg1")).content[0].text, /being merged now/);
+    } finally { projects.set("voiceproj", was); }
+    assert.match((await call("mg2")).content[0].text, /needs no deployment/);
+    for (const id of ["mg1", "mg2"]) assert.strictEqual(env.store.col("backlogItems").get(id).status, "ready-to-publish");
+  });
+
+  await test("fail_testing without a cause is refused, listing the five, and writes nothing", async () => {
+    seedItem("nc1", { status: "ready-for-testing", deployCommit: "sha-nc1" });
+    for (const extra of [{}, { category: "Other" }, { cause: "bad luck" }]) {
+      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["nc1"], reason: "x", ...extra });
+      assert.strictEqual(res.body.result.isError, true, JSON.stringify(extra));
+      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "unrelated-test", "ticket-conflict"]) assert.ok(res.body.result.content[0].text.includes(c), c);
+    }
+    assert.strictEqual(env.store.col("backlogItems").get("nc1").status, "ready-for-testing");
+  });
+
+  await test("get_pipeline_health returns the last 7 days' send-backs and rework hours by cause, archived tickets included", async () => {
+    env.store.col("projects").set("reworkproj", { name: "Rework Playground" });
+    const sb = (cause, minutes) => ({ at: new Date(Date.now() - 86400000).toISOString(), by: "review", line: "x", counted: true, cause, action: "rebuilt", minutes });
+    env.store.col("backlogItems").set("rw1", { projectId: "reworkproj", title: "A", desc: "x", status: "backlog", sendBackCount: 1, sendBacks: [sb("docs-wrong", 60)] });
+    env.store.col("backlogItems").set("rw2", { projectId: "reworkproj", title: "B", desc: "x", status: "archived", sendBackCount: 1, sendBacks: [sb("docs-wrong", 30)] });
+    const res = await rpc(tokens.access_token, "tools/call", { name: "get_pipeline_health", arguments: { projectId: "reworkproj" } });
+    const week = JSON.parse(res.body.result.content[0].text).reworkLast7Days;
+    const docs = week.byCause.find((r) => r.cause === "docs-wrong");
+    assert.deepStrictEqual([docs.sendBacks, docs.minutes, docs.hours], [2, 90, 1.5]);
+    assert.deepStrictEqual([week.total.sendBacks, week.total.minutes], [2, 90]);
   });
 
   await test("get_ready_for_testing_board returns testRound, sendBackCount and the last send-back, looping tickets first", async () => {
@@ -3045,7 +3650,7 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(r3.testRound, 3);
     assert.strictEqual(r3.sendBackCount, 3);
     assert.strictEqual(r3.inTestingLoop, true);
-    assert.deepStrictEqual(r3.lastSendBack, { at: "2026-11-11T10:00:00Z", by: "person", who: "t@example.com", category: "Other", line: "header count wrong" }, "the last COUNTED one");
+    assert.deepStrictEqual(r3.lastSendBack, { at: "2026-11-11T10:00:00Z", by: "person", who: "t@example.com", category: "Other", line: "header count wrong", cause: "Not recorded", route: null }, "the last COUNTED one");
     const fresh = structuredContent.items.find((i) => i.id === "loop-new");
     assert.strictEqual(fresh.testRound, 1);
     assert.strictEqual(fresh.lastSendBack, null);
@@ -3058,7 +3663,7 @@ async function rpc(token, method, params, id = 1) {
     seedItem("g2", { status: "ready-for-testing", deployCommit: "s", revertRequested: true });
     seedItem("g3", { status: "ready-for-testing", deployCommit: "s3" });
     for (const [ids, re] of [[["g1"], /not Ready for Testing/], [["g2"], /already marked for revert/], [["ghost"], /not a ticket of this project/], [["g3", "g1"], /Nothing was sent back/], [[], /at least one/]]) {
-      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ids });
+      const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ids, cause: "code-wrong" });
       assert.strictEqual(res.body.result.isError, true, JSON.stringify(ids));
       assert.match(res.body.result.content[0].text, re);
     }
@@ -3353,6 +3958,20 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual((await get("lf2")).lastFailureReason, null);
   });
 
+  await test("get_backlog_item returns the rework log: each cause, the advisor's route and minutes, and what was done", async () => {
+    const token = await accessTokenFor("pager5@ph.example", "admin");
+    const at = "2026-12-23T01:00:00.000Z";
+    env.store.col("backlogItems").set("rw1", {
+      projectId: "lfproj", title: "T", desc: "d", type: "bug", category: "HQ Admin", status: "ready-for-testing", updatedAt: stubTs(1), sendBackCount: 2, countedSendBacks: 1,
+      sendBacks: [{ at, by: "review", line: "a", counted: true, cause: "docs-wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 4 }, { at, by: "tests", line: "b", counted: false }],
+    });
+    const log = JSON.parse((await rpc(token, "tools/call", { name: "get_backlog_item", arguments: { itemId: "rw1" } })).body.result.content[0].text).reworkLog;
+    assert.deepStrictEqual(log, [
+      { at, by: "review", line: "a", counted: true, cause: "Docs wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 4, summary: "Advisor: document corrected, code kept, decided in 3 min · patched, 4 min" },
+      { at, by: "tests", line: "b", counted: false, cause: "Not recorded", route: null, triageMinutes: null, action: null, minutes: null, summary: "" },
+    ]);
+  });
+
   await test("a viewer can page with a cursor", async () => {
     const token = await accessTokenFor("pagerview@ph.example", "viewer");
     // A viewer pages through their own tickets (project membership).
@@ -3473,6 +4092,45 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(user.customClaims.consoleEditor, true);
   });
 
+  await test("only the account owner, signed in to the console, decides on a held question (5ZkQWpBtUpTQusW0MyrT)", async () => {
+    const decide = (token, body) => call({ method: "POST", path: "/mcp/site-questions/decide", body, headers: token ? { "X-Firebase-ID-Token": token } : {} });
+    const adminToken = signIn("second.admin@ph.example");
+    addConsoleUser("second.admin@ph.example", { role: "admin" });
+    const ownerToken = signIn("owner@example.com", undefined, OWNER_CLAIMS);
+    assert.strictEqual((await decide(null, {})).statusCode, 401);
+    assert.strictEqual((await decide(teammateIdToken, {})).statusCode, 403, "an editor");
+    assert.strictEqual((await decide(adminToken, {})).statusCode, 403, "an admin who is not the owner");
+    env.store.col("siteQuestions").set("held-1", { question: "Is it better than Broadsign?", answer: "Yes.", ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "existing-page", ref: "/" }, slugs: [], pending: { changes: { status: "published" }, retire: false, hash: "" } });
+    const core = require("../functions/site-questions-core");
+    const doc = env.store.col("siteQuestions").get("held-1");
+    const hash = core.gateOf(core.normaliseEntry("held-1", doc)).hash;
+    assert.strictEqual((await decide(ownerToken, { id: "held-1", hash, decision: "approved" })).statusCode, 409, "not before its fact check");
+    env.store.col("siteQuestions").set("held-1", { ...doc, review: { hash, result: "needs-rob", reason: "No source.", model: "claude-opus-5-6", runId: "r" } });
+    const ok = await decide(ownerToken, { id: "held-1", hash, decision: "approved" });
+    assert.deepStrictEqual([ok.statusCode, ok.body.published, ok.body.status], [200, true, "published"]);
+    assert.strictEqual(env.store.col("siteQuestions").get("held-1").approval.kind, "owner");
+  });
+
+  await test("an editor signed in to the console manages a question; a viewer cannot (YXo5CdmxpcsFtLGyk5gn)", async () => {
+    const post = (token, action, body, method = "POST") => call({ method, path: `/mcp/site-questions/${action}`, body, headers: token ? { "X-Firebase-ID-Token": token } : {} });
+    addConsoleUser("reader@ph.example", { role: "viewer" });
+    const viewerToken = signIn("reader@ph.example"), ownerToken = signIn("owner@example.com", undefined, OWNER_CLAIMS);
+    const core = require("../functions/site-questions-core");
+    env.store.col("siteQuestions").set("own-1", { question: "Is it quick to install?", answer: "Yes.", ownerPath: "/", ownerPageId: 2389, order: 9, status: "proposed", source: { kind: "existing-page", ref: "/" }, slugs: [] });
+    const hash = () => core.gateOf(core.normaliseEntry("own-1", env.store.col("siteQuestions").get("own-1"))).hash;
+    for (const action of ["save", "approve", "retire"]) {
+      assert.strictEqual((await post(null, action, {})).statusCode, 401, action);
+      assert.strictEqual((await post(viewerToken, action, { id: "own-1", why: "x" })).statusCode, 403, action);
+    }
+    assert.strictEqual((await post(teammateIdToken, "publish", {})).statusCode, 404);
+    const saved = await post(teammateIdToken, "save", { id: "own-1", hash: hash(), answer: "Yes, in a day.", why: "Say how quick" });
+    assert.deepStrictEqual([saved.statusCode, saved.body.id, saved.body.check], [200, "own-1", "held"]);
+    assert.strictEqual(env.store.col("siteQuestions").get("own-1").updatedByEmail, TEAMMATE);
+    env.store.col("siteQuestions").set("own-1", { ...env.store.col("siteQuestions").get("own-1"), review: { hash: hash(), result: "needs-rob", reason: "No source.", model: "claude-opus-5-6", runId: "r" } });
+    assert.strictEqual((await post(teammateIdToken, "approve", { id: "own-1", hash: hash() })).statusCode, 409, "held: an editor cannot approve it");
+    assert.strictEqual((await post(ownerToken, "approve", { id: "own-1", hash: hash() })).body.status, "approved");
+  });
+
   await test("the consoleUsers trigger syncs a custom claim onto the Auth user", async () => {
     const trigger = env.captured.firestoreTriggers.get("consoleUsers/{userEmail}");
     assert.ok(trigger, "a consoleUsers trigger should be registered");
@@ -3572,6 +4230,9 @@ async function rpc(token, method, params, id = 1) {
 
     for (const [name, args, re] of [
       ["get_backlog_item", { itemId: "mRob" }, /No ticket with id mRob/],
+      ["get_ticket_context", { itemId: "mRob", history: true }, /No ticket with id mRob/],
+      ["set_ticket_state", { itemId: "mRob", currentState: "hi" }, /No ticket with id mRob/],
+      ["append_ticket_context", { itemId: "mRob", text: "hi" }, /No ticket with id mRob/],
       ["add_item_comment", { itemId: "mRob", text: "hi" }, /No ticket with id mRob/],
       ["list_backlog_items", { projectId: "mAdmin" }, /No project with id mAdmin/],
       ["get_project_docs", { projectId: "mAdmin" }, /No project with id mAdmin/],

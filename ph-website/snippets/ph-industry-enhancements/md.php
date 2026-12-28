@@ -28,7 +28,7 @@ Try it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwc
 ',
 	'convenience' => '# Personalisation Hub for Fuel & Convenience
 
-Personalisation Hub is a self-hosted personalisation platform that turns fuel-only customers into in-store shoppers and grows basket size across fuel and convenience networks. It combines live store context (time, weather, stock) with your own customer data from your CDP, CRM, loyalty and decisioning systems, and uses it to personalise mobile app, fuel pump screen, shopfront screen and counter screen in real time. Results are measured from screen to sale, and everything runs in your own AWS account.
+Personalisation Hub is in-store personalisation and retail media software for fuel and convenience networks, self-hosted in your own AWS account. It uses your app and loyalty data, the time and the weather to put the right offer on every screen from pump to counter, so more customers walk in and buy.
 
 ## Key facts
 - **Best for:** Fuel and convenience store networks
@@ -214,7 +214,7 @@ Try it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwc
 ',
 	'retail-media' => '# Launch Your Own In-Store Retail Media Network
 
-Personalisation Hub is a self-hosted personalisation platform that lets a retailer launch its own in-store retail media network and earn new revenue from the screens, app and website it already owns. Advertisers book and manage campaigns themselves, audiences are built from your own first-party data inside your own AWS account, and every sale is proven back to the advertiser that paid for it. For how the platform works, see our [white label retail media platform](https://personalisationhub.com/white-label-retail-media-platform/).
+Personalisation Hub is in-store personalisation and retail media software for retailers launching their own retail media network, self-hosted in your own AWS account. Earn new revenue from the screens, app and website you already own: advertisers book campaigns themselves, and every sale is proven back to the advertiser that paid for it.
 
 ## Key facts
 - **Best for:** Retailers launching or growing their own in-store retail media network
@@ -238,17 +238,44 @@ New media revenue from the screens you already own, with every sale proven to th
 Advertisers choose stores, screens and dates, upload creative and book it themselves. For you that means new revenue without adding people: far less manual ad operations, no email chains to schedule a campaign, and a team that can sell more without a bigger back office.
 
 ## What secure first-party data targeting means for you
-Audiences are built from your own CDP, CRM and loyalty data inside your own cloud. Targeted media sells at a premium, advertisers see reach and sales results rather than raw data, and your shopper data never leaves your control, which protects the trust that makes the network worth buying.
+Audiences are built from your own CDP, CRM and loyalty data inside your own cloud. Targeted media sells at a premium, advertisers see reach and sales results rather than raw data, and your shopper data never leaves your control, which protects the trust that makes the network worth buying. DSPs see the slot, the screen\'s location and venue type, the deal and a price. They never receive your shopper data, your audiences or your targeting rules.
 
-## More reach, coming
-Reach beyond your own stores through the major DSPs (Google, The Trade Desk and Amazon DSP) is coming. When it arrives it is an extra revenue stream on the inventory you already sell, not a replacement for selling to advertisers directly.
+Why first-party data matters to advertisers: BCG found in 2020 that brands that make good use of first-party data get up to 2x incremental revenue from a single ad placement, communication or outreach, and up to 1.5x improvement in cost efficiency, compared with companies with limited data integration (BCG with Google, [Responsible Marketing With First-Party Data](https://thinkwithgoogle.com/_qs/documents/10588/TwG-BCG_first_party_data_infographic-EN.pdf)).
+
+## Programmatic demand
+Sell slots to DSP buyers over standard OpenRTB: direct deals, programmatic guaranteed and open auction for unsold slots. It\'s an extra revenue stream on the inventory you already sell.
+
+## Real-time targeting for advertisers
+Advertisers build a default campaign plus localised and personalised versions, using only the targeting criteria you approve. The screen picks the right version in the moment: the store, the local conditions, or the loyalty member standing in front of it.
+
+## Beyond media revenue: the bigger joint prize
+Media revenue from your screens is the core of the case, and it comes first. Beyond it is a bigger prize you share with the brands you stock: more sales in store.
+
+- **Personalised offers at the moment of decision:** Offers are surfaced on the screen in front of the shopper while they decide, in store. The extra sales are incremental for you and for the brand, together.
+- **More from every advertising dollar:** Endemic brands, the brands you already sell, fund offers matched to the shopper and the store context, so their spend works harder on the products on your shelves.
+- **Every signal you have:** First-party and loyalty data, optional computer vision, edge models and agentic AI that builds and optimises campaigns, all in your own environment: the platform runs in your own AWS account and the vision model on the screen\'s own device.
+- **Everyone wins:** You earn media revenue plus incremental sales. The brand gets measurable incremental sales from its spend, proven back to the campaign with closed-loop measurement.
+
+### Example uplift
+Illustrative example using the Personalisation Hub benefits calculator\'s method; your figures will differ. It is not a result or a claim.
+
+Example network: 100 stores, 1,000 shoppers per store per day, 20% of shoppers buy, $30 average spend per purchase. Sales today: about $219M a year.
+
+- **Conversion up 5%** (20% to 21% of shoppers buying): about 365,000 extra purchases, about $11M extra sales a year.
+- **Conversion up 10%** (to 22%): about 730,000 extra purchases, about $22M extra sales a year.
+- **Conversion up 15%, the calculator\'s default** (to 23%): about 1.1M extra purchases, about $33M extra sales a year.
+
+This incremental sales value is shared between you and the brands funding the offers, on top of your media revenue. [Try your own numbers in the benefits calculator](https://personalisationhub.com/industries/retail-media/#ph-ind-calculator).
+
+Why your data makes the difference: BCG found in 2020 that brands that make good use of first-party data get up to 2x incremental revenue from a single ad placement, communication or outreach, and up to 1.5x improvement in cost efficiency, compared with companies with limited data integration (BCG with Google, [Responsible Marketing With First-Party Data](https://thinkwithgoogle.com/_qs/documents/10588/TwG-BCG_first_party_data_infographic-EN.pdf), 2020).
 
 ## How a visit is personalised
 1. **Advertiser brief** (Advertiser self-service): An advertiser wants new-to-brand buyers in its category, in chosen stores and dayparts. Result: A clear, sellable audience.
 2. **Audience** (Your CDP and loyalty data): The audience is built from your own first-party data, inside your cloud. Result: Precise targeting, no data shared.
-3. **In store** (Entrance, shelf and aisle screens): Advertiser creative plays when and where the audience shops, adapted to stock and weather. Result: Reach at the moment of choice.
-4. **Across channels** (App and website): The same campaign reaches the audience in your app and on your website. Result: One campaign, every touchpoint.
-5. **Proof** (Closed-loop attribution): Every exposure is matched to sales, so the advertiser sees the incremental result. Result: Advertisers book again.
+3. **Bid wins, screen decides** (DSP buyers): A winning DSP bid activates the advertiser\'s approved campaigns. The display chooses which one plays, on the device.
+4. **In store** (Entrance, shelf and aisle screens): Advertiser creative plays when and where the audience shops, adapted to stock and weather. Result: Reach at the moment of choice.
+5. **Across channels** (App and website): The same campaign reaches the audience in your app and on your website. Result: One campaign, every touchpoint.
+6. **Proof** (Closed-loop attribution): Every exposure is matched to sales, so the advertiser sees the incremental result. Advertisers want results measured against a control group, across several touchpoints rather than one channel at a time. Closed-loop attribution supplies the exposure-to-sales data that comparison needs, for every exposure in the campaign. Result: Advertisers book again.
 
 ## Examples
 - **New to brand · hot day · drinks brand:** localisation (Sat 1:20pm · weekend shop; Hot · 30°C; Sparkling water · high stock · aisle 6); customer data (New to brand · buys a competing water; Health-conscious shopper · loyalty member; Brand-funded · 20% off first pack); campaign "Sparkling and ice-cold." shown on website, mobile app, entrance screen and smart shelf.
@@ -257,6 +284,8 @@ Reach beyond your own stores through the major DSPs (Google, The Trade Desk and 
 
 ## Benefits calculator
 Inputs: stores, screens per store, media revenue per screen per month, shoppers per store per day, in-store conversion percentage today, average offer spend. Assumptions: screen time sold (default 50%), premium for loyalty-targeted campaigns (default 30%), uplift in conversion from personalised offers (default 15%). Media: stores × screens × media revenue per screen × 12 × screen time sold × (1 + targeting premium). Offers: shoppers per day × 365 × today\'s offer conversion × the uplift percentage × average offer spend.
+
+Beyond media revenue: the incremental sales from personalised offers are the bigger joint prize, shared between you and the brands that fund the offers. [See an example uplift](https://personalisationhub.com/industries/retail-media/#example-uplift).
 
 ## FAQ
 **How do we launch our own in-store retail media network?**
@@ -276,7 +305,7 @@ Try it: [Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwc
 ',
 	'grocery' => '# Personalisation Hub for Grocery & Supermarkets
 
-Personalisation Hub is a self-hosted personalisation platform that grows basket size for supermarkets and grocers and adds retail media revenue. It combines live store context (time, weather, stock) with your own customer data from your CDP, CRM, loyalty and decisioning systems, and uses it to personalise website, mobile app, entrance screen and smart shelf in real time. Results are measured from screen to sale, and everything runs in your own AWS account.
+Personalisation Hub is in-store personalisation and retail media software for supermarkets and grocers, self-hosted in your own AWS account. Your loyalty data already knows what each shopper buys, and Personalisation Hub brings it into the aisle, so screens, the app and the deli counter respond to who\'s shopping right now.
 
 ## Key facts
 - **Best for:** Supermarkets and grocers
@@ -337,7 +366,7 @@ More browsers become buyers, and every basket leaves fuller.
 ## How a visit is personalised
 1. **Browsing online** (Web, app and store site): The store site shows what\'s in stock nearby and lets shoppers book a styling session. Result: A reason to visit this week.
 2. **Passing the window** (Shopfront screens): Window creative adapts to the audience walking past and the local weather. Result: More people walk in.
-3. **On the floor** (In-store screens and QR): QR Control lets shoppers browse the range on any screen from their own phone. Result: Engagement without waiting for staff.
+3. **On the floor** (In-store screens and QR): Shoppers scan a screen to check in with QR Control, then browse the range on it from their own phone. Result: Engagement without waiting for staff.
 4. **The fitting room** (Virtual queue): Shoppers join the fitting-room queue and keep browsing until a room is free. Result: More items tried on, fewer walk-outs.
 5. **Collecting an order** (Click and collect check-in): Arrival check-in has the order ready, with a relevant add-on on the counter screen. Result: Collection becomes a second sale.
 
@@ -382,7 +411,7 @@ Higher order values and more repeat visits from every screen you run.
 1. **Before the visit** (App and restaurant site): Each restaurant\'s site shows local offers, opening hours and order-ahead. Result: More visits planned.
 2. **Ordering** (Menu boards and drive-thru): Promotions change by daypart, weather and audience mix. Result: Higher order value.
 3. **Waiting** (Virtual queue): Customers wait for collection on their phone instead of crowding the counter. Result: A calmer counter.
-4. **Dining in** (Dining room screens and QR): QR Control lets diners interact with screens from their phone, with an offer for next time. Result: More repeat visits.
+4. **Dining in** (Dining room screens and QR): Diners scan a screen to check in with QR Control, then interact with it from their phone, with an offer for next time. Result: More repeat visits.
 
 ## Examples
 - **Cold morning · new to brand:** localisation (Mon 7:15am · breakfast; Cold morning · 7°C; Hash browns · high stock); customer data (New to brand · first app order; Commuter · orders coffee; Upsell · free hash brown with coffee); campaign "Make it a hot breakfast." shown on mobile app, drive-thru screen, menu board and self-order kiosk.

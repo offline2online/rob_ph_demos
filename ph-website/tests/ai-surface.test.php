@@ -23,7 +23,7 @@ $TOURS = constant( AI_IND . 'TOUR_INDUSTRIES' );
 $wp_default = "User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n";
 foreach ( array( 'WordPress default' => $wp_default, 'live today' => "User-agent: *\nAllow: /\n" ) as $label => $in ) {
 	$r = robots_txt_text( $in, true );
-	ok( 1 === substr_count( $r, "Sitemap: https://personalisationhub.com/sitemaps.xml" ), "robots.txt ($label): one Sitemap line" );
+	ok( 1 === substr_count( $r, "Sitemap: https://personalisationhub.com/sitemap_index.xml" ) && 1 === substr_count( $r, "Sitemap:" ), "robots.txt ($label): one Sitemap line, sitemap_index.xml" );
 	ok( false !== strpos( $r, "User-agent: *\n" ) && preg_match( '/^Allow: \/$/m', $r ), "robots.txt ($label): keeps the Allow: / group" );
 	foreach ( array( 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended', 'CCBot', 'Bingbot' ) as $a ) {
 		ok( 1 === preg_match( '/^User-agent: ' . preg_quote( $a, '/' ) . '$/m', $r ), "robots.txt ($label) names $a" );
@@ -34,6 +34,38 @@ $r = robots_txt_text( $wp_default, true );
 ok( false !== strpos( $r, "Allow: /wp-admin/admin-ajax.php" ) && 2 === substr_count( $r, 'Disallow: /wp-admin/' ), 'robots.txt: WordPress defaults kept, and the named agents (which ignore the * group) keep the wp-admin Disallow' );
 ok( "User-agent: *\nDisallow: /\n" === robots_txt_text( "User-agent: *\nDisallow: /\n", false ), 'robots.txt: left alone when the site discourages search engines' );
 ok( ! empty( $GLOBALS['hooks']['robots_txt'] ), 'robots_txt filter registered' );
+
+/* robots.txt as WordPress printed it on 14 Dec 2026 (SEOPress's /sitemaps.xml line before our filter), and the static file in the web root */
+use function AngieSnippets\PhIndustryEnhancements_10063\{robots_static_covered,robots_static_retire,robots_rule_lines};
+$wp_seopress = "User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\n\nSitemap: https://personalisationhub.com/sitemaps.xml\n";
+$r = robots_txt_text( $wp_seopress, true, array( '/run-your-own-rmn/' ) );
+ok( 1 === substr_count( $r, 'Sitemap:' ) && "Sitemap: https://personalisationhub.com/sitemap_index.xml\n" === substr( $r, -strlen( "Sitemap: https://personalisationhub.com/sitemap_index.xml\n" ) ), 'robots.txt (SEOPress line): one Sitemap line, sitemap_index.xml, last' );
+ok( 0 === strpos( $r, "User-agent: *\nDisallow: /wp-admin/\nAllow: /wp-admin/admin-ajax.php\nAllow: /\n\n" ), 'robots.txt (SEOPress line): Allow: / inside the * group, before any Sitemap line' );
+ok( false !== strpos( $r, "User-agent: GPTBot\n" ) && false !== strpos( $r, "Allow: /run-your-own-rmn/\n" ), 'robots.txt (SEOPress line): the AI agents group and its allow lines kept' );
+ok( robots_txt_text( $r, true, array( '/run-your-own-rmn/' ) ) === $r, 'robots.txt (SEOPress line): running the filter twice changes nothing' );
+$r = robots_txt_text( "User-agent: *\nAllow: /\n\nSitemap: https://cdn.example.com/other.xml\nSitemap: https://personalisationhub.com/news-sitemap.xml\n", true );
+ok( false !== strpos( $r, 'Sitemap: https://cdn.example.com/other.xml' ) && false !== strpos( $r, 'Sitemap: https://personalisationhub.com/news-sitemap.xml' ) && 3 === substr_count( $r, 'Sitemap:' ), 'robots.txt: other Sitemap lines kept' );
+ok( 0 === strpos( robots_txt_text( "Sitemap: https://cdn.example.com/a.xml\n", true ), "User-agent: *\nAllow: /\n\nSitemap: https://cdn.example.com/a.xml" ), 'robots.txt: no * group, one opened at the top' );
+
+$static = "User-agent: * \nAllow: /";
+$dyn    = robots_txt_text( $wp_seopress, true );
+ok( array( 'user-agent: *', 'allow: /' ) === robots_rule_lines( $static . "\n# note\n" ), 'static robots.txt: rule lines normalised, comments dropped' );
+ok( robots_static_covered( $static, $dyn ), 'static robots.txt: the live 2023 file is covered by WordPress output' );
+ok( ! robots_static_covered( $static . "\nDisallow: /private/", $dyn ), 'static robots.txt: a rule WordPress does not print is not covered' );
+$tmp = sys_get_temp_dir() . '/ph-robots-' . getmypid();
+@mkdir( $tmp );
+ok( array( 'absent', '' ) === robots_static_retire( "$tmp/robots.txt", $dyn ), 'static robots.txt: absent file left alone' );
+file_put_contents( "$tmp/robots.txt", $static . "\nDisallow: /private/\n" );
+ok( 'mismatch' === robots_static_retire( "$tmp/robots.txt", $dyn )[0] && is_file( "$tmp/robots.txt" ), 'static robots.txt: kept when it has a rule WordPress would lose' );
+file_put_contents( "$tmp/robots.txt", $static );
+$res = robots_static_retire( "$tmp/robots.txt", $dyn );
+ok( 'renamed' === $res[0] && ! is_file( "$tmp/robots.txt" ) && $static === file_get_contents( "$tmp/robots.txt.ph-static-bak" ), 'static robots.txt: moved aside to robots.txt.ph-static-bak, content intact' );
+file_put_contents( "$tmp/robots.txt", $static );
+$res = robots_static_retire( "$tmp/robots.txt", $dyn );
+ok( 'renamed' === $res[0] && 0 === strpos( basename( $res[1] ), 'robots.txt.ph-static-bak-' ) && is_file( "$tmp/robots.txt.ph-static-bak" ), 'static robots.txt: an earlier backup is never overwritten' );
+array_map( 'unlink', glob( "$tmp/*" ) );
+@rmdir( $tmp );
+ok( ! empty( $GLOBALS['hooks']['init'] ), 'static robots.txt check registered on init' );
 
 /* ---- calculator text in the twins comes from calculators() ---- */
 $cals = calculators();
@@ -219,7 +251,22 @@ ok( array_keys( $og ) === array( '@type', '@id', 'name', 'legalName', 'url', 'lo
 $new_text = $llms . $full . json_encode( $card ) . json_encode( ai_faq_for( 3266 ) ) . robots_txt_text( $wp_default );
 ok( ! preg_match( '/personali[z]/i', $new_text ), 'no US spelling of personalisation' );
 ok( ! preg_match( '/\b(lindt|coca-cola|mipharmacy|australian-pork|webdemo|lego)\b/i', $new_text ), 'no client or demo names' );
-$mine = $llms . json_encode( $card ) . json_encode( ai_faq_for( 3266 ) ) . ai_tours_llms_md();
+// 12 Dec 2026 (18TIejjalRgqyUgGvkFJ): the White Label page's "Can it sell to DSPs?" is the one place DSP reach is named, as coming soon.
+$wl_faq = ai_faq_for( 3266 );
+// Release 5.0 (14 Dec 2026, j8412XmF0hPmSjpKvtCI): DSP selling is available; two DSP questions, neither naming a DSP.
+$wl_faq['questions'] = array_values( array_filter( $wl_faq['questions'], function ( $q ) { return ! in_array( $q['q'], array( 'Can it sell to DSPs?', 'Can DSPs see our shopper or loyalty data?' ), true ); } ) );
+ok( 8 === count( $wl_faq['questions'] ), 'the White Label FAQ has two DSP questions, set aside for the check below' );
+// 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): llms.txt's "## Retail media" section opens with three fact lines the ticket gives word for word,
+// two of which name DSPs and programmatic deals. They are checked exactly below and set aside here; nothing else may name them.
+$rm_lines = array(
+	'- Personalisation Hub is white-label retail media software that lets a retailer run its own retail media network on its store screens, self-hosted in its own AWS account.',
+	'- Retailers sell each screen slot three ways: direct to an advertiser, as a programmatic guaranteed deal through a DSP, or in open auction for slots left unsold.',
+	"- DSPs bid on the slot and the retailer's environment decides what plays. Bid requests never carry shopper or loyalty data.",
+);
+$rm_at = strpos( $llms, "## Retail media\n\n" );
+ok( false !== $rm_at && 0 === strpos( substr( $llms, $rm_at ), "## Retail media\n\n" . implode( "\n", $rm_lines ) . "\n" ), 'llms.txt: the Retail media section opens with the three fact lines, exactly' );
+ok( 1 === substr_count( $llms, "\n## Retail media\n" ), 'llms.txt: one Retail media section' );
+$mine = str_replace( $rm_lines, '', $llms ) . json_encode( $card ) . json_encode( $wl_faq ) . ai_tours_llms_md();
 foreach ( array_keys( $cals ) as $k ) {
 	$mine .= ai_tour_section( $k ) . ai_calc_section( $k );
 }

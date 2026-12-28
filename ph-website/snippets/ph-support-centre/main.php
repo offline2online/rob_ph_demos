@@ -1500,11 +1500,10 @@ function org() {
 		'foundingDate' => '2018',
 		'founder'     => [ '@type' => 'Person', 'name' => 'Rob Geerdink' ],
 		'sameAs'      => [
-			'https://www.linkedin.com/company/personalisation-hub/',
+			'https://www.g2.com/products/personalisation-hub/reviews',
 			'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76',
 			'https://signage.amazon.com/cms-partners/personalisation-hub',
-			'https://twitter.com/Digital_retail',
-			'https://aws.amazon.com/marketplace/seller-profile?id=seller-ipgfe4tzltv24'
+			'https://www.producthunt.com/products/personalisation-hub',
 		],
 		'knowsAbout'  => [
 			'AI-native digital signage',
@@ -1855,6 +1854,7 @@ add_action( 'wp_head', function () {
 	$graph = ld_graph( $v );
 	if ( $graph ) {
 		echo '<script type="application/ld+json">' . wp_json_encode( [ '@context' => 'https://schema.org', '@graph' => $graph ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG ) . '</script>' . "\n"; // phpcs:ignore WordPress.Security.EscapeOutput
+		do_action( 'ph_org_ld_printed' ); // the shared Organization is on this page (PH Agent Endpoint's site-wide fallback stays quiet).
 	}
 	$md = [ 'front' => base_url(), 'category' => isset( $v['cat'] ) ? cat_url( $v['cat'] ) : '', 'article' => isset( $v['art'] ) ? art_url( $v['art'] ) : '' ][ $v['type'] ] ?? '';
 	if ( $md ) {

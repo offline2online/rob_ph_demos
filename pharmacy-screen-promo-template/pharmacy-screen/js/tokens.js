@@ -3,7 +3,7 @@
 // Copy uses Personalisation Hub's token format, ${TokenName}:
 //   ${Suburb}    store_info.address_info.suburb. With no suburb it is blanked, together with its
 //                leading comma and/or line break ("Good morning,<br>${Suburb}" -> "Good morning").
-//   ${StoreName} the pharmacy's name (Seasonal copy: "from the whole ${StoreName} team").
+//   ${StoreName} the pharmacy's name (Christmas: "from the whole ${StoreName} team").
 //   ${CloseTime} ${OpenTime}   the current session's times, e.g. "7PM" (the "Open today" bar).
 //   ${Phone} ${State} ${StoreCode}   store_info.address_info.phone_number / .state and store_location.store_code.
 // The editor's "+ Add token" menu on every copy field lists the tokens copy can use (ADD_TOKENS).

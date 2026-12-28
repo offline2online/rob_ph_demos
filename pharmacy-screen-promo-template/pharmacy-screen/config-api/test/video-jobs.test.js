@@ -15,6 +15,8 @@ const { videoFileName, ffmpegArgs, frameCount, MAX_SECONDS } = require("../src/v
 
 const USERS = { a: { uid: "a", email: "admin@example.com", admin: true }, v: { uid: "v", email: "viewer@example.com", admin: false } };
 
+const DETAILS = { address: "12 Bay Street", suburb: "Brighton", state: "Victoria", phone: "03 9000 0006", hours: { mon: { open: "08:30", close: "19:00" } } };
+
 async function setup({ video } = {}) {
   const store = createMemoryStore();
   let t = Date.parse("2026-11-26T00:00:00Z");
@@ -29,26 +31,12 @@ async function setup({ video } = {}) {
     return { status: out.status, body: out.body };
   };
   const promo = (await call("POST", "/api/admin/promotions", { name: "Sales Promos copy", promoId: "summer", templateId: "builtin-promotion-scenes" })).body;
-  const ph = (await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-009", name: "Brighton Pharmacy", device: " DEVICE-9 ", colours: { primary: "#000000", accent: "#ffffff" } })).body;
+  const ph = (await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-009", name: "Brighton Pharmacy", colours: { primary: "#000000", accent: "#ffffff" }, details: DETAILS })).body;
+  await store.transaction(async (tx) => { const { id, ...rec } = ph; tx.set("pharmacies", id, { ...rec, logo: { path: "l.png", url: "https://media.example/l.png", contentType: "image/png" } }); });
   return { store, clock, dispatched, call, promo, ph };
 }
 
-test("a pharmacy's screen device ID: optional, trimmed, checked, cleared with ''", async () => {
-  const { call, ph } = await setup();
-  assert.equal(ph.device, "DEVICE-9");
-  for (const bad of ["${UniqueDeviceID}", "has space", "x".repeat(129), 12]) {
-    const r = await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: bad });
-    assert.equal(r.status, 400, String(bad));
-  }
-  const cleared = await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: "" });
-  assert.equal(cleared.status, 200);
-  assert.ok(!("device" in cleared.body));
-  // Never published to the screens: the published config is built by allow-list.
-  const pub = await call("GET", "/api/screens/VIC-MP-009", undefined, null);
-  assert.ok(!JSON.stringify(pub.body).includes("DEVICE-9"));
-});
-
-test("start: the job names the real screen page with the pharmacy's device, and dispatches once", async () => {
+test("start: the job names the real screen page and carries the pharmacy's own settings, and dispatches once", async () => {
   const { call, ph, promo, dispatched, store } = await setup();
   const r = await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" });
   assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -56,11 +44,14 @@ test("start: the job names the real screen page with the pharmacy's device, and 
   assert.equal(r.body.status, "queued");
   assert.deepEqual(dispatched, [r.body.id]);
   const job = await store.get("videoJobs", r.body.id);
-  assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?device=DEVICE-9&promo=summer&orientation=portrait&capture=1");
+  assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?promo=summer&orientation=portrait&capture=1");
+  assert.deepEqual(job.campaign.store_location, { store_code: "VIC-MP-009", store_name: "Brighton Pharmacy", store_timezone: "Victoria" });
+  assert.equal(job.campaign.store_info.address_info.suburb, "Brighton");
+  assert.equal(job.campaign.store_info.opening_hours[0].open_time, "08:30:00");
   assert.equal(job.createdBy, "admin@example.com");
   // What the editor reads back never shows who asked or the page it loads.
   const got = await call("GET", `/api/admin/videos/${r.body.id}`);
-  assert.ok(!JSON.stringify(got.body).includes("DEVICE-9") && !JSON.stringify(got.body).includes("admin@example.com"));
+  assert.ok(!JSON.stringify(got.body).includes("Bay Street") && !JSON.stringify(got.body).includes("admin@example.com"));
 });
 
 test("one at a time: a second start is 429 until the first ends, or its lease runs out", async () => {
@@ -99,15 +90,17 @@ test("failures: a plain message from the renderer is shown as it is; anything el
   assert.deepEqual(await runVideoJob(b.id, { store, render: async () => assert.fail("rendered twice"), upload: async () => ({}) }), { skipped: true });
 });
 
-test("refused: no device, bad input, non-admin, not set up, dispatch failing", async () => {
+test("refused: a required field missing, bad input, non-admin, not set up, dispatch failing", async () => {
   const { call, ph, promo } = await setup();
-  await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: "" });
+  const details = (body) => call("PUT", `/api/admin/pharmacies/${ph.id}/details`, body);
+  await details({ suburb: "", hours: {} });
   const none = await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" });
   assert.equal(none.status, 409);
-  assert.match(none.body.error.message, /screen device ID in Settings/);
-  await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { device: "DEVICE-9" });
+  assert.equal(none.body.error.code, "details-missing");
+  assert.equal(none.body.error.message, "Add this pharmacy's suburb and opening hours in Settings first.");
+  assert.deepEqual(none.body.error.details, { missing: ["suburb", "hours"] });
+  await details({ suburb: "Brighton", hours: DETAILS.hours });
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "square" })).status, 400);
-  assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait", occasion: "halloween" })).status, 400);
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: "nope", promotionId: promo.id, orientation: "portrait" })).status, 404);
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" }, "v")).status, 403);
   assert.equal((await call("GET", "/api/admin/videos/abc", undefined, "v")).status, 403);
@@ -125,7 +118,7 @@ test("refused: no device, bad input, non-admin, not set up, dispatch failing", a
 
 test("file name: <pharmacy>-<promotion>-<orientation>-<seconds>s_android.mp4, lower case and hyphenated", () => {
   assert.equal(videoFileName({ pharmacy: "Beaumaris Pharmacy", promotion: "Sales Promos", orientation: "portrait", seconds: 10 }), "beaumaris-pharmacy-sales-promos-portrait-10s_android.mp4");
-  assert.equal(videoFileName({ pharmacy: "St. Kilda's  Chemist & Co", promotion: "Seasonal Valentine's Day", orientation: "landscape", seconds: 7.4 }), "st-kilda-s-chemist-and-co-seasonal-valentine-s-day-landscape-7s_android.mp4");
+  assert.equal(videoFileName({ pharmacy: "St. Kilda's  Chemist & Co", promotion: "Valentine's Day", orientation: "landscape", seconds: 7.4 }), "st-kilda-s-chemist-and-co-valentine-s-day-landscape-7s_android.mp4");
   assert.equal(videoFileName({ pharmacy: "Pharmacie Café", promotion: "Morning", orientation: "portrait", seconds: 11 }), "pharmacie-cafe-morning-portrait-11s_android.mp4");
 });
 
@@ -199,4 +192,60 @@ test("a Chromium that cannot start fails the job with a plain message and stops 
   const failed = (await call("GET", `/api/admin/videos/${job.id}`)).body;
   assert.match(failed.error, /headless browser could not start/);
   assert.match((await store.get("videoJobs", job.id)).errorDetail, /^Chromium could not start: Executable doesn't exist/);
+});
+
+// The shape loading @sparticuz/chromium really returns (an ES module's namespace: the class is its default export).
+const chromiumPackage = (over = {}) => ({
+  __esModule: true,
+  default: { executablePath: async () => "/tmp/chromium", args: ["--no-sandbox"] },
+  inflate: async () => "/tmp/al2023",
+  setupLambdaEnvironment: () => {},
+  ...over,
+});
+
+test("a cloud worker starts the Chromium package's default export: the package is an ES module, not the class itself", async () => {
+  const { cloudLaunch, chromiumOf } = require("../src/video/worker");
+  const launched = [];
+  const playwright = { chromium: { launch: async (o) => { launched.push(o); return { browser: true }; } } };
+  // As require() and import() return it: calling executablePath() on this namespace was the failure behind
+  // "this deployment's headless browser could not start" on every deployment.
+  const pkg = chromiumPackage();
+  assert.equal(typeof pkg.executablePath, "undefined");
+  assert.deepEqual(await cloudLaunch({ loadChromium: async () => pkg, loadPlaywright: () => playwright })(), { browser: true });
+  assert.deepEqual(launched, [{ executablePath: "/tmp/chromium", args: ["--no-sandbox"], headless: true }]);
+  // A CommonJS build (the class itself) and a doubly wrapped default are accepted too.
+  assert.equal(chromiumOf(pkg.default), pkg.default);
+  assert.equal(chromiumOf({ default: { default: pkg.default } }), pkg.default);
+  // Anything else says what was loaded, for the log and the job's errorDetail.
+  assert.throws(() => chromiumOf({ inflate() {} }), /loaded without executablePath\(\) \(exports: inflate\)/);
+});
+
+test("a cloud worker's Chromium that lacks a system library is started again with the package's own libraries", async () => {
+  const { cloudLaunch } = require("../src/video/worker");
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "ps-chromium-bin-"));
+  try {
+    fs.writeFileSync(path.join(bin, "al2023.tar.br"), "");
+    const missing = new Error("browserType.launch: Target page, context or browser has been closed\n/tmp/chromium: error while loading shared libraries: libnss3.so: cannot open shared object file: No such file or directory");
+    const calls = [];
+    let attempts = 0;
+    const playwright = { chromium: { launch: async () => { attempts += 1; if (attempts === 1) throw missing; return { browser: true }; } } };
+    const pkg = chromiumPackage({ inflate: async (f) => { calls.push(`inflate ${path.basename(f)}`); }, setupLambdaEnvironment: (dir) => { calls.push(`libraries ${dir}`); } });
+    assert.deepEqual(await cloudLaunch({ loadChromium: async () => pkg, loadPlaywright: () => playwright, binDir: () => bin, tmp: "/scratch" })(), { browser: true });
+    assert.equal(attempts, 2);
+    assert.deepEqual(calls, ["inflate al2023.tar.br", `libraries ${path.join("/scratch", "al2023", "lib")}`]);
+    // Still missing after that: the second failure is the job's reason. Any other failure is not retried.
+    attempts = 0;
+    const never = { chromium: { launch: async () => { attempts += 1; throw missing; } } };
+    await assert.rejects(cloudLaunch({ loadChromium: async () => pkg, loadPlaywright: () => never, binDir: () => bin })(), /libnss3/);
+    assert.equal(attempts, 2);
+    attempts = 0;
+    const other = { chromium: { launch: async () => { attempts += 1; throw new Error("Executable doesn't exist at /tmp/chromium"); } } };
+    await assert.rejects(cloudLaunch({ loadChromium: async () => pkg, loadPlaywright: () => other, binDir: () => bin })(), /Executable doesn't exist/);
+    assert.equal(attempts, 1);
+  } finally {
+    fs.rmSync(bin, { recursive: true, force: true });
+  }
 });

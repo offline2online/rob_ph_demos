@@ -277,7 +277,7 @@ export function wireBrandActions(root, { target, headers, canEdit = () => true }
       msg(box, "Saving the brand and looking for its logos…");
     } else if (act === "find") { body = { action: "find" }; msg(box, "Looking for the brand's logos on its own site and in public sources…"); }
     else if (act === "copy") { body = { action: "copy", from: { collection: btn.dataset.fromCollection, id: btn.dataset.fromId } }; msg(box, "Copying and checking the logos…"); }
-    else if (act === "remove") { body = { action: "remove" }; msg(box, "Removing the brand…"); }
+    else if (act === "remove") { body = { action: "remove" }; delete btn.dataset.armed; btn.lastChild.textContent = "Remove"; msg(box, "Removing the brand…"); }
     else return;
     btn.disabled = true;
     try {

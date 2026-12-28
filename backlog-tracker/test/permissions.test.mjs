@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import { SECTION_KEYS, effectiveLevels, storedLevel, roleLevels, setLevel, canView, canEdit, canAdmin, sectionForHash, firstAllowedSection, permissionCss, isAdminRole, PERMISSION_GROUPS, sectionForSettingsPage, SECTIONS, discoverNavSections, SECTION_HASH } from "../public/js/permissions.js";
 
-assert.deepStrictEqual(SECTION_KEYS, ["agent-board", "staff-kanban", "concepts", "whiteboard", "promote", "promote-leads", "prospects", "conversion-funnel", "license-manager", "support-inbox", "faq", "documentation", "settings", "user-management", "releases", "skills", "project-docs"]);
+assert.deepStrictEqual(SECTION_KEYS, ["agent-board", "staff-kanban", "concepts", "whiteboard", "promote", "promote-leads", "prospects", "conversion-funnel", "license-manager", "support-inbox", "question-bank", "faq", "documentation", "settings", "user-management", "releases", "skills", "project-docs"]);
 
 const engineer = { id: "e", name: "Engineer", permissions: { concepts: "none", faq: "view" } };
 const lv = effectiveLevels("editor", engineer);
@@ -51,6 +51,9 @@ assert.strictEqual(sectionForHash("#promote/license-manager"), "license-manager"
 assert.strictEqual(sectionForHash("#faq-article/x"), "faq");
 // Documentation (internal docs library): its own section, following the Help Centre's grant until set.
 assert.strictEqual(sectionForHash("#documentation"), "documentation");
+for (const h of ["#question-bank", "#question-bank/home-01", "#answer-engine", "#answer-engine/home-01?needs=you", "#support/answer-engine", "#support/question-bank"]) assert.strictEqual(sectionForHash(h), "question-bank", `${h} is the Answer Engine, not the Support Inbox`);
+assert.strictEqual(sectionForHash("#support/aidan"), "support-inbox");
+assert.strictEqual(SECTIONS.find((s) => s.key === "question-bank").label, "Answer Engine", "renamed, key kept");
 assert.strictEqual(sectionForHash("#doc/abc"), "documentation");
 assert.strictEqual(sectionForHash("#docs/abc"), "project-docs");
 assert.strictEqual(SECTION_HASH.documentation, "#documentation");

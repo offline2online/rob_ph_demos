@@ -172,7 +172,7 @@ Google OAuth client's authorised redirect URIs in Google Cloud Console.
 | `migrateOrphanItems` / `ensureGeneralProjectDoc` ran inside `renderNow()` on every client — 100 tabs each issuing the same repair write. | Admin tabs only. |
 | Console comments were attributed to the literal `"viewer"`. | The signed-in email. |
 
-### Firestore rules (`firestore.rules`) — all covered by `test/firestore-rules.test.js` (131 checks)
+### Firestore rules (`firestore.rules`) — all covered by `test/firestore-rules.test.js` (786 checks)
 
 | Problem | Fix |
 |---|---|
@@ -193,6 +193,18 @@ plain rename in production. It was caught by a probe against the emulator,
 the guards were collapsed into a single `MapDiff.affectedKeys()` check, and
 the suite now seeds a fully populated project and asserts an editor can
 rename it. Keep that case when adding rules.
+
+The same limit stopped admins on `backlogItems` (26 Dec 2026): on a ticket
+carrying every optional field, an admin's archive, edit, comment, approve
+and fail, and a routed approver's approve, were all over it and refused as
+"Missing or insufficient permissions". Filing a full ticket was refused too.
+A function call, or an argument handed to a function, is evaluated again at
+every use; only `let` evaluates once. The item rules and the `projects`
+update rule now bind the incoming data, the changed keys and the caller's
+standing (one read of their `consoleUsers` row) with `let`. The suite seeds
+a full ticket and a full project, and repeats each allowed write with the
+rules padded by 150 expressions, so a rule that uses up the headroom fails
+the build. If it does, make the rule cheaper; don't lower the 150.
 
 ### Cloud Functions (`functions/mcp-server.js`, `functions/index.js`) — `test/mcp-server.test.js` (114), `test/mcp-client.test.mjs` (22), `test/routine-binding-trigger.test.js` (8)
 

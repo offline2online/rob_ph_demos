@@ -398,6 +398,9 @@ export function mountDashboard(ctx) {
         tip: (iv.flagged ? `<p class="dash-tip-empty dash-tip-wide">${esc(ingestFailureText(iv))}</p>` : "")
           + (iv.known ? `<p class="dash-tip-empty dash-tip-wide">Updated ${esc(fmtUpdated(iv.updatedAt))}</p>` : "")
           + (k.hasData ? "" : `<p class="dash-tip-empty dash-tip-wide">No website data for yesterday yet.</p>`)
+          + `<div class="dash-tip-col" data-dash-ai><p class="dash-tip-title">AI agent requests, last 7 days</p>${k.aiRequests == null
+            ? `<p class="dash-tip-empty">${(s.data.ingest && s.data.ingest.sources && s.data.ingest.sources["ai-agents"]) ? "None" : "Not set up yet"}</p>`
+            : `<span class="dash-tip-row"><span>Requests from AI agents and crawlers</span><b>${fmtCount(k.aiRequests)}${k.aiPrev == null || k.aiRequests === k.aiPrev ? "" : ` <span class="dash-tip-change">${k.aiRequests > k.aiPrev ? "+" : "−"}${fmtCount(Math.abs(k.aiRequests - k.aiPrev))}</span>`}</b></span><p class="dash-tip-meta">Not people: not in Visitors.</p>`}</div>`
           + `<div class="dash-tip-col"><p class="dash-tip-title">Funnel, last 7 days</p><ol class="dash-tip-list">${steps.join("")}</ol>`
           + `<p class="dash-tip-meta">${k.oppsFrom === "ace" ? "Opportunities: ACE opportunities created." : "Opportunities: website leads now at Demo or beyond."}</p></div>`
           + `<div class="dash-tip-col"><p class="dash-tip-title">Industries by visitors, change on the week before</p>${tipList(rankRows(k.industries), "No industry page visits.")}</div>`

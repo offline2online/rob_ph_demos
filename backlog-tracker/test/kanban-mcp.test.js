@@ -110,8 +110,8 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
 
   await test("the twenty kanban_* tools are registered, reads as board.read", async () => {
     const t = mcp.__test.TOOLS.filter((x) => x.name.startsWith("kanban_"));
-    assert.deepStrictEqual(t.map((x) => x.name).sort(), ["kanban_assign_task", "kanban_attach_file", "kanban_attach_uploaded", "kanban_capture_screenshot", "kanban_capture_screenshots", "kanban_check_criteria", "kanban_comment", "kanban_create_contract_ticket", "kanban_create_task", "kanban_create_tasks", "kanban_create_upload_url", "kanban_delete_comment", "kanban_edit_comment", "kanban_flag_task", "kanban_get_staff_names", "kanban_get_task", "kanban_list_notifications", "kanban_list_people", "kanban_list_tasks", "kanban_mark_notifications_read", "kanban_move_task", "kanban_my_work", "kanban_release_report", "kanban_remove_attachment", "kanban_search_tickets", "kanban_send_to_my_agents", "kanban_set_staff_pronunciation", "kanban_update_task"]);
-    for (const x of t) assert.strictEqual(x.scope, /^kanban_(list_(?!notif)|list_notifications|get|search|release|my_work)/.test(x.name) ? "board.read" : "board.write", x.name);
+    assert.deepStrictEqual(t.map((x) => x.name).sort(), ["kanban_active_context", "kanban_assign_task", "kanban_attach_file", "kanban_attach_uploaded", "kanban_capture_screenshot", "kanban_capture_screenshots", "kanban_check_criteria", "kanban_comment", "kanban_create_contract_ticket", "kanban_create_task", "kanban_create_tasks", "kanban_create_upload_url", "kanban_delete_comment", "kanban_edit_comment", "kanban_flag_task", "kanban_get_staff_names", "kanban_get_task", "kanban_list_notifications", "kanban_list_people", "kanban_list_tasks", "kanban_mark_notifications_read", "kanban_move_task", "kanban_my_work", "kanban_release_report", "kanban_remove_attachment", "kanban_search_tickets", "kanban_send_to_my_agents", "kanban_set_staff_pronunciation", "kanban_update_task"]);
+    for (const x of t) assert.strictEqual(x.scope, /^kanban_(list_(?!notif)|list_notifications|get|search|release|my_work|active_context)/.test(x.name) ? "board.read" : "board.write", x.name);
   });
 
   await test("every kanban_* tool description carries KANBAN_SCOPE, and the backlog side says its half", async () => {
@@ -289,6 +289,23 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     assert.ok(n.isError); assert.match(n.text, /isn't a member/);
     await tool(sam, "kanban_flag_task", { key: "PH-3", flagged: true });
     assert.strictEqual(task("PH-3").flagged, true);
+  });
+
+  await test("estimates and time logged keep minutes: 10m, 45 min, 1h 30m, 1.5h, 0.25 (not 0h)", async () => {
+    for (const [estimate, shown] of [["10m", "10m"], ["45 min", "45m"], ["1h 30m", "1h 30m"], ["1.5h", "1h 30m"], [0.25, "15m"], [0.17, "10m"]]) {
+      const u = await tool(sam, "kanban_update_task", { key: "PH-3", estimate });
+      assert.ok(!u.isError, u.text);
+      const g = (await tool(sam, "kanban_get_task", { key: "PH-3" })).json;
+      assert.strictEqual(g.estimate, shown, String(estimate));
+    }
+    await tool(sam, "kanban_update_task", { key: "PH-3", estimate: "20m", logged: "15m" });
+    const g = (await tool(sam, "kanban_get_task", { key: "PH-3" })).json;
+    assert.strictEqual(g.logged, "15m"); assert.strictEqual(g.remaining, "5m");
+    assert.strictEqual(Math.round(task("PH-3").estimate * 60), 20);
+    const made = await tool(sam, "kanban_create_tasks", { tasks: [{ title: "Five-minute fix", estimate: "5m" }] });
+    assert.ok(!made.isError, made.text);
+    await tool(sam, "kanban_update_task", { key: "PH-3", estimate: "3h", logged: "2h" });
+    assert.strictEqual((await tool(sam, "kanban_get_task", { key: "PH-3" })).json.estimate, "3h");
   });
 
   await test("acceptance criteria: 5 on create, returned by kanban_get_task, counted in the list and on the card", async () => {
@@ -780,6 +797,89 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     const done = await tool(sam, "kanban_list_tasks", { status: "done" });
     assert.ok(done.json.tasks.some((t) => t.key === made.json.key));
   });
+  // ── Cross-board dependencies (yrjTyVBTfy09asCsoxqN) ────────────────────
+  await test("cross-board: a Kanban ticket blocked by an Agent Board ticket is locked until it is live, then unlocks and tells the assignee", async () => {
+    const AG = "D6vfWEpZiFLuXnqZ5ejK";
+    env.store.col("backlogItems").set(AG, { title: "PH Website: WordPress MCP for board sessions", status: "backlog", projectId: "p-web" });
+    const bad = await tool(sam, "kanban_create_task", { title: "Rob's setup step", links: [{ type: "is blocked by", key: "Zz0000000000000000zZ" }] });
+    assert.ok(bad.isError && /no such Agent Board ticket/.test(bad.text), bad.text);
+    const k = (await tool(sam, "kanban_create_task", { title: "Rob's setup step", assignee: ROB, links: [{ type: "is blocked by", key: AG }, { type: "relates to", key: AG }] })).json.key;
+    assert.deepStrictEqual(task(k).links, [{ type: "is blocked by", key: AG }], "an agent id is kept as typed, and only on blocks / is blocked by");
+    // The server mirrors the agent side (functions/kanban-deps.js trigger).
+    const deps = require("../functions/kanban-deps");
+    const ev = (col, id, before, after, n) => ({ id: `ev-${n}`, params: col === "kanbanTasks" ? { key: id } : { itemId: id }, data: { before: { exists: !!before, data: () => before }, after: { exists: !!after, data: () => after } } });
+    await deps.taskWritten(ev("kanbanTasks", k, null, task(k), 1));
+    assert.deepStrictEqual(env.store.col("backlogItems").get(AG).kanbanBlocks, [k], "the agent ticket says it blocks the Kanban ticket");
+    const lock = env.store.col("kanbanLocks").get(k);
+    assert.ok(lock && lock.locked, JSON.stringify(lock));
+    assert.deepStrictEqual(lock.waitingOn.map((r) => [r.board, r.key, r.column]), [["agent", AG, "Backlog"]]);
+    const g = await tool(sam, "kanban_get_task", { key: k });
+    assert.strictEqual(g.json.locked, true);
+    assert.deepStrictEqual(g.json.dependencies.map((d) => [d.direction, d.board, d.key, d.column, d.delivered]), [["is blocked by", "agent", AG, "Backlog", false]]);
+    const refused = await tool(sam, "kanban_move_task", { key: k, status: "in-progress" });
+    assert.ok(refused.isError && refused.text.includes(AG) && /locked/.test(refused.text), refused.text);
+    assert.ok((await tool(sam, "kanban_move_task", { key: k, status: "done", resolution: "completed" })).isError, "nor straight to Completed");
+    assert.ok(!(await tool(sam, "kanban_move_task", { key: k, status: "ready-for-dev" })).isError, "Ready for Dev is allowed");
+    // The agent ticket goes live: the lock lifts and the assignee is told.
+    const before = env.store.col("backlogItems").get(AG);
+    const after = Object.assign({}, before, { status: "published-live", mergeCommit: "abc" });
+    env.store.col("backlogItems").set(AG, after);
+    await deps.agentWritten(ev("backlogItems", AG, before, after, 2));
+    assert.strictEqual(env.store.col("kanbanLocks").get(k).locked, false);
+    const note = [...env.store.col("kanbanNotifications").values()].find((x) => x.kind === "unlocked" && x.taskKey === k);
+    assert.ok(note && note.to === ROB && note.text === `${k} is ready to start: its blocker is live`, JSON.stringify(note));
+    const moved = await tool(sam, "kanban_move_task", { key: k, status: "in-progress" });
+    assert.ok(!moved.isError, moved.text);
+  });
+  await test("cross-board: an agent ticket can build after a Kanban ticket; both sides show it", async () => {
+    const AG = "Ag0000000000000000x1";
+    env.store.col("backlogItems").set(AG, { title: "Agent work after the Kanban step", status: "backlog", projectId: "p-web", ownerEmail: SAM });
+    const k = (await tool(sam, "kanban_create_task", { title: "Kanban blocker" })).json.key;
+    const deps = require("../functions/kanban-deps");
+    const before = env.store.col("backlogItems").get(AG);
+    const after = Object.assign({}, before, { dependsOnItemIds: [k] });
+    env.store.col("backlogItems").set(AG, after);
+    await deps.agentWritten({ id: "ev-3", params: { itemId: AG }, data: { before: { exists: true, data: () => before }, after: { exists: true, data: () => after } } });
+    assert.ok(task(k).links.some((l) => l.type === "blocks" && l.key === AG), JSON.stringify(task(k).links));
+    const gi = await tool(sam, "get_backlog_item", { itemId: AG });
+    assert.deepStrictEqual(gi.json.dependsOn.map((d) => [d.id, d.board, d.column, d.delivered]), [[k, "kanban", "Backlog", false]]);
+    assert.strictEqual(gi.json.locked, true);
+    const bo = require("../functions/build-order");
+    const plan = bo.planBuildOrder([{ id: AG, title: "x", dependsOnItemIds: [k] }], { depsById: { [k]: bo.kanbanDependency(k, task(k)) } });
+    assert.strictEqual(plan.held.length, 1, "held from build while the Kanban ticket is open");
+    await tool(sam, "kanban_move_task", { key: k, status: "done", resolution: "completed" });
+    const plan2 = bo.planBuildOrder([{ id: AG, title: "x", dependsOnItemIds: [k] }], { depsById: { [k]: bo.kanbanDependency(k, task(k)) } });
+    assert.strictEqual(plan2.fire.length, 1, "released once it is Completed");
+    assert.strictEqual((await tool(sam, "get_backlog_item", { itemId: AG })).json.locked, false);
+  });
+  await test("cross-board: Kanban links on the same board lock too; withdrawing a blocker unlocks", async () => {
+    const a = (await tool(sam, "kanban_create_task", { title: "Waits" })).json.key;
+    const b = (await tool(sam, "kanban_create_task", { title: "Blocker" })).json.key;
+    await tool(sam, "kanban_update_task", { key: a, links: [{ type: "is blocked by", key: b }] });
+    const r = await tool(sam, "kanban_move_task", { key: a, status: "in-progress" });
+    assert.ok(r.isError && r.text.includes(b), r.text);
+    await tool(sam, "kanban_move_task", { key: b, status: "done", resolution: "withdrawn" });
+    assert.ok(!(await tool(sam, "kanban_move_task", { key: a, status: "in-progress" })).isError);
+  });
+  await test("cross-board: a locked parent is not rolled up to Ready for Testing when its children are done", async () => {
+    const parent = (await tool(sam, "kanban_create_task", { title: "Locked parent" })).json.key;
+    const blocker = (await tool(sam, "kanban_create_task", { title: "Open blocker" })).json.key;
+    const child = (await tool(sam, "kanban_create_task", { title: "Only child", epic: parent })).json.key;
+    await tool(sam, "kanban_update_task", { key: parent, links: [{ type: "is blocked by", key: blocker }] });
+    assert.ok((await tool(sam, "kanban_move_task", { key: parent, status: "ready-for-testing" })).isError, "the direct move is refused");
+    const done = await tool(sam, "kanban_move_task", { key: child, status: "done", resolution: "completed" });
+    assert.ok(!done.isError, done.text);
+    assert.strictEqual(done.json.parentsMovedToTesting, undefined);
+    assert.deepStrictEqual(done.json.parentsLocked, [parent]);
+    assert.strictEqual(task(parent).status, "backlog", "the roll-up leaves a locked parent where it is");
+    assert.ok(activity(parent).some((l) => /locked until its blocker is delivered/.test(l)), JSON.stringify(activity(parent)));
+    // Once the blocker is delivered, the next roll-up moves it.
+    await tool(sam, "kanban_move_task", { key: blocker, status: "done", resolution: "completed" });
+    const again = await tool(sam, "kanban_move_task", { key: child, status: "in-progress" });
+    assert.ok(!again.isError, again.text);
+    const redone = await tool(sam, "kanban_move_task", { key: child, status: "done", resolution: "completed" });
+    assert.deepStrictEqual(redone.json.parentsMovedToTesting, [parent]);
+  });
   await test("TC-39 links are stored on both tickets with the reverse type; removing from either side removes both", async () => {
     const a = (await tool(sam, "kanban_create_task", { title: "Link A" })).json.key;
     const b = (await tool(sam, "kanban_create_task", { title: "Link B" })).json.key;
@@ -792,7 +892,7 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     const reads = () => env.store.reads.get("kanbanTasks") || 0;
     const before = reads();
     const gb = await tool(sam, "kanban_get_task", { key: b });
-    assert.strictEqual(reads() - before, 1, "kanban_get_task reads one ticket, not the collection");
+    assert.ok(reads() - before <= 2, "kanban_get_task reads the ticket and the one it is blocked by, not the collection");
     assert.ok(gb.json.links.some((l) => l.type === "is blocked by" && l.key === a), JSON.stringify(gb.json.links));
     assert.ok(gb.json.links.some((l) => l.type === "relates to" && l.key === c));
     // removing from the other side removes both
@@ -1490,6 +1590,11 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     assert.ok(l.json.notifications.every((n) => n.id !== "other"));
     assert.strictEqual(l.json.notifications[0].read, false, "unread first");
     assert.match(l.json.notifications[0].message, /Lê Quang Huy commented on PH-1 Sweep/);
+    // The Answer Engine's review ticket is written by the server under its stored id.
+    col.set("ae", { to: SAM, from: "question-bank", taskKey: "PH-1", taskTitle: "Held", kind: "assigned", read: false, at: new Date(Date.UTC(2026, 9, 30)) });
+    const held = (await tool1(sam, "kanban_list_notifications", { limit: 1 })).json.notifications[0];
+    assert.strictEqual(held.fromName, "Answer Engine"); assert.match(held.message, /^Answer Engine assigned/);
+    col.delete("ae");
     const u = await tool1(sam, "kanban_list_notifications", { unread_only: true, limit: 5 });
     assert.ok(u.json.notifications.length <= 5 && u.json.notifications.every((n) => !n.read));
     const some = await tool1(sam, "kanban_mark_notifications_read", { ids: ["n0", "other"] });
@@ -1831,6 +1936,138 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     assert.strictEqual(s.json.unreadNotifications, 1);
     const v = await tool(kit, "kanban_my_work", {});
     assert.ok(!v.isError); assert.strictEqual(v.json.open, 0);
+  });
+
+  // ── The agent context (KB-CTX, functions/kanban-context.js) ──────────────
+  const { FieldValue } = require("firebase-admin/firestore");
+  const kanbanContext = require("../functions/kanban-context.js");
+  const ticketContext = require("../functions/ticket-context.js");
+  const stateOf = (path) => env.store.col(`${path}/context`).get("state");
+  const historyOf = (path) => [...env.store.col(`${path}/contextHistory`).values()];
+  const comments = (key) => [...env.store.col(`kanbanTasks/${key}/comments`).values()];
+  const rob = await connect(ROB);
+  // The trigger a status change fires.
+  const moved = async (token, key, args) => {
+    const before = Object.assign({}, task(key));
+    const r = await tool(token, "kanban_move_task", { key, ...args });
+    assert.ok(!r.isError, r.text);
+    return kanbanContext.taskWritten(env.db, FieldValue, key, before, task(key));
+  };
+  await test("context: the three ticket context tools take a PH key, and history is kept in order", async () => {
+    const key = (await tool(sam, "kanban_create_task", { title: "Plan the pop-up", description: "Find a venue.", assignee: "me" })).json.key;
+    assert.strictEqual((await tool(kit, "get_ticket_context", { itemId: key })).json.currentState, null);
+    const first = (await tool(sam, "set_ticket_state", { itemId: key.toLowerCase(), currentState: "Venue: two options" })).json;
+    assert.strictEqual(first.itemId, key);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.ok((await tool(sam, "set_ticket_state", { itemId: key, currentState: "Venue: the mill", expectedUpdatedAt: first.updatedAt })).json.saved);
+    assert.match((await tool(sam, "set_ticket_state", { itemId: key, currentState: "x", expectedUpdatedAt: first.updatedAt })).text, /Read it again/);
+    await Promise.all(["one", "two"].map((text) => tool1(sam, "append_ticket_context", { itemId: key, text })));
+    const r = (await tool(kit, "get_ticket_context", { itemId: key, history: true })).json;
+    assert.deepStrictEqual([r.title, r.closed, r.currentState], ["Plan the pop-up", false, "Venue: the mill"]);
+    assert.strictEqual(r.history[0].text, "Venue: two options", "the version it replaced");
+    assert.deepStrictEqual(r.history.map((h) => h.text).sort(), ["Venue: two options", "one", "two"]);
+    await tool(kit, "set_ticket_state", { itemId: key, currentState: "x" });
+    assert.strictEqual(stateOf(`kanbanTasks/${key}`).current, "Venue: the mill", "a viewer cannot write");
+    assert.match((await tool(sam, "get_ticket_context", { itemId: "PH-99999" })).text, /No ticket with id PH-99999/);
+    assert.strictEqual(env.store.col(`backlogItems/${key}/context`).size, 0, "never under the Agent Board's collection");
+  });
+  await test("context: a long comment from an agent is two lines on the ticket and whole in the file; edits too; mentions still notify", async () => {
+    const key = (await tool(sam, "kanban_create_task", { title: "Print the signs" })).json.key;
+    const long = `The signs are ready for the window. ${"Each one was measured twice against the frame. ".repeat(120)}`.trim();
+    assert.ok(long.length > 4000);
+    const r = (await tool(sam, "kanban_comment", { key, text: long, mention: [HUY] })).json;
+    assert.strictEqual(r.shortened, true);
+    const c = comments(key)[0];
+    assert.ok(c.text.length <= 160 && c.text.split("\n").length <= 2 && c.text.startsWith("The signs are ready for the window."), c.text);
+    assert.strictEqual(c.html, `<p>${c.text.replace("\n", "<br>")}</p>`);
+    assert.deepStrictEqual([c.via, c.mentions], ["mcp", [HUY]]);
+    assert.deepStrictEqual(historyOf(`kanbanTasks/${key}`).map((h) => [h.text, h.author]), [[long, SAM]], "the full text, once");
+    const seen = (await tool(kit, "kanban_get_task", { key })).json;
+    assert.strictEqual(seen.comments[0].shortened, true);
+    assert.ok(seen.standing.length >= 1 && seen.standing.length <= 2);
+    // Markup is measured as the words it shows, and kept whole in the file.
+    const html = `<p>Boxes packed.</p><ul>${"<li>Another box checked and closed</li>".repeat(12)}</ul>`;
+    await tool(sam, "kanban_edit_comment", { key, commentId: seen.comments[0].id, text: html });
+    assert.doesNotMatch(comments(key)[0].text, /<|&lt;/);
+    assert.ok(comments(key)[0].text.length <= 160);
+    assert.ok(historyOf(`kanbanTasks/${key}`).some((h) => h.text === html));
+    await tool(sam, "kanban_edit_comment", { key, commentId: seen.comments[0].id, text: "Done." });
+    assert.strictEqual(comments(key)[0].text, "Done."); assert.ok(!comments(key)[0].contextId);
+    // Straight to Firestore: only the automation account is an agent there. A person's, typed or dictated, is never touched.
+    const col = env.store.col(`kanbanTasks/${key}/comments`);
+    const BOT = "board-automation@backlog-tracker-e4ed2.firebaseapp.com";
+    for (const [id, x] of [["typed", { author: SAM }], ["spoken", { author: SAM, via: "voice" }], ["bot", { author: BOT }]]) {
+      col.set(id, { ...x, text: long, html: `<p>${long}</p>`, at: new Date() });
+      await kanbanContext.commentCreated(env.db, key, id, col.get(id));
+    }
+    assert.deepStrictEqual([col.get("typed").text, col.get("spoken").text], [long, long]);
+    assert.ok(col.get("bot").text.length <= 160 && col.get("bot").contextId);
+    assert.strictEqual(col.get("bot").author, BOT);
+  });
+  await test("active context: In Progress first, then Ready for Dev, never Backlog; your own only, unless you are an admin", async () => {
+    const ID = "ivy@ph.example"; member(ID, "editor", "Ivy");
+    const ivy = await connect(ID);
+    const make = async (title, status) => { const k = (await tool(ivy, "kanban_create_task", { title, description: `About ${title}`, assignee: "me" })).json.key; if (status) await tool(ivy, "kanban_move_task", { key: k, status }); return k; };
+    const backlog = await make("Later"), ready = await make("Next", "ready-for-dev"), doing = await make("Now", "in-progress");
+    await tool(ivy, "set_ticket_state", { itemId: doing, currentState: "Half done" });
+    const r = (await tool(ivy, "kanban_active_context", {})).json;
+    assert.deepStrictEqual(r.active.map((t) => [t.key, t.column, t.currentState]), [[doing, "In Progress", "Half done"], [ready, "Ready for Dev", null]]);
+    assert.strictEqual(r.active[1].description, "About Next");
+    await tool(ivy, "kanban_move_task", { key: backlog, status: "in-progress" });
+    assert.deepStrictEqual((await tool(ivy, "kanban_active_context", { assignee: "me" })).json.active.map((t) => t.status), ["in-progress", "in-progress", "ready-for-dev"]);
+    const no = await tool(sam, "kanban_active_context", { assignee: ID });
+    assert.ok(no.isError); assert.match(no.text, /your own active context only/); assert.ok(!no.text.includes(doing));
+    assert.strictEqual((await tool(rob, "kanban_active_context", { assignee: ID })).json.tickets, 3);
+    assert.match((await tool(rob, "kanban_active_context", { assignee: "nobody@ph.example" })).text, /not a member/);
+    // Too much for one answer: every ticket is still listed, and says where the rest is.
+    for (const k of [doing, ready]) await tool(ivy, "set_ticket_state", { itemId: k, currentState: "z".repeat(50000) });
+    const big = (await tool(ivy, "kanban_active_context", {})).json;
+    assert.strictEqual(big.active.length, 3);
+    assert.ok(big.active.reduce((n, t) => n + (t.currentState || "").length, 0) <= kanbanContext.ACTIVE_CHARS);
+    assert.ok(big.active.some((t) => /get_ticket_context, itemId PH-/.test(t.cut || "")));
+  });
+  await test("context: completing writes the final summary and closes the file; reopening opens it; closing again does not nest", async () => {
+    const key = (await tool(sam, "kanban_create_task", { title: "Book the van", description: "For Friday.", assignee: "me", acceptanceCriteria: ["Van booked"] })).json.key;
+    await tool(sam, "set_ticket_state", { itemId: key, currentState: "Called two firms." });
+    assert.strictEqual(await moved(sam, key, { status: "done", resolution: "completed" }), "closed");
+    const s = stateOf(`kanbanTasks/${key}`);
+    assert.strictEqual(s.closed, true);
+    for (const want of [`# Final summary`, `**${key} Book the van** was completed on`, "For Friday.", "- [ ] Van booked", "Called two firms."]) assert.ok(s.current.includes(want), want);
+    for (const [name, args] of [["set_ticket_state", { currentState: "x" }], ["append_ticket_context", { text: "x" }]]) assert.match((await tool(sam, name, { itemId: key, ...args })).text, /ticket is closed/);
+    assert.strictEqual(await moved(sam, key, { status: "in-progress" }), "reopened");
+    assert.strictEqual((await tool(sam, "get_ticket_context", { itemId: key })).json.closed, false);
+    assert.strictEqual(await moved(sam, key, { status: "done", resolution: "withdrawn" }), "closed");
+    const again = stateOf(`kanbanTasks/${key}`).current;
+    assert.match(again, /was withdrawn on/);
+    assert.strictEqual(again.split("# Final summary").length, 2, "one summary, not one inside the other");
+    assert.ok(again.includes("Called two firms."), "the working state is still there");
+    // A late event never closes a ticket that has been reopened since.
+    await moved(sam, key, { status: "in-progress" });
+    assert.strictEqual(await kanbanContext.taskWritten(env.db, FieldValue, key, { status: "in-progress" }, { status: "done" }), null);
+    assert.strictEqual(stateOf(`kanbanTasks/${key}`).closed, false);
+  });
+  await test("context: sent to agents, each agent ticket starts from the current state; live, its summary comes back once", async () => {
+    env.store.col("projects").set("ctxProj", { name: "Ctx Proj" });
+    const key = (await tool(sam, "kanban_create_task", { title: "Tablet view", description: "It wraps.", assignee: "me", project: "ctxProj" })).json.key;
+    await tool(sam, "set_ticket_state", { itemId: key, currentState: "Decided: two columns." });
+    const r = await tool(sam, "kanban_send_to_my_agents", { key, dryRun: false });
+    assert.ok(!r.isError, r.text);
+    const id = r.json.created[0].id, path = `backlogItems/${id}`;
+    const seeded = stateOf(path);
+    assert.match(seeded.current, new RegExp(`^_Started from Staff Kanban ticket \\[${key} Tablet view\\]`));
+    assert.ok(seeded.current.endsWith("Decided: two columns.")); assert.strictEqual(seeded.updatedBy, SAM);
+    assert.ok(historyOf(`kanbanTasks/${key}`).some((h) => h.text.includes(`#item-${id}`)), "the staff ticket links back");
+    const items = env.store.col("backlogItems");
+    const live = async (itemId) => { const before = Object.assign({}, items.get(itemId)); items.set(itemId, { ...before, status: "published-live", mergeCommit: "m", testSummary: "Two columns on a tablet." }); await ticketContext.onTicketWritten(env.db, FieldValue, itemId, before, items.get(itemId)); };
+    await live(id);
+    const back = () => historyOf(`kanbanTasks/${key}`).filter((h) => /went live/.test(h.text));
+    assert.strictEqual(back().length, 1); assert.match(back()[0].text, /Two columns on a tablet\./);
+    assert.strictEqual(stateOf(`kanbanTasks/${key}`).current, "Decided: two columns.", "the current state is its agents' to write");
+    assert.strictEqual(await kanbanContext.agentWentLive(env.db, id, items.get(id)), null, "never added twice");
+    // A ticket that only claims the link adds nothing.
+    items.set("forged", { title: "Forged", desc: "d", projectId: "ctxProj", status: "backlog", kanbanKey: key, notes: [] });
+    await live("forged");
+    assert.strictEqual(back().length, 1);
   });
 
   // ── Send to Agent (KB-AGENT-1, functions/kanban-agent.js) ────────────────

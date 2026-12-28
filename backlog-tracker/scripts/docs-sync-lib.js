@@ -42,9 +42,13 @@ const DOCS = [
 // The caps firestore.rules enforces on a person's write (the automation's
 // service account bypasses them, so they are checked here): a projectDocs
 // contentMd (`contentMd.size() <= 20000`) and a docs/{requirements|readme}
-// contentMd (`<= 800000`). test/docs-sync.test.js compares both with the rules.
+// contentMd (`<= 1000000`). test/docs-sync.test.js compares both with the rules.
+// CORE_DOC_CAP is checked in UTF-8 BYTES here (rules can only count characters):
+// each of these is one Firestore document, which holds 1,048,576 bytes at most,
+// so this is about as high as it can go. Past it the file itself has to get
+// smaller, or the board copy has to span several documents.
 const MIRROR_CAP = 20000;
-const CORE_DOC_CAP = 800000;
+const CORE_DOC_CAP = 1000000;
 const MAX_SYNC_ATTEMPTS = 5;
 
 function docCandidates(folder, name) {
@@ -439,7 +443,8 @@ async function syncProjectDocs(project, mergeCommit, io) {
   try {
     for (const d of core.found) {
       try {
-        if (d.content.length > CORE_DOC_CAP) throw new Error(`${d.content.length} chars, over the ${CORE_DOC_CAP} the board allows — split it with sourceSlices`);
+        const bytes = Buffer.byteLength(d.content, "utf8");
+        if (bytes > CORE_DOC_CAP) throw new Error(`${bytes} bytes, over the ${CORE_DOC_CAP} the board allows — move sections of it into another file`);
         const sourceCommit = io.lastCommitFor(d.path) || mergeCommit;
         const have = await io.getDoc(d.kind);
         const inStep = have && have.contentMd === d.content && have.sourcePath === d.path && have.sourceCommit === sourceCommit;

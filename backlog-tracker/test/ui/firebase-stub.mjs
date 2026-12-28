@@ -22,9 +22,11 @@ const Timestamp = globalThis.__fbStubTimestamp ||= class Timestamp {
 const SERVER_TS = { $sentinel: "serverTimestamp" };
 const DELETE = { $sentinel: "deleteField" };
 
-const isObj = (v) => v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Timestamp);
+const isObj = (v) => v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Timestamp) && !(v instanceof Date);
 const clone = (v) => {
   if (v instanceof Timestamp) return v;
+  // A JS Date is stored as a Timestamp, as Firestore does (scheduled builds write one).
+  if (v instanceof Date) return new Timestamp(v.getTime());
   if (Array.isArray(v)) return v.map(clone);
   if (isObj(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clone(x)]));
   return v;
@@ -40,6 +42,7 @@ const revive = (v) => {
 // What a write looks like in the recorded log: sentinels as readable markers.
 const describe = (v) => {
   if (v instanceof Timestamp) return { $ts: v.ms };
+  if (v instanceof Date) return { $ts: v.getTime() };
   if (Array.isArray(v)) return v.map(describe);
   if (isObj(v)) {
     if (v.$sentinel === "serverTimestamp") return "$serverTimestamp";
@@ -110,7 +113,14 @@ class Backend {
       col.set(ref.id, next);
     } else throw new Error(`firebase-stub: unknown write ${op}`);
   }
+  // window.__FB_FAIL = { path: "<prefix>", code } refuses, as firestore.rules would, any commit that
+  // writes a path starting with it; { hang: true } leaves the server silent until release() is called.
+  refuse(writes) {
+    const f = globalThis.__FB_FAIL;
+    if (f && !f.hang && writes.some((w) => w.ref.path.startsWith(f.path || ""))) throw Object.assign(new Error(`firebase-stub: refused ${f.path}`), { code: f.code || "permission-denied" });
+  }
   commit(writes) {
+    this.refuse(writes);
     this.commitTime = new Timestamp(this.now += 1000);
     try {
       for (const w of writes) {
@@ -161,6 +171,8 @@ function run(q) {
       if (c.op === "==") rows = rows.filter((r) => same(r.data[c.field], c.value));
       else if (c.op === "!=") rows = rows.filter((r) => r.data[c.field] !== undefined && !same(r.data[c.field], c.value));
       else if (c.op === "array-contains") rows = rows.filter((r) => Array.isArray(r.data[c.field]) && r.data[c.field].some((x) => same(x, c.value)));
+      // Ranges (a title prefix, Search & AI visibility's work list): only documents that have the field.
+      else if (c.op === ">" || c.op === "<" || c.op === ">=" || c.op === "<=") rows = rows.filter((r) => { if (r.data[c.field] === undefined) return false; const k = cmp(r.data[c.field], c.value); return c.op === ">" ? k > 0 : c.op === "<" ? k < 0 : c.op === ">=" ? k >= 0 : k <= 0; });
       else throw new Error(`firebase-stub: where operator ${c.op} not implemented`);
     }
   }
@@ -249,6 +261,8 @@ export function writeBatch() {
     commit: async () => { backend().commit(pending); await roundTrip(); },
   };
 }
+// { hang: true } (see refuse): waits here until the test calls release().
+const held = () => (globalThis.__FB_FAIL && globalThis.__FB_FAIL.hang ? new Promise((ok) => { globalThis.__FB_FAIL.release = ok; }) : null);
 // Transactions: reads see the committed state; writes commit together.
 export async function runTransaction(_db, fn) {
   const pending = [];
@@ -260,6 +274,7 @@ export async function runTransaction(_db, fn) {
   };
   const out = await fn(tx);
   await roundTrip();
+  await held();
   backend().commit(pending);
   return out;
 }
@@ -317,7 +332,14 @@ export async function getDownloadURL(r) {
   if (!u) throw new Error(`firebase-stub: no upload at ${r.path}`);
   return u.url;
 }
-export async function deleteObject(r) { const b = backend(); (b.uploads ||= {}); delete b.uploads[r.path]; (b.deleted ||= []).push(r.path); }
+export async function deleteObject(r) {
+  const b = backend();
+  await roundTrip();
+  await held();
+  const f = globalThis.__FB_FAIL;
+  if (f && !f.hang && r.path.startsWith(f.path || "")) throw Object.assign(new Error(`firebase-stub: refused ${r.path}`), { code: "storage/unauthorized" });
+  (b.uploads ||= {}); delete b.uploads[r.path]; (b.deleted ||= []).push(r.path);
+}
 // Listing a folder: the uploads under that path, as items with a name and metadata.
 export async function listAll(r) {
   const prefix = `${r.path}/`;

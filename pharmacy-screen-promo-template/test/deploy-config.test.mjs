@@ -216,7 +216,7 @@ test("function environments: non-secret, KMS envelope encryption, the PH default
   assert.equal(proxy.PH_TOKEN_KMS_KEY, "projects/rob-ph-demos/locations/global/keyRings/pharmacy-screen/cryptoKeys/ph-api-token");
   assert.equal(proxy.PH_API_DEFAULT_BASE_URL, "https://ph.mipharmacy.net");
   assert.ok(!("PH_LOCAL_KMS_KEY" in proxy), "no local wrapping key in a deployed environment");
-  // The config API publishes sales to the PH Transaction API: the same KMS key, the PH instance's address.
+  // The config API settles the sales still waiting for the PH Transaction API: the same KMS key, the PH instance's address.
   assert.equal(config.PS_SECRET_STORE, "gcp-kms");
   assert.equal(config.PS_TOKEN_KMS_KEY, proxy.PH_TOKEN_KMS_KEY);
   assert.equal(config.PS_TRANSACTION_API_DEFAULT_BASE_URL, proxy.PH_API_DEFAULT_BASE_URL);

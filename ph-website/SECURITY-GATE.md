@@ -9,7 +9,7 @@ The go-live gate for the site-wide agent endpoint release (seven tickets, one re
 | Endpoint | Code |
 | --- | --- |
 | `GET /wp-json/ph-agent/v1/tools`, `/tools/{name}?args=` | `snippets/ph-agent-endpoint/main.php`, `tools.php` |
-| Markdown twins `?format=md` (allow-listed pages, industries, blog, Support Centre) | `ph-agent-endpoint`, `ph-industry-enhancements/md.php`, `ph-blog`, `ph-support-centre` |
+| Markdown twins `?format=md` (allow-listed pages, industries, blog, Support Centre; since 10646 1.10.0 every other published page that is neither password-protected nor noindex) | `ph-agent-endpoint`, `ph-industry-enhancements/md.php`, `ph-blog`, `ph-support-centre` |
 | `/llms-full.txt`, `/.well-known/mcp.json` and the `robots_txt` filter (9 Nov 2026: public, read-only, cached, no input) | `ph-agent-endpoint/main.php`, `tools.php`, `ph-industry-enhancements/ai-surface.php` |
 | `/llms.txt` and the `ph_llms_txt` filter | `ph-industry-enhancements/llms.php` plus each snippet's section |
 | `GET /help-api/search`, `GET /help-api/article` | `backlog-tracker/functions/help-search.js`, reached through `https://personalisationhub.com/help-api/*` (`ph-agent-endpoint/proxy.php`, 1.8.0) |
@@ -104,7 +104,7 @@ Offline: 10 refused URL forms in `tests/run.php`, plus `help-leak.test.js`. Live
 | `/go/{slug}/` | 30 recorded a minute per address | Added (PT-02) |
 | Body limits | MCP batch ≤ 20, tool `args` ≤ 2000 characters, query ≤ 300 | Pass |
 
-Live: `e2e-live.mjs` "help API answers 429" always; "WordPress tool route answers 429" with `--stress`.
+Live: `e2e-live.mjs` "help API answers 429" with `--rate-limit`; "WordPress tool route answers 429" with `--stress`. Both are off by default since 15 Dec 2026: from an ordinary address Cloudflare, in front of the site, answers its own challenge (HTTP 429, `text/html`, `cf-mitigated: challenge`, no `Retry-After`) after about 45 requests in 40 seconds, so the help API's own 60 a minute cannot be reached, and the burst only turns the edge against the rest of the run. That challenge is what the 12 and 15 Dec runs reported as "429 without Retry-After"; the help API's own 429 is JSON with `Retry-After`. The proof of the limits is offline, on every train: `tests/help-proxy.test.php` (through `tests/run.php`) and `backlog-tracker/test/help-search.test.js`. With the flag, a 429 the site wrote is judged strictly, and an edge answer first is COULD NOT CHECK.
 
 ### 3.6 Error leakage
 
@@ -153,6 +153,14 @@ The tour page used to load a visitor's company logo straight from the console's 
 
 Residual: the first visitor from a company waits for one fetch (5 s at most; the tour shows the initials meanwhile). A logo replaced in the console at the same address is served from the cache until the copy is 30 days old.
 
+### 3.10 AWS free trial runbook (24 Dec 2026, snippet 10646 1.9.0)
+
+`GET /agents/aws-free-trial.md` is a new public, read-only address. It takes no input: the path must match exactly and the query is ignored, including `?release=`. It reads published articles of the live release only, by fixed ids. It is built at most once per cache generation (5 minutes, or 1 minute when a part was not found), so a loop of requests does no repeated work (with the install articles missing it is not kept: 17 lookups, then a 503). It sends `nosniff` and `X-Robots-Tag: noindex`, and names no console address or internal article id. It holds no customer data, and the set-up pack has no field for a value. Tests: `tests/runbook.test.php` and `tests/leak.php` (an article outside the live release is never read).
+
+### 3.11 The trial pointer (25 Dec 2026, snippet 10646 1.10.0)
+
+One output buffer completes finished pages and twins (`ph-agent-endpoint/trial-pointer.php`). It takes no input: what it adds is fixed text and the page's own permalink, escaped. JSON-LD it rewrites is encoded with `JSON_HEX_TAG`, so content cannot close the script tag, and JSON that does not parse is left as it is. Only 200 HTML pages and `?format=md` answers are touched. The twin it adds for a page no snippet knows is limited to published pages with no password and no noindex, holds the page's own public text, is cached 5 minutes and is itself noindex. Tests: `tests/trial-pointer.test.php` (noindex, password and draft pages get no twin and no link to one).
+
 ## 4. Other tickets' gates
 
 | Ticket | Check | Result |
@@ -165,7 +173,7 @@ Residual: the first visitor from a company waits for one fetch (5 s at most; the
 
 Do these after Deploy to Main and after publishing the changed snippets (`README.md` → How a deploy works). Attach the output to the ticket.
 
-1. **End-to-end check on production:** `node ph-website/tests/e2e-live.mjs`. It covers every page type, every tool, the twins, JSON-LD, llms.txt, the CTA links, 429 on the help API, the headers and the console. Add `--stress` once to see the WordPress route's 429 (it spends that address's minute). Any FAIL stops the release; a `429` from the tool route in the first minute of normal use would mean the R-2 check (closed 4 Nov 2026) no longer holds.
+1. **End-to-end check on production:** `node ph-website/tests/e2e-live.mjs`. It covers every page type, every tool, the twins, JSON-LD, llms.txt, the CTA links, the headers and the console. Requests are paced (one every 1.5 seconds, so a full run takes several minutes: run it in the background) and a request Cloudflare refuses (HTTP 429 or a "Just a moment..." page) is tried again with backoff. Read the exit code: **0** every check passed; **1** a check failed; **2** nothing failed but a check is COULD NOT CHECK (its request never got past the edge), which is neither a failure of the site nor a pass: run those again a few minutes later with `--only "<group or part of the name>"`. The two 429 checks are opt-in, from an address Cloudflare lets through: `--rate-limit` (the help API's 60 a minute) and `--stress` (the WordPress route's 120); each spends that address's minute, and section 3.5 names the offline tests that prove the limits. Any FAIL stops the release; a `429` from the tool route in the first minute of normal use would mean the R-2 check (closed 4 Nov 2026) no longer holds.
 2. **Alert delivery:** call `helpApiTestAlert` with the board key (it posts the test alert to the webhook) and confirm the alert reaches Rob.
 3. **RevOps:** call `start_free_trial` through the remote MCP server (`https://personalisationhub.com/mcp`) and through a WebMCP page, follow each `trackedUrl`, then check that one `agentToolLog` row (`source: "remote-mcp"`), one `ph_agent_tool` dataLayer event and one `ph_agent_cta` event exist, and that none of them holds an IP, user agent or free text.
 4. **Roll back** if (1) fails and the cause is not a flaky page: republish the previous snippet versions from the snapshot taken before the deploy.

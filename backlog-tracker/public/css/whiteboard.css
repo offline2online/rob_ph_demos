@@ -61,6 +61,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--primary); o
 }
 
 .wb-status { position: fixed; left: 12px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 4; padding: 6px 12px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); font-size: 13px; color: var(--text-muted); }
+.wb-status { max-width: calc(100vw - 24px); box-sizing: border-box; }
+.wb-status.is-error { color: var(--danger); font-weight: 500; border-radius: 14px; }
 .wb-status:empty { display: none; }
 
 .wb-share {

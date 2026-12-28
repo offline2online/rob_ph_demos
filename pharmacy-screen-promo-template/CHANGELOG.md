@@ -17,6 +17,159 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   command (`npm run deploy -- --check-access` runs it alone). `npm run check` fails on a kind of function with no role
   declared, and the train's test workflow now runs it, so that is caught in testing. The owner's setup grants the CI
   account the roles ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "What the CI account may do").
+- **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a portrait preview, its code
+  and **Copy URL** for its campaign URL, the playback duration to enter beside it. A card opens its master in the editor.
+  **New template** starts from a copy of any template or from a layout, under a code of its own, and works for every location
+  at once; **Duplicate** and **Delete** are under the three dots, and there is a search from the 13th template
+  (`admin/js/library.js`). `POST /api/admin/promotions` takes `from`, the promotion to copy; a copy of Sales Promos or a day
+  template plays that design under its own code. A **Local promo** card has the `local-promo` campaign's URL and duration.
+- **Business types: Pharmacy, Dentist and Medical centre.** Each location has a **Business type**. It decides the location's master template, the services Add promotion offers and the wording (Pharmacy,
+  Practice, Medical centre). 24 new library services (12 dental, 12 medical) and Morning, Afternoon, Closed and day template
+  masters for the two new types. Existing locations are Pharmacy and their records, masters and screens are unchanged;
+  the next seed run only adds the services. Changing a type keeps the location's own content and asks first when the
+  old type's services are in use. **The new copy needs advertising review before go-live** (AHPRA for dental and medical
+  services, TGA for therapeutic goods). Settings now says Locations and Add location, as types can be mixed
+  (`config-api/src/business-types.js`, [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "Business types").
+- **A location makes its own templates (REQUIREMENTS.md item 48).** In the editor, a store user (or an administrator)
+  picks a layout, fills it in with a live preview and saves it: Full-screen image, Image with headline and
+  offer, or Service spotlight with a service of the location's business type. Images are PNG, JPEG or WebP up to 20 MB,
+  with a crop frame per orientation; one image alone is shown whole over a blurred copy in the other. Text is plain, takes
+  tokens and shrinks to fit. Rename, Duplicate and Delete under the three dots, at most 20 per location, 10 seconds each.
+  Only the one the Local promo campaign plays is published (below). Download MP4 works for them. New store collection
+  `ownTemplates` and endpoints under `/api/admin/pharmacies/{id}/templates`; no new setting, dependency or permission.
+- **Uploads for these templates are checked by content and stripped of metadata** on the server (`config-api/src/image.js`).
+- **Text effects on a location's own templates (REQUIREMENTS.md item 49).** Each text block has an Effect (None, Fade, Slide in,
+  Pop or Typewriter; Fade unless changed) and an Order; the timing is worked out, with all copy on screen within 3 seconds.
+  The preview plays again on a change, with a **Replay** button, and Download MP4 shows the same. Two new optional fields per
+  text block, `effect` and `order`; templates saved earlier play with Fade.
+- **Local promo campaign (REQUIREMENTS.md item 50).** A location's own templates are its local promos, in priority order, each
+  Active or Inactive. One Personalisation Hub campaign, `promo=local-promo`, plays the highest-priority active one; with none,
+  the location's Fallback. A change reaches the screen within 15 seconds and saving an active promo is all it takes. New ones
+  start Inactive, last. No schedules: Personalisation Hub Core decides when the campaign plays. New endpoints
+  `PUT …/templates/{templateId}/state` and `PUT …/template-order`, a new `localPromo` in the published screen config, and the
+  code `local-promo` is reserved. Templates already saved are Inactive. Needs a one-off set-up in Personalisation Hub
+  ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "Set up the Local promo campaign"). No new setting, dependency or permission.
+- **A location's own page in Retail Admin (REQUIREMENTS.md item 52).** A store user lands on **Local promos** in priority order,
+  each with a preview, an Active / Inactive switch and Edit, Duplicate, Rename, Move up, Move down and Delete under three dots,
+  then **Morning and Afternoon**, a card each. The order changes by dragging or with Move up and Move down, and the first
+  Active one is marked **Plays first**. An administrator sees the same page with `?store=<code>`.
+- **Sales promo**, a fourth kind of local promo: the Sales Promos design with the location's own headline, brands, offer and end
+  date. New layout `sales-promo` with a `sale` object in a template's design; saved templates are unchanged.
+
+- **A location sets its own business type (REQUIREMENTS.md item 45).** A **Business type** drop-down beside Morning and Afternoon
+  on the store's page: Pharmacy, Dentist or Medical centre, the same value administrators set in Settings. It switches the
+  services offered (Service spotlight included), the HQ default and the wording. When the old type's services are in use it
+  asks first and names them (no longer counting Closed, which shows none); what the location changed itself is kept, and a card that still shows old services offers **Use the
+  HQ default**. `PATCH /api/admin/pharmacies/{id}` takes `businessType` from a store user for its own location (403 for another),
+  audit-logged. No new setting, dependency or migration; same on Firebase and AWS.
+
+- **Pharmacy settings, filled in by head office or the pharmacy (REQUIREMENTS.md item 53).** The fields every preview needs
+  (name, address, suburb, state, phone, opening hours, colours and logo) are under Settings → Pharmacy details for head office
+  and in a new **Pharmacy settings** section on the store's page. Both edit the same record, the last save wins, and each field
+  shows which side saved it last and when. New endpoint `PUT /api/admin/pharmacies/{id}/details`; a store user may now also
+  change its own name, colours and logo. Two new optional fields on a pharmacy record, `details` and `saved`, never published.
+
+### Changed
+
+- **No page shows what is active any more.** On your screens, the Active / Inactive switch on head office's templates, and New /
+  Delete promotion in the editor are gone: Personalisation Hub decides what is active, and when. Administrators land on
+  Templates, a store user on the store's own page. States already stored are kept; only an administrator can still change one,
+  through the API. A location switches its own local promos instead.
+- **Morning, Afternoon and Closed can't be deleted**, like Sales Promos and the day templates (`409 builtin-promotion`).
+- **Seasonal is now six templates, each with its own code and campaign URL (REQUIREMENTS.md items 3, 9, 11 and 23).**
+  Christmas (`christmas`), New Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`),
+  Easter (`easter`) and Anzac Day (`anzac-day`), with the approved designs unchanged. Each plays whenever its URL is opened;
+  Personalisation Hub decides when. Each has a master per business type and is inherited like Morning and Afternoon. They
+  are built in: they can't be deleted, and their code and design are fixed. Gone: `promo=occasions` (now "Promotion not
+  found"), season dates, Activate on display, the Currently active promotion drop-down, Copy from master, the screen's
+  `occasion=` parameter and the video API's `occasion`. The Fallback stays as what a screen shows when there is nothing to
+  play; it has no code and is no longer edited here (copy already edited is kept).
+- **The next seed run moves what was stored under Seasonal** (`node pharmacy-screen/seed/seed.js`, `npm run seed:aws`, or
+  the Firebase deploy). Copy edited on the master, by business type, or at a location is on the matching template, with its
+  seconds on screen; copy nobody edited is inherited. Running it again changes nothing, and a run that stopped part-way
+  is finished by the next (`pharmacy-screen/seed/split-seasonal.js`). Run the seed straight after deploying: until then
+  the six templates are not there.
+- **One campaign URL per template.** Copy experience URL no longer adds `orientation`: the screen plays portrait or landscape
+  from its own shape, and follows a turned screen. `orientation=` still overrides it. A URL with no `promo` now shows
+  "Promotion not found" instead of the first promotion.
+- **A promotion's code can't be changed once created** (`409 promo-id-fixed`), and `local-promo` is reserved.
+- **Personalisation Hub Core schedules everything.** This app has no schedules any more: the Annual schedule on a promotion and
+  the per-location Schedules section are gone, with their API (`…/templates/{templateId}/schedules`, now 404), the mock
+  Personalisation Hub Core provider and its setting `PS_PH_CORE_SCHEDULES`, `docs/SCHEDULE-CONTRACT.md` and
+  `docs/schedules.openapi.json`. A schedule stored earlier is never read or published.
+- **A store user changes only their own local promos, business type and version of Morning and Afternoon**, held to it on the server
+  (403 otherwise). Not shown to them any more: On your screens, Sales Promos, Closed, the day templates, templates head office adds, and
+  the Active / Inactive switch on Morning and Afternoon. What a location had stored for them is kept and still plays; an
+  administrator can change it.
+- **Logging by hand and brand campaign management are retired (REQUIREMENTS.md item 47).** The PH Transaction API now monitors
+  performance, so the app is about creating templates. Gone from the editor: Log an
+  enquiry, Log a sale, Undo, tiles and counts, both Results tabs, records, streaks and confetti, Brand Campaigns, the
+  Activity log and its Excel export, and the SKU, RRP and category inputs (the files
+  `performance.js`, `results.js`, `brand-campaigns.js`, `hq-results.js`, `activity-log.js`, `celebrate.js` and
+  `xlsx.js` are deleted).
+- **The config API refuses new enquiries, sales, undos and brand campaign writes** with `410 retired`, on Firebase and
+  AWS. Everything stored stays, with its read routes. SKUs, RRPs and categories already saved are kept and still accepted.
+- **The Transaction API sender finishes its work and then stops by itself.** A sale logged before the upgrade and still
+  waiting is sent, or recorded as failed with its reason after about a day, now also when no token is saved. Settings
+  shows the Transaction API section only until none wait. See docs/DEPLOYMENT.md → "Retiring the Transaction API sender"
+  before upgrading.
+- **For Personalisation Hub's set-up**: rename the Retail Admin menu link from Promo Performance to Display Promotions
+  (docs/PH-EMBED.md). The link's address does not change.
+- **The launch pharmacies are the five stores that signed up.** Beaumaris Pharmacy (VIC-MP-001), Aspendale Pharmacy
+  (VIC-MP-002, new), Edithvale Pharmacy (VIC-MP-003, new), Ocean Grove Terrace Pharmacy (now VIC-MP-004) and the test
+  pharmacy (VIC-MP-005). The two launch pharmacies whose stores never signed up are gone from the seed, the mock data,
+  the service library's offered-by codes, the tests and the docs; new pharmacies are added one at a time in the editor.
+  Aspendale and Edithvale have their own branding, set like every pharmacy's (logo upload and colours, so a store's
+  own branding replaces it in Settings): Aspendale deep ocean blue `#0e5a7a` and teal `#3fb8af`, Edithvale eucalyptus
+  green `#2f6b4f` and warm gold `#e8b04a`, each with its white logo for the brand panel; the full-colour, reversed and
+  icon-only artwork is in `pharmacy-screen/seed/fixtures/logos/`. Their copy is the master's, with tokens for every store
+  detail. On an existing deployment the next seed run (`node pharmacy-screen/seed/seed.js`, `npm run seed:aws`, or the
+  Firebase deploy) deletes the two pharmacies it made for those stores (with their copy, logo and screen config;
+  pharmacies made by hand are never touched), moves Ocean Grove's record to VIC-MP-004 with its copy, device and
+  settings, and adds Aspendale and Edithvale; Beaumaris and the test pharmacy are left exactly as they are. A run after
+  that changes nothing (`pharmacy-screen/seed/seed.js`, `seed/fixtures/`, `fixtures/`).
+- **Promo Performance history follows the store codes on that upgrade.** Promo Performance keeps its history by store
+  code (the tap and undo events, the per-store counters and the sales still to publish), and the Activity log names
+  each event after the pharmacy that has its code now, so reusing VIC-MP-002, VIC-MP-003 and VIC-MP-004 would have shown
+  the removed stores' activity as Aspendale's and Ocean Grove's, and Ocean Grove's own as Edithvale's. Before any code is
+  reused, the seed now deletes the two removed stores' history (their events, counters and unsent sales; nothing else
+  is kept of a store that never signed up) and moves Ocean Grove's from VIC-MP-003 to VIC-MP-004 (events, counters,
+  records and streak, and its unsent sales, which are then published under VIC-MP-004). Each step is audit-logged
+  (`entity: promoPerformance`), and the move is recorded in `settings/seedStoreCodeMoves`, so a run that stopped
+  part-way finishes it and a later run never moves Edithvale's or Aspendale's history. **Sales already published to
+  the PH Transaction API keep the store_code they were sent with** (VIC-MP-003 for Ocean Grove's, VIC-MP-002 /
+  VIC-MP-004 for the removed stores'): the API has no way to change or withdraw a sent transaction, so PH Core's
+  matching of those sales is unchanged (`pharmacy-screen/seed/seed.js`, `mergeCounts` in
+  `pharmacy-screen/config-api/src/promo-performance.js`).
+
+### Fixed
+
+- **`seed --reset` stopped with "Store code VIC-MP-004 is already used by …"** when VIC-MP-004 belonged to a pharmacy
+  the seed did not make: Ocean Grove's move to it was refused with a warning, but `--reset` then still tried to give
+  it that code. `--reset` now leaves Ocean Grove on its current code, with a warning, as a plain run does, and carries
+  on (`pharmacy-screen/seed/seed.js`).
+- **Download MP4 failed on every deployment with "this deployment's headless browser could not start".** The cloud
+  worker (Firebase's `pharmacyScreenVideoWorker`, AWS's `VideoWorker`) loaded `@sparticuz/chromium`, an ES module,
+  and called `executablePath()` on its namespace instead of on its default export, so Chromium was never started
+  (the dev server and the tests use the machine's own Chromium, which is why they passed). The worker now starts the
+  package's default export, and if Chromium reports a missing system library (`libnss3.so` and the like, possible
+  off AWS Lambda) it is started once more with the package's own libraries. No setting or redeploy step changes:
+  deploy as usual and Download MP4 works for every connected pharmacy
+  (`pharmacy-screen/config-api/src/video/worker.js`).
+
+### Removed
+
+- **The Screen device ID field (REQUIREMENTS.md items 30 and 31)**, with its lookup, autofill and locked fields. Previews and
+  Download MP4 use the pharmacy's own settings instead and need every required field: **after this release each pharmacy has no
+  preview until its address, suburb, state, phone and opening hours are filled in.** Screens are not affected. A stored `device`
+  and `phFields` are dropped the next time the pharmacy is saved. `409 no-device` is now `409 details-missing`.
+- **Promo Performance → On your screens: the Today / This week / Totals to date switch.** The logging tab no longer
+  has a period switch. A brand campaign card and a service or brand row show today's enquiries and sales (what Undo
+  can take back); longer periods are on **Results**. `promo-totals` is unchanged (REQUIREMENTS.md items 34, 38 and 39;
+  admin/js/performance.js).
+
+### Added
+
 - **Logged sales are published to the PH Transaction API.** Every sale staff log against a brand campaign, pharmacy
   brand or service is sent to the Personalisation Hub Transaction API (one `SALE` item: the SKU, quantity 1, totals
   0, the RRP when set, the store code and name, AUD, the tap time with the Sydney offset; `transaction_id` is the tap
@@ -73,6 +226,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Fixed
 
+- **Activity log heading and count line.** On Brand Campaigns → Activity log, "Showing N of M transactions" sat on
+  top of the heading (a page-level margin pulled it up). The heading is now the standard section label (ALL CAPS,
+  muted, like the Brand campaigns and Results tabs) and the count line follows the PH count line (text colour,
+  numbers bold), 8px beneath it.
 - **Brand campaign thumbnails take any photo.** The thumbnail upload refused every image that was not exactly
   330 × 400 px, so a real phone or stock photo never worked. The editor now accepts any image the browser can
   decode (PNG, JPEG, WebP, a GIF's first frame, HEIC/HEIF where the browser reads it, up to 20 MB), applies its

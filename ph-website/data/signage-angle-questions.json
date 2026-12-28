@@ -1,0 +1,222 @@
+{
+ "about": "The questions ticket 3Ik60BYnBoph6BMBAjpJ proposed in the PH Agent Console's Answer Engine, one owner page each, for tools/signage-angle-pages.mjs previews and tests. The Answer Engine holds the master copy: change a question in the console, never here. A new question is always proposed; it is published, and carries FAQ schema, only after its fact check in another run.",
+ "ticket": "3Ik60BYnBoph6BMBAjpJ",
+ "questions": [
+  {
+   "id": "q-my12mzoif0f4d7",
+   "ownerPageId": 11916,
+   "ownerPath": "/digital-signage-loyalty-pos-data/",
+   "order": 1,
+   "question": "Can digital signage change content using loyalty and POS data?",
+   "answer": "Yes, but the two do different jobs. Loyalty data changes the screen: when a member checks in, your customer data platform sends their profile or purchase history and the matching campaign plays. POS data measures the result: with Personalisation Hub, your sales are compared with what played in the same store and hour.",
+   "source": {
+    "kind": "visibility",
+    "ref": "retail-digital-signage-12"
+   },
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/trigger-campaigns-from-customer-or-decisioning-data/",
+     "title": "Trigger campaigns from customer or decisioning data",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/benefits-by-industry/",
+     "title": "Benefits by industry",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/",
+     "title": "Review campaign performance in Insights / Analytics",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage angle pages (ticket 3Ik60BYnBoph6BMBAjpJ)."
+  },
+  {
+   "id": "q-my12n0il5d797c",
+   "ownerPageId": 11916,
+   "ownerPath": "/digital-signage-loyalty-pos-data/",
+   "order": 2,
+   "question": "Does a sale at the till switch what a screen plays?",
+   "answer": "Not by itself. In Personalisation Hub, point of sale data is used to compare what played with what sold in the same store and hour. Two things do change a screen: a member's purchase history, when your customer data platform sends it after they check in, and live stock, which stops a product campaign when the store sells out.",
+   "source": {
+    "kind": "search-query",
+    "ref": "POS triggered digital signage"
+   },
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/benefits-by-industry/",
+     "title": "Benefits by industry",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/",
+     "title": "Review campaign performance in Insights / Analytics",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage angle pages (ticket 3Ik60BYnBoph6BMBAjpJ)."
+  },
+  {
+   "id": "q-my12n14k633651",
+   "ownerPageId": 11917,
+   "ownerPath": "/self-hosted-digital-signage/",
+   "order": 1,
+   "question": "Is there self-hosted digital signage software for a chain of stores?",
+   "answer": "Yes. Personalisation Hub is self-hosted in your own AWS account and private VPC, for every store, on the screens you already have. There is no shared database. You decide who can reach it and when it is updated, and your team looks after updates, backups and the AWS bill.",
+   "source": {
+    "kind": "visibility",
+    "ref": "retail-digital-signage-14"
+   },
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/platform-installation/aws-deployment-lifecycle-management/",
+     "title": "AWS deployment: lifecycle management",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/platform-installation/step-7-restrict-platform-access-by-ip-address/",
+     "title": "Step 7: Restrict platform access by IP address",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage angle pages (ticket 3Ik60BYnBoph6BMBAjpJ)."
+  },
+  {
+   "id": "q-my12n1oqb3aae2",
+   "ownerPageId": 11917,
+   "ownerPath": "/self-hosted-digital-signage/",
+   "order": 2,
+   "question": "How much work is it to host signage in your own AWS account?",
+   "answer": "The installation takes a little over an hour, about 7 minutes of it hands-on, and needs no AWS expertise. Your IT team first agrees the Region and the domain, and adds two DNS records within 3 days. After that, someone with basic AWS knowledge applies updates, sets the backup policy and watches the AWS bill, which is separate from the licence.",
+   "source": {
+    "kind": "search-query",
+    "ref": "self hosted digital signage AWS setup effort"
+   },
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/platform-installation/install-personalisation-hub-from-aws-marketplace/",
+     "title": "Install Personalisation Hub from AWS Marketplace",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/platform-installation/aws-deployment-prerequisites/",
+     "title": "AWS deployment: prerequisites",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/platform-installation/aws-deployment-lifecycle-management/",
+     "title": "AWS deployment: lifecycle management",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage"
+   ],
+   "industry": "all-industries",
+   "why": "Search & AI: digital signage angle pages (ticket 3Ik60BYnBoph6BMBAjpJ)."
+  },
+  {
+   "id": "q-my12n2b2761596",
+   "ownerPageId": 9971,
+   "ownerPath": "/industries/retail-media/",
+   "order": 25,
+   "question": "Which digital signage software sells advertising to brands?",
+   "answer": "Look for signage software with ad sales built in: slots you keep or sell, brands that book their own campaigns, your approval before anything plays, and results in sales. Personalisation Hub does this on the screens you already have, through direct deals, programmatic guaranteed deals and open auction, in your own AWS account.",
+   "source": {
+    "kind": "visibility",
+    "ref": "retail-digital-signage-11"
+   },
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/use-cases-supported-by-personalisation-hub/",
+     "title": "Use cases supported by Personalisation Hub",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/launching-campaigns/target-a-campaign/",
+     "title": "Target a campaign",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/launching-campaigns/review-campaign-performance-in-insights-analytics/",
+     "title": "Review campaign performance in Insights / Analytics",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": "Personalisation Hub"
+    },
+    {
+     "kind": "product-doc",
+     "url": "https://personalisationhub.com/industries/retail-media/",
+     "title": "Launch Your Own In-Store Retail Media Network",
+     "publisher": "Personalisation Hub"
+    }
+   ],
+   "slugs": [
+    "retail-digital-signage",
+    "retail-media"
+   ],
+   "industry": "retail-media",
+   "why": "Search & AI: digital signage angle pages (ticket 3Ik60BYnBoph6BMBAjpJ)."
+  }
+ ]
+}

@@ -57,8 +57,31 @@ ok( $g2['@graph'][0] === $g['@graph'][0] && $g2['@graph'][1] === $g['@graph'][1]
 ok( $g['@graph'][0] === organization_node() && $g['@graph'][1] === software_node(), 'nodes come from the one source' );
 $offer = software_node()['offers'];
 ok( $offer['url'] === 'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' && $offer['price'] === '0', 'AWS free trial offer' );
+/* 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): the White Label page (3266) carries its own SoftwareApplication in place of the shared one */
+$wl  = graph_for( 3266, 'White Label Retail Media Platform', 'x' );
+$wls = array_values( array_filter( $wl['@graph'], function ( $n ) { return 'SoftwareApplication' === $n['@type']; } ) );
+ok( 1 === count( $wls ) && 'https://personalisationhub.com/#software' === $wls[0]['@id'] && $wl['@graph'][0] === organization_node(), 'White Label page: one SoftwareApplication (shared id), the shared Organization' );
+ok( 'Personalisation Hub' === $wls[0]['name'] && 'BusinessApplication' === $wls[0]['applicationCategory'] && 'Self-hosted in your AWS account' === $wls[0]['operatingSystem'], 'White Label page: name, BusinessApplication, self-hosted in your AWS account' );
+ok( 0 === strpos( $wls[0]['description'], 'A white label retail media platform lets a retailer run its own retail media network under its own brand.' ), "White Label page: description is the page's opening definition" );
+ok( $wls[0]['offers'][0] === $offer && ! isset( $wls[0]['aggregateRating'] ) && ! isset( $wls[0]['review'] ), 'White Label page: the free trial offer first (its FAQ shows the trial), no rating or review' );
+/* 14 Dec 2026 (caZ3r0V9DylWxr6e9Xn6): description = the new intro; one Offer per pricing card; WebPage dateModified */
+ok( 'A white label retail media platform lets a retailer run its own retail media network under its own brand. Personalisation Hub installs in your own AWS account in about 1 hour 15 minutes, so you can sell advertising on your in-store screens, app and website while shopper and sales data stay inside your environment.' === $wls[0]['description'], 'White Label page: SoftwareApplication description is the new intro, word for word' );
+$wlo = array_slice( $wls[0]['offers'], 1 );
+ok( array( array( 'Base Platform Licence', '5000', 'per instance per month' ), array( 'AI-Native Digital Signage', '99', 'per display per month' ), array( 'Personalisation in Retail', '99', 'per store per month' ) ) === array_map( function ( $o ) { return array( $o['name'], $o['price'], $o['priceSpecification']['unitText'] ); }, $wlo ), 'White Label page: one Offer per pricing card, USD 5,000 / 99 / 99 per month' );
+foreach ( $wlo as $o ) {
+	ok( 'Offer' === $o['@type'] && 'USD' === $o['priceCurrency'] && 'UnitPriceSpecification' === $o['priceSpecification']['@type'] && $o['price'] === $o['priceSpecification']['price'] && 'USD' === $o['priceSpecification']['priceCurrency'] && 'P1M' === $o['priceSpecification']['billingDuration'] && 'https://personalisationhub.com/white-label-retail-media-platform/' === $o['url'], 'White Label page: a valid monthly USD Offer: ' . $o['name'] );
+}
+$wlpage = array_values( array_filter( graph_for( 3266, 'T', 'x', '2026-12-14T03:00:00+00:00' )['@graph'], function ( $n ) { return 'WebPage' === $n['@type']; } ) );
+ok( '2026-12-14T03:00:00+00:00' === $wlpage[0]['dateModified'] && ! isset( array_values( array_filter( $wl['@graph'], function ( $n ) { return 'WebPage' === $n['@type']; } ) )[0]['dateModified'] ), 'WebPage dateModified: the modified time when given, none otherwise' );
+ok( false !== strpos( file_get_contents( dirname( __DIR__ ) . '/snippets/ph-agent-endpoint/main.php' ), "page_summary( \$post ), page_modified( \$post ) )" ), 'main.php: WebPage dateModified from the page modified time (the same time as the visible Last updated date)' );
+ok( 1 === count( array_filter( $wl['@graph'], function ( $n ) { return 'BreadcrumbList' === $n['@type']; } ) ), 'White Label page: BreadcrumbList present' );
+ok( null === \AngieSnippets\PhAgentEndpoint___ID__\retail_software_node( 7020 ) && $g['@graph'][1] === software_node(), 'other pages keep the shared SoftwareApplication' );
 ok( count( graph_for( 2389, 'Home', '' )['@graph'][3]['itemListElement'] ) === 1, 'home breadcrumb is one item' );
 ok( count( $g['@graph'][3]['itemListElement'] ) === 2, 'feature breadcrumb is two items' );
+
+/* markdown: tables (14 Dec 2026, caZ3r0V9DylWxr6e9Xn6: the White Label page's comparison table in its twin) */
+$tmd = html_to_markdown( '<h2>Which route?</h2><div><table><thead><tr><td></td><th scope="col">Build</th><th scope="col">White label</th></tr></thead><tbody><tr><th scope="row">Time to launch</th><td>Long</td><td>About 1 hour 15 minutes</td></tr><tr><th scope="row">Data</th><td>A | B</td><td><strong>You</strong></td></tr></tbody></table></div><p>After.</p>' );
+ok( false !== strpos( $tmd, "## Which route?\n\n|  | Build | White label |\n| --- | --- | --- |\n| Time to launch | Long | About 1 hour 15 minutes |\n| Data | A \\| B | **You** |\n\nAfter." ), 'markdown: a table becomes a markdown table (header, separator, rows; pipes escaped)' );
 
 /* markdown */
 $html = '<header><nav><a href="/x">Menu</a></nav></header><h1>Digital Signage</h1><p>Run <strong>screens</strong> with <a href="/personalisation/">personalisation</a>.</p>'
@@ -107,6 +130,12 @@ define( 'ABSPATH', '/' );
 $GLOBALS['hooks'] = array();
 function add_action( $h, $f, $p = 10 ) { $GLOBALS['hooks'][ $h ][] = $f; }
 function add_filter( $h, $f, $p = 10 ) { $GLOBALS['hooks'][ $h ][] = $f; }
+if ( ! function_exists( 'do_action' ) ) {
+	function do_action( $h ) { $GLOBALS['did_actions'][ $h ] = ( $GLOBALS['did_actions'][ $h ] ?? 0 ) + 1; }
+}
+if ( ! function_exists( 'did_action' ) ) {
+	function did_action( $h ) { return $GLOBALS['did_actions'][ $h ] ?? 0; }
+}
 $GLOBALS['posts'] = array(
 	7020 => (object) array( 'ID' => 7020, 'post_type' => 'page', 'post_status' => 'publish', 'post_password' => '', 'post_title' => 'Digital Signage', 'post_excerpt' => 'Sig', 'post_modified_gmt' => 'x', 'post_content' => '<h1>' . 'T' . '</h1><p>Body</p>' ),
 	3477 => (object) array( 'ID' => 3477, 'post_type' => 'page', 'post_status' => 'draft', 'post_password' => '', 'post_title' => 'Store Sites', 'post_excerpt' => '', 'post_modified_gmt' => 'x', 'post_content' => '<h1>' . 'T' . '</h1><p>Body</p>' ),
@@ -120,9 +149,11 @@ function get_the_title( $p ) { return $p->post_title; }
 function is_singular() { return true; }
 function get_queried_object_id() { return $GLOBALS['q'] ?? 0; }
 function esc_url( $u ) { return $u; }
+function get_post_modified_time( $f = 'c', $gmt = false, $p = null ) { return '2026-12-14T03:00:00+00:00'; }
 function delete_transient() {}
 require $dir . '/main.php';
 ok( ! empty( $GLOBALS['hooks']['ph_llms_txt'] ) && ! empty( $GLOBALS['hooks']['wp_head'] ) && ! empty( $GLOBALS['hooks']['template_redirect'] ), 'snippet registers its hooks' );
+ok( '2026-12-14T03:00:00+00:00' === \AngieSnippets\PhAgentEndpoint___ID__\page_modified( null ), 'page_modified(): the post modified time in GMT (the WebPage dateModified)' );
 $llms = $GLOBALS['hooks']['ph_llms_txt'][0]( "# PH\n" );
 ok( strpos( $llms, 'Digital Signage' ) !== false, 'published page listed through the filter' );
 ok( strpos( $llms, 'Store Sites' ) === false && strpos( $llms, 'Personalisation](' ) === false, 'draft and protected pages absent through the filter' );
@@ -137,6 +168,33 @@ foreach ( array( 3477, 3566, 555 ) as $id ) {
 	$GLOBALS['q'] = $id;
 	$GLOBALS['hooks']['wp_head'][0]();
 	ok( ob_get_clean() === '', "no JSON-LD or twin link for $id" );
+}
+/* 13 Dec 2026 (DyEvBqNlnnA30tdlfkRL): Organization on every page. The last wp_head hook prints the Organization alone where no snippet printed a graph. */
+if ( ! function_exists( 'is_robots' ) ) {
+	function is_robots() { return false; }
+}
+if ( ! function_exists( 'is_embed' ) ) {
+	function is_embed() { return false; }
+}
+$org_fallback = end( $GLOBALS['hooks']['wp_head'] );
+$GLOBALS['did_actions'] = array();
+ob_start();
+$org_fallback();
+$fb = ob_get_clean();
+ok( 1 === preg_match( '#^<script type="application/ld\+json">(.*)</script>\n$#s', $fb, $fbm ), 'a page with no graph gets one Organization script' );
+$fbd = json_decode( $fbm[1] ?? '', true );
+ok( is_array( $fbd ) && 1 === count( $fbd['@graph'] ) && $fbd['@graph'][0] === organization_node(), 'the fallback is the shared Organization alone (no page title, description or content)' );
+ob_start();
+$GLOBALS['q'] = 7020;
+$GLOBALS['hooks']['wp_head'][0]();
+ob_end_clean();
+ok( did_action( 'ph_org_ld_printed' ) > 0, 'printing the page graph marks the Organization as printed' );
+ob_start();
+$org_fallback();
+ok( '' === ob_get_clean(), 'no second Organization on a page whose graph already has it' );
+$GLOBALS['did_actions'] = array();
+foreach ( array( 'ph-blog/main.php', 'ph-support-centre/main.php', 'ph-industry-enhancements/main.php', 'ph-industry-enhancements/operator.php' ) as $f ) {
+	ok( false !== strpos( (string) file_get_contents( dirname( __DIR__ ) . '/snippets/' . $f ), "do_action( 'ph_org_ld_printed' );" ), "$f marks its graph as printed" );
 }
 
 
@@ -385,9 +443,10 @@ ok( count( $allids ) === 2, 'one Organization id and one SoftwareApplication id 
 $o = organization_node();
 ok( $o['legalName'] === 'Personalisation Hub Pty Ltd' && $o['foundingDate'] === '2018' && $o['founder']['name'] === 'Rob Geerdink', 'Organization has legalName, foundingDate 2018 and founder' );
 ok( strpos( $o['logo'], 'https://personalisationhub.com/' ) === 0, 'Organization has a logo' );
-ok( count( $o['sameAs'] ) === 5 && in_array( 'https://www.linkedin.com/company/personalisation-hub/', $o['sameAs'], true ) && in_array( 'https://signage.amazon.com/cms-partners/personalisation-hub', $o['sameAs'], true ), 'Organization sameAs: LinkedIn, AWS Marketplace, Amazon Signage CMS, X, seller profile' );
+ok( $o['sameAs'] === array( 'https://www.g2.com/products/personalisation-hub/reviews', 'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76', 'https://signage.amazon.com/cms-partners/personalisation-hub', 'https://www.producthunt.com/products/personalisation-hub' ), 'Organization sameAs: exactly G2, the AWS Marketplace listing, Amazon Signage CMS partners and Product Hunt (13 Dec 2026; no LinkedIn until the footer links it, no X, no seller profile)' );
 $oj = json_encode( $o ) . json_encode( software_node() );
-ok( ! preg_match( '/Sydney|Australia|crunchbase|g2\.com|address|2016/i', $oj ), 'no location, Crunchbase, G2 or 2016 in the entity schema' );
+ok( ! preg_match( '/Sydney|Australia|crunchbase|address|2016/i', $oj ), 'no location, Crunchbase or 2016 in the entity schema' );
+ok( ! preg_match( '/aggregateRating|"review"/i', $oj ), 'no rating or review markup: no public reviews yet' );
 ok( $o['areaServed'] === 'Worldwide', 'Organization serves Worldwide (a scope, not a location)' );
 ok( strpos( file_get_contents( $snips . '/ph-support-centre/main.php' ), "const SITE_NAME    = 'Personalisation Hub Support Centre'" ) !== false, 'Support Centre WebSite is named Support Centre' );
 
@@ -466,6 +525,67 @@ ok( $sd( $mk( 'retail-media-platform', 'draft' ), array(), 3266, 'retail-media-p
 ok( $sd( null, array(), 3266, 'retail-media-platform', 'white-label-retail-media-platform' ) === '', 'slug move: missing post does nothing' );
 ok( $sd( $mk( 'retail-media-platform' ), array( 3266 ), 3266, 'retail-media-platform', 'white-label-retail-media-platform' ) === '', 'slug move: already done does nothing' );
 ok( ! isset( ( $ihns . 'ai_feature_pages' )()['retail-media-platform'] ), 'ai_feature_pages no longer lists the moved page' );
+/* Emoji slugs (14 Dec 2026, UPkAasDk3dMe8emMeJwY): four posts move to plain slugs, with 301s from the old URLs in any encoding. */
+$emoji = array(
+	'%f0%9f%94%97-personalisation-value-chain' => array( 5414, 'personalisation-value-chain' ),
+	'%f0%9f%94%97-1-digital-identity'          => array( 5422, 'digital-identity' ),
+	'%f0%9f%94%97-2-data'                      => array( 5424, 'personalisation-data' ),
+	'%f0%9f%94%97-6-conversion-measurement'    => array( 5560, 'conversion-measurement' ),
+);
+foreach ( $emoji as $old => $mv ) {
+	$to = '/' . $mv[1] . '/';
+	ok( $rt( '/' . $old . '/' ) === $to && $rt( '/' . $old ) === $to, "redirect: /$old/ with and without slash" );
+	ok( $rt( '/' . strtoupper( substr( $old, 0, 12 ) ) . substr( $old, 12 ) . '/' ) === $to, "redirect: /$old/ with upper-case escapes" );
+	ok( $rt( '/' . rawurldecode( $old ) . '/' ) === $to, "redirect: /$old/ as raw UTF-8" );
+	ok( $rt( '/' . $old . '/?format=md' ) === $to . '?format=md', "redirect: /$old/ keeps the query" );
+	ok( $rt( $to ) === '', "redirect: $to is not redirected" );
+	ok( isset( $sm[ $mv[0] ] ) && $sm[ $mv[0] ] === array( $old, $mv[1] ), "slug move: post {$mv[0]} listed" );
+	ok( $sd( $mk( $old, 'publish', 'post' ), array(), $mv[0], $old, $mv[1] ) === $mv[1], "slug move: post {$mv[0]} moves" );
+	ok( $sd( $mk( $mv[1], 'publish', 'post' ), array(), $mv[0], $old, $mv[1] ) === '', "slug move: post {$mv[0]} already moved does nothing" );
+	ok( false === strpos( $mv[1], '%' ) && preg_match( '/^[a-z0-9-]+$/', $mv[1] ), "slug move: {$mv[1]} is plain words" );
+}
+ok( $sd( $mk( '%f0%9f%94%97-2-data', 'publish', 'ph_help_article' ), array(), 5424, '%f0%9f%94%97-2-data', 'personalisation-data' ) === '', 'slug move: other post types do nothing' );
+ok( $rt( '/%f0%9f%94%97-3-models/' ) === '' && $rt( '/personalisation-value-chain/x/' ) === '', 'redirect: unlisted emoji path and sub-paths are not redirected' );
+foreach ( $sm as $sid => $names ) { ok( '' !== $rt( '/' . $names[0] . '/' ), "slug move $sid has a redirect_map line" ); }
+
+/* SEO hygiene (seo-hygiene.php): tag archives noindex,follow and out of the sitemap; "#" menu items are labels; the tour mount has a no-JS line. */
+if ( ! function_exists( 'trailingslashit' ) ) { function trailingslashit( $s ) { return rtrim( $s, '/' ) . '/'; } }
+if ( ! function_exists( 'add_filter' ) ) { function add_filter() { return true; } }
+require_once $ihd . 'seo-hygiene.php';
+$sto = ( $ihns . 'seo_titles_option' )( array( 'seopress_titles_sep' => '-', 'seopress_titles_tax_titles' => array( 'category' => array( 'title' => '', 'description' => '' ), 'post_tag' => array( 'title' => 'T', 'description' => '', 'nofollow' => '1' ) ) ) );
+ok( '1' === $sto['seopress_titles_tax_titles']['post_tag']['noindex'] && ! isset( $sto['seopress_titles_tax_titles']['post_tag']['nofollow'] ), 'seo: tags noindex, follow' );
+ok( 'T' === $sto['seopress_titles_tax_titles']['post_tag']['title'] && '-' === $sto['seopress_titles_sep'], 'seo: other title settings kept' );
+ok( ! isset( $sto['seopress_titles_tax_titles']['category']['noindex'] ), 'seo: categories stay indexed' );
+ok( '1' === ( $ihns . 'seo_titles_option' )( false )['seopress_titles_tax_titles']['post_tag']['noindex'], 'seo: missing option still sets tag noindex' );
+$ssm = ( $ihns . 'seo_sitemap_option' )( array( 'seopress_xml_sitemap_general_enable' => '1', 'seopress_xml_sitemap_taxonomies_list' => array( 'category' => array( 'include' => '1' ), 'post_tag' => array( 'include' => '1' ) ) ) );
+ok( ! isset( $ssm['seopress_xml_sitemap_taxonomies_list']['post_tag'] ), 'seo: tag sitemap removed' );
+ok( '1' === $ssm['seopress_xml_sitemap_taxonomies_list']['category']['include'] && '1' === $ssm['seopress_xml_sitemap_general_enable'], 'seo: category sitemap and the rest kept' );
+ok( array() === ( $ihns . 'seo_sitemap_option' )( '' ), 'seo: empty sitemap option stays empty' );
+$nl = $ihns . 'nav_label_atts';
+$lab = $nl( array( 'href' => '#', 'class' => 'ekit-menu-nav-link ekit-menu-dropdown-toggle', 'aria-expanded' => 'false' ), true );
+ok( ! isset( $lab['href'] ) && 'button' === $lab['role'] && '0' === $lab['tabindex'] && 'true' === $lab['aria-haspopup'], 'nav: "#" parent becomes a focusable label' );
+ok( 'ekit-menu-nav-link ekit-menu-dropdown-toggle' === $lab['class'] && 'false' === $lab['aria-expanded'], 'nav: toggle class and state kept' );
+ok( ! isset( $nl( array( 'href' => ' # ' ), false )['aria-haspopup'] ) && ! isset( $nl( array( 'href' => ' # ' ), false )['href'] ), 'nav: "#" without children: label, no popup' );
+foreach ( array( 'https://personalisationhub.com/digital-signage/', '#tour', '/industries/' ) as $real ) { ok( array( 'href' => $real ) === $nl( array( 'href' => $real ), true ), "nav: $real stays a link" ); }
+$tf    = $ihns . 'tour_fallback_fill';
+$band  = '<div class="elementor-element e-con ph-ind-tour-mount " data-id="7bfd1bd1"> </div><div class="x"></div>';
+$fill  = $tf( $band, '/industries/retail-media/tour' );
+ok( false !== strpos( $fill, 'ph-ind-tour-mount " data-id="7bfd1bd1"><p class="ph-ind-tour-fallback">' ) && false !== strpos( $fill, 'href="https://personalisationhub.com/industries/retail-media/tour/">Open the interactive product tour</a></p></div><div class="x">' ), 'tour: empty mount gets the no-JS line' );
+ok( 1 === substr_count( $fill, 'ph-ind-tour-fallback' ), 'tour: one line only' );
+ok( $tf( $fill, '/industries/retail-media/tour' ) === $fill, 'tour: a filled mount is left alone' );
+ok( $tf( '<div class="ph-ind-sec">x</div>', '/industries/retail-media/tour' ) === '<div class="ph-ind-sec">x</div>' && $tf( $band, '' ) === $band, 'tour: no mount or no tour, unchanged' );
+ok( false !== strpos( file_get_contents( $ihd . 'enhance.js' ), 'mount.querySelector(".ph-ind-tour-fallback")' ), 'tour: enhance.js removes the no-JS line before framing the tour' );
+$alts = ( $ihns . 'image_alt_map' )();
+$am   = $ihns . 'image_alt_meta';
+foreach ( array( 9634, 9635, 9636, 9616, 9617, 9618, 9622, 9623, 9624, 10518, 10519, 10520, 10521, 10522, 10523, 10524 ) as $aid ) { ok( isset( $alts[ $aid ] ) && strlen( $alts[ $aid ] ) >= 20, "alt: image $aid has a descriptive alt" ); }
+foreach ( array( 65, 57, 9610 ) as $aid ) { ok( 'Personalisation Hub' === $alts[ $aid ], "alt: logo $aid is Personalisation Hub" ); }
+$taglines = array( 'Sparkling and ice-cold.', 'Breakfast, back on the table.', 'New serum. Try it first.', "Fuel done. Coffee's on us.", 'Beat the heat.', "Late shift? We've got you.", 'Soup night, sorted.', 'Barbecue weekend.', 'Lunch in two minutes.', '30 Day Free Trial, then simply add to your AWS Bill', 'Enterprise Personalisation Platform' );
+foreach ( $alts as $aid => $alt ) {
+	ok( ! in_array( $alt, $taglines, true ), "alt: $aid is not a tagline" );
+	ok( ! preg_match( '/\b(AWS|Amazon|Google|Coca|Lindt|Pepsi|personalization)\b/i', $alt ), "alt: $aid names no brand or client, and spells personalisation with an s" );
+}
+ok( $am( null, 9634, '_wp_attachment_image_alt', true ) === $alts[9634] && $am( null, 9634, '_wp_attachment_image_alt', false ) === array( $alts[9634] ), 'alt: meta filter answers single and list reads' );
+ok( null === $am( null, 9634, '_wp_attached_file', true ) && null === $am( null, 9527, '_wp_attachment_image_alt', true ) && null === $am( null, 9634, '', false ), 'alt: other meta, unlisted images (icons) and full reads unchanged' );
 $ihdescs = array();
 $ihpages = array();
 foreach ( array_keys( ( $ihns . 'ai_industry_names' )() ) as $k ) { $ihpages[] = array( 'industry', $k ); }
@@ -485,6 +605,14 @@ foreach ( $ihpages as $pg ) {
 	ok( isset( $facts['Installation time'] ) && strpos( $facts['Installation time'], '1 hour 15 minutes' ) !== false, "installation time states the Marketplace figure for $k" );
 }
 ok( count( array_unique( $ihdescs ) ) === count( $ihdescs ), 'fallback descriptions are unique' );
+/* 14 Dec 2026 (caZ3r0V9DylWxr6e9Xn6): the Key facts summary is one grammatical sentence on every feature page */
+$wlsum = ( $ihns . 'ai_summary' )( 'feature', 'white-label-retail-media-platform' );
+ok( 0 === strpos( $wlsum, 'The white label retail media platform is part of Personalisation Hub, a self-hosted personalisation platform for businesses with physical locations. ' ), 'Key facts: the White Label summary reads as one grammatical sentence' );
+foreach ( array_keys( ( $ihns . 'ai_feature_pages' )() ) as $k ) {
+	$sm = ( $ihns . 'ai_summary' )( '/' === $k ? 'home' : 'feature', $k );
+	ok( false === strpos( $sm, 'is part of Personalisation Hub is' ) && 1 === substr_count( $sm, 'self-hosted personalisation platform for businesses with physical locations' ), "Key facts: no run-on \"is part of ... is\" sentence for $k" );
+}
+ok( 'What Should I Know About Personalisation Hub?' === ( $ihns . 'ai_facts_heading' )( 'feature', 'white-label-retail-media-platform', '' ) && 'What should I know about Personalisation Hub?' === ( $ihns . 'ai_facts_heading' )( 'feature', 'digital-signage', '' ) && 'What should I know about Personalisation Hub for Grocery & Supermarkets?' === ( $ihns . 'ai_facts_heading' )( 'industry', 'grocery', 'Grocery & Supermarkets' ), 'Key facts heading: Title Case on the White Label page only' );
 $ihsrc = file_get_contents( $ihd . 'ai-hygiene.php' );
 ok( strpos( $ihsrc, 'seopress_titles_title' ) === false, 'curated SEOPress titles are never filtered' );
 ok( strpos( $ihsrc, '<div class="ph-ai-lead">' ) === false, 'no .ph-ai-lead block is printed before the content' );
@@ -572,9 +700,125 @@ require __DIR__ . '/help-proxy.test.php';
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/ph-blog-abilities.test.php' ) . ' 2>&1', $abl_out, $abl_rc );
 ok( 0 === $abl_rc, 'ph-blog-abilities.test.php: ' . implode( ' ', $abl_out ) );
 
+/* Answer-first questions on the industry pages (12 Dec 2026): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/industry-answers.test.php' ) . ' 2>&1', $iaq_out, $iaq_rc );
+ok( 0 === $iaq_rc, 'industry-answers.test.php: ' . implode( ' ', $iaq_out ) );
+
+/* llms.txt and the markdown twins match the live pages (12 Dec 2026): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/llms-twins.test.php' ) . ' 2>&1', $ltw_out, $ltw_rc );
+ok( 0 === $ltw_rc, 'llms-twins.test.php: ' . implode( ' ', $ltw_out ) );
+
+/* One target search per retail media, fuel and grocery page (14 Dec 2026): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/seo-targets.test.php' ) . ' 2>&1', $seo_out, $seo_rc );
+ok( 0 === $seo_rc, 'seo-targets.test.php: ' . implode( ' ', $seo_out ) );
+
+/* Comparison page, Personalisation Hub vs Broadsign (14 Dec 2026): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/comparison.test.php' ) . ' 2>&1', $cmp_out, $cmp_rc );
+ok( 0 === $cmp_rc, 'comparison.test.php: ' . implode( ' ', $cmp_out ) );
+/* Comparison page, Personalisation Hub vs onQ Digital (16 Dec 2026, 0vOCmpLtu9QR53amxrhZ): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/onq-comparison-pages.test.mjs' ) . ' 2>&1', $onq_out, $onq_rc );
+ok( 0 === $onq_rc, 'onq-comparison-pages.test.mjs: ' . implode( ' ', $onq_out ) );
+/* Comparison page, Personalisation Hub vs Fusion Signage (16 Dec 2026, frq5ya8Ktd702T5BArS9): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/fusion-comparison-pages.test.mjs' ) . ' 2>&1', $fus_out, $fus_rc );
+ok( 0 === $fus_rc, 'fusion-comparison-pages.test.mjs: ' . implode( ' ', $fus_out ) );
+/* Comparison page, Personalisation Hub vs Engagis (16 Dec 2026, reep4SA9HAgo7TDEqigX): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/engagis-comparison-pages.test.mjs' ) . ' 2>&1', $eng_out, $eng_rc );
+ok( 0 === $eng_rc, 'engagis-comparison-pages.test.mjs: ' . implode( ' ', $eng_out ) );
+/* Guide page, best in-store retail media platforms and CMS in 2027 (16 Dec 2026, aAOJ3ZVetVScGaBOIcks): its Elementor edits on fixture pages, no network */
+exec( 'node ' . escapeshellarg( __DIR__ . '/retail-media-guide-pages.test.mjs' ) . ' 2>&1', $gd_out, $gd_rc );
+ok( 0 === $gd_rc, 'retail-media-guide-pages.test.mjs: ' . implode( ' ', $gd_out ) );
+
+/* Answer-first sections from the question bank (22 Dec 2026, LfaRMA7R22tpixAwyTDK): own processes, no WordPress, no network */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/faq-answers.test.php' ) . ' 2>&1', $fas_out, $fas_rc );
+ok( 0 === $fas_rc, 'faq-answers.test.php: ' . implode( ' ', $fas_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/answer-sections.test.mjs' ) . ' 2>&1', $ans_out, $ans_rc );
+ok( 0 === $ans_rc, 'answer-sections.test.mjs: ' . implode( ' ', $ans_out ) );
+
+/* Connected retail experiences page (15 Dec 2026, owfhEJZ3iaLuz7HInaWQ): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/connected.test.php' ) . ' 2>&1', $cx_out, $cx_rc );
+ok( 0 === $cx_rc, 'connected.test.php: ' . implode( ' ', $cx_out ) );
+
+/* Search & AI: industry pages, signage and connected wording (15 Dec 2026, HUjKekXDdgYX69DEh6wy): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/industry-search.test.php' ) . ' 2>&1', $isr_out, $isr_rc );
+ok( 0 === $isr_rc, 'industry-search.test.php: ' . implode( ' ', $isr_out ) );
+
+/* Sourced first-party data figures (14 Dec 2026, x6f5qAMkPWKOq6MkEXLR): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/sourced-figures.test.php' ) . ' 2>&1', $sfg_out, $sfg_rc );
+ok( 0 === $sfg_rc, 'sourced-figures.test.php: ' . implode( ' ', $sfg_out ) );
+
+/* Search & AI, one page each for omnichannel personalisation and retail digital signage (15 Dec 2026, nFeLypYPSzSufeVsJzDQ): own process */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/legacy-copy-v5.test.php' ) . ' 2>&1', $lc5_out, $lc5_rc );
+ok( 0 === $lc5_rc, 'legacy-copy-v5.test.php: ' . implode( ' ', $lc5_out ) );
+
+/* Retail digital signage answers on /digital-signage/ (22 Dec 2026, T39NSNVCakiai4z6cL8I): the text and its sources, and the Elementor edit; no WordPress, no network */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-answers.test.php' ) . ' 2>&1', $sga_out, $sga_rc );
+ok( 0 === $sga_rc, 'signage-answers.test.php: ' . implode( ' ', $sga_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/signage-answers-pages.test.mjs' ) . ' 2>&1', $sgp_out, $sgp_rc );
+ok( 0 === $sgp_rc, 'signage-answers-pages.test.mjs: ' . implode( ' ', $sgp_out ) );
+
+/* The rebuilt omnichannel personalisation page's markdown twin (15 Dec 2026, CzF19shxuN94GBbYNMQj): own process */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/omnichannel-page.test.php' ) . ' 2>&1', $omni_out, $omni_rc );
+ok( 0 === $omni_rc, 'omnichannel-page.test.php: ' . implode( ' ', $omni_out ) );
+
+/* In-store retail media statistics page (15 Dec 2026, Ln0LKfIbrUTiRubxMAtq): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/stats.test.php' ) . ' 2>&1', $sts_out, $sts_rc );
+ok( 0 === $sts_rc, 'stats.test.php: ' . implode( ' ', $sts_out ) );
+
+/* Alternatives pages: the answer first, then the options by layer (22 Dec 2026, HcHIMgZgTx5jDSk62EVT): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/alternatives.test.php' ) . ' 2>&1', $alt_out, $alt_rc );
+ok( 0 === $alt_rc, 'alternatives.test.php: ' . implode( ' ', $alt_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/alternatives-pages.test.mjs' ) . ' 2>&1', $altp_out, $altp_rc );
+ok( 0 === $altp_rc, 'alternatives-pages.test.mjs: ' . implode( ' ', $altp_out ) );
+
+/* Cyber security as a core selling point (24 Dec 2026, CxXjJCQ1xd1Wp6LxGYyW): one wording on thirteen pages, what may not be claimed, and the Elementor edits; no WordPress, no network */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/security-claim.test.php' ) . ' 2>&1', $sec_out, $sec_rc );
+ok( 0 === $sec_rc, 'security-claim.test.php: ' . implode( ' ', $sec_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/security-pages.test.mjs' ) . ' 2>&1', $secp_out, $secp_rc );
+ok( 0 === $secp_rc, 'security-pages.test.mjs: ' . implode( ' ', $secp_out ) );
+
+/* Every page points an agent to the AWS free trial and its runbook (25 Dec 2026, aoVCZTfBKScpZCnDz9Cr): own process, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/trial-pointer.test.php' ) . ' 2>&1', $tpt_out, $tpt_rc );
+ok( 0 === $tpt_rc, 'trial-pointer.test.php: ' . implode( ' ', $tpt_out ) );
+
 /* Floating CTA: own process (it stubs the hook functions itself) */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/cta.test.php' ) . ' 2>&1', $cta_out, $cta_rc );
 ok( 0 === $cta_rc, 'cta.test.php: ' . implode( ' ', $cta_out ) );
+
+/* Omnichannel alternatives, best platforms and how-tos (23 Dec 2026, ticket 3P41p97Ib8sk3PFBzyfH): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/omni-platforms.test.php' ) . ' 2>&1', $omp_out, $omp_rc );
+ok( 0 === $omp_rc, 'omni-platforms.test.php: ' . implode( ' ', $omp_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/omni-platform-pages.test.mjs' ) . ' 2>&1', $ompj_out, $ompj_rc );
+ok( 0 === $ompj_rc, 'omni-platform-pages.test.mjs: ' . implode( ' ', $ompj_out ) );
+
+/* Digital signage alternatives and the best software guide (24 Dec 2026, ticket e2bjXjHtFzeMNnhZG7Rd): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-platforms.test.php' ) . ' 2>&1', $sgp_out, $sgp_rc );
+ok( 0 === $sgp_rc, 'signage-platforms.test.php: ' . implode( ' ', $sgp_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/signage-platform-pages.test.mjs' ) . ' 2>&1', $sgpj_out, $sgpj_rc );
+ok( 0 === $sgpj_rc, 'signage-platform-pages.test.mjs: ' . implode( ' ', $sgpj_out ) );
+
+/* Digital signage angle pages: loyalty and POS data, self-hosted, ad sales (24 Dec 2026, ticket 3Ik60BYnBoph6BMBAjpJ): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-angles.test.php' ) . ' 2>&1', $siga_out, $siga_rc );
+ok( 0 === $siga_rc, 'signage-angles.test.php: ' . implode( ' ', $siga_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/signage-angle-pages.test.mjs' ) . ' 2>&1', $sigaj_out, $sigaj_rc );
+ok( 0 === $sigaj_rc, 'signage-angle-pages.test.mjs: ' . implode( ' ', $sigaj_out ) );
+
+/* Self-hosted vs SaaS retail media page (27 Dec 2026, ticket mn2m9o5Txj04fyRlISVq): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/self-hosted-retail-media.test.php' ) . ' 2>&1', $shrm_out, $shrm_rc );
+ok( 0 === $shrm_rc, 'self-hosted-retail-media.test.php: ' . implode( ' ', $shrm_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/self-hosted-retail-media-page.test.mjs' ) . ' 2>&1', $shrmj_out, $shrmj_rc );
+ok( 0 === $shrmj_rc, 'self-hosted-retail-media-page.test.mjs: ' . implode( ' ', $shrmj_out ) );
+
+/* Pubs & Hospitality page: the "Check-in" card, and no click and collect in the page's text (25 Dec 2026, ticket uFDGpcl8vUr1lWpDDqxW): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-checkin-card.test.mjs' ) . ' 2>&1', $hcc_out, $hcc_rc );
+ok( 0 === $hcc_rc, 'hospitality-checkin-card.test.mjs: ' . implode( ' ', $hcc_out ) );
+
+/* Pubs & Hospitality page: the QR Control answer says what the screen does (25 Dec 2026, ticket EIN0hm0vTCUVQcQbHPqP): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-qr-answer.test.mjs' ) . ' 2>&1', $hqa_out, $hqa_rc );
+ok( 0 === $hqa_rc, 'hospitality-qr-answer.test.mjs: ' . implode( ' ', $hqa_out ) );
+
+/* No features page asks or answers a question about one industry (25 Dec 2026, ticket PxgoOzIQBmniZYthvrew): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/features-industry-questions.test.mjs' ) . ' 2>&1', $fiq_out, $fiq_rc );
+ok( 0 === $fiq_rc, 'features-industry-questions.test.mjs: ' . implode( ' ', $fiq_out ) );
 
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );

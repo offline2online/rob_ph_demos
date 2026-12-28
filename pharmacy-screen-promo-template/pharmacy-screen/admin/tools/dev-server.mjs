@@ -5,10 +5,10 @@
 //                                                 with a local key standing in for KMS and a mock Location API
 //                                                 answering from fixtures/campaign-data.json
 //   /media/…                                      uploaded logos and backgrounds
-// Sales are published to a mock PH Transaction API at https://transactions.dev.local (config-api/src/transaction-api.js),
+// Sales still waiting in the outbox are sent to a mock PH Transaction API at https://transactions.dev.local (config-api/src/transaction-api.js),
 // in memory: any token of 8+ characters except "refused-token" is accepted; transactionApi.down = true answers 503.
 // Sign-in is a pasted access token: "dev-admin" (admin), "dev-viewer" (signed in, not an admin) or "dev-store"
-// (a store user for VIC-MP-003, as from Retail Admin: Promo Performance first).
+// (a store user for VIC-MP-004, as from Retail Admin: the store's own page).
 //
 // startDevServer({ phEmbed: true }) (or `node admin/tools/dev-server.mjs 8790 ph`) runs the editor as it runs
 // inside Personalisation Hub instead (auth.mode 'ph', docs/PH-EMBED.md), with a stand-in for each outside part:
@@ -52,8 +52,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const USERS = {
   'dev-admin': { uid: 'dev-admin', email: 'admin@example.com', admin: true },
   'dev-viewer': { uid: 'dev-viewer', email: 'viewer@example.com', admin: false },
-  // A store user for one pharmacy, as a Retail Admin session makes one (lands on Promo Performance).
-  'dev-store': { uid: 'dev-store', email: 'store@example.com', admin: false, stores: ['VIC-MP-003'] },
+  // A store user for one pharmacy, as a Retail Admin session makes one (lands on the store's page).
+  'dev-store': { uid: 'dev-store', email: 'store@example.com', admin: false, stores: ['VIC-MP-004'] },
 };
 const DEV_CONFIG = `export default { apiBase: '', screenPage: '', auth: { mode: 'token' } };\n`;
 const phConfig = (port, fallback) => `export default { apiBase: '', screenPage: '', auth: { mode: 'ph', firebase: { apiKey: 'dev', projectId: 'dev' }, ph: { parentOrigins: ['http://localhost:${port}'], identityUrl: '/__identity'${fallback ? ", fallback: 'firebase'" : ''} } } };\n`;
@@ -87,8 +87,8 @@ async function readBody(req) {
 
 // Download MP4 runs here too, in this process, with this machine's Chromium (Playwright's, or CHROMIUM_PATH) and
 // ffmpeg (devFfmpeg() below); the file is served from memory at /__exports/<job>/<file name>.
-// The seeded pharmacies get their mock screen device IDs (fixtures/campaign-data.json), so the video reads the
-// mock Location API data. A real deployment's seed sets none: an administrator enters each pharmacy's own.
+// The seeded pharmacies get their settings filled in from the mock Location API data (detailsOf() below), so they have
+// previews and videos. A real deployment's seed leaves them empty for head office or the pharmacy to fill in.
 // FFMPEG_PATH, else ffmpeg on the PATH, else the npm build in tools/.ffmpeg/ (tools/ffmpeg-bin.mjs). With none, 'ffmpeg'
 // is passed as it is and the job fails at once with "ffmpeg could not start" (config-api/src/video/render.js).
 function devFfmpeg() {
@@ -101,11 +101,14 @@ async function devLaunch() {
   return pw.chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 }
 
-// Extra mock devices the dev server's Location API knows (see startDevServer).
-export const DEV_DEVICES = { beaumaris: '6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece', newStore: 'DEVICE-VIC-MP-006' };
-const clone = (v) => JSON.parse(JSON.stringify(v));
+/** A mock Location API answer as the fields a pharmacy's settings hold (config-api/src/details.js). */
+export function detailsOf({ store_info: info }) {
+  const a = info.address_info || {}, hours = {};
+  for (const h of info.opening_hours || []) hours[h.open_day.slice(0, 3).toLowerCase()] = { open: h.open_time.slice(0, 5), close: h.close_time.slice(0, 5) };
+  return { address: a.address || '1 Example Street', suburb: a.suburb, state: a.state, phone: a.phone_number || '03 9000 0000', hours };
+}
 
-export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true } = {}) {
+export async function startDevServer({ port = 0, seed = true, quiet = false, phEmbed = false, phFallback = false, video = true, apiDelayMs = +process.env.PS_DEV_API_DELAY_MS || 0 } = {}) {
   const logLines = [];
   const log = (level, msg) => { logLines.push(`[config-api] [${level}] ${msg}`); if (!quiet) console.error(`[${level}] ${msg}`); };
   const store = createMemoryStore();
@@ -162,22 +165,14 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
     allowedHosts: ['transactions.dev.local'],
     fetchImpl: txFetch,
   } });
+  const devices = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures/campaign-data.json'), 'utf8')).devices || {};
   if (seed) {
     await seedConfig({ store, blobs, log });
-    const fixtures = JSON.parse(fs.readFileSync(path.join(ROOT, 'seed/fixtures/pharmacies.json'), 'utf8')).pharmacies || [];
     for (const r of await store.list('pharmacies')) {
-      const fx = fixtures.find((f) => f.storeCode === r.storeCode && f.device);
-      if (fx) await store.transaction(async (tx) => { const { id, ...rest } = r; tx.set('pharmacies', id, { ...rest, device: fx.device }); });
+      const mock = devices[`DEVICE-${r.storeCode}`];
+      if (mock) await store.transaction(async (tx) => { const { id, ...rest } = r; tx.set('pharmacies', id, { ...rest, details: detailsOf(mock.data || mock) }); });
     }
   }
-
-  const devices = JSON.parse(fs.readFileSync(path.join(ROOT, 'fixtures/campaign-data.json'), 'utf8')).devices || {};
-  // Dev only, for Settings → Screen device ID: the example device from the test site (Beaumaris, no logo), and a
-  // store that no seeded pharmacy has yet, so "Add pharmacy" can start from a device ID alone.
-  devices[DEV_DEVICES.beaumaris] = devices['DEVICE-VIC-MP-001'];
-  devices[DEV_DEVICES.newStore] = { data: { ...clone(devices['DEVICE-VIC-MP-001'].data || devices['DEVICE-VIC-MP-001']),
-    store_location: { store_code: 'VIC-MP-006', store_name: 'Brighton Pharmacy', store_timezone: 'Australia/Melbourne' } } };
-  devices[DEV_DEVICES.newStore].data.store_info.address_info = { address: '12 Bay Street', suburb: 'Brighton', postcode: '3186', state: 'Victoria', phone_number: '03 9000 0006' };
   const upstreamCalls = [];
   const downHosts = new Set();
   const fetchImpl = async (url, opts) => {
@@ -189,7 +184,7 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
     if (phPath === '/auth-api/v1/me' || phPath === '/retail-admin-api/v1/me/store') {
       const t = bearerOf(opts.headers.authorization);
       if (phPath.startsWith('/auth-api') && t === PH_TOKENS.hq) return { status: 200, json: async () => ({ data: { email: 'admin@example.com', id: 1, role: 'ADMIN' } }) };
-      if (phPath.startsWith('/retail-admin-api') && t === PH_TOKENS.store) return { status: 200, json: async () => ({ data: { id: 457, dealer_code: 'VIC-MP-003', glb_store_code: 'VIC-MP-003', name: 'Ocean Grove Terrace Pharmacy' } }) };
+      if (phPath.startsWith('/retail-admin-api') && t === PH_TOKENS.store) return { status: 200, json: async () => ({ data: { id: 457, dealer_code: 'VIC-MP-004', glb_store_code: 'VIC-MP-004', name: 'Ocean Grove Terrace Pharmacy' } }) };
       return { status: 401, json: async () => ({}) };
     }
     const m = /\/location-api\/device\/([^/]+)\/campaign_data$/.exec(new URL(url).pathname);
@@ -235,6 +230,8 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
         res.writeHead(200, { 'Content-Type': TYPES['.html'], 'Cache-Control': 'no-store' });
         return res.end(PH_HOST_PAGE.replace('__TOKENS__', JSON.stringify(PH_TOKENS)));
       }
+      // As on a slow connection: every API answer arrives late (the tests are run this way too).
+      if (apiDelayMs && p.startsWith('/api/')) await new Promise((r) => setTimeout(r, apiDelayMs));
       if (p.startsWith('/api/settings/') || p.startsWith('/api/device/') || p.startsWith('/api/auth/')) {
         const raw = await readBody(req);
         let body;
@@ -283,6 +280,6 @@ export async function startDevServer({ port = 0, seed = true, quiet = false, phE
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const s = await startDevServer({ port: +process.argv[2] || 8790, phEmbed: process.argv[3] === 'ph' });
-  if (process.argv[3] === 'ph') console.log(`As HQ Admin: ${s.hostBase}/__ph-host.html?as=hq   As Retail Admin (VIC-MP-003): ${s.hostBase}/__ph-host.html?as=store&store=VIC-MP-003`);
-  else console.log(`Admin editor: ${s.base}/admin/  (access token: dev-admin; dev-viewer is a non-admin; dev-store is a VIC-MP-003 store user)`);
+  if (process.argv[3] === 'ph') console.log(`As HQ Admin: ${s.hostBase}/__ph-host.html?as=hq   As Retail Admin (VIC-MP-004): ${s.hostBase}/__ph-host.html?as=store&store=VIC-MP-004`);
+  else console.log(`Admin editor: ${s.base}/admin/  (access token: dev-admin; dev-viewer is a non-admin; dev-store is a VIC-MP-004 store user)`);
 }

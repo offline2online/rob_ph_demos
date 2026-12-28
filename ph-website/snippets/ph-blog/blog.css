@@ -87,6 +87,10 @@ body.ph-blog .ph-blog-rel h3,body.ph-blog .ph-blog-src h3{font-size:14px;line-he
 body.ph-blog .ph-blog-rel div{display:flex;gap:8px 18px;flex-wrap:wrap}
 body.ph-blog .ph-blog-rel a,body.ph-blog .ph-blog-src a{color:var(--at);font-size:15px}
 body.ph-blog .ph-blog-src p{margin:0 0 6px;font-size:15px;color:var(--pb-muted)}
+/* FAQ block (1.2.1): h2 from the body style, one h3 per question, answers as body paragraphs */
+body.ph-blog .ph-blog-faq{margin:0 0 1.15em}
+body.ph-blog .ph-blog-faq h3{font-size:20px;line-height:1.3;letter-spacing:-.01em;font-weight:700;color:var(--pb-ink);margin:1.3em 0 .35em}
+@media (max-width:767px){body.ph-blog .ph-blog-faq h3{font-size:18px}}
 body.ph-blog .ph-blog-prompt{border:1px solid var(--pb-line);border-radius:14px;background:var(--pb-surface);margin:1.4em 0;overflow:hidden}
 body.ph-blog .ph-blog-prompt-h{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--pb-line);font-size:14px;font-weight:600;color:var(--pb-muted)}
 body.ph-blog .ph-blog-copy{font:inherit;font-size:14px;font-weight:600;border:0;border-radius:999px;padding:8px 14px;background:var(--a);color:var(--pb-on);cursor:pointer}

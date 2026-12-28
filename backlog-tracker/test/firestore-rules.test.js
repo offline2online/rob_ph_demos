@@ -114,6 +114,14 @@ async function reset() {
     // flagged for the product owner (kit), and one with no role set.
     await setDoc(doc(db, "projects/pRoles"), { name: "Roles", memberEmails: ["sam@ph.example", "min@ph.example", "kit@ph.example"],
       deploymentOwnerEmail: "min@ph.example", technicalApproverEmail: "min@ph.example", productOwnerEmail: "kit@ph.example" });
+    // A project failing the full update rule for reasons unrelated to a
+    // deploy (description over 300, an empty owner string, more than 30
+    // owned paths), with its deployment owner saved in mixed case and an
+    // earlier MCP deploy on record: Staff Kanban, 9 Dec 2026.
+    await setDoc(doc(db, "projects/pDeployStale"), { name: "Stale", type: "Internal operations", trainLocked: true,
+      description: "x".repeat(301), projectOwnerEmail: "", ownedPaths: Array.from({ length: 31 }, (_, n) => `p${n}/`),
+      memberEmails: ["sam@ph.example", "min@ph.example"], deploymentOwnerEmail: "Min@PH.example",
+      deployNotifyRequestedVia: "mcp", deployNotifyRequestedByEmail: "ada@ph.example" });
     await setDoc(doc(db, "backlogItems/iRouted"), Object.assign({}, ITEM, { projectId: "pRoles", routedApproverEmail: "min@ph.example", routedDeployOwnerEmail: "min@ph.example" }));
     await setDoc(doc(db, "backlogItems/iFlagged"), Object.assign({}, ITEM, { projectId: "pRoles", needsProductOwnerTest: true, routedApproverEmail: "kit@ph.example" }));
     await setDoc(doc(db, "backlogItems/iUnrouted"), Object.assign({}, ITEM, { projectId: "pRoles" }));
@@ -263,6 +271,17 @@ async function main() {
     setDoc(doc(as(STRANGER), "projects/p1"), { name: "Mine now" }, { merge: true }));
   await check("Signed-out visitor cannot read backlog items", "deny", () => getDoc(doc(as(null), "backlogItems/i1")));
   await check("Stranger cannot delete a backlog item", "deny", () => deleteDoc(doc(as(STRANGER), "backlogItems/i1")));
+
+  // ── Deleting a ticket (HYNXQVbh0YKAHkSxXGfZ) ───────────────────────────
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, "backlogItems/iDelPlain"), Object.assign({}, ITEM, { status: "backlog" }));
+    await setDoc(doc(db, "backlogItems/iDelBuilt"), Object.assign({}, ITEM, { status: "backlog", patchReady: true }));
+    await setDoc(doc(db, "backlogItems/iDelLive"), Object.assign({}, ITEM, { status: "published-live" }));
+  });
+  await check("An admin cannot delete a ticket whose build is about to land", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelBuilt")));
+  await check("An admin cannot delete a shipped ticket", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelLive")));
+  await check("An admin can delete a Backlog ticket", "allow", () => deleteDoc(doc(as(TEAM_ADMIN), "backlogItems/iDelPlain")));
 
   // ── The help centre stays publicly readable, never publicly writable ────
   await check("Anyone may READ a help-centre article (the public FAQ site)", "allow", () =>
@@ -548,10 +567,53 @@ async function main() {
   await check("A member may read a funnel row", "allow", () => getDoc(doc(as(MEMBER), "funnelDaily/2026-11-01_x")));
   await check("A stranger cannot read a funnel row", "deny", () => getDoc(doc(as(STRANGER), "funnelDaily/2026-11-01_x")));
   await check("An editor cannot write a funnel row (ingest only)", "deny", () => setDoc(doc(as(MEMBER), "funnelDaily/2026-11-01_x"), { date: "2026-11-01", impressions: 1 }));
+  // Search & AI visibility (iPMrZNcvSd43glBLa1e1): editors manage questions, never delete them; results are MCP-only.
+  const VQ = { industry: "grocery", text: "Do we need new screens?", active: true, order: 1, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdByEmail: "sam@ph.example", updatedByEmail: "sam@ph.example" };
+  await check("An editor may add a visibility question", "allow", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq1"), VQ));
+  await check("An editor may deactivate a visibility question", "allow", () => updateDoc(doc(as(MEMBER), "visibilityQuestions/vq1"), { active: false, updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example" }));
+  await check("A viewer may read a visibility question", "allow", () => getDoc(doc(as(VIEWER), "visibilityQuestions/vq1")));
+  await check("A viewer cannot add a visibility question", "deny", () => setDoc(doc(as(VIEWER), "visibilityQuestions/vq2"), VQ));
+  await check("A stranger cannot read a visibility question", "deny", () => getDoc(doc(as(STRANGER), "visibilityQuestions/vq1")));
+  await check("An editor may add a visibility question on a topic set", "allow", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-topic"), { ...VQ, industry: "connected-experiences" }));
+  await check("A visibility question needs one of the nine industries or the three topic sets", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq3"), { ...VQ, industry: "groceries" }));
+  await check("A visibility question needs text", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq4"), { ...VQ, text: "" }));
+  await check("A visibility question takes no unknown fields", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq5"), { ...VQ, siteRank: 1 }));
+  // pSj52cjm5d0YOBMvfnPN: a question may carry a location (the country the search is run from).
+  await check("An editor may add a visibility question with a location", "allow", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc"), { ...VQ, location: "Australia" }));
+  await check("An editor may clear a visibility question's location", "allow", () => updateDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc"), { location: null, updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example" }));
+  await check("A visibility question's location is text of at most 60 characters", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc2"), { ...VQ, location: "x".repeat(61) }));
+  await check("A visibility question's location is not a number", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc3"), { ...VQ, location: 61 }));
+  await check("An editor cannot delete a visibility question (deactivate instead)", "deny", () => deleteDoc(doc(as(MEMBER), "visibilityQuestions/vq1")));
+  await check("A viewer may read a visibility check", "allow", () => getDoc(doc(as(VIEWER), "visibilityChecks/2026-12-12_web-search_grocery-01")));
+  await check("An editor cannot write a visibility check (record_visibility_check only)", "deny", () => setDoc(doc(as(MEMBER), "visibilityChecks/2026-12-12_web-search_grocery-01"), { runDate: "2026-12-12", siteRank: 1 }));
+  // T0b8wsoUHxdQnsJwr4Hm: the Question bank is read by members and written only by its MCP tools.
+  await check("A viewer may read a question bank entry", "allow", () => getDoc(doc(as(VIEWER), "siteQuestions/home-01")));
+  await check("A stranger cannot read a question bank entry", "deny", () => getDoc(doc(as(STRANGER), "siteQuestions/home-01")));
+  await check("An editor cannot write a question bank entry (upsert_site_question only)", "deny", () => setDoc(doc(as(MEMBER), "siteQuestions/q1"), { question: "Do we need new screens?", answer: "No.", status: "published" }));
+  await check("A viewer may read a question's change history", "allow", () => getDoc(doc(as(VIEWER), "siteQuestionHistory/h1")));
+  await check("A stranger cannot read a question's change history", "deny", () => getDoc(doc(as(STRANGER), "siteQuestionHistory/h1")));
+  await check("An admin cannot write a question's change history (the server only)", "deny", () => setDoc(doc(as(TEAM_ADMIN), "siteQuestionHistory/h1"), { entryId: "home-01", event: "decided" }));
+  await check("An editor cannot retire a question bank entry on the page (retire_site_question only)", "deny", () => updateDoc(doc(as(MEMBER), "siteQuestions/home-01"), { status: "retired" }));
+  // fAppe7i1v2DIeG6vL5iS: the sync's pages, records and log are read by members and written only by the server.
+  await check("A viewer may read a question bank sync record", "allow", () => getDoc(doc(as(VIEWER), "siteQuestionSync/home-01")));
+  await check("A stranger cannot read the question bank sync log", "deny", () => getDoc(doc(as(STRANGER), "siteQuestionSyncLog/l1")));
+  await check("An editor cannot mark a page synced (set_site_question_page_sync only)", "deny", () => setDoc(doc(as(MEMBER), "siteQuestionPages/10927"), { synced: true }));
+  await check("An editor cannot write a sync record", "deny", () => setDoc(doc(as(MEMBER), "siteQuestionSync/home-01"), { state: "synced" }));
   await check("A member may read a licence", "allow", () => getDoc(doc(as(MEMBER), "licences/agmt-1")));
   await check("A viewer may read a licence", "allow", () => getDoc(doc(as(VIEWER), "licences/agmt-1")));
   await check("A stranger cannot read a licence", "deny", () => getDoc(doc(as(STRANGER), "licences/agmt-1")));
   await check("An editor cannot write a licence (the server sync and link route only)", "deny", () => setDoc(doc(as(MEMBER), "licences/agmt-1"), { agreementId: "agmt-1", manualLink: { prospectId: "p1" } }));
+  await check("An editor cannot write License Manager fields onto a licence row", "deny", () => setDoc(doc(as(MEMBER), "licences/agmt-1"), { trialLicence: { validityEnd: "2099-01-01" } }, { merge: true }));
+  await check("A member may read a License Manager licence", "allow", () => getDoc(doc(as(MEMBER), "licenceTerms/l-1")));
+  await check("A viewer may read a License Manager licence", "allow", () => getDoc(doc(as(VIEWER), "licenceTerms/l-1")));
+  await check("A stranger cannot read a License Manager licence", "deny", () => getDoc(doc(as(STRANGER), "licenceTerms/l-1")));
+  await check("An editor cannot create a License Manager licence (the server sync only)", "deny", () => setDoc(doc(as(MEMBER), "licenceTerms/l-1"), { licenceType: "Paid", validityEnd: "2099-01-01T00:00:00Z" }));
+  await check("An editor cannot extend a trial from the browser", "deny", () => setDoc(doc(as(MEMBER), "licenceTerms/l-1"), { validityEnd: "2099-01-01T00:00:00Z" }, { merge: true }));
+  await check("An editor cannot delete a License Manager licence", "deny", () => deleteDoc(doc(as(MEMBER), "licenceTerms/l-1")));
+  await check("A member may read what people added to a buyer AWS account", "allow", () => getDoc(doc(as(MEMBER), "awsAccounts/270431303334")));
+  await check("A viewer may read a buyer AWS account's company name", "allow", () => getDoc(doc(as(VIEWER), "awsAccounts/270431303334")));
+  await check("A stranger cannot read a buyer AWS account", "deny", () => getDoc(doc(as(STRANGER), "awsAccounts/270431303334")));
+  await check("An editor cannot write a buyer AWS account from the browser (the server route only)", "deny", () => setDoc(doc(as(MEMBER), "awsAccounts/270431303334"), { companyName: "Hooli" }));
   await check("A member may read a prospect", "allow", () => getDoc(doc(as(MEMBER), "prospects/p1")));
   await check("A viewer may read a prospect", "allow", () => getDoc(doc(as(VIEWER), "prospects/p1")));
   await check("A viewer cannot create a prospect", "deny", () => setDoc(doc(as(VIEWER), "prospects/p4"), PROSPECT));
@@ -775,6 +837,27 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1/patchParts/2"), { patchFiles: [{ path: "x.js", content: "evil" }] }));
   await check("A human editor CANNOT change patchPartCount", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { patchPartCount: 2 }, { merge: true }));
+  // Ticket context (9Gxdfdteegh4JzjnJ1La): read by whoever may read the ticket, written by the automation user only.
+  await check("The Routine can write a ticket's current state", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/context/state"), { current: "x", updatedBy: "claude" }));
+  await check("The Routine can rewrite a ticket's current state", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/context/state"), { current: "y", updatedBy: "claude" }));
+  await check("The Routine can append to a ticket's context history", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1"), { at: new Date(), author: "claude", kind: "build", text: "x" }));
+  await check("Nobody changes a history entry, the Routine included", "deny", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1"), { at: new Date(), author: "claude", kind: "build", text: "y" }));
+  await check("Nobody deletes a history entry", "deny", () => deleteDoc(doc(as(BOT), "backlogItems/i1/contextHistory/e1")));
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "backlogItems/ctxMine"), { ...ITEM, boardOwnerEmail: MEMBER.claims.email });
+    await setDoc(doc(ctx.firestore(), "backlogItems/ctxTheirs"), { ...ITEM, boardOwnerEmail: "someone-else@ph.example" });
+  });
+  for (const path of ["context/state", "contextHistory/e1"]) {
+    await check(`A member can read ${path} of their own ticket`, "allow", () => getDoc(doc(as(MEMBER), `backlogItems/ctxMine/${path}`)));
+    await check(`A member CANNOT read ${path} of a ticket they cannot see`, "deny", () => getDoc(doc(as(MEMBER), `backlogItems/ctxTheirs/${path}`)));
+    await check(`A member CANNOT write ${path}`, "deny", () => setDoc(doc(as(MEMBER), `backlogItems/ctxMine/${path}`), { current: "x", text: "x" }));
+  }
+  await check("A member can list the history of their own ticket", "allow", () => getDocs(collection(as(MEMBER), "backlogItems/ctxMine/contextHistory")));
+  await check("A member CANNOT list the history of a ticket they cannot see", "deny", () => getDocs(collection(as(MEMBER), "backlogItems/ctxTheirs/contextHistory")));
   // Agent tickets (xFzQgynkoMdV33iWJFZq): whose own Claude account a ticket
   // fires under is set by the server only, never from a browser.
   await check("A human editor CANNOT tag a ticket with an owner (ownerEmail)", "deny", () =>
@@ -783,6 +866,76 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/iOwned"), Object.assign({}, ITEM, { status: "backlog", ownerEmail: "ada@ph.example" })));
   await check("The automation user can tag a ticket with an owner", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { ownerEmail: "sam@ph.example" }, { merge: true }));
+  // Scheduled builds (k7mrKaRaW5T22u1jhZoG): a person schedules as themselves only.
+  await check("A human editor can schedule a build as themselves (scheduledBuildBy)", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: new Date("2030-01-01T00:00:00Z"), scheduledBuildBy: "sam@ph.example" }, { merge: true }));
+  await check("A human editor CANNOT schedule a build in someone else's name", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: new Date("2030-01-01T00:00:00Z"), scheduledBuildBy: "ada@ph.example" }, { merge: true }));
+  await check("A human editor can clear a schedule", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { scheduledBuildAt: null, scheduledBuildBy: null }, { merge: true }));
+  // The Scheduled panel (36KDXzYu1f8PehhD51rM): pausing names the caller; an agent
+  // ticket's schedule is its owner's alone, an admin's included (iSched is sam's).
+  const AT = new Date("2030-01-01T00:00:00Z");
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "backlogItems/iSched"), { ...ITEM, status: "backlog", ownerEmail: "sam@ph.example", boardOwnerEmail: "sam@ph.example", scheduledBuildAt: null }));
+  await check("The owner can schedule and pause their agent ticket", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledBuildAt: AT, scheduledBuildBy: "sam@ph.example", schedulePaused: true }, { merge: true }));
+  await check("An admin CANNOT move someone else's agent ticket's schedule, keeping the owner's name", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/iSched"), { scheduledBuildAt: new Date("2026-01-01T00:00:00Z") }, { merge: true }));
+  await check("An admin CANNOT resume someone else's agent ticket", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/iSched"), { schedulePaused: false, scheduledBuildBy: "ada@ph.example" }, { merge: true }));
+  await check("A person CANNOT write what became of a schedule, or make a ticket a run of a series", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledRun: { state: "started", at: AT } }, { merge: true }));
+  await check("A person CANNOT set scheduleSeriesId", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduleSeriesId: "weekly-visibility" }, { merge: true }));
+  await check("The automation records what became of a schedule", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/iSched"), { scheduledRun: { state: "missed", at: AT }, scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false }, { merge: true }));
+  await check("A person can dismiss it", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledRun: null }, { merge: true }));
+  await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "scheduleSeries/s1"), { projectId: "p1", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null }));
+  const byAda = { updatedAt: serverTimestamp(), updatedByEmail: "ada@ph.example" };
+  const series = (who, patch) => () => updateDoc(doc(as(who), "scheduleSeries/s1"), patch);
+  await check("A member can read a recurring task", "allow", () => getDoc(doc(as(MEMBER), "scheduleSeries/s1")));
+  await check("An admin can change its frequency", "allow", series(TEAM_ADMIN, { ...byAda, frequency: { every: 2, weekday: "friday", time: "09:15" } }));
+  await check("An admin can pause it", "allow", series(TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp() }));
+  await check("An admin can ask for a run now", "allow", series(TEAM_ADMIN, { ...byAda, runNowRequestedAt: serverTimestamp() }));
+  await check("An editor CANNOT change a recurring task", "deny", series(MEMBER, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
+  await check("An admin CANNOT write its runs", "deny", series(TEAM_ADMIN, { ...byAda, runs: [{ state: "completed" }] }));
+  await check("An admin CANNOT set a time the clocks skip", "deny", series(TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "sunday", time: "02:30" } }));
+  await check("An admin CANNOT change it in someone else's name", "deny", series(TEAM_ADMIN, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: false }));
+  await check("Nobody creates or deletes one from a browser", "deny", () => deleteDoc(doc(as(TEAM_ADMIN), "scheduleSeries/s1")));
+  // What a session prepared for a coming run (xiu0ADsPwCrGYTjnLMb3): the automation user writes `preparation`, and only that.
+  await check("The automation user can set preparation to null when there is none", "allow", series(BOT, { preparation: null }));
+  await check("The automation user can write what was prepared for a coming run", "allow", series(BOT, { preparation: "Run of 28 Dec: write about shelf-edge screens." }));
+  await check("The automation user can write a preparation at the size limit", "allow", series(BOT, { preparation: "x".repeat(20000) }));
+  await check("The automation user CANNOT write a preparation over the size limit", "deny", series(BOT, { preparation: "x".repeat(20001) }));
+  await check("The automation user CANNOT write a preparation that is a number", "deny", series(BOT, { preparation: 7 }));
+  await check("The automation user CANNOT write a preparation that is a map", "deny", series(BOT, { preparation: { topic: "Screens" } }));
+  await check("The automation user CANNOT change preparation together with another field", "deny", series(BOT, { preparation: "Screens", enabled: false }));
+  await check("The automation user can clear a preparation once a run has used it", "allow", series(BOT, { preparation: null }));
+  await check("A member CANNOT write a preparation", "deny", series(MEMBER, { preparation: "Mine" }));
+  await check("An admin CANNOT write a preparation", "deny", series(TEAM_ADMIN, { preparation: "Mine" }));
+  await check("An admin CANNOT add a preparation to a change they may make", "deny", series(TEAM_ADMIN, { ...byAda, paused: false, preparation: "Mine" }));
+  // Tasks made over MCP (6BjqQaeN0XKqfcRPYq4w): daily and monthly, the unit always named, an owner's task its owner's.
+  await env.withSecurityRulesDisabled(async (c) => {
+    const task = { projectId: "p1", kind: "task", name: "Weekly blog post", frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "week" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null };
+    await setDoc(doc(c.firestore(), "scheduleSeries/t1"), task);
+    await setDoc(doc(c.firestore(), "scheduleSeries/t2"), { ...task, ownerEmail: "sam@ph.example" });
+    await setDoc(doc(c.firestore(), "scheduleSeries/t3"), { ...task, ownerEmail: "ada@ph.example" });
+  });
+  const taskAs = (id, who, patch) => () => updateDoc(doc(as(who), `scheduleSeries/${id}`), patch);
+  await check("An admin can make a task daily", "allow", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "day" } }));
+  await check("An admin can make a task monthly on a day up to 28", "allow", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "month", dayOfMonth: 28 } }));
+  await check("An admin CANNOT set a day some months lack", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "month", dayOfMonth: 29 } }));
+  await check("An admin CANNOT set a day of the month on a weekly task", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "tuesday", time: "07:00", unit: "week", dayOfMonth: 3 } }));
+  await check("An admin CANNOT run a task every 2 days", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 2, weekday: "tuesday", time: "07:00", unit: "day" } }));
+  await check("An older page CANNOT turn a task weekly by leaving its unit out", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "friday", time: "09:15" } }));
+  await check("An admin CANNOT rename a task or change its instructions from a browser", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, name: "Mine", instructions: "Something else" }));
+  await check("An admin CANNOT pause another member's own task", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp() }));
+  await check("An admin CANNOT ask for a run now of another member's own task", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, runNowRequestedAt: serverTimestamp() }));
+  await check("An admin can remove another member's own task", "allow", taskAs("t2", TEAM_ADMIN, { ...byAda, enabled: false }));
+  await check("An admin CANNOT switch another member's own task back on", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, enabled: true }));
+  await check("An admin can change and pause their own task", "allow", taskAs("t3", TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp(), frequency: { every: 1, weekday: "tuesday", time: "08:00", unit: "week" } }));
+  await check("An owner who is not an admin CANNOT change their task", "deny", taskAs("t2", MEMBER, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", paused: true, pausedAt: serverTimestamp() }));
   // Contract-change review (ZmEWDC40NYOiojehfPjk): the automation flags a
   // dependent; no browser can set, fake or dismiss the flag.
   await check("A human editor CANNOT set contractReview", "deny", () =>
@@ -805,6 +958,9 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { model: "advanced" }, { merge: true }));
   await check("A human editor can set it back to Standard", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { model: "standard" }, { merge: true }));
+  // Fable 5.2 for video and animation work (YLtR6cSO9U9fwLHf3uXY).
+  await check("A human editor can mark a ticket Fable (model)", "allow", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { model: "fable" }, { merge: true }));
   await check("model accepts only standard or advanced", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { model: "opus" }, { merge: true }));
   await check("A human editor CANNOT claim which model built it (builtByModel)", "deny", () =>
@@ -813,6 +969,12 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { reviewedByModel: "claude-opus-5-5" }, { merge: true }));
   await check("The Routine (automation user) can record builtByModel", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { builtByModel: "claude-opus-5-5", reviewedByModel: "claude-opus-5-5" }, { merge: true }));
+  // The PH Website WordPress step (JGOn4JkrP6FRwx8L93Q5): a PH Website train
+  // merges only on this record, so only the Deploy session (automation) writes it.
+  await check("A human editor CANNOT claim a ticket's WordPress side was applied (wordpressStep)", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { wordpressStep: { status: "applied", liveCheck: "passed" } }, { merge: true }));
+  await check("The Deploy session (automation user) can record wordpressStep", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { wordpressStep: { status: "applied", liveCheck: "passed" } }, { merge: true }));
   // Model chosen per ticket (16 Nov 2026, Flow 8/9): the classifier's verdict,
   // an escalation and an automatic review are the pipeline's; a person's own
   // choice (modelAuto false, or true to follow the suggestion) is theirs.
@@ -863,12 +1025,60 @@ async function main() {
   // server's record. A browser's Failed testing keeps its existing write
   // (lastFailureReason, now with the tester's email as `who`), which
   // processRevertFromTrain turns into a sendBacks entry.
-  for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0]]) {
+  for (const [field, value] of [["testRound", 1], ["sendBacks", [{ at: new Date().toISOString(), by: "person", line: "x", counted: true }]], ["sendBackCount", 0], ["countedSendBacks", 0], ["buildCount", 2], ["reworkMinutes", 40],
+    ["triage", { status: "done" }], ["triageDecision", { route: "docs-fix" }], ["fixNote", { file: "x" }], ["advisorOwned", { sendBacks: 2 }],
+    ["factClaims", []], ["factCheckNotApplicable", "It names no other company."], ["factCheck", { status: "passed" }], ["factCheckResult", { checkId: "x" }], ["deployRefusal", { status: "open" }]]) {
     await check(`A human editor CANNOT write ${field}`, "deny", () =>
       setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
   }
+  await check("The advisor's session (automation user) can write its decision", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { triageDecision: { triageId: "x", route: "rebuild" } }, { merge: true }));
+  await check("A human editor CANNOT ask for a triage session (triageRequestedAt)", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1"), { triageRequestedAt: new Date(), triageScope: { itemIds: ["i1"] } }, { merge: true }));
+  // The fact check before testing, and reading its sources (23 Dec 2026).
+  await check("The checking session (automation user) can write its answer", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { factCheckResult: { checkId: "x", model: "claude-opus-5-6", runId: "s" } }, { merge: true }));
+  await check("The automation user keeps the pages' words beside the ticket", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1/factSources/0"), { url: "https://kevel.com/", text: "x" }));
+  await check("A human editor CANNOT write a source's words", "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1/factSources/0"), { text: "forged" }));
+  for (const [field, value] of [["factCheckRequestedAt", new Date()], ["factCheckScope", { itemIds: ["i1"] }], ["deployRefused", null], ["deployRetry", { n: 0 }], ["deployClickTrain", { key: "k" }], ["deploySilence", { message: "x" }]]) {
+    await check(`A human editor CANNOT write projects.${field}`, "deny", () => setDoc(doc(as(MEMBER), "projects/p1"), { [field]: value === null ? { key: "k" } : value }, { merge: true }));
+  }
+  // A fix for the release that is closing (PglMzjEGriViQfHEnC4k, 25 Dec 2026).
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const base = { projectId: "p1", title: "Correct it", desc: "x", type: "bug", category: "HQ Admin", boardOwnerEmail: MEMBER.claims.email, createdAt: new Date(), updatedAt: new Date() };
+    await setDoc(doc(ctx.firestore(), "backlogItems/fix1"), { ...base, status: "backlog" });
+    await setDoc(doc(ctx.firestore(), "backlogItems/fix2"), { ...base, status: "ready-for-testing" });
+  });
+  const fixBy = (email, more = {}) => ({ releaseFix: { itemIds: ["i1"], setBy: email, setAt: new Date(), ...more }, updatedAt: new Date() });
+  const setFix = (who, id, value) => () => setDoc(doc(as(who), `backlogItems/${id}`), value, { merge: true });
+  await check("A human editor CANNOT mark a ticket as a fix for a release (releaseFix)", "deny", setFix(MEMBER, "fix1", fixBy(MEMBER.claims.email)));
+  await check("An admin can mark a Backlog ticket as a fix for a release", "allow", setFix(TEAM_ADMIN, "fix1", fixBy(TEAM_ADMIN.claims.email)));
+  await check("...but not as someone else", "deny", setFix(TEAM_ADMIN, "fix1", fixBy(MEMBER.claims.email)));
+  await check("...nor naming nothing", "deny", setFix(TEAM_ADMIN, "fix1", fixBy(TEAM_ADMIN.claims.email, { itemIds: [] })));
+  await check("...nor with another pipeline field in the same write", "deny", setFix(TEAM_ADMIN, "fix1", { ...fixBy(TEAM_ADMIN.claims.email), deployCommit: "abc" }));
+  await check("...nor on a ticket past Backlog", "deny", setFix(TEAM_ADMIN, "fix2", fixBy(TEAM_ADMIN.claims.email)));
+  await check("A human editor CANNOT take the mark off", "deny", setFix(MEMBER, "fix1", { releaseFix: null }));
+  await check("A human editor can still edit a ticket that carries the mark", "allow", setFix(MEMBER, "fix1", { title: "Correct it all" }));
+  await check("An admin can take the mark off", "allow", setFix(TEAM_ADMIN, "fix1", { releaseFix: null, updatedAt: new Date() }));
+  await check("The Deploy session (automation user) can file a fix for the release", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/fix3"), { projectId: "p1", title: "Correct it", desc: "x", type: "bug", category: "HQ Admin", status: "backlog", createdAt: new Date(), updatedAt: new Date(), buildAfterTrain: true, releaseFix: { itemIds: ["i1"], setBy: "claude", setAt: new Date() } }));
+  await check("A human editor CANNOT file a ticket already marked", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "backlogItems/fix4"), { projectId: "p1", title: "Correct it", desc: "x", type: "bug", category: "HQ Admin", status: "backlog", createdAt: new Date(), updatedAt: new Date(), releaseFix: { itemIds: ["i1"], setBy: TEAM_ADMIN.claims.email, setAt: new Date() } }));
+  await check("Nobody in a browser writes what a landed fix named (releaseFixLanded)", "deny", setFix(TEAM_ADMIN, "fix1", { releaseFixLanded: { itemIds: ["i1"] } }));
+  await check("The automation user can ask for a source page", "allow", () => setDoc(doc(as(BOT), "sourceReads/s1"), { url: "https://kevel.com/" }));
+  await check("...but never write its answer", "deny", () => setDoc(doc(as(BOT), "sourceReads/s1"), { result: { outcome: "read" } }, { merge: true }));
+  await check("...nor create one with an answer in it", "deny", () => setDoc(doc(as(BOT), "sourceReads/s2"), { url: "https://kevel.com/", result: { outcome: "read" } }));
+  await check("A human editor CANNOT ask for a source page", "deny", () => setDoc(doc(as(MEMBER), "sourceReads/s3"), { url: "https://kevel.com/" }));
+  await check("A human editor CANNOT read a source page's answer", "deny", () => getDoc(doc(as(MEMBER), "sourceReads/s1")));
+  await check("The automation user clears its request away", "allow", () => deleteDoc(doc(as(BOT), "sourceReads/s1")));
   await check("The automation user can record a send-back and a testing round", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { testRound: 2, sendBacks: [{ at: new Date().toISOString(), by: "tests", who: "automation", category: "tests", line: "x", counted: true }], sendBackCount: 1, countedSendBacks: 1 }, { merge: true }));
+  // Send-back causes (23 Dec 2026): a review kick-back always names one.
+  const kick = (extra) => ({ status: "backlog", reviewStatus: "kicked-back", lastFailureReason: { category: "Docs wrong", text: "x", action: "review-kickback", at: new Date(), ...extra } });
+  await check("A review kick-back without a cause is refused", "deny", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({}), { merge: true }));
+  await check("A review kick-back with a cause off the list is refused", "deny", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({ cause: "bad luck" }), { merge: true }));
+  await check("A review kick-back with a cause saves", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({ cause: "docs-wrong", causes: ["docs-wrong"] }), { merge: true }));
+  await check("The automation user can still edit a card that was kicked back", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { testSummary: "y" }, { merge: true }));
   await check("A human editor's Failed testing reason (with who) still saves", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { lastFailureReason: { category: "Other", text: "broken", action: "failed-testing", at: new Date(), who: "member@example.com" } }, { merge: true }));
   await check("A human editor can still edit a card that carries a testing round", "allow", () =>
@@ -883,6 +1093,13 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnItemIds: Array.from({ length: 21 }, (_, n) => `dep${String(n).padStart(17, "0")}`) }, { merge: true }));
   await check("A human editor CANNOT write dependsOnItemIds as a string", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnItemIds: "aaaaaaaaaaaaaaaaaaa1" }, { merge: true }));
+  // The visibility questions a website change targets (23 Dec 2026): the same bounds, at most 60.
+  const targets = (n) => Array.from({ length: n }, (_, i) => `retail-media-${String(i + 1).padStart(2, "0")}`);
+  for (const [name, want, targetQuestionIds] of [
+    ["can set 60 target questions", "allow", targets(60)], ["can clear the target questions", "allow", []],
+    ["CANNOT set more than 60 target questions", "deny", targets(61)], ["CANNOT write the target questions as a string", "deny", "retail-media-01"],
+    ["CANNOT write a target question that is not text", "deny", [1]],
+  ]) await check(`A human editor ${name} (targetQuestionIds)`, want, () => setDoc(doc(as(MEMBER), "backlogItems/i1"), { targetQuestionIds }, { merge: true }));
   await check("A human editor CANNOT write dependsOnSource", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { dependsOnSource: "build" }, { merge: true }));
   await check("A human editor CANNOT write queuedAfter", "deny", () =>
@@ -935,6 +1152,33 @@ async function main() {
     updateDoc(doc(as(MEMBER), "projects/pRoles"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "sam@ph.example" }));
   await check("The deployment owner requests Deploy to Main", "allow", () =>
     updateDoc(doc(as(SPARSE), "projects/pRoles"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "min@ph.example" }));
+  // An update is checked on the fields it changes (9 Dec 2026): nothing
+  // unrelated on the project may block Deploy to Main, and it is no wider
+  // than before.
+  // The write is exactly the console's (app.js requestDeployNotify).
+  const deployClick = (email) => ({ deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: email, deployNotifyRequestedVia: null });
+  await check("Stale project: an admin's Deploy to Main is allowed", "allow", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), deployClick("ada@ph.example"), { merge: true }));
+  await check("Stale project: the account owner's Deploy to Main is allowed", "allow", () =>
+    setDoc(doc(as(HUMAN), "projects/pDeployStale"), deployClick("owner@example.com"), { merge: true }));
+  await check("Stale project: the deployment owner (saved in mixed case) deploys", "allow", () =>
+    setDoc(doc(as(SPARSE), "projects/pDeployStale"), deployClick("min@ph.example"), { merge: true }));
+  await check("Stale project: another member still cannot deploy", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/pDeployStale"), deployClick("sam@ph.example"), { merge: true }));
+  await check("Stale project: a deploy click cannot carry another field", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), Object.assign(deployClick("ada@ph.example"), { trainReady: true }), { merge: true }));
+  await check("Stale project: a deploy click cannot name someone else as requester", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), deployClick("min@ph.example"), { merge: true }));
+  await check("A browser cannot mark a deploy as made over MCP", "deny", () =>
+    setDoc(doc(as(SPARSE), "projects/pRoles"), Object.assign(deployClick("min@ph.example"), { deployNotifyRequestedVia: "mcp" }), { merge: true }));
+  await check("Stale project: an admin's unrelated edit is not blocked by the stale fields either", "allow", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), { name: "Stale, renamed" }, { merge: true }));
+  await check("Changing a bounded field still checks its bound", "deny", () =>
+    setDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), { description: "y".repeat(400) }, { merge: true }));
+  await check("Removing a project's name is still refused", "deny", () =>
+    updateDoc(doc(as(TEAM_ADMIN), "projects/pDeployStale"), { name: require("firebase/firestore").deleteField() }));
+  await check("Stale project: a viewer cannot deploy", "deny", () =>
+    setDoc(doc(as(VIEWER), "projects/pDeployStale"), deployClick("kit@ph.example"), { merge: true }));
   // Release group: each member's deployment owner deploys the shared train from their own project only
   // (the button and approve_deploy_to_main make the same check).
   await check("Release group: B's deployment owner cannot request Deploy to Main on A", "deny", () =>
@@ -1014,14 +1258,14 @@ async function main() {
   const DOC = (md, extra) => Object.assign({ contentMd: md, updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", chars: md.length }, extra || {});
   await check("An editor can save a 300k-char requirements doc", "allow", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(300000))));
-  await check("An editor can save an 800k-char requirements doc", "allow", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(800000))));
-  await check("A requirements doc over 800k chars is refused", "deny", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(800001))));
+  await check("An editor can save a 1,000,000-char requirements doc", "allow", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(1000000))));
+  await check("A requirements doc over 1,000,000 chars is refused", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/requirements"), DOC("x".repeat(1000001))));
   await check("An editor can save a README doc with its source commit", "allow", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("# hi", { sourceCommit: "abc1234", sourcePath: "x/README.md", sha256: "ab".repeat(32) })));
-  await check("A README doc over 800k chars is refused", "deny", () =>
-    setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("x".repeat(800001))));
+  await check("A README doc over 1,000,000 chars is refused", "deny", () =>
+    setDoc(doc(as(MEMBER), "projects/p1/docs/readme"), DOC("x".repeat(1000001))));
   await check("Any other doc name under a project is refused", "deny", () =>
     setDoc(doc(as(MEMBER), "projects/p1/docs/notes"), DOC("x")));
   await check("An unknown field on a project doc entry is refused", "deny", () =>
@@ -1205,6 +1449,120 @@ async function main() {
       where("target", "in", ["project.requirementsMd", "project.readmeMd", "projectDoc", "projectDoc.deleted"]))));
   await check("A non-admin can list a skill's history (the Skills page query)", "allow", () =>
     getDocs(query(collection(as(MEMBER), "docRevisions"), where("skillId", "==", "sk1"), where("target", "==", "skill"))));
+
+  // ── The 1,000-expression limit, on a ticket that carries every optional field ──
+  // 26 Dec 2026: an admin could not archive, edit, comment on, approve or fail a
+  // ticket. The rule ran out of expressions, which a browser sees as permission
+  // denied, and the bare fixtures above never came near the limit. So: every
+  // allowed write again on a full ticket, then once more with the rules padded.
+  const FULL = Object.assign({}, ITEM, {
+    previewUrl: "https://x.example/a", model: "advanced", modelAuto: true, dependsOnItemIds: ["a", "b"], targetQuestionIds: ["q1"], epicKey: "PH-12",
+    boardOwnerEmail: "sam@ph.example", ownerEmail: "sam@ph.example", needsProductOwnerTest: true, routedApproverEmail: "pat@ph.example",
+    notes: [{ text: "x" }], mergeCommit: "abc1234", deployCommit: "abc1234", testVersion: "1.5.1",
+  });
+  const PAT = { uid: "pat", claims: { email: "pat@ph.example", email_verified: true } };
+  const BOT_UNVERIFIED = { uid: "botunverified", claims: Object.assign({}, BOT.claims, { email_verified: false }) };
+  const OVER_LIMIT = /maximum of 1000 expressions[^,]*$/;
+  const seedFull = (over) => env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "backlogItems/iFull"), Object.assign({}, FULL, over));
+    await setDoc(doc(ctx.firestore(), "consoleUsers/pat@ph.example"), { email: "pat@ph.example", role: "editor" });
+  });
+  const aNote = () => arrayUnion({ author: "x", text: "a comment", at: new Date() });
+  // The writes public/js/app.js makes, each from the status it is made in.
+  const FULL_WRITES = {
+    archive: ["published-live", () => ({ status: "archived", archivedAt: serverTimestamp() })],
+    restore: ["archived", () => ({ status: "published-live", updatedAt: serverTimestamp() })],
+    edit: ["backlog", () => ({ title: "New title", desc: "New words", type: "bug", category: "Rules", updatedAt: serverTimestamp() })],
+    "comment on": ["ready-for-testing", () => ({ notes: aNote(), updatedAt: serverTimestamp() })],
+    approve: ["ready-for-testing", (who) => ({ status: "ready-to-publish", approvedByEmail: who.claims.email, approvedAt: serverTimestamp(), updatedAt: serverTimestamp() })],
+    fail: ["ready-for-testing", () => ({ status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text: "broken", action: "failed-testing" }, notes: aNote(), updatedAt: serverTimestamp() })],
+    schedule: ["backlog", (who) => ({ scheduledBuildAt: new Date(), scheduledBuildBy: who.claims.email, schedulePaused: false, updatedAt: serverTimestamp() })],
+  };
+  const writeFull = async (who, write, patch) => {
+    const [status, fields] = FULL_WRITES[write];
+    await seedFull({ status });
+    return updateDoc(doc(as(who), "backlogItems/iFull"), patch || fields(who));
+  };
+  // A refusal has to be the rule's answer, not the limit's: an over-limit rule
+  // denies everyone, which would make every "cannot" below pass for nothing.
+  const refusedByRule = async (run) => {
+    try { return await run(); } catch (err) {
+      if (OVER_LIMIT.test(String(err.message).trim())) throw new Error("refused by the expression limit, not by the rule");
+      throw err;
+    }
+  };
+  const newFull = (who) => {
+    const d = Object.assign({}, FULL, { status: "backlog", boardOwnerEmail: who.claims.email, ownerEmail: who.claims.email });
+    for (const f of ["routedApproverEmail", "mergeCommit", "deployCommit", "testVersion"]) delete d[f];
+    return d;
+  };
+  // Removed first: a ticket left by an earlier case would make this an update.
+  const fileFull = async (who, ticket) => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), "backlogItems/iFullNew")));
+    return setDoc(doc(as(who), "backlogItems/iFullNew"), ticket);
+  };
+  const FULL_ALLOWED = [
+    ...["archive", "restore", "edit", "comment on", "approve", "fail"].map((w) => ["A User Management admin (no owner claim)", TEAM_ADMIN, w]),
+    ["The account owner (claim)", HUMAN, "archive"],
+    ["The ticket's owner", MEMBER, "archive"], ["The ticket's owner", MEMBER, "edit"], ["The ticket's owner", MEMBER, "schedule"],
+    ["The routed approver", PAT, "approve"], ["The routed approver", PAT, "fail"],
+    ["The board automation", BOT, "comment on"], ["The board automation", BOT, "fail"],
+  ];
+  const fullTicketAllowed = async (suffix) => {
+    for (const [name, who, write] of FULL_ALLOWED) await check(`Full ticket: ${name} can ${write} it${suffix}`, "allow", () => writeFull(who, write));
+    for (const [name, who] of [["An editor", MEMBER], ["A User Management admin", TEAM_ADMIN]]) {
+      await check(`Full ticket: ${name} can file one${suffix}`, "allow", () => fileFull(who, newFull(who)));
+      await check(`Full project: ${name} can rename it${suffix}`, "allow", () => updateDoc(doc(as(who), "projects/pFull"), { name: "Renamed" }));
+      await check(`Full project: ${name} can edit its Docs page fields${suffix}`, "allow", () =>
+        updateDoc(doc(as(who), "projects/pFull"), { type: "Platform", description: "New", artifactUrl: "https://claude.ai/y", ownedPaths: ["b/"], requiredConnectors: ["y"], releaseId: "rLive" }));
+      await check(`Full project: ${name} can click Ready for Dev${suffix}`, "allow", () =>
+        updateDoc(doc(as(who), "projects/pFull"), { notifyRequestedAt: serverTimestamp(), notifyRequestedByEmail: who.claims.email }));
+    }
+    await check(`Full project: A User Management admin can click Deploy to Main${suffix}`, "allow", () =>
+      updateDoc(doc(as(TEAM_ADMIN), "projects/pFull"), { deployNotifyRequestedAt: serverTimestamp(), deployNotifyRequestedByEmail: "ada@ph.example" }));
+  };
+  await fullTicketAllowed("");
+  for (const [name, who] of [["A viewer", VIEWER], ["A stranger", STRANGER], ["A disabled member", DISABLED], ["An editor who doesn't own it", SPARSE],
+    ["The automation's address, unverified,", BOT_UNVERIFIED]]) {
+    for (const write of ["archive", "restore", "edit", "comment on", "approve", "fail"]) {
+      await check(`Full ticket: ${name} cannot ${write} it`, "deny", () => refusedByRule(() => writeFull(who, write)));
+    }
+  }
+  await check("The automation's address, unverified, cannot file a ticket", "deny", () =>
+    refusedByRule(() => fileFull(BOT_UNVERIFIED, newFull(MEMBER))));
+  await check("Full ticket: its owner cannot approve it", "deny", () => refusedByRule(() => writeFull(MEMBER, "approve")));
+  await check("Full ticket: its routed approver cannot archive it", "deny", () => refusedByRule(() => writeFull(PAT, "archive")));
+  await check("Full ticket: its routed approver cannot edit it in Ready for Testing", "deny", () =>
+    refusedByRule(() => writeFull(PAT, "comment on", { title: "New title" })));
+  for (const [name, who] of [["An admin", TEAM_ADMIN], ["The account owner", HUMAN], ["Its owner", MEMBER]]) {
+    await check(`Full ticket: ${name} cannot change a pipeline field`, "deny", () => refusedByRule(() => writeFull(who, "archive", { deployCommit: "bad0000" })));
+  }
+  await check("Full project: an editor cannot change its member list", "deny", () =>
+    refusedByRule(() => updateDoc(doc(as(MEMBER), "projects/pFull"), { memberEmails: ["sam@ph.example"] })));
+
+  // The headroom guard. A list literal costs one expression an element, so
+  // rules padded with 150 of them still allow a write only if it had 150 to
+  // spare. If a case here fails, something added to these rules costs too much:
+  // bind what is read more than once with `let`; don't lower the number.
+  const HEADROOM = 150;
+  const PADDED = ["allow update: if isValidItemCommon()", "allow create: if isValidItemCommon()", "allow update: if projectUpdateOk()"];
+  const padRules = (n) => PADDED.reduce((text, anchor) => {
+    // Exactly one match, or a reworded rule would leave this testing nothing.
+    if (text.split(anchor).length !== 2) throw new Error(`headroom guard: "${anchor}" must appear exactly once in firestore.rules`);
+    const padded = text.replace(anchor, anchor.replace(" if ", ` if [${Array(n).fill(1).join(",")}].size() == ${n} && `));
+    if (padded === text) throw new Error(`headroom guard: "${anchor}" was not padded`);
+    return padded;
+  }, RULES);
+  const useRules = async (rules) => {
+    await env.cleanup();
+    env = await initializeTestEnvironment({ projectId: "demo-backlog-tracker", firestore: { rules, host: "127.0.0.1", port: 8080 } });
+  };
+  await useRules(padRules(HEADROOM));
+  await fullTicketAllowed(` with ${HEADROOM} expressions to spare`);
+  // And the padding does count: with the whole limit spent, nothing passes.
+  await useRules(padRules(1000));
+  await check("Headroom guard: rules padded past the limit refuse an admin's archive", "deny", () => writeFull(TEAM_ADMIN, "archive"));
+  await useRules(RULES);
 
   await env.cleanup();
 

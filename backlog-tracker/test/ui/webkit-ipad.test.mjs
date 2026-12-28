@@ -51,6 +51,7 @@ const MENU = [
   ["promote-funnel-btn", "#promote/conversion-funnel", "#funnel-page"],
   ["promote-licences-btn", "#promote/license-manager", "#licences-page"],
   ["support-inbox-btn", "#support", "#support-page"],
+  ["question-bank-btn", "#question-bank", "#question-bank-page"],
   ["faq-articles-btn", "#faq-management", "#faq-articles-page"],
   ["faq-settings-btn", "#settings", "#faq-settings-page"],
   // The Agent Board's own address is #board since the Dashboard became the landing page (17 Nov 2026).

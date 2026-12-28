@@ -25,10 +25,12 @@ function createMemoryStore() {
     if (!collections.has(name)) collections.set(name, new Map());
     return collections.get(name);
   };
+  // A read never creates a collection, so dump() shows only what was written.
+  const peek = (name) => collections.get(name) || new Map();
   const clone = (v) => (v === undefined || v === null ? null : structuredClone(v));
 
   function listNow(name, { orderBy, desc = false, limit } = {}) {
-    let rows = [...coll(name).entries()].map(([id, data]) => ({ id, ...clone(data) }));
+    let rows = [...peek(name).entries()].map(([id, data]) => ({ id, ...clone(data) }));
     if (orderBy) {
       rows.sort((a, b) => (a[orderBy] < b[orderBy] ? -1 : a[orderBy] > b[orderBy] ? 1 : 0));
       if (desc) rows.reverse();
@@ -43,7 +45,7 @@ function createMemoryStore() {
       const tx = {
         get: async (name, id) => {
           if (writes.length) throw new Error("memory-store: read after write in a transaction");
-          return clone(coll(name).get(id));
+          return clone(peek(name).get(id));
         },
         list: async (name) => {
           if (writes.length) throw new Error("memory-store: read after write in a transaction");
@@ -66,7 +68,7 @@ function createMemoryStore() {
   return {
     kind: "memory",
     transaction,
-    get: async (name, id) => clone(coll(name).get(id)),
+    get: async (name, id) => clone(peek(name).get(id)),
     list: async (name, opts) => listNow(name, opts),
     newId: () => crypto.randomBytes(10).toString("hex"),
     // For tests: everything, as plain data.

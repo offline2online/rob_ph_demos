@@ -58,22 +58,26 @@ Each section's **CSS ID** goes on its outer Container (Advanced → CSS ID). `op
 
 - Outer container background Tint, no top rule. Inner container: padding 88px 32px 96px (mobile 56px 16px 64px), **row** direction, wrap, gap 56px, align centre. Left column flex 1 1 520px; right column flex 1 1 380px.
 - Left column:
-  - Heading widget, **H1**: "Run your own retail media network" (max width 16ch, margin bottom 12px). This is the page's only H1.
+  - Heading widget, **H1**: "Run Your Own Retail Media Network" (14 Dec 2026, ticket 4CtWuldbFaHYH1KWJGXD: no asterisk; the page's target search is carried by its title and FAQ) (max width 16ch, margin bottom 12px). This is the page's only H1; nothing sits between it and the sub-line.
   - Heading widget, `p`, Sub-line font, PH Blue: "Without the upfront cost" (margin bottom 24px).
-  - Text Editor, Lead font, Body colour, max width 34em, margin bottom 36px: "AI has changed what one person can achieve (the rise of the solopreneur). If you’re self-driven and you use AI tools every day rather than just talk about them, you no longer need a large team to deliver real value. One focused operator can now do the work of an entire organisation. Use those skills to launch your own retail media network, in an industry that you know and love. Enable independent businesses nationwide to support real-time personalisation in-store and in other physical venues and help them leverage AI to continually optimise their bottom line."
+  - Text Editor, Lead font, Body colour, max width 34em, margin bottom 36px: the ONE intro paragraph, which opens with the definition (industry-faq.php `intro`): "Personalisation Hub is a white label retail media and in-store personalisation platform, self-hosted in your own AWS account. Launch your own retail media network in an industry you love: sign up independent retailers and venues, sell screen time to brands, and help those venues convert more shoppers in store."
   - Two Buttons in a row, gap 14px: primary "See how much you can earn" → link `#calculator`; outline "Register your interest" → link `#request-info` (the request form at the bottom of the page, section 11; it was `#tour` until 15 Nov 2026 and the deploy session repoints it).
+  - Pointer line (14 Dec 2026), paragraph, 14px, Muted, margin top 16px, CSS ID `ph-ind-pointer-line` (enhance.css underlines its links at the line's own size): "Launching media in your own stores? See [Retail Media For Retailers](https://personalisationhub.com/industries/retail-media/). Comparing platforms? See the [White Label Retail Media Platform](https://personalisationhub.com/white-label-retail-media-platform/)."
+  - Footnote, paragraph, 14px, Muted, margin top 8px, no asterisk: "Coming soon to the AWS European Sovereign Cloud."
+  - Nothing else in the hero: the snippet prints no definition, pointers or "Last updated" here; "Last updated" is printed once at the end of the main content (industry-answers.php, `updated_end`).
 - Right column: a card, White background, 1px Rule border, radius 20px, padding 32px (mobile 22px).
   - Heading, `p`, 22px weight 600, margin bottom 24px: "Why it beats anything out there"
   - Four items, gap 20px. Each item is a row: a 10×44px bar (radius 4px) in the colour given, gap 16px, then a title (Body font, weight 600) and its text (Small font, Muted):
     1. PH Blue. "Personalisation in physical venues": "Screens adapt in real time to any context, such as location, local venue conditions, time and weather, as well as to the person in front of them, in any venue, e.g. stores, clubs, dealerships and forecourts."
     2. PH Pink. "Campaigns can be created automatically": "Brands can bring their own creative, or let AI build, target and launch campaigns for them. Independents can do the same for their own promotions."
     3. PH Orange. "Self-optimising, with proof of results": "Every campaign learns from real in-store sales and keeps improving in line with retail media best practice, so advertisers see what they get."
-    4. PH Green. "Your brand, your own AWS account": "White-label from end to end, running in your own AWS account. The data and the relationships are yours."
+    4. PH Green. "Your brand, your own AWS account": "White label from end to end, running in your own AWS account. The data and the relationships are yours."
 
 ### 2. Your head start: CSS ID `why`
 
-- Background White. Inner container: row, wrap, gap 48px. Left: H2 (flex 1 1 320px). Right: two Lead paragraphs (flex 2 1 520px, max width 38em, 20px between them).
+- Background White. Inner container: row, wrap, gap 48px. Left: H2 (flex 1 1 320px). Right: three Lead paragraphs (flex 2 1 520px, max width 38em, 20px between them).
 - H2: "Your head start in a changing industry"
+- "As AI agents take over digital shopping, physical retail is where customers are won. Experiential, in-store retail media is a new market that’s about to grow fast. AI now lets one focused person run what used to need a whole team." (moved from the hero, 14 Dec 2026)
 - "AI is reshaping agencies, ad tech, design and marketing. Roles are changing fast, and many experienced people are choosing to go out on their own."
 - "We want to back these people, along with smaller retailers who are being left behind by the big chains. Whether you're going solo, building a team or running your own stores, setting up your own retail media network gives you a head start. It's your network, under your brand, simply powered by Personalisation Hub. You're ready to personalise in-store offers and sell targeted advertising inventory from day one, without the capital outlay of existing solutions."
 
@@ -81,20 +85,15 @@ Each section's **CSS ID** goes on its outer Container (Advanced → CSS ID). `op
 
 - Background Tint.
 - H2 (margin bottom 16px): "Three ways to run your own network"
-- Body paragraph, Body colour, max width 40em, margin bottom 40px: "Pick the path that fits you. Each runs the same white-label platform, under your own brand, in your own AWS account."
+- Body paragraph, Body colour, max width 40em, margin bottom 40px: "Pick the path that fits you. Each runs the same white label platform, under your own brand, in your own AWS account."
 - Grid, columns at least 260px wide (3 on desktop). Each card: no background, a 4px top border in the colour given, padding top 20px; Card title, then Body-colour text:
   1. PH Pink. "Individual operator": "Build your own income by running a network across many venues of one kind, such as a portfolio of golf clubs. With AI, one driven person can do the work of a whole department."
   2. PH Orange. "Operator team": "Team up a retail media expert, an ad sales expert and an IT operations expert. Between you, you cover venues, advertisers and your retail media network, all focused on maximising the advertising revenue your venues earn and the in-store sales they make from the endemic brands they stock."
-  3. PH Green. "Small to medium retailer": "Run your own omnichannel retail media network, on your own domain, seamlessly connecting experiences across your website, app and stores. Serve hyper-personalised, targeted offers without the upfront investment, all running securely in your own virtual private cloud."
+  3. PH Green. "Small to medium retailer": "Run your own omnichannel retail media network, on your own domain, seamlessly connecting experiences across your website, app and stores. Serve hyper-personalised, targeted offers without the upfront investment, all running securely in your own virtual private cloud. Shoppers expect a consistent experience from website and app to the screen in store. Running one network across all three keeps that experience connected." (the last two sentences are a second paragraph in the card, 12px above; ticket x6f5qAMkPWKOq6MkEXLR)
 
-### 4. How it works: CSS ID `how`
+### 4. How it works: removed (14 Dec 2026, ticket 4CtWuldbFaHYH1KWJGXD)
 
-- Background White.
-- H2 (margin bottom 40px): "How it works"
-- Grid, 3 columns. Each step card: Tint background, radius 16px, padding 28px. The number (40px, weight 700, Step number colour, margin bottom 12px), Card title, then Body-colour text:
-  1. "Get set up": "We onboard you onto the white-label platform in your own AWS account, with the playbooks, templates and sales framework you need to launch."
-  2. "Roll out with a free runway": "Sign up venues or switch on your stores, and win your first advertisers, with time to get up and running before you pay for the platform."
-  3. "Grow on outcomes": "Once you're live, our model is based on outcomes, so we only grow when you do. Operators choose their own commercial model with venues."
+The three-step band repeated "How do I start my own retail media network?" (the five steps, printed by code into `ph-ind-howto` under the hero). It is deleted; its one unique point (the model is based on outcomes once live; operators choose their own commercial model with venues) is in step 5 of the five steps (industry-faq.php).
 
 ### 5. Venues: CSS ID `venues`
 
@@ -115,14 +114,14 @@ Each section's **CSS ID** goes on its outer Container (Advanced → CSS ID). `op
   3. PH Orange. "Seamless integrations": "Connects to venues' existing systems through open APIs, and runs on any signage player, including Amazon Signage."
   4. PH Green. "Consistent formats and definitions": "The same screen formats, slot definitions and audience scoring in every venue, so creative runs anywhere without rework."
   5. PH Blue. "Closed-loop, incremental results": "Campaigns measured from screen to sale, showing what was truly incremental, not just what was seen."
-  6. PH Pink. "Your brand, your data, your network": "Runs under your brand in your own AWS environment. You use your own shopper and venue data, it stays private, and the network and its relationships are yours."
+  6. PH Pink. "Your brand, your data, your network": "Runs under your brand in your own AWS environment. You use your own shopper and venue data, it stays private, and the network and its relationships are yours. The case for using your own data: BCG found in 2020 that brands that make good use of first-party data get up to 2x incremental revenue from a single ad placement, communication or outreach, and up to 1.5x improvement in cost efficiency, compared with companies with limited data integration (BCG with Google, [Responsible Marketing With First-Party Data](https://thinkwithgoogle.com/_qs/documents/10588/TwG-BCG_first_party_data_infographic-EN.pdf))." (from "The case for using your own data" it is a second paragraph in the card, 12px above, the link opening in a new tab with the text's own font; ticket x6f5qAMkPWKOq6MkEXLR)
   7. PH Orange. "AI-native, with full MCP support": "Manage your retail media network end to end from the AI tools you already use every day. Every campaign and transaction builds up historic context that keeps optimising campaign and sales performance, so each venue's network becomes more valuable, and harder to walk away from, the longer it runs."
   8. PH Green. "A dedicated engineering team behind you": "Our engineers work solely on optimising the end-to-end solution, so your network keeps pace as retail media, real-time personalisation and agentic personalisation evolve, including the custom AI models and agents we are refining to add value for retailers."
 
 ### 7. Benefits calculator: mount container, CSS ID `ph-rmn-calculator`
 
 - One full-width e-flexbox, padding 0, no background, **empty**, with the CSS ID `ph-rmn-calculator` (`_cssid` in `elementor-build-composition`). Put nothing inside it.
-- The snippet puts the calculator block inside this container, server-side. The block carries its own section, anchor `#calculator`, heading "What could it be worth to you?", the "Your network" panel with the "I am" toggle ("Operator or team" / "Retailer") and every tooltip, the dark result panel (in Retailer mode its income label reads "Retailer's potential incremental income a year"), its two links ("Register your interest" goes to `#request-info`) and, below them, "Earnings per display per month" with its tooltip (Operator or team mode only). Don't rebuild any of it in Elementor.
+- The snippet puts the calculator block inside this container, server-side. The block carries its own section, anchor `#calculator`, heading "What could it be worth to you?", the "Your network" panel with the "I am" toggle ("Operator or team" / "Retailer") and every tooltip, the dark result panel (in Retailer mode its income label reads "Retailer's potential incremental income a year"), its two links ("Register your interest" goes to `#request-info`; "See how it works" goes to `#ph-ind-howto`, the five steps under the hero) and, below them, "Earnings per display per month" with its tooltip (Operator or team mode only). Don't rebuild any of it in Elementor.
 
 ### 8. Independents: CSS ID `independents`
 
@@ -138,6 +137,14 @@ Each section's **CSS ID** goes on its outer Container (Advanced → CSS ID). `op
   2. PH Pink. "Higher conversion on what they stock": "Endemic brands promote the products on their shelves, right where customers decide. More of those products sell."
   3. PH Orange. "Conversion you keep improving": "You continually optimise each venue's own promotions, personalised to the customers in front of them, so more visitors buy."
   4. PH Green. "A way to fight back": "Extra income and extra sales help them hold their own on price and experience against the big chains."
+
+### 8a. And the bigger joint opportunity: CSS ID `joint-opportunity` (15 Dec 2026, ticket KmslnZNbO5nA4kXK3Ftp)
+
+- Straight after section 8. The same layout and styles as section 2 (H2 on the left, Lead paragraphs on the right), two paragraphs; each link keeps the paragraph's font, size, colour and case, underlined. Advertising income stays the lead story of the page; this band is the second layer. Put on the page by `node ph-website/tools/joint-opportunity-pages.mjs` (the same words as `OPERATOR_JOINT` in `operator-content.php`, which the twin prints).
+- H2: "And the bigger joint opportunity"
+- "Advertising income is the core of your network, and it comes first. Beyond it is a bigger joint opportunity: personalised offers in each venue, at the moment of decision, drive incremental sales for the venue and for the endemic brands that fund them, using first-party and loyalty data, optional computer vision, edge models and agentic AI. " then the link "See the bigger joint prize" to `https://personalisationhub.com/industries/retail-media/#ph-joint-prize`, then ".".
+- "Illustrative example using the Personalisation Hub benefits calculator's method; your figures will differ: across 100 stores with 1,000 shoppers a day each, 20% buying at $30 a purchase, lifting conversion by 15% (to 23%) adds about $33M in sales a year, shared by the stores and the brands funding the offers. " then the link "See the example uplift" to `https://personalisationhub.com/industries/retail-media/#example-uplift`, then ".".
+- The calculator (section 7) also shows a labelled note under "How it's calculated", rendered by the snippet: "Beyond advertising income: the extra sales row is the bigger joint opportunity, shared by the venues and the endemic brands that fund the offers." Nothing to change in Elementor for it.
 
 ### 9. FAQ: mount container, CSS ID `ph-rmn-faq`
 

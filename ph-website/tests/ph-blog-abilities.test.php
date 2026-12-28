@@ -31,7 +31,7 @@ if ( ! function_exists( 'add_filter' ) ) {
 	function add_filter( $tag, $fn ) { $GLOBALS['pba_hooks'][ $tag ][] = $fn; }
 }
 require_once dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php';
-use function AngieSnippets\PhBlog_10116\{schema_for,validate_input,check_url,check_slug,check_mime,check_category,readnext_pick};
+use function AngieSnippets\PhBlog_10116\{schema_for,validate_input,check_url,check_slug,check_mime,check_category,readnext_pick,gmt_to_mysql,check_date_gmt,scheduled_status,faq_from_html,faq_ld,post_move_target,retire_on_publish,act_with_icon,preview_hours,preview_token_ok,preview_status_ok,preview_cache_headers,preview_link_ended};
 
 $U = schema_for( 'upload' );
 $C = schema_for( 'create' );
@@ -97,6 +97,25 @@ ok( null !== validate_input( array( 'post_id' => 12, 'status' => 'trash' ), $P )
 ok( null !== validate_input( array( 'post_id' => 12, 'x' => 1 ), $P ), 'update: unknown key refused' );
 ok( null === validate_input( array( 'post_id' => 12, 'excerpt' => '' ), $P ), 'update: empty excerpt allowed (clears it)' );
 
+/* date_gmt (1.2.0): a UTC time in one exact form, for scheduling a post */
+ok( null === validate_input( $post + array( 'status' => 'publish', 'date_gmt' => '2026-12-14T20:00:00Z' ), $C ), 'create: date_gmt accepted' );
+ok( null === validate_input( array( 'post_id' => 12, 'status' => 'publish', 'date_gmt' => '2026-12-14T20:00:00Z' ), $P ), 'update: date_gmt accepted' );
+ok( '2026-12-14 20:00:00' === gmt_to_mysql( '2026-12-14T20:00:00Z' ), 'date_gmt: 7:00am 15 Dec Sydney is 2026-12-14 20:00:00 UTC' );
+ok( null === check_date_gmt( '2026-12-14T20:00:00Z' ), 'date_gmt: valid' );
+foreach ( array( '2026-12-15T07:00:00+11:00', '2026-12-14 20:00:00', '2026-12-14T20:00:00', '2026-02-30T20:00:00Z', '2026-12-14T24:00:00Z', '2026-12-14T20:60:00Z', '1999-12-14T20:00:00Z', 'tomorrow at 7', '', 20261214 ) as $bad ) {
+	ok( null !== check_date_gmt( $bad ), 'date_gmt: refused: ' . var_export( $bad, true ) );
+}
+ok( null !== validate_input( $post + array( 'date_gmt' => 'soon' ), $C ), 'date_gmt: wrong length refused by schema' );
+ok( null !== validate_input( $post + array( 'post_date' => '2026-12-15 07:00:00' ), $C ), 'create: post_date is not an input (UTC only)' );
+ok( 'future' === scheduled_status( 'publish', '2026-12-14 20:00:00', '2026-12-14 03:00:00' ), 'publish with a later time is scheduled (future)' );
+ok( 'publish' === scheduled_status( 'publish', '2026-12-14 20:00:00', '2026-12-14 21:00:00' ), 'publish with a past time publishes now (deploy after the slot)' );
+ok( 'publish' === scheduled_status( 'publish', '2026-12-14 20:00:30', '2026-12-14 20:00:00' ), 'under a minute ahead publishes now, as wp_insert_post does' );
+ok( 'draft' === scheduled_status( 'draft', '2026-12-14 20:00:00', '2026-12-14 03:00:00' ), 'a draft with a time stays a draft' );
+ok( 'publish' === scheduled_status( 'publish', null, '2026-12-14 03:00:00' ), 'no date_gmt: publish as before' );
+ok( false !== strpos( $src0 = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php' ), "\$out['edit_date']     = true" ) && false !== strpos( $src0, 'get_date_from_gmt( $gmt )' ), 'date_gmt sets post_date_gmt, the local post_date and edit_date' );
+ok( false !== strpos( $src0, "'future' === \$old_status" ) && false !== strpos( $src0, "refresh_blog( 'publish' )" ), 'a scheduled post going live refreshes /blog/' );
+ok( false !== strpos( $src0, "'post_status'      => 'future'" ) && false !== strpos( $src0, 'check_and_publish_future_post( $id )' ) && false !== strpos( $src0, "set_transient( 'ph_blog_missed_check', 1, 60 )" ) && false !== strpos( $src0, 'wp_doing_cron()' ), 'missed schedule: an overdue scheduled post is published by the next request, at most once a minute, never from cron or WP-CLI' );
+
 /* category must exist (stubbed lookup) */
 $cats = array( 'retail-media' => true );
 ok( null === check_category( 'retail-media', isset( $cats['retail-media'] ) ), 'category: existing accepted' );
@@ -119,18 +138,18 @@ function wp_register_ability( $n, $a ) { $GLOBALS['pba_reg'][ $n ] = $a; }
 foreach ( $h['wp_abilities_api_categories_init'] as $f ) { $f(); }
 foreach ( $h['wp_abilities_api_init'] as $f ) { $f(); }
 ok( isset( $GLOBALS['pba_cat']['ph-blog'] ), 'category ph-blog registered' );
-foreach ( array( 'ph-blog/upload-image', 'ph-blog/create-post', 'ph-blog/update-post' ) as $a ) {
+foreach ( array( 'ph-blog/upload-image', 'ph-blog/create-post', 'ph-blog/update-post', 'ph-blog/create-preview-link' ) as $a ) {
 	$d = $GLOBALS['pba_reg'][ $a ] ?? null;
 	ok( $d && true === $d['meta']['show_in_rest'] && true === $d['meta']['mcp']['public'] && isset( $d['meta']['annotations'] ) && 'ph-blog' === $d['category'], "$a: exposed to REST and MCP, annotated" );
 	ok( $d && false === $d['input_schema']['additionalProperties'], "$a: unknown keys refused by schema" );
 }
-ok( 3 === count( $GLOBALS['pba_reg'] ?? array() ), 'exactly three abilities' );
+ok( 4 === count( $GLOBALS['pba_reg'] ?? array() ), 'exactly four abilities (1.3.0 adds create-preview-link)' );
 
 /* blog.js and main.php */
 $js = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/blog.js' );
 ok( false !== strpos( $js, 'https://calendly.com/rob-offline2online' ) && false !== strpos( $js, 'window.PH_SITE_DEMO(null)' ) && false !== strpos( $js, 'typeof window.PH_SITE_DEMO !== "function"' ), 'blog.js: in-post Calendly links open the demo pop-up, fall back to the link' );
 $mp = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/main.php' );
-ok( false !== strpos( $mp, "const VER       = '1.1.1'" ) && false !== strpos( $mp, "require_once __DIR__ . '/abilities.php'" ), 'main.php: 1.1.1 requires abilities.php' );
+ok( false !== strpos( $mp, "const VER       = '1.3.1'" ) && false !== strpos( $mp, "require_once __DIR__ . '/abilities.php'" ), 'main.php: 1.3.1 requires abilities.php' );
 
 /* Read next: next older post in the Articles list, series resolve to part 1 */
 $rn = function ( $id, $ser = '', $part = 0 ) { return array( 'id' => $id, 'series' => $ser, 'part' => $part ); };
@@ -145,6 +164,158 @@ $l4 = array( $rn( 9, 'a', 2 ), $rn( 8, 'a', 1 ), $rn( 7 ) );
 ok( readnext_pick( 7, $l4 ) === 8, 'oldest wraps to newest series post -> part 1' );
 ok( readnext_pick( 1, array( $rn( 1 ) ) ) === null, 'single post -> none' );
 ok( readnext_pick( 99, $l2 ) === null, 'unknown post -> none' );
+
+/* 1.2.1: FAQPage from the post's own FAQ block */
+$faq_html = '<p>Intro</p><!-- wp:html --><section class="ph-blog-faq" aria-label="Frequently asked questions"><h2>Frequently asked questions</h2>'
+	. '<h3>How long does it take?</h3><p>About 1 hour 15 minutes &amp; then <a href="/x/">your work</a>.</p>'
+	. '<h3>Do I need   loyalty data?</h3><p>No.</p><p>Second paragraph.</p>'
+	. '<h3>Empty answer?</h3>'
+	. '<h3></h3><p>Orphan answer.</p></section><!-- /wp:html --><h3>Not in the FAQ</h3><p>Ignored.</p>';
+$pairs = faq_from_html( $faq_html );
+ok( count( $pairs ) === 2, 'faq: two complete pairs, empty question or answer dropped, h3 outside the section ignored' );
+ok( $pairs[0] === array( 'q' => 'How long does it take?', 'a' => 'About 1 hour 15 minutes & then your work.' ), 'faq: answer is plain text, entities decoded, tags removed' );
+ok( $pairs[1] === array( 'q' => 'Do I need loyalty data?', 'a' => 'No. Second paragraph.' ), 'faq: whitespace collapsed; an answer runs to the next question' );
+ok( array() === faq_from_html( '<h2>FAQ</h2><h3>Q?</h3><p>A.</p>' ), 'faq: no ph-blog-faq section, no FAQ' );
+ok( null === faq_ld( array(), 'https://personalisationhub.com/x/' ), 'faq_ld: no pairs, no node' );
+$fl = faq_ld( $pairs, 'https://personalisationhub.com/x/' );
+ok( 'FAQPage' === $fl['@type'] && 'https://personalisationhub.com/x/#faq' === $fl['@id'] && 2 === count( $fl['mainEntity'] ), 'faq_ld: one FAQPage, one Question per pair' );
+ok( 'Question' === $fl['mainEntity'][0]['@type'] && 'How long does it take?' === $fl['mainEntity'][0]['name'] && 'Answer' === $fl['mainEntity'][0]['acceptedAnswer']['@type'] && $pairs[0]['a'] === $fl['mainEntity'][0]['acceptedAnswer']['text'], 'faq_ld: question and answer text match the visible FAQ' );
+ok( false !== strpos( $mp, 'faq_ld( faq_from_html( $post->post_content ), get_permalink( $post ) )' ), 'main.php: a post graph carries its FAQPage' );
+$css = file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/blog.css' );
+ok( false !== strpos( $css, 'body.ph-blog .ph-blog-faq h3{' ), 'blog.css: FAQ questions are styled' );
+
+/* 1.2.1: the retired post answers 301 to its replacement once that is live, and is drafted when it goes live */
+$mv = array( 'own-or-outsource-in-store-media' => 'build-buy-or-join-retail-media-network' );
+ok( post_move_target( '/own-or-outsource-in-store-media/' ) === array( 'build-buy-or-join-retail-media-network', '' ), 'move: the live map sends the old post to the new one' );
+ok( post_move_target( '/own-or-outsource-in-store-media', 'GET', $mv ) === array( 'build-buy-or-join-retail-media-network', '' ), 'move: without the trailing slash' );
+ok( post_move_target( '/Own-Or-Outsource-In-Store-Media/?format=md', 'HEAD', $mv ) === array( 'build-buy-or-join-retail-media-network', 'format=md' ), 'move: case-insensitive, HEAD, query kept' );
+ok( null === post_move_target( '/own-or-outsource-in-store-media/', 'POST', $mv ), 'move: POST is left alone' );
+ok( null === post_move_target( '/blog/own-or-outsource-in-store-media/', 'GET', $mv ) && null === post_move_target( '/', 'GET', $mv ) && null === post_move_target( '/build-buy-or-join-retail-media-network/', 'GET', $mv ), 'move: other paths are left alone' );
+ok( false !== strpos( $mp, "if ( ! \$to || 'publish' !== \$to->post_status ) {" ), 'main.php: no redirect until the replacement is published' );
+ok( retire_on_publish( 'publish', 'future', 'build-buy-or-join-retail-media-network', $mv ) === array( 'own-or-outsource-in-store-media' ), 'retire: scheduled post going live drafts the old one' );
+ok( retire_on_publish( 'publish', 'draft', 'build-buy-or-join-retail-media-network', $mv ) === array( 'own-or-outsource-in-store-media' ), 'retire: published from draft' );
+ok( array() === retire_on_publish( 'publish', 'publish', 'build-buy-or-join-retail-media-network', $mv ), 'retire: an update to the live post does nothing' );
+ok( array() === retire_on_publish( 'future', 'draft', 'build-buy-or-join-retail-media-network', $mv ) && array() === retire_on_publish( 'draft', 'auto-draft', 'build-buy-or-join-retail-media-network', $mv ), 'retire: scheduling or a draft does nothing' );
+ok( array() === retire_on_publish( 'publish', 'draft', 'some-other-post', $mv ), 'retire: other posts do nothing' );
+
+/* 1.2.1: the action box gets its icon back when kses removed it, once */
+$stripped = '<aside class="ph-blog-act"><div><h3>One thing</h3><p>Do it.</p></div></aside>';
+$fixed    = act_with_icon( $stripped );
+ok( 1 === substr_count( $fixed, '<svg class="ph-blog-ic"' ) && 0 === strpos( $fixed, '<aside class="ph-blog-act"><svg' ), 'act icon: restored first in the box' );
+ok( act_with_icon( $fixed ) === $fixed, 'act icon: never added twice' );
+ok( 1 === substr_count( act_with_icon( '<aside aria-label="x" class="ph-blog-act">' . "\n" . '<svg class="ph-blog-ic"></svg><div></div></aside>' ), '<svg' ), 'act icon: an existing icon is kept (any attribute order, whitespace)' );
+$ph = act_with_icon( '<aside class="ph-blog-act"><span class="ph-blog-ic" aria-hidden="true"></span><div><h3>One thing</h3></div></aside>' );
+ok( 0 === strpos( $ph, '<aside class="ph-blog-act"><svg class="ph-blog-ic"' ) && false === strpos( $ph, '<span' ) && 1 === substr_count( $ph, '<svg' ), 'act icon: the empty placeholder span becomes the icon' );
+ok( act_with_icon( $ph ) === $ph, 'act icon: placeholder replaced once' );
+ok( 1 === substr_count( act_with_icon( '<aside class="ph-blog-act"><span aria-hidden="true" class="ph-blog-ic"></span><div></div></aside>' ), '<svg' ) && false === strpos( act_with_icon( '<aside class="ph-blog-act"><span aria-hidden="true" class="ph-blog-ic"></span><div></div></aside>' ), '<span' ), 'act icon: placeholder as kses saves it (attributes reordered)' );
+ok( act_with_icon( '<aside class="ph-blog-rel"><div></div></aside><p>x</p>' ) === '<aside class="ph-blog-rel"><div></div></aside><p>x</p>', 'act icon: other boxes untouched' );
+ok( false !== strpos( $mp, "act_with_icon( \$html )" ), 'main.php: the_content restores the icon' );
+
+/* 1.2.1: the post file for the Build, buy or join post */
+$pf = dirname( __DIR__ ) . '/posts/build-buy-or-join-retail-media-network.md';
+$pt = is_file( $pf ) ? file_get_contents( $pf ) : '';
+ok( '' !== $pt, 'posts/build-buy-or-join-retail-media-network.md exists' );
+$body = substr( $pt, (int) strpos( $pt, "\n---\n" ) + 5 );
+$words = str_word_count( preg_replace( '/\]\([^)]*\)/', ']', preg_replace( '/^(Related on|Sources:|\*\*\[Try Free|Or \[book).*$/m', '', $body ) ) );
+ok( $words >= 900 && $words <= 1400, "post: 900 to 1,400 words ($words)" );
+ok( 3 === preg_match_all( '/^### .+\?$/m', $body ), 'post: three FAQ questions' );
+foreach ( array( '/industries/retail-media/', '/white-label-retail-media-platform/', '/run-your-own-rmn/' ) as $l ) {
+	ok( false !== strpos( $body, 'https://personalisationhub.com' . $l ), "post: links to $l" );
+}
+ok( false !== strpos( $body, '[Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' ) && false !== strpos( $body, 'https://calendly.com/rob-offline2online/30min' ), 'post: standard Try Free with AWS and demo CTA' );
+ok( ! preg_match( '/the only platform|personaliz|australia|sydney|\$\{(?![A-Za-z]+\})/i', $body ), 'post: no "the only platform", no z spelling, no Sydney or Australia positioning' );
+
+/* Week 2, rewritten (uTHt578cqPVqGVHvaLL0): the endemic retail media post */
+$ef = dirname( __DIR__ ) . '/posts/endemic-retail-media.md';
+$et = is_file( $ef ) ? file_get_contents( $ef ) : '';
+ok( '' !== $et, 'posts/endemic-retail-media.md exists' );
+$eb = substr( $et, (int) strpos( $et, "\n---\n" ) + 5 );
+$ew = str_word_count( preg_replace( '/\]\([^)]*\)/', ']', preg_replace( '/^(Related on|Sources:|\*\*\[Try Free|Or \[book).*$/m', '', $eb ) ) );
+ok( $ew >= 600 && $ew <= 900, "endemic post: 600 to 900 words, a short read ($ew)" );
+ok( false !== strpos( $et, '**Slug**: `endemic-retail-media`' ) && false !== strpos( $et, '**Category**: Retail Media' ), 'endemic post: slug and Retail Media category' );
+ok( false !== strpos( $eb, '](https://personalisationhub.com/release-5-0-keep-your-data/)' ), 'endemic post: links to the Release 5.0 post' );
+ok( false !== stripos( $eb, 'endemic** advertisers sell in your store' ) && false !== stripos( $eb, 'non-endemic** advertisers don' ), 'endemic post: explains endemic and non-endemic the first time' );
+ok( false !== strpos( $eb, 'nappy aisle' ) && false !== strpos( $eb, 'home loan' ), 'endemic post: built around the home loan in the nappy aisle' );
+foreach ( array( 'loyalty', 'AI agent', 'edge AI', 'own AWS account' ) as $w ) {
+	ok( false !== strpos( $eb, $w ), "endemic post: mentions $w" );
+}
+ok( false !== strpos( $eb, '[Try Free with AWS](https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76' ) && false !== strpos( $eb, 'https://calendly.com/rob-offline2online/30min' ), 'endemic post: standard Try Free with AWS and demo CTA' );
+ok( ! preg_match( '/the only platform|personaliz|australia|sydney|[\x{2013}\x{2014}]/iu', $eb ), 'endemic post: no "the only platform", no z spelling, no long dashes, no Sydney or Australia positioning' );
+// Every figure in a sentence carries an inline source link in that sentence.
+$figs = 0;
+$unsourced = array();
+foreach ( preg_split( '/(?<=[.!?])\s+/', preg_replace( '/^(Related on|Sources:|\*\*\[Try Free|Or \[book).*$/m', '', $eb ) ) as $sent ) {
+	if ( preg_match( '/\d+%/', $sent ) ) {
+		$figs++;
+		if ( ! preg_match( '/\]\(https:\/\/(www\.)?(iab\.com|fmi\.org|singjupost\.com)\//', $sent ) ) {
+			$unsourced[] = $sent;
+		}
+	}
+}
+ok( $figs >= 3 && ! $unsourced, 'endemic post: every percentage has its source linked in the same sentence (' . $figs . ' figures' . ( $unsourced ? '; unsourced: ' . implode( ' | ', $unsourced ) : '' ) . ')' );
+ok( array() === retire_on_publish( 'publish', 'draft', 'endemic-retail-media' ) && array() === retire_on_publish( 'publish', 'future', 'endemic-retail-media' ) && null === post_move_target( '/endemic-retail-media/' ), 'endemic post: publishing it retires no post and redirects nothing (not in POST_MOVES)' );
+ok( false !== strpos( $pt, 'held (Rob, 21 Dec 2026' ), 'build, buy or join: marked held for a later week' );
+// The preview a tester opens must not 404 when they are signed out (failed testing, 20 Dec 2026): it goes through wp-login.php.
+$rm  = (string) file_get_contents( dirname( __DIR__ ) . '/README.md' );
+$sec = (string) substr( $rm, (int) strpos( $rm, '## Retail media week 2, rewritten' ) );
+$sec = (string) substr( $sec, 0, (int) strpos( $sec, "\n## ", 5 ) );
+ok( false !== strpos( $sec, 'https://personalisationhub.com/wp-login.php?redirect_to=https%3A%2F%2Fpersonalisationhub.com%2F%3Fp%3D11653%26preview%3Dtrue' ) && ! preg_match( '/\(https:\/\/personalisationhub\.com\/\?p=11653&preview=true\)/', $sec ), 'endemic post: README gives the preview as the sign-in link, not the bare draft preview that 404s when signed out' );
+
+/* Week 2, revised (Rob's review, 21 Dec 2026): the shopper thread and personalisation */
+ok( false !== strpos( $eb, '## What the shopper gets' ) && false !== strpos( $eb, 'better, more informed choice' ), 'endemic post: a shopper section (relevant information at the point of sale, a better, more informed choice)' );
+ok( false !== strpos( $eb, 'better informed your shoppers become' ), 'endemic post: more supplier campaigns and creative, better informed shoppers' );
+ok( false !== strpos( $eb, 'where Personalisation Hub is different' ) && false !== strpos( $eb, 'in real time' ), 'endemic post: personalisation as the differentiator, in real time' );
+/* Revised again (Rob, 21 Dec 2026, 10:24 to 10:33am Sydney): baby-aisle examples on local data, the Amazon marketplace example, new-tab approval links */
+$rv = substr( $eb, (int) strpos( $eb, '## The right version for the shopper in front of the screen' ) );
+$rv = substr( $rv, 0, (int) strpos( $rv, '## Keep the data at home' ) );
+foreach ( array( '**Game day.**', 'overnight, extra-absorbent nappies', 'travel wipes', '**Lift and learn.**', 'size guide', 'next size up', 'swim nappies' ) as $w ) {
+	ok( false !== strpos( $rv, $w ), "endemic post: baby-aisle example $w" );
+}
+$ex = preg_match_all( '/^- \*\*/m', $rv );
+ok( $ex >= 3 && $ex <= 4, "endemic post: three or four in-store examples ($ex)" );
+ok( ! preg_match( '/sunscreen|computer vision|camera|sold out|dwell/i', $eb ), 'endemic post: no sunscreen, shelf computer vision or camera examples (lift and learn only)' );
+ok( ! preg_match( '/cures|prevents|rash|eczema|sensitive skin|hypoallergenic/i', $eb ), 'endemic post: no health claims' );
+ok( false !== strpos( $eb, '## Amazon learned this online' ) && false !== strpos( $eb, 'zShops' ) && false !== strpos( $eb, 'cul-de-sac' ) && false !== strpos( $eb, 'same product pages' ) && false !== strpos( $eb, '](https://singjupost.com/all-in-interview-w-andy-jassy-on-amazons-ai-buildout-transcript/)' ), 'endemic post: the Amazon marketplace example, sourced inline to the All-In interview' );
+ok( false !== strpos( $eb, 'My takeaway:' ) && ! preg_match( '/Jassy[^.]*intent/', $eb ), 'endemic post: the purchase-intent point is Rob\'s takeaway, not attributed to Jassy' );
+$sr = (string) file_get_contents( dirname( __DIR__ ) . '/README.md' );
+ok( false !== strpos( $sr, 'Every link on the approval ticket opens in a new tab' ) && false !== strpos( $sr, 'target="_blank" rel="noopener"' ), 'approval standard: preview, LinkedIn and video links open in a new tab' );
+ok( false !== strpos( $eb, 'teaches them nothing' ) && false !== strpos( $eb, 'parent learns nothing' ), 'endemic post: the home loan does nothing for the shopper either' );
+$li = (string) file_get_contents( dirname( __DIR__ ) . '/social/week-2-endemic-retail-media/linkedin-post.txt' );
+$lw = str_word_count( preg_replace( '/^https:.*$/ms', '', $li ) );
+ok( $lw >= 120 && $lw <= 150 && false !== strpos( $li, 'https://personalisationhub.com/endemic-retail-media/' ), "linkedin: 120 to 150 words before the link, links to the post ($lw)" );
+ok( false !== stripos( $li, 'shopper' ) && false !== strpos( $li, 'Personalisation picks the right version' ) && ! preg_match( '/the only platform|personaliz|[\x{2013}\x{2014}]/iu', $li ), 'linkedin: carries the shopper thread and personalisation; naming and spelling rules' );
+ok( false !== strpos( $li, 'nappies' ) && ! preg_match( '/sunscreen|camera|computer vision/i', $li ), 'linkedin: baby-aisle examples, no sunscreen or cameras' );
+
+/* Public preview links (1.3.0): no-login, expiring, unpublished posts only */
+$P = schema_for( 'preview' );
+ok( null === validate_input( array( 'post_id' => 5 ), $P ) && null === validate_input( array( 'post_id' => 5, 'hours' => 24 ), $P ), 'preview: post_id, optional hours' );
+ok( null !== validate_input( array( 'hours' => 24 ), $P ) && null !== validate_input( array( 'post_id' => 5, 'status' => 'publish' ), $P ), 'preview: post_id required, unknown fields refused' );
+ok( 72 === preview_hours( array() ) && 168 === preview_hours( array( 'hours' => 168 ) ) && 1 === preview_hours( array( 'hours' => 1 ) ), 'preview: 72 hours by default, 1 to 168 allowed' );
+ok( is_string( preview_hours( array( 'hours' => 169 ) ) ) && is_string( preview_hours( array( 'hours' => 0 ) ) ) && is_string( preview_hours( array( 'hours' => '24' ) ) ), 'preview: over 7 days, zero or a string refused' );
+$tok = str_repeat( 'ab', 16 );
+$rec = array( 'hash' => hash( 'sha256', $tok ), 'exp' => 2000 );
+ok( preview_token_ok( $tok, $rec, 1999 ), 'preview: the right token before expiry opens' );
+ok( ! preview_token_ok( $tok, $rec, 2000 ) && ! preview_token_ok( $tok, $rec, 2001 ), 'preview: an expired token does not' );
+ok( ! preview_token_ok( str_repeat( 'cd', 16 ), $rec, 1 ) && ! preview_token_ok( '', $rec, 1 ) && ! preview_token_ok( $tok, '', 1 ) && ! preview_token_ok( $tok, array( 'hash' => $tok, 'exp' => 2000 ), 1 ), 'preview: a wrong token, no token, no record, or a stored plain token does not' );
+ok( ! preview_token_ok( strtoupper( $tok ), $rec, 1 ) && ! preview_token_ok( $tok . "'", $rec, 1 ), 'preview: only 32 lowercase hex characters are a token' );
+ok( preview_status_ok( 'draft' ) && preview_status_ok( 'pending' ) && preview_status_ok( 'future' ) && ! preview_status_ok( 'publish' ) && ! preview_status_ok( 'private' ) && ! preview_status_ok( 'trash' ), 'preview: unpublished posts only, never private or trashed' );
+$src = (string) file_get_contents( dirname( __DIR__ ) . '/snippets/ph-blog/abilities.php' );
+ok( false !== strpos( $src, "wp_register_ability( 'ph-blog/create-preview-link'" ) && false !== strpos( $src, "'X-Robots-Tag'                 => 'noindex, nofollow, noarchive'" ) && false !== strpos( $src, "'noindex' => true" ) && false !== strpos( $src, 'nocache_headers()' ), 'preview: ability registered; page sent noindex and uncached' );
+/* 1.3.1 (ticket TDD5QwjmGC2oCUF09Gc2): the edge cached a valid preview for up to 7 days (s-maxage=604800, cf HIT) */
+$H = preview_cache_headers();
+ok( false !== strpos( $H['Cache-Control'], 'private' ) && false !== strpos( $H['Cache-Control'], 'no-store' ) && false === strpos( $H['Cache-Control'], 'public' ) && false === strpos( implode( ' ', $H ), 's-maxage' ), 'preview cache: Cache-Control is private, no-store, never public or s-maxage' );
+ok( 'no-store' === ( $H['CDN-Cache-Control'] ?? '' ) && 'no-store' === ( $H['Cloudflare-CDN-Cache-Control'] ?? '' ), 'preview cache: CDN-Cache-Control and Cloudflare-CDN-Cache-Control say no-store' );
+ok( 'noindex, nofollow, noarchive' === ( $H['X-Robots-Tag'] ?? '' ), 'preview cache: X-Robots-Tag noindex, nofollow, noarchive' );
+ok( false !== strpos( $src, "}, PHP_INT_MAX );\nadd_filter( 'template_include'" ) && preg_match( "/add_filter\( 'template_include'.*?send_preview_nocache\(\);.*?\}, PHP_INT_MAX \);/s", $src ), 'preview cache: headers sent again last, at template_redirect and template_include PHP_INT_MAX, so the host\'s public Cache-Control does not win' );
+ok( false !== strpos( $src, "define( 'DONOTCACHEPAGE', true )" ), 'preview cache: DONOTCACHEPAGE for page caches' );
+ok( isset( $GLOBALS['pba_hooks']['template_include'] ) && isset( $GLOBALS['pba_hooks']['seopress_titles_robots'] ) && isset( $GLOBALS['pba_hooks']['redirect_canonical'] ), 'preview: template_include, seopress_titles_robots and redirect_canonical hooks registered' );
+ok( false !== strpos( $src, "add_filter( 'seopress_titles_robots', function ( \$html ) {\n\treturn in_public_preview() ? '' : \$html;" ) && false !== strpos( $src, "remove_action( 'wp_head', 'seopress_titles_advanced_robots_hook', 1 )" ), 'preview robots: SEOPress prints no robots meta in a preview, so WordPress\'s noindex is the only one' );
+ok( preview_link_ended( $tok, false, 11653 ) && ! preview_link_ended( $tok, true, 11653 ) && ! preview_link_ended( '', false, 11653 ) && ! preview_link_ended( $tok, false, 0 ), 'preview: a token on a post that is not a valid preview (wrong, expired, or published since) answers 404; a valid one, no token, or no post id is left alone' );
+ok( false !== strpos( $src, "return '' !== preview_request_token() ? false : \$redirect;" ), 'preview: a request with a token is never redirected to the live post' );
+ok( false !== strpos( $src, "hash( 'sha256', \$token )" ) && false === strpos( $src, "'token' => \$token" ), 'preview: only the token hash is stored' );
+// The standard (Rob, 21 Dec 2026): every blog approval carries a no-login preview link, checked signed out.
+$rm2 = (string) file_get_contents( dirname( __DIR__ ) . '/README.md' );
+ok( false !== strpos( $rm2, '## Blog approvals carry a no-login preview link' ) && false !== strpos( $rm2, 'private window' ), 'README: the no-login preview standard and its signed-out check' );
 
 if ( ! empty( $standalone ) ) {
 	fwrite( STDOUT, $fails ? "ph-blog-abilities: $fails of $n FAILED\n" : "ph-blog-abilities: all $n checks passed\n" );

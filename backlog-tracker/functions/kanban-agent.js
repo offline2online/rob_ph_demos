@@ -39,6 +39,8 @@ const logger = require("firebase-functions/logger");
 const core = require("./kanban-core");
 const { applyIntake } = require("./intake");
 const modelSuggest = require("./model-suggest");
+const ticketContext = require("./ticket-context");
+const kanbanContext = require("./kanban-context");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const TASKS = "kanbanTasks";
@@ -219,14 +221,14 @@ async function fileAgentTickets({ me, key, t, projectId, tickets, h }) {
       modelSuggested: { model: suggestion.model, reasons: suggestion.reasons.map((r) => ({ key: r.key, text: r.text })), version: suggestion.version },
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
-      notes: [{ author: me, text: `Sent to my agents from Staff Kanban ticket ${key} (${url}).${suggestion.model === "advanced" ? ` Advanced model: ${suggestion.reasons.map((r) => r.text).join(", ")}.` : ""}`, at: new Date() }],
+      notes: [{ author: me, via: "board", text: `Sent to my agents from Staff Kanban ticket ${key} (${url}).${suggestion.model === "advanced" ? ` Advanced model: ${suggestion.reasons.map((r) => r.text).join(", ")}.` : ""}`, at: new Date() }],
     };
     if (epicKey) data.epicKey = epicKey;
     if (attachments.length) data.kanbanAttachments = attachments;
     return { ref: items.doc(), title: x.title, model: suggestion.model, data };
   });
   const out = await db().runTransaction(async (tx) => {
-    const cur = await tx.get(db().collection(TASKS).doc(key));
+    const [cur, stateSnap] = await Promise.all([tx.get(db().collection(TASKS).doc(key)), tx.get(ticketContext.stateRef(ticketContext.itemRefOf(db(), key)))]);
     if (!cur.exists) return { error: `No ticket ${key}.`, status: 404 };
     const now = Object.assign({ key }, cur.data());
     if (!core.canSendToAgent(now, me)) return { error: `Only ${key}'s assignee can send it to an agent.`, status: 403 };
@@ -235,6 +237,8 @@ async function fileAgentTickets({ me, key, t, projectId, tickets, h }) {
     const agentTotal = (Number.isInteger(now.agentTotal) ? now.agentTotal : 0) + made.length;
     const agentDone = Number.isInteger(now.agentDone) ? now.agentDone : 0;
     for (const m of made) tx.set(m.ref, m.data);
+    // Each starts from this ticket's current state (KB-CTX-6).
+    kanbanContext.seedAgentTickets(tx, db(), FieldValue, { key, title: now.title, me, state: stateSnap.exists ? stateSnap.data() : null, made: made.map((m) => ({ id: m.ref.id, title: m.title })) });
     const stamp = { updatedAt: FieldValue.serverTimestamp(), updatedBy: me };
     tx.update(cur.ref, Object.assign({ agentTickets: linked, agentTotal, agentDone }, stamp));
     tx.set(db().collection(CARDS).doc(key), Object.assign({ agentTotal, agentDone }, stamp), { merge: true });

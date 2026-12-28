@@ -14,6 +14,13 @@ const UP_MAX_BYTES   = 15728640; // 15 MB
 const UP_TIMEOUT     = 30;
 const UP_MIME        = [ 'image/jpeg' => 'jpg', 'image/png' => 'png', 'image/webp' => 'webp' ];
 const POST_MAX_CHARS = 100000;
+/**
+ * Retired posts (1.2.1): old slug => the slug of the post that replaces it. The old URL answers 301 to the new post
+ * only once the new post is published, and the old post is set to draft when the new one goes live (main.php).
+ */
+const POST_MOVES = [
+	'own-or-outsource-in-store-media' => 'build-buy-or-join-retail-media-network',
+];
 
 /* ---------- pure validation ---------- */
 
@@ -27,6 +34,7 @@ function schema_for( $which ) {
 		'category'          => [ 'type' => 'string', 'minLength' => 1, 'maxLength' => 200 ],
 		'status'            => [ 'type' => 'string', 'enum' => [ 'publish', 'draft' ], 'default' => 'draft' ],
 		'featured_media_id' => [ 'type' => 'integer', 'minimum' => 1 ],
+		'date_gmt'          => [ 'type' => 'string', 'minLength' => 20, 'maxLength' => 20 ],
 	];
 	switch ( $which ) {
 		case 'upload':
@@ -46,6 +54,16 @@ function schema_for( $which ) {
 				'type'                 => 'object',
 				'properties'           => $post,
 				'required'             => [ 'title', 'slug', 'content', 'category' ],
+				'additionalProperties' => false,
+			];
+		case 'preview':
+			return [
+				'type'                 => 'object',
+				'properties'           => [
+					'post_id' => [ 'type' => 'integer', 'minimum' => 1 ],
+					'hours'   => [ 'type' => 'integer', 'minimum' => 1 ],
+				],
+				'required'             => [ 'post_id' ],
 				'additionalProperties' => false,
 			];
 		default: // update
@@ -133,6 +151,119 @@ function check_mime( $mime ) {
 
 function check_category( $slug, $exists ) {
 	return $exists ? null : "category \"$slug\" does not exist. Categories are never created automatically.";
+}
+
+/**
+ * date_gmt is a UTC time written exactly as YYYY-MM-DDTHH:MM:SSZ (e.g. 2026-12-14T20:00:00Z, 7:00am 15 Dec in Sydney).
+ * Returns the MySQL form ('2026-12-14 20:00:00') or null when it is not a real UTC time in that form.
+ */
+function gmt_to_mysql( $v ) {
+	if ( ! is_string( $v ) || ! preg_match( '/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/', $v, $m ) ) {
+		return null;
+	}
+	if ( ! checkdate( (int) $m[2], (int) $m[3], (int) $m[1] ) || (int) $m[4] > 23 || (int) $m[5] > 59 || (int) $m[6] > 59 || (int) $m[1] < 2000 ) {
+		return null;
+	}
+	return "{$m[1]}-{$m[2]}-{$m[3]} {$m[4]}:{$m[5]}:{$m[6]}";
+}
+
+function check_date_gmt( $v ) {
+	return null === gmt_to_mysql( $v ) ? 'date_gmt must be a UTC time written as YYYY-MM-DDTHH:MM:SSZ, e.g. 2026-12-14T20:00:00Z.' : null;
+}
+
+/**
+ * The status WordPress stores for a requested status and publish time ($now_gmt and $date_gmt in MySQL form).
+ * wp_insert_post turns publish with a time a minute or more ahead into future (scheduled); a draft stays a draft.
+ */
+function scheduled_status( $status, $date_gmt, $now_gmt ) {
+	if ( 'publish' === $status && null !== $date_gmt && strtotime( $date_gmt . ' UTC' ) - strtotime( $now_gmt . ' UTC' ) >= 60 ) {
+		return 'future';
+	}
+	return $status;
+}
+
+/** Plain text of an HTML fragment: tags out, entities decoded, whitespace collapsed. */
+function plain_text( $html ) {
+	$t = preg_replace( '#<br\s*/?>|</(p|li|div|h[1-6]|ul|ol|blockquote)>#i', ' ', (string) $html ); // block ends become spaces
+	$t = html_entity_decode( strip_tags( $t ), ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+	return trim( preg_replace( '/\s+/u', ' ', $t ) );
+}
+
+/**
+ * The FAQ of a post (1.2.1): the h3 question and answer pairs inside its <section class="ph-blog-faq"> block, as
+ * [['q' => ..., 'a' => ...], ...]. The answer is everything after a question up to the next question. Pairs with an
+ * empty question or answer are dropped. No section, no pairs.
+ */
+function faq_from_html( $html ) {
+	if ( ! preg_match( '#<section\b[^>]*class="[^"]*\bph-blog-faq\b[^"]*"[^>]*>(.*?)</section>#is', (string) $html, $m ) ) {
+		return [];
+	}
+	$parts = preg_split( '#<h3\b[^>]*>#i', $m[1] );
+	array_shift( $parts );
+	$out = [];
+	foreach ( $parts as $part ) {
+		$qa = preg_split( '#</h3>#i', $part, 2 );
+		$q  = plain_text( $qa[0] );
+		$a  = plain_text( $qa[1] ?? '' );
+		if ( '' !== $q && '' !== $a ) {
+			$out[] = [ 'q' => $q, 'a' => $a ];
+		}
+	}
+	return $out;
+}
+
+/** FAQPage JSON-LD node for the pairs, or null when there are none. $url is the post's permalink. */
+function faq_ld( $pairs, $url ) {
+	if ( ! $pairs ) {
+		return null;
+	}
+	return [
+		'@type'      => 'FAQPage',
+		'@id'        => $url . '#faq',
+		'url'        => $url,
+		'mainEntity' => array_map( function ( $p ) {
+			return [ '@type' => 'Question', 'name' => $p['q'], 'acceptedAnswer' => [ '@type' => 'Answer', 'text' => $p['a'] ] ];
+		}, array_values( $pairs ) ),
+	];
+}
+
+/**
+ * Retired post redirect: for a request URI and method, [new slug, query] when the path is exactly a POST_MOVES old
+ * slug (case-insensitive, with or without the trailing slash; GET and HEAD only), else null. The caller only
+ * redirects when the new post is published.
+ */
+function post_move_target( $request_uri, $method = 'GET', $moves = POST_MOVES ) {
+	if ( ! in_array( strtoupper( (string) $method ), [ 'GET', 'HEAD' ], true ) ) {
+		return null;
+	}
+	$parts = explode( '?', (string) $request_uri, 2 );
+	$path  = strtolower( trim( (string) parse_url( $parts[0], PHP_URL_PATH ), '/' ) );
+	if ( '' === $path || ! isset( $moves[ $path ] ) ) {
+		return null;
+	}
+	return [ $moves[ $path ], isset( $parts[1] ) ? $parts[1] : '' ];
+}
+
+/**
+ * The "One thing to do" box's check icon (1.2.1). wp_kses_post drops <svg> from posts written through create-post, which
+ * leaves .ph-blog-act's two-column grid with its text in the icon column. Such posts carry an empty
+ * <span class="ph-blog-ic"></span> in its place (kses keeps it, so the grid holds), which becomes the icon when the page renders.
+ */
+const ACT_ICON = '<svg class="ph-blog-ic" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-2 15-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>';
+
+function act_with_icon( $html ) {
+	// an empty <span class="ph-blog-ic"></span> placeholder (kept by kses, so the grid holds before this runs) becomes the icon
+	return (string) preg_replace( '#(<aside\b[^>]*\bclass="[^"]*\bph-blog-act\b[^"]*"[^>]*>)\s*(?:<span\b[^>]*\bclass="ph-blog-ic"[^>]*>\s*</span>)?(?!\s*<svg\b)#i', '$1' . ACT_ICON, (string) $html );
+}
+
+/** Old slugs to retire (set to draft) when the post $slug moves from $old_status to $new_status: only on going live. */
+function retire_on_publish( $new_status, $old_status, $slug, $moves = POST_MOVES ) {
+	if ( 'publish' !== $new_status || 'publish' === $old_status ) {
+		return [];
+	}
+	return array_keys( array_filter( $moves, function ( $to ) use ( $slug ) {
+		return $to === $slug;
+	} ) );
 }
 
 /* ---------- WordPress side ---------- */
@@ -242,6 +373,15 @@ function prepare_post_fields( $in, $self = 0 ) {
 	if ( isset( $in['status'] ) ) {
 		$out['post_status'] = $in['status'];
 	}
+	if ( isset( $in['date_gmt'] ) ) {
+		if ( $e = check_date_gmt( $in['date_gmt'] ) ) {
+			return err( 'date', $e );
+		}
+		$gmt                  = gmt_to_mysql( $in['date_gmt'] );
+		$out['post_date_gmt'] = $gmt;
+		$out['post_date']     = get_date_from_gmt( $gmt ); // local time in the site's timezone (Settings > General)
+		$out['edit_date']     = true; // without it wp_update_post drops the date of a draft
+	}
 	if ( isset( $in['featured_media_id'] ) ) {
 		$att = get_post( $in['featured_media_id'] );
 		if ( ! $att || 'attachment' !== $att->post_type || ! wp_attachment_is_image( $att->ID ) ) {
@@ -299,6 +439,7 @@ function post_result( $id ) {
 		'link'              => get_permalink( $id ),
 		'slug'              => $p->post_name,
 		'status'            => $p->post_status,
+		'date_gmt'          => '0000-00-00 00:00:00' === $p->post_date_gmt ? '' : str_replace( ' ', 'T', $p->post_date_gmt ) . 'Z',
 		'category'          => $cats ? $cats[0] : '',
 		'featured_media_id' => (int) get_post_thumbnail_id( $id ),
 		'blog_refreshed'    => refresh_blog( $p->post_status ),
@@ -376,6 +517,233 @@ function update_post( $in ) {
 	return post_result( $id );
 }
 
+/* a scheduled post going live purges the cached /blog/ too, as create-post and update-post do for a publish */
+add_action( 'transition_post_status', function ( $new_status, $old_status, $post ) {
+	if ( 'publish' === $new_status && 'future' === $old_status && $post && 'post' === $post->post_type ) {
+		refresh_blog( 'publish' );
+	}
+}, 10, 3 );
+
+/*
+ * Missed schedule: this host does not spawn WP-Cron from front-end traffic (see the PH Support Centre 1.4.1 note in
+ * ph-website/README.md), so a scheduled post could stay "future" past its time. At most once a minute, any request
+ * publishes up to five scheduled posts whose time has passed; check_and_publish_future_post() re-checks the time itself.
+ */
+add_action( 'init', function () {
+	if ( ( function_exists( 'wp_doing_cron' ) && wp_doing_cron() ) || ( defined( 'WP_CLI' ) && WP_CLI ) || get_transient( 'ph_blog_missed_check' ) ) {
+		return;
+	}
+	set_transient( 'ph_blog_missed_check', 1, 60 );
+	$due = get_posts( [
+		'post_type'        => 'post',
+		'post_status'      => 'future',
+		'date_query'       => [ [ 'column' => 'post_date_gmt', 'before' => gmdate( 'Y-m-d H:i:s' ), 'inclusive' => true ] ],
+		'posts_per_page'   => 5,
+		'fields'           => 'ids',
+		'no_found_rows'    => true,
+		'suppress_filters' => true,
+	] );
+	foreach ( $due as $id ) {
+		check_and_publish_future_post( $id );
+	}
+}, 30 );
+
+/*
+ * ---------- public preview links (1.3.0, ticket uTHt578cqPVqGVHvaLL0) ----------
+ * Rob, 21 Dec 2026: an approval ticket's preview must open without signing in to WordPress. ph-blog/create-preview-link
+ * gives an unpublished post (draft, pending or scheduled) a shareable, expiring link, /?p=<id>&ph_preview=<token>.
+ * Only the sha256 of the token is stored (post meta PREVIEW_META, with its expiry), so the link cannot be read back
+ * from the database; a new link replaces the old one; publishing the post deletes it. The page it opens is the post in
+ * the live template, sent with X-Robots-Tag noindex, one robots noindex meta tag and no-store headers that the edge
+ * cache obeys (1.3.1). The post itself stays unpublished: nothing is listed, linked or indexed, and an expired or wrong
+ * token, or a post published since, gets WordPress's 404.
+ */
+const PREVIEW_META          = '_ph_blog_preview';
+const PREVIEW_PARAM         = 'ph_preview';
+const PREVIEW_HOURS_DEFAULT = 72;
+const PREVIEW_HOURS_MAX     = 168; // 7 days
+const PREVIEW_STATUSES      = [ 'draft', 'pending', 'future' ];
+
+/** Hours a link lasts: the default when not given, never more than 7 days. Returns an error message for a bad value. */
+function preview_hours( $in ) {
+	if ( ! isset( $in['hours'] ) ) {
+		return PREVIEW_HOURS_DEFAULT;
+	}
+	$h = $in['hours'];
+	if ( ! is_int( $h ) || $h < 1 || $h > PREVIEW_HOURS_MAX ) {
+		return 'hours must be a whole number from 1 to ' . PREVIEW_HOURS_MAX . '.';
+	}
+	return $h;
+}
+
+/** True when $token matches the stored record and has not expired. $record is [ 'hash' => sha256 hex, 'exp' => unix ]. */
+function preview_token_ok( $token, $record, $now ) {
+	if ( ! is_string( $token ) || ! preg_match( '/^[a-f0-9]{32}$/', $token ) ) {
+		return false;
+	}
+	if ( ! is_array( $record ) || empty( $record['hash'] ) || ! is_string( $record['hash'] ) || empty( $record['exp'] ) ) {
+		return false;
+	}
+	return (int) $record['exp'] > (int) $now && hash_equals( $record['hash'], hash( 'sha256', $token ) );
+}
+
+/** Whether a post in this status may be shown through a preview link: unpublished posts only. */
+function preview_status_ok( $status ) {
+	return in_array( $status, PREVIEW_STATUSES, true );
+}
+
+function create_preview_link( $in ) {
+	if ( $e = validate_input( $in, schema_for( 'preview' ) ) ) {
+		return err( 'invalid', $e );
+	}
+	$hours = preview_hours( $in );
+	if ( is_string( $hours ) ) {
+		return err( 'invalid', $hours );
+	}
+	$id = (int) $in['post_id'];
+	$p  = get_post( $id );
+	if ( ! $p || 'post' !== $p->post_type ) {
+		return err( 'notfound', 'post_id is not a standard post.' );
+	}
+	if ( ! preview_status_ok( $p->post_status ) ) {
+		return err( 'status', 'Only an unpublished post (draft, pending or scheduled) gets a preview link; this one is ' . $p->post_status . '.' );
+	}
+	$token = bin2hex( random_bytes( 16 ) );
+	$exp   = time() + $hours * HOUR_IN_SECONDS;
+	update_post_meta( $id, PREVIEW_META, [ 'hash' => hash( 'sha256', $token ), 'exp' => $exp ] );
+	return [
+		'post_id'    => $id,
+		'url'        => add_query_arg( [ 'p' => $id, PREVIEW_PARAM => $token ], home_url( '/' ) ),
+		'expires_at' => gmdate( 'Y-m-d\TH:i:s\Z', $exp ),
+		'status'     => $p->post_status,
+	];
+}
+
+function preview_request_token() {
+	return isset( $_GET[ PREVIEW_PARAM ] ) ? sanitize_text_field( wp_unslash( $_GET[ PREVIEW_PARAM ] ) ) : '';
+}
+
+/* Shows the one unpublished post a valid link names, to anyone, without changing it (the change is to this request's copy). */
+add_filter( 'posts_results', function ( $posts, $query ) {
+	if ( is_admin() || ! $query->is_main_query() || '' === preview_request_token() || 1 !== count( (array) $posts ) ) {
+		return $posts;
+	}
+	$p = $posts[0];
+	if ( 'post' !== $p->post_type || (int) $p->ID !== (int) $query->get( 'p' ) || ! preview_status_ok( $p->post_status ) ) {
+		return $posts;
+	}
+	if ( ! preview_token_ok( preview_request_token(), get_post_meta( $p->ID, PREVIEW_META, true ), time() ) ) {
+		return $posts;
+	}
+	$GLOBALS['ph_blog_public_preview'] = (int) $p->ID;
+	$p->post_status    = 'publish';
+	$p->comment_status = 'closed';
+	$p->ping_status    = 'closed';
+	return [ $p ];
+}, 10, 2 );
+
+function in_public_preview() {
+	return ! empty( $GLOBALS['ph_blog_public_preview'] );
+}
+
+/*
+ * Never indexed, never cached, never canonical: the preview is a private look at an unpublished post.
+ * 1.3.1 (ticket TDD5QwjmGC2oCUF09Gc2): on 21 Dec 2026 a valid link answered `cache-control: public, max-age=300,
+ * s-maxage=604800` and the second fetch was a Cloudflare HIT, because the host sets its own public Cache-Control on a
+ * signed-out 200 page after template_redirect priority 0, where 1.3.0 sent no-cache. A 404 and an early-exit route
+ * (/llms.txt) keep our no-store and are not cached (cf DYNAMIC), so the fix is to have the last word: the same headers
+ * are sent again at template_redirect PHP_INT_MAX and from template_include at PHP_INT_MAX (the last moment before the
+ * template prints), with DONOTCACHEPAGE for any page cache that reads it.
+ */
+
+/** The headers a preview response carries (pure, for the tests): private, never stored by a browser, proxy or CDN. */
+function preview_cache_headers() {
+	return [
+		'Cache-Control'                => 'private, no-store, no-cache, must-revalidate, max-age=0',
+		'CDN-Cache-Control'            => 'no-store',
+		'Cloudflare-CDN-Cache-Control' => 'no-store',
+		'Pragma'                       => 'no-cache',
+		'Expires'                      => 'Wed, 11 Jan 1984 05:00:00 GMT',
+		'X-Robots-Tag'                 => 'noindex, nofollow, noarchive',
+	];
+}
+
+/**
+ * Whether a request that carries a preview token answers 404 (pure): the token is there, the request names a post
+ * (?p=), and it is not a valid public preview. That is a wrong or expired token, and a post that has been published
+ * since (publishing deletes the link), which would otherwise be redirected to the live post.
+ */
+function preview_link_ended( $token, $in_preview, $post_id ) {
+	return '' !== (string) $token && ! $in_preview && (int) $post_id > 0;
+}
+
+function send_preview_nocache() {
+	if ( headers_sent() ) {
+		return;
+	}
+	if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+		define( 'DONOTCACHEPAGE', true );
+	}
+	nocache_headers();
+	foreach ( preview_cache_headers() as $name => $value ) {
+		header( $name . ': ' . $value, true );
+	}
+}
+
+add_action( 'send_headers', function () {
+	if ( '' !== preview_request_token() ) {
+		send_preview_nocache();
+	}
+} );
+add_action( 'template_redirect', function () {
+	global $wp_query;
+	if ( '' === preview_request_token() ) {
+		return;
+	}
+	if ( preview_link_ended( preview_request_token(), in_public_preview(), get_query_var( 'p' ) ) && $wp_query && ! $wp_query->is_404() ) {
+		$wp_query->set_404();
+		status_header( 404 );
+	}
+	send_preview_nocache();
+}, 0 );
+add_action( 'template_redirect', function () {
+	if ( '' !== preview_request_token() ) {
+		send_preview_nocache();
+	}
+}, PHP_INT_MAX );
+add_filter( 'template_include', function ( $template ) {
+	if ( '' !== preview_request_token() ) {
+		send_preview_nocache();
+	}
+	return $template;
+}, PHP_INT_MAX );
+add_filter( 'wp_robots', function ( $robots ) {
+	if ( in_public_preview() ) {
+		$robots = [ 'noindex' => true, 'nofollow' => true, 'noarchive' => true ];
+	}
+	return $robots;
+}, 99 );
+/* one robots meta: WordPress's noindex above. SEOPress would print its own "index, follow" tag beside it. */
+add_filter( 'seopress_titles_robots', function ( $html ) {
+	return in_public_preview() ? '' : $html;
+}, 999 );
+add_action( 'template_redirect', function () {
+	if ( in_public_preview() ) {
+		remove_action( 'wp_head', 'seopress_titles_advanced_robots_hook', 1 );
+	}
+}, 1 );
+/* a preview request is never redirected: not to the draft's permalink, and not to the live post once it is published */
+add_filter( 'redirect_canonical', function ( $redirect ) {
+	return '' !== preview_request_token() ? false : $redirect;
+} );
+
+/* publishing (or trashing) a post ends its preview link */
+add_action( 'transition_post_status', function ( $new_status, $old_status, $post ) {
+	if ( $post && 'post' === $post->post_type && ! preview_status_ok( $new_status ) ) {
+		delete_post_meta( $post->ID, PREVIEW_META );
+	}
+}, 10, 3 );
+
 /* ---------- registration ---------- */
 
 add_action( 'wp_abilities_api_categories_init', function () {
@@ -398,6 +766,7 @@ add_action( 'wp_abilities_api_init', function () {
 			'link'              => [ 'type' => 'string' ],
 			'slug'              => [ 'type' => 'string' ],
 			'status'            => [ 'type' => 'string' ],
+			'date_gmt'          => [ 'type' => 'string' ],
 			'category'          => [ 'type' => 'string' ],
 			'featured_media_id' => [ 'type' => 'integer' ],
 		],
@@ -423,7 +792,7 @@ add_action( 'wp_abilities_api_init', function () {
 	] );
 	wp_register_ability( 'ph-blog/create-post', [
 		'label'               => 'Create blog post',
-		'description'         => 'Create a standard post from Gutenberg block markup. The slug must be unused and already sanitised; the category must exist. Default status is draft. Returns {id, link, slug, status, category, featured_media_id}.',
+		'description'         => 'Create a standard post from Gutenberg block markup. The slug must be unused and already sanitised; the category must exist. Default status is draft. Optional date_gmt (UTC, YYYY-MM-DDTHH:MM:SSZ) sets the publish time: with status publish a future time schedules the post (status future), a past time publishes it now. Returns {id, link, slug, status, date_gmt, category, featured_media_id}.',
 		'category'            => 'ph-blog',
 		'input_schema'        => schema_for( 'create' ),
 		'output_schema'       => $result,
@@ -435,7 +804,7 @@ add_action( 'wp_abilities_api_init', function () {
 	] );
 	wp_register_ability( 'ph-blog/update-post', [
 		'label'               => 'Update blog post',
-		'description'         => 'Update fields of an existing standard post by post_id. Same validation as create-post; a slug used by another object is refused. Returns the same shape as create-post.',
+		'description'         => 'Update fields of an existing standard post by post_id. Same validation as create-post; a slug used by another object is refused. date_gmt with status publish schedules a draft (future time) or publishes it (past time). Returns the same shape as create-post.',
 		'category'            => 'ph-blog',
 		'input_schema'        => schema_for( 'update' ),
 		'output_schema'       => $result,
@@ -445,5 +814,18 @@ add_action( 'wp_abilities_api_init', function () {
 			return $id > 0 && current_user_can( 'edit_post', $id );
 		},
 		'meta'                => $meta( true ),
+	] );
+	wp_register_ability( 'ph-blog/create-preview-link', [
+		'label'               => 'Create public preview link',
+		'description'         => 'Give an unpublished standard post (draft, pending or scheduled) a shareable preview link that opens without signing in to WordPress, for an approval ticket. Optional hours (1 to 168, default 72) sets when it expires. A new link replaces the post\'s previous one; publishing the post ends it. The page is sent noindex and is never cached (not by the browser or the edge), and the post stays unpublished. Returns {post_id, url, expires_at, status}.',
+		'category'            => 'ph-blog',
+		'input_schema'        => schema_for( 'preview' ),
+		'output_schema'       => [ 'type' => 'object', 'properties' => [ 'post_id' => [ 'type' => 'integer' ], 'url' => [ 'type' => 'string' ], 'expires_at' => [ 'type' => 'string' ], 'status' => [ 'type' => 'string' ] ] ],
+		'execute_callback'    => __NAMESPACE__ . '\\create_preview_link',
+		'permission_callback' => function ( $input = null ) {
+			$id = is_array( $input ) && isset( $input['post_id'] ) && is_int( $input['post_id'] ) ? $input['post_id'] : 0;
+			return $id > 0 && current_user_can( 'edit_post', $id );
+		},
+		'meta'                => $meta( false ),
 	] );
 } );

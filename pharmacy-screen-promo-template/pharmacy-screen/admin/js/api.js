@@ -1,9 +1,9 @@
 // The admin editor's API client. Every read and write goes to the server: the config API (config-api/,
-// /api/admin/**) and the PH API settings and Location API proxy (ph-proxy/, /api/settings/**, /api/device/**).
-// Nothing is kept in browser storage. Both APIs answer errors as {error: {code, message}}.
+// /api/admin/**) and the PH API settings (ph-proxy/, /api/settings/**).
+// Nothing is kept in browser storage. Both APIs answer errors as {error: {code, message, details?}}.
 
 export class ApiError extends Error {
-  constructor(status, code, message) { super(message); this.status = status; this.code = code; }
+  constructor(status, code, message, details) { super(message); this.status = status; this.code = code; this.details = details; }
 }
 
 export function createClient({ apiBase = '', getToken }) {
@@ -27,7 +27,7 @@ export function createClient({ apiBase = '', getToken }) {
     try { data = text ? JSON.parse(text) : null; } catch { data = null; }
     if (!res.ok) {
       const e = (data && data.error) || {};
-      throw new ApiError(res.status, String(e.code || res.status), e.message || `The server answered ${res.status}.`);
+      throw new ApiError(res.status, String(e.code || res.status), e.message || `The server answered ${res.status}.`, e.details);
     }
     return data;
   }
@@ -41,11 +41,21 @@ export function createClient({ apiBase = '', getToken }) {
     createPharmacy: (body) => req('POST', '/api/admin/pharmacies', { json: body }),
     updatePharmacy: (id, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}`, { json: fields, version }),
     setContent: (id, promotionId, content, version) => req('PUT', `/api/admin/pharmacies/${enc(id)}/content/${enc(promotionId)}`, { json: content, version }),
+    // What a location's previews need (js/details.js): only the fields sent change, and the last save wins (no version)
+    saveDetails: (id, fields) => req('PUT', `/api/admin/pharmacies/${enc(id)}/details`, { json: fields }),
     // Active / Inactive for one of the pharmacy's promotions (no version: the answer is the record with its new one)
-    setPromotionState: (id, promotionId, active) => req('PUT', `/api/admin/pharmacies/${enc(id)}/promotions/${enc(promotionId)}/state`, { json: { active } }),
     deletePharmacy: (id, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}`, { version }),
     setLogo: (id, blob) => req('PUT', `/api/admin/pharmacies/${enc(id)}/logo`, { body: blob, contentType: blob.type }),
     removeLogo: (id) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/logo`),
+    // the templates a location makes itself (config-api/src/own-templates.js)
+    listOwnTemplates: (id) => req('GET', `/api/admin/pharmacies/${enc(id)}/templates`),
+    createOwnTemplate: (id, body) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates`, { json: body }),
+    setOwnTemplateState: (id, templateId, active) => req('PUT', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/state`, { json: { active } }),
+    orderOwnTemplates: (id, order) => req('PUT', `/api/admin/pharmacies/${enc(id)}/template-order`, { json: { order } }),
+    updateOwnTemplate: (id, templateId, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { json: fields, version }),
+    duplicateOwnTemplate: (id, templateId) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/duplicate`),
+    deleteOwnTemplate: (id, templateId, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { version }),
+    uploadTemplateImage: (id, blob) => req('POST', `/api/admin/pharmacies/${enc(id)}/template-images`, { body: blob, contentType: blob.type || 'application/octet-stream' }),
     // promotions
     listPromotions: () => req('GET', '/api/admin/promotions'),
     createPromotion: (body) => req('POST', '/api/admin/promotions', { json: body }),
@@ -59,13 +69,14 @@ export function createClient({ apiBase = '', getToken }) {
     setBackground: (id, orientation, blob) => req('PUT', `/api/admin/templates/${enc(id)}/backgrounds/${orientation}`, { body: blob, contentType: blob.type }),
     removeBackground: (id, orientation) => req('DELETE', `/api/admin/templates/${enc(id)}/backgrounds/${orientation}`),
     // service library
+    listBusinessTypes: () => req('GET', '/api/admin/business-types'),
     listServices: () => req('GET', '/api/admin/services'),
-    // PH API settings (write-only token) and the Location API, through the proxy
+    // PH API settings (write-only token), through the proxy
     getPhApi: () => req('GET', '/api/settings/ph-api').then((r) => r.settings),
     savePhApi: (body) => req('PUT', '/api/settings/ph-api', { json: body }).then((r) => r.settings),
     removePhApiToken: () => req('DELETE', '/api/settings/ph-api/token').then((r) => r.settings),
-    campaignData: (deviceId) => req('GET', `/api/device/${enc(deviceId)}/campaign_data`),
-    // PH Transaction API settings (config-api/src/transaction-api.js; administrators only, write-only token)
+    // Sales still waiting for the PH Transaction API (config-api/src/transaction-api.js; administrators only, write-only
+    // token; the writes answer 410 once none wait)
     getTransactionApi: () => req('GET', '/api/admin/settings/transaction-api'),
     saveTransactionApi: (body) => req('PUT', '/api/admin/settings/transaction-api', { json: body }),
     removeTransactionApiToken: () => req('DELETE', '/api/admin/settings/transaction-api/token'),
@@ -74,22 +85,5 @@ export function createClient({ apiBase = '', getToken }) {
     // Download MP4 (config-api/src/video/jobs.js): start a video, then read how far it has got
     startVideo: (body) => req('POST', '/api/admin/videos', { json: body }),
     getVideo: (id) => req('GET', `/api/admin/videos/${enc(id)}`),
-    // Promo Performance (config-api/src/promo-performance.js): brand campaigns (read-only for a store user), enquiry
-    // and sale taps for one store, and their totals
-    listBrandCampaigns: () => req('GET', '/api/admin/brand-campaigns'),
-    // ... and head office's side (HQ's Brand Campaigns page, js/brand-campaigns.js)
-    createBrandCampaign: (body) => req('POST', '/api/admin/brand-campaigns', { json: body }),
-    updateBrandCampaign: (id, fields, version) => req('PATCH', `/api/admin/brand-campaigns/${enc(id)}`, { json: fields, version }),
-    deleteBrandCampaign: (id, version) => req('DELETE', `/api/admin/brand-campaigns/${enc(id)}`, { version }),
-    setBrandThumbnail: (id, blob) => req('PUT', `/api/admin/brand-campaigns/${enc(id)}/thumbnail`, { body: blob, contentType: blob.type }),
-    removeBrandThumbnail: (id) => req('DELETE', `/api/admin/brand-campaigns/${enc(id)}/thumbnail`),
-    logTap: (body) => req('POST', '/api/admin/promo-taps', { json: body }),
-    undoTap: (body) => req('POST', '/api/admin/promo-taps/undo', { json: body }),
-    promoTotals: (storeCode, { byStore = false } = {}) => req('GET', `/api/admin/promo-totals?storeCode=${enc(storeCode)}${byStore ? '&byStore=1' : ''}`),
-    // one store's records per promotion and its logging streak (item 40; store users' Results only)
-    promoRecords: (storeCode) => req('GET', `/api/admin/promo-records?storeCode=${enc(storeCode)}`),
-    // HQ's Activity log (item 43; administrators only): {storeCode, from, to, event, promo, offset, limit, all}
-    promoActivity: (q = {}) => req('GET', `/api/admin/promo-activity?${Object.entries(q).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${enc(k)}=${enc(v)}`).join('&')}`),
-    promoSeries: (storeCode, { from, to, metric = 'sale' } = {}) => req('GET', `/api/admin/promo-series?storeCode=${enc(storeCode)}&from=${enc(from)}&to=${enc(to)}&metric=${enc(metric)}`),
   };
 }

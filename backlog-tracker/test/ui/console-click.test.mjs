@@ -12,6 +12,8 @@
 import assert from "node:assert";
 import fs from "node:fs";
 import path from "node:path";
+import * as siteQuestions from "../../public/js/site-questions-core.js";
+import { deployTrainKey } from "../../public/js/card-state.js";
 import { startHarness, until, outDir, SDK_MODULES } from "./harness.mjs";
 import * as stub from "./firebase-stub.mjs";
 import { publicDir } from "./harness.mjs";
@@ -21,6 +23,10 @@ import { retryCase } from "./flaky.mjs";
 const WIDTHS = [1440, 1280, 1180, 820, 390];
 const t = (ms) => ({ $ts: ms });
 const T0 = 1_760_000_000_000;
+// Scheduled builds: a start time two days ahead, on the minute.
+const SCHEDULE_AT = Math.ceil((Date.now() + 2 * 24 * 60 * 60 * 1000) / 60000) * 60000;
+// License Manager: a trial that ends in 3 days, so its "Trial ends" date is amber.
+const LICENCE_TRIAL_END = new Date(Date.now() + 3 * 86400000).toISOString();
 
 // ── Seed: one project with a card in every column, an archived card and a doc
 const PID = "p1";
@@ -43,6 +49,18 @@ const seed = (extra = {}) => ({
 const only = (...ids) => {
   const s = seed();
   s.docs.backlogItems = Object.fromEntries(Object.entries(s.docs.backlogItems).filter(([id]) => ids.includes(id)));
+  return s;
+};
+
+// The board's search and AI work (QYFI58W1pVdzP0lvK08R): titles starting "Search & AI:" or "SEO", added to a seed's cards.
+const withWork = (s) => {
+  s.docs.backlogItems = {
+    ...s.docs.backlogItems,
+    sw1: { projectId: PID, title: "SEO: one target search per retail media, fuel and grocery page", type: "feature", category: "Website", status: "published-live", mergedAt: t(Date.parse("2026-12-14T08:16:55Z")), createdAt: t(T0 + 10), updatedAt: t(T0 + 10) },
+    sw2: { projectId: PID, title: "Search & AI: industry pages, signage and connected wording", type: "feature", category: "Website", status: "backlog", createdAt: t(T0 + 11), updatedAt: t(T0 + 11) },
+    sw3: { projectId: PID, title: "Search & AI: retail media FAQ answers", type: "feature", category: "Website", status: "ready-to-publish", deployCommit: "aaa111", createdAt: t(T0 + 12), updatedAt: t(T0 + 12) },
+    sw4: { projectId: PID, title: "Search & AI: Criteo comparison page", type: "feature", category: "Website", status: "archived", archivedAt: t(T0 + 14), createdAt: t(T0 + 13), updatedAt: t(T0 + 13) },
+  };
   return s;
 };
 
@@ -70,6 +88,16 @@ async function openFromNav(c, tab, btn, page) {
   await c.click(`#${btn}`, `open ${btn}`);
   await c.visible(`#${page}`, `${page} shows`);
 }
+// The Conversion Funnel's folded parts (public/js/folds.js), opened by key.
+async function unfold(c, ...keys) {
+  for (const k of keys) {
+    await c.click(`#funnel-page [data-fold="${k}"][aria-expanded="false"]`, `open the ${k} part`);
+    await c.page.waitForSelector(`#fold-${k}:not([hidden])`, { state: "attached" });
+  }
+}
+// The rows of the search question grid, top to bottom.
+const visRows = (c) => c.page.$$eval("#funnel-vis-grid .ag-pinned-left-cols-container [row-index]", (els) => els.sort((a, b) => a.getAttribute("row-index") - b.getAttribute("row-index")).map((e) => e.getAttribute("row-id")).join());
+const visCell = (id, col) => `#funnel-vis-grid [row-id="${id}"] [col-id="${col}"]`;
 // ── Scenario context ───────────────────────────────────────────────────────
 class Step extends Error {}
 function makeCtx(o, width) {
@@ -82,6 +110,7 @@ function makeCtx(o, width) {
   ctx.pcAgentCalls = o.pcAgentCalls;
   ctx.enrichCalls = o.enrichCalls;
   ctx.supportCalls = o.supportCalls;
+  ctx.questionCalls = o.questionCalls;
   ctx.routineWrites = o.routineWrites;
   // A scenario that makes the page's own request fail on purpose says so; the browser logs that as a console error.
   ctx.expectProblem = (re) => { for (let i = o.problems.length - 1; i >= 0; i--) if (re.test(o.problems[i])) o.problems.splice(i, 1); };
@@ -101,6 +130,50 @@ function makeCtx(o, width) {
   return ctx;
 }
 
+// Support › Question bank's questions, articles, visibility checks, sync state and history.
+const questionBankSeed = () => seed({
+      siteQuestions: {
+        "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed",
+          // 5ZkQWpBtUpTQusW0MyrT: a rewording that names a competitor waits over the live answer.
+          industry: "all-industries", sources: [{ kind: "help-article", url: "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/", title: "About Personalisation Hub", publisher: "Personalisation Hub" }],
+          pending: { changes: { answer: "Your own data, unlike Broadsign." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
+        "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience. Help Centre: [How it works](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/); [Old one](https://personalisationhub.com/support-centre/digital-signage/gone/).", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
+        "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", pending: { changes: { ownerPageId: null }, retire: false, offPage: true, author: { runId: "w-2", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-16T04:12:00.000Z", why: "Answered elsewhere" }, hash: "x", flag: null, review: null, decision: null }, ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same. [QR](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/) [Draft](https://personalisationhub.com/support-centre/digital-signage/draft-one/)", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
+        "grocery-01": { question: "What is an in-store retail media platform for grocery retailers?", answer: "A platform.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/grocery/" }, slugs: ["grocery"], section: "faq", updatedByEmail: "seed" },
+        "retail-media-01": { question: "What is an in-store retail media platform?", answer: "A platform.", ownerPath: "/industries/retail-media/", ownerPageId: 9971, order: 1, status: "published", source: { kind: "existing-page", ref: "/industries/retail-media/" }, slugs: ["retail-media"], section: "faq", updatedByEmail: "seed" },
+        "q-new": { question: "Can supermarket screens show deli queue times?", answer: "Yes.", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 2, status: "proposed", source: { kind: "visibility", ref: "grocery-07" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
+        "q-gone": { question: "Is there a kiosk version?", answer: "No.", ownerPath: "/", ownerPageId: 2389, order: 2, status: "retired", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "faq", updatedByEmail: "seed" },
+        "q-short": { question: "What does omnichannel personalisation mean for retailers?", answer: "One experience. See [omnichannel personalisation](/personalisation/).", ownerPath: "/industries/grocery/", ownerPageId: 9986, order: 3, status: "proposed", source: { kind: "search-query", ref: "omnichannel personalisation meaning" }, slugs: ["grocery"], section: "", updatedByEmail: "sam@ph.example" },
+      },
+      // fAppe7i1v2DIeG6vL5iS: the home page and /personalisation/ are synced to WordPress; the rest are console-only.
+      siteQuestionPages: { 2389: { synced: true, path: "/" }, 3566: { synced: true, path: "/personalisation/" } },
+      siteQuestionSync: {
+        "home-01": { state: "synced", reason: "", syncedAt: "2026-12-16T04:12:00.000Z", wpPostId: 501 },
+        "personalisation-01": { state: "failed", reason: "Refused by the duplicate check: the same question is approved or published on another page too.", refused: true },
+      },
+      consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
+      siteQuestionHistory: {
+        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Broadsign." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
+        h2: { entryId: "home-01", at: "2026-12-20T02:00:00.000Z", event: "reviewed", by: "sam@ph.example", review: { result: "pass", reason: "Matches the source.", model: "claude-opus-5-6" } },
+        // Saved one after the other, the later one with the earlier time (s0Vv6DqDyaiTcyl6PuOC).
+        h4: { entryId: "home-01", at: "2026-12-20T04:00:00.001Z", seq: 1, event: "withdrawn", by: "sam@ph.example" },
+        h5: { entryId: "home-01", at: "2026-12-20T04:00:00.000Z", seq: 2, event: "changed", by: "sam@ph.example" },
+        h3: { entryId: "personalisation-01", at: "2026-12-20T03:00:00.000Z", event: "created", after: { answer: "Not this one." }, by: "sam@ph.example" },
+      },
+      siteQuestionSyncLog: { l1: { at: "2026-12-16T04:12:00.000Z", kind: "drift", entryId: "home-01", bankId: "home-01", pageId: 2389, reason: "edited in WordPress: overwritten from the bank", changes: ["title: Edited? → What data does Personalisation Hub use?"] } },
+          faqArticles: {
+        a1: { title: "How QR Control works", slug: "how-qr-control-works", status: "published", order: 1 },
+        a2: { title: "Draft one", slug: "draft-one", status: "draft", order: 2 },
+      },
+      visibilityQuestions: { "grocery-07": { industry: "grocery", text: "Deli queue times on supermarket screens", active: true, order: 7 } },
+      visibilityChecks: {
+        c1: { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: "none", named: null, cited: null },
+        c2: { runDate: "2026-12-15", surface: "web-search", questionId: "grocery-07", industry: "grocery", siteRank: 4, named: null, cited: null },
+        c3: { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "grocery-07", industry: "grocery", siteRank: null, named: true, cited: false },
+        c4: { runDate: "2026-12-22", surface: "chatgpt", questionId: "grocery-07", industry: "grocery", siteRank: null, named: false, cited: false },
+      },
+});
 // ── Scenarios ──────────────────────────────────────────────────────────────
 const scenarios = [
   {
@@ -1145,6 +1218,36 @@ const scenarios = [
     },
   },
   {
+    // 23 Dec 2026: Deploy to Main was clicked four seconds after the pipeline
+    // had resumed the same release. The button on screen is the old one.
+    name: "Deploy to Main on a release already going is refused in one line and writes nothing; a click after a refusal works",
+    seed: () => {
+      const s = only("d1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      Object.assign(s.docs.projects[PID], { trainLocked: true, trainStatus: "idle", trainReady: false });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const btn = `.project[data-project-id="${PID}"] .deploy-notify-btn[data-project-id="${PID}"]`;
+      await c.visible(btn, "Deploy to Main is offered");
+      // The pipeline resumes the release on the server; this page has not heard yet.
+      const setServer = (fields, heard) => c.page.evaluate(([pid, f, tell]) => { const b = globalThis.__fbStub, col = b.col("projects"); col.set(pid, { ...col.get(pid), ...f }); if (tell) b.notify(); }, [PID, fields, !!heard]);
+      await setServer({ trainReady: true, trainStatus: "deploying" });
+      await c.click(btn, "click Deploy to Main on the stale button");
+      await c.waitText("#dialog-message", "Already deploying, no need to click.", "the refusal is said in one line");
+      assert.deepStrictEqual(await c.writes(), [], "a refused click writes nothing");
+      await c.click("#dialog-ok", "close the message");
+      // Refused for real by the pipeline: a new click goes through.
+      await setServer({ trainReady: false, trainStatus: "idle", trainNote: "Not merged: …" }, true);
+      await c.click(btn, "click Deploy to Main after the refusal");
+      const [w] = await c.waitWrites(1, "the click is written");
+      assert.strictEqual(w.path, `projects/${PID}`);
+      assert.ok("deployNotifyRequestedAt" in w.data);
+      assert.strictEqual((await c.writes()).length, 1);
+    },
+  },
+  {
     name: "Shared files: chips on train cards, the warning variant on a conflict, the header line, and a held patch in Backlog",
     seed: () => {
       const s = only("r1", "d1", "b1");
@@ -1187,6 +1290,57 @@ const scenarios = [
     },
   },
   {
+    name: "Ready for Testing: a PH Website ticket shows one Preview button per draft at the top of the card and of Edit item",
+    seed: () => {
+      const s = only("r1");
+      s.docs.backlogItems.r1 = {
+        ...s.docs.backlogItems.r1,
+        previewLinks: [
+          { label: "Test blog post", url: "https://personalisationhub.com/?p=101&preview=true", kind: "post", httpStatus: 200, verifiedVia: "wp-rest-edit" },
+          { label: "Pricing page", url: "https://personalisationhub.com/?page_id=202&preview=true", kind: "page", httpStatus: 200, verifiedVia: "wp-rest-edit" },
+          { label: "Not ours", url: "javascript:alert(1)", kind: "page", httpStatus: 200 },
+        ],
+      };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const card = '.card[data-id="r1"]';
+      await c.visible(`${card} a.preview-link-btn`);
+      c.at("two Preview buttons, under the title", `${card} .preview-links`);
+      const got = await c.page.evaluate((sel) => {
+        const card = document.querySelector(sel);
+        const links = [...card.querySelectorAll("a.preview-link-btn")].map((a) => ({ href: a.href, target: a.target, text: a.textContent.trim() }));
+        const block = card.querySelector(".preview-links");
+        return { links, afterTitle: block.previousElementSibling && block.previousElementSibling.classList.contains("card-title") };
+      }, card);
+      assert.deepStrictEqual(got.links.map((l) => l.href), ["https://personalisationhub.com/?p=101&preview=true", "https://personalisationhub.com/?page_id=202&preview=true"], "the unsafe link is dropped");
+      assert.ok(got.links.every((l) => l.target === "_blank"), "each opens in a new tab");
+      assert.ok(/Preview: Test blog post/.test(got.links[0].text), got.links[0].text);
+      assert.ok(got.afterTitle, "the Preview block sits right under the title");
+      await c.click(`${card} .edit-item-btn`, "Edit");
+      await c.visible("#ei-backdrop");
+      await c.visible("#ei-preview-links a.preview-link-btn");
+      const modal = await c.page.evaluate(() => document.querySelectorAll("#ei-preview-links a.preview-link-btn").length);
+      assert.strictEqual(modal, 2, "Edit item shows the same two Preview buttons");
+      assert.deepStrictEqual(await c.writes(), [], "showing them writes nothing");
+    },
+  },
+  {
+    name: "Ready for Testing: a card with no preview links shows no Preview block, and a snippet-only ticket says why",
+    seed: () => {
+      const s = only("r1");
+      s.docs.backlogItems.r1 = { ...s.docs.backlogItems.r1, previewNotApplicable: "Snippet-only code change, no post or page content." };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible('.card[data-id="r1"] .preview-links-none');
+      await c.waitText('.card[data-id="r1"] .preview-links-none', "No preview: Snippet-only code change");
+      assert.strictEqual(await c.page.evaluate(() => document.querySelectorAll("a.preview-link-btn").length), 0);
+    },
+  },
+  {
     name: "Ready for Testing: Failed testing — Cancel writes nothing, OK sends it back",
     seed: () => only("r1"),
     async run(c) {
@@ -1217,7 +1371,7 @@ const scenarios = [
       // Testing rounds: the same write shape, with who sent it back; the loop
       // fields are the automation's to record (firestore.rules).
       assert.strictEqual(w.data.lastFailureReason.who, "editor@ph.example");
-      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
+      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes", "triage", "triageDecision"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
     },
   },
   {
@@ -1225,7 +1379,7 @@ const scenarios = [
     seed: () => {
       const s = only("b1", "r1", "d1", "l1");
       const sb = (ms, line, extra = {}) => ({ at: new Date(T0 + ms).toISOString(), by: "person", who: "tester@example.com", category: "Other", line, counted: true, ...extra });
-      const loop = { testRound: 3, sendBackCount: 3, countedSendBacks: 2, sendBacks: [sb(10, "chip missing"), sb(20, "flaky test", { by: "tests", category: "flaky", counted: false }), sb(30, "header count wrong")] };
+      const loop = { testRound: 3, sendBackCount: 3, countedSendBacks: 2, sendBacks: [sb(10, "chip missing"), sb(20, "flaky test", { by: "tests", category: "flaky", counted: false }), sb(30, "header count wrong", { cause: "docs-wrong", action: "rebuilt", minutes: 43 })], buildCount: 4, reworkMinutes: 43 };
       for (const id of ["b1", "d1", "l1"]) Object.assign(s.docs.backlogItems[id], loop);
       s.docs.backlogItems.r3 = { ...s.docs.backlogItems.r1, title: "Looping ticket", previewUrl: "https://example.test/preview/r3", deployCommit: "abc999", ...loop };
       Object.assign(s.docs.backlogItems.r1, { testRound: 1, sendBackCount: 0, countedSendBacks: 0, sendBacks: [] });
@@ -1244,10 +1398,14 @@ const scenarios = [
       assert.strictEqual(await c.page.locator('.card[data-id="b1"] .resent-line').count(), 0, "Ready for Testing only");
       // Hover lists every send-back; a tap opens the list inline.
       const title = await c.page.getAttribute('.card[data-id="r3"] .round-chip', "title");
+      assert.match(title, /^Built 4 times\. Latest cause: Docs wrong\./, "the builds and the latest cause first");
       assert.match(title, /chip missing/);
       assert.match(title, /flaky test \(not counted\)/);
       await c.click('.card[data-id="r3"] .round-chip', "tap the Round chip");
       await c.visible('.card[data-id="r3"] .round-history', "the send-back list opens");
+      await c.waitText('.card[data-id="r3"] .round-history-head', "Built 4 times. Latest cause: Docs wrong.");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/round-chip-${c.width}.png` });
+      assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-chip').count(), 1, "no second chip");
       assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-history li').count(), 3);
       assert.strictEqual(await c.page.locator('.card[data-id="r3"] .round-history-uncounted').count(), 1, "the uncounted one is greyed");
       // The Ready for Testing header: count and filter.
@@ -1264,12 +1422,69 @@ const scenarios = [
     },
   },
   {
+    name: "Rework log: a ticket's dialog shows each send-back's cause, what was done and how long, and the totals",
+    seed: () => {
+      const s = only("b1");
+      const sb = (ms, line, extra) => ({ at: new Date(T0 + ms).toISOString(), by: "review", who: "ph-reviewer", category: "Docs wrong", line, counted: true, ...extra });
+      Object.assign(s.docs.backlogItems.b1, { testRound: 3, buildCount: 3, reworkMinutes: 123, sendBackCount: 3, countedSendBacks: 3, sendBacks: [
+        { at: new Date(T0).toISOString(), by: "person", who: "t@example.com", category: "Other", line: "an old one", counted: true },
+        sb(60000, "the spec was not updated", { cause: "docs-wrong", action: "rebuilt", minutes: 43 }),
+        sb(120000, "the save button does nothing", { cause: "code-wrong", action: "patched", minutes: 80 }),
+      ] });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-rejection-summary .rejection-summary");
+      const text = (await c.text("#ei-rejection-summary")).replace(/\s+/g, " ");
+      for (const want of ["Code wrong · patched, 1 h 20 min", "Docs wrong · rebuilt, 43 min", "Not recorded", "Built 3 times · 2 h 3 min of rework"]) assert.ok(text.includes(want), `${want} in: ${text}`);
+      const fit = await c.page.evaluate(() => { const e = document.querySelector("#ei-rejection-summary .rejection-summary"); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(fit, "nothing runs off the side");
+      if (process.env.SHOTS) { await c.page.locator("#ei-rejection-summary").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/rework-log-${c.width}.png` }); }
+      assert.deepStrictEqual(await c.writes(), []);
+    },
+  },
+  {
+    name: "Send-backs: a held card says the advisor is choosing the fix, and the log shows the route and its minutes",
+    seed: () => {
+      const s = only("b1", "r1");
+      const at = (ms) => new Date(T0 + ms).toISOString();
+      const sb = { by: "review", who: "ph-reviewer", counted: true };
+      Object.assign(s.docs.backlogItems.b1, { deployCommit: "abc1", revertRequested: true, rebuildAfterRevert: true, triage: { id: at(0), status: "requested", from: "review", requestedAt: at(0) } });
+      Object.assign(s.docs.backlogItems.r1, { testRound: 3, buildCount: 2, reworkMinutes: 27, sendBackCount: 3, countedSendBacks: 2, sendBacks: [
+        { ...sb, at: at(0), line: "no answer in time", cause: "code-wrong", route: "fallback", triageMinutes: 10, action: "rebuilt", minutes: 20 },
+        { ...sb, at: at(30000), by: "tests", counted: false, line: "the clock test failed", cause: "unrelated-test", route: "rerun-test", triageMinutes: 4, action: "carried-on", minutes: 4 },
+        { ...sb, at: at(60000), line: "one wrong sentence", cause: "docs-wrong", route: "docs-fix", triageMinutes: 3, action: "patched", minutes: 3 },
+      ] });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"]', "Sent back · the advisor is choosing the fix");
+      assert.match(await c.page.getAttribute('.card[data-id="r1"] .round-chip', "title"), /Advisor: document corrected, code kept, decided in 3 min/);
+      await c.click('.card[data-id="r1"] .round-chip', "tap the Round chip");
+      await c.waitText('.card[data-id="r1"] .round-history', "Advisor: document corrected, code kept, decided in 3 min");
+      const list = await c.page.evaluate(() => { const e = document.querySelector('.card[data-id="r1"] .round-history'); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(list, "the list stays inside the card");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/triage-card-${c.width}.png` });
+      await c.click('.card[data-id="r1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-rejection-summary .rejection-summary");
+      const text = (await c.text("#ei-rejection-summary")).replace(/\s+/g, " ");
+      for (const want of ["Docs wrong · patched, 3 min Advisor: document corrected, code kept, decided in 3 min", "Advisor: logged as a flaky test and run again, decided in 4 min", "No usable advisor decision after 10 min: taken off and rebuilt as usual"]) assert.ok(text.includes(want), `${want} in: ${text}`);
+      const fit = await c.page.evaluate(() => { const e = document.querySelector("#ei-rejection-summary .rejection-summary"); return e.scrollWidth <= e.clientWidth + 1; });
+      assert.ok(fit, "nothing runs off the side");
+      if (process.env.SHOTS) { await c.page.locator("#ei-rejection-summary").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/triage-log-${c.width}.png` }); }
+      assert.deepStrictEqual(await c.writes(), []);
+    },
+  },
+  {
     name: "Testing loops: the ⋮ menu opens the read-only report of tickets sent back twice or more",
     seed: () => {
       const s = only("r1");
       const now = Date.now();
       const sb = (daysAgo, line) => ({ at: new Date(now - daysAgo * 86400000).toISOString(), by: "person", who: "tester@example.com", category: "Other", line, counted: true });
-      Object.assign(s.docs.backlogItems.r1, { testRound: 3, sendBackCount: 2, countedSendBacks: 2, sendBacks: [sb(3, "first miss"), sb(1, "second miss")] });
+      Object.assign(s.docs.backlogItems.r1, { testRound: 3, sendBackCount: 2, countedSendBacks: 2, sendBacks: [{ ...sb(3, "first miss"), cause: "code-wrong", action: "rebuilt", minutes: 90 }, sb(1, "second miss")] });
       return s;
     },
     async run(c) {
@@ -1281,6 +1496,14 @@ const scenarios = [
       await c.waitText("#testing-loops-grid", "Fix the thing");
       await c.waitText("#testing-loops-grid", "second miss");
       await c.waitText("#testing-loops-grid", "Not approved yet");
+      // The last 7 days by cause, above the list (9ClIN7yjQo8UPfizcstf).
+      const week = await c.page.evaluate(() => [...document.querySelectorAll("#testing-loops-week tr")].map((r) => [...r.children].map((x) => x.textContent.trim())));
+      assert.deepStrictEqual(week.find((r) => r[0] === "Code wrong"), ["Code wrong", "1", "1.5 h"]);
+      assert.strictEqual(week.find((r) => r[0] === "Not recorded")[2], "0 h");
+      assert.strictEqual(week[week.length - 1][2], "1.5 h", "the total");
+      const fit = await c.page.evaluate(() => document.querySelector(".rework-week").getBoundingClientRect().right <= document.documentElement.clientWidth + 1);
+      assert.ok(fit, "the table fits the screen");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/testing-loops-${c.width}.png` });
       assert.deepStrictEqual(await c.writes(), [], "read-only");
     },
   },
@@ -1454,6 +1677,25 @@ const scenarios = [
       assert.strictEqual(adds[0].data.model, "advanced");
     },
   },
+  // Fable 5.2 for video and animation work (YLtR6cSO9U9fwLHf3uXY).
+  {
+    name: "New backlog item: Model Fable 5.2 is saved on the new card",
+    seed: () => only("r1"),
+    async run(c) {
+      await c.boardReady();
+      await c.click(".new-item-btn", "+ New backlog item");
+      await c.visible("#ni-backdrop");
+      c.at("pick Fable 5.2", "#ni-model-select");
+      await c.page.selectOption("#ni-model-select", "fable");
+      await c.page.fill("#ni-desc-input", "Animated video for the weekly blog post");
+      await c.click("#ni-submit", "Add to backlog");
+      const writes = await c.waitWrites(1);
+      const adds = writes.filter((x) => x.op === "add" && x.path.startsWith("backlogItems/"));
+      assert.strictEqual(adds.length, 1, JSON.stringify(writes));
+      assert.strictEqual(adds[0].data.model, "fable");
+      assert.strictEqual(adds[0].data.modelAuto, false);
+    },
+  },
   {
     name: "Send to Agent: an agent ticket made from a Staff Kanban ticket links back to it",
     seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { kanbanKey: "PH-12", ownerEmail: "editor@ph.example" }); return s; },
@@ -1461,6 +1703,28 @@ const scenarios = [
       await c.boardReady();
       await c.waitText('.card[data-id="b1"] .kanban-link-badge', "PH-12", "the link back to the Kanban ticket");
       assert.strictEqual(await c.page.getAttribute('.card[data-id="b1"] .kanban-link-badge', "href"), "#staff-kanban/ticket/PH-12");
+    },
+  },
+  {
+    // Cross-board dependencies (yrjTyVBTfy09asCsoxqN): an agent ticket waiting
+    // on a Staff Kanban ticket says so on its card with the Kanban ticket's
+    // title and column, and one a Kanban ticket waits on says "Blocks".
+    name: "Cross-board: an agent card shows the Staff Kanban ticket it builds after, and the one it blocks",
+    seed: () => {
+      const s = only("b1");
+      Object.assign(s.docs.backlogItems.b1, { dependsOnItemIds: ["PH-12"], kanbanBlocks: ["PH-13"] });
+      s.docs.kanbanCards = Object.assign(s.docs.kanbanCards || {}, {
+        "PH-12": { key: "PH-12", type: "task", title: "Rob's setup step", status: "in-progress", resolution: null, open: true, rank: 1, labels: [], commentCount: 0, attachmentCount: 0 },
+        "PH-13": { key: "PH-13", type: "task", title: "Publish the guide", status: "backlog", resolution: null, open: true, rank: 2, labels: [], commentCount: 0, attachmentCount: 0 },
+      });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"] .order-chip-kanban', "PH-12 Rob's setup step", "the Kanban ticket it builds after");
+      assert.ok((await c.text('.card[data-id="b1"] .order-chip-kanban')).includes("Staff Kanban · In Progress"));
+      assert.strictEqual(await c.page.getAttribute('.card[data-id="b1"] .order-chip-kanban a', "href"), "#staff-kanban/ticket/PH-12");
+      await c.waitText('.card[data-id="b1"] .order-chip-blocks', "Blocks: PH-13 Publish the guide", "the Kanban ticket waiting on it");
     },
   },
   {
@@ -1517,6 +1781,283 @@ const scenarios = [
     },
   },
   {
+    // Scheduled builds (k7mrKaRaW5T22u1jhZoG): Sydney time on the card and in Edit item;
+    // only an agent ticket's owner can schedule it.
+    name: "scheduled build: the panel shows the Sydney start time; Edit item reschedules it as me; someone else's agent ticket can't be",
+    seed: () => {
+      const s = only("b1");
+      s.docs.backlogItems.b1.scheduledBuildAt = t(SCHEDULE_AT);
+      s.docs.backlogItems.b1.scheduledBuildBy = "editor@ph.example";
+      s.docs.backlogItems.theirs = { projectId: PID, title: "Their agent ticket", desc: "Someone else's", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "ada@ph.example", createdAt: t(T0 + 8), updatedAt: t(T0 + 8) };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const st = await import("../../public/js/schedule-time.js");
+      const at = SCHEDULE_AT;
+      await c.boardReady();
+      assert.strictEqual(await c.page.locator('.card[data-id="b1"]').count(), 0, "a waiting ticket is not in the Backlog column");
+      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
+      await c.waitText('.sched-row[data-row-id="b1"]', st.formatSydney(at), "the row shows the Sydney time");
+      await c.click('.sched-row[data-row-id="b1"] .sched-name', "open the ticket");
+      await c.visible("#ei-backdrop");
+      assert.strictEqual(await c.page.inputValue("#ei-schedule-input"), st.toSydneyInputValue(at), "the field holds the Sydney wall time");
+      const next = Date.now() + 3 * 24 * 60 * 60 * 1000;
+      const wall = st.toSydneyInputValue(next);
+      await c.page.fill("#ei-schedule-input", wall);
+      await c.click("#ei-save", "Save changes");
+      const writes = await c.waitWrites(1);
+      const w = writes.find((x) => x.path === "backlogItems/b1");
+      assert.ok(w, JSON.stringify(writes));
+      const ms = await c.page.evaluate(() => { const v = globalThis.__fbStub.col("backlogItems").get("b1").scheduledBuildAt; return v instanceof Date ? v.getTime() : (v && typeof v.toMillis === "function" ? v.toMillis() : null); });
+      assert.strictEqual(ms, st.sydneyWallToInstant(wall).ms, "written as the Sydney instant, not the browser's own zone");
+      assert.strictEqual(w.data.scheduledBuildBy, "editor@ph.example");
+      assert.ok(!("title" in w.data), "only the changed fields are written");
+      await c.hidden("#ei-backdrop");
+      await c.click("#sched-close", "close the panel");
+      await c.click('.card[data-id="theirs"] .edit-item-btn', "Edit someone else's agent ticket");
+      await c.visible("#ei-backdrop");
+      assert.strictEqual(await c.page.isDisabled("#ei-schedule-input"), true, "someone else's agent ticket can't be scheduled");
+      await c.waitText("#ei-schedule-hint", "Only ada@ph.example can schedule", "it says who can");
+    },
+  },
+  {
+    // The Scheduled panel (36KDXzYu1f8PehhD51rM).
+    name: "scheduled panel: icon and badge, one row per task, edit, pause, run now and remove; closes three ways; has its own address",
+    seed: () => {
+      const s = only("b1", "r1", "a1");
+      const at = SCHEDULE_AT;
+      Object.assign(s.docs.backlogItems.b1, { desc: "## Outcome\nMake the widget purple.\n\n## Test steps\n1. Look", scheduledBuildAt: t(at), scheduledBuildBy: "editor@ph.example" });
+      Object.assign(s.docs.backlogItems.r1, { scheduledRun: { state: "started", at: t(T0), by: "editor@ph.example", settledAt: t(T0) } });
+      s.docs.backlogItems.free = { projectId: PID, title: "Free ticket", desc: "Not scheduled", type: "feature", category: "HQ Admin", status: "backlog", createdAt: t(T0 + 7), updatedAt: t(T0 + 7) };
+      s.docs.backlogItems.theirs = { projectId: PID, title: "Their agent ticket", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "ada@ph.example", scheduledBuildAt: t(at + 60000), scheduledBuildBy: "ada@ph.example", createdAt: t(T0 + 8), updatedAt: t(T0 + 8) };
+      s.docs.backlogItems.wk = { projectId: PID, title: "Weekly check: next", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", scheduleSeriesId: "weekly", weeklyCheck: { kind: "visibility", state: "open", at: t(at + 120000) }, scheduledBuildAt: t(at + 120000), createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
+      s.docs.projects.p2 = { name: "Other Project", createdAt: t(T0) };
+      s.docs.backlogItems.other = { projectId: "p2", title: "Other scheduled", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", scheduledBuildAt: t(at), createdAt: t(T0 + 9), updatedAt: t(T0 + 9) };
+      s.docs.scheduleSeries = { weekly: { projectId: PID, kind: "visibility", name: "Weekly check", description: "Checks every question.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: "wk", nextRunAt: t(at + 120000), updatedAt: t(T0), syncedAt: t(T0),
+        runs: [{ itemId: "a1", title: "Weekly check: last week", state: "missed", at: t(T0), reason: "Google could not be opened", summary: "" }, { itemId: "a0", title: "Weekly check: before", state: "completed", at: t(T0 - 7 * 86400000), reason: "", summary: "Web search: 3 of 3" }] } };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const st = await import("../../public/js/schedule-time.js");
+      const col = (id) => c.page.evaluate((i) => globalThis.__fbStub.col("backlogItems").get(i), id);
+      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
+      const row = (id) => `.sched-row[data-row-id="${id}"]`;
+      const menu = async (id, act) => { await c.click(`${row(id)} .sched-menu-btn`, `⋮ of ${id}`); await c.click(`${row(id)} [data-act="${act}"]`, act); };
+      const lastWrite = async (path, n) => { const w = await c.waitWrites(n); return w[w.length - 1].path === path ? w[w.length - 1].data : assert.fail(JSON.stringify(w[w.length - 1])); };
+      await c.boardReady();
+      c.at("badge and columns");
+      assert.strictEqual((await c.text(`${btn} .sched-badge`)).trim(), "3");
+      assert.ok(await c.page.locator(`${btn} .sched-badge-warn`).count(), "amber: the weekly check's last run was missed");
+      assert.strictEqual((await c.text(`.project[data-project-id="${PID}"] .column[data-col="backlog"] .col-count`)).trim(), "1", "only the unscheduled ticket is counted");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/header-${c.width}.png` });
+      await c.click(btn, "the Scheduled icon");
+      await c.visible("#sched-panel");
+      assert.match(c.page.url(), new RegExp(`#scheduled/${PID}$`));
+      const names = await c.page.locator("#sched-body .sched-row .sched-name").allInnerTexts();
+      assert.deepStrictEqual(names, ["Purple widget", "Their agent ticket", "Weekly check"], "this project's tasks only, soonest first, the weekly one once");
+      const b1 = await c.text(row("b1"));
+      assert.match(b1, /Make the widget purple\./); assert.match(b1, /Once/); assert.ok(b1.includes(st.formatSydney(SCHEDULE_AT))); assert.match(b1, /Not run yet/);
+      const wk = await c.text(row("weekly"));
+      assert.match(wk, /Mondays, 6:40 am/); assert.match(wk, /Missed/); assert.match(wk, /Google could not be opened/);
+      if (c.width <= 640) await until(async () => { const box = await c.page.locator("#sched-panel").boundingBox(); return box && box.x <= 0.5 && box.width >= c.width - 0.5 && box.y <= 0.5; }, "the panel to fill the phone screen");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/panel-${c.width}.png` });
+      await c.click(`${row("weekly")} [data-act="past"]`, "past runs");
+      await c.waitText(`${row("weekly")} .sched-past`, "Weekly check: before");
+      await c.click(`${row("weekly")} .sched-past [data-ticket="a1"]`, "a past run's ticket");
+      await c.visible("#ei-backdrop");
+      await c.page.keyboard.press("Escape");
+      assert.ok(await c.page.isVisible("#sched-panel"), "Escape on the ticket leaves the panel open");
+      if (await c.page.isVisible("#ei-backdrop")) await c.click("#ei-cancel", "close the ticket");
+      await c.click(`${row("theirs")} .sched-menu-btn`, "someone else's agent ticket");
+      await c.waitText(`${row("theirs")} .project-options-menu`, "Only ada@ph.example can change");
+      assert.strictEqual(await c.page.locator(`${row("theirs")} [data-act="edit"]`).count(), 0);
+
+      let n = (await c.writes()).length;
+      await menu("b1", "hold-on");
+      let w = await lastWrite("backlogItems/b1", ++n);
+      assert.strictEqual(w.schedulePaused, true);
+      await c.waitText(row("b1"), "Paused, was");
+      await menu("b1", "hold-off");
+      w = await lastWrite("backlogItems/b1", ++n);
+      assert.strictEqual(w.schedulePaused, false); assert.strictEqual(w.scheduledBuildAt.$ts, SCHEDULE_AT, "its time is kept");
+      await menu("b1", "edit");
+      const wall = st.toSydneyInputValue(SCHEDULE_AT + 86400000);
+      await c.page.fill("#dialog-field-0", wall);
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("backlogItems/b1", ++n);
+      assert.strictEqual(w.scheduledBuildAt.$ts, st.sydneyWallToInstant(wall).ms); assert.strictEqual(w.scheduledBuildBy, "editor@ph.example");
+
+      await menu("weekly", "edit");
+      await c.page.selectOption("#dialog-field-0", "2");
+      await c.page.selectOption("#dialog-field-1", "friday");
+      await c.page.fill("#dialog-field-2", "09:15");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/edit-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 2, weekday: "friday", time: "09:15" });
+      await c.waitText(row("weekly"), "Every 2 weeks on Friday, 9:15 am");
+      await menu("weekly", "hold-on");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.strictEqual(w.paused, true);
+      await menu("weekly", "hold-off");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.strictEqual(w.paused, false); assert.strictEqual(w.resumedAt, "$serverTimestamp");
+      await menu("weekly", "run-now");
+      await c.click("#dialog-ok", "confirm Run now");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.strictEqual(w.runNowRequestedAt, "$serverTimestamp"); assert.ok(!("scheduledBuildAt" in w), "the upcoming run is not touched");
+      await c.waitText(row("weekly"), "Starting shortly");
+
+      await menu("b1", "remove");
+      await c.click("#dialog-ok", "confirm Remove");
+      w = await lastWrite("backlogItems/b1", ++n);
+      assert.strictEqual(w.scheduledBuildAt, null);
+      await c.page.waitForSelector('.column[data-col="backlog"] .card[data-id="b1"]', { state: "attached" });
+      assert.strictEqual((await c.page.locator(`${btn} .sched-badge`).textContent()).trim(), "2");
+      await c.click('#sched-body [data-act="add"]', "Schedule a ticket");
+      await c.page.selectOption("#dialog-field-0", "free");
+      await c.page.fill("#dialog-field-1", wall);
+      await c.click("#dialog-ok", "Schedule");
+      w = await lastWrite("backlogItems/free", ++n);
+      assert.strictEqual(w.scheduledBuildAt.$ts, st.sydneyWallToInstant(wall).ms);
+      await c.page.waitForSelector('.card[data-id="free"]', { state: "detached" });
+      assert.ok((await col("free")).scheduledBuildBy === "editor@ph.example");
+
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#sched-backdrop", "Escape closes it");
+      assert.match(c.page.url(), /#board$/);
+      if (c.width > 640) {
+        await c.click(btn, "open again");
+        await c.page.mouse.click(5, 300);
+        await c.hidden("#sched-backdrop", "a click outside closes it");
+      }
+      // Narrow columns: the clock is never under the card's Edit button, whatever the font or the age text.
+      if (c.width > 640) {
+        const size = c.page.viewportSize();
+        for (const width of [1024, 1100, c.width]) {
+          await c.page.setViewportSize({ width, height: size.height });
+          for (const font of ["", "Verdana, 'DejaVu Sans', sans-serif"]) {
+            const covered = await c.page.evaluate((f) => {
+              const card = document.querySelector('.card[data-id="r1"]');
+              card.style.fontFamily = f;
+              const clock = card.querySelector(".card-sched-btn");
+              clock.scrollIntoView({ block: "center", inline: "center" });
+              const r = clock.getBoundingClientRect();
+              const bad = [[1, r.height / 2], [r.width / 2, 1], [r.width / 2, r.height / 2], [r.width / 2, r.height - 1], [r.width - 1, r.height / 2]]
+                .map(([x, y]) => document.elementFromPoint(r.x + x, r.y + y)).find((e) => !clock.contains(e));
+              card.style.fontFamily = "";
+              return bad === undefined ? "" : bad ? bad.className || bad.tagName : "off the screen";
+            }, font);
+            assert.strictEqual(covered, "", `the clock is covered at ${width} px${font ? " with a wide font" : ""}`);
+          }
+          if (process.env.SHOTS) await c.page.locator('.card[data-id="r1"]').screenshot({ path: `${process.env.SHOTS}/card-${c.width}-${width}.png` });
+        }
+        await c.page.setViewportSize(size);
+      }
+      await c.click('.card[data-id="r1"] .card-sched-btn', "the clock on a started ticket");
+      await c.waitText("#sched-body .sched-started", "It is now in Ready for Testing");
+      assert.match(c.page.url(), /\?ticket=r1$/);
+      await c.click("#sched-close", "the close button");
+      await c.hidden("#sched-backdrop");
+      await c.page.evaluate(() => { location.hash = "#scheduled/p2"; });
+      await c.waitText("#sched-body", "Other scheduled", "its own address opens it");
+    },
+  },
+  {
+    name: "scheduled panel: a task made over MCP runs daily or monthly and keeps its unit when edited; an owner's task offers another admin only Remove",
+    seed: () => {
+      const s = only("b1");
+      const task = (name, frequency, more = {}) => ({ projectId: PID, kind: "task", name, description: "Writes the post and leaves a draft.", instructions: "Write the post.", frequency, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), runs: [], updatedAt: t(T0), syncedAt: t(T0), ...more });
+      s.docs.scheduleSeries = {
+        "task-month": task("Monthly numbers", { every: 1, weekday: "monday", time: "09:00", unit: "month", dayOfMonth: 1 }),
+        "task-day": task("Daily link check", { every: 1, weekday: "monday", time: "06:30", unit: "day" }, { nextRunAt: t(SCHEDULE_AT + 60000) }),
+        "task-week": task("Weekly blog post", { every: 1, weekday: "tuesday", time: "07:00", unit: "week" }, { nextRunAt: t(SCHEDULE_AT + 120000) }),
+        "task-theirs": task("Ada's own task", { every: 1, weekday: "monday", time: "08:00", unit: "day" }, { ownerEmail: "ada@ph.example", nextRunAt: t(SCHEDULE_AT + 180000) }),
+      };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const row = (id) => `.sched-row[data-row-id="${id}"]`;
+      const menu = async (id, act) => { await c.click(`${row(id)} .sched-menu-btn`, `⋮ of ${id}`); await c.click(`${row(id)} [data-act="${act}"]`, act); };
+      const lastWrite = async (path, n) => { const w = await c.waitWrites(n); return w[w.length - 1].path === path ? w[w.length - 1].data : assert.fail(JSON.stringify(w[w.length - 1])); };
+      await c.boardReady();
+      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
+      await c.waitText(row("task-month"), "Monthly on the 1st, 9:00 am");
+      await c.waitText(row("task-day"), "Every day, 6:30 am");
+      await c.waitText(row("task-week"), "Tuesdays, 7:00 am");
+      assert.match(await c.text(row("task-month")), /Writes the post and leaves a draft\./);
+      let n = 0;
+      c.at("monthly: day of the month and time");
+      await menu("task-month", "edit");
+      await c.waitText("#dialog-fields", "Day of the month");
+      await c.page.selectOption("#dialog-field-0", "15");
+      await c.page.fill("#dialog-field-1", "10:30");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/edit-month-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      let w = await lastWrite("scheduleSeries/task-month", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "monday", time: "10:30", unit: "month", dayOfMonth: 15 });
+      await c.waitText(row("task-month"), "Monthly on the 15th, 10:30 am");
+      c.at("daily: only its time");
+      await menu("task-day", "edit");
+      await c.page.fill("#dialog-field-0", "07:45");
+      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "a daily task has no day to pick");
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/task-day", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "monday", time: "07:45", unit: "day" });
+      c.at("weekly: the unit is kept");
+      await menu("task-week", "edit");
+      await c.page.selectOption("#dialog-field-1", "friday");
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/task-week", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "friday", time: "07:00", unit: "week" });
+      c.at("another admin's own task: only Remove");
+      await c.click(`${row("task-theirs")} .sched-menu-btn`, "⋮ of an owner's task");
+      await c.waitText(`${row("task-theirs")} .project-options-menu`, "Only ada@ph.example can change this task");
+      for (const act of ["edit", "run-now", "hold-on"]) assert.strictEqual(await c.page.locator(`${row("task-theirs")} [data-act="${act}"]`).count(), 0, act);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/owner-menu-${c.width}.png` });
+      await c.click(`${row("task-theirs")} [data-act="remove"]`, "Remove schedule");
+      await c.click("#dialog-ok", "confirm Remove");
+      w = await lastWrite("scheduleSeries/task-theirs", ++n);
+      assert.deepStrictEqual([w.enabled, w.updatedByEmail, Object.keys(w).sort()], [false, "editor@ph.example", ["enabled", "updatedAt", "updatedByEmail"]]);
+      await c.hidden(row("task-theirs"));
+    },
+  },
+  {
+    name: "scheduled panel: empty state, no badge at zero; the Epic view still reaches scheduled tickets; a non-admin can't change a recurring task",
+    seed: () => {
+      const s = only("b1");
+      Object.assign(s.docs.backlogItems.b1, { boardOwnerEmail: "editor@ph.example" });
+      s.docs.projects[PID].memberEmails = ["editor@ph.example"];
+      s.docs.projects.p2 = { name: "Weekly Project", createdAt: t(T0), memberEmails: ["editor@ph.example"] };
+      s.docs.scheduleSeries = { weekly: { projectId: "p2", kind: "visibility", name: "Weekly check", description: "Checks.", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.page.selectOption("#board-group-by", "epic");
+      await c.click('.sched-strip .sched-btn[data-project-id="p2"]', "Scheduled in Weekly Project, above the epic lanes");
+      await c.waitText('.sched-row[data-row-id="weekly"]', "Mondays, 6:40 am");
+      // Its next run has no ticket until 24 hours before it (s6Z6U1Z7eiLydXhyDKK0): the row is there, its name is not a link.
+      await c.visible('.sched-row[data-row-id="weekly"] span.sched-name', "the task's name, as plain text");
+      assert.strictEqual(await c.page.locator('.sched-row[data-row-id="weekly"] button.sched-name').count(), 0, "no ticket to open yet");
+      await c.click('.sched-row[data-row-id="weekly"] .sched-menu-btn', "⋮");
+      await c.waitText('.sched-row[data-row-id="weekly"] .project-options-menu', "Only an admin can change");
+      await c.page.keyboard.press("Escape"); await c.page.keyboard.press("Escape");
+      await c.hidden("#sched-backdrop");
+      await c.page.selectOption("#board-group-by", "project");
+      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
+      await c.visible(btn);
+      assert.strictEqual(await c.page.locator(`${btn} .sched-badge`).count(), 0, "no badge at zero");
+      await c.click(btn, "the Scheduled icon");
+      await c.waitText("#sched-body", "Nothing is scheduled in this project.");
+      await c.visible('#sched-body [data-act="add"]', "a way to schedule a ticket");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/empty-${c.width}.png` });
+    },
+  },
+  {
     // Flow 6/9 (jKM13xJ7PxW9THm3YQ9g): automation notes sit collapsed under "Pipeline history (N)";
     // people's and Claude's notes stay open. A keyed note shows once (newest).
     name: "Edit item: automation notes are collapsed under Pipeline history, people's notes stay open; opens on click and by keyboard",
@@ -1554,6 +2095,89 @@ const scenarios = [
       await c.page.focus("#ei-pipeline-toggle");
       await c.page.keyboard.press("Space");
       await until(async () => (await c.page.getAttribute("#ei-pipeline-toggle", "aria-expanded")) === "true", "the section to open by keyboard");
+    },
+  },
+  {
+    // Ticket context (9Gxdfdteegh4JzjnJ1La): people see where the ticket stands and short comments; the agents'
+    // file is loaded only from the ⋮ menu, and is read-only.
+    name: "Ticket context: standing line above the comments; ⋮ → View agent context opens the file read-only, from both ticket dialogs",
+    seed: () => {
+      const s = only("b1");
+      s.docs.backlogItems.b1.notes = [{ author: "claude", text: "[build] The widget is purple.\nNext: it lands for testing.", at: "2026-12-22T00:02:00.000Z", contextId: "n-1" }];
+      s.docs["backlogItems/b1/context"] = { state: { current: "## Left to do\nThe tablet view.", updatedBy: "claude", updatedAt: t(T0) } };
+      s.docs["backlogItems/b1/contextHistory"] = {
+        "n-2": { at: t(T0 + 2000), author: "claude", kind: "build", text: "Second entry: `npm test` passed" },
+        "n-1": { at: t(T0 + 1000), author: "claude", kind: "pre-flight", text: "First entry <img src=x onerror=alert(1)>" },
+      };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const box = (sel) => c.page.locator(sel).boundingBox();
+      for (const [open, k] of [['.card[data-id="b1"] .edit-item-btn', "ei"], ['.card[data-id="b1"] .quick-comment-btn', "qc"]]) {
+        await c.click(open, `open the ${k} dialog`);
+        await c.visible(`#${k}-backdrop`);
+        const standing = await c.page.innerText(`#${k}-standing`);
+        assert.ok(standing.trim() && standing.trim().split(/\n+/).length <= 2, `one or two lines, got ${JSON.stringify(standing)}`);
+        assert.ok((await box(`#${k}-standing`)).y < (await box(`#${k}-notes-list`)).y, "above the comments");
+        const thread = await c.page.innerText(`#${k}-notes-list`);
+        assert.match(thread, /Claude · Build/);
+        assert.ok(!thread.includes("[build]"), "the tag is shown as a word");
+        assert.ok(!(await c.page.innerText(`#${k}-backdrop`)).includes("The tablet view"), "no context on the ticket itself");
+        assert.strictEqual(await c.page.isVisible(`#${k}-view-context`), false, "the menu starts closed");
+        await c.click(`#${k}-options-btn`, "⋮");
+        await c.visible(`#${k}-view-context`);
+        const m = await box(`#${k}-view-context`);
+        assert.ok(m.x >= 0 && m.x + m.width <= c.width, "the menu fits the screen");
+        if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/${k}-menu-${c.width}.png` });
+        await c.click(`#${k}-view-context`, "View agent context");
+        await c.visible("#tc-backdrop");
+        await c.waitText("#tc-state", "The tablet view.", "the current state");
+        assert.strictEqual(await c.page.isVisible("#tc-history"), false, "the history is folded");
+        await c.click("#tc-history-toggle", "History");
+        await c.waitText("#tc-history", "Second entry", "the history");
+        const past = await c.page.innerText("#tc-history");
+        assert.ok(past.indexOf("First entry") < past.indexOf("Second entry"), "oldest first");
+        assert.strictEqual(await c.page.locator("#tc-history img").count(), 0, "text is never markup");
+        assert.strictEqual(await c.page.locator("#tc-backdrop input, #tc-backdrop textarea, #tc-backdrop select, #tc-backdrop [contenteditable]").count(), 0, "read-only");
+        if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/${k}-context-${c.width}.png` });
+        await c.page.keyboard.press("Escape");
+        await until(async () => !(await c.page.isVisible("#tc-backdrop")), "Escape to close the context");
+        assert.strictEqual(await c.page.isVisible(`#${k}-backdrop`), true, "and only the context");
+        await c.click(`#${k}-close`, "Close");
+      }
+      assert.deepStrictEqual((await c.page.evaluate(() => globalThis.__fbStub.writes)).filter((w) => w.path.startsWith("backlogItems/")), [], "nothing was written");
+    },
+  },
+  {
+    name: "Model: a Fable card shows its chip and build log; Edit item keeps Fable and can set it",
+    seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { model: "fable", modelAuto: false, builtByModel: "claude-fable-5-2" }); return s; },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"] .model-badge', "Fable 5.2", "the Fable chip");
+      const tip = await c.page.getAttribute('.card[data-id="b1"] .model-badge', "title");
+      assert.match(tip, /Claude Fable 5\.2 only/);
+      assert.match(tip, /Built on claude-fable-5-2/);
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      await c.visible("#ei-backdrop");
+      assert.strictEqual(await c.page.inputValue("#ei-model-select"), "fable");
+      await c.page.selectOption("#ei-model-select", "advanced");
+      await c.page.selectOption("#ei-model-select", "fable");
+      await c.page.fill("#ei-title-input", "Weekly blog video");
+      await c.click("#ei-save", "Save changes");
+      const writes = await c.waitWrites(1);
+      const w = writes.find((x) => x.path === "backlogItems/b1");
+      assert.ok(w, JSON.stringify(writes));
+      assert.ok(!("model" in w.data), "an unchanged Fable choice is not rewritten");
+    },
+  },
+  {
+    name: "Model: a Fable card no Fable run could build says it needs Fable, not Opus",
+    seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { model: "fable", blocked: { reason: "model-unavailable", note: "Not built: this ticket needs Claude Fable 5.2 and none was available to this build session. Clear the flag to try again." } }); return s; },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"] .blocked-flag-model-unavailable', "Not built: needs Fable", "the flag");
+      assert.strictEqual(await c.page.locator('.card[data-id="b1"] .blocked-answer-btn').count(), 0, "no question to answer");
     },
   },
   {
@@ -1750,6 +2374,82 @@ const scenarios = [
     },
   },
   {
+    // a1url1yfUzDeQ2TIRPyZ (23 Dec 2026): after a refusal the same train is not
+    // offered again; the header says why and what clears it. A train that
+    // changed since is offered, and a built ticket says its facts are checked.
+    name: "Deploy to Main refused: no button while nothing changed, the reason and what clears it instead",
+    seed: () => {
+      const s = only("b1", "d1");
+      const now = Date.now();
+      const key = deployTrainKey([{ id: "d1", ...s.docs.backlogItems.d1 }]);
+      const refused = (k) => ({ key: k, reason: "Hero spacing: the live check failed on 4 pages.", action: "Put that right, then clear the flag on Hero spacing. Deploy to Main then returns.", at: new Date(now - 600_000).toISOString() });
+      Object.assign(s.docs.projects[PID], { trainLocked: true, deployRefused: refused(key) });
+      Object.assign(s.docs.backlogItems.b1, { patchReady: true, factCheck: { status: "requested", requestedAt: new Date(now - 60_000).toISOString() } });
+      s.docs.projects.p2 = { name: "Changed since", createdAt: t(T0), deployBranch: "deploy/changed", repoFolder: "changed", trainLocked: true, deployRefused: refused("x1:older:ready-to-publish:0:") };
+      s.docs.backlogItems.x1 = { projectId: "p2", title: "Rebuilt since", desc: "x", type: "bug", category: "HQ Admin", status: "ready-to-publish", deployCommit: "fff", createdAt: t(T0), updatedAt: t(now) };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible('.deploy-gate-hint[data-project-id="p1"][data-gate="refused"]', "the header says the deploy was refused");
+      const hint = await c.text('.deploy-gate-hint[data-project-id="p1"]');
+      assert.match(hint, /Deploy to Main was refused: Hero spacing: the live check failed on 4 pages\. Next: Put that right, then clear the flag on Hero spacing\. Deploy to Main then returns\./);
+      assert.strictEqual(await c.page.locator('.project[data-project-id="p1"] .deploy-notify-btn').count(), 0, "Deploy to Main is not offered for the same train");
+      assert.match(await c.page.locator('.card[data-id="d1"] .card-state-line').first().innerText(), /Approved · Deploy to Main was refused/);
+      assert.match(await c.page.locator('.card[data-id="b1"] .card-state-line').first().innerText(), /Built · its facts are being checked/);
+      await c.visible('.project[data-project-id="p2"] .deploy-notify-btn[data-project-id="p2"]', "a train that changed since is offered again");
+      assert.strictEqual(await c.page.locator('.deploy-gate-hint[data-project-id="p2"]').count(), 0);
+      const fits = await c.page.evaluate(() => { const el = document.querySelector('.deploy-gate-hint[data-project-id="p1"]'); return el.scrollWidth <= el.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1; });
+      assert.ok(fits, "the reason wraps inside the header at every width");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/deploy-refused-${c.width}.png` });
+    },
+  },
+  {
+    // PglMzjEGriViQfHEnC4k (25 Dec 2026): while a release is closing Ready for
+    // Dev is hidden; an admin marks one card as a fix for a ticket on it, and that
+    // card alone can then be built.
+    name: "Fixes this release: an admin marks a card on a locked project, and only that card gets Ready for Dev",
+    seed: () => {
+      const s = only("b1", "d1");
+      const now = Date.now();
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.projects[PID].trainLocked = true;
+      Object.assign(s.docs.projects[PID], { trainStuckReason: "deploy-refused", trainStuckSince: new Date(now - 2 * 3600_000).toISOString() });
+      Object.assign(s.docs.backlogItems.d1, { deployRefusal: { status: "open", reason: "Three statements failed the fact check.", stopped: "Three statements failed the fact check. It stays on the release because \"Guide\" is built on it.", at: new Date(now - 2 * 3600_000).toISOString() } });
+      s.docs.backlogItems.d2 = { ...s.docs.backlogItems.d1, title: "Guide", deployCommit: "fff111", deployRefusal: null };
+      s.docs.backlogItems.b2 = { ...s.docs.backlogItems.b1, title: "Something else" };
+      s.docs.projects.p2 = { name: "Open Project", createdAt: t(T0), deployBranch: "deploy/open", repoFolder: "open" };
+      s.docs.backlogItems.o1 = { ...s.docs.backlogItems.b1, projectId: "p2", title: "Ordinary" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const card = (id) => `.card[data-id="${id}"]`;
+      await c.waitText('.deploy-gate-hint[data-project-id="p1"]', "Deploy refused · nothing is fixing it", "the header says nothing is fixing it");
+      assert.match(await c.text('.deploy-gate-hint[data-project-id="p1"]'), /Next: file a fix for this release, or send the refused ticket back/);
+      assert.match(await c.text(`${card("d1")} .card-state-line`), /Next: file a fix for this release, or send the other ticket back too/);
+      assert.strictEqual(await c.page.locator(`${card("o1")} .release-fix-btn`).count(), 0, "only while the release is closing");
+      assert.strictEqual(await c.page.locator(".release-fix-build-btn").count(), 0, "no card can be built before it is marked");
+      await c.click(`${card("b1")} .release-fix-btn`, "Fixes this release");
+      await c.visible(".dialog-check", "the release's tickets to pick from");
+      const ticks = await c.page.$$eval(".dialog-check", (els) => els.map((e) => [e.innerText.trim(), e.querySelector("input").checked]));
+      assert.deepStrictEqual(ticks, [["Approved thing", true], ["Guide", false]], "the refused one is ticked already");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/release-fix-dialog-${c.width}.png` });
+      await c.click("#dialog-ok", "save");
+      const w = await c.waitWrites(1, "the mark is written");
+      const mark = w.find((x) => /backlogItems\/b1$/.test(x.path)).data;
+      assert.deepStrictEqual([mark.releaseFix.itemIds, mark.releaseFix.setBy], [["d1"], "admin@ph.example"]);
+      await c.visible(`${card("b1")} .release-fix-flag`, "the card says it fixes this release");
+      assert.strictEqual(await c.page.locator(".release-fix-build-btn").count(), 1, "that card alone can be built");
+      const fits = await c.page.evaluate(() => { const el = document.querySelector('.card[data-id="b1"]'); return el.scrollWidth <= el.clientWidth + 1; });
+      assert.ok(fits, "the actions fit the card at every width");
+      if (process.env.SHOTS) await c.page.locator(card("b1")).screenshot({ path: `${process.env.SHOTS}/release-fix-card-${c.width}.png` });
+      await c.click(`${card("b1")} .release-fix-build-btn`, "Ready for Dev on the card");
+      const sent = await until(async () => (await c.writes()).find((x) => /projects\/p1$/.test(x.path) && x.data.notifyItemIds), "the build request");
+      assert.deepStrictEqual(sent.data.notifyItemIds, ["b1"]);
+    },
+  },
+  {
     // RC6wVNJJcPjNTR5hov9W (Flow 7/9): every card's first row is one status
     // line with its time in column; the header says why Deploy to Main is
     // missing; Needs attention lists what waits on a person, oldest first.
@@ -1822,6 +2522,61 @@ const scenarios = [
       assert.strictEqual(await c.page.$eval("#needs-attention", (el) => el.children.length), 1, "one line when empty");
       const pos = await c.page.evaluate(() => getComputedStyle(document.getElementById("needs-attention")).position);
       assert.notStrictEqual(pos, "fixed", "normal flow, never position: fixed");
+    },
+  },
+  {
+    // 24 Dec 2026: answers waited for the account owner, no account was marked as one, and nothing said so.
+    name: "Needs attention: answers waiting with no account owner, how to fix it, and Open goes to Needs you",
+    hash: "",
+    seed: () => {
+      const s = only("l1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleConfig = { ...s.docs.consoleConfig, siteQuestionsReview: { key: "", busyUntil: 0, noOwner: { since: new Date(Date.now() - 2 * 3600_000).toISOString(), count: 83 } } };
+      return s;
+    },
+    async run(c) {
+      const row = '#needs-attention .needs-attention-row[data-kind="answer-engine"]';
+      await c.visible(row, "the missing owner is listed");
+      const text = (await c.text(row)).replace(/\s+/g, " ").trim();
+      assert.match(text, /no account owner to approve answers.*83 answers are waiting for a decision, and no account is marked as the account owner, so nobody can approve them\. To fix it, set the CONSOLE_OWNER_EMAIL repository secret and run the Deploy backlog-tracker workflow with force ticked, or run scripts\/set-owner-claim\.js\./);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/no-owner-${c.width}.png` });
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      await c.click("#needs-attention .needs-attention-mine", "Waiting on me");
+      await c.visible(row, "an admin can fix it, so it waits on them");
+      await c.click(`${row} .needs-attention-action`, "Open");
+      await c.visible("#question-bank-page", "the Answer Engine");
+      assert.strictEqual(new URL(c.page.url()).hash, "#question-bank?needs=you");
+      await until(async () => (await c.page.getAttribute("#qb-needs", "aria-pressed")) === "true", "Needs you is on", 8000);
+    },
+  },
+  {
+    // GLSHHTwOUCcuz7VshLUF, 24 Dec 2026: 13 hours of builds that never started, and nothing said so.
+    name: "Needs attention: sessions that cannot start, one row per Routine with the cause, and Open goes to the project",
+    hash: "",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      const fails = [{ itemId: "b1", projectId: PID, model: "standard", n: 14 }, { itemId: "gone", projectId: PID, model: "standard", n: 6 }];
+      s.docs.systemStatus = { ...s.docs.systemStatus, routineStarts: { routines: {
+        build_console: { kind: "build", account: "console", label: "The console's Routine", openedAt: "2026-12-24T06:00:00Z", since: "2026-12-24T05:43:00Z", tries: 20, cause: "Possible cause: Usage limit reached for Fable 5.2 until Mon 28 Dec, 8:00 pm Sydney time.", action: "Next: if the Routine is set to Fable 5.2, set it to another model.", fails, starts: {} },
+        deploy_console: { kind: "deploy", account: "console", label: "The console's Routine", openedAt: null, since: "2026-12-24T05:43:00Z", tries: 1, fails: fails.slice(0, 1), starts: {} },
+      } } };
+      return s;
+    },
+    async run(c) {
+      const row = '#needs-attention .needs-attention-row[data-kind="routine"]';
+      await c.visible(row, "the Routine is listed");
+      assert.strictEqual(await c.page.locator(row).count(), 1, "one row for two tickets, and none for a single failed try");
+      const text = (await c.text(row)).replace(/\s+/g, " ").trim();
+      assert.match(text, /The console's Routine Builds are not starting · since Thu 24 Dec, 4:43 pm Sydney time · 20 tries\. Possible cause: Usage limit reached for Fable 5\.2 until Mon 28 Dec, 8:00 pm Sydney time\. Next: if the Routine is set to Fable 5\.2, set it to another model\./);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/not-starting-${c.width}.png` });
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      await c.click("#needs-attention .needs-attention-mine", "Waiting on me");
+      await c.visible(row, "an admin can put it right");
+      await c.click(`${row} .needs-attention-action`, "Open");
+      await c.visible(`.project[data-project-id="${PID}"]`, "the project it failed for");
     },
   },
   {
@@ -2033,7 +2788,7 @@ const scenarios = [
     },
   },
   {
-    name: "Blocked: once the senior model's tries are used up, the question is one sentence with options to click",
+    name: "Blocked: the senior model's own question is one sentence with options to click",
     seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "Two export formats fit the ticket.", setBy: "claude", question: "Ship the export as CSV or as XLSX?", options: [{ label: "XLSX" }, { label: "CSV", recommended: true }] }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 2; return s; },
     async run(c) {
       await c.boardReady();
@@ -2055,21 +2810,31 @@ const scenarios = [
     },
   },
   {
-    name: "Blocked: with no question from the build, the standard choice is offered and Park it builds nothing",
-    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "The build stopped without packaging a patch.\n\nNothing to answer.", setBy: "build-report" }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 2; return s; },
+    name: "Blocked: with no question written by the senior model, nothing is put to a person",
+    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "The build stopped without packaging a patch.\n\nNothing to answer.", setBy: "build-report" }; s.docs.backlogItems.b1.autoAnswers = 2; s.docs.backlogItems.b1.autoRetries = 5; return s; },
     async run(c) {
       await c.boardReady();
-      await c.click(".blocked-answer-btn", "Answer");
-      await c.waitText("#rs-chat", "This ticket was built 4 times, the last on the senior model, and did not get through: The build stopped without packaging a patch. What should happen to it?", "the standard question");
-      assert.deepStrictEqual(await c.page.locator("#rs-chat .rs-option").allTextContents(), ["Try again on the senior model (recommended)", "Park it: leave it in Backlog and stop trying"]);
-      await c.click("#rs-chat .rs-option.btn-ghost", "Park it");
-      await c.waitText("#rs-chat", "Parked.", "parked");
-      const writes = await c.writes();
-      c.at("parked without a build");
-      assert.strictEqual(writes.filter((x) => x.path === `projects/${PID}`).length, 0, JSON.stringify(writes));
-      const card = writes.find((x) => x.path === "backlogItems/b1");
-      assert.strictEqual(card.data.blocked, null);
-      assert.ok(JSON.stringify(card.data.notes).includes("Not rebuilt"));
+      await c.waitText('.card[data-id="b1"] .blocked-flag-status', "Handled automatically", "still handled by itself");
+      assert.strictEqual(await c.page.locator(".waiting-answer-chip").count(), 0, "not counted as waiting on your answer");
+      await c.click(".blocked-answer-btn", "Steer");
+      await c.visible("#rs-backdrop");
+      assert.strictEqual(await c.page.locator("#rs-chat .rs-option").count(), 0, "no standard try-again choice");
+    },
+  },
+  {
+    name: "Usage limit: a big tag on the card with the Sydney restart time, once in the project header, nothing to answer",
+    seed: () => { const s = only("b1"); s.docs.backlogItems.b1.usageLimit = { since: new Date(Date.now() - 60000).toISOString(), models: ["standard", "advanced"], accounts: {}, resetsAt: "2099-12-21T09:00:00Z" }; return s; },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"] .usage-limit-tag', "Usage limit reached", "the tag on the card");
+      await c.waitText('.card[data-id="b1"] .usage-limit-tag', "Restarts Mon 21 Dec, 8:00 pm Sydney time", "with the restart time");
+      assert.strictEqual(await c.page.locator(`.project[data-project-id="${PID}"] .usage-limit-tag-project`).count(), 1, "once in the project header");
+      await c.waitText(".usage-limit-tag-project", "1 ticket waiting", "with the count");
+      assert.strictEqual(await c.page.locator(".blocked-answer-btn").count(), 0, "no Answer button");
+      assert.strictEqual(await c.page.locator(".waiting-answer-chip").count(), 0, "not waiting on a person");
+      assert.strictEqual(await c.page.locator(".project-notify-btn").count(), 0, "nothing to send to build");
+      const size = await c.page.locator('.card[data-id="b1"] .usage-limit-text strong').evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+      assert.ok(size >= 16, `large, got ${size}px`);
     },
   },
   {
@@ -2310,7 +3075,7 @@ const scenarios = [
       assert.strictEqual(await c.page.locator(".perm-table").count(), 0, "there is no permissions matrix");
       await c.visible("#role-permissions .role-perm-row", "the permissions render");
       const rows = await c.page.evaluate(() => [...document.querySelectorAll("#role-permissions .role-perm-row label")].map((e) => e.textContent.trim()));
-      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
+      assert.deepStrictEqual(rows, ["Agent Board", "Staff Kanban", "Concepts", "Whiteboard", "Brand Guidelines", "Leads", "Prospects (TAM)", "Conversion Funnel", "License Manager", "Support Inbox", "Answer Engine", "Help Centre", "Documentation", "Settings", "Settings > User Management", "Releases", "Skills & phase bindings", "Project docs"]);
       await c.page.selectOption("#role-perm-concepts", "none");
       await c.click("#role-save", "Save role");
       await until(async () => (await c.page.evaluate(() => (globalThis.__fbStub.col("roles").get("rEng").permissions || {}).concepts)) === "none", "the change to persist", 5000);
@@ -2721,9 +3486,18 @@ const scenarios = [
       await c.page.click('.lead-card[data-lead-id="pe"] .lead-card-name');
       await c.visible("#lead-sum-pc", "the summary has the AWS Partner Central section");
       const pc = await c.text("#lead-sum-pc");
-      for (const want of ["AWS Partner Central", "100 of 100", "Enriched by Partner Central", "Lead readiness", "High", "Marketplace engagement", "Analytics › Retail media", "Greenfield", "Pioneer Credits", "Enterprise · 1000+", "Email · Tue 09:00–11:00 UTC", "A UK grocer with 120 stores.", "How the score is made", "Refresh from Partner Central"]) {
+      for (const want of ["AWS Partner Central", "100 of 100", "Enriched by Partner Central", "Lead readiness", "High", "Marketplace engagement", "Analytics › Retail media", "Greenfield", "Pioneer Credits", "Enterprise · 1000+", "A UK grocer with 120 stores.", "How the score is made", "Refresh from Partner Central"]) {
         assert.ok(pc.includes(want), `the section shows ${want}: ${pc}`);
       }
+      // The outreach window (Tuesday 09:00 UTC from AWS) is shown in the browser's own time, never in UTC.
+      const localStart = await c.page.evaluate(() => {
+        const now = new Date();
+        const base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+        const start = new Date(base + ((2 - new Date(base).getUTCDay() + 7) % 7) * 86400000 + 9 * 3600000);
+        return `${new Intl.DateTimeFormat("en-GB", { weekday: "short" }).format(start)} ${start.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s*[AP]M$/i, "")}`;
+      });
+      assert.ok(pc.includes(`Email · ${localStart}`), `the best outreach window is in local time (${localStart}): ${pc}`);
+      assert.ok(!/UTC/.test(pc), "no time is shown in UTC: " + pc);
       await c.page.keyboard.press("Escape");
       await c.page.click('.lead-card[data-lead-id="pt"] .lead-card-name');
       await c.visible("#lead-sum-pc", "the test lead has the section too");
@@ -2733,6 +3507,71 @@ const scenarios = [
       await until(async () => posts.length === 1, "Send again to call the console's endpoint", 5000);
       assert.strictEqual(posts[0], "/partnerCentral/v1/leads/pt/enrich");
       await c.waitText("#lead-sum-status", "Sent to Partner Central", "the drawer says it was sent");
+    },
+  },
+  {
+    // PAJVE60hdXcK3JKO27xo: Send all to Partner Central and the "Not sent: contact incomplete" filter.
+    name: "Promote: Leads - Send all to Partner Central: the dialog states the catalogue and the counts, the summary lists sent, skipped and failed; the contact-incomplete filter",
+    seed: () => seed({ leads: {
+      sa: { company: { name: "Ready Grocer", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k1", name: "Ann Able", jobTitle: "", buyingRole: "", email: "ann@ready.example", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) },
+      sb: { company: { name: "No Email Ltd", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k2", name: "Bo Brown", jobTitle: "", buyingRole: "", email: "", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0),
+        partnerCentral: { status: "not-sent", reason: "contact incomplete" } },
+      sc: { company: { name: "Done Foods", website: "", industry: "Grocery", countries: ["UK"], storeCount: null }, contacts: [{ id: "k3", name: "Cy Cole", jobTitle: "", buyingRole: "", email: "cy@done.example", linkedin: "" }],
+        stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0),
+        partnerCentral: { status: "done", catalog: "AWS", customer: {}, insights: {} } },
+    } }),
+    async run(c) {
+      const calls = [];
+      await c.page.route("**/partnerCentral/v1/leads/enrich-all", async (route) => {
+        const body = JSON.parse(route.request().postData() || "{}");
+        calls.push(body);
+        const answer = body.dryRun
+          ? { ok: true, dryRun: true, catalog: "AWS", toSend: 1, testLeads: 0, skipped: { "contact incomplete": 1, "already enriched": 1 } }
+          : { ok: true, catalog: "AWS", toSend: 1, testLeads: 0, sent: 0, skipped: { "contact incomplete": 1, "already enriched": 1 }, failed: [{ id: "sa", name: "Ready Grocer", reason: "ThrottlingException: Rate exceeded" }], notReached: 0 };
+        await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(answer) });
+      });
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await c.visible('.lead-card[data-lead-id="sa"]', "the leads are on the board");
+      // The filter: only the lead waiting for a contact email.
+      assert.strictEqual((await c.text("#leads-filter-contact-count")).trim(), "1", "the chip counts the leads waiting for a contact");
+      await c.click("#leads-filter-contact", "Not sent: contact incomplete");
+      await until(async () => (await c.page.getAttribute("#leads-filter-contact", "aria-pressed")) === "true", "the filter to switch on", 3000);
+      const shown = await c.page.evaluate(() => [...document.querySelectorAll("#leads-board .lead-card")].map((e) => e.dataset.leadId));
+      assert.deepStrictEqual(shown, ["sb"], "the filter lists only the lead with no contact email");
+      await c.click("#leads-filter-contact", "the filter off again");
+      await until(async () => (await c.page.locator("#leads-board .lead-card").count()) === 3, "every lead back", 3000);
+      // Send all: the confirm dialog, then the summary.
+      await c.click("#leads-send-all-btn", "Send all to Partner Central");
+      await c.visible("#dialog-message", "the confirm dialog");
+      const ask = await c.text("#dialog-message");
+      for (const want of ["Catalogue: AWS live", "To send: 1 lead", "Skipped: 2 leads", "1: contact incomplete", "1: already enriched", "first contact name and email go to AWS"]) assert.ok(ask.includes(want), `the dialog says ${want}: ${ask}`);
+      assert.deepStrictEqual(calls, [{ dryRun: true }], "the dialog is filled from a dry run; nothing sent yet");
+      await c.click("#dialog-ok", "Send 1 lead");
+      await until(async () => calls.length === 2, "the batch to be sent", 5000);
+      assert.deepStrictEqual(calls[1], {}, "the real run");
+      await until(async () => (await c.text("#dialog-title")).includes("Sent to Partner Central"), "the summary", 5000);
+      const sum = await c.text("#dialog-message");
+      for (const want of ["Sent: 0 leads", "Skipped: 2 leads", "Failed: 1 lead", "Ready Grocer: ThrottlingException: Rate exceeded"]) assert.ok(sum.includes(want), `the summary says ${want}: ${sum}`);
+      await c.click("#dialog-ok", "close the summary");
+    },
+  },
+  {
+    name: "Promote: Leads - a viewer has no Send all to Partner Central",
+    hash: "#promote/leads",
+    seed: () => {
+      const s = seed({ leads: { va: { company: { name: "Viewer Co", website: "", industry: "", countries: [], storeCount: null }, contacts: [], stage: "lead", source: "website", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) } } });
+      s.user = { email: "viewer@ph.example", role: "viewer" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible("#leads-page", "Leads opens for a viewer");
+      await c.visible('.lead-card[data-lead-id="va"]', "a viewer sees the board");
+      assert.ok(await c.page.locator("#leads-send-all-btn").isHidden(), "no Send all for a viewer");
+      assert.ok(await c.page.locator("#leads-filter-contact").isVisible(), "a viewer can still filter");
     },
   },
   {
@@ -2938,7 +3777,7 @@ const scenarios = [
           past: { O1: past("O1"), O2: past("O2") },
           mail: document.querySelector('#ace-grid .ag-row[row-id="O1"] .ace-mail').getAttribute("href"),
           noMail: !document.querySelector('#ace-grid .ag-center-cols-container .ag-row[row-id="O2"] .ace-mail'),
-          noAssigned: document.querySelector('#ace-grid .ag-center-cols-container .ag-row[row-id="O2"] .ace-none').textContent,
+          noAssigned: document.querySelector('#ace-grid .ag-center-cols-container .ag-row[row-id="O2"] [col-id="seller"] .ace-none').textContent,
           leadBtn: !!document.querySelector('#ace-grid .ag-row[row-id="O1"] button.ace-lead'),
           noLead: document.querySelector('#ace-grid .ag-center-cols-container .ag-row[row-id="O2"] [col-id="lead"] .ace-none').textContent,
           pinned: !!document.querySelector('#ace-grid .ag-pinned-right-cols-container .ag-row[row-id="O1"] button.ace-manage'),
@@ -3042,13 +3881,77 @@ const scenarios = [
     },
   },
   {
+    // Ticket tF7Dwyj3Tx5NVX3Rlfje: the table reads the synced copy of AWS Partner Central.
+    name: "Promote: Leads - ACE table shows the synced stage, when it last synced, the server's lead match, and Sync now",
+    seed: () => ({ ...seed({ leads: {
+      la: { company: { name: "Acme Retail", website: "", industry: "", countries: ["UK"], storeCount: 5 }, contacts: [], stage: "demo", source: "Manual", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) },
+      lb: { company: { name: "Acme Retail", website: "", industry: "", countries: ["UK"], storeCount: 2 }, contacts: [], stage: "lead", source: "Manual", assignee: "", customerAccount: null, createdAt: t(T0), updatedAt: t(T0) },
+    } }), aceSync: { lastSyncedAt: "2026-12-17T08:00:00Z" }, aceOpportunities: [
+      { id: "O1", name: "Menu boards", customer: "Acme Retail", stage: "Qualified", reviewStatus: "Approved", score: 70, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "", lead: { id: "lb", name: "Acme Retail" }, leadMatch: "opportunity-id", leadCandidates: [] },
+      { id: "O2", name: "Kiosks", customer: "Acme Retail", stage: "Technical Validation", reviewStatus: "Submitted", score: null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "", lead: null, leadMatch: "ambiguous", leadCandidates: [{ id: "la", name: "Acme Retail" }, { id: "lb", name: "Acme Retail" }] },
+      { id: "O3", name: "Totems", customer: "Gamma", stage: "Closed Lost", reviewStatus: "Approved", score: null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "", lead: null, leadMatch: "none", leadCandidates: [] },
+    ] }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await until(async () => (await c.page.locator("#ace-grid .ag-center-cols-container .ag-row").count()) === 3, "three ACE rows", 8000);
+      const cell = (id, col) => c.page.locator(`#ace-grid .ag-row[row-id="${id}"] [col-id="${col}"]`).first();
+      assert.strictEqual((await cell("O1", "stage").innerText()).trim(), "Qualified");
+      assert.strictEqual((await cell("O2", "stage").innerText()).trim(), "Technical Validation");
+      assert.strictEqual((await cell("O3", "stage").innerText()).trim(), "Closed Lost");
+      assert.strictEqual((await cell("O1", "reviewStatus").innerText()).trim(), "Approved");
+      // When it last synced, in the header, beside a Sync now button.
+      assert.match((await c.text("#ace-synced")).trim(), /^Last synced 17 Dec 2026, \d{2}:\d{2}$/);
+      assert.strictEqual((await c.text("#ace-refresh")).replace(/\s+/g, " ").trim(), "refresh Sync now");
+      // The lead is the one the server matched (lb, by opportunity id), not the first lead with that name.
+      const leadBtn = cell("O1", "lead").locator("button.ace-lead");
+      assert.strictEqual(await leadBtn.getAttribute("data-lead-id"), "lb");
+      assert.strictEqual(await leadBtn.getAttribute("title"), "Linked by the ACE opportunity id");
+      assert.strictEqual((await cell("O2", "lead").innerText()).trim(), "Check lead", "two leads could match: none is picked");
+      assert.match(await cell("O2", "lead").locator(".ace-none").getAttribute("title"), /More than one lead could be this customer/);
+      assert.strictEqual((await cell("O3", "lead").innerText()).trim(), "No lead");
+      // Sync now posts to the sync route once and shows the new time.
+      const before = (await c.text("#ace-synced")).trim();
+      await c.page.click("#ace-refresh");
+      await until(async () => c.aceWrites.some((w) => w.method === "POST" && w.path === "/partnerCentral/v1/ace/refresh"), "Sync now to call the sync route", 4000);
+      await until(async () => { const now = (await c.text("#ace-synced")).trim(); return /^Last synced/.test(now) && now !== before; }, "the last-synced time to move on", 4000);
+      assert.ok(await c.page.locator("#ace-alert").isHidden(), "no alert after a good sync");
+      assert.strictEqual(await c.page.locator("#ace-refresh").isDisabled(), false, "the button is enabled again");
+      await c.page.setViewportSize({ width: 390, height: 800 });
+      const over = await c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(over <= 0, `no horizontal page overflow at 390px with the last-synced line (${over})`);
+    },
+  },
+  {
+    name: "Promote: Leads - ACE sync failure keeps the last synced rows and says so, with Retry",
+    seed: () => ({ ...seed({}), aceSync: { lastSyncedAt: "2026-12-17T08:00:00Z", syncError: "AccessDeniedException: not linked." }, aceSyncFails: "AccessDeniedException: not linked.", aceOpportunities: [
+      { id: "O1", name: "Menu boards", customer: "Acme Retail", stage: "Qualified", reviewStatus: "Approved", score: null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "", lead: null, leadMatch: "none", leadCandidates: [] },
+    ] }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
+      await until(async () => (await c.page.locator("#ace-grid .ag-center-cols-container .ag-row").count()) === 1, "the last synced row", 8000);
+      await c.visible("#ace-alert", "the sync failure shows");
+      assert.strictEqual((await c.text("#ace-alert-text")).trim(), "Couldn't sync with AWS Partner Central: AccessDeniedException: not linked. Showing the opportunities as last synced.");
+      assert.match((await c.text("#ace-synced")).trim(), /^Last synced 17 Dec 2026/);
+      await c.page.click("#ace-retry");
+      await until(async () => c.aceWrites.filter((w) => w.path === "/partnerCentral/v1/ace/refresh").length === 1, "Retry to sync again", 4000);
+      await until(async () => (await c.page.locator("#ace-grid .ag-center-cols-container .ag-row").count()) === 1, "the row still there", 4000);
+    },
+  },
+  {
     name: "Promote: Leads - ACE grid shows Score when a row has one, and paginates above 50 rows",
-    seed: () => ({ ...seed({}), aceOpportunities: Array.from({ length: 60 }, (_, i) => ({ id: `P${i}`, name: `Opp ${i}`, customer: `Cust ${i}`, stage: "Prospect", reviewStatus: "Approved", score: i === 0 ? 77 : null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "" })) }),
+    seed: () => ({ ...seed({}), aceOpportunities: Array.from({ length: 60 }, (_, i) => ({ id: `P${i}`, name: `Opp ${i}`, customer: `Cust ${i}`, stage: "Prospect", reviewStatus: "Approved", score: i === 0 ? 77 : i === 1 ? 55 : null, scoreSource: i === 0 ? "aws" : i === 1 ? "predicted" : null, expectedMonthly: null, targetCloseDate: null, awsSeller: null, partnerCentralUrl: "" })) }),
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-leads-btn", "leads-page");
       await until(async () => (await c.page.locator("#ace-grid .ag-center-cols-container .ag-row").count()) === 50, "the first page of 50 rows", 8000);
       assert.ok(await c.page.locator('#ace-grid .ag-header-cell[col-id="aceScore"]').count(), "Score shows when a row has a score");
+      // Ticket GvgDrSDkux0HJKTSNu14: AWS's score as a number, the agent's prediction labelled, no score said plainly.
+      const scoreCell = (id) => c.page.textContent(`#ace-grid .ag-row[row-id="${id}"] [col-id="aceScore"]`).then((t) => t.replace(/\s+/g, " ").trim());
+      assert.strictEqual(await scoreCell("P0"), "77");
+      assert.match(await scoreCell("P1"), /^55\s*Predicted$/, "a predicted score is labelled");
+      assert.strictEqual(await scoreCell("P2"), "Not scored");
       assert.ok(await c.page.locator("#ace-grid .ag-paging-panel").isVisible(), "pagination above 50 rows");
       assert.match((await c.text("#ace-count")).replace(/\s+/g, " ").trim(), /^60\b/);
     },
@@ -3067,17 +3970,40 @@ const scenarios = [
       assert.strictEqual(await cell("O1", "created"), "1 Oct 2026");
       assert.strictEqual(await cell("O1", "updated"), "5 Nov 2026");
 
-      // Click the opportunity: an in-console dialog with the data editable; no navigation away.
+      // Click the opportunity: an in-console dialog that opens read-first (ticket Tc1vOuWir0wc3V9HQkO0):
+      // customer and title, stage and review status, the key figures and the full text, no form fields.
       await c.page.click('#ace-grid .ag-row[row-id="O1"] button.ace-open');
       await c.visible("#ace-backdrop .ace-dialog", "the detail dialog");
-      await until(async () => (await c.page.inputValue('#ace-backdrop [data-f="nextSteps"]')) === "Send quote", "the dialog to load the full details", 4000);
+      await until(async () => (await c.text("#ace-dlg-next")).trim() === "Send quote", "the dialog to load the full details", 4000);
+      assert.strictEqual((await c.text("#ace-dlg-customer")).trim(), "Acme Retail");
+      assert.strictEqual((await c.text("#ace-dlg-title")).trim(), "Menu boards");
+      assert.strictEqual((await c.text("#ace-dlg-problem")).trim(), "Stale menus");
+      assert.match((await c.text("#ace-dlg-badges")).replace(/\s+/g, " "), /Qualified.*Approved/);
+      const figures = (await c.text("#ace-dlg-figures")).replace(/\s+/g, " ");
+      assert.match(figures, /Monthly AWS revenue US\$1,200/); assert.match(figures, /Expected delivery 31 Dec 2099/); assert.match(figures, /Score 60/);
+      assert.ok(await c.page.locator("#ace-dlg-attention").isHidden(), "nothing needs attention on an approved, in-date opportunity");
+      assert.ok(await c.page.locator("#ace-dlg-form").isHidden(), "the form stays out of the way until Edit");
+      assert.ok(await c.page.locator("#ace-dlg-save").isHidden(), "no Save in the read view");
+      // Edit: the same dialog switches to the form, filled with the opportunity.
+      await c.page.click("#ace-dlg-edit");
+      await c.visible("#ace-dlg-form", "the edit form");
+      assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="nextSteps"]'), "Send quote");
       assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="customer"]'), "Acme Retail");
       assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="monthlyAmount"]'), "1200");
       assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="targetCloseDate"]'), "2099-12-31");
+      // Cancel puts the values back and returns to the read view.
+      await c.page.fill('#ace-backdrop [data-f="nextSteps"]', "Scrap this");
+      await c.page.click("#ace-dlg-cancel");
+      await c.visible("#ace-dlg-view", "the read view after Cancel");
+      assert.strictEqual((await c.text("#ace-dlg-next")).trim(), "Send quote");
+      await c.page.click("#ace-dlg-edit");
+      assert.strictEqual(await c.page.inputValue('#ace-backdrop [data-f="nextSteps"]'), "Send quote", "Cancel discarded the edit");
       await c.page.fill('#ace-backdrop [data-f="nextSteps"]', "Book the pilot");
       await c.page.click("#ace-dlg-save");
       await until(async () => (await c.text("#ace-dlg-status")).startsWith("Saved to AWS ACE"), "Saved to AWS ACE", 4000);
       assert.match(await c.text("#ace-dlg-status"), /Score 70/);
+      await c.visible("#ace-dlg-view", "the read view after saving");
+      assert.strictEqual((await c.text("#ace-dlg-next")).trim(), "Book the pilot");
       assert.deepStrictEqual(c.aceWrites[c.aceWrites.length - 1], { method: "PATCH", path: "/partnerCentral/v1/ace/O1", body: { nextSteps: "Book the pilot" } }, "only the changed field is sent");
       assert.strictEqual(await cell("O1", "aceScore"), "70", "the table row shows the refreshed score");
 
@@ -3941,13 +4867,31 @@ const scenarios = [
     },
   },
   {
-    name: "Promote: Conversion Funnel - sits below Prospects, nine stages and Revenue, filters recalculate, empty state, compare",
+    name: "Promote: Conversion Funnel - sits below Prospects, Apple-style header, cards, Paid card, visitor-first funnel, chips, compare, bottom sheet",
     seed: () => ({ ...seed({
       prospects: { pa: { name: "Alpha Grocer", country: "United Kingdom", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], campaigns: ["Spring"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+      // MWRXUX47SRq2J69GoYnu: two website leads (the funnel's Leads step) and one typed in (not a funnel lead).
+      leads: {
+        fl1: { company: { name: "Alpha Grocer", industry: "Grocery", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/grocery/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        fl2: { company: { name: "Beta Foods", industry: "QSR", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+        fl3: { company: { name: "Gamma Ltd", industry: "QSR", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "Manual", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+      },
       funnelDaily: {
-        a: { date: "2026-11-02", channel: "Google Ads", campaign: "Spring", industry: "Grocery", country: "United Kingdom", impressions: 1000, clicks: 100, visits: 80, demoRequests: 10, downloads: 5 },
-        b: { date: "2026-11-03", channel: "Organic", campaign: "", industry: "QSR", country: "United Kingdom", impressions: 500, clicks: 20, visits: 20, demoRequests: 2, downloads: 1 },
-        c: { date: "2026-10-10", channel: "Google Ads", campaign: "Spring", industry: "Grocery", country: "United Kingdom", impressions: 400, clicks: 40, visits: 30, demoRequests: 4, downloads: 2 },
+        // Rows as the ingest writes them: each source carries only its own dimensions.
+        a: { date: "2026-11-02", source: "google-ads", channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 1000, clicks: 100 },
+        b: { date: "2026-11-03", source: "google-ads", channel: "Google Ads", campaign: "Autumn", adGroup: "Totems", impressions: 500, clicks: 20 },
+        c: { date: "2026-10-10", source: "google-ads", channel: "Google Ads", campaign: "Spring", adGroup: "Menus", impressions: 400, clicks: 40 },
+        s1: { date: "2026-11-02", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 80, users: 70 },
+        s2: { date: "2026-11-03", source: "ga4-site", channel: "Organic", campaign: "", country: "United Kingdom", visits: 20, users: 18 },
+        s3: { date: "2026-10-10", source: "ga4-site", channel: "Google Ads", campaign: "Spring", country: "United Kingdom", visits: 30, users: 25 },
+        t1: { date: "2026-11-02", source: "ga4-total", users: 90 },
+        t2: { date: "2026-11-03", source: "ga4-total", users: 30 },
+        t3: { date: "2026-10-10", source: "ga4-total", users: 40 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 10, downloads: 5, engagedUsers: 30, toolUsers: 12 },
+        e2: { date: "2026-11-03", source: "ga4-events", industry: "QSR", country: "United Kingdom", demoRequests: 2, downloads: 1, engagedUsers: 6, toolUsers: 2 },
+        e3: { date: "2026-10-10", source: "ga4-events", industry: "Grocery", country: "United Kingdom", demoRequests: 4, downloads: 2, engagedUsers: 8, toolUsers: 3 },
+        // r6ZZkO9xljg1sl51B7Z1: an industry's visitors, read by Site visits under an industry filter.
+        iu: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 7 },
         // The Partner Central S3 export: one opportunity's revenue (attributed first) and funding.
         x: { date: "2026-11-04", source: "pc-export", aceId: "F2", company: "Alpha Grocer", channel: "", campaign: "DC Launch", industry: "Grocery", country: "United Kingdom", currency: "USD", attributedRevenue: 12400, marketplaceRevenue: 9000, fundingUsed: 2500 },
       },
@@ -3961,39 +4905,1324 @@ const scenarios = [
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel", "the page has its own URL");
       const order = await c.page.evaluate(() => { const a = document.getElementById("promote-prospects-btn"), b = document.getElementById("promote-funnel-btn"); return a.nextElementSibling === b; });
       assert.ok(order, "Conversion Funnel sits directly below Prospects (TAM)");
-      const setRange = async (from, to) => { await c.page.fill("#funnel-from", from); await c.page.fill("#funnel-to", to); await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change"); };
+      // pBLrPIJ6NoXQO5arTg3z: Apple-style header - date segments, Compare and Filter; no dropdowns on the page.
+      await c.visible("#funnel-filters .funnel-seg", "the date segments");
+      await c.visible("#funnel-compare", "the Compare switch");
+      await c.visible("#funnel-filter-btn", "the Filter button");
+      assert.strictEqual(await c.page.locator("#funnel-page select:visible").count(), 0, "no dropdowns on the page");
+      // q6Za9vUPimOvn76w5cK8: the page opens on the last 7 days, compared with the 7 days before.
+      assert.strictEqual(await c.page.getAttribute('[data-preset="7d"]', "aria-pressed"), "true", "7D is the default");
+      assert.strictEqual(await c.page.getAttribute('[data-preset="30d"]', "aria-pressed"), "false", "30D is no longer the default");
+      assert.strictEqual(await c.page.evaluate(() => (new Date(document.getElementById("funnel-to").value) - new Date(document.getElementById("funnel-from").value)) / 86400000), 6, "7 days, today included");
+      assert.strictEqual(await c.page.isChecked("#funnel-compare"), true, "Compare is on by default");
+      assert.match(await c.text("#funnel-count"), / vs /, "the summary names the previous period");
+      await c.page.uncheck("#funnel-compare");
+      const setRange = async (from, to) => {
+        if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+        await c.page.fill("#funnel-from", from); await c.page.fill("#funnel-to", to); await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+        await c.page.keyboard.press("Escape");
+      };
+      const openFilters = async () => { await c.page.click("#funnel-filter-btn"); await c.visible("#funnel-sheet", "the Filter sheet"); };
+      const closeFilters = async () => { await c.page.click("#funnel-sheet-done"); await until(async () => c.page.locator("#funnel-sheet").isHidden(), "the Filter sheet to close", 3000); };
       await setRange("2026-11-01", "2026-11-30");
-      const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-bar b").textContent.replace(/,/g, "")).join());
-      await until(async () => (await counts()) === "impressions=1500,clicks=120,visits=100,demos=12,downloads=6,aceCreated=2,aceOpen=1,aceClosed=1,deployed=1,revenue=US$12400", "all nine stages with their counts, then Revenue", 8000);
+      assert.strictEqual(await c.page.getAttribute('[data-preset="custom"]', "aria-pressed"), "true", "typed dates select Custom");
+      const counts = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-stages .funnel-stage")].map((li) => li.dataset.stage + "=" + li.querySelector(".funnel-stage-count").textContent.replace(/,/g, "")).join());
+      await until(async () => (await counts()) === "visitors=120,engaged=36,tools=14,leads=2,aceCreated=2,won=1,revenue=US$12400", "the funnel starts at Visitors, then Revenue", 8000);
+      // MWRXUX47SRq2J69GoYnu: ad impressions and clicks are the Paid card, not funnel steps.
+      const paid = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-paid [data-paid]")].map((el) => el.dataset.paid + "=" + el.querySelector(".funnel-paid-value").textContent.replace(/,/g, "")).join());
+      await until(async () => (await paid()) === "impressions=1500,clicks=120,ctr=8%,paidVisitors=70", "the Paid card: impressions, clicks, CTR and paid visitors", 5000);
+      assert.ok(await c.page.evaluate(() => ["funnel-cards", "funnel-stages", "funnel-vis", "funnel-paid", "funnel-ind", "funnel-ai"].every((id, i, all) => !i || (document.getElementById(all[i - 1]).compareDocumentPosition(document.getElementById(id)) & Node.DOCUMENT_POSITION_FOLLOWING))), "the funnel first, then Search & AI visibility, then the supporting detail");
+      assert.strictEqual(await c.page.$eval("#funnel-stages .funnel-stage", (li) => li.dataset.stage), "visitors", "the funnel's first row is Visitors");
+      assert.match(await c.page.getAttribute('[data-stage="leads"] .funnel-info', "title"), /Demo requests: 12 \(GA4 event counts, not people\).*1 other lead \(not from the website\)/, "demo requests and the leads not in the funnel in the Leads tooltip");
+      assert.match(await c.page.getAttribute('[data-stage="aceCreated"] .funnel-info', "title"), /Open 1 · won 1 · lost 0/, "the ACE row's tooltip splits open / won / lost");
       const revRow = await c.text('[data-stage="revenue"]');
       assert.ok(revRow.includes("US$2,500 funding used") && !revRow.includes("of previous") && !revRow.includes("of top"), `Revenue is an amount with funding used, no %: ${revRow}`);
-      assert.ok((await c.text("#funnel-count")).includes("US$12,400 revenue"), "the count line carries revenue");
-      // A Demand Center campaign on the export traces to its opportunity.
+      assert.ok((await c.page.textContent("#funnel-count")).includes("US$12,400 revenue"), "the summary carries revenue");
+      // Headline cards: Human visitors, AI agent requests ("–" until the website sends its count), Leads, ACE opportunities, Revenue.
+      const cards = () => c.page.evaluate(() => [...document.querySelectorAll("#funnel-cards .funnel-card")].map((el) => el.dataset.card + "=" + el.querySelector(".funnel-card-value").textContent.replace(/,/g, "")).join());
+      await until(async () => (await cards()) === "visitors=120,aiAgents=–,leads=3,ace=2,revenue=US$12400", "the five headline cards", 5000);
+      // A Demand Center campaign on the export traces to its opportunity; the filter shows as a removable chip.
+      await openFilters();
       await c.page.selectOption("#funnel-campaign", "DC Launch");
-      await until(async () => (await counts()).endsWith("aceCreated=1,aceOpen=0,aceClosed=1,deployed=1,revenue=US$12400"), "the export's campaign to filter the ACE stages and revenue", 5000);
-      await c.page.selectOption("#funnel-campaign", "");
-      assert.ok((await c.text("#funnel-stages")).includes("8% of previous"), "clicks are 8% of impressions");
-      const cut = await c.page.$$eval("#funnel-stages .funnel-bar", (bars) => bars.filter((b) => b.scrollWidth > b.clientWidth + 1 || b.querySelector("b").getBoundingClientRect().width > b.getBoundingClientRect().width).map((b) => b.textContent));
-      assert.deepStrictEqual(cut, [], "every count fits inside its bar (a small stage was drawn ~28px wide, cutting 1,100 to ,100)");
-      assert.strictEqual(await c.page.locator("#funnel-page > p:not(.field-hint):not(.promote-empty):not([hidden])").count(), 0, "no explanatory copy under the chart");
+      await closeFilters();
+      await c.visible('#funnel-chips [data-clear="campaign"]', "the campaign chip");
+      assert.ok((await c.text("#funnel-chips")).includes("DC Launch"));
+      await until(async () => (await counts()).endsWith("aceCreated=1,won=1,revenue=US$12400"), "the export's campaign to filter the ACE stages and revenue", 5000);
+      await c.page.click('#funnel-chips [data-clear="campaign"]');
+      await until(async () => c.page.locator("#funnel-chips").isHidden(), "no chips without a filter", 3000);
+      assert.ok((await c.text("#funnel-stages")).includes("30% of previous"), "engaged visitors are 30% of visitors");
+      assert.strictEqual(await c.page.getAttribute('[data-stage="engaged"]', "title"), "Engaged visitors: 30% of top", "% of top is in the row's tooltip");
+      assert.ok(!(await c.text("#funnel-stages")).includes("of top"), "% of top is not on the row itself");
+      // One hue at decreasing opacity, no gradient, no clip-path, rounded corners; no stage icons.
+      const bars = await c.page.$$eval("#funnel-stages .funnel-bar:not(.funnel-bar-na)", (els) => els.map((b) => { const cs = getComputedStyle(b); return { bg: cs.backgroundColor, img: cs.backgroundImage, clip: cs.clipPath, radius: parseFloat(cs.borderTopLeftRadius), o: +cs.opacity }; }));
+      assert.ok(bars.length === 7 && bars.every((b) => b.bg === bars[0].bg && b.img === "none" && (b.clip === "none" || !b.clip) && b.radius > 0), `one hue, no gradient or clip-path, rounded: ${JSON.stringify(bars)}`);
+      assert.ok(bars[0].o > bars[5].o, "lighter down the funnel");
+      assert.strictEqual(await c.page.locator("#funnel-stages .funnel-stage-name .material-symbols-outlined:not(.funnel-info)").count(), 0, "no stage icons");
+      assert.strictEqual(await c.page.locator("#funnel-page p:visible:not(.promote-empty)").count(), 0, "no explanatory copy under the chart");
       assert.ok((await c.page.getAttribute("#funnel-info", "title")).length > 20, "help is an info tooltip");
+      // An industry: every funnel row recalculates, Visitors reading that industry's visitors; Google Ads has no
+      // industry, so the Paid card reads "–" with a tooltip naming the filter, never a silent 0 (r6ZZkO9xljg1sl51B7Z1).
+      await openFilters();
       await c.page.selectOption("#funnel-industry", "Grocery");
-      await until(async () => (await counts()).startsWith("impressions=1000,"), "the industry filter to narrow the funnel", 5000);
-      await c.page.selectOption("#funnel-channel", "Organic");
-      await c.visible("#funnel-empty", "the empty state for a combination with no data");
+      await closeFilters();
+      await until(async () => (await counts()).startsWith("visitors=7,engaged=30,tools=12,leads=1,aceCreated=0,won=0,"), "the industry filter to narrow every funnel row", 5000);
+      await until(async () => (await paid()) === "impressions=–,clicks=–,ctr=–,paidVisitors=–", "and the Paid card", 5000);
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Grocery"), "a chip for the industry");
+      assert.match(await c.page.getAttribute('[data-paid="impressions"] .funnel-info', "title"), /Google Ads has no industry.*Industry/, "the '–' tooltip names the filter it can't apply");
+      assert.match(await c.page.getAttribute('[data-stage="visitors"] .funnel-info', "title"), /people who viewed this industry's pages/i);
+      // GA4's per-industry visitors and its event users count separately: a step over the one above is capped and flagged.
+      assert.ok((await c.text('[data-stage="engaged"] .funnel-rate-over')).includes("100% of previous"), "capped at 100%");
+      assert.match(await c.page.getAttribute('[data-stage="engaged"] .funnel-info', "title"), /More than the step above \(30 against 7\)/, "and flagged in the tooltip");
+      await c.page.click("#funnel-clear-all");
+      await until(async () => (await counts()).startsWith("visitors=120,"), "Clear all restores the unfiltered numbers", 5000);
+      await setRange("2025-01-01", "2025-01-31");
+      await c.visible("#funnel-empty", "the empty state for a range with no data");
       assert.ok((await c.text("#funnel-empty")).includes("Nothing matches"), "empty state says nothing matches");
-      await c.page.click("#funnel-reset");
+      // 90D: selected, and the range is the 90 days ending today.
+      await c.page.click('[data-preset="90d"]');
+      assert.strictEqual(await c.page.getAttribute('[data-preset="90d"]', "aria-pressed"), "true", "90D is selected");
+      const span = await c.page.evaluate(() => (new Date(document.getElementById("funnel-to").value) - new Date(document.getElementById("funnel-from").value)) / 86400000);
+      assert.strictEqual(span, 89, "90 days, today included");
       await setRange("2026-11-01", "2026-11-30");
       await c.page.check("#funnel-compare");
-      await until(async () => (await c.page.locator(".funnel-delta").count()) === 10, "a change per stage when comparing", 5000);
-      assert.ok((await c.text('[data-stage="impressions"] .funnel-delta')).includes("+1,100"), "change against the previous period");
+      await until(async () => (await c.page.locator("#funnel-stages .funnel-delta").count()) === 7, "a change per stage when comparing", 5000);
+      assert.ok((await c.text('[data-stage="visitors"] .funnel-delta')).includes("+80"), "change against the previous period");
+      assert.ok((await c.text('[data-paid="impressions"] .funnel-delta')).includes("+1,100"), "the Paid card's change against the previous period");
+      assert.ok((await c.text('[data-paid="ctr"] .funnel-delta')).includes("pts"), "CTR changes in points");
+      assert.strictEqual(await c.page.locator("#funnel-cards .funnel-card-delta").count(), 5, "each headline card shows its change");
+      assert.match(await c.page.getAttribute('[data-card="ace"] .funnel-card-delta', "title"), /Oct.*–.*Oct.*2026: 0$/, "the previous period's dates in the tooltip");
+      assert.ok(await c.page.locator('[data-card="ace"] .funnel-card-delta.up').count() === 1, "up is green");
+      // Dark mode at iPad portrait width: the Filter sheet is a bottom sheet.
+      await c.page.evaluate(() => document.documentElement.setAttribute("data-theme", "dark"));
+      await c.page.setViewportSize({ width: 820, height: 1180 });
+      await openFilters();
+      await c.page.evaluate(() => Promise.all(document.getElementById("funnel-sheet").getAnimations().map((a) => a.finished))); // the slide-up has landed
+      const box = await c.page.$eval("#funnel-sheet", (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width }; });
+      assert.ok(Math.abs(box.bottom - 1180) < 2 && box.top > 0 && Math.abs(box.width - 820) < 2, `a bottom sheet on iPad portrait: ${JSON.stringify(box)}`);
+      const fg = await c.page.$eval('[data-card="ace"] .funnel-card-value', (el) => getComputedStyle(el).color);
+      assert.notStrictEqual(fg, "rgb(51, 51, 51)", "the numbers are light on dark");
+      await c.page.keyboard.press("Escape");
+      await until(async () => c.page.locator("#funnel-sheet").isHidden(), "Escape closes the sheet", 3000);
     },
   },
   {
-    // suRWbzW1CX0TSvHMNDr3: Promote › License Manager. Each Marketplace agreement shows the buyer's company and
-    // contact (GetAgreementContacts, stored raw by the sync), linked to the TAM company and its lead; a partial match
-    // waits in the review queue; a won lead with no agreement yet is listed.
-    name: "Promote: License Manager - licence shows company and contact, linked to TAM and lead, review queue links by hand, sync",
+    // D1yPy48nwj1rIV2ztzly: scrolling the Conversion Funnel on a phone jumped, because every live update rewrote every
+    // section. Unchanged sections are left alone, an update waits for the scroll to stop, and what the reader is
+    // looking at stays put, as does a table scrolled sideways (public/js/steady-render.js).
+    name: "Conversion Funnel: live updates never move the page or a sideways-scrolled table under the reader",
+    seed: () => seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 120 },
+        i1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 7 },
+      },
+      visibilityQuestions: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`retail-media-${i + 10}`, { industry: "retail-media", text: `Retail media question number ${i + 1} for in-store screens`, active: true, order: i + 1 }])),
+      visibilityChecks: { v1: { runDate: "2026-12-12", surface: "web-search", questionId: "retail-media-10", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] } },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: {} } },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      await c.visible('#funnel-vis [data-vis-question="retail-media-10"]', "the questions");
+      await unfold(c, "industries");
+      const settled = () => c.page.waitForTimeout(400); // the scroll is over (steady-render.js, STILL_MS)
+      // Writes as the server would: every listener on the page fires.
+      const write = (col, id, data) => c.page.evaluate(([co, i, d]) => { const b = window.__fbStub; b.col(co).set(i, d); b.notify(); }, [col, id, data]);
+      const same = (sel) => c.page.evaluate((q) => { const el = document.querySelector(q); return !!el && el === window.__kept; }, sel);
+      const keep = (sel) => c.page.evaluate((q) => { window.__kept = document.querySelector(q); }, sel);
+
+      // 1. An update that changes nothing in a section leaves its elements alone.
+      await settled();
+      await keep('#funnel-ind tr[data-ind="Grocery"]');
+      await write("visibilityChecks", "v2", { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-11", industry: "retail-media", siteRank: 3, named: null, cited: null, otherVendors: [], citedSources: [] });
+      await settled();
+      assert.ok(await same('#funnel-ind tr[data-ind="Grocery"]'), "By industry was not rewritten by an update to another section");
+
+      // 2. Reading By industry while Search & AI visibility far above it grows: the row stays where it is on the screen.
+      const row = '#funnel-ind tr[data-ind="Grocery"]';
+      await c.page.$eval(row, (el) => window.scrollTo({ top: window.scrollY + el.getBoundingClientRect().top - 300, behavior: "instant" }));
+      await settled();
+      const topOf = () => c.page.$eval(row, (el) => Math.round(el.getBoundingClientRect().top));
+      const visHeight = () => c.page.$eval("#funnel-vis", (el) => el.offsetHeight);
+      const before = { top: await topOf(), vis: await visHeight() };
+      await write("visibilityChecks", "v3", { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-12", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "Kevel"], citedSources: [] });
+      await until(async () => (await visHeight()) > before.vis + 100, "the visibility section to grow", 5000);
+      assert.ok(Math.abs((await topOf()) - before.top) <= 2, `the row being read stayed put: ${before.top} -> ${await topOf()}`);
+
+      // 3. While the page is scrolling an update waits; it lands once the scroll has stopped.
+      const cards = () => c.page.$eval("#funnel-cards", (el) => el.textContent);
+      const during = await c.page.evaluate(async () => {
+        const b = window.__fbStub, seen = [], cardsEl = document.getElementById("funnel-cards");
+        let writes = 0;
+        const mo = new MutationObserver(() => { writes += 1; });
+        mo.observe(document.getElementById("funnel-page"), { childList: true, subtree: true });
+        for (let i = 0; i < 12; i++) {
+          window.scrollBy({ top: -12, behavior: "instant" });
+          await new Promise((ok) => requestAnimationFrame(() => setTimeout(ok, 30)));
+          if (i === 3) { b.col("funnelDaily").set("t2", { date: "2026-11-03", source: "ga4-total", users: 4321 }); b.notify(); }
+        }
+        await Promise.resolve();
+        seen.push(cardsEl.textContent.includes("4,441"));
+        mo.disconnect();
+        return { writes, shown: seen[0] };
+      });
+      assert.deepStrictEqual(during, { writes: 0, shown: false }, "nothing on the page is rewritten mid-scroll");
+      await until(async () => (await cards()).includes("4,441"), "the update to land once the scroll stops", 3000);
+
+      // 4. A table scrolled sideways keeps its place when its own numbers change (it only scrolls on a narrow screen).
+      const sideways = await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => { el.scrollLeft = 120; return el.scrollLeft; });
+      await settled();
+      await write("funnelDaily", "i2", { date: "2026-11-03", source: "ga4-industry-users", industry: "Grocery", content: "Industry page", users: 5 });
+      await until(async () => (await c.text('#funnel-ind tr[data-ind="Grocery"]')).includes("12"), "Grocery's visitors to update", 5000);
+      assert.strictEqual(await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => el.scrollLeft), sideways, "still scrolled sideways");
+      if (c.width <= 640) assert.ok(sideways > 0, "the table does scroll sideways on a phone");
+      assert.strictEqual(await c.page.$eval("#funnel-ind .funnel-ind-scroll", (el) => getComputedStyle(el).overflowY), "hidden", "a table never takes the page's up and down swipe");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no sideways page scroll");
+    },
+  },
+  {
+    // CSmAMuwbwDkJjybn9oct: Conversion Funnel › By industry, under the headline cards. Visitors by GA4's
+    // industry_interest (the last industry page viewed), a stacked mix bar, a sortable table, a row click that filters
+    // the page, and a "⋯" menu per industry; with the custom dimension not registered it falls back with a tooltip.
+    name: "Conversion Funnel: By industry - mix bar, sortable table, row click filters the page, three-dots menu, compare, fallback",
+    seed: () => ({ ...seed({
+      leads: {
+        il1: { company: { name: "Tel One", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/telco/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        il2: { company: { name: "Shop Two", industry: "Grocery & Supermarkets", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-03T12:00:00")), updatedAt: t(T0) },
+      },
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 40, visits: 50 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Grocery", country: "United Kingdom", users: 25, visits: 30 },
+        n3: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 135, visits: 150 },
+        n4: { date: "2026-10-20", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 10, visits: 12 },
+        iu: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", content: "Industry page", users: 44 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Telco", country: "United Kingdom", engagedUsers: 12, toolUsers: 5 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      // Compare is on when the page opens (q6Za9vUPimOvn76w5cK8); these figures are read without it.
+      await c.page.uncheck("#funnel-compare");
+      await c.visible("#funnel-ind", "the By industry section");
+      await unfold(c, "industries");
+      const rows = () => c.page.$$eval("#funnel-ind tbody tr", (trs) => trs.map((tr) => [tr.dataset.ind, tr.querySelector('[data-ind-col="visitors"] .funnel-ind-num, [data-ind-col="visitors"]').textContent.trim(), tr.querySelector('[data-ind-col="shareOf"]').textContent.trim()]));
+      await until(async () => JSON.stringify((await rows()).slice(0, 2)) === JSON.stringify([["Telco", "40", "20%"], ["Grocery", "25", "13%"]]), "rows by visitors with their share", 8000);
+      let r = await rows();
+      assert.strictEqual(r.length, 10, "the nine industries and No industry yet");
+      assert.deepStrictEqual(r[r.length - 1], ["No industry yet", "135", "68%"], "No industry yet last");
+      const telco = await c.page.$$eval('#funnel-ind tr[data-ind="Telco"] td', (tds) => tds.slice(0, 7).map((td) => td.textContent.trim()));
+      assert.deepStrictEqual(telco, ["40", "20%", "12", "5", "1", "2.5%", "0"], "Telco: visitors, share, engaged, tried a tool, leads, visitor → lead %, ACE");
+      assert.strictEqual(await c.page.locator('#funnel-ind tr[data-ind="Telco"] .funnel-ind-spark').count(), 1, "a trend line");
+      // The mix bar: one hue at decreasing opacity, No industry yet grey.
+      const segs = await c.page.$$eval("#funnel-ind .funnel-ind-seg", (els) => els.map((e) => ({ k: e.dataset.indSeg, bg: getComputedStyle(e).backgroundColor, o: +getComputedStyle(e).opacity })));
+      assert.deepStrictEqual(segs.map((x) => x.k), ["Telco", "Grocery", "No industry yet"]);
+      assert.ok(segs[0].bg === segs[1].bg && segs[0].o > segs[1].o && segs[2].bg !== segs[0].bg, `one hue at decreasing opacity, grey for no industry: ${JSON.stringify(segs)}`);
+      assert.strictEqual(await c.page.locator("#funnel-ind p").count(), 0, "no copy under the chart or table");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /last industry page they viewed.*company's industry/, "the Visitors tooltip says how a visitor's industry is set");
+      // Sorting: a header sorts; No industry yet stays last.
+      await c.page.click('#funnel-ind [data-ind-sort="visitors"]');
+      await until(async () => (await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"]', "aria-sort")) === "ascending", "Visitors to sort ascending", 3000);
+      r = await rows();
+      assert.strictEqual(r[r.length - 1][0], "No industry yet", "still last");
+      assert.strictEqual(r[r.length - 2][0], "Telco", "the most visitors last of the nine when ascending");
+      await c.page.click('#funnel-ind [data-ind-sort="visitors"]');
+      // Click a row: the page filters to that industry (chip) and the funnel recalculates; a second click clears it.
+      const visitorsStage = () => c.page.$eval('#funnel-stages [data-stage="visitors"] .funnel-stage-count', (el) => el.textContent.trim());
+      assert.strictEqual(await visitorsStage(), "200");
+      await c.page.click('#funnel-ind tr[data-ind="Telco"] td[data-ind-col="engaged"]');
+      await c.visible('#funnel-chips [data-clear="industry"]', "the Telco chip");
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Telco"));
+      await until(async () => (await visitorsStage()) === "44", "the funnel to recalculate for Telco", 5000);
+      assert.strictEqual(await c.page.locator("#funnel-ind tbody tr").count(), 10, "the table keeps every row");
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind tr[data-ind="Telco"] .funnel-ind-name', "aria-pressed"), "true", "and marks the selected one");
+      await c.page.click('#funnel-ind tr[data-ind="Telco"] .funnel-ind-name');
+      await until(async () => c.page.locator("#funnel-chips").isHidden(), "a second click to clear the filter", 3000);
+      // The three-dots menu: three actions; the industry page opens in a new tab.
+      await c.page.click('#funnel-ind [data-ind-menu="Telco"]');
+      await c.visible("#funnel-ind-pop", "the row's menu");
+      const items = await c.page.$$eval("#funnel-ind-pop [role=menuitem]", (els) => els.map((e) => e.textContent.trim()));
+      assert.deepStrictEqual(items, ["filter_altFilter funnel to this industry", "open_in_newOpen industry page on personalisationhub.com", "groupOpen GA4 audience"]);
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="page"]', "href"), "https://personalisationhub.com/industries/telco/");
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="page"]', "target"), "_blank");
+      assert.match(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="audience"]', "href"), /analytics\.google\.com\/analytics\/web\/#\/p\d+\/admin\/audiences$/);
+      assert.match(await c.page.getAttribute('#funnel-ind-pop [data-ind-act="audience"]', "title"), /Industry: Telco/);
+      assert.strictEqual(await c.page.getAttribute('#funnel-ind [data-ind-menu="Telco"]', "aria-expanded"), "true");
+      await c.page.keyboard.press("Escape");
+      await until(async () => c.page.locator("#funnel-ind-pop").isHidden(), "Escape closes the menu", 3000);
+      await c.page.click('#funnel-ind [data-ind-menu="Grocery"]');
+      await c.page.click('#funnel-ind-pop [data-ind-act="filter"]');
+      await c.visible('#funnel-chips [data-clear="industry"]', "Filter funnel to this industry adds the chip");
+      assert.ok((await c.text('#funnel-chips [data-clear="industry"]')).includes("Grocery"));
+      assert.ok(await c.page.locator("#funnel-ind-pop").isHidden(), "and closes the menu");
+      await c.page.click("#funnel-clear-all");
+      // No industry yet has no menu and can't be clicked.
+      assert.strictEqual(await c.page.locator('#funnel-ind tr[data-ind="No industry yet"] [data-ind-menu]').count(), 0);
+      // Compare: each row's change in visitors.
+      await c.page.check("#funnel-compare");
+      await until(async () => (await c.page.locator('#funnel-ind tr[data-ind="Telco"] .funnel-ind-delta').count()) === 1, "a change per row", 5000);
+      assert.ok((await c.text('#funnel-ind tr[data-ind="Telco"] .funnel-ind-delta')).includes("+30"), "Telco up 30 on the previous period");
+      assert.strictEqual((await c.text('#funnel-ind tr[data-ind="Grocery"] .funnel-ind-delta')).trim(), "–", "– when the previous period was 0");
+      await c.page.uncheck("#funnel-compare");
+      assert.strictEqual(await c.page.$eval("#funnel-ind", (el) => el.dataset.mode), "interest");
+    },
+  },
+  {
+    // CSmAMuwbwDkJjybn9oct: the industry_interest custom dimension is not registered in GA4 (the ingest recorded it):
+    // the rows read the industry-page users and the Visitors tooltip says so, never a silent 0.
+    name: "Conversion Funnel: By industry falls back to industry-page visitors when industry_interest is not registered",
+    seed: () => ({ ...seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 100 },
+        it: { date: "2026-11-02", source: "ga4-industry-total", content: "Industry page", users: 30 },
+        iu1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", content: "Industry page", users: 20 },
+        iu2: { date: "2026-11-02", source: "ga4-industry-users", industry: "QSR", content: "Industry page", users: 15 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: true, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      // Compare is on when the page opens (q6Za9vUPimOvn76w5cK8); these figures are read without it.
+      await c.page.uncheck("#funnel-compare");
+      await c.visible("#funnel-ind", "the By industry section");
+      await until(async () => (await c.page.$eval("#funnel-ind", (el) => el.dataset.mode)) === "industry-pages", "the industry-page fallback", 8000);
+      const v = (k) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="visitors"]`, (td) => td.textContent.trim());
+      assert.deepStrictEqual([await v("Telco"), await v("QSR"), await v("No industry yet")], ["20", "15", "70"], "industry-page users; No industry yet is the site's visitors less the industry-page visitors");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /not registered in GA4.*several industries/, "the tooltip says so");
+    },
+  },
+  {
+    // SBi128WQUaJjtgIUx5Ku: visitors referred by an AI assistant's answer are their own channel, AI assistants. The Channel
+    // filter lists it; selecting it filters the headline cards, the funnel and the By industry table (through the
+    // channel-split sources); the Paid area's Visitors by channel card lists every channel and marks the selected one.
+    name: "Conversion Funnel: AI assistants channel - filter lists it and filters cards, funnel and industry table; Visitors by channel card",
+    seed: () => ({ ...seed({
+      leads: {
+        al1: { company: { name: "Bot Ref", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/industries/telco/", gaClientIds: [{ clientId: "123.1700000000", leadSource: "chatgpt.com" }], createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+        al2: { company: { name: "Plain Co", industry: "Telco Retail", countries: ["United Kingdom"] }, contacts: [], stage: "lead", source: "website", sourcePage: "/", createdAt: t(Date.parse("2026-11-02T12:00:00")), updatedAt: t(T0) },
+      },
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        s1: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "Organic", users: 150, visits: 170 },
+        s2: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "AI assistants", users: 30, visits: 34 },
+        s3: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "Referral", users: 20, visits: 21 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 60, visits: 70 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 140, visits: 150 },
+        c1: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "Telco", country: "United Kingdom", channel: "AI assistants", users: 12, visits: 13 },
+        c2: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "", country: "United Kingdom", channel: "AI assistants", users: 18, visits: 20 },
+        c3: { date: "2026-11-02", source: "ga4-industry-interest-channel", industry: "Telco", country: "United Kingdom", channel: "Organic", users: 50, visits: 58 },
+        e1: { date: "2026-11-02", source: "ga4-events", industry: "Telco", country: "United Kingdom", engagedUsers: 40, toolUsers: 10 },
+        ec1: { date: "2026-11-02", source: "ga4-events-channel", industry: "Telco", country: "United Kingdom", channel: "AI assistants", engagedUsers: 9, toolUsers: 4 },
+        ec2: { date: "2026-11-02", source: "ga4-events-channel", industry: "Telco", country: "United Kingdom", channel: "Organic", engagedUsers: 33, toolUsers: 7 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      const stage = (k) => c.page.$eval(`#funnel-stages [data-stage="${k}"] .funnel-stage-count`, (el) => el.textContent.trim());
+      const card = (k) => c.page.$eval(`#funnel-cards [data-card="${k}"] .funnel-card-value`, (el) => el.textContent.trim());
+      const ind = (k, col) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="${col}"]`, (td) => (td.querySelector(".funnel-ind-num") || td).textContent.trim());
+      await until(async () => (await stage("visitors")) === "200", "the unfiltered funnel", 8000);
+      assert.deepStrictEqual([await card("visitors"), await card("leads"), await ind("Telco", "visitors"), await ind("Telco", "engaged")], ["200", "2", "60", "40"], "unfiltered: each visitor once");
+      // Visitors by channel: every channel, in the Paid / acquisition area.
+      await c.visible("#funnel-paid .funnel-chan", "the Visitors by channel card");
+      assert.strictEqual(await c.page.locator("#funnel-paid .funnel-chan-row:visible").count(), 0, "its list is folded away");
+      await unfold(c, "channels");
+      const chans = await c.page.$$eval("#funnel-paid .funnel-chan-row", (els) => els.map((e) => [e.dataset.chan, e.querySelector(".funnel-chan-count").textContent.trim()]));
+      assert.deepStrictEqual(chans, [["Google Ads", "0"], ["Organic", "150"], ["Direct", "0"], ["Referral", "20"], ["AI assistants", "30"], ["AWS Marketplace", "0"]]);
+      assert.match(await c.page.getAttribute('#funnel-paid .funnel-chan-row[data-chan="AI assistants"] .funnel-info', "title"), /AI assistant's answer.*people, counted in Visitors/);
+      // Filter → Channel lists AI assistants.
+      await c.page.click("#funnel-filter-btn");
+      await c.visible("#funnel-sheet", "the Filter sheet");
+      const options = await c.page.$$eval("#funnel-channel option", (os) => os.map((o) => o.value).filter(Boolean));
+      assert.ok(options.includes("AI assistants"), `Channel lists AI assistants: ${options}`);
+      await c.page.selectOption("#funnel-channel", "AI assistants");
+      await c.page.click("#funnel-sheet-done");
+      await until(async () => c.page.locator("#funnel-sheet").isHidden(), "the Filter sheet to close", 3000);
+      await c.visible('#funnel-chips [data-clear="channel"]', "the AI assistants chip");
+      // Headline cards, funnel and industry table all follow it.
+      await until(async () => (await stage("visitors")) === "30", "the funnel to filter to AI assistants", 5000);
+      assert.deepStrictEqual([await stage("engaged"), await stage("tools"), await stage("leads")], ["9", "4", "1"]);
+      assert.deepStrictEqual([await card("visitors"), await card("leads")], ["30", "1"], "the headline cards filter by channel");
+      assert.deepStrictEqual([await ind("Telco", "visitors"), await ind("Telco", "engaged"), await ind("Telco", "leads"), await ind("No industry yet", "visitors")], ["12", "9", "1", "18"], "the industry table filters by channel");
+      assert.match(await c.page.getAttribute('#funnel-ind th[data-ind-col="visitors"] .funnel-info', "title"), /once per channel/);
+      assert.match(await c.page.getAttribute("#funnel-ind .funnel-ind-head .funnel-info", "title"), /AI assistants/, "the By industry tooltip names the channel");
+      assert.ok(await c.page.locator('#funnel-paid .funnel-chan-row.funnel-chan-sel[data-chan="AI assistants"]').count() === 1, "the card marks the selected channel");
+      await c.page.click('#funnel-chips [data-clear="channel"]');
+      await until(async () => (await stage("visitors")) === "200", "clearing the chip to restore the unfiltered funnel", 5000);
+    },
+  },
+  {
+    // NWV0Ey4VthY6yRVkvwxV: Human vs AI. The website's AI agent count (ai-agents rows) beside the human visitors: the
+    // AI agent requests card, the line chart, the purpose breakdown and the operator table; "⋯" on OpenAI → Filter to
+    // this operator narrows the section only; Industry = Telco limits AI requests to Telco pages; the By industry table
+    // has an AI requests column. The funnel itself counts humans only.
+    name: "Conversion Funnel: Human vs AI - AI agent requests card, chart, purposes, operators, filter to an operator, industry",
+    seed: () => ({ ...seed({
+      funnelDaily: {
+        t1: { date: "2026-11-02", source: "ga4-total", users: 200 },
+        t2: { date: "2026-11-03", source: "ga4-total", users: 100 },
+        s1: { date: "2026-11-02", source: "ga4-site", country: "United Kingdom", channel: "AI assistants", users: 30 },
+        n1: { date: "2026-11-02", source: "ga4-industry-interest", industry: "Telco", country: "United Kingdom", users: 60 },
+        n2: { date: "2026-11-02", source: "ga4-industry-interest", industry: "", country: "United Kingdom", users: 240 },
+        u1: { date: "2026-11-02", source: "ga4-industry-users", industry: "Telco", users: 60 },
+        a1: { date: "2026-11-02", source: "ai-agents", operator: "OpenAI", agent: "GPTBot", purpose: "training", pageGroup: "industry page", industry: "Telco", verified: true, hits: 30 },
+        a2: { date: "2026-11-03", source: "ai-agents", operator: "OpenAI", agent: "GPTBot", purpose: "training", pageGroup: "blog", industry: "", verified: false, hits: 20 },
+        a3: { date: "2026-11-02", source: "ai-agents", operator: "OpenAI", agent: "ChatGPT-User", purpose: "user-fetch", pageGroup: "industry page", industry: "Grocery", verified: true, hits: 12 },
+        a4: { date: "2026-11-03", source: "ai-agents", operator: "Unidentified", agent: "Unidentified", purpose: "agent-endpoint", pageGroup: "agent endpoint", industry: "", verified: false, hits: 8 },
+        a5: { date: "2026-11-03", source: "ai-agents", operator: "Anthropic", agent: "ClaudeBot", purpose: "training", pageGroup: "industry page", industry: "Telco", verified: false, hits: 5 },
+      },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-industry-interest": { ok: true, notRegistered: false, lastSuccessAt: new Date().toISOString() }, "ai-agents": { ok: true, lastSuccessAt: new Date().toISOString(), lastDate: "2026-11-03" } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      if (await c.page.locator("#funnel-custom-pop").isHidden()) await c.page.click("#funnel-custom");
+      await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
+      await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
+      await c.page.keyboard.press("Escape");
+      const card = (k) => c.page.$eval(`#funnel-cards [data-card="${k}"] .funnel-card-value`, (el) => el.textContent.trim());
+      const stage = (k) => c.page.$eval(`#funnel-stages [data-stage="${k}"] .funnel-stage-count`, (el) => el.textContent.trim());
+      await until(async () => (await card("aiAgents")) === "75", "the AI agent requests card", 8000);
+      assert.strictEqual(await card("visitors"), "300", "Human visitors: GA4, unchanged");
+      assert.match(await c.page.textContent('#funnel-cards [data-card="visitors"] .funnel-card-label'), /Human visitors/);
+      assert.strictEqual(await stage("visitors"), "300", "the funnel counts humans only");
+      // The section sits under the headline cards: chart, three lines, purposes, operators.
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-cards").compareDocumentPosition(document.getElementById("funnel-ai")) & Node.DOCUMENT_POSITION_FOLLOWING));
+      await c.visible("#funnel-ai .funnel-ai-chart", "the Human vs AI chart");
+      await unfold(c, "ai-requests", "industries");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-ai .funnel-ai-chart polyline", (ps) => ps.map((p) => p.dataset.line)), ["human", "ai", "fromAi"]);
+      assert.match(await c.page.getAttribute("#funnel-ai .funnel-ai-head .funnel-info", "title"), /different units/);
+      const purposes = () => c.page.$$eval("#funnel-ai [data-ai-purpose]", (els) => els.map((e) => `${e.dataset.aiPurpose}=${e.querySelector(".funnel-chan-count").textContent.trim()}`).join());
+      assert.strictEqual(await purposes(), "training=55,ai-search=0,user-fetch=12,agent-endpoint=8,signed-agent=0");
+      const ops = () => c.page.$$eval("#funnel-ai tr[data-ai-op]", (els) => els.map((e) => `${e.dataset.aiOp}=${e.querySelector('[data-ai-col="count"]').textContent.trim()}`).join());
+      assert.strictEqual(await ops(), "OpenAI=62,Anthropic=5,Apple=0,Google=0,Meta=0,Perplexity=0,Others=8");
+      assert.strictEqual(await c.page.textContent('#funnel-ai tr[data-ai-op="OpenAI"] [data-ai-col="verifiedPct"]'), "68%");
+      assert.strictEqual(await c.page.locator("#funnel-ai p:visible").count(), 0, "no copy under the charts or tables");
+      // "⋯" on OpenAI → Filter to this operator: the section follows, the card stays site-wide.
+      await c.page.click('#funnel-ai [data-ai-menu="OpenAI"]');
+      await c.visible("#funnel-ai-pop", "the operator menu");
+      await c.page.click('#funnel-ai-pop [data-ai-act="filter"]');
+      await c.visible('#funnel-ai [data-ai-clear]', "the operator chip");
+      await until(async () => (await purposes()) === "training=50,ai-search=0,user-fetch=12,agent-endpoint=0,signed-agent=0", "the section to follow the operator", 5000);
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-ai .funnel-ai-chart polyline", (ps) => ps.map((p) => p.dataset.line)), ["human", "ai"]);
+      assert.strictEqual(await c.page.locator('#funnel-ai tr.funnel-ai-op-sel[data-ai-op="OpenAI"]').count(), 1);
+      assert.strictEqual(await card("aiAgents"), "75");
+      await c.page.click('#funnel-ai [data-ai-clear]');
+      await until(async () => (await purposes()).startsWith("training=55"), "clearing the operator", 5000);
+      // Industry = Telco: AI requests limited to Telco pages; the By industry table's AI requests column.
+      const ind = (k) => c.page.$eval(`#funnel-ind tr[data-ind="${k}"] td[data-ind-col="aiRequests"]`, (td) => td.textContent.trim());
+      assert.deepStrictEqual([await ind("Telco"), await ind("Grocery"), await ind("No industry yet")], ["35", "12", "–"]);
+      await c.page.click('#funnel-ind [data-ind-row="Telco"] .funnel-ind-name');
+      await until(async () => (await card("aiAgents")) === "35", "the Telco filter to limit AI requests", 5000);
+      assert.strictEqual(await purposes(), "training=35,ai-search=0,user-fetch=0,agent-endpoint=0,signed-agent=0");
+    },
+  },
+  {
+    // NWV0Ey4VthY6yRVkvwxV: before the website sends its AI agent counts the section reads "Not set up yet" and the
+    // status pill is not red.
+    name: "Conversion Funnel: Human vs AI - Not set up yet before the website's data, status not red",
+    seed: () => ({ ...seed({
+      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
+      consoleConfig: { funnelIngest: { lastRunAt: new Date().toISOString(), ok: true, sources: { "ga4-total": { ok: true, lastSuccessAt: new Date().toISOString() } } } },
+    }) }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible('#funnel-ai [data-ai-state="not-set-up"]', "Not set up yet");
+      assert.strictEqual((await c.text('#funnel-ai [data-ai-state="not-set-up"]')).trim(), "Not set up yet");
+      assert.strictEqual(await c.page.locator("#funnel-ai .funnel-ai-chart").count(), 0);
+      assert.strictEqual(await c.page.locator("#funnel-pill.funnel-pill-flag").count(), 0, "the status is not red");
+      assert.strictEqual(await c.page.$eval('#funnel-cards [data-card="aiAgents"] .funnel-card-value', (el) => el.textContent.trim()), "–");
+      assert.match(await c.page.getAttribute('#funnel-cards [data-card="aiAgents"] .funnel-info', "title"), /Not set up yet/);
+    },
+  },
+  {
+    // iPMrZNcvSd43glBLa1e1, CmyZ9LwO1iig8O16FmhS: Conversion Funnel › Search & AI visibility shows the three focus groups only,
+    // one card each, which is its tab (Retail media first and selected). Selecting one shows its detail and sets the question
+    // grid's Sector filter (fNGyjYNDMveisTEYYA2Z). The selected tab is in the
+    // URL and survives a reload; the page's Industry filter selects a focus group's tab and is otherwise ignored; an
+    // editor adds a question (the focus groups only, the open tab by default) and deactivates one. On a phone the cards
+    // stack and the page does not scroll sideways.
+    name: "Conversion Funnel: Search & AI visibility - three focus tabs, a tab per group with its own panel, tab in the URL, the question grid and side panel, add and deactivate a question",
+    seed: () => seed({
+      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 }, t2: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", users: 20 }, t3: { date: "2026-11-02", source: "ga4-industry-users", industry: "Retail media", users: 30 } },
+      visibilityQuestions: {
+        "retail-media-04": { industry: "retail-media", text: "White label retail media platform for in-store screens", active: true, order: 4 },
+        "retail-media-05": { industry: "retail-media", text: "Should a retailer build, buy or join a retail media network?", active: true, order: 5 },
+        "omnichannel-personalisation-01": { industry: "omnichannel-personalisation", text: "Omnichannel personalization platform for retail", active: true, order: 1 },
+        "retail-digital-signage-01": { industry: "retail-digital-signage", text: "Retail digital signage software", active: true, order: 1 },
+        "grocery-01": { industry: "grocery", text: "What is an in-store personalisation platform for supermarkets?", active: true, order: 1 },
+        "connected-experiences-01": { industry: "connected-experiences", text: "Connected retail experience platform", active: false, order: 1 },
+      },
+      visibilityChecks: {
+        "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: ["personalisationhub.com"] },
+        "2026-12-15_google-ai-overview_omnichannel-personalisation-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "omnichannel-personalisation-01", industry: "omnichannel-personalisation", siteRank: null, named: false, cited: false, otherVendors: ["Salesforce", "Broadsign"], citedSources: [] },
+        "2026-12-15_web-search_omnichannel-personalisation-01": { runDate: "2026-12-15", surface: "web-search", questionId: "omnichannel-personalisation-01", industry: "omnichannel-personalisation", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_google-ai-overview_retail-digital-signage-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "retail-digital-signage-01", industry: "retail-digital-signage", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "Yodeck", "Criteo"], citedSources: [] },
+        "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: 7, named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_google-ai-overview_connected-experiences-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "connected-experiences-01", industry: "connected-experiences", siteRank: null, named: false, cited: false, otherVendors: ["VendorT"], citedSources: [] },
+      },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
+      assert.ok(await c.page.evaluate(() => document.getElementById("funnel-stages").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under the funnel");
+      const tabs = () => c.page.$$eval("#funnel-vis [role=tablist] [role=tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector(".vis-card-title").textContent.trim()}=${e.getAttribute("aria-selected")}`));
+      assert.deepStrictEqual(await tabs(), ["retail-media=Retail media=true", "omnichannel-personalisation=Omni-channel personalisation=false", "retail-digital-signage=Digital signage for retail=false"], "three tabs, Retail media selected");
+      const panel = () => c.page.$$eval("#funnel-vis [role=tabpanel] [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join());
+      assert.strictEqual(await panel(), "retail-media", "only Retail media's panel");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tile]", (els) => els.map((e) => e.dataset.visTile)), ["retail-media"], "the scorecard is the open tab's only");
+      const said = () => c.page.$eval("#funnel-vis", (el) => el.innerText);
+      const bank = "#funnel-vis a[href='#question-bank']";
+      assert.strictEqual(await c.page.locator(bank).count(), 1, "one link to the website's own questions");
+      assert.strictEqual((await c.text(bank)).trim(), "Answer Engine");
+      await unfold(c, "vis-scorecard", "vis-surfaces", "vis-instead");
+      assert.ok(!/grocery|convenience|fuel|connected experiences|supermarket/i.test(await said()), "no Connected experiences, Fuel & convenience or Grocery in the section");
+      const tile = (m) => c.text(`#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="${m}"] .vis-tile-share`).then((t) => t.trim());
+      assert.strictEqual(await tile("named"), "100%", "Retail media named in its one AI answer");
+      assert.strictEqual(await tile("ranked"), "–", "no search checked yet");
+      // The grid follows the category; an unchecked question says so and is never zero; a row opens the side panel.
+      await until(async () => (await visRows(c)) === "retail-media-04,retail-media-05", "Retail media's questions, the checked one first", 8000);
+      assert.strictEqual((await c.text(visCell("retail-media-04", "ph"))).trim(), "Named, cited");
+      for (const col of ["winner", "ph", "v-broadsign", "checked"]) assert.strictEqual((await c.text(visCell("retail-media-05", col))).trim(), "Not checked", `${col} of an unchecked question`);
+      await c.click('#funnel-vis [data-vis-question="retail-media-04"]', "open a question");
+      await c.visible('#vis-drawer [data-vis-history="retail-media-04"]', "its history in the side panel");
+      assert.match(await c.text('#vis-drawer [data-vis-answer="google-ai-overview"]'), /Named, cited[\s\S]*VendorC[\s\S]*personalisationhub\.com/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#vis-drawer", "Escape closes it");
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visOpen), "retail-media-04", "focus goes back to the question");
+      // Omni-channel personalisation: its four starting competitors (goHunyb85omM2rNY1m70); one question is too thin to add more.
+      await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
+      await until(async () => (await panel()) === "omnichannel-personalisation", "its panel", 3000);
+      assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel/visibility/omnichannel-personalisation", "the tab is in the URL");
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "aria-selected"), "true");
+      const op = '#funnel-vis [data-vis-h2h="omnichannel-personalisation"]';
+      assert.strictEqual(await c.page.getAttribute(op, "data-vis-competitors"), "set");
+      assert.match(await c.page.getAttribute(`${op} .vis-part-head .funnel-info`, "title"), /naming Dynamic Yield, Emarsys, MoEngage and Salesforce\..*Vendors are added from the data once answers to 5 questions are recorded/);
+      assert.deepStrictEqual(await c.page.$$eval(`${op} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
+      const od = '#funnel-vis [data-vis-detail="omnichannel-personalisation"]';
+      assert.deepStrictEqual(await c.page.$$eval(`${od} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Dynamic Yield", "Emarsys", "MoEngage", "Salesforce"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${od} [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell]`, (els) => els.map((e) => `${e.dataset.visH2hCell}=${e.textContent.trim()}`)), ["ph=0 of 1", "ph-cited=0 of 1", "dynamicyield=0 of 1", "emarsys=0 of 1", "moengage=0 of 1", "salesforce=1 of 1"]);
+      assert.strictEqual(await c.page.locator(`${od} [data-vis-also]`).count(), 0, "no Also named line");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-vendor]", (els) => els.map((e) => e.dataset.visVendor)), ["Broadsign", "Salesforce"], "Named instead");
+      await until(async () => (await visRows(c)) === "omnichannel-personalisation-01", "the grid to follow the category", 3000);
+      assert.strictEqual((await c.text(visCell("omnichannel-personalisation-01", "winner"))).trim(), "Salesforce");
+      // Digital signage for retail: Broadsign, onQ Digital, Fusion Signage and Engagis; Criteo is not tracked here.
+      await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
+      await until(async () => (await panel()) === "retail-digital-signage", "its panel", 3000);
+      const ds = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
+      assert.deepStrictEqual(await c.page.$$eval(`${ds} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-detail="retail-digital-signage"] [data-vis-h2h-surface="google-ai-overview"] [data-vis-h2h-cell="broadsign"]')).trim(), "1 of 1");
+      assert.strictEqual(await c.page.locator("#funnel-vis [data-vis-also]").count(), 0, "Criteo only on Retail media");
+      // Arrow keys move between tabs.
+      await c.page.focus('#funnel-vis [data-vis-tab="retail-digital-signage"]');
+      await c.page.keyboard.press("ArrowLeft");
+      await until(async () => (await panel()) === "omnichannel-personalisation", "ArrowLeft to select the previous tab", 3000);
+      await c.page.keyboard.press("ArrowRight");
+      await until(async () => (await panel()) === "retail-digital-signage", "ArrowRight to select the next tab", 3000);
+      // A reload opens the same tab.
+      await c.page.reload({ waitUntil: "domcontentloaded" });
+      await c.visible('#funnel-vis [data-vis-ind="retail-digital-signage"]', "the same tab after a reload");
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-tab="retail-digital-signage"]', "aria-selected"), "true");
+      assert.strictEqual(new URL(c.page.url()).hash, "#promote/conversion-funnel/visibility/retail-digital-signage", "the URL is kept");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      // An editor adds a question: the focus groups only, the open tab by default.
+      await c.click("#funnel-vis-add", "Add question");
+      await c.visible("#funnel-vis-form", "the question form");
+      assert.strictEqual(await c.page.inputValue("#funnel-vis-form-industry"), "retail-digital-signage", "the open tab is the default");
+      assert.strictEqual(await c.page.$$eval("#funnel-vis-form-industry option", (os) => os.map((o) => `${o.value}=${o.textContent}`).join()), "retail-media=Retail media,omnichannel-personalisation=Omni-channel personalisation,retail-digital-signage=Digital signage for retail", "the three focus groups only");
+      await c.page.fill("#funnel-vis-form-text", "Digital signage for pharmacies");
+      await c.click("#funnel-vis-form-save", "Save");
+      const added = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Digital signage for pharmacies"), "the new question's write", 5000);
+      assert.deepStrictEqual([added.data.industry, added.data.active, added.data.location], ["retail-digital-signage", true, null]);
+      await until(async () => c.page.locator("#funnel-vis-form").isHidden(), "the form to close", 3000);
+      await c.click('#funnel-vis [data-vis-menu="retail-digital-signage-01"]', "the question's three-dots menu");
+      await c.click('#funnel-vis-pop [data-vis-act="deactivate"]', "Deactivate");
+      await until(async () => (await c.writes()).find((w) => w.path === "visibilityQuestions/retail-digital-signage-01" && w.data && w.data.active === false), "the deactivate write", 5000);
+      await c.click('#funnel-vis [data-vis-show="inactive"]', "Inactive");
+      await until(async () => (await visRows(c)) === "retail-digital-signage-01", "the inactive question, kept", 3000);
+      await c.click('#funnel-vis [data-vis-menu="retail-digital-signage-01"]', "its menu");
+      await c.visible('#funnel-vis-pop [data-vis-act="activate"]', "Reactivate");
+      await c.page.keyboard.press("Escape");
+      // The page's Industry filter: Retail media selects its tab; Grocery leaves the tabs as they are.
+      await c.page.click("#funnel-filter-btn");
+      await c.visible("#funnel-sheet", "the Filter sheet");
+      await c.page.selectOption("#funnel-industry", "Retail media");
+      await c.page.click("#funnel-sheet-done");
+      await until(async () => (await panel()) === "retail-media", "the Retail media tab", 5000);
+      await c.page.click("#funnel-filter-btn");
+      await c.visible("#funnel-sheet", "the Filter sheet");
+      await c.page.selectOption("#funnel-industry", "Grocery");
+      await c.page.click("#funnel-sheet-done");
+      await until(async () => (await c.page.$eval("#funnel-industry", (el) => el.value)) === "Grocery", "the filter to apply", 5000);
+      assert.strictEqual(await panel(), "retail-media", "a filter outside the focus leaves the tabs alone");
+      assert.strictEqual((await tabs()).length, 3);
+      assert.ok(!/grocery|supermarket/i.test(await said()), "and shows no Grocery");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // iPMrZNcvSd43glBLa1e1: a viewer sees the visibility section but neither Add question nor the questions' "⋯" menus.
+    name: "Conversion Funnel: Search & AI visibility - a viewer reads it but cannot edit questions",
+    seed: () => ({ ...seed({
+      visibilityQuestions: { "retail-media-01": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 1 } },
+      visibilityChecks: { "2026-12-12_web-search_retail-media-01": { runDate: "2026-12-12", surface: "web-search", questionId: "retail-media-01", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] } },
+    }), user: { email: "viewer@ph.example", role: "viewer" } }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible('#funnel-vis [data-vis-question="retail-media-01"]', "the question row");
+      assert.strictEqual(await c.page.locator("#funnel-vis-add").isVisible(), false, "no Add question for a viewer");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-menu="retail-media-01"]').isVisible(), false, "no three-dots menu for a viewer");
+      await unfold(c, "vis-scorecard", "vis-work");
+      assert.strictEqual(await c.page.$eval('#funnel-vis [data-vis-tile-metric="ranked"] .vis-tile-share', (el) => el.textContent.trim()), "0%");
+      // QYFI58W1pVdzP0lvK08R: the work list reads every ticket, which only an admin may.
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-work-state="unavailable"]')).trim(), "Shown to admins");
+      assert.strictEqual(await c.page.locator("#funnel-vis [data-vis-work-item]").count(), 0);
+    },
+  },
+  {
+    // YXo5CdmxpcsFtLGyk5gn: Support › Question bank, moved out of the Conversion Funnel (T0b8wsoUHxdQnsJwr4Hm,
+    // fAppe7i1v2DIeG6vL5iS, 5ZkQWpBtUpTQusW0MyrT): the menu order, the grid with one row per question, filters that
+    // combine and stay in the URL, Needs you, linked articles with a missing or unpublished one flagged, AI performance
+    // only where a question is tied to a visibility question, the drawer, the duplicate report and the sync log.
+    name: "Support: Question bank - grid, combined filters in the URL, linked help articles, AI performance, question detail, duplicates and sync log",
+    seed: () => {
+      const s = questionBankSeed();
+      for (const id of ["home-01", "personalisation-01", "q-new", "ai-agents-01"]) {
+        const d = s.docs.siteQuestions[id], hash = siteQuestions.gateOf(siteQuestions.normaliseEntry(id, d)).hash;
+        (d.pending || d).review = { hash, result: "pass", reason: "Matches the source.", model: "claude-opus-5-6", runId: "r1" };
+      }
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const menu = await c.page.$$eval('[data-nav-group="publish"] .nav-drawer-item', (els) => els.map((e) => e.id));
+      assert.deepStrictEqual(menu.slice(0, 3), ["support-inbox-btn", "question-bank-btn", "faq-articles-btn"]);
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      const G = "#qb-grid", ids = () => c.page.$$eval(`${G} .ag-center-cols-container [row-id], ${G} .ag-pinned-left-cols-container [row-id]`, (els) => [...new Set(els.map((e) => e.getAttribute("row-id")))].sort());
+      const shows = (want, what) => until(async () => (await ids()).join() === want.slice().sort().join(), what, 6000);
+      const row = (id, col) => `${G} [row-id="${id}"] [col-id="${col}"]`;
+      const hash = () => c.page.evaluate(() => location.hash);
+      const pick = async (col, value) => {
+        await c.click(`${G} .ag-header-cell[col-id="${col}"] .pl-trigger`, `the ${col} filter`);
+        await c.click(`.pl-pop .pl-opt:has([data-v="${value}"])`, `pick ${value}`);
+        await c.page.keyboard.press("Escape");
+      };
+      if (c.width <= 640) return; // a phone's grid is the viewer scenario below
+      const LIVE = ["home-01", "personalisation-02", "personalisation-01", "ai-agents-01", "grocery-01", "retail-media-01", "q-new", "q-short"];
+      await shows(LIVE, "every question that is not retired");
+      assert.strictEqual(await hash(), "#question-bank");
+      assert.strictEqual(await c.page.getAttribute("#question-bank-btn", "aria-current"), "page");
+      assert.strictEqual((await c.text("#qb-count [data-qb-total]")).trim(), "8", "the count list_site_questions gives");
+      assert.strictEqual((await c.text("#qb-count [data-qb-last-sync]")).trim(), "Last sync 16 Dec 2026, 3:12 pm Sydney");
+      assert.deepStrictEqual(await c.page.$$eval("#question-bank-page p", (els) => els.filter((e) => e.offsetParent).map((e) => e.id)), ["qb-purpose"], "one line says what the section is for, and no other explanatory copy");
+      // The row.
+      assert.match(await c.text(row("home-01", "status")), /Published\s+Held for Rob/);
+      assert.match(await c.text(row("home-01", "sources")), /1 source/);
+      assert.match(await c.text(row("home-01", "updated")), /the import/);
+      assert.match(await c.text(row("personalisation-02", "categories")), /Omni-channel personalisation/);
+      await until(async () => /Old one[\s\S]*Missing · \+1 more/.test(await c.text(row("personalisation-02", "articles"))), "the missing article flagged", 5000);
+      assert.match(await c.text(row("ai-agents-01", "articles")), /Draft one[\s\S]*Not published · \+1 more/);
+      assert.match(await c.text(row("q-new", "ai")), /#4 · Named, not cited/);
+      // Another AI engine's later answer is in the question's drawer with its own date, and changes nothing of Google's.
+      await c.click(`${G} [data-qb-open="q-new"]`, "the tracked question");
+      assert.match(await c.text("#qb-drawer [data-qb-ai-detail]"), /Google AI Overview\s*Named, not cited[\s\S]*ChatGPT\s*Not named, not cited · checked 22 Dec 2026[\s\S]*checked 15 Dec 2026/);
+      await c.page.keyboard.press("Escape");
+      assert.strictEqual((await c.text(row("home-01", "ai"))).trim(), "Not tracked");
+      // Test steps 3 and 4: filters combine and stay in the URL.
+      await pick("articles", "how-qr-control-works");
+      await shows(["personalisation-02", "ai-agents-01"], "every question linking to the article");
+      await pick("page", "/personalisation/");
+      await shows(["personalisation-02"], "both filters");
+      assert.strictEqual(await hash(), "#question-bank?page=/personalisation/&article=how-qr-control-works");
+      assert.strictEqual((await c.text("#qb-count [data-qb-shown]")).trim(), "1");
+      await c.page.reload();
+      await shows(["personalisation-02"], "the same filters after a reload");
+      await c.click("#qb-clear", "Clear filters");
+      await shows(LIVE, "everything again");
+      assert.strictEqual(await hash(), "#question-bank");
+      await pick("status", "retired");
+      await shows(["q-gone"], "retired questions, when asked for");
+      await c.click("#qb-clear", "Clear filters");
+      // Test step 5.
+      assert.strictEqual((await c.text("#qb-needs-count")).trim(), "4");
+      await c.click("#qb-needs", "Needs you");
+      // xwMyb9PcQ5lrsIhMBCTz: held and fact checked, a live question included, as on the review ticket; q-short is held but not checked yet.
+      await shows(["ai-agents-01", "home-01", "personalisation-01", "q-new"], "only the questions Rob is asked about");
+      assert.match(await c.text(`${G} [row-id="ai-agents-01"] [data-qb-status]`), /Published\s+Needs Rob/);
+      assert.strictEqual(await hash(), "#question-bank?needs=you");
+      // Test step 6.
+      await c.click(`${G} [data-qb-open="home-01"]`, "open a question");
+      await c.visible("#qb-drawer [data-qb-history]", "its history");
+      assert.strictEqual(await hash(), "#question-bank/home-01?needs=you");
+      assert.match(await c.text('#qb-drawer [data-qb-answer="home-01"]'), /^Your own customer data\./, "the live answer first");
+      assert.strictEqual(await c.page.getAttribute('#qb-drawer [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/");
+      assert.match(await c.text("#qb-drawer [data-qb-change]"), /unlike Broadsign[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
+      assert.match(await c.text("#qb-drawer-body"), /About Personalisation Hub[\s\S]*Not checked[\s\S]*Same question[\s\S]*All industries[\s\S]*Synced · last synced 16 Dec 2026, 3:12 pm Sydney/);
+      assert.deepStrictEqual(await c.page.$$eval("#qb-drawer [data-qb-event]", (els) => els.map((e) => e.dataset.qbEvent)), ["changed", "withdrawn", "reviewed", "change-proposed"], "newest first in the order saved, this question's only");
+      assert.match(await c.text('#qb-drawer [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Broadsign\./);
+      assert.match(await c.text('#qb-drawer [data-qb-event="reviewed"]'), /Passed · Matches the source\. · claude-opus-5-6/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-drawer", "Escape closes it");
+      assert.strictEqual(await hash(), "#question-bank?needs=you");
+      await c.click(`${G} [data-qb-open="personalisation-01"]`, "a question being taken off its page");
+      assert.match(await c.text("#qb-drawer-body"), /Removal waiting[\s\S]*Held for Rob · No source[\s\S]*Answered elsewhere/i);
+      await c.page.keyboard.press("Escape");
+      // The duplicate report and the sync log came with it.
+      await c.click('[data-qb-view="duplicates"]', "Duplicates");
+      const same = await c.page.$$eval('[data-qb-part="same"] [data-qb-same] [data-qb-page]', (els) => els.map((e) => e.dataset.qbPage).join());
+      assert.strictEqual(same, "/,/ai-agents/,/personalisation/", "one question answered on home, /ai-agents/ and /personalisation/");
+      await c.visible('[data-qb-near="retail-media-01|grocery-01"], [data-qb-near="grocery-01|retail-media-01"]', "the near-duplicate pair");
+      const contains = '[data-qb-near="personalisation-02|q-short"], [data-qb-near="q-short|personalisation-02"]';
+      assert.match(await c.page.locator(contains).locator("td").last().innerText(), /^50%, contains$/);
+      await c.click('[data-qb-view="sync-log"]', "Sync log");
+      assert.match(await c.text('[data-qb-log="drift"]'), /Overwritten: What data does Personalisation Hub use\?/);
+      assert.strictEqual(await hash(), "#question-bank/sync-log?needs=you");
+      assert.ok(!(await c.writes()).some((w) => String(w.path || "").startsWith("siteQuestion")), "the page writes nothing itself");
+      // Test step 8, and the funnel no longer has it.
+      await c.page.evaluate(() => { location.hash = "#promote/conversion-funnel/question-bank"; });
+      await shows(LIVE, "an old link opens the section");
+      assert.strictEqual(await hash(), "#question-bank");
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      assert.strictEqual(await c.page.locator("#funnel-qb").count(), 0);
+      assert.strictEqual(await c.page.locator("#question-bank-page").isVisible(), false);
+    },
+  },
+  {
+    // YXo5CdmxpcsFtLGyk5gn, test step 7: an editor's edit and retirement post to the server's own endpoints with the hash
+    // of the text shown and a reason; Approve is off, with why, for a held question; a refusal is shown.
+    name: "Support: Question bank - edit, approve and retire from the three-dots menu",
+    seed: () => {
+      const s = questionBankSeed();
+      s.docs.siteQuestions["q-ready"] = { question: "Can screens show tram times?", answer: "Yes, from a feed.", ownerPath: "/", ownerPageId: 2389, order: 3, status: "proposed", source: { kind: "search-query", ref: "tram" }, slugs: [], sources: [{ kind: "product-doc", url: "https://x.example/", title: "T", publisher: "" }], updatedByEmail: "seed" };
+      const ready = siteQuestions.normaliseEntry("q-ready", s.docs.siteQuestions["q-ready"]);
+      s.docs.siteQuestions["q-ready"].review = { hash: siteQuestions.textHash(ready), result: "pass", reason: "Matches the source.", model: "claude-opus-5-6", runId: "r1" };
+      return { ...s, questionAnswer: { approve: { status: 409, body: { error: "The text has changed since it was shown: read it again." } } } };
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      await c.click('#qb-grid [data-qb-menu="home-01"]', "a held question's menu");
+      assert.ok(await c.page.locator('#qb-pop [data-qb-act="approve"]').isDisabled());
+      assert.match(await c.text('#qb-pop [data-qb-act="approve"]'), /not been fact checked yet/);
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-pop", "Escape closes the menu");
+      // A retirement would drop the rewording that waits: it asks first, and Cancel sends nothing.
+      await c.click('#qb-grid [data-qb-menu="home-01"]', "the menu again");
+      await c.click('#qb-pop [data-qb-act="retire"]', "Retire");
+      await c.waitText("#dialog-message", "Change waiting. Retiring the question drops that change.");
+      await c.click("#dialog-cancel", "Cancel");
+      await c.hidden("#dialog-message", "the question is closed");
+      assert.strictEqual(c.questionCalls.length, 0);
+      await c.click('#qb-grid [data-qb-menu="retail-media-01"]', "a live question's menu");
+      await c.click('#qb-pop [data-qb-act="edit"]', "Edit");
+      await c.visible("#qb-form", "the form");
+      assert.strictEqual(await c.page.inputValue("#qbf-answer"), "A platform.");
+      await c.page.fill("#qbf-answer", "A platform for screens in your stores.");
+      await c.click("#qb-save", "Save with no reason");
+      await c.waitText("#qb-drawer-status", "Say why");
+      assert.strictEqual(c.questionCalls.length, 0);
+      await c.page.fill("#qbf-why", "Clearer");
+      await c.click("#qbf-source-add", "Add source");
+      await c.page.fill('[data-qb-src-row] [data-f="title"]', "Guide");
+      await c.page.fill('[data-qb-src-row] [data-f="url"]', "https://personalisationhub.com/support-centre/a/b/");
+      await c.click("#qb-save", "Save");
+      await c.waitText("#qb-drawer-status", "Saved. It waits for its fact check. The website keeps the current version until then.");
+      const { hash, ...sent } = c.questionCalls[0].body;
+      assert.match(hash, /^[0-9a-f]{14}$/);
+      assert.deepStrictEqual([c.questionCalls[0].action, sent], ["save", { id: "retail-media-01", why: "Clearer", answer: "A platform for screens in your stores.", sources: [{ kind: "help-article", title: "Guide", url: "https://personalisationhub.com/support-centre/a/b/", publisher: "" }] }]);
+      await c.hidden("#qb-form", "back to the question");
+      // Off a synced page and reworded in one save: refused before it is sent.
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-menu="personalisation-02"]', "a question on a synced page");
+      await c.click('#qb-pop [data-qb-act="edit"]', "Edit");
+      await c.page.selectOption("#qbf-page", "/ai-agents/");
+      await c.page.fill("#qbf-answer", "One.");
+      await c.page.fill("#qbf-why", "x");
+      await c.click("#qb-save", "Save");
+      await c.waitText("#qb-drawer-status", "takes the question off the website");
+      assert.strictEqual(c.questionCalls.length, 1);
+      await c.click("#qb-cancel", "Cancel");
+      await c.click("#dialog-ok", "Discard");
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-open="retail-media-01"]', "back to the first question");
+      await c.click("#qb-drawer-menu", "the drawer's menu");
+      await c.click('#qb-pop [data-qb-act="retire"]', "Retire");
+      await c.page.fill("#dialog-field-0", "Out of date");
+      await c.click("#dialog-ok", "Retire");
+      await c.waitText("#qb-drawer-status", "Retirement asked for.");
+      assert.deepStrictEqual(c.questionCalls[1], { action: "retire", body: { id: "retail-media-01", why: "Out of date" } });
+      await c.click("#qb-drawer-close", "close");
+      await c.click('#qb-grid [data-qb-menu="q-ready"]', "a proposed question with a source");
+      await c.click('#qb-pop [data-qb-act="approve"]', "Approve");
+      assert.match(await c.text("#dialog-message"), /Can screens show tram times\?[\s\S]*Yes, from a feed\./, "the text being approved is shown");
+      await c.click("#dialog-ok", "Approve");
+      await c.waitText("#qb-status", "Not approved: The text has changed since it was shown: read it again.");
+      assert.strictEqual(c.questionCalls[2].action, "approve");
+      c.expectProblem(/409/);
+    },
+  },
+  {
+    // fo6ZNXhOWoQ5tGeGAlR2: the section is called Answer Engine and one line says what it is for; its old name is on
+    // no view of it, in no tooltip or label; its address stays #question-bank and the addresses of the new name open it.
+    name: "Support: Answer Engine - the name and its one-line purpose everywhere in the section, and every address opens it",
+    seed: () => questionBankSeed(),
+    async run(c) {
+      await c.boardReady();
+      const PAGE = "#question-bank-page", hash = () => c.page.evaluate(() => location.hash);
+      const go = (h) => c.page.evaluate((x) => { location.hash = x; }, h);
+      // What is on screen or read out: text, tooltips, labels, titles and placeholders, and the tab's own title.
+      const oldName = () => c.page.evaluate(() => {
+        const said = [document.title, document.body.innerText];
+        for (const e of document.querySelectorAll("*")) for (const a of ["aria-label", "title", "data-tip", "placeholder", "alt"]) if (e.hasAttribute(a)) said.push(e.getAttribute(a));
+        return said.filter((s) => /question\s+bank/i.test(s)).map((s) => s.slice(0, 120));
+      });
+      await openFromNav(c, "publish", "question-bank-btn", "question-bank-page");
+      await c.visible('#qb-grid [data-qb-open="home-01"]', "the grid");
+      assert.match(await c.page.$eval("#question-bank-btn", (e) => e.textContent), /Answer Engine$/);
+      assert.strictEqual(await c.page.$eval(`${PAGE} h2`, (e) => e.firstChild.textContent), "Answer Engine");
+      assert.match(await c.page.title(), /^Answer Engine/);
+      assert.strictEqual((await c.text("#qb-purpose")).trim(), "The questions buyers ask AI assistants and search engines, each with the answer we publish on personalisationhub.com.");
+      assert.ok(await c.page.evaluate(() => { const y = (s) => document.querySelector(s).getBoundingClientRect(); return y("#qb-purpose").top >= y("#question-bank-page h2").bottom && y("#qb-purpose").bottom <= y("#qb-count").top; }), "right under the heading");
+      assert.deepStrictEqual(await oldName(), [], "the questions");
+      await c.click('[data-qb-view="duplicates"]', "Duplicates");
+      assert.deepStrictEqual(await oldName(), [], "the duplicate report");
+      await c.click('[data-qb-view="sync-log"]', "Sync log");
+      assert.deepStrictEqual(await oldName(), [], "the sync log");
+      await go("#question-bank/no-such-question");
+      await c.waitText("#qb-drawer-body", "It is not in the Answer Engine.");
+      await c.page.keyboard.press("Escape");
+      await c.hidden("#qb-drawer", "the drawer closes");
+      for (const [from, to] of [["#answer-engine", "#question-bank"], ["#support/answer-engine", "#question-bank"], ["#question-bank", "#question-bank"], ["#answer-engine/home-01?needs=you", "#question-bank/home-01?needs=you"]]) {
+        await go("#support");
+        await c.visible("#support-page", "the Support Inbox first");
+        await go(from);
+        await c.visible(PAGE, `${from} opens the section`);
+        await until(async () => (await hash()) === to, `${from} becomes ${to}`, 5000);
+        assert.strictEqual(await c.page.locator("#support-page").isVisible(), false, `${from} is not the Support Inbox`);
+        assert.strictEqual(await c.page.getAttribute("#question-bank-btn", "aria-current"), "page");
+      }
+      await c.visible('#qb-drawer [data-qb-answer="home-01"]', "a link to one question opens it");
+      assert.deepStrictEqual(await oldName(), [], "a question");
+    },
+  },
+  {
+    name: "Support: Question bank - a viewer reads it with no menus, and on a phone nothing scrolls sideways",
+    seed: () => ({ ...questionBankSeed(), user: { email: "viewer@ph.example", role: "viewer" } }),
+    async run(c) {
+      await c.boardReady();
+      await c.page.setViewportSize({ width: 390, height: 844 });
+      await c.page.evaluate(() => { location.hash = "#question-bank"; });
+      await c.visible('#qb-grid [data-qb-open="home-01"]', "the grid");
+      assert.strictEqual(await c.page.locator("#qb-grid [data-qb-menu]:visible").count(), 0);
+      const wide = () => c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.strictEqual(await wide(), 0, "no sideways page scroll");
+      assert.ok(await c.page.evaluate(() => { const v = document.querySelector("#qb-grid .ag-center-cols-viewport"); return v.scrollWidth <= v.clientWidth + 1; }), "nor in the grid");
+      await c.click('[data-qb-phone-filter="articles"]', "the Help articles filter");
+      await c.click('.pl-pop .pl-opt:has([data-v="how-qr-control-works"])', "pick an article");
+      await until(async () => (await c.page.locator("#qb-grid [data-qb-open]").count()) === 2, "the filtered questions", 5000);
+      await c.page.keyboard.press("Escape");
+      await c.click('#qb-grid [data-qb-open="personalisation-02"]', "open a question");
+      await c.visible('#qb-drawer [data-qb-article-flag="missing"]', "its missing article");
+      assert.strictEqual(await c.page.locator("#qb-drawer-menu").isVisible(), false, "no menu for a viewer");
+      assert.strictEqual(await wide(), 0);
+    },
+  },
+  {
+    // 3HzORHZRWJdeNCzfWzxm, QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn,
+    // CmyZ9LwO1iig8O16FmhS: on the Retail media tab, "PH vs competitors" (always open): the share of AI answers naming
+    // Personalisation Hub and each of Retail media's competitors (Broadsign, onQ Digital, Fusion Signage, Engagis) per run,
+    // each line in its own colour with its own marker and label, and, folded away, the latest run per surface with PH's named and cited counts ("Not checked" where
+    // the surface never checks them). "onQ Digital Group" counts as onQ Digital, "OnQ Solutions" does not; "Fusion" alone
+    // does not count, "Impress Plus" counts as Engagis. Criteo is not a competitor: no line, legend entry, bar or column, only a
+    // separate quieter "Also named: Criteo n of m" line per surface with an info tooltip. A question's location shows
+    // beside its text and is set in the form.
+    name: "Conversion Funnel: Search & AI visibility - summary first: cards, ranked bars, Fix next, stale check warning; the grid sorts by a competitor and filters by sector and Losing",
+    seed: () => {
+      const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+      const ai = (n, slug, i, otherVendors, named = false, citedSources = []) => [`${day(n)}_google-ai-overview_${slug}-${i}`, { runDate: day(n), surface: "google-ai-overview", questionId: `${slug}-${i}`, industry: slug, siteRank: null, named, cited: named, otherVendors, citedSources }];
+      return seed({
+        visibilityQuestions: Object.fromEntries([...[1, 2, 3, 4, 5, 6].map((i) => ["retail-media", i]), ...[1, 2].map((i) => ["retail-digital-signage", i])].map(([slug, i]) => [`${slug}-${i}`, { industry: slug, text: `${slug} question ${i}`, active: true, order: i }])),
+        visibilityChecks: Object.fromEntries([
+          ai(20, "retail-media", 1, ["Broadsign", "Criteo"]), ai(20, "retail-media", 2, ["Broadsign", "Kevel"]), ai(20, "retail-media", 3, ["Broadsign"]),
+          ai(10, "retail-media", 1, ["Kevel", "Criteo"]), ai(10, "retail-media", 2, ["Broadsign"], false, ["broadsign.com"]), ai(10, "retail-media", 3, ["Broadsign"], true), ai(10, "retail-media", 4, ["Broadsign", "Engagis"]), ai(10, "retail-media", 5, ["Criteo"]),
+          ai(10, "retail-digital-signage", 1, ["Broadsign"]), ai(10, "retail-digital-signage", 2, ["Engagis"], false, ["engagis.com.au"]),
+        ]),
+      });
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      // The last check is ten days old.
+      await c.visible("#funnel-vis [data-vis-stale]", "the warning");
+      assert.match(await c.text("#funnel-vis [data-vis-stale]"), /Last check .*, 10 days ago/);
+      assert.strictEqual((await c.text("#funnel-vis [data-vis-unchecked]")).trim(), "1 question never checked");
+      // A card: counts with every share, the gap and which way it moved; one run, no trend.
+      const row = (slug, k) => c.text(`#funnel-vis [data-vis-tab="${slug}"] [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await row("retail-media", "ph"), await row("retail-media", "leader")], ["Personalisation Hub 12.5% 1 of 8", "Broadsign 75% 6 of 8"]);
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-tab="retail-media"] [data-vis-card-trend]')).trim(), "Closing");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-tab="retail-digital-signage"] [data-vis-card-trend]').count(), 0, "one run: no trend");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-bar]", (els) => els.map((e) => e.dataset.visBar)), ["broadsign", "kevel", "engagis", "ph"], "ranked, no Criteo");
+      // Fix next: a leader named and Personalisation Hub not; each opens its question.
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-fix]", (els) => els.map((e) => e.dataset.visOpen)), ["retail-media-4", "retail-media-2", "retail-media-1"]);
+      await c.click('#funnel-vis [data-vis-open="retail-media-2"][data-vis-fix]', "a question to fix");
+      await c.visible("#vis-drawer", "its side panel");
+      assert.match(await c.text('#vis-drawer [data-vis-panel-score="broadsign"]'), /Named, website cited\s*2/);
+      await c.click("#vis-drawer-close", "close it");
+      // The grid, on Retail media: the losing questions first; a click on Broadsign puts its best scores on top, unchecked last.
+      await until(async () => (await visRows(c)) === "retail-media-1,retail-media-2,retail-media-4,retail-media-3,retail-media-5,retail-media-6", "Retail media's questions, losing first", 8000);
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis-grid .ag-header-cell[col-id^="v-"]', (els) => els.map((e) => e.getAttribute("col-id")).sort()), ["v-broadsign", "v-engagis", "v-fusion", "v-kevel", "v-onq"], "a column per competitor");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Broadsign"]', "sort by Broadsign");
+      await until(async () => (await visRows(c)) === "retail-media-2,retail-media-4,retail-media-3,retail-media-1,retail-media-5,retail-media-6", "Broadsign's scores in order", 3000);
+      assert.strictEqual((await c.text(visCell("retail-media-6", "v-broadsign"))).trim(), "Not checked");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Broadsign"]', "sort the other way");
+      await until(async () => (await visRows(c)).endsWith("retail-media-2,retail-media-6"), "unchecked still last", 3000);
+      await c.click('#funnel-vis [data-vis-show="losing"]', "Losing");
+      await until(async () => (await visRows(c)).split(",").sort().join() === "retail-media-1,retail-media-2,retail-media-4", "a competitor named and Personalisation Hub not", 3000);
+      await c.click('#funnel-vis [data-vis-show="losing"]', "Losing off");
+      // Another sector, by the filter above the grid; then all of them, with the Sector column back.
+      await c.click('#funnel-vis-filters [data-vis-filter="sector"]', "the Sector filter");
+      await c.click('.pl-pop input[data-v="retail-media"]', "untick Retail media");
+      await c.click('.pl-pop input[data-v="retail-digital-signage"]', "tick Digital signage for retail");
+      await c.page.keyboard.press("Escape");
+      await c.click('#funnel-vis-grid [aria-label^="Sort by Engagis"]', "sort by Engagis");
+      await until(async () => (await visRows(c)) === "retail-digital-signage-2,retail-digital-signage-1", "Engagis's scores in order", 3000);
+      await c.click("#funnel-vis-clear", "Clear filters");
+      await until(async () => (await visRows(c)).split(",").length === 8, "every question", 3000);
+      if (c.width > 640) await c.visible('#funnel-vis-grid .ag-header-cell[col-id="sector"]', "the Sector column");
+      // One colour per vendor everywhere: card, bars, chart, grid.
+      const colours = await c.page.$$eval('#funnel-vis [data-vis-colour="broadsign"], #funnel-vis [data-vis-line="broadsign"], #funnel-vis .vis-dot[data-line="broadsign"]', (els) => [...new Set(els.map((e) => getComputedStyle(e).color))]);
+      assert.deepStrictEqual(colours, ["rgb(214, 40, 40)"]);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // Even coverage and more AI engines (23 Dec 2026): each category card has its number of questions; the detail shows one
+    // AI engine at a time and ChatGPT's answers change nothing of Google's; a search place of 14 reads "Page 2" and is not
+    // ranked; source names shown without a domain are beside the cited sources.
+    name: "Conversion Funnel: Search & AI visibility - question counts per tab, an AI engine at a time, page 2 and source labels",
+    seed: () => seed({
+      visibilityQuestions: Object.fromEntries([["retail-media", 33], ["omnichannel-personalisation", 19], ["retail-digital-signage", 14]].flatMap(([slug, n]) => Array.from({ length: n }, (_, i) => [`${slug}-${String(i + 1).padStart(2, "0")}`, { industry: slug, text: `${slug} question ${i + 1}`, active: true, order: i + 1 }]))
+        .concat([["omnichannel-personalisation-99", { industry: "omnichannel-personalisation", text: "An inactive one", active: false, order: 99 }]])),
+      visibilityChecks: Object.fromEntries([
+        ["web-search", 1, { siteRank: 14, named: null, cited: null, otherVendors: [], citedSources: [] }],
+        ["google-ai-overview", 1, { siteRank: null, named: false, cited: false, otherVendors: ["Broadsign"], citedSources: ["yodeck.com"], sourceLabels: ["Digital Signage Today", "Capterra"] }],
+        ["chatgpt", 1, { siteRank: null, named: true, cited: true, otherVendors: ["Engagis"], citedSources: [] }],
+        ["chatgpt", 2, { siteRank: null, named: true, cited: false, otherVendors: [], citedSources: [] }],
+      ].map(([surface, i, x]) => [`2026-12-22_${surface}_retail-media-0${i}`, { runDate: "2026-12-22", surface, questionId: `retail-media-0${i}`, industry: "retail-media", ...x }])),
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector("[data-vis-card-count]").textContent}`)), ["retail-media=33 questions", "omnichannel-personalisation=19 questions", "retail-digital-signage=14 questions"]);
+      // "Not checked" is Google's too: retail-media-02 has only ChatGPT's answer, so it still counts, in the status line, the chip and the grid.
+      assert.match(await c.text("#funnel-vis [data-vis-unchecked]"), /^\s*65 questions never checked\s*$/);
+      await until(async () => /\b32\s*$/.test(await c.text('#funnel-vis [data-vis-show="unchecked"]')), "the Not checked chip, for the 33 Retail media questions", 8000);
+      await c.click("#funnel-vis [data-vis-unchecked]", "the never checked questions");
+      await until(async () => /^\s*65\s*of\s*66/.test(await c.text("#funnel-vis-count")), "the grid filtered to them", 5000);
+      await c.visible('#funnel-vis [data-vis-question="retail-media-02"]', "the question only ChatGPT answered");
+      await c.click('#funnel-vis [data-vis-show="unchecked"]', "all questions again");
+      // Google's figures, without ChatGPT's two answers.
+      const card = (k) => c.text(`#funnel-vis [data-vis-tab="retail-media"] [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await card("ph"), await card("leader")], ["Personalisation Hub 0% 0 of 1", "Broadsign 100% 1 of 1"]);
+      await unfold(c, "vis-surfaces", "vis-scorecard");
+      const cell = (s, k) => c.text(`#funnel-vis [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((x) => x.trim());
+      assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("chatgpt", "ph"), await cell("chatgpt", "engagis")], ["0 of 1", "1 of 1", "2 of 2", "1 of 2"], "a line each");
+      // One engine at a time: Google's first, then ChatGPT's own, then one no run has reached.
+      const share = (m) => c.text(`#funnel-vis [data-vis-tile-metric="${m}"] .vis-tile-share`).then((x) => x.trim());
+      const pressed = () => c.page.$$eval("#funnel-vis [data-vis-engine]", (els) => els.map((e) => `${e.textContent}${e.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join());
+      assert.strictEqual(await pressed(), "Google AI Overview*,ChatGPT,Perplexity,Gemini,Copilot");
+      assert.deepStrictEqual([await share("ranked"), await share("named")], ["0%", "0%"], "14 is not in the top 10");
+      await c.click('#funnel-vis [data-vis-engine="chatgpt"]', "ChatGPT");
+      await until(async () => (await pressed()).includes("ChatGPT*"), "ChatGPT to be chosen", 3000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visEngine), "chatgpt", "the button keeps the focus");
+      assert.deepStrictEqual([await share("named"), await share("cited")], ["100%", "50%"]);
+      assert.match(await c.page.getAttribute('#funnel-vis [data-vis-h2h] .vis-dot[data-line="ph"]', "title"), /100% \(2 of 2 answers\)/);
+      assert.deepStrictEqual([await card("ph"), await card("leader")], ["Personalisation Hub 0% 0 of 1", "Broadsign 100% 1 of 1"], "the cards stay Google's");
+      await c.click('#funnel-vis [data-vis-engine="copilot"]', "Copilot");
+      await until(async () => /Not checked yet/.test(await c.text("#funnel-vis [data-vis-h2h]")), "an engine no run has reached", 3000);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      // Page 2 in the grid and the panel; source labels beside the cited sources.
+      await until(async () => /Page 2 \(#14\)/.test(await c.text(visCell("retail-media-01", "ph"))), "page 2 in the grid", 8000);
+      await c.click('#funnel-vis [data-vis-question="retail-media-01"]', "open the question");
+      await c.visible('#vis-drawer [data-vis-answer="chatgpt"]', "ChatGPT's answer in the panel");
+      assert.match(await c.text('#vis-drawer [data-vis-answer="web-search"]'), /Page 2 \(#14\)/);
+      assert.match(await c.text('#vis-drawer [data-vis-answer="google-ai-overview"]'), /yodeck\.com/);
+      assert.deepStrictEqual(await c.page.$$eval('#vis-drawer [data-vis-answer="google-ai-overview"] [data-vis-source-label]', (els) => els.map((e) => e.textContent)), ["Digital Signage Today", "Capterra"]);
+      assert.match(await c.text("#vis-drawer [data-vis-history]"), /Cited: yodeck\.com, Digital Signage Today, Capterra/);
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+      if (process.env.SHOTS) { await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-panel-${c.width}.png` }); await c.page.keyboard.press("Escape"); await c.page.evaluate(() => document.querySelector("#funnel-vis .vis-engines").scrollIntoView({ block: "center" })); await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-${c.width}.png` }); }
+    },
+  },
+  {
+    name: "Conversion Funnel: Search & AI visibility - PH vs Broadsign, onQ Digital, Fusion Signage and Engagis by run and latest run per surface, with a separate Also named: Criteo line, and a question's location",
+    seed: () => seed({
+      visibilityQuestions: {
+        "retail-media-02": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 2 },
+        "retail-media-04": { industry: "retail-media", text: "White label retail media platform for in-store screens", active: true, order: 4 },
+        "retail-media-10": { industry: "retail-media", text: "Best in-store retail media software 2026", active: true, order: 10 },
+        "retail-media-11": { industry: "retail-media", text: "What are the best Broadsign alternatives for in-store retail media?", active: true, order: 11 },
+        "retail-media-14": { industry: "retail-media", text: "What are the best self-hosted alternatives to SaaS retail media platforms for in-store screens?", active: true, order: 14 },
+        "retail-media-23": { industry: "retail-media", text: "onQ Digital alternatives", active: true, order: 23, location: "Australia" },
+        "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 },
+      },
+      visibilityChecks: {
+        "2026-12-12_google-ai-overview_retail-media-02": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "VendorB"], citedSources: [] },
+        "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: ["VendorC"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["broadsign", "VendorB", "Criteo", "Fusion"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: false, otherVendors: ["VendorC", "OnQ Solutions", "Fusion Signage", "Impress Plus"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-10": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-10", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["VendorD", "citrusad", "onQ Digital Group"], citedSources: [] },
+        "2026-12-13_web-search_retail-media-02": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
+        "2026-12-13_web-search_retail-media-04": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: ["Engagis"], citedSources: [] },
+        "2026-12-12_web-search_grocery-01": { runDate: "2026-12-12", surface: "web-search", questionId: "grocery-01", industry: "grocery", siteRank: "none", named: null, cited: null, otherVendors: ["Broadsign"], citedSources: [] },
+      },
+    }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      const h2h = '#funnel-vis [data-vis-h2h="retail-media"]', detail = '#funnel-vis [data-vis-detail="retail-media"]';
+      await c.visible(h2h, "the PH vs competitors block");
+      assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-title]`)).trim(), "PH vs competitors", "four competitors' names wrap at phone width, so the heading names none and the legend names them");
+      assert.strictEqual(await c.page.locator(`${h2h} [data-fold]`).count(), 0, "always open, no fold");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} [data-vis-vendor-line]`, (els) => els.map((e) => e.textContent.trim())), ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"], "the legend names the four competitors; Criteo is not in it");
+      assert.match(await c.page.getAttribute(`${h2h} .vis-part-head .funnel-info`, "title"), /naming Broadsign, onQ Digital, Fusion Signage and Engagis\./, "the tooltip names them too");
+      for (const l of ["ph", "broadsign", "onq", "fusion", "engagis"]) assert.strictEqual(await c.page.locator(`${h2h} .vis-chart polyline[data-line="${l}"]`).count(), 1, `one ${l} line`);
+      assert.strictEqual(await c.page.locator(`${h2h} .vis-chart [data-line="criteo"]`).count(), 0, "Criteo is not charted against PH");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="broadsign"]`, (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13"], "a point per run with AI answers");
+      assert.match(await c.page.$eval(`${h2h} .vis-dot[data-line="broadsign"][data-vis-run="2026-12-13"]`, (el) => el.title), /^Broadsign, 13 Dec 2026: 33\.3% \(1 of 3 answers\)$/);
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="onq"]`, (els) => els.map((e) => e.title)),
+        ["onQ Digital, 12 Dec 2026: 0% (0 of 2 answers)", "onQ Digital, 13 Dec 2026: 33.3% (1 of 3 answers)"], "onQ Digital Group counts as onQ Digital; OnQ Solutions does not");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="fusion"]`, (els) => els.map((e) => e.title)),
+        ["Fusion Signage, 12 Dec 2026: 0% (0 of 2 answers)", "Fusion Signage, 13 Dec 2026: 33.3% (1 of 3 answers)"], "Fusion Signage counts; a bare Fusion does not");
+      assert.deepStrictEqual(await c.page.$$eval(`${h2h} .vis-dot[data-line="engagis"]`, (els) => els.map((e) => e.title)),
+        ["Engagis, 12 Dec 2026: 0% (0 of 2 answers)", "Engagis, 13 Dec 2026: 33.3% (1 of 3 answers)"], "Impress Plus counts as Engagis");
+      // fNGyjYNDMveisTEYYA2Z: a colour and a marker each, a name at every line's end, Personalisation Hub teal and heaviest.
+      const look = await c.page.$$eval(`${h2h} [data-vis-line]`, (els) => els.map((e) => [e.dataset.visLine, getComputedStyle(e).color, e.querySelector("svg").innerHTML]));
+      assert.deepStrictEqual([look.length, new Set(look.map((x) => x[1])).size, new Set(look.map((x) => x[2])).size], [5, 5, 5], "every vendor has its own colour and marker");
+      assert.strictEqual(look[0][1], "rgb(22, 155, 194)", "Personalisation Hub is the brand teal");
+      const weight = (l) => c.page.$eval(`${h2h} polyline[data-line="${l}"]`, (e) => parseFloat(getComputedStyle(e).strokeWidth));
+      assert.ok((await weight("ph")) >= 2 * (await weight("broadsign")), "and the heaviest line");
+      const ends = await c.page.$$eval(`${h2h} .vis-end`, (els) => els.map((e) => e.getBoundingClientRect().top).sort((x, y) => x - y));
+      assert.ok(ends.length === 5 && ends.every((y, k) => !k || y - ends[k - 1] >= 15), "the names at the ends never overlap");
+      await c.click(`${h2h} [data-vis-line="onq"]`, "tap a legend item");
+      assert.strictEqual(await c.page.getAttribute(`${h2h} [data-vis-line="onq"]`, "aria-pressed"), "true");
+      await until(async () => (await c.page.$eval(`${h2h} polyline[data-line="broadsign"]`, (e) => +getComputedStyle(e).opacity)) < 0.3 && (await c.page.$eval(`${h2h} polyline[data-line="onq"]`, (e) => +getComputedStyle(e).opacity)) === 1, "its line to stand out", 3000);
+      await c.click(`${h2h} [data-vis-line="onq"]`, "tap it again");
+      await unfold(c, "vis-surfaces");
+      const cell = (s, k) => c.text(`${detail} [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((t) => t.trim());
+      const cells = (s) => Promise.all(["ph", "ph-cited", "broadsign", "onq", "fusion", "engagis"].map((k) => cell(s, k)));
+      assert.deepStrictEqual(await cells("google-ai-overview"), ["1 of 3", "0 of 3", "1 of 3", "1 of 3", "1 of 3", "1 of 3"]);
+      assert.deepStrictEqual(await cells("web-search"), ["Not checked", "Not checked", "1 of 2", "0 of 2", "0 of 2", "1 of 2"]);
+      assert.strictEqual(await c.page.locator(`${detail} [data-vis-h2h-cell="criteo"]`).count(), 0, "no Criteo column");
+      assert.deepStrictEqual(await c.page.$$eval(`${detail} .vis-h2h-table thead th`, (els) => els.map((e) => e.textContent.trim()).slice(1)), ["Answers", "PH named", "PH cited", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis"]);
+      // The separate, quieter line: Criteo's count per surface of the latest run (CitrusAd counts as Criteo), with the tooltip.
+      const also = `${detail} [data-vis-also="criteo"]`;
+      await c.visible(also, "the Also named line");
+      assert.strictEqual((await c.text(also)).replace(/\s+/g, " ").trim().replace(/\s*info$/, ""), "Also named: Criteo 2 of 3 Google AI Overview · 0 of 2 Web search");
+      assert.strictEqual(await c.page.getAttribute(`${also} .funnel-info`, "title"), "Tracked to see whether Personalisation Hub appears next to Criteo; not a competitor. CitrusAd and PromoteIQ count as Criteo.");
+      assert.ok(await c.page.$eval(also, (el) => el.previousElementSibling && !!el.previousElementSibling.querySelector(".vis-h2h-table")), "it sits under the table, apart from it");
+      assert.ok(await c.page.$eval(also, (el) => parseFloat(getComputedStyle(el).fontSize) < parseFloat(getComputedStyle(el.parentElement.querySelector(".vis-h2h-table td")).fontSize)), "quieter than the table");
+      assert.deepStrictEqual(await c.page.$$eval(`${detail} [data-vis-h2h-surface]`, (els) => els.map((e) => e.dataset.visH2hSurface)), ["google-ai-overview", "web-search"], "AI answers first");
+      assert.match(await c.text(`${detail} .vis-h2h-table thead`), /Latest run · 13 Dec 2026/);
+      // Nowhere in the section does "vs", "competitor" or "rival" sit next to Criteo: in the text, a tooltip or a label
+      // (the Also named line's own tooltip says "not a competitor", the wording the ticket gives).
+      const said = await c.page.$eval("#funnel-vis", (el) => [el.innerText].concat([...el.querySelectorAll("[title], [aria-label]")].filter((e) => !e.closest("[data-vis-also]")).map((e) => `${e.getAttribute("title") || ""} ${e.getAttribute("aria-label") || ""}`), [...el.querySelectorAll("title")].map((e) => e.textContent)).join("\n"));
+      assert.ok(!/(\bvs\b|versus|competitor|rival|head-to-head)[^\n]{0,40}criteo|criteo[^\n]{0,40}(\bvs\b|versus|competitor|rival|head-to-head)/i.test(said), "Criteo is never beside vs, competitor, rival or head-to-head");
+      assert.ok(!/\(competitor\)|\(also named\)|rival/i.test(said), "no vendor label carries a competitor or also-named suffix");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="grocery"]').count(), 0, "Grocery is not shown");
+      // pSj52cjm5d0YOBMvfnPN: the location shows beside the question text (questions not checked yet are listed by default).
+      const loc = '#funnel-vis [data-vis-question="retail-media-23"] [data-vis-location]';
+      await c.visible(loc, "the location beside the question");
+      assert.strictEqual((await c.text(loc)).trim(), "Australia");
+      assert.strictEqual(await c.page.getAttribute(loc, "title"), "Searched from Australia");
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-question="retail-media-14"] [data-vis-location]').count(), 0, "a question with no location shows none");
+      await c.visible('#funnel-vis [data-vis-question="retail-media-11"]', "question 11 is listed");
+      // CKCDBkJY9oNbjTh4ak6T: an evaluation question with no run yet is listed, not checked, and leaves the counts alone.
+      assert.strictEqual((await c.text(visCell("retail-media-14", "ph"))).trim(), "Not checked", "not checked yet on any surface");
+      assert.strictEqual(await c.page.locator('#funnel-vis-grid [col-id="v-criteo"], #funnel-vis [data-vis-bar="criteo"], #funnel-vis [data-vis-card-row] [data-vis-colour="criteo"]').count(), 0, "Criteo has no column, bar or place on a card");
+      await c.click("#funnel-vis-add", "Add question");
+      await c.visible("#funnel-vis-form", "the question form");
+      assert.strictEqual((await c.text('label[for="funnel-vis-form-industry"] span')).trim(), "Industry or topic");
+      assert.strictEqual(await c.page.inputValue("#funnel-vis-form-location"), "", "a new question starts with no location");
+      await c.page.selectOption("#funnel-vis-form-industry", "retail-media");
+      await c.page.fill("#funnel-vis-form-text", "onQ CMS alternatives for retail media");
+      await c.page.fill("#funnel-vis-form-location", "Australia");
+      await c.click("#funnel-vis-form-save", "Save");
+      const locQ = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "onQ CMS alternatives for retail media"), "the located question's write", 5000);
+      assert.strictEqual(locQ.data.location, "Australia");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // goHunyb85omM2rNY1m70: the top performers in AI answers are tracked beside the fixed competitors, marked "From
+    // data"; one that dropped out is named on a quieter line; the target to beat gives the leaders, both shares and the
+    // gap; an excluded vendor (Criteo, a retailer's own network) is in none of them; the work list says what each
+    // ticket is aimed at.
+    name: "Conversion Funnel: Search & AI visibility - top performers added from the data, one dropped out, the target to beat and what the work is aimed at",
+    seed: () => {
+      const ds = (runDate, n, otherVendors, named = false) => [`${runDate}_google-ai-overview_retail-digital-signage-0${n}`, { runDate, surface: "google-ai-overview", questionId: `retail-digital-signage-0${n}`, industry: "retail-digital-signage", siteRank: null, named, cited: false, otherVendors, citedSources: [] }];
+      const s = seed({
+        visibilityQuestions: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`retail-digital-signage-0${n}`, { industry: "retail-digital-signage", text: `Signage question ${n}`, active: true, order: n }])),
+        visibilityChecks: Object.fromEntries([
+          ...[1, 2, 3, 4, 5].map((n) => ds("2026-12-01", n, n < 3 ? ["Old Co", "Criteo"] : [])),
+          ...["2026-12-08", "2026-12-15"].flatMap((d) => [ds(d, 1, ["OptiSigns", "ScreenCloud", "Yodeck", "Walmart Connect"]), ds(d, 2, ["ScreenCloud", "Walmart Connect", "V1"]), ds(d, 3, ["Yodeck", "OptiSigns", "ScreenCloud", "V2"]), ds(d, 4, ["OptiSigns", "Criteo", "V1", "V2"]), ds(d, 5, ["V1", "V2"], true)]),
+        ]),
+      });
+      s.docs.backlogItems.aim = { projectId: PID, title: "Search & AI: retail signage page", desc: "Aimed at: OptiSigns · retail-digital-signage-01", type: "feature", category: "Website", status: "backlog", createdAt: t(T0 + 20), updatedAt: t(T0 + 20) };
+      s.user = { email: "admin@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
+      const h = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
+      await c.visible(h, "the head-to-head");
+      const legend = await c.page.$$eval(`${h} [data-vis-vendor-line]`, (els) => els.map((e) => `${e.querySelector("button span").textContent}${e.querySelector("[data-vis-from-data]") ? "*" : ""}`));
+      assert.deepStrictEqual(legend, ["Personalisation Hub", "Broadsign", "onQ Digital", "Fusion Signage", "Engagis", "OptiSigns*", "ScreenCloud*", "V1*", "V2*", "Yodeck*"], "the added vendors are marked, the fixed ones are not; no Criteo or Walmart Connect");
+      const looks = await c.page.$$eval(`${h} [data-vis-line]`, (els) => els.map((e) => getComputedStyle(e).color));
+      assert.deepStrictEqual([looks.length, new Set(looks).size], [10, 10], "every vendor has its own colour, the added ones too");
+      assert.strictEqual((await c.text(`${h} [data-vis-dropped-vendor="oldco"]`)).trim(), "Old Co (1 Dec 2026)");
+      assert.match(await c.page.getAttribute(`${h} [data-vis-dropped-vendor="oldco"]`, "title"), /^1 Dec 2026: 2 of 5; 8 Dec 2026: 0 of 5/, "its history is kept");
+      const card = '#funnel-vis [data-vis-tab="retail-digital-signage"]';
+      const line = (k) => c.text(`${card} [data-vis-card-row="${k}"]`).then((x) => x.replace(/\s+/g, " ").trim());
+      assert.deepStrictEqual([await line("ph"), await line("leader"), (await c.text(`${card} [data-vis-card-gap]`)).trim()], ["Personalisation Hub 13.3% 2 of 15", "OptiSigns and 3 more 40% 6 of 15", "26.7 pts behind"]);
+      assert.match(await c.page.getAttribute(card, "title"), /^OptiSigns, ScreenCloud, V1 and V2: 6 of 15 AI answers\. 3 runs/);
+      await unfold(c, "vis-work");
+      await c.visible('#funnel-vis [data-vis-work-item="aim"]', "the work ticket");
+      assert.strictEqual((await c.text('#funnel-vis [data-vis-work-item="aim"] [data-vis-work-aimed]')).trim(), "OptiSigns: Signage question 1");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS: in each tab the group's scorecard (latest share with the change against
+    // the baseline and the previous run, and the questions not checked yet), its search and AI work (tickets titled
+    // "Search & AI:" or "SEO" naming it or no area, read by an admin) and their live dates as markers on its trend chart,
+    // and "Baseline only" on a group with one run.
+    name: "Conversion Funnel: Search & AI visibility - scorecard against baseline, work status with live dates on the trend, baseline only",
+    seed: () => withWork({ ...seed({
+      visibilityQuestions: {
+        "retail-media-02": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 2 },
+        "retail-media-04": { industry: "retail-media", text: "White label retail media platform for in-store screens", active: true, order: 4 },
+        "grocery-01": { industry: "grocery", text: "Do we need new screens?", active: true, order: 1 },
+        "omnichannel-personalisation-01": { industry: "omnichannel-personalisation", text: "Omnichannel personalization platform for retail", active: true, order: 1 },
+        "omnichannel-personalisation-04": { industry: "omnichannel-personalisation", text: "Software to connect online and in-store customer experience", active: true, order: 4 },
+      },
+      visibilityChecks: {
+        "2026-12-12_google-ai-overview_retail-media-02": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "Criteo"], citedSources: [] },
+        "2026-12-12_google-ai-overview_retail-media-04": { runDate: "2026-12-12", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: [], citedSources: [] },
+        "2026-12-12_web-search_retail-media-02": { runDate: "2026-12-12", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-12_web-search_retail-media-04": { runDate: "2026-12-12", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-02": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign", "Criteo"], citedSources: [] },
+        "2026-12-13_google-ai-overview_retail-media-04": { runDate: "2026-12-13", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: true, cited: true, otherVendors: [], citedSources: [] },
+        "2026-12-13_web-search_retail-media-02": { runDate: "2026-12-13", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_google-ai-overview_retail-media-02": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "retail-media-02", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Criteo"], citedSources: [] },
+        "2026-12-15_google-ai-overview_retail-media-04": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "retail-media-04", industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign"], citedSources: [] },
+        "2026-12-15_web-search_retail-media-02": { runDate: "2026-12-15", surface: "web-search", questionId: "retail-media-02", industry: "retail-media", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_web-search_retail-media-04": { runDate: "2026-12-15", surface: "web-search", questionId: "retail-media-04", industry: "retail-media", siteRank: 4, named: null, cited: null, otherVendors: [], citedSources: [] },
+        "2026-12-15_google-ai-overview_omnichannel-personalisation-01": { runDate: "2026-12-15", surface: "google-ai-overview", questionId: "omnichannel-personalisation-01", industry: "omnichannel-personalisation", siteRank: null, named: false, cited: false, otherVendors: ["VendorT"], citedSources: [] },
+        "2026-12-15_web-search_omnichannel-personalisation-01": { runDate: "2026-12-15", surface: "web-search", questionId: "omnichannel-personalisation-01", industry: "omnichannel-personalisation", siteRank: "none", named: null, cited: null, otherVendors: [], citedSources: [] },
+      },
+    }), user: { email: "admin@ph.example", role: "admin" } }),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await unfold(c, "vis-scorecard", "vis-surfaces", "vis-work");
+      await c.visible('#funnel-vis [data-vis-tile="retail-media"]', "the Retail media scorecard");
+      const tile = (slug, m, col) => c.text(`#funnel-vis [data-vis-tile="${slug}"] [data-vis-tile-metric="${m}"] ${col}`).then((t) => t.trim());
+      // Retail media, Named: 50% at the 12 Dec baseline and on 13 Dec, 0% on 15 Dec.
+      assert.strictEqual(await tile("retail-media", "named", ".vis-tile-share"), "0%");
+      assert.strictEqual(await tile("retail-media", "named", ".vis-tile-of"), "0 of 2");
+      assert.match(await tile("retail-media", "named", '[data-vis-vs="baseline"]'), /−50\.0 pts/);
+      assert.match(await tile("retail-media", "named", '[data-vis-vs="previous"]'), /−50\.0 pts/);
+      assert.ok(await c.page.$eval('#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="named"] [data-vis-vs="baseline"]', (el) => el.classList.contains("down")), "coloured down");
+      assert.match(await tile("retail-media", "cited", '[data-vis-vs="baseline"]'), /−50\.0 pts/);
+      // In top 10: 0 of 2 at the baseline, 1 of 2 on 15 Dec.
+      assert.strictEqual(await tile("retail-media", "ranked", ".vis-tile-share"), "50%");
+      assert.ok(await c.page.$eval('#funnel-vis [data-vis-tile="retail-media"] [data-vis-tile-metric="ranked"] [data-vis-vs="baseline"]', (el) => el.classList.contains("up")), "coloured up");
+      // Work status for Retail media: tickets naming it, live first with the day it went live; an archived ticket that
+      // never went live is left out, and one naming only signage and connected wording is on another tab.
+      await c.visible("#funnel-vis [data-vis-work-item]", "the work list");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), ["sw1", "sw3"]);
+      const work = (id, k) => c.text(`#funnel-vis [data-vis-work-item="${id}"] [data-vis-work-${k}]`).then((t) => t.trim());
+      assert.deepStrictEqual([await work("sw1", "column"), await work("sw1", "live")], ["Deployed", "14 Dec 2026"]);
+      assert.deepStrictEqual([await work("sw3", "column"), await work("sw3", "live")], ["Approved", "–"]);
+      assert.strictEqual(await c.page.getAttribute('#funnel-vis [data-vis-work-item="sw1"] a', "href"), "#item-sw1");
+      // The live date is a marker on Retail media's trend, after the 13 Dec run and before the 15 Dec one.
+      const trend = '#funnel-vis [data-vis-trend="retail-media"]';
+      assert.deepStrictEqual(await c.page.$$eval(`${trend} [data-vis-mark]`, (els) => els.map((e) => e.dataset.visMark)), ["2026-12-14"]);
+      assert.match(await c.page.$eval(`${trend} [data-vis-mark]`, (el) => el.title), /Went live 14 Dec 2026: SEO: one target search per retail media/);
+      assert.strictEqual(await c.page.getAttribute(`${trend} [data-vis-baseline]`, "data-vis-baseline"), "2026-12-12", "the baseline marked");
+      const xOf = (sel) => c.page.$eval(sel, (el) => parseFloat(el.style.left));
+      const [x13, x14, x15] = [await xOf(`${trend} .vis-dot[data-line="named"][data-vis-run="2026-12-13"]`), await xOf(`${trend} [data-vis-mark]`), await xOf(`${trend} .vis-dot[data-line="named"][data-vis-run="2026-12-15"]`)];
+      assert.ok(x13 < x14 && x14 < x15, "on a time axis");
+      assert.strictEqual(await c.page.locator(`${trend} [data-vis-baseline-only]`).count(), 0);
+      // Retail media's PH and Broadsign lines across the 12, 13 and 15 Dec runs; Criteo only in the Also named line.
+      assert.deepStrictEqual(await c.page.$$eval('#funnel-vis [data-vis-h2h="retail-media"] .vis-dot[data-line="broadsign"]', (els) => els.map((e) => e.dataset.visRun)), ["2026-12-12", "2026-12-13", "2026-12-15"]);
+      assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-h2h="retail-media"] [data-line="criteo"]').count(), 0);
+      assert.match((await c.text('#funnel-vis [data-vis-detail="retail-media"] [data-vis-also="criteo"]')).replace(/\s+/g, " "), /Also named: Criteo 1 of 2 Google AI Overview · 0 of 2 Web search/);
+      // Omni-channel personalisation at its baseline: no change yet, one run, one question not checked.
+      await c.click('#funnel-vis [data-vis-tab="omnichannel-personalisation"]', "the Omni-channel personalisation tab");
+      await c.visible('#funnel-vis [data-vis-tile="omnichannel-personalisation"]', "its scorecard");
+      assert.strictEqual(await tile("omnichannel-personalisation", "named", '[data-vis-vs="baseline"]'), "Baseline");
+      assert.strictEqual(await tile("omnichannel-personalisation", "named", '[data-vis-vs="previous"]'), "–");
+      // The number never checked goes to those questions, whatever their category.
+      assert.strictEqual((await c.text("#funnel-vis [data-vis-unchecked]")).trim(), "1 question never checked");
+      await c.click("#funnel-vis [data-vis-unchecked]", "the never checked count");
+      await until(async () => (await visRows(c)) === "omnichannel-personalisation-04", "just the question never checked", 5000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.id), "funnel-vis-questions", "the questions take focus");
+      const op = '#funnel-vis [data-vis-trend="omnichannel-personalisation"]';
+      assert.strictEqual((await c.text(`${op} [data-vis-baseline-only]`)).trim(), "Baseline only");
+      assert.strictEqual(await c.page.locator(`${op} .vis-dot[data-line="named"]`).count(), 1);
+      assert.strictEqual(await c.page.locator(`${op} [data-vis-mark]`).count(), 0, "no work names it");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), [], "no work names Omni-channel personalisation");
+      // Digital signage for retail: the ticket naming signage.
+      await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
+      await c.visible('#funnel-vis [data-vis-work-item="sw2"]', "its work");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // VKGPBGfTuJgegLosCpiE: "Did last week's fixes work" (before, after and the verdict of every question a live fix
+    // targets, whatever the ticket's title), an AI answer that did not show, the gap that widened under Needs attention,
+    // the ticket's target questions in Edit item, and the Answer Engine fixes row of the Scheduled panel.
+    name: "Answer Engine fixes: did last week's fixes work, Not shown, the widened gap in Needs attention, target questions in Edit item, the Scheduled panel row",
+    seed: () => {
+      const q = (n) => `retail-media-0${n}`;
+      const ai = (runDate, n, more) => [`${runDate}_google-ai-overview_${q(n)}`, { runDate, surface: "google-ai-overview", questionId: q(n), industry: "retail-media", siteRank: null, named: false, cited: false, otherVendors: ["Broadsign"], citedSources: [], ...more }];
+      const web = (runDate, n, siteRank) => [`${runDate}_web-search_${q(n)}`, { runDate, surface: "web-search", questionId: q(n), industry: "retail-media", siteRank, named: null, cited: null, otherVendors: [], citedSources: [] }];
+      const s = seed({
+        visibilityQuestions: Object.fromEntries([1, 2, 3, 4].map((n) => [q(n), { industry: "retail-media", text: `Media question ${n}`, active: true, order: n }])),
+        visibilityChecks: Object.fromEntries([
+          ai("2026-12-15", 1), web("2026-12-15", 1, "none"), ai("2026-12-15", 2),
+          ai("2026-12-23", 1, { named: true, cited: true }), web("2026-12-23", 1, 5), ai("2026-12-23", 2),
+          ai("2026-12-28", 1, { named: true, cited: true }), web("2026-12-28", 1, 3), ai("2026-12-28", 2), ai("2026-12-28", 3, { named: null, cited: null, otherVendors: [], state: "not-shown" }),
+        ]),
+      });
+      s.docs.backlogItems.live = { projectId: PID, title: "Alternatives pages", desc: "x", type: "feature", category: "PH Website", status: "published-live", mergedAt: t(Date.parse("2026-12-16T02:00:00Z")), targetQuestionIds: [q(1), q(2)], createdAt: t(T0 + 20), updatedAt: t(T0 + 20) };
+      s.docs.backlogItems.aef = { projectId: PID, title: "Answer Engine fixes: week of 28 Dec 2026", desc: "## Outcome\nFixes.", type: "feature", category: "PH Website", status: "backlog", scheduleSeriesId: "answer-engine-fixes", targetQuestionIds: [q(3)], scheduledBuildAt: t(SCHEDULE_AT), createdAt: t(T0 + 21), updatedAt: t(T0 + 21) };
+      // A weekly ticket on question 2 again, live while its first fix waited: one chain, counted from the first. And a PH
+      // Website ticket that names its question in an "Aimed at:" line only.
+      s.docs.backlogItems.again = { projectId: PID, title: "Answer Engine fixes: week of 23 Dec 2026", desc: "x", type: "feature", category: "PH Website", status: "published-live", scheduleSeriesId: "answer-engine-fixes", mergedAt: t(Date.parse("2026-12-24T02:00:00Z")), targetQuestionIds: [q(2)], createdAt: t(T0 + 22), updatedAt: t(T0 + 22) };
+      s.docs.backlogItems.line = { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Aimed at: Broadsign · retail-media-04", type: "feature", category: "PH Website", status: "ready-for-testing", createdAt: t(T0 + 23), updatedAt: t(T0 + 23) };
+      const at = Date.now() - 3600000;
+      s.docs.scheduleSeries = {
+        "answer-engine-fixes": { projectId: PID, kind: "answer-engine-fixes", follows: "weekly-visibility", name: "Answer Engine fixes", description: "After each weekly check.", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false, nextItemId: "aef", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] },
+        "weekly-visibility": { projectId: "elsewhere", kind: "visibility", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, updatedAt: t(T0), syncedAt: t(T0), runs: [],
+          gapAlerts: { at: t(at), groups: [{ slug: "retail-digital-signage", title: "Digital signage for retail: the gap to Engagis widened", line: "40 pts behind in this check, 20 pts behind in the check before (5 questions answered in both). Questions lost: retail-digital-signage-01", lost: ["retail-digital-signage-01"], runDate: "2026-12-28" }] } },
+      };
+      s.user = { email: "admin@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const st = await import("../../public/js/schedule-time.js");
+      const shot = async (name) => { if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/${name}-${c.width}.png` }); };
+      const squash = async (sel) => (await c.text(sel)).replace(/\s+/g, " ").trim();
+      await c.boardReady();
+      c.at("the Scheduled panel row");
+      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
+      const row = '.sched-row[data-row-id="answer-engine-fixes"]';
+      await c.visible(row, "the Answer Engine fixes row");
+      const text = await squash(row);
+      assert.match(text, /After each weekly check, 9:00 am/); assert.ok(text.includes(st.formatSydney(SCHEDULE_AT)), text);
+      assert.strictEqual(await c.page.locator('.sched-row[data-row-id="aef"]').count(), 0, "its ticket has no second row");
+      await c.click(`${row} .sched-menu-btn`, "its menu");
+      await c.click(`${row} [data-act="edit"]`, "Edit time");
+      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "one setting");
+      await c.page.fill("#dialog-field-0", "10:30");
+      await shot("fixes-edit");
+      await c.click("#dialog-ok", "Save");
+      const w = (await c.waitWrites(1)).find((x) => x.path === "scheduleSeries/answer-engine-fixes");
+      assert.deepStrictEqual(w.data.frequency, { every: 1, weekday: "monday", time: "10:30" });
+      await c.waitText(row, "After each weekly check, 10:30 am");
+      await shot("fixes-panel");
+
+      c.at("target questions in Edit item");
+      await c.click(`${row} .sched-name`, "the upcoming ticket");
+      await c.visible("#ei-targets-input", "Target questions");
+      assert.strictEqual(await c.page.inputValue("#ei-targets-input"), "retail-media-03");
+      await c.page.fill("#ei-targets-input", "retail-media-03, retail-media-99");
+      await c.click("#ei-save", "Save changes");
+      await c.waitText("#ei-targets-error", "No visibility question has the id retail-media-99.");
+      await shot("fixes-edit-item");
+      await c.page.fill("#ei-targets-input", "retail-media-03 retail-media-04");
+      assert.ok(await c.page.locator("#ei-targets-error").isHidden(), "the message goes once it is edited");
+      await c.click("#ei-save", "Save changes");
+      const saved = await until(async () => (await c.writes()).find((x) => x.path === "backlogItems/aef" && x.data && x.data.targetQuestionIds), "the target questions' write", 5000);
+      assert.deepStrictEqual(saved.data.targetQuestionIds, ["retail-media-03", "retail-media-04"]);
+      assert.ok(!("desc" in saved.data) && !("title" in saved.data), "nothing else is written");
+      await c.click("#sched-close", "close the panel");
+
+      c.at("the widened gap in Needs attention");
+      await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
+      const na = '#needs-attention .needs-attention-row[data-kind="visibility"]';
+      await c.visible(na, "the widened gap");
+      assert.match(await squash(na), /Digital signage for retail: the gap to Engagis widened.*40 pts behind in this check, 20 pts behind in the check before \(5 questions answered in both\)\. Questions lost: retail-digital-signage-01/);
+      await shot("fixes-attention");
+      await c.click(`${na} .needs-attention-action`, "Open");
+      await c.visible("#funnel-page", "the Conversion Funnel page");
+      await until(async () => (await c.page.getAttribute('#funnel-vis [data-vis-tab="retail-digital-signage"]', "aria-selected")) === "true", "that group's tab", 8000);
+      assert.strictEqual(await squash('#funnel-vis [data-vis-fixes="retail-digital-signage"] [data-vis-fixes-state]'), "No fix has gone live yet");
+
+      c.at("did last week's fixes work");
+      await c.click('#funnel-vis [data-vis-tab="retail-media"]', "the Retail media tab");
+      const fixes = '#funnel-vis [data-vis-fixes="retail-media"]';
+      await c.visible(`${fixes} [data-vis-fixed]`, "the questions fixed");
+      assert.match(await squash(`${fixes} h4`), /Did last week's fixes work/);
+      assert.deepStrictEqual(await c.page.$$eval(`${fixes} [data-vis-fixed]`, (els) => els.map((e) => [e.dataset.visFixed, e.dataset.visVerdict])), [["retail-media-02", "another-approach"], ["retail-media-01", "better"]]);
+      const cell = (id, k) => squash(`${fixes} [data-vis-fixed="${id}"] [data-vis-fixed-${k}]`);
+      assert.strictEqual(await cell("retail-media-01", "before"), "Not in top 10, not named, not cited, leader Broadsign 15 Dec 2026");
+      assert.strictEqual(await cell("retail-media-01", "after"), "#5, named, cited, leader Broadsign 23 Dec 2026 Latest: #3, named, cited, leader Broadsign 28 Dec 2026");
+      assert.strictEqual(await cell("retail-media-02", "verdict"), "Needs another approach");
+      assert.strictEqual(await cell("retail-media-02", "again"), "Again: Answer Engine fixes: week of 23 Dec 2026 Live 24 Dec 2026");
+      assert.strictEqual(await c.page.locator(`${fixes} [data-vis-fixed-again]`).count(), 1, "only the question fixed twice");
+      if (process.env.SHOTS) await c.page.locator(fixes).screenshot({ path: `${process.env.SHOTS}/fixes-visibility-${c.width}.png` });
+      await c.click(`${fixes} [data-vis-fixed="retail-media-02"] [data-vis-open]`, "a question");
+      await c.waitText("#vis-drawer-title", "Media question 2");
+      await c.click("#vis-drawer-close", "close it");
+      await unfold(c, "vis-work");
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-work-item]", (els) => els.map((e) => e.dataset.visWorkItem)), ["again", "live", "line", "aef"], "a ticket with target questions, or an \"Aimed at:\" line, is search and AI work whatever its title");
+
+      c.at("an answer that did not show");
+      await c.visible('#funnel-vis-grid [data-vis-question="retail-media-03"]', "the question grid");
+      const states = () => c.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('#funnel-vis-grid [data-vis-ph]')].map((e) => { const r = e.closest(".ag-row"), id = r.getAttribute("row-id"); return [id, `${e.dataset.visPh}: ${e.textContent}`]; })));
+      const got = await states();
+      assert.deepStrictEqual([got["retail-media-03"], got["retail-media-04"]], ["not-shown: Not shown", "unchecked: Not checked"]);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+    },
+  },
+  {
+    // suRWbzW1CX0TSvHMNDr3 + Rl7ZQICSrSg80xLmTeLv: Promote › License Manager, one row per buyer AWS account. Each
+    // account appears once, with its licences (AWS License Manager) and agreements (AWS Marketplace, ended ones too)
+    // in a dropdown; a summary of trials and paid accounts filters the table; PH's own account is marked, last, and can
+    // be hidden; editors name an account's company and link it to a TAM company; the review queue links accounts.
+    name: "Promote: License Manager - one row per AWS account, dropdown with licences and agreements, summary filters, company name, review queue, sync",
     seed: () => seed({
       prospects: {
         "acme-united-kingdom": { name: "Acme Retail", country: "United Kingdom", website: "https://acme-retail.example", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], status: "converted", leadId: "prospect-acme-united-kingdom", createdAt: t(T0), updatedAt: t(T0) },
@@ -4006,37 +6235,165 @@ const scenarios = [
       licences: {
         "agmt-acme": { agreementId: "agmt-acme", awsAccountId: "123456789012", status: "ACTIVE", contactsRaw: JSON.stringify({ agreementContacts: [{ name: "Ann Smith", emailAddress: "ann@acme-retail.example", companyName: "Acme Retail", country: "United Kingdom" }] }) },
         "agmt-globex": { agreementId: "agmt-globex", awsAccountId: "210987654321", status: "ACTIVE", contactsRaw: JSON.stringify({ agreementContacts: [{ name: "Gus", emailAddress: "gus@gmail.com", companyName: "Globex", country: "Australia" }] }) },
+        // The live case: two agreements for one account, and its Trial and Paid licences naming neither.
+        "agmt-270-new": { agreementId: "agmt-270-new", awsAccountId: "270431303334", status: "ACTIVE", startTime: "2026-11-01T00:00:00Z" },
+        "agmt-270-old": { agreementId: "agmt-270-old", awsAccountId: "270431303334", status: "REPLACED", startTime: "2026-10-01T00:00:00Z", endTime: "2026-11-01T00:00:00Z" },
+        // PH's own test purchases.
+        "agmt-own-1": { agreementId: "agmt-own-1", awsAccountId: "817173160653", status: "ACTIVE" },
+        "agmt-own-2": { agreementId: "agmt-own-2", awsAccountId: "817173160653", status: "CANCELLED" },
+        // An account with an agreement and no licence: hidden until Show all accounts.
+        "agmt-444": { agreementId: "agmt-444", awsAccountId: "444455556666", status: "ENDED" },
       },
-      consoleConfig: { licenceSync: { lastSyncAt: t(T0), count: 2, contactErrors: 0 } },
+      licenceTerms: {
+        "l-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-trial", licenceName: "PH Free Trial", productName: "Personalisation Hub", productSku: "prod-1", recipientAccountId: "123456789012", status: "AVAILABLE", licenceType: "Trial", licenceTypeSource: "metadata LicenseType", validityBegin: new Date(Date.now() - 27 * 86400000).toISOString(), validityEnd: LICENCE_TRIAL_END, entitlements: [{ name: "Users", value: "10", unit: "Count", maxCount: 10 }], issuer: "Personalisation Hub Ltd", homeRegion: "us-east-1", version: "2", versions: [{ version: "1" }, { version: "2" }] },
+        "l-paid": { licenceArn: "arn:aws:license-manager::817173160653:license:l-paid", licenceName: "PH", productName: "Personalisation Hub", productSku: "prod-1", recipientAccountId: "123456789012", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [{ name: "Users", value: "200", unit: "Count", maxCount: 200 }], issuer: "Personalisation Hub Ltd", homeRegion: "us-east-1", version: "1" },
+        "l-globex": { licenceArn: "arn:aws:license-manager::817173160653:license:l-globex", licenceName: "PH Free Trial", recipientAccountId: "210987654321", status: "AVAILABLE", licenceType: "Trial", validityEnd: new Date(Date.now() + 40 * 86400000).toISOString(), entitlements: [] },
+        "l-270-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-270-trial", licenceName: "PH Free Trial 270", recipientAccountId: "270431303334", status: "AVAILABLE", licenceType: "Trial", validityEnd: new Date(Date.now() + 40 * 86400000).toISOString(), entitlements: [] },
+        "l-270-paid": { licenceArn: "arn:aws:license-manager::817173160653:license:l-270-paid", licenceName: "PH 270", recipientAccountId: "270431303334", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [] },
+        "l-own": { licenceArn: "arn:aws:license-manager::817173160653:license:l-own", licenceName: "PH", recipientAccountId: "817173160653", status: "AVAILABLE", licenceType: "Paid", validityEnd: "2027-12-01T00:00:00Z", entitlements: [] },
+      },
+      consoleConfig: { licenceSync: { lastSyncAt: t(T0), count: 7, contactErrors: 0, termsLastSyncAt: t(T0 - 1000), termsLastErrorAt: t(T0), termsLastError: "AccessDeniedException: not authorised to perform license-manager:ListLicenses" } },
     }),
     async run(c) {
+      const awsCalls = [];
+      c.page.on("request", (r) => { if (/amazonaws\.com|license-manager/i.test(new URL(r.url()).host)) awsCalls.push(r.url()); });
       await c.boardReady();
       await openFromNav(c, "promote", "promote-licences-btn", "licences-page");
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/license-manager", "the page has its own URL");
       const order = await c.page.evaluate(() => document.getElementById("promote-funnel-btn").nextElementSibling === document.getElementById("promote-licences-btn"));
       assert.ok(order, "License Manager sits directly below the Conversion Funnel");
-      await until(async () => (await c.page.locator("#licences-grid .ag-row").count()) === 3, "two licences and one won lead awaiting an agreement", 8000);
-      const acme = c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="agmt-acme"]');
-      const acmeText = await acme.innerText();
-      for (const want of ["Acme Retail", "Ann Smith", "United Kingdom", "123456789012", "Linked", "Ready for onboarding"]) assert.ok(acmeText.includes(want), `the licence shows ${want}: ${acmeText}`);
-      assert.ok((await c.text("#licences-count")).includes("1 linked"), "the count line says how many are linked");
-      assert.ok((await c.text("#licences-count")).includes("1 to review"), "and how many wait for review");
-      const awaiting = await c.page.locator('#licences-grid .ag-center-cols-container .ag-row[row-id="lead:prospect-hooli"]').innerText();
-      assert.ok(awaiting.includes("Awaiting agreement"), "a won lead without an agreement is listed");
-      assert.ok((await c.page.getAttribute("#licences-info", "title")).length > 20, "help is an info tooltip");
+      const ROWS = "#licences-grid .ag-center-cols-container .ag-row";
+      const rowIds = () => c.page.$$eval(ROWS, (els) => els.map((e) => e.getAttribute("row-id")));
+      const row = (acct) => c.page.locator(`${ROWS}[row-id="acct:${acct}"]`);
+      await until(async () => (await rowIds()).length === 4, "four AWS accounts with a licence", 8000);
+      let ids = await rowIds();
+      assert.strictEqual(new Set(ids).size, ids.length, "each AWS account appears once");
+      assert.deepStrictEqual(ids.slice().sort(), ["acct:123456789012", "acct:210987654321", "acct:270431303334", "acct:817173160653"], `accounts with a licence, by default: ${ids}`);
+      assert.strictEqual(ids[ids.length - 1], "acct:817173160653", "PH's own account sorts last");
+      assert.ok((await row("817173160653").innerText()).includes("PH (own account)"), "and is marked as ours");
+      const acmeText = await row("123456789012").innerText();
+      for (const want of ["Acme Retail", "123456789012", "Trial + Paid", "Acme Retail · United Kingdom", "Ready for onboarding"]) assert.ok(acmeText.includes(want), `the account shows ${want}: ${acmeText}`);
+      const r270 = await row("270431303334").innerText();
+      assert.ok(r270.includes("Trial + Paid"), `270431303334 is one row with Trial + Paid: ${r270}`);
+      const gridText = await c.text("#licences-grid");
+      assert.ok(!gridText.includes("No agreement matched") && !gridText.includes("No licence\n"), "no licence row of its own, no repeated No licence");
+      // Trial ends in the viewer's local time (never UTC), amber within 7 days.
+      const localEnd = await c.page.evaluate((iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }), LICENCE_TRIAL_END);
+      const trialEnd = row("123456789012").locator(".licences-trial-end");
+      assert.strictEqual((await trialEnd.innerText()).trim(), localEnd, "the trial's end date, local");
+      assert.strictEqual(await trialEnd.getAttribute("data-tone"), "warn", "amber: it ends within 7 days");
+      // A failed License Manager read is said at the top, with AWS's reason.
+      await c.visible("#licences-alert", "the License Manager failure shows at the top");
+      assert.ok((await c.text("#licences-alert")).includes("AccessDeniedException: not authorised"), "with AWS's reason");
+
+      // The summary, per AWS account, PH's own left out; pressing a figure filters the table.
+      const fig = (k) => c.page.locator(`#licences-summary [data-figure="${k}"] .licences-figure-value`).innerText();
+      assert.deepStrictEqual([await fig("trialOnly"), await fig("paid"), await fig("licences"), await fig("endingSoon")], ["1", "2", "5", "1"], "trial only, paid, licences, trials ending in 14 days");
+      await c.click('#licences-summary [data-figure="paid"]', "show the paid accounts");
+      await until(async () => (await rowIds()).length === 2, "the paid accounts only", 5000);
+      assert.deepStrictEqual((await rowIds()).sort(), ["acct:123456789012", "acct:270431303334"]);
+      assert.strictEqual(await c.page.getAttribute('#licences-summary [data-figure="paid"]', "aria-pressed"), "true");
+      await c.click('#licences-summary [data-figure="trialOnly"]', "show the trial-only accounts");
+      await until(async () => JSON.stringify(await rowIds()) === JSON.stringify(["acct:210987654321"]), "the trial-only account", 5000);
+      await c.click('#licences-summary [data-figure="trialOnly"]', "press it again to show every account");
+      await until(async () => (await rowIds()).length === 4, "back to every account with a licence", 5000);
+      // Hide PH's own account; Show all accounts adds an account with no licence and the won lead awaiting an agreement.
+      await c.click("#licences-hide-own", "hide PH's own account");
+      await until(async () => !(await rowIds()).includes("acct:817173160653"), "PH's own account is hidden", 5000);
+      await c.click("#licences-hide-own", "show it again");
+      await c.click("#licences-show-all", "show all accounts");
+      await until(async () => (await rowIds()).includes("acct:444455556666"), "an account with no licence", 5000);
+      assert.ok((await rowIds()).includes("lead:prospect-hooli"), "a won lead awaiting an agreement");
+      assert.ok((await row("444455556666").innerText()).includes("No active licence"));
+      await c.click("#licences-show-all", "back to accounts with a licence");
+      await until(async () => (await rowIds()).length === 4, "four again", 5000);
+
+      // The dropdown: the account's licences and its agreements, the replaced one included.
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="expand"]`, "open 270431303334's dropdown");
+      const detail = '#licences-grid [row-id="detail:acct:270431303334"]';
+      await c.visible(detail, "the dropdown opens under the row");
+      const detailText = await c.text(detail);
+      for (const want of ["Trial licence", "Paid licence", "agmt-270-new", "agmt-270-old", "Replaced", "Active"]) assert.ok(detailText.includes(want), `the dropdown shows ${want}: ${detailText}`);
+      assert.strictEqual(await c.page.getAttribute(`${ROWS}[row-id="acct:270431303334"] [data-act="expand"]`, "aria-expanded"), "true");
+      await c.click(`${ROWS}[row-id="acct:123456789012"] [data-act="expand"]`, "open Acme's dropdown");
+      await c.click('#licences-grid [row-id="detail:acct:123456789012"] [data-terms="l-trial"]', "view the trial licence terms");
+      await c.visible("#licences-terms", "the licence terms panel opens");
+      const termsText = await c.text("#licences-terms");
+      for (const want of ["Trial licence", "PH Free Trial", "Users: 10 Count (max 10)", "us-east-1", "Personalisation Hub Ltd", "2 versions"]) assert.ok(termsText.includes(want), `the terms show ${want}: ${termsText}`);
+      assert.strictEqual(await c.page.locator("#licences-terms input, #licences-terms select, #licences-terms textarea, #licences-terms [contenteditable]").count(), 0, "nothing in the terms can be edited");
+      await c.click("#licences-terms-close", "close the licence terms");
+      await until(async () => c.page.locator("#licences-terms").isHidden(), "the panel closes", 3000);
+      // No control anywhere on the page changes a licence term or an agreement.
+      const controls = await c.page.$$eval("#licences-page button, #licences-page a[href], #licences-page select, #licences-page input", (els) => els.map((e) => (e.textContent + " " + (e.getAttribute("aria-label") || "")).trim()));
+      assert.ok(!controls.some((t) => /\b(extend|renew|edit|delete|update|create|check ?out|change|cancel|accept)\b/i.test(t)), `no control changes a licence term: ${controls.join(" | ")}`);
+
+      // An editor names the account's company and links it to a TAM company; both go to the account route.
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="name"]`, "name 270431303334's company");
+      const editor = c.page.locator("#licences-grid .licences-name-input");
+      await editor.waitFor({ state: "visible", timeout: 5000 });
+      await editor.fill("Hooli Retail");
+      await editor.press("Enter");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.companyName === "Hooli Retail"), "the name is sent to the server", 5000);
+      assert.deepStrictEqual(c.aceWrites.find((w) => w.path === "/partnerCentral/v1/licences/account").body, { accountId: "270431303334", companyName: "Hooli Retail" });
+      await until(async () => (await row("270431303334").innerText()).includes("Hooli Retail"), "the row shows the name", 5000);
+      await c.page.selectOption("#licences-tam-270431303334", "acme-united-kingdom");
+      await c.click('#licences-grid [row-id="detail:acct:270431303334"] [data-act="link-tam"]', "link the account to a TAM company");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.prospectId === "acme-united-kingdom"), "the link is sent", 5000);
+      await c.click(`${ROWS}[row-id="acct:270431303334"] [data-act="copy"]`, "copy the AWS account ID");
+      await until(async () => (await c.text("#licences-status")).includes("270431303334"), "the ID is copied (or shown to copy)", 3000);
+
+      // The review queue: an account linked by name only waits there; its suggestion links the account.
+      assert.ok(/\d+<\/b> to review/.test(await c.page.innerHTML("#licences-count")), "the count line says how many wait for review");
       await c.click("#licences-tab-review", "open the review queue");
-      await c.visible("#licences-review .licences-review-item", "the partial match waits for review");
-      assert.strictEqual(await c.page.locator("#licences-review .licences-review-item").count(), 1);
+      await c.visible('#licences-review .licences-review-item[data-account="210987654321"]', "Globex waits for review");
       assert.ok((await c.text("#licences-review")).includes("Company name only"), "it says why it wasn't linked");
-      await c.click('#licences-review [data-link="agmt-globex"][data-prospect="globex-australia"]', "link the suggested TAM company");
-      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/link"), "the link is sent to the server", 5000);
-      assert.deepStrictEqual(c.aceWrites.find((w) => w.path === "/partnerCentral/v1/licences/link").body, { agreementId: "agmt-globex", prospectId: "globex-australia" });
+      await c.click('#licences-review [data-link-account="210987654321"][data-prospect="globex-australia"]', "link the suggested TAM company");
+      await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/account" && w.body.accountId === "210987654321"), "the account link is sent", 5000);
+      assert.deepStrictEqual(c.aceWrites.find((w) => w.body.accountId === "210987654321").body, { accountId: "210987654321", prospectId: "globex-australia" });
       await until(async () => (await c.text("#licences-status")).includes("Linked to Globex"), "the page confirms the link", 5000);
+      assert.ok((await c.page.getAttribute("#licences-info", "title")).length > 20, "help is an info tooltip");
       await c.click("#licences-sync-btn", "sync from AWS Marketplace");
       await until(() => c.aceWrites.some((w) => w.path === "/partnerCentral/v1/licences/sync"), "the sync is requested", 5000);
-      await until(async () => (await c.text("#licences-status")).includes("Synced 2 agreements"), "the page says what the sync did", 5000);
+      await until(async () => (await c.text("#licences-status")).includes("Synced 2 agreements and 2 licences from AWS License Manager"), "the page says what the sync did", 5000);
+      assert.deepStrictEqual(awsCalls, [], "nothing goes straight to AWS");
+      assert.ok(c.aceWrites.every((w) => /^\/partnerCentral\/v1\/licences\/(sync|account)$/.test(w.path)), "only Sync and the account route were sent");
       const overflow = await c.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       assert.ok(overflow <= 1, `no sideways page scroll (${overflow}px)`);
+    },
+  },
+  {
+    // uw4mtDdZ1tcQlIKa2XoD + Rl7ZQICSrSg80xLmTeLv: a viewer reads an account's licences and terms, with no Sync,
+    // naming or linking. An ended trial reads "No active licence", its date red, and stays listed.
+    name: "Promote: License Manager - a viewer only reads licence terms",
+    hash: "#promote/license-manager",
+    seed: () => {
+      const s = seed({
+        licences: { "agmt-acme": { agreementId: "agmt-acme", awsAccountId: "123456789012", status: "ACTIVE", manualLink: { prospectId: "acme-united-kingdom" } } },
+        prospects: { "acme-united-kingdom": { name: "Acme Retail", country: "United Kingdom", website: "acme-retail.example", industry: "Grocery", hqCountry: "United Kingdom", markets: ["United Kingdom"], status: "new", leadId: "", createdAt: t(T0), updatedAt: t(T0) } },
+        licenceTerms: { "l-trial": { licenceArn: "arn:aws:license-manager::817173160653:license:l-trial", licenceName: "PH Free Trial", recipientAccountId: "123456789012", status: "EXPIRED", licenceType: "Trial", validityEnd: "2026-01-01T12:00:00Z", entitlements: [] } },
+        awsAccounts: { "123456789012": { accountId: "123456789012", companyName: "Acme Retail Group", updatedBy: "ed@ph.example" } },
+      });
+      s.user = { email: "viewer@ph.example", role: "viewer" };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.visible("#licences-page", "the License Manager opens for a viewer");
+      const sel = '#licences-grid .ag-center-cols-container .ag-row[row-id="acct:123456789012"]';
+      await until(async () => (await c.page.locator(sel).count()) > 0, "the account row", 8000);
+      const text = await c.page.locator(sel).innerText();
+      assert.ok(text.includes("No active licence"), `an ended trial only: ${text}`);
+      assert.ok(text.includes("Acme Retail Group"), "the company name people gave the account");
+      assert.strictEqual(await c.page.locator(sel).locator(".licences-trial-end").getAttribute("data-tone"), "bad", "red: the trial has ended");
+      assert.ok(await c.page.locator("#licences-sync-btn").isHidden(), "no Sync for a viewer");
+      assert.strictEqual(await c.page.locator('#licences-page [data-act="name"]').count(), 0, "no naming for a viewer");
+      await c.click(`${sel} [data-act="expand"]`, "open the dropdown");
+      const detail = '#licences-grid [row-id="detail:acct:123456789012"]';
+      await c.visible(detail, "the dropdown opens");
+      assert.strictEqual(await c.page.locator(`${detail} select, ${detail} .licences-unlink`).count(), 0, "no linking or Unlink for a viewer");
+      await c.click(`${detail} [data-terms="l-trial"]`, "a viewer can read the terms");
+      await c.visible("#licences-terms", "the terms panel opens");
+      assert.ok((await c.text("#licences-terms")).includes("PH Free Trial"));
     },
   },
   {
@@ -4090,11 +6447,15 @@ const scenarios = [
       assert.strictEqual(industryStep, "70", "the Industry page step is GA4's de-duplicated industry-page users, not the per-industry sum");
       await c.click("#dash-panel .dash-panel-open", "Open section");
       await c.visible("#funnel-page", "the panel opens the Conversion Funnel");
-      await c.visible("#funnel-status", "the ingest failure is flagged on the page");
+      // pBLrPIJ6NoXQO5arTg3z: the failure is a red status pill by the title; it opens the detail.
+      await c.visible("#funnel-pill", "the status pill");
+      assert.ok(await c.page.locator("#funnel-pill.funnel-pill-flag").count() === 1, "the pill is red while a source failed");
+      assert.ok((await c.text("#funnel-pill")).includes("Updated"), "the pill says when the data was last updated");
+      await c.page.click("#funnel-pill");
+      await c.visible("#funnel-status", "the ingest failure detail");
       const status = await c.text("#funnel-status");
       assert.ok(status.includes("GA4 didn't update") && status.includes("last good update"), `the failure and the last good update: ${status}`);
-      assert.ok(await c.page.locator("#funnel-status.funnel-status-flag").count() === 1, "the line is styled as a failure");
-      assert.ok((await c.text("#funnel-count")).includes("Updated"), "the count line says when the data was last updated");
+      assert.ok(await c.page.locator("#funnel-status.funnel-status-flag").count() === 1, "the detail is styled as a failure");
     },
   },
   {
@@ -4114,6 +6475,8 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible("#funnel-pill.funnel-pill-flag", "the red status pill");
+      await c.page.click("#funnel-pill");
       await c.visible("#funnel-access", "the fix's values and link show under the failure");
       const status = await c.text("#funnel-status");
       assert.ok(status.includes("123-compute@developer.gserviceaccount.com") && status.includes("473743482") && status.includes("Viewer"), `names the account, property and role: ${status}`);
@@ -5202,6 +7565,100 @@ const scenarios = [
       assert.strictEqual(await c.page.locator(".support-msg-aidan .support-msg-files").count(), 0, "no attachment line");
       assert.strictEqual(new URL(c.page.url()).hash, "#support/aidan/ticket/a1");
       assert.strictEqual(await c.page.locator(".support-aidan-sources, .support-conf").count(), 0, "an answer that isn't from the Help Centre shows no articles or confidence");
+    },
+  },
+  {
+    // cddUB2GQu0NoEXeARD3L: Settings › Integrations › AWS Partner Central › Sandbox / live catalogue switch.
+    // Going live needs LIVE typed exactly (Cancel changes nothing); switching back is a plain confirm.
+    name: "Settings › Integrations › Partner Central: switch the catalogue to live (LIVE typed) and back to Sandbox",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleUsers = { "admin@ph.example": { email: "admin@ph.example", role: "admin", displayName: "Ada Admin" } };
+      return s;
+    },
+    run: async (c) => {
+      const configPosts = () => c.pcAgentCalls.filter((x) => x.path === "/partnerCentral/v1/config");
+      c.at("Sandbox shows the switch to live");
+      await c.visible("#partner-central-catalog", "the catalogue switch");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox");
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch to live (AWS)");
+
+      c.at("cancel leaves Sandbox");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.visible("#dialog-backdrop", "the LIVE confirmation");
+      assert.match(await c.text("#dialog-message"), /real AWS Partner Central/);
+      assert.ok(await c.page.isDisabled("#dialog-ok"), "confirm is disabled before anything is typed");
+      await c.page.fill("#dialog-fields .dialog-field-input", "live");
+      assert.ok(await c.page.isDisabled("#dialog-ok"), "lower-case live does not enable it");
+      await c.page.press("#dialog-fields .dialog-field-input", "Enter");
+      assert.ok(await c.page.isVisible("#dialog-backdrop"), "Enter does not confirm while it is disabled");
+      await c.click("#dialog-cancel", "Cancel");
+      await c.hidden("#dialog-backdrop");
+      assert.strictEqual(configPosts().length, 0, "nothing sent on Cancel");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox");
+
+      c.at("LIVE switches to AWS");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.page.fill("#dialog-fields .dialog-field-input", "LIVE");
+      assert.ok(!(await c.page.isDisabled("#dialog-ok")), "LIVE enables confirm");
+      await c.click("#dialog-ok", "Switch to live");
+      await until(async () => (await c.text("#partner-central-catalog-name")) === "AWS", "the catalogue reads AWS", 5000);
+      assert.deepStrictEqual(configPosts().map((x) => x.body), [{ catalog: "AWS", confirm: "LIVE" }]);
+      assert.match(await c.text("#partner-central-status"), /AWS \(live\)/);
+      assert.match(await c.text("#partner-central-audit"), /config:set-catalog\s+AWS\s+admin@ph\.example/);
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch back to Sandbox");
+
+      c.at("switch back to Sandbox");
+      await c.click("#partner-central-catalog", "Switch back to Sandbox");
+      await c.visible("#dialog-backdrop", "the plain confirm");
+      assert.strictEqual(await c.page.locator("#dialog-fields .dialog-field-input").count(), 0, "nothing to type");
+      await c.click("#dialog-ok", "Switch to Sandbox");
+      await until(async () => (await c.text("#partner-central-catalog-name")) === "Sandbox", "the catalogue reads Sandbox", 5000);
+      assert.deepStrictEqual(configPosts().map((x) => x.body)[1], { catalog: "Sandbox" });
+      assert.strictEqual((await c.text("#partner-central-catalog")).trim(), "Switch to live (AWS)");
+    },
+  },
+  {
+    // cddUB2GQu0NoEXeARD3L: a failed switch shows the server's error text; the catalogue is unchanged.
+    name: "Settings › Integrations › Partner Central: a failed catalogue switch shows the server's error",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "admin@ph.example", role: "admin" };
+      s.docs.consoleUsers = { "admin@ph.example": { email: "admin@ph.example", role: "admin", displayName: "Ada Admin" } };
+      s.pcConfigError = "Partner Central config could not be saved";
+      return s;
+    },
+    run: async (c) => {
+      c.expectProblem(/500/);
+      await c.visible("#partner-central-catalog", "the catalogue switch");
+      await c.click("#partner-central-catalog", "Switch to live (AWS)");
+      await c.page.fill("#dialog-fields .dialog-field-input", "LIVE");
+      await c.click("#dialog-ok", "Switch to live");
+      await until(async () => /Partner Central config could not be saved/.test(await c.text("#dialog-message")), "the server's error shows", 5000);
+      c.expectProblem(/500/);
+      await c.click("#dialog-ok", "OK");
+      await c.hidden("#dialog-backdrop");
+      assert.strictEqual(await c.text("#partner-central-catalog-name"), "Sandbox", "still Sandbox");
+    },
+  },
+  {
+    // cddUB2GQu0NoEXeARD3L: the switch is admin only, like the whole Partner Central block.
+    name: "Settings › Integrations › Partner Central: an editor sees no catalogue switch",
+    hash: "#settings/integrations",
+    seed: () => {
+      const s = only("b1");
+      s.user = { email: "ed@ph.example", role: "editor" };
+      s.docs.consoleUsers = { "ed@ph.example": { email: "ed@ph.example", role: "editor", displayName: "Ed Editor" } };
+      return s;
+    },
+    run: async (c) => {
+      await c.page.waitForTimeout(500);
+      assert.ok(!(await c.page.isVisible("#partner-central-block")), "the block is hidden");
+      assert.strictEqual(await c.page.locator("#partner-central-catalog:visible").count(), 0, "no switch shows");
+      assert.strictEqual(c.pcAgentCalls.filter((x) => x.path === "/partnerCentral/v1/config").length, 0);
     },
   },
   {

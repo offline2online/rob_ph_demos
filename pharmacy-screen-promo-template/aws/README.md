@@ -17,7 +17,7 @@ through small adapters (store, blobs, auth, secret store), and this folder suppl
 | Config store | **DynamoDB** (on-demand, point-in-time recovery) | Pharmacies, promotions, templates, services, the audit log and the published screen configs, in one table (`pk`, `sk`). Transactions are serialisable, so store codes and promo IDs stay unique under concurrent edits (`adapters/dynamodb-store.js`) |
 | Logos and backgrounds | **S3** media bucket (private), served by CloudFront at `/pharmacyScreen/media/*` | Only `ConfigApi` may write it |
 | PH API token | DynamoDB, **KMS envelope-encrypted** | A fresh AES-256-GCM data key encrypts the token; a customer-managed **KMS key** (90-day rotation) wraps the data key, with an encryption context. Only `PhApi` may use the key for it, and only `PhApi` ever decrypts it, in memory. Write-only in the editor (last 4 shown). See `../pharmacy-screen/ph-proxy/README.md` |
-| Transaction API token | DynamoDB, **KMS envelope-encrypted** with the same key | The PH Transaction API token (publishing logged sales, `../pharmacy-screen/config-api/src/transaction-api.js`), kept the same way under its own encryption context. `ConfigApi` may use the key (Encrypt, Decrypt) **only with that context** (`kms:EncryptionContext:purpose` = `pharmacy-screen:transaction-api-token:v1`), so it can never unwrap the PH API token; it decrypts in memory only to send. An **EventBridge** rule invokes `ConfigApi` every 5 minutes with `{pharmacyScreenTask: "transaction-outbox"}` to send sales still pending. In a VPC, `ConfigApi` needs outbound internet to reach the Transaction API |
+| Transaction API token | DynamoDB, **KMS envelope-encrypted** with the same key | The PH Transaction API token (settling the sales logged before 28 Dec 2026, `../pharmacy-screen/config-api/src/transaction-api.js`), kept the same way under its own encryption context. `ConfigApi` may use the key (Encrypt, Decrypt) **only with that context** (`kms:EncryptionContext:purpose` = `pharmacy-screen:transaction-api-token:v1`), so it can never unwrap the PH API token; it decrypts in memory only to send. An **EventBridge** rule invokes `ConfigApi` every 5 minutes with `{pharmacyScreenTask: "transaction-outbox"}` to send the sales still waiting or record them as failed; with none waiting it reads once and does nothing. In a VPC, `ConfigApi` needs outbound internet to reach the Transaction API |
 | Admin sign-in | **Cognito** user pool with group `admin` (default), or **your own OIDC provider** | The editor signs in with authorization code + PKCE and sends the ID token; both APIs verify it against the issuer's keys and require the admin claim (`adapters/oidc-auth.js`) |
 | Origin header | **Secrets Manager** | A generated value CloudFront adds to every API request. Both functions refuse a request without it (`403`: the API Gateway URL called directly answers nothing) and trust the viewer address for their rate limits only on requests that carry it. They get the secret's ARN and read the value at run time (`lambda/origin-secret.js`); it is never in their environment. CloudFront's own copy is a dynamic reference in the template, resolved at deploy (readable with `cloudfront:GetDistributionConfig`); changing the secret needs a redeploy. With `--vpc-endpoints` a Secrets Manager interface endpoint is added (an hourly cost, like the KMS one) |
 | Download MP4 | A third **Lambda**, `VideoWorker` (Node 24, **x86_64**, 6 GB, 15 min, 2 GB of `/tmp`), staged on its own in `.deploy-aws/video-lambda` with Chromium (`@sparticuz/chromium`) and ffmpeg (`ffmpeg-static`) installed for Linux x86_64 whatever machine deploys | `ConfigApi` invokes it asynchronously (no retries) for `POST /api/admin/videos`; one render at a time is the config API's lease in DynamoDB. It loads the site's own screen page (`PS_SCREEN_PAGE_URL`, through CloudFront, so the PH data comes through `PhApi` as on a screen), writes the MP4 to the media bucket under `exports/` (a one-day lifecycle rule; CloudFront never serves that prefix) and a one-hour presigned link on the job. In a VPC it needs outbound internet like the other functions. `../README.md` → "Download MP4" |
@@ -45,8 +45,8 @@ bootstraps CDK in the account and region if needed, deploys the stack, creates t
 
 ```
   Admin      https://dxxxx.cloudfront.net/admin/
-  Screen     https://dxxxx.cloudfront.net/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1
-  Campaign   https://dxxxx.cloudfront.net/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning&orientation=portrait
+  Screen     https://dxxxx.cloudfront.net/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1
+  Campaign   https://dxxxx.cloudfront.net/pharmacy-screen.html?device=${UniqueDeviceID}&promo=morning
   API        https://dxxxx.cloudfront.net/api   (health: …/api/health)
 ```
 
@@ -119,6 +119,7 @@ The ticket's acceptance steps, against a deployed stack:
 
 - **Uploads up to 4 MB.** A request body reaches Lambda base64-encoded inside a 6 MB event, so images above
   4 MB get `413 too-large` here (the API's own limits are 2 MB for logos and 5 MB for backgrounds).
+  Images for a location's own templates can be 20 MB: the editor sends a copy of at most 4 MB.
 - **Download MP4: loops up to 120 s, one at a time.** A render takes about 2 s per second of video, well inside the
   worker's 15 minutes; a second request while one runs gets `429`.
 - **About 90 pharmacies per write.** A promotion or template edit republishes every pharmacy's screen in the
@@ -153,7 +154,8 @@ cd aws && DYNAMODB_ENDPOINT=http://localhost:8000 npm run test:dynamodb-local   
 ```
 
 `npm test` in `aws/` runs the config API's whole HTTP suite on the DynamoDB store (on an in-memory fake), the
-store's own concurrency and limits tests, the Lambda entries end to end (token encryption with a KMS fake that
+store's own concurrency and limits tests, the seed's upgrade to the five signed-up stores with their Promo Performance
+history (`test/seed-dynamodb.test.js`: within DynamoDB's 100 items a transaction), the Lambda entries end to end (token encryption with a KMS fake that
 checks the encryption context, proxy failover, the client address), ID token verification, the synthesized
 CloudFormation (resources, IAM, routes, what teardown deletes, the VPC and own-IdP variants) and the deploy
 plan. `npm run test:ui` signs in to the staged admin editor in Chromium through a fake OIDC provider (code +

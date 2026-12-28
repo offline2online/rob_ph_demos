@@ -15,6 +15,7 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 import * as releaseGroups from "../public/js/release-groups.js";
+import { deployClickPending, deployWithheld, deployTrainKey } from "../public/js/card-state.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(here, "..", "public", "js", "app.js"), "utf8");
@@ -50,6 +51,8 @@ function board(project, cards) {
   const ctx = {
     GENERAL_PROJECT_ID: "general",
     items: cards, allItems: cards,
+    deployClickPending,
+    deployReadyCountForProject: (pid) => cards.filter((c) => c.projectId === pid && c.status === "ready-to-publish").length,
     // Release groups (release-groups.js): none here, so every project is its own train.
     projects: [project], releaseGroupsList: [],
     withReleaseGroup: releaseGroups.withReleaseGroup, trainProjectIdsOf: releaseGroups.trainProjectIdsOf, trainReadiness: releaseGroups.trainReadiness,
@@ -65,6 +68,7 @@ function board(project, cards) {
     deployOwnerBlock: () => null,
     viewerFireState: () => ({ email: "", hasBinding: null }),
     ownerFireInfoHTML: () => "",
+    deployWithheld,
     // Approval routing (5IrenAlxufZqgRYWz2Dn): the viewer here may deploy
     // (an admin) unless a case says otherwise.
     canDeployHere: () => true,
@@ -151,9 +155,9 @@ test("a session silent for 20 minutes is counted on the Build didn't report back
   assert.doesNotMatch(board(record(40), [beatingCard(40, 19)]).html(), /report back/, "19 minutes is not silent yet");
 });
 
-test("no first heartbeat 10 minutes after the fire counts; 9 minutes does not; a fire from before heartbeats never does", () => {
-  assert.match(board(record(11), [beatingCard(11, null)]).html(), /report back/);
-  assert.doesNotMatch(board(record(9), [beatingCard(9, null)]).html(), /report back/);
+test("no first heartbeat 6 minutes after the fire counts; 5 minutes does not; a fire from before heartbeats never does", () => {
+  assert.match(board(record(7), [beatingCard(7, null)]).html(), /report back/);
+  assert.doesNotMatch(board(record(5), [beatingCard(5, null)]).html(), /report back/);
   const legacy = { id: "a", projectId: P, status: "backlog", lastFire: { status: "started", sessionId: "s", at: ts(now - 40 * 60e3) } };
   assert.doesNotMatch(board(record(40), [legacy]).html(), /report back/);
 });
@@ -215,6 +219,27 @@ test("a conflicted deploy the pipeline is retrying shows Deploying…, not the b
   assert.match(html, /Deploying/);
 });
 
+// a1url1yfUzDeQ2TIRPyZ: the same train is not offered for the same refusal again.
+test("after a refusal Deploy to Main is not offered until something on the train changes; one that only needs another click still is", () => {
+  const cards = [{ id: "a", projectId: P, status: "ready-to-publish", deployCommit: "abc" }, { id: "b", projectId: P, status: "ready-to-publish", deployCommit: "def" }];
+  const refused = (more) => ({ id: P, trainLocked: true, deployRefused: { key: deployTrainKey(cards), reason: "Ticket a: the hero check failed", action: "Send it back.", at: new Date(now).toISOString(), ...more } });
+  assert.strictEqual(board(refused(), cards).deploy(), "", "no button at all");
+  assert.match(board(refused({ retry: true }), cards).deploy(), /Deploy to Main/);
+  for (const changed of [[cards[0]], [cards[0], { ...cards[1], deployCommit: "999" }], [cards[0], { ...cards[1], approvedAt: new Date(now).toISOString() }]]) {
+    assert.match(board(refused(), changed).deploy(), /class="notify-claude-btn deploy-notify-btn"/);
+  }
+});
+
+// PglMzjEGriViQfHEnC4k: held on the fix itself, with no refusal on record.
+test("Deploy to Main is not offered while a fix for this release is still in Backlog, and is once it is on the train and approved", () => {
+  const cards = [{ id: "a", projectId: P, status: "ready-to-publish", deployCommit: "abc" }];
+  const project = { id: P, trainLocked: true };
+  const fix = { id: "f", projectId: P, title: "Correct a", status: "backlog", releaseFix: { itemIds: ["a"] } };
+  assert.strictEqual(board(project, [...cards, fix]).deploy(), "");
+  assert.match(board(project, [...cards, { ...fix, releaseFix: null }]).deploy(), /Deploy to Main/);
+  assert.match(board(project, [...cards, { ...fix, status: "ready-to-publish", deployCommit: "def", releaseFix: null, releaseFixLanded: { itemIds: ["a"] } }]).deploy(), /Deploy to Main/);
+});
+
 // Build order (ZE8h8cfaezOb0eTsRjSH): what the last click held or queued is
 // said beside Ready for Dev, for two hours, and never in the deploy phase.
 test("a click that held tickets says so beside Ready for Dev", () => {
@@ -226,6 +251,17 @@ test("a click that held tickets says so beside Ready for Dev", () => {
   assert.doesNotMatch(board(old, cards).html(), /order-chip-click/, "gone after two hours");
   const locked = { id: P, trainReady: true, notifyRoutine: { buildOrder: { summary, at: ts(now - 60e3) } } };
   assert.doesNotMatch(board(locked, cards).html(), /order-chip-click/, "not in the deploy phase");
+});
+
+// 23 Dec 2026: a second click is refused while the click's session is still
+// going, so the button is not live then either, past the 20 minutes too.
+test("a Deploy session still sending heartbeats after 20 minutes keeps Deploying…; a silent one gives the button back", () => {
+  const cards = [{ id: "a", projectId: P, status: "ready-to-publish", deployCommit: "abc" }];
+  const project = (beatMinAgo) => ({ id: P, trainLocked: true, deployNotifyRequestedAt: ts(now - 41 * 60e3),
+    deployRoutine: { status: "in-progress", firedAt: ts(now - 40 * 60e3), heartbeatAt: ts(now - beatMinAgo * 60e3), sessionUrl: "https://claude.ai/code/s" } });
+  assert.match(board(project(3), cards).deploy(), /Deploying/);
+  assert.doesNotMatch(board(project(3), cards).deploy(), /data-project-id/, "nothing to click");
+  assert.match(board(project(26), cards).deploy(), /data-project-id="p1"/);
 });
 
 console.log(`\n${passed} passed, ${failures.length} failed`);

@@ -1,0 +1,13 @@
+Retailers are sitting on the most valuable data in advertising. You shouldn't have to give it away to sell a screen.
+
+Release 5.0 of Personalisation Hub is rolling out now.
+
+→ Sell the slots on your in-store screens to DSP buyers, and keep the rest for your own campaigns.
+→ The buyer bids on the slot. Your screen decides what plays, in the store, in real time.
+→ Your loyalty data, your audiences and the rules that decide what plays stay with you. The DSP never sees them.
+
+Because it runs in your own AWS account, there is no vendor cloud in the middle either.
+
+I've written up how a bid becomes a personalised ad: https://personalisationhub.com/release-5-0-keep-your-data/
+
+#RetailMedia #InStoreMedia #DigitalSignage #ProgrammaticDOOH

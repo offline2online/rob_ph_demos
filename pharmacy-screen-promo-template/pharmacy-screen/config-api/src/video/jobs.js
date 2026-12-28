@@ -3,7 +3,8 @@
 // Download MP4 (admin editor → under the preview): an asynchronous job, because a render takes longer than either
 // deployment lets one request run (Firebase Hosting's rewrites 60 s, API Gateway 30 s).
 //
-//   POST /api/admin/videos {pharmacyId, promotionId, orientation, occasion?}   201 {id, status: "queued", …}
+//   POST /api/admin/videos {pharmacyId, promotionId, orientation}   201 {id, status: "queued", …}
+//                          {pharmacyId, templateId, orientation}    one of the location's own templates
 //   GET  /api/admin/videos/{id}                                              {id, status, progress, fileName, url, error}
 //
 // status: queued → rendering → done (url: a short-lived download link) | failed (error: a plain message).
@@ -12,13 +13,15 @@
 // (LEASE_MS) so a worker that died cannot block renders for ever. The worker (Firebase: a Cloud Tasks queue function,
 // config-api/index.js; AWS: its own Lambda, aws/lambda/video-worker.js) runs runVideoJob() below.
 //
-// The video is made from the real screen page with the pharmacy's screen device ID (pharmacies.device), so its
-// store name, opening hours and suburb come from Personalisation Hub through the PH API proxy exactly as on a
-// screen; a pharmacy with no device ID cannot be exported (the button says so). It uses what is saved: the editor
-// asks for unsaved changes to be saved first.
+// The video is made from the real screen page with the location's own settings (../details.js) as its store data, so its
+// name, opening hours and suburb are the ones its previews show; a location with a required field missing cannot be
+// exported (the button says which). It uses what is saved: the editor asks for unsaved changes to be saved first.
+//
+// No public address serves those settings, nor a template a location made itself that is Inactive, so the job (server only)
+// carries both as they were saved and the renderer hands them to the page it opens (render.js, js/player.js).
 
 const { ApiError, bad } = require("../validate");
-const { OCCASIONS } = require("../builtins");
+const { missingFields, listOf, campaignOf } = require("../details");
 const { MAX_SECONDS, videoFileName } = require("./format");
 
 const JOBS = "videoJobs";
@@ -28,7 +31,6 @@ const LOCK_ID = "render";
 // limit, and timeoutSeconds 900 on Firebase's pharmacyScreenVideoWorker) and a margin, so a job that reads as failed
 // is never still rendering. The editor stops waiting after the same time.
 const LEASE_MS = 20 * 60 * 1000;
-const OCCASION_NAMES = new Map(OCCASIONS);
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** The job as the editor sees it: nothing about who asked or where the file is stored. */
@@ -48,10 +50,11 @@ function publicJob(id, j) {
 /**
  * screenPageUrl: the screen page the worker loads (this deployment's own pharmacy-screen.html); a string, or a
  * function returning one (the local dev server knows its port only once it listens).
+ * own: the location's own templates (own-templates.js).
  * dispatch(jobId): start the worker (a Cloud Tasks task, an asynchronous Lambda invoke); null when this deployment
  * has no worker, and then the endpoint answers 503.
  */
-function createVideoJobs({ store, svc, screenPageUrl, dispatch, now = () => Date.now(), log = () => {} }) {
+function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () => Date.now(), log = () => {} }) {
   const at = () => new Date(now()).toISOString();
 
   async function start(actor, body) {
@@ -61,24 +64,25 @@ function createVideoJobs({ store, svc, screenPageUrl, dispatch, now = () => Date
     const orientation = body.orientation === "landscape" ? "landscape" : body.orientation === "portrait" ? "portrait" : null;
     if (!orientation) throw bad("orientation must be portrait or landscape");
     if (typeof body.pharmacyId !== "string" || !ID_RE.test(body.pharmacyId)) throw bad("pharmacyId is required");
-    if (typeof body.promotionId !== "string" || !ID_RE.test(body.promotionId)) throw bad("promotionId is required");
-    const occasion = body.occasion === undefined || body.occasion === null || body.occasion === "" ? "" : String(body.occasion);
-    if (occasion && !OCCASION_NAMES.has(occasion)) throw bad(`occasion must be one of ${[...OCCASION_NAMES.keys()].join(", ")}`);
+    const isId = (v) => typeof v === "string" && ID_RE.test(v);
+    if (body.templateId !== undefined ? !isId(body.templateId) : !isId(body.promotionId)) throw bad("promotionId or templateId is required");
     const ph = await svc.getPharmacy(body.pharmacyId, actor);
-    const promo = await svc.getPromotion(body.promotionId);
-    if (!ph.device) throw new ApiError(409, "no-device", "Add this pharmacy's screen device ID in Settings first: the video uses its store's own name and opening hours from Personalisation Hub.");
-    const q = new URLSearchParams({ device: ph.device, promo: promo.promoId, orientation, capture: "1" });
-    if (occasion) q.set("occasion", occasion);
+    const template = body.templateId === undefined ? null : await own.get(actor, ph.id, body.templateId);
+    const promo = template || (await svc.getPromotion(body.promotionId));
+    const missing = missingFields(ph);
+    if (missing.length) throw new ApiError(409, "details-missing", `Add this pharmacy's ${listOf(missing)} in Settings first.`, { missing: missing.map((f) => f.id) });
+    const q = new URLSearchParams({ ...(template ? {} : { promo: promo.promoId }), orientation, capture: "1" });
     const job = {
       status: "queued",
       progress: 0,
       pharmacyId: ph.id,
       storeCode: ph.storeCode,
       pharmacyName: ph.name,
-      promotionId: promo.id,
-      promotionName: occasion ? `${promo.name} ${OCCASION_NAMES.get(occasion)}` : promo.name,
+      promotionId: template ? null : promo.id,
+      campaign: campaignOf(ph),
+      ...(template ? { template: { id: template.id, name: template.name, design: template.design } } : {}),
+      promotionName: promo.name,
       orientation,
-      occasion: occasion || null,
       // What the job rendered from: the records' versions when it was asked for.
       pharmacyVersion: ph.version ?? null,
       promotionVersion: promo.version ?? null,

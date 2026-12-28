@@ -42,9 +42,14 @@ export function promotePageFromHash(hash) {
   const key = h.slice("#promote/".length);
   if (key.startsWith(PARTNER_ROUTE)) return "brand-guidelines";
   if (key.startsWith(MARKET_ROUTE)) return "brand-guidelines";
+  if (key.startsWith(FUNNEL_SUB_ROUTE)) return "conversion-funnel";
   return PROMOTE_PAGES.some((p) => p.key === key) ? key : DEFAULT_PROMOTE_PAGE;
 }
 export function promoteHash(key) { return `#promote/${key}`; }
+// A route inside the Conversion Funnel page: "#promote/conversion-funnel/visibility/<slug>", the
+// Search & AI visibility tab (ticket CmyZ9LwO1iig8O16FmhS). Opening the page keeps it.
+const FUNNEL_SUB_ROUTE = "conversion-funnel/";
+export function isFunnelSubRoute(hash) { return String(hash || "").split("?")[0].startsWith(`#promote/${FUNNEL_SUB_ROUTE}`); }
 
 // The sidebar button that is "you are here" for a Promote route, or null.
 export function promoteNavId(hash) {

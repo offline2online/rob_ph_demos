@@ -6,10 +6,24 @@ import * as k from "../public/js/kanban/kanban-core.js";
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`  ok  ${name}`); };
 
-t("durations: 1d = 8h; formats round to the half hour", () => {
+t("durations: 1d = 8h; kept to the minute; under an hour shows minutes, otherwise hours and minutes", () => {
   assert.equal(k.parseDur("1d 4h"), 12); assert.equal(k.parseDur("1d4h"), 12); assert.equal(k.parseDur("30m"), 0.5);
   assert.equal(k.parseDur("6"), 6); assert.equal(k.parseDur(""), null); assert.ok(Number.isNaN(k.parseDur("soon"))); assert.ok(Number.isNaN(k.parseDur("2h then 3x")));
-  assert.equal(k.fmtH(12), "1d 4h"); assert.equal(k.fmtH(0.5), "0.5h"); assert.equal(k.fmtH(0), "0h"); assert.equal(k.fmtH(""), "—");
+  assert.equal(k.fmtH(12), "12h"); assert.equal(k.fmtH(0.5), "30m"); assert.equal(k.fmtH(0), "0h"); assert.equal(k.fmtH(""), "—"); assert.equal(k.fmtH(3), "3h");
+  // Minutes (13 Dec 2026: "10m" and 0.17 both came back as 0h)
+  for (const [inp, shown] of [["10m", "10m"], ["4m", "4m"], ["45 min", "45m"], ["20 minutes", "20m"], ["1h 30m", "1h 30m"], ["1h30m", "1h 30m"], ["1.5h", "1h 30m"], ["2 hrs", "2h"], ["0.25", "15m"], ["0.17", "10m"], ["1d 4h", "12h"]]) assert.equal(k.fmtH(k.parseDur(inp)), shown, inp);
+  assert.equal(k.toMins(k.parseDur("10m")), 10); assert.equal(k.toMins(k.parseDur("0.17")), 10);
+  assert.ok(Number.isNaN(k.parseDur("-3h"))); assert.ok(Number.isNaN(k.parseDur("10 mice")));
+  // The panel's unit switch: a bare number in minutes; a typed unit wins
+  assert.equal(k.toMins(k.parseDur("20", "m")), 20); assert.equal(k.toMins(k.parseDur("1h", "m")), 60); assert.equal(k.parseDur("2", "h"), 2);
+  assert.equal(k.fmtUnit(k.parseDur("20", "m"), "h"), "0.33"); assert.equal(k.fmtUnit(1.5, "m"), "90"); assert.equal(k.fmtUnit(1.5, "h"), "1.5"); assert.equal(k.fmtUnit(null, "h"), "");
+  assert.equal(k.toMins(k.parseDur(k.fmtUnit(k.parseDur("20", "m"), "h"), "h")), 20, "0.33 h saves as 20 minutes");
+  // Totals add minutes: 10m + 20m + 2h = 2h 30m
+  assert.equal(k.fmtH(k.parseDur("10m") + k.parseDur("20m") + k.parseDur("2h")), "2h 30m");
+  // Fields: a number of hours or a duration, kept to the minute
+  assert.equal(k.toMins(k.cleanTaskFields({ estimate: 0.17, logged: "15m" }, true).value.estimate), 10);
+  assert.equal(k.cleanTaskFields({ logged: "15m" }, true).value.logged, 0.25);
+  assert.equal(k.cleanTaskFields({ estimate: 3 }, true).value.estimate, 3);
 });
 t("the testing hand-off: to the tester, and back to the developer", () => {
   const first = (e) => e.split("@")[0];
@@ -224,7 +238,7 @@ t("an edit writes one activity line per changed field, with old and new values",
   const before = { title: "A", priority: "medium", assignee: "", estimate: 8, labels: ["x"], links: [], flagged: false, release: "r1" };
   const after = { ...before, priority: "high", assignee: "d@x", estimate: 16, labels: ["y"], links: [{ type: "blocks", key: "PH-2" }], flagged: true, release: "" };
   const lines = k.editActivity(before, after, { person: (e) => e.split("@")[0].toUpperCase(), release: (id) => `Rel ${id}` });
-  assert.deepEqual(lines, ["assigned to D", "changed Priority from Medium to High", "changed Estimate from 1d to 2d", "changed Release from Rel r1 to none",
+  assert.deepEqual(lines, ["assigned to D", "changed Priority from Medium to High", "changed Estimate from 8h to 16h", "changed Release from Rel r1 to none",
     "added label y", "removed label x", "linked: blocks PH-2", "flagged this ticket"]);
   assert.deepEqual(k.editActivity(before, { ...before }), []);
   assert.deepEqual(k.editActivity({ ...before, assignee: "d@x" }, before, { person: () => "Duong" }), ["unassigned (was Duong)"]);
@@ -504,5 +518,102 @@ t("staff summary (KB-LANE-2): counts per column with epics apart, every move in 
   // Nobody's tickets: an empty summary, not an error.
   const none = k.staffSummary(cards, "nobody@ph.example", { now });
   assert.deepEqual([none.total, none.moves.length, none.pending, none.completed.tasks], [0, 0, 0, 0]);
+  assert.deepEqual(s.handed, { total: 0, testing: 0, approved: 0, completed: 0 });
+  // Handed over for testing (KB-BOARD-5 gave the ticket to a tester, previousAssignee keeps the developer):
+  // still on the developer's summary, counted apart from the columns, its moves listed with who holds it now.
+  const tester = "rob@ph.example";
+  const handedCards = cards.concat([
+    { key: "PH-20", type: "task", title: "In testing", status: "ready-for-testing", assignee: tester, previousAssignee: me },
+    { key: "PH-21", type: "bug", title: "Passed testing", status: "approved", assignee: tester, previousAssignee: "Duong@PH.example" },
+    { key: "PH-22", type: "task", title: "Shipped this week", status: "done", resolution: "completed", closedAt: ago(1), assignee: tester, previousAssignee: me },
+    { key: "PH-23", type: "task", title: "Shipped long ago", status: "done", resolution: "completed", closedAt: ago(30), assignee: tester, previousAssignee: me },
+    { key: "PH-24", type: "task", title: "Withdrawn after hand-over", status: "done", resolution: "withdrawn", closedAt: ago(1), assignee: tester, previousAssignee: me },
+    { key: "PH-25", type: "task", title: "Back in Backlog with the tester", status: "backlog", assignee: tester, previousAssignee: me },
+    { key: "PH-26", type: "task", title: "Returned to its developer", status: "in-progress", assignee: me, previousAssignee: me },
+    { key: "PH-27", type: "task", title: "Someone else's hand-over", status: "ready-for-testing", assignee: tester, previousAssignee: "other@ph.example" },
+  ]);
+  assert.deepEqual(k.staffSummaryKeys(handedCards, me, { now }), ["PH-1", "PH-2", "PH-3", "PH-4", "PH-5", "PH-7", "PH-9", "PH-26", "PH-20", "PH-21", "PH-22"]);
+  const h = k.staffSummary(handedCards, me, { now, activity: { ...activity, "PH-26": [],
+    "PH-20": [{ at: ago(3), text: "Backlog → In Progress" }, { at: ago(0.05), text: "In Progress → Ready for Testing · reassigned to Rob for testing" }],
+    "PH-21": [{ at: ago(0.5), text: "Ready for Testing → Approved for Deployment" }, { at: ago(10), text: "In Progress → Ready for Testing · reassigned to Rob for testing" }],
+    "PH-22": [{ at: ago(1), text: "Approved for Deployment → Completed" }] } });
+  assert.deepEqual(h.handed, { total: 3, testing: 1, approved: 1, completed: 1 }, "in testing, approved, completed this week; old, withdrawn, sent-back and other people's left out");
+  assert.equal(h.total, 9, "the ticket count stays what the person holds now");
+  assert.deepEqual([h.counts.tasks["ready-for-testing"], h.counts.tasks.approved, h.completed.tasks], [0, 0, 1], "a handed-over ticket is in no column of its developer's card");
+  assert.deepEqual(h.moves.filter((m) => m.heldBy).map((m) => [m.key, m.fromLabel, m.toLabel, m.heldBy]), [
+    ["PH-20", "In Progress", "Ready for Testing", tester],
+    ["PH-21", "Ready for Testing", "Approved for Deployment", tester],
+    ["PH-22", "Approved for Deployment", "Completed", tester],
+    ["PH-20", "Backlog", "In Progress", tester],
+  ], "every move of the last 7 days on a handed-over ticket, with who holds it now");
+  assert.equal(h.moves[0].key, "PH-20", "the hand-over itself is the newest move");
+  assert.equal(h.moves.filter((m) => !m.heldBy).length, 4, "the person's own tickets are listed as before, with no holder");
+  assert.equal(h.pending, 0);
+  // The tester's card is unchanged: the ticket is in their column, and nothing is handed over by them.
+  const t2 = k.staffSummary(handedCards, tester, { now });
+  assert.deepEqual([t2.counts.tasks["ready-for-testing"], t2.counts.tasks.approved, t2.handed.total], [2, 1, 0]);
 });
+t("cross-board dependencies: delivered, lock, refusal, override (yrjTyVBTfy09asCsoxqN)", () => {
+  const AG = "D6vfWEpZiFLuXnqZ5ejK";
+  assert.ok(k.isAgentId(AG)); assert.ok(!k.isAgentId("PH-343")); assert.ok(!k.isAgentId("short"));
+  const links = k.cleanTaskFields({ links: [{ type: "is blocked by", key: AG }, { type: "relates to", key: AG }, { type: "blocks", key: "ph-2" }] }, { partial: true }).value.links;
+  assert.deepEqual(links, [{ type: "is blocked by", key: AG }, { type: "blocks", key: "PH-2" }], "an agent id is kept as typed, only on blocks / is blocked by");
+  assert.deepEqual(k.dependencyLinks(links), [{ dir: "waits", key: AG, board: "agent" }, { dir: "blocks", key: "PH-2", board: "kanban" }]);
+  const agentOpen = k.dependencyRef("agent", AG, { title: "WP MCP", status: "ready-to-publish" });
+  assert.deepEqual([agentOpen.delivered, agentOpen.closed, agentOpen.column], [false, false, "Approved for Deployment"], "only Merged to Main (Live) delivers an agent ticket");
+  assert.ok(k.dependencyRef("agent", AG, { status: "published-live" }).delivered);
+  assert.ok(k.dependencyRef("kanban", "PH-2", { status: "done", resolution: "completed" }).delivered);
+  const wd = k.dependencyRef("kanban", "PH-2", { status: "done", resolution: "withdrawn" });
+  assert.deepEqual([wd.delivered, wd.closed], [false, true], "withdrawn never delivers but no longer blocks");
+  const lock = k.lockOf([agentOpen], null);
+  assert.ok(lock.locked);
+  const task = { key: "PH-343", status: "backlog" };
+  for (const st of ["in-progress", "ready-for-testing", "approved"]) assert.match(k.moveRefusal(task, st, null, lock), /PH-343 is locked .* D6vfWEpZiFLuXnqZ5ejK \(Agent Board: WP MCP, Approved for Deployment\)/);
+  assert.ok(k.moveRefusal(task, "done", "completed", lock));
+  assert.equal(k.moveRefusal(task, "done", "withdrawn", lock), null, "withdrawing stays allowed");
+  assert.equal(k.moveRefusal(task, "ready-for-dev", null, lock), null);
+  const ov = { by: "ada@ph.example", at: "x", reason: "go", blockers: [AG] };
+  assert.equal(k.lockOf([agentOpen], ov).locked, false, "an admin's unlock covers the blockers it named");
+  assert.equal(k.lockOf([agentOpen, k.dependencyRef("kanban", "PH-9", { status: "backlog" })], ov).locked, true, "a new blocker locks again");
+  assert.equal(k.lockOf([agentOpen], { reason: "", blockers: [AG] }).locked, true, "an unlock needs a reason");
+  assert.equal(k.unlockedText("PH-343", [k.dependencyRef("agent", AG, { status: "published-live" })]), "PH-343 is ready to start: its blocker is live");
+  assert.match(k.unlockedText("PH-3", [wd]), /withdrawn or removed, not delivered/);
+  const doc = k.lockDoc("PH-343", [agentOpen], [], null);
+  assert.deepEqual([doc.locked, doc.waitingOn[0].board, doc.waitingOn[0].title], [true, "agent", "WP MCP"]);
+});
+t("approval tickets: detected by label or title; Approve ticks approvals only and completes when nothing else is open; Request changes carries the context", () => {
+  const c = (id, text, done = false) => ({ id, text, done });
+  assert.equal(k.isApprovalTicket({ title: "Approve the Release 5.0 LinkedIn post and video", labels: [] }), true);
+  assert.equal(k.isApprovalTicket({ title: "Weekly sign-off", labels: ["Approval"] }), true);
+  assert.equal(k.isApprovalTicket({ title: "Approved copy goes live", labels: [] }), false);
+  assert.equal(k.isApprovalTicket({ title: "Fix the header", labels: [] }), false);
+  const t346 = { status: "backlog", acceptanceCriteria: [c("a", "LinkedIn post text approved"), c("b", "Video approved"), c("p", "Posted on LinkedIn after the blog post is live")] };
+  assert.deepEqual(k.approvalPlan(t346), { tick: ["a", "b"], approved: false, completes: false, remaining: ["Posted on LinkedIn after the blog post is live"] });
+  assert.deepEqual(k.approvalPlan({ status: "backlog", acceptanceCriteria: [c("a", "Blog approved", true), c("b", "Video approved")] }), { tick: ["b"], approved: false, completes: true, remaining: [] });
+  assert.equal(k.approvalPlan({ status: "backlog", acceptanceCriteria: [c("a", "Blog approved", true)] }).approved, true);
+  assert.deepEqual(k.approvalPlan({ status: "backlog", acceptanceCriteria: [c("x", "Check the copy"), c("y", "Check the video")] }).tick, ["x", "y"], "no approval named: every criterion is one");
+  assert.deepEqual(k.approvalPlan({ status: "backlog", acceptanceCriteria: [] }), { tick: [], approved: false, completes: true, remaining: [] });
+  assert.deepEqual(k.linksInHtml('<p><a href="https://a.test/p?x=1&amp;y=2" target="_blank">Post <b>one</b></a> and https://b.test/v.mp4. Again <a href="https://a.test/p?x=1&amp;y=2">dup</a> <a href="javascript:alert(1)">no</a></p>'),
+    [{ text: "Post one", url: "https://a.test/p?x=1&y=2" }, { text: "https://b.test/v.mp4", url: "https://b.test/v.mp4" }]);
+  const url = k.requestChangesUrl({ key: "PH-346", title: "Approve it", acceptanceCriteria: t346.acceptanceCriteria },
+    { links: [{ text: "Post", url: "https://a.test/p" }], waitingOn: [{ board: "agent", key: "K3AF0sdCWQ56SRIIOrEE", title: "Copy", column: "Ready for Testing" }], blocks: [{ board: "kanban", key: "PH-9", title: "x" }], ticketUrl: "https://board.test/#staff-kanban/ph-346" });
+  assert.ok(url.startsWith("https://claude.ai/new?q="));
+  const q = decodeURIComponent(url.split("q=")[1]);
+  for (const want of ["PH-346", "Approve it", "- LinkedIn post text approved", "- Video approved", "Post: https://a.test/p", "K3AF0sdCWQ56SRIIOrEE: Copy (Ready for Testing)", "https://board.test/#staff-kanban/ph-346", "fail_testing"]) assert.ok(q.includes(want), want);
+  assert.ok(!q.includes("waiting on this approval"), "a Kanban ticket it blocks is not an agent ticket");
+});
+
+t("kanbanStanding: one or two plain lines at every stage (KB-CTX-3)", () => {
+  const name = () => "Huy", t = (x) => ({ key: "PH-1", status: "backlog", assignee: "huy@ph.example", ...x });
+  const say = (x, lock) => k.kanbanStanding(t(x), { name, lock });
+  assert.deepEqual(say({}), ["Backlog, with Huy.", "Next: Huy checks it and moves it to Ready for Dev."]);
+  assert.deepEqual(say({ assignee: "" }), ["Backlog, not assigned.", "Next: someone takes it."]);
+  assert.deepEqual(say({ status: "in-progress", agentTotal: 3, agentDone: 1 }), ["In Progress, with Huy. 1 of 3 agent tickets built.", "Next: the agents finish building, then it goes to testing."]);
+  assert.deepEqual(say({ status: "done", resolution: "completed" }), ["Completed. Nothing more to do."]);
+  assert.deepEqual(say({ status: "done", resolution: "withdrawn" }), ["Withdrawn. Nothing more is planned."]);
+  assert.match(say({ needsMoreWork: { reason: "x ".repeat(200), by: "a", at: "b" } })[0], /^Sent back from testing: .{1,95}$/);
+  assert.match(say({}, { locked: true, waitingOn: [{ key: "PH-2", title: "The menu", closed: false }] })[0], /^Waiting for The menu\.$/);
+  for (const s of k.STATUS_KEYS) assert.ok(say({ status: s }).length <= 2 && say({ status: s }).length >= 1, s);
+});
+
 console.log(`\n${n} passed`);

@@ -351,6 +351,7 @@ function create(deps) {
   }
   // What a source's build needs beyond the record itself.
   async function extraFor(source, def, id) {
+    if (def.sub && def.file) return Object.assign(await subDocs(def.collection, id, def.sub), { file: await subDocs(def.collection, id, def.file) });
     if (def.sub) return subDocs(def.collection, id, def.sub);
     if (source === "documentation") return { cats: await docCategories() };
     return undefined;
@@ -954,8 +955,10 @@ function create(deps) {
   const simple = (source) => (p, before, after) => (sameEntry(SRC[source], p.id, before, after) ? { changed: false } : syncRecord(source, p.id));
   const triggers = [
     { name: "contextIndexTicket", document: "backlogItems/{id}", run: simple("ticket") },
+    { name: "contextIndexTicketFile", document: "backlogItems/{id}/context/{docId}", run: (p) => syncRecord("ticket", p.id) },
     { name: "contextIndexKanbanTask", document: "kanbanTasks/{id}", run: simple("kanban") },
     { name: "contextIndexKanbanComment", document: "kanbanTasks/{id}/comments/{commentId}", run: (p) => syncRecord("kanban", p.id) },
+    { name: "contextIndexKanbanFile", document: "kanbanTasks/{id}/context/{docId}", run: (p) => syncRecord("kanban", p.id) },
     { name: "contextIndexProject", document: "projects/{id}", run: simple("project") },
     { name: "contextIndexProjectMd", document: "projects/{id}/docs/{kind}", run: (p, b, after) => (["requirements", "readme"].includes(p.kind) ? syncProjectMd(p.id, p.kind) : { changed: false }) },
     { name: "contextIndexProjectDoc", document: "projectDocs/{id}", run: (p) => syncProjectDoc(p.id) },

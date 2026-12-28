@@ -159,10 +159,47 @@ function proofOnMain(git, card, sha) {
     'Work that reached main another way: --ticket <id> --deploy-commit <sha on main> --to published-live.')
 }
 
+/* Why a ticket went back. The board refuses a send-back without one of these
+   (backlog-tracker/firestore.rules, sendBackCauseOk). Keep in step with CAUSES
+   in backlog-tracker/public/js/rework-log.js: this folder cannot import it. */
+export const SEND_BACK_CAUSES = {
+  'code-wrong': 'Code wrong',
+  'docs-wrong': 'Docs wrong',
+  'packaging-wrong': 'Packaging wrong',
+  'ticket-unclear': 'Ticket unclear or changed',
+  'ticket-conflict': 'Conflict with another ticket',
+  'unrelated-test': 'Unrelated test',
+  'pipeline-fault': 'Pipeline or preview fault',
+}
+
+const causeKey = (v) => {
+  const key = String(v ?? '').trim().toLowerCase()
+  return Object.hasOwn(SEND_BACK_CAUSES, key) ? key : null
+}
+
+/* A send-back's cause and text, from --cause and --reason. The reason may open
+   with "<cause>: ", which is always taken off the text; --cause wins over it,
+   and an unknown --cause is refused even then. Text before the first colon
+   that is not a cause is just part of the reason. */
+export function sendBackCause({ cause, reason } = {}) {
+  const whole = String(reason ?? '').trim()
+  const colon = whole.indexOf(':')
+  const prefix = colon < 0 ? null : causeKey(whole.slice(0, colon))
+  const text = prefix ? whole.slice(colon + 1).trim() : whole
+  const given = cause !== undefined && cause !== null
+  const key = given ? causeKey(cause) : prefix
+  if (!key) {
+    return refused(`${given ? `"${cause}" is not a cause the board knows` : 'a send-back needs a cause'}. ` +
+      `Use one of: ${Object.keys(SEND_BACK_CAUSES).join(', ')}. ` +
+      'Give it as --cause <cause>, or at the start of the reason: --reason "<cause>: <what failed>".')
+  }
+  return { ok: true, cause: key, text: text || SEND_BACK_CAUSES[key] }
+}
+
 /* One card's move. Returns { ok, fields, appendCommit?, notes[], lockTrain,
    exitCode, message }. `fields` are plain values (strings, booleans); the
    caller converts them. Nothing is written here. */
-export function checkMove({ card, to, deployCommit, git, project, actor, reason, now = new Date().toISOString() }) {
+export function checkMove({ card, to, deployCommit, git, project, actor, reason, cause, now = new Date().toISOString() }) {
   const id = card.id
   const fields = {}
   const notes = []
@@ -182,16 +219,20 @@ export function checkMove({ card, to, deployCommit, git, project, actor, reason,
     fields.approvedVia = by
     notes.push(`Approved for Deployment via ${by}.`)
     lockTrain = true
-  } else if (to === 'backlog' && isTrainCard(card)) {
-    fields.revertRequested = true
-    /* As the board's Failed testing (26 Oct 2026): rebuilt once its commits
-       are off the train, with the reason as its brief. */
-    fields.rebuildAfterRevert = true
-    const why = String(reason || '').trim()
-    if (why) fields.lastFailureReason = { category: "Doesn't work as described", text: why, action: 'failed-testing', at: { timestamp: now } }
-    notes.push(why
-      ? `Failed testing [Doesn't work as described]: ${why}`
-      : 'Sent back to Backlog from the script — its commits are reverted off the train (as Failed testing does), and it is rebuilt once they are off.')
+  } else if (to === 'backlog' && TRAIN_STATUSES.includes(card.status)) {
+    /* The board goes by status alone here, so a card with no deployCommit
+       needs a cause too. */
+    const back = sendBackCause({ cause, reason })
+    if (!back.ok) return { ...back, message: `${id}: ${back.message}` }
+    if (isTrainCard(card)) {
+      fields.revertRequested = true
+      /* As the board's Failed testing (26 Oct 2026): rebuilt once its commits
+         are off the train, with the reason as its brief. */
+      fields.rebuildAfterRevert = true
+    }
+    const category = "Doesn't work as described"
+    fields.lastFailureReason = { category, cause: back.cause, text: back.text, action: 'failed-testing', at: { timestamp: now } }
+    notes.push(`Failed testing [${category}]: ${back.text}`)
   } else if (to === 'archived' && isTrainCard(card)) {
     return refused(`${id}: it is on the train (${card.status}) — send it back with Failed testing first.`)
   }

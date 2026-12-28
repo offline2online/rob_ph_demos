@@ -28,7 +28,17 @@ function makeFakeDb(seed) {
       async set(data, opts) {
         writes.push({ collection, id, data, opts });
         state[collection] = state[collection] || {};
-        if (opts && opts.merge) {
+        if (opts && opts.mergeFields) {
+          // Only the named paths, each replaced whole.
+          const doc = { ...(state[collection][id] || {}) };
+          for (const field of opts.mergeFields) {
+            const keys = field.split("."), last = keys.pop();
+            let to = doc, from = data;
+            for (const k of keys) { to[k] = { ...(to[k] || {}) }; to = to[k]; from = from[k]; }
+            to[last] = from[last];
+          }
+          state[collection][id] = doc;
+        } else if (opts && opts.merge) {
           state[collection][id] = deepMerge(state[collection][id] || {}, data);
         } else state[collection][id] = data;
       },
@@ -106,6 +116,47 @@ function seed() {
     },
     projects: { [PID]: { name: "Display Types" } },
   };
+}
+
+// The REAL sweep (run-backlog-automation.js) on the state a click left behind:
+// its Firestore REST calls are answered from db.__state. → the ids it asks to build.
+let automation = null;
+async function sweepAfter(db, now) {
+  if (!automation) {
+    const fs = require("fs"), path = require("path");
+    const key = path.join(fs.mkdtempSync(path.join(require("os").tmpdir(), "fanout-")), "sa.json");
+    const { privateKey } = require("crypto").generateKeyPairSync("rsa", { modulusLength: 2048 });
+    fs.writeFileSync(key, JSON.stringify({ client_email: "t@t", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) }));
+    process.env.GOOGLE_APPLICATION_CREDENTIALS = key;
+    automation = require("../scripts/run-backlog-automation.js");
+  }
+  const { tv, fdoc } = automation;
+  const s = db.__state, requested = [];
+  const enc = (d) => Object.fromEntries(Object.entries({ ...d, ...(d.notes && d.notes.items ? { notes: d.notes.items } : {}) }).map(([k, v]) => [k, tv(v)]));
+  const reply = (status, body = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
+  const realFetch = global.fetch;
+  global.fetch = async (url, o = {}) => {
+    if (url.includes("oauth2")) return reply(200, { access_token: "t", expires_in: 3600 });
+    if (url.endsWith(":commit")) return reply(200, { writeResults: [{}] }); // a note
+    const patch = o.method === "PATCH" ? fdoc(JSON.parse(o.body).fields) : null;
+    if (url.endsWith(":runQuery")) {
+      const rows = o.body.includes("buildSession.usageLimit.at") ? [] : Object.entries(s.backlogItems).filter(([, d]) => d.status === "backlog");
+      return reply(200, rows.map(([id, d]) => ({ document: { name: `x/backlogItems/${id}`, fields: enc(d) } })));
+    }
+    if (url.includes("/systemStatus/usageLimits")) {
+      if (!patch) return reply(200, { fields: enc(s.systemStatus.usageLimits) });
+      const id = url.match(/caps\.([A-Za-z0-9_]+)/)[1];
+      if (patch.caps[id]) s.systemStatus.usageLimits.caps[id] = patch.caps[id]; else delete s.systemStatus.usageLimits.caps[id];
+      return reply(200);
+    }
+    const [, col, id] = url.match(/\/(projects|backlogItems)\/([A-Za-z0-9_]+)(?:\?|$)/) || [];
+    assert.ok(col, `unexpected call: ${url}`);
+    if (patch && patch.notifyItemIds) requested.push(...patch.notifyItemIds);
+    else if (patch) Object.assign(s[col][id], patch);
+    return reply(200, { fields: enc(s[col][id] || {}) });
+  };
+  try { await automation.sweepUsageLimits(now); await automation.flushBuildRequests(); } finally { global.fetch = realFetch; }
+  return requested;
 }
 
 let passed = 0; const failures = [];
@@ -302,6 +353,137 @@ async function click(db, mod, extra = {}) {
     assert.ok(deferred.length >= 1, "deferred cards wait without using an attempt");
   });
 
+  // Usage limits (Faw9GxbibepaXQxZoidk, 22 Dec 2026): functions/usage-limits.js.
+  const limited = (when) => async (url, opts) => {
+    const text = JSON.parse(opts.body).text;
+    limited.calls.push(text);
+    const body = when(text);
+    return body ? { ok: false, status: 429, text: async () => body } : { ok: true, json: async () => ({ claude_code_session_id: "session_ok" }) };
+  };
+  const clickWith = async (sd, when) => {
+    limited.calls = [];
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, secrets);
+    const realFetch = global.fetch; global.fetch = limited(when);
+    try { await click(db, mod); } finally { global.fetch = realFetch; }
+    return db;
+  };
+  await test("every model capped: the click stops with the tag on each ticket, no fire is retried and no retry is used", async () => {
+    const reset = new Date(Date.now() + 3600 * 1000);
+    const db = await clickWith(seed(), () => `You've hit your usage limit, resets ${reset.toISOString()}`);
+    assert.ok(limited.calls.length <= 3, "at most the fires already going out");
+    for (const id of ["a", "b", "c"]) {
+      const it = db.__state.backlogItems[id];
+      assert.strictEqual(new Date(it.usageLimit.resetsAt).getTime(), reset.getTime(), id);
+      assert.ok(!it.lastFire && !it.blocked && !it.rebuildStartRetries, "no attempt, no flag, no retry");
+    }
+    assert.strictEqual(Object.keys(db.__state.systemStatus.usageLimits.caps).length, 1);
+    assert.strictEqual(db.__state.projects[PID].notifyRoutine.status, "done", "the board does not wait for sessions that never started");
+    // The next click does not even try.
+    const again = await clickWith(JSON.parse(JSON.stringify(db.__state)), () => null);
+    assert.strictEqual(limited.calls.length, 0);
+    assert.ok(again.__state.backlogItems.a.usageLimit);
+  });
+  await test("one model capped: the ticket is built on the other in the same click", async () => {
+    const db = await clickWith(seed(), (text) => (text.includes("MODEL REQUIREMENT: ADVANCED") ? null : "Sonnet usage limit reached"));
+    const it = db.__state.backlogItems.b;
+    assert.deepStrictEqual([it.lastFire.status, it.lastFire.model, it.lastFire.account, it.usageLimit], ["started", "advanced", "shared", undefined]);
+    assert.match(it.preflight.reason, /usage limit for Standard is reached/);
+  });
+  await test("Test step 3: the first Standard limit of a click moves the ticket to the Advanced (Opus) Routine, not back to the capped one", async () => {
+    const sd = seed();
+    sd.backlogItems = { b: sd.backlogItems.b };
+    sd.modelRoutineBindings = { advanced: { fireUrl: "https://api.anthropic.com/v1/opus/fire", token: "opus-token" } };
+    const urls = [];
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, secrets);
+    const realFetch = global.fetch;
+    global.fetch = async (url) => {
+      urls.push(url.includes("/opus/") ? "opus" : "shared");
+      return url.includes("/opus/") ? { ok: true, json: async () => ({ claude_code_session_id: "session_opus" }) } : { ok: false, status: 429, text: async () => "USAGE_LIMIT_REACHED" };
+    };
+    try { await click(db, mod, { notifyItemIds: ["b"] }); } finally { global.fetch = realFetch; }
+    assert.deepStrictEqual(urls, ["shared", "opus"]);
+    const it = db.__state.backlogItems.b;
+    assert.deepStrictEqual([it.lastFire.status, it.lastFire.model, it.lastFire.firedVia, it.usageLimit], ["started", "advanced", "advanced", undefined]);
+    assert.deepStrictEqual(Object.values(db.__state.systemStatus.usageLimits.caps).map((c) => c.account), ["shared"], "the Opus Routine is not capped");
+  });
+  await test("Test step 4: a test build refused again waits 15 minutes, then 30, then 60, then 60", async () => {
+    const sd = seed();
+    sd.backlogItems = { b: sd.backlogItems.b };
+    let db = await clickWith(sd, () => "USAGE_LIMIT_REACHED");
+    const gaps = [];
+    const read = () => { const [[id, c]] = Object.entries(db.__state.systemStatus.usageLimits.caps); gaps.push(Math.round((new Date(c.nextProbeAt) - new Date(c.detectedAt)) / 60000)); return [id, c]; };
+    let [id, cap] = read();
+    for (let i = 0; i < 3; i++) {
+      // What sweepUsageLimits writes when the test is due, then the click it asks for.
+      const s = JSON.parse(JSON.stringify(db.__state));
+      s.systemStatus.usageLimits.caps[id] = { ...cap, probe: { itemId: "b", at: new Date().toISOString() } };
+      db = await clickWith(s, () => "USAGE_LIMIT_REACHED");
+      assert.strictEqual(limited.calls.length, 1, "one test, not one per model");
+      [id, cap] = read();
+      assert.strictEqual(cap.probe, null);
+    }
+    assert.deepStrictEqual(gaps, [15, 30, 60, 60]);
+    assert.ok(db.__state.backlogItems.b.usageLimit && !db.__state.backlogItems.b.lastFire, "still stopped, no try used");
+  });
+  await test("Test step 4: a whole-account limit that seemed to lift, then a refusal that names one model: 30 minutes, not 15", async () => {
+    const sd = seed();
+    sd.backlogItems = { b: { ...sd.backlogItems.b, model: "fable" } };
+    sd.systemStatus = { usageLimits: { caps: { c_shared__all: { account: "shared", model: "all", probes: 0, probe: null, resetsAt: null, liftedAt: new Date(Date.now() - 300000).toISOString() } } } };
+    const db = await clickWith(sd, () => "Fable usage limit reached");
+    const cap = db.__state.systemStatus.usageLimits.caps.c_shared__fable;
+    assert.strictEqual(new Date(cap.nextProbeAt) - new Date(cap.detectedAt), 30 * 60000);
+    assert.ok(db.__state.backlogItems.b.usageLimit);
+  });
+  for (const known of [false, true]) {
+    await test(`Test step 4: a limit met again minutes after a test build lifted it holds, ${known ? "until the reset time Claude gave" : "with no reset time given: 30 minutes, then 60"}`, async () => {
+      const MIN = 60 * 1000, T0 = Date.now(), reset = new Date(T0 + 180 * MIN);
+      const body = known ? `You've hit your usage limit, resets ${reset.toISOString()}` : "USAGE_LIMIT_REACHED";
+      const id = "c_shared__all";
+      const sd = seed();
+      sd.backlogItems = { b: sd.backlogItems.b };
+      // As sweepUsageLimits leaves a cap whose test build sent a heartbeat.
+      sd.systemStatus = { usageLimits: { caps: {
+        [id]: { account: "shared", model: "all", source: "fire", text: "", detectedAt: new Date(T0 - 25 * MIN).toISOString(), resetsAt: null, nextProbeAt: null, probes: 0, probe: null, liftedAt: new Date(T0 - 5 * MIN).toISOString() },
+        c_other: { account: "member:x", model: "all", probes: 2 },
+      } } };
+      const clickAt = async (state, now) => {
+        const realNow = Date.now;
+        Date.now = () => now;
+        try { return await clickWith(state, () => body); } finally { Date.now = realNow; }
+      };
+      const db = await clickAt(sd, T0);
+      assert.strictEqual(limited.calls.length, 1, "the lifted cap let it through, and it was refused");
+      const { [id]: cap, c_other } = db.__state.systemStatus.usageLimits.caps;
+      assert.ok(!cap.liftedAt, "the new limit is in force");
+      assert.deepStrictEqual(c_other, { account: "member:x", model: "all", probes: 2 }, "another account's cap is untouched");
+      await clickAt(JSON.parse(JSON.stringify(db.__state)), T0 + MIN);
+      assert.strictEqual(limited.calls.length, 0, "the next click is held");
+      // The sweep, every 2 minutes, and the refused start each time it asks for one.
+      const starts = [];
+      let live = db;
+      for (let m = 2; m <= 184; m += 2) {
+        const asked = await sweepAfter(live, T0 + m * MIN);
+        if (!asked.length) continue;
+        starts.push(m);
+        if (known) break;
+        live = await clickAt(JSON.parse(JSON.stringify(live.__state)), T0 + m * MIN);
+        assert.strictEqual(limited.calls.length, 1);
+      }
+      assert.deepStrictEqual(starts, known ? [182] : [30, 90, 150]);
+      assert.ok(!live.__state.backlogItems.b.rebuildStartRetries, "no try used");
+    });
+  }
+  await test("once the limit has lifted the build starts and the tag goes; an ordinary 429 is not a limit", async () => {
+    const sd = seed();
+    sd.backlogItems.a.usageLimit = { since: new Date().toISOString(), models: ["standard"], accounts: { standard: "shared" }, resetsAt: new Date(Date.now() - 600000).toISOString() };
+    const db = await clickWith(sd, (text) => (text.includes("(ticket a)") ? null : '{"error":{"type":"rate_limit_error"}}'));
+    assert.strictEqual(db.__state.backlogItems.a.usageLimit, null);
+    assert.strictEqual(db.__state.backlogItems.b.lastFire.status, "retrying");
+    assert.ok(!db.__state.backlogItems.b.usageLimit);
+  });
+
   await test("a retry that succeeds replaces the retrying record with the session", async () => {
     const s = seed();
     s.backlogItems.b.lastFire = { status: "retrying", attempts: 1, error: "429", nextAttemptAt: new Date(0) };
@@ -337,12 +519,46 @@ async function click(db, mod, extra = {}) {
     assert.match(r.error, /401/);
   });
 
+  await test("a build's fire text opens with the ticket's current state, and gives a comment relayed over MCP in full", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), secrets);
+    const sent = [];
+    const fetchImpl = async (url, o) => { sent.push(JSON.parse(o.body).text); return { ok: true, status: 200, json: async () => ({ claude_code_session_id: "s" }) }; };
+    const items = [{ id: "a", title: "A", desc: "Outcome", notes: [{ author: "sam@ph.example", via: "mcp", text: "DECIDED: short" }], dependsOnItemIds: ["dep1"] }];
+    const full = `DECIDED: ${"keep one list, ".repeat(150)}end of decision`;
+    const fire = (contextFor) => mod.__test.fireBuildSessionsPerItem({ items, fireUrl: "https://fire.test", token: "t", projectId: "p", projectName: "P", prefix: "", suffix: "", fetchImpl, spacingMs: 0, contextFor });
+    await fire(async () => ({ state: { current: "Left: the tablet view." }, notes: [{ ...items[0].notes[0], text: full, full: true }] }));
+    assert.match(sent[0], /=== TICKET CONTEXT \(read first\) ===\nCurrent state[^\n]*\nLeft: the tablet view\./);
+    assert.ok(sent[0].indexOf("TICKET CONTEXT") < sent[0].indexOf("Comments on this ticket"));
+    assert.ok(sent[0].includes("end of decision"));
+    assert.ok(sent[0].includes("backlogItems/dep1/context/state"));
+    const [r] = await fire(async () => { throw new Error("unreadable"); });
+    assert.strictEqual(r.sessionId, "s", "a context that cannot be read never stops a build");
+    assert.match(sent[1], /DECIDED: short/);
+  });
+
   await test("itemNotesBlock keeps the newest comments and truncates long ones", async () => {
     const mod = loadIndex(makeFakeDb(seed()), secrets);
     const notes = Array.from({ length: 20 }, (_, i) => ({ author: "x", text: i === 19 ? "y".repeat(3000) : `n${i}`, at: "t" }));
     const block = mod.__test.itemNotesBlock({ notes });
     assert.ok(!block.includes("- x (t): n0\n"), "oldest dropped");
     assert.ok(block.includes("n8") && block.includes("…"));
+  });
+
+  await test("a build request with twelve long relayed comments, a long description and a full current state fits the endpoint", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), secrets);
+    const notes = Array.from({ length: 12 }, (_, i) => ({ author: "sam@ph.example", via: "mcp", at: `t${i}`, contextId: `n-${i}`, full: true, text: `DECISION ${i}: ${"é".repeat(5000)} end${i}` }));
+    const item = { id: "t1", type: "feature", title: "T", desc: "d".repeat(12000), notes };
+    const contextState = { current: "s".repeat(6000), updatedAt: new Date(0), updatedBy: "claude" };
+    const text = (extra) => mod.__test.perItemFireText({ item, siblings: [item], projectId: "p", projectName: "P", buildAttemptId: "a1", contextState, ...extra });
+    const size = (t) => Buffer.byteLength(JSON.stringify({ text: t }));
+    for (const t of [text({}), text({ prefix: "p".repeat(14000), suffix: "s".repeat(4000) })]) {
+      assert.ok(Buffer.byteLength(t) <= 60 * 1024 && size(t) < 64 * 1024, `${Buffer.byteLength(t)} bytes`);
+      for (let i = 0; i < 12; i++) assert.ok(t.includes(`DECISION ${i}:`), `comment ${i} is at least named`);
+      assert.ok(t.includes("full text: backlogItems/t1/contextHistory/n-0]"), "and says where the rest is");
+    }
+    const room = (i) => text({}).split("\n").find((l) => l.includes(`DECISION ${i}:`)).length;
+    assert.ok(room(11) > 3900 && room(0) < 500, "the newest get the room");
+    assert.ok(Buffer.byteLength(mod.__test.itemNotesBlock(item)) < 18200, "the block has a limit of its own");
   });
 
   await test("deploy request: 50 items with 10 KB descriptions stay under 60 KiB and list every id, title and commit", async () => {
@@ -387,6 +603,110 @@ async function click(db, mod, extra = {}) {
     }
   });
 
+  // A ticket refused at deploy after its WordPress side went live (a1url1yfUzDeQ2TIRPyZ).
+  await test("a deploy request names the pages a refused ticket left on the website, and says nothing when there are none", async () => {
+    for (const left of [true, false]) {
+      const s = seed();
+      s.backlogItems.shipping = { projectId: PID, status: "ready-to-publish", type: "feature", title: "Ships", deployCommit: "c1" };
+      s.backlogItems.gone = { projectId: PID, status: "backlog", title: "Taken off", ...(left ? { "wordpressStep.status": "restore" } : {}) };
+      s.backlogItems.elsewhere = { projectId: "other", status: "backlog", title: "Another project's", "wordpressStep.status": "restore" };
+      const mod = loadIndex(makeFakeDb(s), secrets);
+      const realFetch = global.fetch; const bodies = [];
+      global.fetch = async (url, opts) => { bodies.push(JSON.parse(opts.body).text || ""); return { ok: true, json: async () => ({ claude_code_session_id: "s1" }) }; };
+      try { await mod.notifyOnProjectReadyToDeploy({ params: { projectId: PID }, data: { before: { data: () => ({}) }, after: { data: () => ({ name: "PH Website", deployBranch: "deploy/x", deployNotifyRequestedAt: ts(Date.now()) }) } } }); } finally { global.fetch = realFetch; }
+      const text = bodies.find((t) => t.includes("=== DEPLOY REQUEST"));
+      assert.strictEqual(text.includes('Still on the website from a ticket that was refused at deploy: gone ("Taken off")'), left);
+      assert.ok(!text.includes("elsewhere"));
+    }
+  });
+
+  // ── Sessions that cannot start (GLSHHTwOUCcuz7VshLUF, 24 Dec 2026) ──────
+  const REAL = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/claude_code/routines/trig_0secret/fire", CLAUDE_ROUTINE_TOKEN: "sk-ant-oat01-secret" };
+  const noSecret = (v, where) => { for (const s of ["trig_0secret", "sk-ant-oat01-secret"]) assert.ok(!JSON.stringify(v).includes(s), `${s} in ${where}`); };
+  const echo = `overloaded: ${REAL.CLAUDE_ROUTINE_FIRE_URL} with Bearer ${REAL.CLAUDE_ROUTINE_TOKEN}`;
+  const withStub = async (stub, fn) => { const real = global.fetch; global.fetch = stub; try { await fn(); } finally { global.fetch = real; } };
+  const deploy = (mod, after) => mod.notifyOnProjectReadyToDeploy({ params: { projectId: PID }, data: { before: { data: () => ({}) }, after: { data: () => ({ name: "PH Website", deployBranch: "deploy/x", deployNotifyRequestedAt: ts(Date.parse("2026-12-24T11:02:00.123Z")), ...after }) } } });
+
+  await test("what the fire call answered is kept on lastFire (status, message, Routine, model), never the token or the fire address", async () => {
+    const db = makeFakeDb(seed());
+    const mod = loadIndex(db, REAL);
+    await withStub(async () => ({ ok: false, status: 503, text: async () => echo }), () => click(db, mod, { notifyItemIds: ["a"] }));
+    const f = db.__state.backlogItems.a.lastFire;
+    assert.deepStrictEqual([f.httpStatus, f.status, f.firedVia, f.account, f.model, f.deferred], [503, "retrying", "shared", "shared", "standard", false]);
+    assert.match(f.detail, /^overloaded: /);
+    noSecret(db.__state.backlogItems, "the card"); noSecret(db.__state.projects, "the project");
+    await withStub(async () => { throw new Error(`Failed to parse URL from ${REAL.CLAUDE_ROUTINE_FIRE_URL}`); }, () => click(db, mod, { notifyItemIds: ["a"] }));
+    noSecret(db.__state.backlogItems, "the card after a network error");
+    assert.strictEqual(db.__state.backlogItems.a.lastFire.detail, null, "the answer before is not left behind");
+  });
+
+  await test("ten fires of a build that never starts leave one [pre-flight] note per model, and a session that starts makes the next one news again", async () => {
+    const db = makeFakeDb(seed());
+    const mod = loadIndex(db, secrets);
+    const said = [];
+    const fire = async (model) => {
+      db.__writes.length = 0;
+      db.__state.backlogItems.a.modelFallback = { from: "standard", to: model, at: new Date(), reason: "x", tried: [] };
+      await withStub(fireStub(), () => click(db, mod, { notifyItemIds: ["a"] }));
+      said.push(...db.__writes.filter((w) => w.id === "a" && w.data.notes).flatMap((w) => w.data.notes.items).filter((n) => /^\[pre-flight\] Model/.test(n.text)));
+    };
+    for (let n = 0; n < 10; n++) await fire(n % 2 ? "advanced" : "standard");
+    assert.deepStrictEqual(said.map((n) => n.text.match(/build: ([^.]+)\./)[1]), ["Standard", "Advanced (Opus)"]);
+    assert.strictEqual(db.__state.backlogItems.a.preflight.model, "advanced", "the card still says which model it is on");
+    db.__state.backlogItems.a.buildSession = { attemptId: db.__state.backlogItems.a.buildAttemptId, heartbeatAt: new Date() };
+    await fire("standard");
+    assert.strictEqual(said.length, 3);
+  });
+
+  await test("the Deploy fire asks for a heartbeat first, names its click, and records the train, the Routine and a clean lastAppliedItemId", async () => {
+    const s = seed();
+    s.backlogItems.x = { projectId: PID, status: "ready-to-publish", type: "feature", title: "X", deployCommit: "c1" };
+    s.projects[PID].deployRoutine = { lastAppliedItemId: "older", heartbeatAt: "2026-12-20T00:00:00Z" };
+    const db = makeFakeDb(s); const mod = loadIndex(db, REAL); let text = "";
+    await withStub(async (u, o) => { text = JSON.parse(o.body).text || text; return { ok: true, status: 200, json: async () => ({ claude_code_session_id: "s1" }) }; }, () => deploy(mod));
+    const line = text.split("\n").find((l) => l.startsWith("HEARTBEAT, your first action"));
+    assert.ok(text.indexOf(line) < text.indexOf("Items:"));
+    assert.ok(line.includes("click of 2026-12-24T11:02:00.123Z") && line.includes("every 10 minutes through every step") && line.includes("updateMask.fieldPaths=deployRoutine.heartbeatAt and no other field"));
+    const p = db.__state.projects[PID];
+    assert.deepStrictEqual([p.deployRoutine.status, p.deployRoutine.account, p.deployRoutine.httpStatus, p.deployRoutine.lastAppliedItemId], ["in-progress", "shared", 200, null]);
+    const { deployTrainKey } = require("../functions/card-state");
+    assert.strictEqual(p.deployClickTrain.key, deployTrainKey([{ id: "x", ...s.backlogItems.x }]));
+    assert.strictEqual(p.deployClickTrain.clickAt.toMillis(), Date.parse("2026-12-24T11:02:00.123Z"));
+  });
+
+  await test("a Deploy fire refused for a usage limit is recorded as one and said first; the token and address are kept out", async () => {
+    const s = seed();
+    s.backlogItems.x = { projectId: PID, status: "ready-to-publish", title: "X", deployCommit: "c1" };
+    const db = makeFakeDb(s); const mod = loadIndex(db, REAL);
+    const resets = new Date(Date.now() + 5 * 3600 * 1000).toISOString().slice(0, 19) + "Z";
+    await withStub(async () => ({ ok: false, status: 429, text: async () => `You've hit your weekly limit, resets ${resets}. ${echo}` }), () => deploy(mod));
+    const r = db.__state.projects[PID].deployRoutine;
+    assert.match(r.errorMessage, /^Usage limit reached, lifts .* Sydney time\. Routine fire endpoint responded with status 429/);
+    const [cap] = Object.values(db.__state.systemStatus.usageLimits.caps);
+    assert.deepStrictEqual([cap.account, cap.model, cap.resetsAt.getTime()], ["shared", "all", Date.parse(resets)]);
+    noSecret(db.__state, "anything stored");
+  });
+
+  await test("a Deploy session that reports after its release was flagged as silent starts the automation, and its reason is the refusal on record", async () => {
+    const s = seed();
+    s.backlogItems.x = { projectId: PID, status: "ready-to-publish", title: "X", deployCommit: "c1", blocked: { reason: "waiting-on-input", kind: "wordpress-step" } };
+    const at = Date.parse("2026-12-24T19:29:00Z");
+    const silent = { ...s.projects[PID], repoFolder: "ph-website", deployNotifyRequestedAt: "2026-12-24T19:03:00Z", deployRequestHandledAt: "2026-12-24T19:03:00Z", deploySilence: { clickAt: "2026-12-24T19:03:00Z", at: new Date(at).toISOString(), message: "Not merged: silent" },
+      deployRoutine: { status: "error", sessionId: "s1", firedAt: "2026-12-24T19:03:05Z", finishedAt: new Date(at).toISOString(), errorMessage: "Not merged: silent" }, deployRefused: { reason: "Not merged: silent", retry: true } };
+    const report = { ...silent, deployRoutine: { ...silent.deployRoutine, finishedAt: "2026-12-24T19:42:00Z", errorMessage: "A fact check failed" } };
+    s.projects[PID] = JSON.parse(JSON.stringify(report));
+    const db = makeFakeDb(s); const mod = loadIndex(db, { ...REAL, GH_DISPATCH_TOKEN: "gh" }); let n = 0;
+    const event = (b, a) => ({ params: { projectId: PID }, data: { before: { data: () => b }, after: { data: () => a } } });
+    await withStub(async (url) => { if (/dispatches/.test(url)) n++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; }, async () => {
+      await mod.onProjectReadyForAutomation(event(silent, report));
+      await mod.onDeployRoutineSettled(event(silent, report));
+      assert.strictEqual(n, 1);
+      await mod.onProjectReadyForAutomation(event(report, { ...report, name: "Renamed" }));
+      assert.strictEqual(n, 1, "once");
+    });
+    assert.deepStrictEqual([db.__state.projects[PID].deployRefused.reason, db.__state.projects[PID].deployRefused.retry], ["A fact check failed", false]);
+  });
+
   // Per-ticket model requirement (t1CU2q6LlxGd5pFB9vwG): the requirement rides
   // in each ticket's own fire, and the automation refuses an Advanced patch
   // that wasn't built on Opus.
@@ -400,7 +720,8 @@ async function click(db, mod, extra = {}) {
     const a = stub.calls.find((t) => t.includes("(ticket a)"));
     const b = stub.calls.find((t) => t.includes("(ticket b)"));
     assert.ok(a.includes("=== MODEL REQUIREMENT: ADVANCED (Claude Opus) ==="), "Advanced block present");
-    assert.ok(a.includes('model "opus"') && a.includes('reason: "model-unavailable"') && a.includes("builtByModel"), "delegate, flag, record");
+    assert.ok(a.includes('model "opus"') && a.includes("build it here on this session's own model") && !a.includes('reason: "model-unavailable"') && a.includes("builtByModel"), "delegate, else build anyway (never flag), record");
+    assert.ok(a.includes("=== ADVISOR PRE-FLIGHT") && a.includes("Advanced (Opus)"), "the pre-flight's pick and why");
     assert.ok(a.includes("Per-ticket model requirement"), "points at the instructions section");
     assert.ok(!b.includes("MODEL REQUIREMENT: ADVANCED"), "no Advanced block on a Standard ticket");
     assert.ok(b.includes("Model requirement: Standard") && b.includes("builtByModel"));
@@ -426,17 +747,119 @@ async function click(db, mod, extra = {}) {
     assert.ok(text.includes("reviewedByModel") && text.includes("model-unavailable: needs Claude Opus"));
   });
 
-  await test("modelGuardRefusal: an Advanced patch lands only when builtByModel is an Opus", async () => {
+  // The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn).
+  await test("a triage request starts one session per ticket, on the card's own record; one that cannot start says so there", async () => {
+    const sd = seed();
+    const AT = "2026-12-23T01:00:00.000Z";
+    const back = { status: "backlog", deployCommits: ["c1"], lastFailureReason: { at: AT, text: "docs: x", action: "review-kickback" }, triage: { id: AT, status: "requested", from: "review", requestedAt: AT } };
+    Object.assign(sd.backlogItems.a, back);
+    Object.assign(sd.backlogItems.b, back, { ownerEmail: "nobody@example.com" });
+    Object.assign(sd.backlogItems.c, back, { triage: { ...back.triage, status: "done" } });
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, secrets);
+    const ask = async (before, after) => {
+      const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+      try { await mod.notifyOnProjectTriage({ params: { projectId: PID }, data: { before: { data: () => before }, after: { data: () => after } } }); } finally { global.fetch = realFetch; }
+      return stub.calls;
+    };
+    const after = { name: "Display Types", deployBranch: "deploy/x", triageRequestedAt: ts(5), triageScope: { itemIds: ["a", "b", "c", "gone"], requestedAt: ts(5) } };
+    assert.deepStrictEqual(await ask(after, { ...after, name: "Renamed" }), [], "only a new request");
+    const calls = await ask({ name: "Display Types" }, after);
+    assert.strictEqual(calls.length, 1, "the open one with a Routine to run on");
+    assert.ok(calls[0].startsWith('=== TRIAGE REQUEST for "Display Types" (projectId: proj1)') && calls[0].includes("Ticket a was sent back") && calls[0].includes("After 2026-12-23T01:10:00.000Z") && calls[0].includes("BOARD ACCESS"));
+    assert.strictEqual(db.__state.backlogItems.a.triage.fire.sessionId, "session_1");
+    assert.strictEqual(db.__state.backlogItems.a.triage.status, "requested", "the rest of the record is kept");
+    assert.match(db.__state.backlogItems.b.triage.fire.error, /nobody@example\.com/, "never on someone else's account");
+    assert.ok(!db.__state.backlogItems.c.triage.fire);
+  });
+
+  // The fact check before testing (a1url1yfUzDeQ2TIRPyZ).
+  await test("a fact check starts a session of its own per ticket, recorded on the card, and its answer starts the automation at once", async () => {
+    const sd = seed();
+    const fc = require("../functions/fact-check");
+    const claims = [{ statement: "Kevel lets you build your own platform.", urls: ["https://www.kevel.com/a"] }];
+    const open = { factClaims: claims, factCheck: { id: "2026-12-23T01:00:00.000Z", status: "requested", tries: 1, pending: fc.claimsOf({ factClaims: claims }).map((c) => c.hash), pages: [{ url: "https://www.kevel.com/a", outcome: "read", reason: "", doc: "0" }] } };
+    Object.assign(sd.backlogItems.a, open);
+    Object.assign(sd.backlogItems.b, open, { factCheckResult: { checkId: open.factCheck.id } });
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, { ...secrets, GH_DISPATCH_TOKEN: "gh" });
+    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+    const after = { name: "PH Website", factCheckRequestedAt: ts(5), factCheckScope: { itemIds: ["a", "b"], requestedAt: ts(5) } };
+    const ask = (b) => mod.notifyOnProjectFactCheck({ params: { projectId: PID }, data: { before: { data: () => b }, after: { data: () => after } } });
+    try { await ask(after); assert.strictEqual(stub.calls.length, 0); await ask({}); } finally { global.fetch = realFetch; }
+    assert.strictEqual(stub.calls.length, 1, "the one with no answer yet");
+    for (const w of ["=== FACT CHECK REQUEST for", claims[0].statement, "https://www.kevel.com/a (read: factSources/0)", "BOARD ACCESS"]) assert.ok(stub.calls[0].includes(w), w);
+    assert.deepStrictEqual([db.__state.backlogItems.a.factCheck.fire.sessionId, db.__state.backlogItems.a.factCheck.status], ["session_1", "requested"]);
+    let dispatched = 0;
+    global.fetch = async (url) => { if (/api\.github\.com.*dispatches/.test(url)) dispatched++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; };
+    const write = (b, a) => mod.onBacklogItemReadyForAutomation({ params: { itemId: "a" }, data: { before: { data: () => b }, after: { data: () => a } } });
+    const answered = { ...open, factCheckResult: { checkId: open.factCheck.id } };
+    try { await write(open, answered); await write(answered, { ...answered, title: "t" }); await write(open, { ...open, factCheckResult: { checkId: "older" } }); } finally { global.fetch = realFetch; }
+    assert.strictEqual(dispatched, 1);
+  });
+
+  await test("a Deploy session that stops with an error starts the automation, which takes a refused ticket off", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), { ...secrets, GH_DISPATCH_TOKEN: "gh" });
+    let dispatched = 0;
+    const realFetch = global.fetch;
+    global.fetch = async (url) => { if (/api\.github\.com.*dispatches/.test(url)) dispatched++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; };
+    const write = (b, a) => mod.onProjectReadyForAutomation({ params: { projectId: PID }, data: { before: { data: () => b }, after: { data: () => a } } });
+    const at = (status, more) => ({ deployRoutine: { status, sessionId: "s", ...more } });
+    try { await write(at("in-progress"), at("error")); await write(at("error"), at("error", { x: 1 })); await write(at("in-progress"), at("done")); await write(at("in-progress"), at("error", { sessionId: null })); } finally { global.fetch = realFetch; }
+    assert.strictEqual(dispatched, 1);
+  });
+
+  await test("a source page request is answered once, on its own document", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), secrets);
+    const sets = [];
+    const event = (data) => ({ params: { readId: "r1" }, data: { after: { data: () => data, ref: { set: async (d, o) => sets.push([d, o]) } } } });
+    await mod.onSourceReadRequested(event({ url: "https://evil.example/" }));
+    assert.deepStrictEqual([sets.length, sets[0][0].result.outcome, sets[0][1]], [1, "refused", { merge: true }]);
+    await mod.onSourceReadRequested(event({ url: "https://evil.example/", result: { outcome: "refused" } }));
+    assert.strictEqual(sets.length, 1);
+  });
+
+  await test("the advisor's decision, and a session that could not start, each start the automation at once", async () => {
+    const mod = loadIndex(makeFakeDb(seed()), { ...secrets, GH_DISPATCH_TOKEN: "gh" });
+    const open = { triage: { id: "x", status: "requested" } }, answered = { ...open, triageDecision: { triageId: "x", route: "rebuild" } };
+    const writes = async (before, after) => {
+      let n = 0; const realFetch = global.fetch;
+      global.fetch = async (url) => { if (/api\.github\.com.*dispatches/.test(url)) n++; return { ok: true, status: 204, json: async () => ({}), text: async () => "" }; };
+      try { await mod.onBacklogItemReadyForAutomation({ params: { itemId: "a" }, data: { before: { data: () => before }, after: { data: () => after } } }); } finally { global.fetch = realFetch; }
+      return n;
+    };
+    assert.strictEqual(await writes(open, answered), 1);
+    assert.strictEqual(await writes(answered, { ...answered, title: "t" }), 0, "once");
+    assert.strictEqual(await writes(open, { triage: { ...open.triage, fire: { error: "429" } } }), 1);
+    assert.strictEqual(await writes({}, { triage: { id: "x", status: "done" }, triageDecision: { triageId: "x" } }), 0, "too late to matter");
+  });
+
+  await test("a rebuild's fire carries the advisor's fix note, and a review after a documents correction covers only that", async () => {
+    const sd = seed();
+    sd.backlogItems.a.fixNote = { file: "a/b.js", wrong: "it sorts by name", right: "it sorts by date", test: "sort.test.js" };
+    Object.assign(sd.backlogItems.b, { status: "ready-for-testing", deployCommit: "ddd", deployCommits: ["ccc", "ddd"], triage: { docsCommit: "ddd" } });
+    const db = makeFakeDb(sd);
+    const mod = loadIndex(db, secrets);
+    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
+    try {
+      await click(db, mod, { notifyItemIds: ["a", "c"] });
+      await mod.notifyOnProjectReviewBatch({ params: { projectId: PID }, data: { before: { data: () => ({}) }, after: { data: () => ({ name: "Display Types", reviewRequestedAt: ts(Date.now()) }) } } });
+    } finally { global.fetch = realFetch; }
+    const a = stub.calls.find((x) => x.includes("(ticket a)")), c = stub.calls.find((x) => x.includes("(ticket c)"));
+    for (const want of ["=== FIX NOTE", "File: a/b.js", "What is wrong: it sorts by name", "What right looks like: it sorts by date", "Test that proves it: sort.test.js"]) assert.ok(a.includes(want), want);
+    assert.ok(!c.includes("FIX NOTE"));
+    assert.match(stub.calls.find((x) => x.startsWith("=== REVIEW REQUEST")), /Review only the documents correction in ddd\. The code commit before it \(ccc\)/);
+  });
+
+  await test("modelGuardRefusal: an Advanced patch is never refused (21 Dec 2026); a note says which model built it", async () => {
     const m = require("../functions/model-requirement.js");
     assert.strictEqual(m.modelGuardRefusal({ title: "plain" }), null, "Standard (unset) is never refused");
     assert.strictEqual(m.modelGuardRefusal({ model: "standard", builtByModel: "claude-sonnet-5-5" }), null);
     assert.strictEqual(m.modelGuardRefusal({ model: "advanced", builtByModel: "claude-opus-5-5" }), null);
     assert.strictEqual(m.modelGuardRefusal({ model: "advanced", builtByModel: "Claude Opus 5.5" }), null);
     for (const builtByModel of ["claude-sonnet-5-5", "claude-haiku-5-5", "", undefined]) {
-      const r = m.modelGuardRefusal({ model: "advanced", builtByModel });
-      assert.ok(r, `refused: ${builtByModel}`);
-      assert.strictEqual(r.blocked.reason, "model-unavailable");
-      assert.match(r.why, /Not built: this ticket is marked Advanced/);
+      assert.strictEqual(m.modelGuardRefusal({ model: "advanced", builtByModel }), null, `lands: ${builtByModel}`);
+      assert.match(m.advancedFallbackNote({ model: "advanced", builtByModel }), /not Claude Opus/);
     }
     assert.strictEqual(m.normaliseModelRequirement("advanced"), "advanced");
     for (const v of [undefined, null, "", "opus", "standard"]) assert.strictEqual(m.normaliseModelRequirement(v), "standard");
@@ -449,7 +872,10 @@ async function click(db, mod, extra = {}) {
     assert.ok(guard > 0, "processApplyPatch calls modelGuardRefusal");
     assert.ok(guard < body.indexOf("syncTrainWithMain") || body.indexOf("syncTrainWithMain") < 0, "before the train is touched");
     assert.ok(guard < body.indexOf("workflowPathsIn(item.patchFiles)"), "before any git work");
-    assert.match(body.slice(guard, guard + 800), /patchReady: false[\s\S]*blocked:/, "clears patchReady and flags the card");
+    const after = body.slice(guard, guard + 900);
+    assert.match(after, /patchReady: false[\s\S]*queueBuildRequest/, "clears patchReady and queues it for Fable again");
+    assert.ok(!/blocked:/.test(after), "never flags the card");
+    assert.match(body.slice(guard, guard + 1400), /advancedFallbackNote\(item\)/, "an Advanced patch on another model lands with a note");
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed`);

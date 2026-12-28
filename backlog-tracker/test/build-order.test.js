@@ -274,6 +274,21 @@ const SECRETS = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", 
     assert.strictEqual(bo.queueReleasePlan(old, building).release, true, "never waits forever");
   });
 
+  await test("a fix for the closing release goes ahead of a patch held for the next one, however long it waited; nothing else does (PglMzjEGriViQfHEnC4k)", async () => {
+    const held = { id: "B", title: "Ticket B", status: "backlog", patchReady: true, buildAfterTrain: true, lastFire: { status: "started", at: new Date(Date.now() - 50 * 3600000).toISOString() } };
+    for (const hours of [1, 4, 48]) {
+      const q = { id: "F", queuedAfter: { itemId: "B", title: "Ticket B", at: new Date(Date.now() - hours * 3600000).toISOString() } };
+      const now = Date.now();
+      assert.deepStrictEqual(bo.queueReleasePlan(q, held, now, { releaseFix: true }), { release: true, why: '"Ticket B" is held for the next release, so this fix goes ahead' }, `${hours} h`);
+      assert.deepStrictEqual(bo.queueReleasePlan(q, held, now), { release: false }, `${hours} h: not a fix, and nobody said so`);
+      assert.deepStrictEqual(bo.queueReleasePlan(q, held, now, { releaseFix: false }), { release: false }, `${hours} h: not a fix`);
+      for (const buildAfterTrain of [false, undefined]) assert.deepStrictEqual(bo.queueReleasePlan(q, { ...held, buildAfterTrain }, now, { releaseFix: true }), { release: false }, `${hours} h: that patch is landing now, so the fix waits for it`);
+    }
+    const running = { id: "B", title: "Ticket B", status: "backlog", lastFire: { status: "started", at: new Date().toISOString() } };
+    const q = { id: "F", queuedAfter: { itemId: "B", at: new Date().toISOString() } };
+    assert.deepStrictEqual(bo.queueReleasePlan(q, running, Date.now(), { releaseFix: true }), { release: false }, "a build that is running keeps its place");
+  });
+
   // ── 5. Deadlock check ────────────────────────────────────────────────────
   await test("deadlock: a dependency blocked on a person changes the waiter's flag text", async () => {
     const w = { id: "W", dependsOnItemIds: ["D"], blocked: { reason: "waiting-on-dependency", note: "Waiting for: Roles page." } };
@@ -401,6 +416,25 @@ const SECRETS = { CLAUDE_ROUTINE_FIRE_URL: "https://api.anthropic.com/v1/fire", 
     db.__state.backlogItems.B0000000000000000000 = { ...cur, dependsOnItemIds: ["A0000000000000000000"], dependsOnSource: "intake" };
     const upd2 = await intake(db, mod, "B0000000000000000000", { ...cur, dependsOnSource: "intake" });
     assert.deepStrictEqual(upd2, { dependsOnSource: "manual" });
+  });
+
+  await test("cross-board: a Staff Kanban ticket holds an agent ticket until it is Completed (yrjTyVBTfy09asCsoxqN)", async () => {
+    assert.ok(bo.isKanbanKey("PH-343") && bo.isKanbanKey("ph-3") && !bo.isKanbanKey("A0000000000000000000"));
+    const open = bo.kanbanDependency("PH-343", { title: "Rob's setup step", status: "in-progress" });
+    assert.deepStrictEqual([open.status, open.title], ["backlog", "PH-343 Rob's setup step"]);
+    assert.strictEqual(bo.kanbanDependency("PH-343", { status: "done", resolution: "completed" }).status, "published-live");
+    assert.strictEqual(bo.kanbanDependency("PH-343", { status: "done", resolution: "withdrawn" }).status, "archived");
+    const plan = bo.planBuildOrder([{ id: "W0000000000000000000", title: "W", dependsOnItemIds: ["PH-343"] }], { depsById: { "PH-343": open } });
+    assert.strictEqual(plan.held.length, 1);
+    assert.deepStrictEqual(plan.notSent, [], "a Kanban ticket is never 'not sent'");
+    assert.match(plan.summary, /Completed on the Staff Kanban/);
+    assert.match(bo.heldBlock(plan.held[0].waitingFor).note, /Completed on the Staff Kanban/);
+    assert.strictEqual(bo.dependencyWaitPlan({ id: "W", dependsOnItemIds: ["PH-343"], blocked: { reason: "waiting-on-dependency" } }, { "PH-343": open }, () => []).action, "wait");
+    assert.strictEqual(bo.dependencyWaitPlan({ id: "W", dependsOnItemIds: ["PH-343"], blocked: { reason: "waiting-on-dependency" } }, { "PH-343": bo.kanbanDependency("PH-343", { status: "done", resolution: "completed" }) }, () => []).action, "release");
+    const reads = [];
+    const got = await bo.readDependencies(["A0000000000000000000", "ph-343"], async (col, ids) => { reads.push([col, ids]); return ids.map(() => (col === "kanbanTasks" ? { title: "T", status: "backlog" } : { title: "A", status: "backlog" })); });
+    assert.deepStrictEqual(reads, [["backlogItems", ["A0000000000000000000"]], ["kanbanTasks", ["PH-343"]]]);
+    assert.strictEqual(got["ph-343"].board, "kanban");
   });
 
   console.log(`\n${passed} passed, ${failures.length} failed`);

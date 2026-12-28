@@ -46,6 +46,14 @@ async function test(name, fn) { try { await fn(); passed++; console.log(`  ok  $
     assert.deepEqual(s.set, [["u1", { owner: true }], ["u2", { owner: true, aliasOf: "owner@example.com" }]]);
     assert.ok(!lines.join("\n").includes("@"), "no address in the log");
   });
+  await test("no account carries the claim: the log says so, with no address, and the deploy still goes on; nothing is said once one does", async () => {
+    const said = async (s, env = {}) => { const lines = []; assert.equal(await run({ env, argv: [], auth: s.auth, db: s.db, log: (l) => lines.push(l) }), 0); assert.ok(!lines.join("\n").includes("@")); return lines.join("\n"); };
+    const s = stubs({ users: [{ uid: "u1", email: "owner@example.com" }], rows: { "owner@example.com": { role: "admin" } } });
+    assert.match(await said(s), /NO ACCOUNT IS MARKED AS THE ACCOUNT OWNER.*CONSOLE_OWNER_EMAIL/);
+    const after = await said(s, { CONSOLE_OWNER_EMAIL: "owner@example.com" });
+    assert.ok(!/NO ACCOUNT|not an enabled admin/.test(after), after);
+    assert.match(await said(stubs({ users: [{ uid: "u1", email: "owner@example.com" }], rows: { "owner@example.com": { role: "editor" } } }), { CONSOLE_OWNER_EMAIL: "owner@example.com" }), /not an enabled admin/);
+  });
   await test("claimsFor keeps other claims", () => {
     assert.deepEqual(claimsFor({ consoleRole: "admin" }), { consoleRole: "admin", owner: true });
   });

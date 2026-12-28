@@ -333,11 +333,42 @@ async function main() {
   await check("Signed in with his second address, the owner deletes a comment stored under his first", "allow", () => deleteDoc(doc(as(ALIAS), "kanbanTasks/PH-7/comments/c7")));
 
   // ── Agent status roll-up (YXmH8Ps10jL63duvdscx): read by every member, written by the server only ──
+  // The agent context (KB-CTX): read with the ticket, written by the server and the automation user only.
+  for (const [path, data] of [["context/state", { current: "x" }], ["contextHistory/e1", { text: "x" }]]) {
+    const p = `kanbanTasks/PH-7/${path}`;
+    await check(`A member reads ${path}`, "allow", async () => { await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), p), data)); return getDoc(doc(as(MEMBER), p)); });
+    await check(`A viewer reads ${path} too`, "allow", async () => { await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), p), data)); return getDoc(doc(as(VIEWER), p)); });
+    await check(`A member can't write ${path}`, "deny", () => setDoc(doc(as(MEMBER), p), data));
+    await check(`…not even an admin, from a browser (${path})`, "deny", () => setDoc(doc(as(ADMIN), p), data));
+  }
   const seedRollup = () => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "kanbanTasks/PH-7/agentRollup/status"), { total: 1, done: 0, linked: 1, allBuilt: false, tickets: [{ id: "ag-1", column: "Backlog", owner: "owner@example.com" }] }));
   await check("A member reads a ticket's agent status roll-up", "allow", async () => { await seedRollup(); return getDoc(doc(as(MEMBER), "kanbanTasks/PH-7/agentRollup/status")); });
   await check("A viewer reads it too", "allow", async () => { await seedRollup(); return getDoc(doc(as(VIEWER), "kanbanTasks/PH-7/agentRollup/status")); });
   await check("A member can't write the roll-up", "deny", () => setDoc(doc(as(MEMBER), "kanbanTasks/PH-7/agentRollup/status"), { total: 1, done: 1, allBuilt: true, tickets: [] }));
   await check("…not even an admin, from a browser", "deny", () => setDoc(doc(as(ADMIN), "kanbanTasks/PH-7/agentRollup/status"), { total: 1, done: 1, allBuilt: true, tickets: [] }));
+
+  // ── Cross-board dependencies (yrjTyVBTfy09asCsoxqN): a locked ticket stays before In Progress ──
+  const seedLock = (locked = true) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "kanbanLocks/PH-7"), { key: "PH-7", locked, overridden: false, waitingOn: [{ board: "agent", key: "D6vfWEpZiFLuXnqZ5ejK", title: "WordPress MCP", column: "Backlog", closed: !locked }], blocks: [], override: null }));
+  const move = (user, patch) => updateDoc(doc(as(user), "kanbanTasks/PH-7"), Object.assign({ updatedBy: user.claims.email, updatedAt: serverTimestamp() }, patch));
+  await check("A member reads a ticket's lock", "allow", async () => { await seedLock(); return getDoc(doc(as(MEMBER), "kanbanLocks/PH-7")); });
+  await check("Nobody writes a lock from a browser, not even an admin", "deny", () => setDoc(doc(as(ADMIN), "kanbanLocks/PH-7"), { key: "PH-7", locked: false }));
+  await check("A locked ticket can't move to In Progress", "deny", async () => { await seedLock(); return move(MEMBER, { status: "in-progress" }); });
+  await check("…nor straight to Completed", "deny", async () => { await seedLock(); return move(MEMBER, { status: "done", resolution: "completed", open: false }); });
+  await check("A locked ticket moves within Backlog / Ready for Dev", "allow", async () => { await seedLock(); return move(MEMBER, { status: "ready-for-dev" }); });
+  await check("A locked ticket can still be withdrawn", "allow", async () => { await seedLock(); return move(MEMBER, { status: "done", resolution: "withdrawn", open: false }); });
+  await check("Once unlocked it moves to In Progress", "allow", async () => { await seedLock(false); return move(MEMBER, { status: "in-progress" }); });
+  await check("A member can't unlock it (lockOverride)", "deny", async () => { await seedLock(); return move(MEMBER, { lockOverride: { by: SAM, at: "2026-12-13T00:00:00Z", reason: "go", blockers: ["D6vfWEpZiFLuXnqZ5ejK"] } }); });
+  await check("An admin unlocks it with a reason", "allow", async () => { await seedLock(); return move(ADMIN, { lockOverride: { by: "ada@ph.example", at: "2026-12-13T00:00:00Z", reason: "Rob can start the setup now", blockers: ["D6vfWEpZiFLuXnqZ5ejK"] } }); });
+  await check("An unlocked-by-admin ticket moves to In Progress once the server has folded the unlock into its lock", "allow", async () => {
+    await seedLock(false);
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "kanbanTasks/PH-7"), { lockOverride: { by: "ada@ph.example", at: "x", reason: "go", blockers: ["D6vfWEpZiFLuXnqZ5ejK"] } }));
+    return move(MEMBER, { status: "in-progress" });
+  });
+  await check("An unlock on the ticket doesn't by itself let a move past a lock the server still holds (a new blocker)", "deny", async () => {
+    await seedLock();
+    await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "kanbanTasks/PH-7"), { lockOverride: { by: "ada@ph.example", at: "x", reason: "go", blockers: ["D6vfWEpZiFLuXnqZ5ejK"] } }));
+    return move(MEMBER, { status: "in-progress" });
+  });
 
   // ── Member directory (written by functions only) ────────────────────────
   await check("A member reads the member directory", "allow", () => getDocs(collection(as(MEMBER), "memberDirectory")));

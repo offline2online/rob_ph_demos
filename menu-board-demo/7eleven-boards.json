@@ -1,0 +1,679 @@
+{
+  "campaignMode": "override",
+  "updatedAt": "2026-12-18T04:27:43.270Z",
+  "currency": "$",
+  "brandGuidelines": null,
+  "display": {
+    "hideOutOfStock": false,
+    "portrait": {
+      "maxItems": 15,
+      "cols": 3,
+      "rows": 5
+    },
+    "landscape": {
+      "rows": 3,
+      "maxItems": 15,
+      "cols": 5
+    }
+  },
+  "showClock": true,
+  "name": "7-ELEVEN",
+  "id": "mxshm2hyedsie1",
+  "logoRight": "",
+  "allowStorePricing": true,
+  "stores": [],
+  "distributionTargeting": [],
+  "colourPalette": [
+    "#ed2525",
+    "#ff8526",
+    "#147351"
+  ],
+  "showHeader": true,
+  "timeFormat": "us",
+  "templates": [
+    {
+      "headerLogoType": "none",
+      "headerTitle": "",
+      "showStoreName": false,
+      "iconPosition": "both",
+      "heroCategory": "",
+      "categoriesToPresent": [
+        "Meal Deals",
+        "Pizza",
+        "Wings & Chicken",
+        "Big Bite & Grill",
+        "Sandwiches & Salads",
+        "Slurpee",
+        "Big Gulp",
+        "Snacks & Candy",
+        "Bakery",
+        "Coffee & Cold Drinks",
+        "Fresh Fruit",
+        "Dips"
+      ],
+      "id": "7e-tpl-1",
+      "colors": {
+        "header": "#45b649",
+        "headerText": "#ffffff",
+        "accent": "#2fa84a",
+        "catBar": "#e8432d",
+        "price": "#2b2b2b",
+        "body": "#fdfdff",
+        "itemBg": "#ffffff",
+        "text": "#3a3a3c",
+        "description": "#6b6e73",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "personalGreeting": true,
+      "isDefault": true,
+      "menuTypes": [
+        "lunch",
+        "drinks",
+        "specials"
+      ],
+      "headerCopy": "",
+      "campaignMode": "filter",
+      "timeFormat": "us",
+      "display": {
+        "portrait": {
+          "rows": 3,
+          "cols": 2,
+          "maxItems": 7
+        },
+        "landscape": {
+          "rows": 2,
+          "cols": 3,
+          "maxItems": 7
+        },
+        "hideOutOfStock": false
+      },
+      "showHeader": true,
+      "templateType": "classic-menu-board",
+      "showClock": false,
+      "name": "All-Day Menu",
+      "boardLook": "panels",
+      "panelFootnote": "Prices and participation may vary by store. Plus tax where applicable. While supplies last.",
+      "rotationSeconds": 8,
+      "panelCopy": [
+        {
+          "category": "Meal Deals",
+          "title": "pizza meal deals",
+          "tagline": "baked fresh 24/7"
+        },
+        {
+          "category": "Pizza",
+          "title": "pizza",
+          "tagline": "baked fresh 24/7"
+        },
+        {
+          "category": "Wings & Chicken",
+          "title": "wings & chicken",
+          "tagline": "get saucy"
+        },
+        {
+          "category": "Big Bite & Grill",
+          "title": "big bite & grill",
+          "tagline": "hot off the grill"
+        },
+        {
+          "category": "Sandwiches & Salads",
+          "title": "sandwiches & salads",
+          "tagline": "fresh to go"
+        },
+        {
+          "category": "Slurpee",
+          "title": "slurpee",
+          "tagline": "brain freeze included"
+        },
+        {
+          "category": "Big Gulp",
+          "title": "big gulp",
+          "tagline": "big on refreshment"
+        },
+        {
+          "category": "Snacks & Candy",
+          "title": "snacks & candy",
+          "tagline": "grab a handful"
+        },
+        {
+          "category": "Bakery",
+          "title": "bakery",
+          "tagline": "baked for today"
+        },
+        {
+          "category": "Coffee & Cold Drinks",
+          "title": "coffee & cold drinks",
+          "tagline": "wake up your day"
+        },
+        {
+          "category": "Fresh Fruit",
+          "title": "fresh fruit",
+          "tagline": "grab something good"
+        },
+        {
+          "category": "Dips",
+          "title": "dips",
+          "tagline": "make it saucy"
+        }
+      ],
+      "greetingTitle": "Oh thank heaven, it's {name}!",
+      "greetingTagline": "Picked just for you"
+    },
+    {
+      "headerLogoType": "none",
+      "headerTitle": "",
+      "showStoreName": false,
+      "iconPosition": "both",
+      "heroCategory": "",
+      "categoriesToPresent": [
+        "Meal Deals"
+      ],
+      "id": "7e-tpl-7",
+      "colors": {
+        "header": "#45b649",
+        "headerText": "#ffffff",
+        "accent": "#2fa84a",
+        "catBar": "#e8432d",
+        "price": "#2b2b2b",
+        "body": "#fdfdff",
+        "itemBg": "#ffffff",
+        "text": "#3a3a3c",
+        "description": "#6b6e73",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "personalGreeting": true,
+      "isDefault": false,
+      "menuTypes": [
+        "specials"
+      ],
+      "headerCopy": "",
+      "campaignMode": "filter",
+      "timeFormat": "us",
+      "display": {
+        "portrait": {
+          "rows": 3,
+          "cols": 2,
+          "maxItems": 7
+        },
+        "landscape": {
+          "rows": 2,
+          "cols": 3,
+          "maxItems": 7
+        },
+        "hideOutOfStock": false
+      },
+      "showHeader": true,
+      "templateType": "classic-menu-board",
+      "showClock": false,
+      "name": "Pizza Meal Deals",
+      "boardLook": "panels",
+      "panelFootnote": "Prices and participation may vary by store. Plus tax where applicable. While supplies last.",
+      "rotationSeconds": 8,
+      "panelCopy": [
+        {
+          "category": "Meal Deals",
+          "title": "pizza meal deals",
+          "tagline": "baked fresh 24/7"
+        }
+      ],
+      "greetingTitle": "Oh thank heaven, it's {name}!",
+      "greetingTagline": "Picked just for you"
+    },
+    {
+      "headerLogoType": "none",
+      "headerTitle": "",
+      "showStoreName": false,
+      "iconPosition": "both",
+      "heroCategory": "",
+      "categoriesToPresent": [
+        "Breakfast"
+      ],
+      "id": "7e-tpl-8",
+      "colors": {
+        "header": "#45b649",
+        "headerText": "#ffffff",
+        "accent": "#2fa84a",
+        "catBar": "#e8432d",
+        "price": "#2b2b2b",
+        "body": "#fdfdff",
+        "itemBg": "#ffffff",
+        "text": "#3a3a3c",
+        "description": "#6b6e73",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "personalGreeting": true,
+      "isDefault": false,
+      "menuTypes": [
+        "breakfast"
+      ],
+      "headerCopy": "",
+      "campaignMode": "filter",
+      "timeFormat": "us",
+      "display": {
+        "portrait": {
+          "rows": 3,
+          "cols": 2,
+          "maxItems": 7
+        },
+        "landscape": {
+          "rows": 2,
+          "cols": 3,
+          "maxItems": 7
+        },
+        "hideOutOfStock": false
+      },
+      "showHeader": true,
+      "templateType": "classic-menu-board",
+      "showClock": false,
+      "name": "Breakfast Menu",
+      "boardLook": "panels",
+      "panelFootnote": "Prices and participation may vary by store. Plus tax where applicable. While supplies last.",
+      "rotationSeconds": 8,
+      "panelCopy": [
+        {
+          "category": "Breakfast",
+          "title": "breakfast",
+          "tagline": "kickstart your day"
+        }
+      ],
+      "greetingTitle": "Oh thank heaven, it's {name}!",
+      "greetingTagline": "Picked just for you"
+    },
+    {
+      "dayOrder": "current",
+      "isDefault": false,
+      "menuTypes": [],
+      "showHeader": true,
+      "heroCategory": "",
+      "id": "7e-tpl-2",
+      "timeFormat": "us",
+      "headerLogoType": "icon",
+      "name": "Order Summary Board",
+      "headerTitle": "",
+      "iconPosition": "both",
+      "headerCopy": "",
+      "showClock": true,
+      "colors": {
+        "header": "#147351",
+        "headerText": "#ffffff",
+        "catBar": "#147351",
+        "accent": "#147351",
+        "price": "#ed2525",
+        "body": "#f6f4ef",
+        "itemBg": "#ffffff",
+        "text": "#1a1a1a",
+        "description": "#555555",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "display": {
+        "portrait": {
+          "maxItems": 8,
+          "cols": 1,
+          "rows": 8
+        },
+        "landscape": {
+          "rows": 6,
+          "maxItems": 6,
+          "cols": 1
+        },
+        "hideOutOfStock": false
+      },
+      "categoriesToPresent": [],
+      "templateType": "order-summary-board",
+      "campaignMode": "override",
+      "showStoreName": true,
+      "personalGreeting": true
+    },
+    {
+      "display": {
+        "landscape": {
+          "maxItems": 15,
+          "cols": 5,
+          "rows": 3
+        },
+        "portrait": {
+          "cols": 3,
+          "rows": 5,
+          "maxItems": 15
+        },
+        "hideOutOfStock": false
+      },
+      "campaignMode": "override",
+      "personalGreeting": true,
+      "timeFormat": "us",
+      "showHeader": true,
+      "categoriesToPresent": [],
+      "name": "Order Status Board",
+      "templateType": "order-status-board",
+      "headerCopy": "",
+      "colors": {
+        "header": "#147351",
+        "headerText": "#ffffff",
+        "catBar": "#147351",
+        "accent": "#ed2525",
+        "price": "#ed2525",
+        "body": "#f6f4ef",
+        "itemBg": "#ffffff",
+        "text": "#1a1a1a",
+        "description": "#555555",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "headerLogoType": "logo",
+      "iconPosition": "left",
+      "showStoreName": true,
+      "showClock": true,
+      "dayOrder": "current",
+      "headerTitle": "",
+      "isDefault": false,
+      "menuTypes": [],
+      "id": "7e-tpl-3",
+      "heroCategory": ""
+    },
+    {
+      "display": {
+        "portrait": {
+          "maxItems": 15,
+          "cols": 3,
+          "rows": 5
+        },
+        "landscape": {
+          "rows": 3,
+          "cols": 5,
+          "maxItems": 15
+        },
+        "hideOutOfStock": false
+      },
+      "showHeader": true,
+      "timeFormat": "us",
+      "showStoreName": true,
+      "campaignMode": "override",
+      "headerLogoType": "logo",
+      "personalGreeting": true,
+      "heroSize": "balanced",
+      "colors": {
+        "header": "#ffffff",
+        "headerText": "#ffffff",
+        "catBar": "#147351",
+        "accent": "#ed2525",
+        "price": "#ed2525",
+        "body": "#147351",
+        "itemBg": "#ffffff",
+        "text": "#ffffff",
+        "description": "#555555",
+        "clockBg": "#ff8526",
+        "clockText": "#ffffff"
+      },
+      "headerCopy": "",
+      "templateType": "store-info-hours",
+      "isDefault": false,
+      "menuTypes": [],
+      "iconPosition": "left",
+      "headerTitle": "Store Opening Hours",
+      "id": "7e-tpl-4",
+      "dayOrder": "current",
+      "heroCategory": "",
+      "rotationSeconds": 5,
+      "name": "Store Opening Hours",
+      "categoriesToPresent": [],
+      "showClock": true
+    },
+    {
+      "heroCategory": "Pizza",
+      "isDefault": false,
+      "timeFormat": "us",
+      "personalGreeting": false,
+      "promoLayout": {
+        "textColumn": [
+          {
+            "key": "category",
+            "align": "left"
+          },
+          {
+            "align": "left",
+            "key": "name"
+          },
+          {
+            "key": "pricing",
+            "align": "left"
+          },
+          {
+            "key": "locationBadge",
+            "align": "left"
+          }
+        ],
+        "bottomRight": [
+          {
+            "key": "nutrition",
+            "align": "left"
+          }
+        ],
+        "bottomLeft": [
+          {
+            "key": "shortDescription",
+            "align": "left"
+          }
+        ]
+      },
+      "showStoreName": false,
+      "categoriesToPresent": [
+        "Slurpee",
+        "Wings & Chicken"
+      ],
+      "heroCtaText": "Ends Sunday — while stocks last",
+      "dayOrder": "current",
+      "display": {
+        "portrait": {
+          "maxItems": 2,
+          "cols": 1,
+          "rows": 2
+        },
+        "landscape": {
+          "maxItems": 2,
+          "cols": 1,
+          "rows": 2
+        },
+        "hideOutOfStock": true
+      },
+      "menuTypes": [
+        "lunch",
+        "drinks"
+      ],
+      "headerCopy": "",
+      "showHeader": false,
+      "showClock": false,
+      "iconPosition": "center",
+      "rotationSeconds": 8,
+      "headerTitle": "7-ELEVEN",
+      "headerLogoType": "logo",
+      "heroLayout": {
+        "bottomRight": [
+          {
+            "align": "left",
+            "key": "nutrition"
+          }
+        ],
+        "bottomLeft": [
+          {
+            "align": "left",
+            "key": "shortDescription"
+          }
+        ],
+        "top": [
+          {
+            "key": "category",
+            "align": "left"
+          },
+          {
+            "align": "left",
+            "key": "name"
+          },
+          {
+            "align": "left",
+            "key": "pricing"
+          },
+          {
+            "key": "locationBadge",
+            "align": "left"
+          }
+        ]
+      },
+      "heroSize": "dominant",
+      "name": "Local Feature Highlight",
+      "templateType": "feature-hero-board",
+      "heroSecondaryLabel": "Also Available",
+      "heroBadgeLabel": "LIMITED TIME",
+      "colors": {
+        "header": "#45b649",
+        "headerText": "#ffffff",
+        "accent": "#2fa84a",
+        "catBar": "#e8432d",
+        "price": "#2b2b2b",
+        "body": "#fdfdff",
+        "itemBg": "#ffffff",
+        "text": "#3a3a3c",
+        "description": "#6b6e73",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "id": "7e-tpl-5",
+      "campaignMode": "override",
+      "boardLook": "panels",
+      "greetingTitle": "Oh thank heaven, it's {name}!",
+      "greetingTagline": "Picked just for you"
+    },
+    {
+      "losEnterStyle": "fade",
+      "losSafeAreaScale": 1,
+      "losNativeWeight": 800,
+      "headerCopy": "",
+      "losSuppressBelowLanguageCount": 2,
+      "losBgStyle": "solid",
+      "headerTitle": "",
+      "losEnglishCase": "none",
+      "losNativeCase": "none",
+      "losExcludedLanguages": "",
+      "headerLogoType": "logo",
+      "losCopyClosedBody": "Our team will be here from {openTime}.",
+      "menuTypes": [],
+      "losFlagShadow": "soft",
+      "losOverflowBehaviour": "topN",
+      "losEnglishOpacity": 0.5,
+      "showClock": true,
+      "colors": {
+        "header": "#147351",
+        "headerText": "#ffffff",
+        "catBar": "#147351",
+        "accent": "#147351",
+        "price": "#ed2525",
+        "body": "#ffffff",
+        "itemBg": "#ffffff",
+        "text": "#1a1a1a",
+        "description": "#555555",
+        "clockBg": "#ff8526",
+        "clockText": "#1a1a1a"
+      },
+      "losColorPreset": "light",
+      "losPinLanguages": "",
+      "losTransitionMs": 600,
+      "losNativeScale": 1.12,
+      "losCopyEmptyHeadline": "Here to help",
+      "losShowDots": "true",
+      "timeFormat": "us",
+      "losEnglishScale": 1,
+      "rotationSeconds": 5,
+      "iconPosition": "left",
+      "showStoreName": true,
+      "losDurationSeconds": 30,
+      "losPlaybackMode": "fullLoop",
+      "id": "7e-tpl-6",
+      "losShowStrip": "false",
+      "losShowFootNote": "true",
+      "isDefault": false,
+      "losAlign": "center",
+      "losShowEyebrow": "true",
+      "losColorAccent": "#147351",
+      "campaignMode": "override",
+      "losEnglishWeight": 500,
+      "losShowHeadline": "true",
+      "losHeadlineWeight": 800,
+      "losCopyEyebrow": "Staff on shift right now",
+      "losStaggerMs": 70,
+      "losFlagShape": "rounded",
+      "losFlagBehindOpacity": 0.18,
+      "losFlagRingGlow": "false",
+      "losHeadlineScale": 0.8,
+      "losSortOrder": "apiOrder",
+      "losFlagPosition": "above",
+      "losEasing": "expo",
+      "losFlagBorder": "none",
+      "showHeader": true,
+      "losShowEnglish": "true",
+      "losMaxLanguages": 12,
+      "name": "Languages On Shift",
+      "losDwellMs": 3600,
+      "losGlow": 0.16,
+      "personalGreeting": true,
+      "losPreset": "daylight-minimal",
+      "losDaypartToOpeningHours": "true",
+      "losEyebrowTrack": 0.2,
+      "categoriesToPresent": [],
+      "losGapScale": 1,
+      "losShowStaleIndicator": "false",
+      "losEyebrowScale": 1,
+      "losVerticalAnchor": "center",
+      "losNativeTrack": -0.025,
+      "losShowKicker": "false",
+      "losHeroGap": 64,
+      "heroSize": "balanced",
+      "losShowNative": "true",
+      "losFlagSizeScale": 1.5,
+      "losShowLiveDot": "true",
+      "losNoDataBehaviour": "skipItem",
+      "losFontFamily": "system",
+      "losColorFg": "#0b0f14",
+      "losCopyClosedHeadline": "Back tomorrow",
+      "templateType": "languages-on-shift",
+      "losCopyEmptyBody": "Ask any colleague — we will always find someone who can help.",
+      "losReducedMotion": "false",
+      "losCopyFootNote": "{count} languages spoken by the team currently on shift",
+      "dayOrder": "current",
+      "losCopyKicker": "We speak",
+      "losCopyHeadline": "Speak the following languages",
+      "display": {
+        "hideOutOfStock": false,
+        "portrait": {
+          "rows": 5,
+          "cols": 3,
+          "maxItems": 15
+        },
+        "landscape": {
+          "maxItems": 15,
+          "rows": 3,
+          "cols": 5
+        }
+      },
+      "losShowFlag": "true",
+      "losColorBg": "#ffffff"
+    }
+  ],
+  "createdAt": "2026-12-18T04:27:43.270Z",
+  "colors": {
+    "header": "#147351",
+    "headerText": "#ffffff",
+    "catBar": "#147351",
+    "accent": "#ed2525",
+    "price": "#ed2525",
+    "body": "#f6f4ef",
+    "itemBg": "#ffffff",
+    "text": "#1a1a1a",
+    "description": "#555555",
+    "clockBg": "#ff8526",
+    "clockText": "#1a1a1a"
+  },
+  "lowStockThreshold": 6
+}

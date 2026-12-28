@@ -54,12 +54,21 @@ A ticket that changes behaviour is not done until the documents that describe it
 - Record it on the ticket with one note starting `[docs-impact]`: `Updated: <documents>` or `No doc impact: <reason>`. No behaviour change, or a change no document mentions, still needs the note.
 - Review fails a ticket whose code and docs disagree or whose note is missing.
 
-## 5. Do / Don't
+## 5. A ticket that was sent back
+
+- **Start from the fix note.** A rebuild's request carries a FIX NOTE: the file, what is wrong, what right looks like and the test that proves it. Do all of it, run that test, and say in the build note that it passes. If the note says it is incomplete, work from the evidence it gives.
+- **When the request says the advisor owns the ticket,** follow its fix plan (or have the advisor write one before you change anything), show it your diff and test results before you hand over, and put right what it finds. The advisor writes no code: every change is yours, on the ticket's own model.
+- **Never rebuild what was not faulted.** Keep the parts of the earlier version that passed; its commits are listed on the ticket.
+- **A triage request is not a build.** A request that starts TRIAGE REQUEST asks the advisor only for a decision. Follow the run instructions for it and leave this skill aside.
+- Ask no person anything, unless it is something only a person can supply.
+
+## 6. Do / Don't
 
 **Do**
 - Check the board before concluding anything is missing.
 - Keep repo and board copies of paired documents in step.
 - Update the affected docs in the same change and leave a `[docs-impact]` note (§4).
+- Record truthfully the commit your files were read from: without it, putting your change back means building it again.
 - Say what you changed, where, and whether it needs a deployment.
 
 **Don't**

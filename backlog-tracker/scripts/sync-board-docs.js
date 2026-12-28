@@ -30,9 +30,11 @@ const DOCS = [
   { kind: "readme", file: "README.md" },
   { kind: "requirements", file: "REQUIREMENTS.md" },
 ];
-// What firestore.rules lets one projects/{id}/docs/* document hold — syncing
-// past it would be refused (and a person could not then edit it by hand).
-const MAX_CHARS = 800000;
+// What one projects/{id}/docs/* document may hold, in UTF-8 bytes: the same
+// constant as the post-merge sync, so the two cannot disagree. This script runs
+// in deploy-backlog-tracker.yml before `firebase deploy`, so exiting here also
+// stops the console's deploy.
+const { CORE_DOC_CAP } = require("./docs-sync-lib.js");
 
 const firstDifference = (a, b) => {
   const n = Math.min(a.length, b.length);
@@ -56,8 +58,9 @@ async function main() {
   const updates = {};
   for (const { kind, file } of DOCS) {
     const wanted = fs.readFileSync(path.join(ROOT, file), "utf8");
-    if (wanted.length > MAX_CHARS) {
-      console.error(`${file} is ${wanted.length} chars — over the ${MAX_CHARS} the board accepts. Not syncing.`);
+    const bytes = Buffer.byteLength(wanted, "utf8");
+    if (bytes > CORE_DOC_CAP) {
+      console.error(`${file} is ${bytes} bytes — over the ${CORE_DOC_CAP} the board accepts. Not syncing.`);
       process.exit(2);
     }
     const sub = await ref.collection("docs").doc(kind).get();

@@ -23,6 +23,7 @@ import { where, press, sleep, moveBy, dragCard, toastText, headers } from "../..
 import { defineNewCases } from "../../../kanban-staff-board/test/lib/cases.mjs";
 import { runMatrix } from "../../../kanban-staff-board/test/lib/matrix-run.mjs";
 import { fileURLToPath } from "node:url";
+import * as bankCore from "../../public/js/site-questions-core.js";
 import { recordFlaky } from "./flaky.mjs";
 
 // A build session that did not touch the Staff Kanban runs the quick profiles
@@ -112,7 +113,7 @@ async function open(prof, hash = "#staff-kanban", o = {}) {
   const p = op.page;
   await until(() => p.locator(hash.includes("report") || hash.includes("settings") ? "#kb-view .page-header" : ".kb-card").count(), "the Staff Kanban page", 20000);
   await p.waitForTimeout(150);
-  p.profile = prof; p.engine = prof.engine; p.ctx = op.context; p.agentCalls = op.agentSendCalls; p.voiceCalls = op.voiceMentionCalls;
+  p.profile = prof; p.engine = prof.engine; p.ctx = op.context; p.agentCalls = op.agentSendCalls; p.voiceCalls = op.voiceMentionCalls; p.questionCalls = op.questionCalls;
   // A card opens its ticket in a new tab (KB-LINK-1). The cases written before that drive the ticket in this page, which is
   // what the board does when the browser refuses a new tab; KB-C15 (o.newTab) covers the new tab itself.
   if (!o.newTab) { const block = () => { window.open = () => null; }; await p.addInitScript(block); await p.evaluate(block); }
@@ -464,7 +465,7 @@ T("TC-11", "new task: required fields, type-specific button, starts in Backlog w
   await press(p, "#f-save");
   await until(async () => /PH-40 created in Backlog/.test(await p.textContent("#kb-toast")), "the created toast");
   assert.equal((await where(p, "PH-40")).status, "backlog");
-  assert.match(await p.textContent('.kb-card[data-key="PH-40"] .kb-est'), /1d 4h left/);
+  assert.match(await p.textContent('.kb-card[data-key="PH-40"] .kb-est'), /12h left/);
   const t = await stored(p, "PH-40");
   assert.equal(t.number, 40); assert.equal(t.estimate, 12); assert.equal(t.createdBy, ROB); assert.equal(t.release, "4-12");
   assert.ok(t.searchTokens.includes("ph-40") && t.searchTokens.includes("created"));
@@ -610,11 +611,18 @@ T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Backlog, stamp
   await press(p, "#kb-needs-work-ok");
   await eventually(async () => assert.equal((await devKeys())[0], "PH-3000", "first in Backlog, above the Highest ticket"));
   const card = '.kb-col[data-status="backlog"] .kb-card[data-key="PH-3000"]';
-  assert.ok(await p.$eval(card, (c) => c.classList.contains("kb-card-needs-work")), "the card is marked");
-  assert.match(await p.$eval(`${card} .kb-needs-work`, (e) => e.innerText), /Needs more work/i);
-  assert.match(await p.$eval(`${card} .kb-needs-work-reason`, (e) => e.textContent), /Save button still greys out on the iPad/);
-  const banner = await p.$eval(`${card} .kb-needs-work`, (e) => { const r = e.getBoundingClientRect(), c = e.closest(".kb-card").getBoundingClientRect(), h = e.querySelector(".kb-needs-work-head"); return { w: r.width, cw: c.width, bg: getComputedStyle(e).backgroundColor, caps: getComputedStyle(h).textTransform, size: parseFloat(getComputedStyle(h).fontSize) }; });
-  assert.ok(banner.w > banner.cw * 0.8, "the stamp runs across the card");
+  // The card and its stamp are read in one snapshot, and the case waits until that snapshot shows the stamp drawn:
+  // the card is redrawn when its board card follows the ticket write, and a stamp read on that frame measured 0 wide
+  // ("the stamp runs across the card").
+  let banner;
+  await eventually(async () => {
+    banner = await p.$eval(card, (c) => { const e = c.querySelector(".kb-needs-work"), h = e && e.querySelector(".kb-needs-work-head"), why = c.querySelector(".kb-needs-work-reason"); if (!e || !h) return { marked: c.classList.contains("kb-card-needs-work"), stamp: false }; const r = e.getBoundingClientRect(), cr = c.getBoundingClientRect(); return { marked: c.classList.contains("kb-card-needs-work"), stamp: true, text: e.innerText, reason: why ? why.textContent : "", w: r.width, cw: cr.width, bg: getComputedStyle(e).backgroundColor, caps: getComputedStyle(h).textTransform, size: parseFloat(getComputedStyle(h).fontSize) }; });
+    assert.ok(banner.marked, "the card is marked");
+    assert.ok(banner.stamp, "the card carries the stamp");
+    assert.match(banner.text, /Needs more work/i);
+    assert.match(banner.reason, /Save button still greys out on the iPad/);
+    assert.ok(banner.w > banner.cw * 0.8, "the stamp runs across the card");
+  });
   assert.notEqual(banner.bg, "rgba(0, 0, 0, 0)", "the stamp is filled");
   // A quiet alert, not a siren: a light fill, sentence case, no bigger than the card's own text.
   const [r, g, b] = banner.bg.match(/\d+/g).map(Number);
@@ -1445,6 +1453,175 @@ T("TC-72", "agent status roll-up: another member sees a ticket's agent tickets r
   await eventually(async () => assert.match(await p.textContent("#f-agent-count"), /2 of 2 done/));
   assert.equal(await p.$(`${row("ag-2")} [data-agent-blocked]`), null, "the blocked state clears live");
   assert.equal((await p.textContent(`${row("ag-2")} [data-agent-column]`)).trim(), "Ready for Testing");
+  await p.done();
+});
+
+T("TC-XB1", "cross-board dependencies: a ticket blocked by an Agent Board ticket shows a padlock, names its blocker, refuses In Progress, unlocks live, and an admin can unlock it with a reason", async (prof) => {
+  const AG = "D6vfWEpZiFLuXnqZ5ejK";
+  const seed = kanbanSeed();
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true });
+  seed.docs.kanbanTasks["PH-20"].links = [{ type: "is blocked by", key: AG }];
+  const lock = (locked) => ({ key: "PH-20", locked, overridden: false, override: null, blocks: [],
+    waitingOn: [{ board: "agent", key: AG, title: "PH Website: WordPress MCP", column: locked ? "Backlog" : "Merged to Main (Live)", status: locked ? "backlog" : "published-live", delivered: !locked, closed: !locked, gone: false, withdrawn: false }] });
+  seed.docs.kanbanLocks = { "PH-20": lock(true) };
+  const p = await open(prof, "#staff-kanban", { seed });
+  await until(() => p.$('.kb-card[data-key="PH-20"] .kb-lock-chip'), "the padlock on the card");
+  assert.match(await p.getAttribute('.kb-card[data-key="PH-20"] .kb-lock-chip', "title"), /Locked: waiting on D6vfWEpZiFLuXnqZ5ejK \(Agent Board: PH Website: WordPress MCP, Backlog\)/);
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(() => p.$('[data-field="deps"]'), "the Dependencies panel");
+  const deps = await p.textContent('[data-field="deps"]');
+  assert.match(deps, /Locked until its blocker is delivered/);
+  assert.match(deps, /Waiting on/); assert.match(deps, /Agent Board/); assert.match(deps, /PH Website: WordPress MCP/);
+  assert.equal(await p.getAttribute('[data-field="deps"] [data-dep-agent]', "href"), `#item-${AG}`);
+  assert.ok(await p.$("#f-unlock"), "an admin can unlock it");
+  // Moving it to In Progress is refused with the reason, and nothing is written.
+  await p.selectOption("#f-status", "in-progress");
+  await press(p, "#f-save");
+  await eventually(async () => assert.match(await p.textContent("#f-error"), /PH-20 is locked until its blocker is delivered: waiting on D6vfWEpZiFLuXnqZ5ejK/));
+  assert.equal((await stored(p, "PH-20")).status, "backlog");
+  // The admin unlocks it with a reason: written on the ticket and logged in its history.
+  await p.selectOption("#f-status", "backlog");
+  await press(p, "#f-unlock");
+  await until(() => p.$("#kb-unlock-reason"), "the unlock dialog");
+  await p.fill("#kb-unlock-reason", "Rob can start the setup now");
+  await press(p, "#kb-unlock-ok");
+  await eventually(async () => assert.equal(((await stored(p, "PH-20")).lockOverride || {}).reason, "Rob can start the setup now"));
+  assert.deepEqual((await stored(p, "PH-20")).lockOverride.blockers, [AG]);
+  await eventually(async () => assert.ok((await writes(p, /kanbanTasks\/PH-20\/activity\//)).some((w) => w.data.text === "unlocked by an admin: Rob can start the setup now")));
+  await press(p, "#f-cancel");
+  // The blocker goes live: the server's lock lifts and the padlock goes, live.
+  await p.evaluate((l) => { const b = globalThis.__fbStub; b.col("kanbanLocks").set("PH-20", l); b.notify(); }, lock(false));
+  await eventually(async () => assert.equal(await p.$('.kb-card[data-key="PH-20"] .kb-lock-chip'), null));
+  await p.done();
+});
+
+// Approval tickets (uTgCKSNOnAJTZsgMSCex): every link opens in a new tab, one Approve replaces the tick boxes (off while the
+// content is not delivered), and Request changes opens a Claude chat that already holds the ticket, its items and links.
+T("TC-AP1", "approval ticket: links open in a new tab, Approve waits for the content, then ticks every approval at once and leaves a later step open; Request changes carries the ticket to Claude", async (prof) => {
+  const AG = "K3AF0sdCWQ56SRIIOrEE";
+  const seed = kanbanSeed();
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true, title: "Approve the launch LinkedIn post and video" });
+  Object.assign(seed.docs.kanbanTasks["PH-20"], {
+    description: '<p>Links:</p><ul><li>Blog post: <a href="https://example.test/launch-post/">Launch post</a></li><li>Video: https://example.test/video.mp4</li></ul>',
+    acceptanceCriteria: ["ap000001\t0\tLinkedIn post text approved", "ap000002\t0\tVideo approved", "ap000003\t0\tPosted on LinkedIn after the blog post is live"],
+    links: [{ type: "is blocked by", key: AG }],
+  });
+  const lock = (locked) => ({ key: "PH-20", locked, overridden: false, override: null, blocks: [],
+    waitingOn: [{ board: "agent", key: AG, title: "Launch LinkedIn post copy", column: locked ? "Ready for Testing" : "Merged to Main (Live)", status: locked ? "ready-for-testing" : "published-live", delivered: !locked, closed: !locked, gone: false, withdrawn: false }] });
+  seed.docs.kanbanLocks = { "PH-20": lock(true) };
+  const p = await open(prof, "#staff-kanban", { seed, review: true });
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(() => p.$('[data-field="signoff"]'), "the Approval panel");
+  // 1. Every link in the description opens its item in a new tab, the typed address included.
+  const links = await p.$$eval("#f-description-ro a", (as) => as.map((a) => [a.getAttribute("href"), a.getAttribute("target"), a.getAttribute("rel")]));
+  assert.deepEqual(links, [["https://example.test/launch-post/", "_blank", "noopener noreferrer"], ["https://example.test/video.mp4", "_blank", "noopener noreferrer"]]);
+  // 2. While the content is not delivered, Approve is off and says what it waits for.
+  assert.equal(await p.$eval("#f-approve", (b) => b.disabled), true, "Approve is off while locked");
+  assert.match(await p.textContent("#f-approve-why"), /Approve opens when this is delivered: Launch LinkedIn post copy/);
+  // 3. Request changes opens a new Claude chat holding the ticket, its items, its links and the agent ticket.
+  const href = await p.getAttribute("#f-request-changes", "href");
+  assert.equal(await p.getAttribute("#f-request-changes", "target"), "_blank");
+  assert.ok(href.startsWith("https://claude.ai/new?q="), href);
+  const q = decodeURIComponent(href.slice(href.indexOf("q=") + 2));
+  for (const want of ["PH-20", "Approve the launch LinkedIn post and video", "LinkedIn post text approved", "Video approved", "Launch post: https://example.test/launch-post/", "https://example.test/video.mp4", `${AG}: Launch LinkedIn post copy`, 'kanban_get_task("PH-20")', "kanban_comment", "add_item_comment"]) assert.ok(q.includes(want), `the chat carries ${want}`);
+  assert.ok(!q.includes("- Posted on LinkedIn"), "a later step is not an item to approve");
+  // The content is delivered: Approve opens, live.
+  await p.evaluate((l) => { const b = globalThis.__fbStub; b.col("kanbanLocks").set("PH-20", l); b.notify(); }, lock(false));
+  await eventually(async () => assert.equal(await p.$eval("#f-approve", (b) => b.disabled), false));
+  await press(p, "#f-approve");
+  // Both approvals are ticked in one go, logged and commented; the posting step stays open, so the ticket does too.
+  const ticks = async () => (await stored(p, "PH-20")).acceptanceCriteria.map((l) => l.split("\t")[1]);
+  await eventually(async () => assert.deepEqual(await ticks(), ["1", "1", "0"]));
+  await eventually(async () => assert.ok((await writes(p, /kanbanTasks\/PH-20\/activity\//)).some((w) => w.data.text === "approved this ticket: LinkedIn post text approved; Video approved")));
+  await eventually(async () => assert.ok((await writes(p, /kanbanTasks\/PH-20\/comments\//)).some((w) => w.data.text === "Approved: LinkedIn post text approved; Video approved.")));
+  await eventually(async () => assert.match(await p.textContent('[data-field="signoff"]'), /Approved · still to do: Posted on LinkedIn after the blog post is live/));
+  assert.equal(await p.$("#f-approve"), null, "nothing left to approve");
+  assert.equal((await stored(p, "PH-20")).status, "backlog");
+  await p.done();
+});
+
+// The question bank's review ticket (xwMyb9PcQ5lrsIhMBCTz): every question held for the owner, with one approve for the lot.
+function reviewSeed(user) {
+  const seed = kanbanSeed({ user });
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true, title: "Answer Engine: questions held for your decision", assignee: ROB, due: "2026-12-24" });
+  Object.assign(seed.docs.kanbanTasks["PH-20"], { description: "<p>3 questions held for your decision.</p>", questionReview: { since: {}, raisedAt: "2026-12-22T00:00:00.000Z" } });
+  const q = (id, d) => {
+    const x = { ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "search-query", ref: "x" }, slugs: [], sources: [], ...d };
+    const hash = bankCore.gateOf(bankCore.normaliseEntry(id, x)).hash, review = { hash, result: "needs-rob", reason: `Checked ${id}.`, model: "claude-opus-5-6", runId: "r1" };
+    if (x.pending) x.pending.review = review; else x.review = review;
+    return x;
+  };
+  seed.docs.siteQuestions = {
+    "q-a": q("q-a", { question: "Can screens show tram times?", answer: "Yes. See [the guide](/guide/)." }),
+    "q-b": q("q-b", { question: "Is it cheaper than Broadsign?", answer: "It depends.", status: "published", pending: { changes: { answer: "Yes, for most stores." }, retire: false, author: { runId: "w", model: "m", by: "sam@ph.example", at: "", why: "Win a search" } } }),
+    "q-c": q("q-c", { question: "Does it run offline?", answer: "Yes, for a day.", status: "published", order: 3 }),
+    "q-no": { ...q("q-no", { question: "Not checked yet?", answer: "No." }), review: null },
+  };
+  return seed;
+}
+T("TC-QR1", "question bank review ticket: every held question with its details, take one out, send one back with a comment, one approve for the rest", async (prof) => {
+  const seed = reviewSeed({ email: ROB, role: "admin", claims: { owner: true } });
+  seed.questionAnswer = { decide: { body: { results: [{ id: "q-b", decision: "rejected", error: "" }, { id: "q-c", decision: "approved", error: "The text has changed since it was shown: read it again." }] } } };
+  const p = await open(prof, "#staff-kanban", { seed, review: true });
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(async () => (await p.$$("#f-questions [data-qr]")).length === 3, "the three held questions, not the one still to be checked");
+  assert.equal(await p.$("#f-description-ro"), null, "the live list replaces the description");
+  const text = (id) => p.innerText(`[data-qr="${id}"]`);
+  assert.match(await p.textContent('[data-field="questions"]'), /due 24 Dec/);
+  assert.match(await text("q-a"), /Can screens show tram times\?[\s\S]*New question[\s\S]*No source[\s\S]*Yes\. See the guide\.[\s\S]*Checked q-a\.[\s\S]*Home/);
+  assert.match(await text("q-b"), /Changed: answer[\s\S]*Names a competitor[\s\S]*Yes, for most stores\.[\s\S]*Until now[\s\S]*It depends\.[\s\S]*Win a search/);
+  assert.match(await p.innerText('[data-qr-group="live"]'), /On the website now 1[\s\S]*Does it run offline\?/i);
+  assert.equal(await p.getAttribute('[data-qr="q-a"] [data-qr-open]', "href"), "#question-bank/q-a");
+  assert.equal((await p.innerText('[data-qr="q-a"] [data-qr-open]')).trim(), "Open in Answer Engine");
+  assert.ok(!/question bank/i.test(await p.innerText("body")), "the section's old name is nowhere on the ticket");
+  assert.equal((await p.innerText("[data-qr-send] span:last-child")).trim(), "Approve 3 questions", "one approve for the lot");
+  assert.ok(await p.$eval("#f-questions", (e) => e.scrollWidth <= e.clientWidth + 1), "nothing scrolls sideways");
+  assert.ok(await p.evaluate(() => { const b = document.querySelector("[data-qr-send]").getBoundingClientRect(); return document.elementFromPoint(b.x + b.width / 2, b.bottom - 4).closest("[data-qr-send]"); }), "Approve stays in reach, clear of the ticket's own Save bar");
+  // Take one out, send one back: a comment is needed, and nothing is sent without it.
+  await press(p, '[data-qr="q-a"] [data-qr-pick]');
+  await press(p, '[data-qr="q-b"] [data-qr-back]');
+  assert.equal((await p.innerText("[data-qr-send] span:last-child")).trim(), "Approve 1 question, send back 1");
+  await press(p, "[data-qr-send]");
+  await eventually(async () => assert.match(await text("q-b"), /Say what the agent should change/));
+  assert.equal(p.questionCalls.length, 0);
+  await p.fill('[data-qr="q-b"] [data-qr-comment]', "Name the plan.");
+  await press(p, "[data-qr-send]");
+  await eventually(async () => assert.match(await p.textContent("[data-qr-said]"), /Sent back 1 question\. 1 question not saved/));
+  assert.match(await text("q-c"), /The text has changed since it was shown/);
+  const { items } = p.questionCalls[0].body, hash = (id) => bankCore.gateOf(bankCore.normaliseEntry(id, seed.docs.siteQuestions[id])).hash;
+  assert.equal(p.questionCalls[0].action, "decide");
+  assert.deepEqual(items, [{ id: "q-b", hash: hash("q-b"), decision: "rejected", comment: "Name the plan." }, { id: "q-c", hash: hash("q-c"), decision: "approved" }], "the exact text on screen; the one taken out is not sent");
+  // The bank changes: a decided question leaves by itself, the choices on the others stay.
+  await p.evaluate(() => { const b = globalThis.__fbStub, c = b.col("siteQuestions"); c.set("q-b", { ...c.get("q-b"), pending: null, answer: "x", review: null }); b.notify(); });
+  await eventually(async () => assert.deepEqual(await p.$$eval("#f-questions [data-qr]", (l) => l.map((e) => e.dataset.qr)), ["q-a", "q-c"]));
+  assert.equal(await p.isChecked('[data-qr="q-a"] [data-qr-pick]'), false);
+  await p.done();
+});
+T("TC-QR2", "question bank review ticket: only the account owner has the controls; a closed one shows its description", async (prof) => {
+  const p = await open(prof, "#staff-kanban", { seed: reviewSeed({ email: ROB, role: "admin" }), review: true });
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(async () => (await p.$$("#f-questions [data-qr]")).length === 3, "the held questions");
+  assert.equal(await p.$("[data-qr-pick], [data-qr-back]"), null);
+  assert.equal(await p.isVisible("[data-qr-send]"), false);
+  await p.done();
+  const seed = reviewSeed({ email: ROB, role: "admin", claims: { owner: true } });
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "done", resolution: "completed", open: false, closedAt: "2026-12-22T01:00:00.000Z" });
+  const d = await open(prof, "#staff-kanban/ticket/PH-20", { seed, review: true });
+  await until(() => d.$("#f-description-ro"), "the closed ticket");
+  assert.equal(await d.$("#f-questions"), null);
+  await d.done();
+});
+
+T("TC-AP2", "approval ticket: when every item is an approval, Approve completes the ticket, which releases the agent tickets waiting on it", async (prof) => {
+  const seed = kanbanSeed();
+  for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "ready-for-testing", resolution: null, open: true, title: "Weekly blog sign-off", labels: ["approval"] });
+  Object.assign(seed.docs.kanbanTasks["PH-20"], { acceptanceCriteria: ["ap000001\t0\tBlog post approved", "ap000002\t1\tVideo approved"] });
+  const p = await open(prof, "#staff-kanban", { seed, review: true });
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await until(() => p.$("#f-approve"), "the Approve button (label approval)");
+  await press(p, "#f-approve");
+  await eventually(async () => { const t = await stored(p, "PH-20"); assert.equal(t.status, "done"); assert.equal(t.resolution, "completed"); });
+  assert.deepEqual((await stored(p, "PH-20")).acceptanceCriteria.map((l) => l.split("\t")[1]), ["1", "1"]);
   await p.done();
 });
 
@@ -2487,7 +2664,7 @@ const E = {
     await fc.setFiles(file); await sleep(500);
     if (!(await E.photoError(p))) await E.closeProfile(p);
   },
-  removePhoto: async (p) => { await E.openProfile(p); if (await p.$eval("#profile-photo-remove", (e) => !e.hidden).catch(() => false)) await p.evaluate(() => document.getElementById("profile-photo-remove").click()); await sleep(300); await E.closeProfile(p); },
+  removePhoto: async (p) => { await E.openProfile(p); if (await p.$eval("#profile-photo-remove", (e) => !e.hidden).catch(() => false)) { await p.evaluate(() => document.getElementById("profile-photo-remove").click()); await until(() => p.$eval("#dialog-backdrop", (e) => !e.hidden), "the question"); await p.evaluate(() => document.getElementById("dialog-ok").click()); } await sleep(300); await E.closeProfile(p); },
   photoError: (p) => p.$eval("#profile-photo-error", (e) => (e.hidden ? "" : e.textContent)).catch(() => ""),
   photoWrites: (p) => p.evaluate(() => JSON.stringify([Object.keys(globalThis.__fbStub.uploads || {}), globalThis.__fbStub.writes.filter((w) => /^(consoleUsers|memberDirectory)\//.test(w.path)).length])),
   // The page crops with avatarBlobFromFile (256 px square JPEG): run it on the same bytes.
@@ -2668,7 +2845,7 @@ T("KB-C36", "History: who opened it, every move and hand-off newest first with l
   await p.done();
 });
 
-T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows counts per column (epics apart) and every move in the last 7 days, with no stale list; a move updates it, a ticket in it opens, an empty member shows an empty state, and it never blocks the chip or lane", { timeout: 120000, on: (p) => !p.touch && p.width >= 1024 }, async (prof) => {
+T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows counts per column (epics apart) and every move in the last 7 days, with no stale list; a ticket handed over for testing stays on its developer's card; a move updates it, a ticket in it opens, an empty member shows an empty state, and it never blocks the chip or lane", { timeout: 120000, on: (p) => !p.touch && p.width >= 1024 }, async (prof) => {
   const day = 86400000, now = Date.now();
   const ago = (d) => ({ $ts: now - d * day });
   const NEWBIE = "new.starter@ph.example";
@@ -2685,6 +2862,11 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
       ...Array.from({ length: 34 }, (_, i) => [`b${i}`, { who: ROB, at: ago(2.5 + i * 0.1), text: i % 2 ? "Ready for Dev → In Progress" : "In Progress → Ready for Dev" }]),
     ]),
     "kanbanTasks/PH-8/activity": { a1: { who: ROB, at: ago(2), text: "Approved for Deployment → Completed" } },
+    // PH-16 is Linh's work, handed over to Rob for testing (KB-BOARD-5): assignee Rob, previousAssignee Linh.
+    "kanbanTasks/PH-16/activity": {
+      a1: { who: LINH, at: ago(12), text: "Ready for Dev → In Progress" },
+      a2: { who: LINH, at: ago(0.5), text: "In Progress → Ready for Testing · reassigned to Rob for testing" },
+    },
   } });
   // PH-8 was completed two days ago, PH-39 withdrawn yesterday (a withdrawal is not "completed").
   for (const [k, d] of [["PH-8", 2], ["PH-39", 1]]) { seed.docs.kanbanTasks[k].closedAt = ago(d); seed.docs.kanbanCards[k].closedAt = ago(d); }
@@ -2704,14 +2886,19 @@ T("KB-C41", "staff summary card: hovering a staff chip or swimlane header shows 
   assert.equal(await p.getAttribute(chip(LINH), "title"), null, "the chip's own tooltip steps aside for the card");
   assert.deepEqual([await count("ready-for-dev", 1), await count("in-progress", 1), await count("backlog", 1), await count("backlog", 2)], ["1", "1", "0", "1"], "tasks per column; the epic counted apart");
   assert.deepEqual([await count("done", 1), await count("done", 2)], ["1", "0"], "completed in the last 7 days; the withdrawn ticket is not counted");
-  // Recent movement: every move of the last 7 days (36 here, none held back behind a count), newest first,
-  // the 9-day-old and 20-day-old moves left out, local times.
-  await eventually(async () => assert.equal((await moves()).length, 36, "all 36 moves are listed"));
-  assert.deepEqual((await moves()).slice(0, 4).map((m) => m.split(" ·")[0]), ["PH-22 Ready for Dev → In Progress", "PH-8 Approved for Deployment → Completed", "PH-27 In Progress → Ready for Dev", "PH-27 Ready for Dev → In Progress"]);
+  // A ticket she handed over for testing is no longer hers on the board, so it is not in her columns or her
+  // ticket count: it is counted on its own line, and its moves are in her recent movement with who has it now.
+  assert.equal(await count("ready-for-testing", 1), "0", "the columns say what she holds now");
+  assert.equal((await p.textContent(`${card} .kb-staff-handed`)).replace(/\s+/g, " ").trim(), "Handed over for testing1 in testing");
+  // Recent movement: every move of the last 7 days (37 here, none held back behind a count), newest first,
+  // the 9-, 12- and 20-day-old moves left out, local times.
+  await eventually(async () => assert.equal((await moves()).length, 37, "all 37 moves are listed"));
+  assert.equal((await moves())[0].split(" ·").slice(0, 2).join(" ·"), `PH-16 In Progress → Ready for Testing · with ${FULL.rob}`, "the hand-over to testing is in the developer's movement");
+  assert.deepEqual((await moves()).slice(1, 5).map((m) => m.split(" ·")[0]), ["PH-22 Ready for Dev → In Progress", "PH-8 Approved for Deployment → Completed", "PH-27 In Progress → Ready for Dev", "PH-27 Ready for Dev → In Progress"]);
   assert.equal((await moves()).filter((m) => m.startsWith("PH-27 ")).length, 34, "a busy ticket's moves beyond its newest 30 log lines are read too");
   assert.doesNotMatch(await p.textContent(`${card} [data-sec="moves"]`), /\+ \d+ more/, "no \"+ n more\" line");
   const local = await p.evaluate((ms) => new Date(ms).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), now - day);
-  assert.ok((await moves())[0].endsWith(local), "the move's time in the viewer's own zone");
+  assert.ok((await moves())[1].endsWith(local), "the move's time in the viewer's own zone");
   // 5. No stale list: the card is the counts and the movement, nothing else.
   assert.equal(await p.$(`${card} [data-sec="stale"]`), null);
   assert.deepEqual(await p.$$eval(`${card} .kb-staff-sec`, (e) => e.map((x) => x.dataset.sec)), ["moves"]);
@@ -3051,6 +3238,83 @@ T("KB-C39", "a click outside the dialog keeps a new ticket or unsaved edit open;
   await press(p, "#task-close");
   await eventually(async () => assert.equal(await closed(), true, "× closes it"));
   assert.notEqual((await stored(p, "PH-34")).title, "Edited, not saved", "nothing was saved by clicking away");
+  await p.done();
+});
+T("KB-C42", "an estimate under an hour keeps its minutes: 20 entered in minutes shows 20m, switching to hours shows 0.33 without counting as a change, and saving keeps 20 minutes", { timeout: 60000 }, async (prof) => {
+  const p = await open(prof);
+  await openNewTask(p);
+  await p.fill("#f-title", "Restock the leaflet stand");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="m"]');
+  assert.equal(await p.getAttribute('#f-estimate-unit .type-opt[data-unit="m"]', "aria-checked"), "true", "minutes chosen");
+  await p.fill("#f-estimate", "20");
+  await press(p, "#f-save");
+  let key = "";
+  await until(async () => { const m = /(PH-\d+) created/.exec(await toastText(p)); key = m ? m[1] : ""; return key; }, "the created toast");
+  assert.equal((await stored(p, key)).estimate * 60, 20, "stored as 20 minutes");
+  await eventually(async () => assert.match(await p.textContent(`.kb-card[data-key="${key}"] .kb-est`), /^20m left$/));
+  // Reopen: a value under an hour opens in minutes; switching to hours converts what is shown, not the amount.
+  await p.evaluate((k) => document.querySelector(`.kb-card[data-key="${k}"]`).click(), key);
+  await until(() => p.$("#task-backdrop:not([hidden]) #f-estimate"), "the ticket's form");
+  await until(() => p.$("#f-estimate-unit"), "the unit switch");
+  assert.equal(await p.inputValue("#f-estimate"), "20");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="h"]');
+  assert.equal(await p.inputValue("#f-estimate"), "0.33", "20 minutes shown as 0.33 hours");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="m"]');
+  assert.equal(await p.inputValue("#f-estimate"), "20", "and back to exactly 20");
+  await press(p, '#f-estimate-unit .type-opt[data-unit="h"]');
+  // Save writes what changed; 0.33 hours is still 20 minutes.
+  await p.fill("#f-title", "Restock the leaflet stand by the door");
+  await press(p, "#f-save");
+  await eventually(async () => assert.equal((await stored(p, key)).title, "Restock the leaflet stand by the door"));
+  assert.equal(Math.round((await stored(p, key)).estimate * 60), 20, "saving in hours keeps 20 minutes");
+  await eventually(async () => assert.match(await p.textContent(`.kb-card[data-key="${key}"] .kb-est`), /^20m left$/));
+  await p.done();
+});
+T("KB-C43", "agent context (KB-CTX): where the ticket stands is above its comments; ⋮ → View agent context opens the file read-only, over the ticket; nothing else shows it", { timeout: 60000 }, async (prof) => {
+  const at = (s) => ({ $ts: Date.parse(s) });
+  const seed = kanbanSeed({ extra: {
+    "kanbanTasks/PH-20/context": { state: { current: "## Left to do\nThe tablet view.", updatedBy: ROB, updatedAt: at("2026-10-21T08:00:00Z") } },
+    "kanbanTasks/PH-20/contextHistory": {
+      b: { at: at("2026-10-21T07:30:00Z"), author: ROB, kind: "comment", text: "Second entry" },
+      a: { at: at("2026-10-21T07:00:00Z"), author: ROB, kind: "note", text: "First entry <img src=x onerror=alert(1)>" },
+    },
+  } });
+  const p = await open(prof, "#staff-kanban/ticket/PH-20", { seed });
+  await until(() => p.$("#task-backdrop:not([hidden]) #f-standing .ticket-standing"), "where the ticket stands");
+  const lines = await p.locator("#f-standing p").allTextContents();
+  assert.ok(lines.length >= 1 && lines.length <= 2 && /^Next: /.test(lines[1] || "Next: "), JSON.stringify(lines));
+  const box = (sel) => p.locator(sel).boundingBox();
+  assert.ok((await box("#f-standing")).y < (await box("#f-comments")).y, "above the comments");
+  assert.ok(!(await p.textContent("#task-backdrop")).includes("The tablet view"), "no context on the ticket itself");
+  // The header's controls stay on one line, inside the dialog, at every width.
+  const head = await p.evaluate(() => { const r = (e) => e.getBoundingClientRect(); const bs = [...document.querySelectorAll(".kb-modal-head-actions button")].filter((b) => b.offsetParent && !b.closest(".ticket-options-menu")).map(r); const panel = r(document.querySelector(".kb-task-panel")); return { n: bs.length, mids: bs.map((b) => Math.round(b.top + b.height / 2)), right: Math.max(...bs.map((b) => b.right)), left: Math.min(...bs.map((b) => b.left)), title: r(document.querySelector("#task-title-h")).right, pr: panel.right }; });
+  assert.ok(head.n >= 5 && Math.max(...head.mids) - Math.min(...head.mids) <= 3, `one line (${JSON.stringify(head)})`);
+  assert.ok(head.right <= head.pr && head.title <= head.left + 1, `inside the dialog, clear of the key (${JSON.stringify(head)})`);
+  assert.equal(await p.isVisible("#task-view-context"), false, "the menu starts closed");
+  await press(p, "#task-options-btn");
+  await until(() => p.isVisible("#task-view-context"), "the menu");
+  const m = await box("#task-view-context");
+  assert.ok(m.x >= 0 && m.x + m.width <= prof.width, "the menu fits the screen");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-menu-${prof.width}.png` });
+  await press(p, "#task-view-context");
+  await until(async () => /The tablet view\./.test(await p.textContent("#tc-state")), "the current state");
+  assert.match(await p.textContent("#tc-ticket"), /^PH-20 /);
+  assert.equal(await p.evaluate(() => { const r = document.querySelector("#tc-title").getBoundingClientRect(); return !!document.elementFromPoint(r.left + 4, r.top + 4).closest("#tc-backdrop"); }), true, "it lies over the ticket");
+  await press(p, "#tc-history-toggle");
+  await until(async () => /Second entry/.test(await p.textContent("#tc-history")), "the history");
+  const past = await p.textContent("#tc-history");
+  assert.ok(past.indexOf("First entry") < past.indexOf("Second entry"), "oldest first");
+  assert.equal(await p.locator("#tc-history img").count(), 0, "text is never markup");
+  assert.ok((await box("#tc-history .tc-entry:first-of-type .ei-note-meta > b")).height < 24, "an entry's kind stays on one line beside a long name");
+  assert.equal(await p.locator("#tc-backdrop input, #tc-backdrop textarea, #tc-backdrop select, #tc-backdrop [contenteditable]").count(), 0, "read-only");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-context-${prof.width}.png` });
+  await p.keyboard.press("Escape");
+  await until(async () => !(await p.isVisible("#tc-backdrop")), "Escape closes the context");
+  assert.equal(await p.isVisible("#task-backdrop"), true, "and only the context");
+  assert.deepEqual(await writes(p, /^kanbanTasks\/PH-20\/context/), [], "nothing was written");
+  await press(p, "#task-close");
+  await openNewTask(p);
+  assert.equal(await p.isVisible("#task-options-btn"), false, "a new ticket has no file yet");
   await p.done();
 });
 // ── run ──────────────────────────────────────────────────────────────────────

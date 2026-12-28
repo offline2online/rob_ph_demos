@@ -8,6 +8,7 @@
 namespace AngieSnippets\PhAgentEndpoint___ID__;
 
 require_once __DIR__ . '/install-spec.php';
+require_once __DIR__ . '/runbook.php';
 
 const INDUSTRY_SLUGS = array( 'convenience', 'hospitality', 'telco', 'pharmacy', 'retail-media', 'grocery', 'fashion', 'qsr', 'banking' );
 const SC_BASE_PATH   = '/support-centre/';
@@ -206,7 +207,7 @@ function tool_defs() {
 		array(
 			'name'        => 'start_free_trial',
 			'title'       => 'Start a free trial',
-			'description' => 'Returns the link to start the 30-day free trial of Personalisation Hub on AWS Marketplace. Use it when someone wants to try the platform or asks how to get started.',
+			'description' => 'Returns the link to start the 30-day free trial of Personalisation Hub on AWS Marketplace. Also returns the address of the runbook for setting the trial up in the customer\'s AWS account, and its steps in order. Use it when someone wants to try the platform or asks how to get started.',
 			'inputSchema' => $none,
 			'annotations' => $ro,
 		),
@@ -220,7 +221,7 @@ function tool_defs() {
 		array(
 			'name'        => 'get_installation_spec',
 			'title'       => 'Get the installation spec',
-			'description' => 'Returns everything needed to provision Personalisation Hub in a retailer\'s own AWS account and start the free trial: the AWS Marketplace listing, product ID and subscribe link, pricing, prerequisites, CloudFormation launch steps and parameters, deployment expectations, verification, recovery and teardown. Items not yet public are marked unconfirmed, never guessed. Subscribing, the EULA and the IAM acknowledgement need a human.',
+			'description' => 'Returns everything needed to provision Personalisation Hub in a retailer\'s own AWS account and start the free trial: the AWS Marketplace listing, product ID and subscribe link, pricing, prerequisites, CloudFormation launch steps and parameters, deployment expectations, verification, recovery and teardown, the runbook from subscribing to the first screen, and the set-up pack of values to collect as a list. Items not yet public are marked unconfirmed, never guessed. Subscribing, the EULA and the IAM acknowledgement need a human.',
 			'inputSchema' => $none,
 			'annotations' => $ro,
 		),
@@ -337,6 +338,8 @@ function help_article_path( $url ) {
  *   industry_md(slug) markdown or null
  *   search(q, limit)  [[title,url,category,folder,summary]] or null when help is off
  *   article_md(path)  markdown or null
+ *   help(id)          optional: [title, url, md] of a published Support Centre article by its Help Centre id, or null
+ *                     (the set-up pack's rules; without it each rule points to the Support Centre)
  * Returns a CallToolResult; never throws to the caller.
  */
 function run_tool( $name, $args, array $src ) {
@@ -427,11 +430,17 @@ function run_tool( $name, $args, array $src ) {
 				return null === $md ? tool_error( 'No published Support Centre article at that address. Use search_help to find one.' ) : tool_text( $md );
 
 			case 'start_free_trial':
-				return tool_text( 'Start a free trial of Personalisation Hub on AWS Marketplace: ' . tracked_url( 'free-trial' ) . ' (redirects to ' . FREE_TRIAL_URL . ')', array( 'url' => FREE_TRIAL_URL, 'trackedUrl' => tracked_url( 'free-trial' ), 'text' => 'Start a free trial on AWS Marketplace' ) );
+				$brief = runbook_brief();
+				return tool_text(
+					'Start a free trial of Personalisation Hub on AWS Marketplace: ' . tracked_url( 'free-trial' ) . ' (redirects to ' . FREE_TRIAL_URL . ")\n\nThe 30-day trial covers the licence. AWS infrastructure is billed separately by AWS during the trial. Subscribing and accepting the terms is the customer's decision.\n\n" . runbook_brief_md( $brief ),
+					array( 'url' => FREE_TRIAL_URL, 'trackedUrl' => tracked_url( 'free-trial' ), 'text' => 'Start a free trial on AWS Marketplace', 'runbook' => $brief )
+				);
 
 			case 'get_installation_spec':
 				$spec = installation_spec();
 				$spec['marketplace']['trackedTrialUrl'] = tracked_url( 'free-trial' );
+				$spec['runbook']   = runbook_brief();
+				$spec['setupPack'] = setup_pack( new Runbook_Source( $src['help'] ?? null ) );
 				return tool_text( installation_spec_md( $spec ), $spec );
 
 			case 'calculate_business_model':
@@ -514,6 +523,7 @@ function server_card() {
 		'links'          => array(
 			'llms'          => PH_AE_SITE . '/llms.txt',
 			'llmsFull'      => PH_AE_SITE . '/llms-full.txt',
+			'awsFreeTrialRunbook' => runbook_url(),
 			'documentation' => PH_AE_SITE . '/support-centre/',
 			'aiAgents'      => PH_AE_SITE . '/ai-agents/',
 			'toolsRest'     => PH_AE_SITE . '/wp-json/ph-agent/v1/tools',

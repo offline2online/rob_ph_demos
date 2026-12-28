@@ -9,6 +9,7 @@
 //   pharmacyScreen/config/promotions/{id}      admin only
 //   pharmacyScreen/config/templates/{id}       admin only (custom templates)
 //   pharmacyScreen/config/services/{id}        admin only (service library)
+//   pharmacyScreen/config/ownTemplates/{id}    admin only (the templates a location makes itself; id = pharmacy id)
 //   pharmacyScreen/config/brandCampaigns/{id}  admin only (Promo Performance brand campaigns)
 //   pharmacyScreen/performance/taps/{id}       server only (one enquiry or sale tap each)
 //   pharmacyScreen/performance/counts/{code}   server only (per-store tap counters)
@@ -31,6 +32,8 @@ const PATHS = {
   promotions: ["config", "promotions"],
   templates: ["config", "templates"],
   services: ["config", "services"],
+  // The templates a location makes itself (src/own-templates.js), Inactive ones included: server only.
+  ownTemplates: ["config", "ownTemplates"],
   // Promo Performance (src/promo-performance.js). Server only: the rules deny every client.
   brandCampaigns: ["config", "brandCampaigns"],
   promoTaps: ["performance", "taps"],

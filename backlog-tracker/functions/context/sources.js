@@ -15,6 +15,7 @@
 
 const core = require("./core");
 const library = require("../documentation-library");
+const { noteText } = require("../ticket-context");
 
 const OPEN_TICKET = ["backlog", "ready-for-testing", "ready-to-publish"];
 const ms = (v) => {
@@ -44,20 +45,25 @@ function makeSources(origin) {
     // Agent board tickets, every project, archived ones too.
     ticket: {
       collection: "backlogItems",
-      build(id, d) {
+      // The agent context's current state (ticket-context.js): the detail that
+      // used to be in long comments stays searchable, to the ticket's readers only.
+      sub: "context",
+      build(id, d, context) {
+        const notes = (Array.isArray(d.notes) ? d.notes : []).map((n) => (n && n.signals ? { ...n, text: noteText(n) } : n));
+        const file = (context || []).map((c) => str(c && c.current)).filter((t) => t.trim());
         const status = str(d.status) || "backlog";
         const blocked = d.blocked && typeof d.blocked === "object" ? { reason: str(d.blocked.reason), note: core.clip(core.scrub(d.blocked.note), 200) } : null;
         const aidan = d.aidanImprovementKey ? { key: str(d.aidanImprovementKey), category: str(d.aidanImprovement && d.aidanImprovement.category), gap: core.clip(core.scrub(d.aidanImprovement && d.aidanImprovement.gap), 400) } : null;
         return {
           title: str(d.title) || "(untitled ticket)",
-          text: join(d.desc, commentText(d.notes)),
+          text: join(d.desc, commentText(notes), file.length ? `Agent context: ${file[0].slice(0, 20000)}` : ""),
           projectId: str(d.projectId) || null, status, type: str(d.type) || "feature",
           owner: str(d.ownerEmail).toLowerCase() || null,
           open: OPEN_TICKET.includes(status), archived: status === "archived",
           updatedAt: ms(d.updatedAt) || ms(d.createdAt), createdAt: ms(d.createdAt),
           url: link(`#item-${id}`),
           meta: Object.assign({ category: str(d.category) || null, comments: Array.isArray(d.notes) ? d.notes.length : 0 },
-            blocked ? { blocked } : {}, aidan ? { aidan } : {}, decisionsIn(d.notes).length ? { decisions: decisionsIn(d.notes) } : {}),
+            blocked ? { blocked } : {}, aidan ? { aidan } : {}, decisionsIn(notes).length ? { decisions: decisionsIn(notes) } : {}),
         };
       },
     },
@@ -65,11 +71,14 @@ function makeSources(origin) {
     kanban: {
       collection: "kanbanTasks",
       sub: "comments",
+      // Its agent context's current state (ticket-context.js), as a ticket's is.
+      file: "context",
       build(id, d, comments) {
+        const file = ((comments && comments.file) || []).map((c) => str(c && c.current)).filter((t) => t.trim());
         const said = (comments || []).map((c) => ({ text: str(c.text) || core.stripTags(c.html), at: c.createdAt || c.at }));
         return {
           title: `${str(d.key) || id} ${str(d.title)}`.trim(),
-          text: join(core.stripTags(d.description), lines(d.labels), commentText(said)),
+          text: join(core.stripTags(d.description), lines(d.labels), commentText(said), file.length ? `Agent context: ${file[0].slice(0, 20000)}` : ""),
           projectId: str(d.project) || null, status: str(d.status) || "backlog", type: str(d.type) || "task",
           owner: str(d.assignee).toLowerCase() || null,
           open: d.open !== false && d.status !== "done", archived: false,

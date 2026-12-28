@@ -532,8 +532,64 @@ export const KBEditor = (function () {
     return box.innerHTML;
   }
 
+  // Links in a description or comment as shown (uTgCKSNOnAJTZsgMSCex): every web address opens its item in a
+  // new tab in one click. A link is given target=_blank (rel noopener), and an address typed or pasted as plain
+  // text becomes a link. Applied to already-sanitised HTML; code blocks and existing links are left alone.
+  const BARE_URL = /https?:\/\/[^\s<>"')\]]+/gi;
+  function linkify(html) {
+    if (!html) return html;
+    const t = document.createElement("template"); t.innerHTML = html;
+    t.content.querySelectorAll("a[href]").forEach((a) => {
+      if (!/^https?:\/\//i.test(a.getAttribute("href") || "")) return;
+      a.setAttribute("target", "_blank"); a.setAttribute("rel", "noopener noreferrer");
+    });
+    const walker = document.createTreeWalker(t.content, NodeFilter.SHOW_TEXT);
+    const hits = [];
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.parentElement && n.parentElement.closest("a, pre, code, .kb-mention")) continue;
+      BARE_URL.lastIndex = 0;
+      if (BARE_URL.test(n.nodeValue)) hits.push(n);
+    }
+    for (const n of hits) {
+      const frag = document.createDocumentFragment(), text = n.nodeValue;
+      let at = 0;
+      BARE_URL.lastIndex = 0;
+      for (let m = BARE_URL.exec(text); m; m = BARE_URL.exec(text)) {
+        const url = m[0].replace(/[.,;:!?]+$/, "");
+        if (m.index > at) frag.append(text.slice(at, m.index));
+        const a = document.createElement("a");
+        a.href = url; a.textContent = url; a.target = "_blank"; a.rel = "noopener noreferrer";
+        frag.append(a);
+        at = m.index + url.length;
+      }
+      if (at < text.length) frag.append(text.slice(at));
+      n.replaceWith(frag);
+    }
+    return t.innerHTML;
+  }
+
+  // A code block shown in a description or comment (KB-MOD-3) wraps inside the panel (kanban.css .kb-code) and
+  // carries a Copy button for its whole text, which the page's click handler copies (data-copy-code). Added to
+  // already-sanitised HTML: sanitize() refuses buttons in stored HTML, so this one is always the page's own.
+  const COPY_CODE_BTN = '<button type="button" class="kb-code-copy" data-copy-code title="Copy" aria-label="Copy this code block"><span class="material-symbols-outlined" aria-hidden="true">content_copy</span><span class="kb-code-copy-label">Copy</span></button>';
+  function withCodeCopy(html) {
+    if (!html || !/<pre\b/i.test(html)) return html;
+    const t = document.createElement("template"); t.innerHTML = html;
+    t.content.querySelectorAll("pre").forEach((pre) => {
+      if (pre.parentElement && pre.parentElement.closest("pre, .kb-code")) return;
+      const box = document.createElement("div"); box.className = "kb-code";
+      pre.replaceWith(box);
+      box.innerHTML = COPY_CODE_BTN;
+      box.appendChild(pre);
+    });
+    return t.innerHTML;
+  }
+  // The text a code block's Copy button copies: exactly what the block shows, line breaks and blank lines kept
+  // (Quill ends a code block with one newline of its own, which is not part of what was typed).
+  const codeText = (pre) => (pre ? pre.textContent : "").replace(/\n$/, "");
+
   // Resolves once Quill is loaded; call before create().
   async function ready() { Quill = await loadQuill(); }
 
-  return { ready, create, setHtml, getHtml, getText, toText, sanitize, mentionsIn, looksLikeHtml, cssUrl };
+  return { ready, create, setHtml, getHtml, getText, toText, sanitize, linkify, withCodeCopy, codeText, mentionsIn, looksLikeHtml, cssUrl };
 })();

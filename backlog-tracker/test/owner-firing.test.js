@@ -76,6 +76,7 @@ function makeFakeDb(seed) {
         async commit() { for (const op of ops) await op(); },
       };
     },
+    async runTransaction(fn) { return fn({ get: (ref) => ref.get(), update: (ref, data) => ref.update(data), set: (ref, data, opts) => ref.set(data, opts) }); },
     __state: state, __writes: writes,
   };
 }
@@ -568,6 +569,9 @@ async function test(name, fn) {
     assert.strictEqual(db.__state.backlogItems.mine.blocked, undefined);
     const c = await toolNamed(mcp, "add_item_comment").run({ itemId: "mine", text: "Heads up: my contract change affects this." }, SESSION(OTHER, "admin"));
     assert.ok(!isErr(c), "a comment is how one owner tells another");
+    const st = await toolNamed(mcp, "set_ticket_state").run({ itemId: "mine", currentState: "Theirs now" }, SESSION(OTHER, "admin"));
+    assert.ok(isErr(st), "another member's agent does not rewrite the current state");
+    assert.match(textOf(st), /agent ticket/);
     const own = await toolNamed(mcp, "archive_backlog_items").run({ itemIds: ["mine"] }, SESSION(OWNER));
     assert.ok(!isErr(own), textOf(own));
     assert.strictEqual(db.__state.backlogItems.mine.status, "archived");

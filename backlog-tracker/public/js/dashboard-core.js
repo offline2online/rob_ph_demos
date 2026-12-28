@@ -20,7 +20,7 @@
 //                     supportTickets of the support@ inbox (its queues)
 
 import { remaining, currentReleaseId } from "./kanban/kanban-core.js";
-import { leadName } from "./leads-core.js";
+import { leadName, isWebsiteLead } from "./leads-core.js";
 import { inInbox, DEFAULT_INBOX, QUEUES, INBOXES } from "./support-core.js";
 import { retestedRows } from "./test-rounds-view.js";
 
@@ -526,8 +526,9 @@ export function leadsKpi(leads, now = Date.now()) {
 
 // ── Conversion funnel ────────────────────────────────────────────────────
 const num = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
-// A lead that came in from the website (a form submission), not one typed in.
-export const isWebsiteLead = (l) => !!l && (/website/i.test(String(l.source || "")) || !!l.sourcePage || (Array.isArray(l.websiteActivity) && l.websiteActivity.length > 0));
+// A lead that came in from the website (a form submission), not one typed in: leads-core.js,
+// shared with the Conversion Funnel's Leads step so both visitor-to-lead rates read the same leads.
+export { isWebsiteLead };
 // Visitors for a set of funnelDaily rows: GA4's user count when the ingest
 // sends one (`users`), else its visits.
 const visitorsOf = (rows) => rows.reduce((n, r) => n + (typeof r.users === "number" ? num(r.users) : num(r.visits)), 0);
@@ -546,6 +547,8 @@ const OPP_STAGES = new Set(["demo", "post-demo", "closed-won"]);
 //   ga4-events    walkthroughs (product tour starts), calculatorUses, demoRequests,
 //                 downloads, leadForms
 //   ace           aceCreated: opportunities created
+//   ai-agents     AI agent and crawler requests (`hits`): summed separately as
+//                 aiRequests, never as visitors (ticket NWV0Ey4VthY6yRVkvwxV)
 // Rows with no `source` (written before the ingest existed) keep the older
 // reading: visitors are every row's users (else visits), industry visitors the
 // rows carrying an industry.
@@ -575,7 +578,10 @@ function funnelDay(cur) {
   const channels = new Map();
   for (const r of channelRows) { const k = String(r.channel || "").trim() || "Other"; channels.set(k, (channels.get(k) || 0) + visitorsOf([r])); }
   const ace = cur.filter(sourceIs("ace")).reduce((n, r) => n + num(r.aceCreated), 0);
-  return { visitors, industryPage, engaged, industries, markets, channels, ace, hasAce: cur.some(sourceIs("ace")) };
+  // AI agent and crawler requests (ai-agents, agent-traffic-ingest.js): requests, not people, never in the visitors above.
+  const aiRows = cur.filter(sourceIs("ai-agents"));
+  const aiRequests = aiRows.reduce((n, r) => n + num(r.hits), 0);
+  return { visitors, industryPage, engaged, industries, markets, channels, ace, hasAce: cur.some(sourceIs("ace")), aiRequests, hasAi: aiRows.length > 0 };
 }
 const addMap = (into, from) => { for (const [k, v] of from) into.set(k, (into.get(k) || 0) + v); return into; };
 // Ranked with the change on the week before; top mover = biggest growth.
@@ -623,7 +629,10 @@ export function funnelKpi(rows, leads, now = Date.now()) {
     conversionPct: visitors ? Math.round((webLeads.length / visitors) * 1000) / 10 : null,
     steps, biggestDrop: biggest >= 0 ? steps[biggest] : null, oppsFrom: hasAce ? "ace" : "leads",
     industries, markets, channels, topIndustry: topMover(industries), topMarket: topMover(markets),
-    hasData: of(y.day).length > 0,
+    // AI agent requests over the same 7 days (the headline stays human visitors); null until the website sends any.
+    aiRequests: days.some((d) => d.hasAi) || prevDays.some((d) => d.hasAi) ? sum(days, "aiRequests") : null,
+    aiPrev: prevDays.some((d) => d.hasAi) ? sum(prevDays, "aiRequests") : null,
+    hasData: of(y.day).filter((r) => String(r.source || "") !== "ai-agents").length > 0,
   };
 }
 

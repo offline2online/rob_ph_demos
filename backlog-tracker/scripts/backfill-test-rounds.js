@@ -7,7 +7,7 @@
 //
 // Ticket hm84opFjizq3vekk0fC1 (Flow 4/9). The board and the automation fall
 // back to the notes for a card without the fields, so nothing is wrong
-// before this runs; it makes every card carry its count, so the loop cap and
+// before this runs; it makes every card carry its count, so the advisor taking over and
 // the MCP board read the stored number rather than re-parsing notes.
 //
 // Run it from the deploy session of the train that ships this (it has the

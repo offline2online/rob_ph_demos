@@ -21,7 +21,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const STATE_CLASS = { pass: "badge-feature", fail: "support-lab-badge-fail", wait: "badge-wp-waiting", none: "badge-status-draft" };
 const editorLink = (id, title) => `<a href="#faq-article/${encodeURIComponent(id)}" class="support-lab-article">${esc(title)}</a>`;
 
-export function mountSupportLab({ db, view, canEdit, apiHeaders, go, alert, confirm, requestRender }) {
+export function mountSupportLab({ db, view, canEdit, apiHeaders, go, alert, confirm, requestRender, runDelete }) {
   let cases = [], runs = [], loaded = { cases: false, runs: false }, loadError = "";
   let unsubCases = null, unsubRuns = null;
   let articles = null, articlesLoading = null;
@@ -232,8 +232,16 @@ export function mountSupportLab({ db, view, canEdit, apiHeaders, go, alert, conf
   }
   async function deleteCase() {
     if (!(await confirm("Delete this case from the test set? Runs already recorded keep their counts.", { title: "Delete case", okLabel: "Delete", danger: true }))) return;
-    try { await post(`lab/cases/${encodeURIComponent(edit.id)}/delete`); edit = null; go("#support/lab"); }
-    catch (err) { await alert(`The case wasn't deleted: ${err.message}`); }
+    if (!edit || editBusy) return;
+    const id = edit.id;
+    await runDelete({
+      key: `supportLab/${id}`,
+      onStart: () => { editBusy = true; requestRender(true); }, // the buttons wait, greyed, until the server answers
+      onSettle: (ok) => { editBusy = false; if (!ok) requestRender(true); },
+      remove: () => post(`lab/cases/${encodeURIComponent(id)}/delete`),
+      after: () => { editBusy = false; edit = null; go("#support/lab"); },
+      busyText: "Deleting case…", doneText: "Case deleted", failTitle: "Case not deleted",
+    });
   }
   // Run all cases: start (or continue) a run, then step through it from this
   // tab until it is done. Progress shows from the run document, for everyone.

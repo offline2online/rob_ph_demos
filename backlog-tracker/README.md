@@ -257,10 +257,14 @@ safe and moving:
   (or no answer) is marked `retrying` and the automation's sweep
   re-requests it — three attempts over about 15 minutes, fires spaced
   1.5 s apart, and the rest of a batch deferred once the endpoint says 429.
-  A request older than 30 minutes with no session since gets one note —
-  "The automatic rebuild requested at … never started (…). Click Ready for
-  Dev to build it again." — and `rebuildRequestedAt` is cleared. Tests:
-  `test/rebuild-requests.test.js`, `test/notify-fanout.test.js`.
+  A request older than 10 minutes with no session since is asked for again,
+  twice at most; if it still has not started, the build is queued again on
+  the next best model (`silenceReroute`; Fable work stays on Fable) with a
+  note saying so. It is never marked errored or parked, and nobody has to
+  click Ready for Dev. `rebuildRequestedAt` is stamped afresh by each new
+  request and cleared once a session starts. See `REQUIREMENTS.md` →
+  "Heartbeats and build attempts". Tests: `test/rebuild-requests.test.js`,
+  `test/build-preflight.test.js`, `test/notify-fanout.test.js`.
 - **Build order** (`functions/build-order.js`, 14 Nov 2026) — dependencies
   are read from the Dependencies section at intake (`onBacklogItemDependencies`)
   and can be set under Edit item → Builds after or over MCP; a Ready for Dev
@@ -287,13 +291,34 @@ safe and moving:
   blocked cards writes `notifyRoutine` status "error" with the reason.
 - **`buildSession`** — each session reports on its own card; the button
   shows "Deving… N/M" and each card unlocks when its own session reports.
+- **Claude usage limits** (22 Dec 2026) — a refused fire that names a usage
+  limit, or a session that reports one, caps that model for that Claude
+  account (`functions/usage-limits.js`, `systemStatus/usageLimits`). A ticket
+  with no other model to use stops with a large "Usage limit reached" tag
+  (`backlogItems.usageLimit`), uses no retries, and restarts by itself when
+  the limit lifts, in build order, three at a time (`sweepUsageLimits`). A run
+  that is accepted and then dies cannot be read, so it says "Build not
+  started" and is tried again less and less often. See `REQUIREMENTS.md` →
+  "Claude usage limits". Tests: `test/usage-limits.test.js`.
+- **Sessions that cannot start** (24 Dec 2026): `functions/routine-starts.js`
+  holds the rules and `sweepRoutineStarts` counts failed starts per ticket and
+  per Routine in `systemStatus/routineStarts`. Three in a row on one ticket, or
+  two tickets within an hour, make one Needs attention entry for that Routine
+  ("Builds are not starting · since <time> · <n> tries") with the likely cause;
+  its first heartbeat clears it. A ticket keeps one retry note however many
+  tries. See `REQUIREMENTS.md` → "Sessions that cannot start". Tests:
+  `test/routine-starts.test.js`.
+- **Questions that reach a person** (22 Dec 2026) — only one the senior model
+  wrote, with two or three answers to click. See `REQUIREMENTS.md` →
+  "A question that does reach a person".
 - **Heartbeats and build attempts** (14 Nov 2026) — a session also sends
   `buildSession.heartbeatAt` / `.phase` / `.attemptId` when it starts, at
   each phase change and at least every 10 minutes; the locked card shows
-  "Testing · heard from 3 min ago" (warning colour after 10 minutes). No
-  first heartbeat in 10 minutes, or none for 20, and the session is started
-  again once; a beating session is never restarted, and after 3 hours it is
-  flagged for a person. Each fire carries a `buildAttemptId` the card
+  "Testing · heard from 3 min ago" (warning colour after 6 minutes). No
+  first heartbeat in 6 minutes, or none for 20, and the session is started
+  again at once on the next best model (21 Dec 2026, never parked as
+  waiting-on-input; see "Advisor pre-flight" below); a beating session is
+  never restarted, and after 3 hours it goes to the senior model. Each fire carries a `buildAttemptId` the card
   stores, and a patch handed back under an older one is refused, so a ticket
   is not built twice. A session runs `npm run test:fast` (plus
   `npm run test:fast-ui` for a `public/` change) and leaves the long suites
@@ -314,7 +339,26 @@ safe and moving:
   admin can register an Advanced (Opus) Routine with the MCP tool
   `set_advanced_routine_binding` (server-only `modelRoutineBindings/advanced`);
   Advanced tickets bound for the shared Routine then fire on it. See
-  `REQUIREMENTS.md` → "Per-ticket model requirement".
+  `REQUIREMENTS.md` → "Per-ticket model requirement". A third value, Fable
+  (`model: "fable"`, 14 Dec 2026), is for video and animation work: built and
+  reviewed on Claude Fable 5.2 only, flagged "Not built: needs Fable" when no
+  Fable run is available (`REQUIREMENTS.md` → "Fable 5.2 for video and
+  animation").
+- **Advisor pre-flight: a model never blocks a ticket** (21 Dec 2026) —
+  `functions/build-preflight.js` picks each build's model before the
+  Routine fires and records it on the card (`preflight`, a "[pre-flight]"
+  note): video and animation work → Fable 5.2 always, a person's choice
+  kept, else cost versus quality (Standard for copy, content and small
+  fixes, Advanced for complex or multi-file code). The session's first step
+  is an advisor review that refines Test steps, Dependencies and Spec
+  reference (never the Outcome). A session with no heartbeat in 6 minutes is
+  re-routed to the next best model (`modelFallback`); an Advanced ticket
+  with no Opus is built on another model and lands with a note. Fable work
+  never falls back: it stays queued for Fable, retried by itself,
+  with one notice (`startNotice`) on the card. The
+  "not built: needs Opus/Fable" flags above are gone; old ones are cleared
+  by `sweepModelWaits`. See `REQUIREMENTS.md` → "Advisor pre-flight at the
+  build trigger".
 - **Model, skills and tools chosen per ticket** (16 Nov 2026, "Flow 8/9") —
   `public/js/model-suggest.js` (generated CommonJS copy
   `functions/model-suggest.js`, `scripts/gen-model-suggest-cjs.sh`) suggests
@@ -330,6 +374,99 @@ safe and moving:
 
 Tests: `test/notify-fanout.test.js`, `test/parallel-builds.test.js`.
 `ROUTINE_INSTRUCTIONS.md` → "Parallel builds" is the session side.
+
+### Scheduled builds — Sydney time for everyone (21 Dec 2026)
+
+A Backlog ticket can be given a start time instead of a click: Edit item →
+**Start the build at (Sydney time)**, or `scheduledBuildAt` on the MCP
+`create_backlog_item` / `update_backlog_item` tools. Every time is Sydney time
+(AEST/AEDT) on the board, over MCP and in notes (`public/js/schedule-time.js`),
+so people and agents mean the same moment. The backlog automation's
+`sweepScheduledBuilds` starts it at or shortly after that time (its own cadence;
+there is no Cloud Scheduler) as the pipeline's own build request, so an agent
+ticket fires on its owner's Routine; only the owner can schedule an agent
+ticket. A flagged ticket or a closing release holds it until that clears (up to
+24 hours). Full rules: `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
+
+**Scheduled tasks have their own panel (22 Dec 2026).** The clock icon in each
+project header opens a side panel with that project's scheduled tasks
+(`public/js/schedule-panel.js`; rules in `schedule-time.js`; address
+`#scheduled/<projectId>`). A ticket waiting for its time is there and not in the
+Backlog column; it returns to the board when it starts or its schedule is
+cleared. A recurring task is one record, `scheduleSeries/{id}`, that the panel,
+the next-run step and the missed-week check all read; the weekly visibility
+check is the first. Edit, run now, pause, resume and remove are in each row's ⋮
+menu. Full rules: `REQUIREMENTS.md` → "The Scheduled panel".
+
+**Recurring tasks made over MCP** (23 Dec 2026, ticket 6BjqQaeN0XKqfcRPYq4w): an
+admin's agent creates a recurring task directly with `create_scheduled_task`
+(title, instructions, recurrence, model, optional owner) and lists, updates,
+pauses, resumes or removes it with `list_scheduled_tasks`, `update_scheduled_task`,
+`pause_scheduled_task`, `resume_scheduled_task` and `delete_scheduled_task`
+(`functions/scheduled-tasks.js`, rules in `functions/scheduled-tasks-core.js`). It
+runs every day, every 1, 2 or 4 weeks on a weekday, or monthly on a day from 1 to
+28, at a Sydney time. It shows in the panel at once; the automation
+(`sweepScheduledTasks`) then gives each run its ticket 24 hours before it starts,
+with the instructions as its Outcome, and records how each run went. Full rules: `REQUIREMENTS.md` →
+"Recurring scheduled tasks over MCP".
+
+### The weekly visibility check schedules itself (22 Dec 2026)
+
+The weekly search and AI visibility check is a ticket in this project that runs,
+closes itself and is followed by next week's (Mondays 6:40 am Sydney time).
+A run's ticket is made only 24 hours before its start; until then it is the
+"next run" time on the task's row in the Scheduled panel, with no ticket in
+Backlog (23 Dec 2026; one made earlier is withdrawn and made again a day before).
+`sweepWeeklyVisibility` in the backlog automation keeps the chain
+(`functions/weekly-visibility.js`), so a failed, stalled, dropped or archived run
+only costs that week: the next ticket says "Last weekly check was missed" under
+Needs attention, with the reason in its comments. It is a data run: no patch,
+test or release. An admin changes the day, time or frequency, pauses or
+stops it in the project's Scheduled panel, or with the MCP tool
+`set_visibility_check_schedule`. **It needs `www.google.com`**: the build
+environment refused that address on 22 Dec 2026 (the other AI engines, asked
+since 23 Dec 2026, need `chatgpt.com`, `www.perplexity.ai`, `gemini.google.com` and
+`copilot.microsoft.com`; one that is refused is reported and the run carries on), and until it is allowed
+(claude.ai/code → the environment → Network access → Allowed domains) each run
+records why nothing was checked. Its Routine also needs the PH Agent Console
+connector, the only way to save results. Full rules: `REQUIREMENTS.md` → "The weekly
+visibility check".
+
+Until Google can be opened there, a check is recorded by hand: save the rows with
+`record_visibility_check`, then click Run now on the check's row in the Scheduled
+panel. That run closes the check with the hand-recorded rows.
+
+### Answer Engine fixes: each check leaves a ticket, and reports on the last ones (23 Dec 2026)
+
+When a weekly check closes with results, `sweepAnswerEngineFixes` creates one build
+ticket in PH Website, "Answer Engine fixes: week of <date>", for 9:00 am Sydney time that
+day (`functions/answer-engine-fixes.js`). Its brief comes from the stored rows: three
+questions per focus group, with the vendors named, the sources, our rank and the owner
+page. A ticket's target questions (`backlogItems.targetQuestionIds`: Edit item, or MCP) let
+later checks say whether it worked: the check's comment and Search & AI visibility →
+"Did last week's fixes work" show each question before and after, on Google's results only
+(`public/js/visibility-fixes.js`; its copy in `functions/` is made by
+`node test/visibility-fixes-copy.mjs --write`). The comment also lists answers waiting
+over seven days and fixes built but not live, and a gap that widened, this check against
+the one before over the questions answered in both, is under Needs attention for that check. A question whose live fix still waits for its two checks is not asked for again,
+nor is one that reads "Needs another approach": two unchanged checks counted from the first
+of its fixes, which another weekly ticket never restarts. It leaves that state when a check
+moves, or when a fix that is not a weekly ticket goes live. Time, pause and remove: PH Website's Scheduled panel. Full rules:
+`REQUIREMENTS.md` → "The weekly fixes ticket".
+
+### The weekly blog post schedules itself (23 Dec 2026)
+
+PH Website has a second recurring task, `scheduleSeries/weekly-blog`: a ticket that
+runs every Monday at 10:00 am Sydney time, scans the week's news, drafts the blog
+post and its LinkedIn copy and raises one approval on Staff Kanban. The automation
+(`sweepWeeklyBlog`, `functions/weekly-blog.js`) reads that approval; approved
+before 7:00 am Tuesday, a second short session schedules the post for 7:00 am.
+Not approved by then, the post stays a draft and nothing is published. Its Routine
+needs the personalisationhub.com WordPress MCP, the PH Agent Console connector and
+web search. As for every recurring task, a run's ticket exists only from 24 hours
+before its start; one found waiting earlier is withdrawn, and the same ticket comes
+back a day before the run with its comments and agent context. Full rules:
+`REQUIREMENTS.md` → "The weekly blog post".
 
 ### The deployment train — one branch and one PR per project
 
@@ -351,6 +488,18 @@ files another project owns (`foreignPaths`, `projects.ownedPaths`, chip
 (`test/deploy-queue.test.js`); view: `public/js/train-overlap.js`
 (`test/train-overlap-view.test.mjs`). REQUIREMENTS.md → "Late arrivals",
 "Deploy queue", "Shared files between trains".
+
+**A fix for the closing release (25 Dec 2026, PglMzjEGriViQfHEnC4k).** A
+Backlog ticket marked with the tickets it corrects on the closing release
+(`releaseFix`) is not a late arrival: it can be built while the release is
+locked, lands on it, clears the refusal of the tickets it names, and is tested
+and approved like any other. Set by the Deploy session on a correction it
+files, or by an admin (**Fixes this release** on the card, or
+`update_backlog_item`). Rules: `isReleaseFix` / `passesTrainLock` in
+`public/js/card-state.js`; `fixesRelease`, `releaseFixHasLanded` and
+`waitForFix` in `scripts/run-backlog-automation.js`; `correctedFields` in
+`functions/fact-check.js`. Tests: `test/fact-check-flow.test.js`,
+`test/card-state.test.mjs`. REQUIREMENTS.md → "A fix for the closing release".
 
 **Release groups: one deployable, one train (16 Nov 2026).** Projects that
 ship in one deployable share one train: `releaseGroups/{id}` `{name,
@@ -456,7 +605,8 @@ What the train changes:
   itself** (`ejectRedCulprits`, 9 Oct 2026): the first ticket whose own run
   failed while everything before it passed, if it is still in Ready for
   Testing, gets exactly what a person's Failed testing click does — back to
-  Backlog, `revertRequested`, its commits reverted off the branch — and is
+  Backlog, `revertRequested` — and the advisor decides what happens next (below);
+  without a quicker route its commits are reverted off the branch and it is
   rebuilt once (`rebuildAfterRevert`, after the revert, so the rebuild starts
   from a clean train) with the failing run on its notes. A red ticket
   is not sent back when a later ticket on the train, which carries it, has
@@ -469,7 +619,8 @@ What the train changes:
   PR #412) it was only ejected once Deploy to Main had been parked red on it.
   **One note per event** (15 Nov 2026, Flow 6/9): an automation note can carry
   a `key` (`train-test:<sha>:<workflow>`, `train-red:<branch>:<spell start>`,
-  `build-silent:<attempt>`, `revert:<sha>`), and `appendNote` with a key the
+  `build-silent:<attempt>`, `build-not-starting:<entered Backlog>`,
+  `revert:<sha>`, `triage:<id>`), and `appendNote` with a key the
   card already holds replaces that note (text and time, `firstAt` kept) in
   the same `:commit` (`removeAllFromArray` then `appendMissingElements`). A
   train-test failure is one note that moves from "failed, re-running" to
@@ -491,11 +642,28 @@ What the train changes:
   **Testing rounds** (15 Nov 2026): every send-back is stored on the card
   (`testRound`, `sendBacks`, `sendBackCount`, `countedSendBacks` —
   `functions/test-rounds.js`, read by `public/js/test-rounds-view.js`), a
-  "Round N" chip shows from round 2 in every column, and the 3rd counted
-  send-back flags the ticket needs-decision instead of rebuilding it; the ⋮
+  "Round N" chip shows from round 2 in every column, and from the 2nd counted
+  send-back the advisor owns the ticket; the ⋮
   menu's **Testing loops** lists the looping tickets.
+  **Send-back causes and the rework log** (23 Dec 2026, `9ClIN7yjQo8UPfizcstf`):
+  each `sendBacks` entry also names its cause, what was done about it and the
+  minutes to landing again, shown above a ticket's comments; `buildCount` and
+  `reworkMinutes` are the totals. Causes, labels and the weekly roll-up live in
+  `public/js/rework-log.js`; after editing it run
+  `scripts/gen-rework-log-cjs.sh` (its copy is `functions/rework-log.js`).
   `scripts/backfill-test-rounds.js` stores the fields on older cards.
   REQUIREMENTS.md → "Testing rounds".
+  **The advisor takes every send-back first** (23 Dec 2026, `ugWwh1Mvgc0QqSA56lRn`):
+  a sent-back card is held, its commits still on the train, while an advisor
+  session (`notifyOnProjectTriage`, `=== TRIAGE REQUEST ===`) picks a route:
+  correct the document, put the same change back from the right files, run an
+  unrelated test again, or rebuild once from a precise fix note.
+  `handleSendBack` in `run-backlog-automation.js` checks the decision
+  (`functions/triage.js`, `scripts/triage-git.js`) and carries it out; a check
+  that fails, or no answer in 10 minutes, ends in the revert and rebuild below.
+  The route and minutes are in the rework log. REQUIREMENTS.md → "The advisor
+  takes every send-back first". Tests: `test/triage.test.js`,
+  `test/triage-flow.test.js`.
   **A failed train test is re-run once before anyone acts on it** (19 Oct
   2026): `trainRunVerdict` reads GitHub's attempt number — red on attempt 1
   is `rerun`, red on attempt 2 is `failed` — so a flaky test no longer sends
@@ -525,8 +693,8 @@ What the train changes:
   "Something's wrong — send it back" reverts; "It works, but I want something
   more" keeps the card and its commit on the train and files a linked
   follow-up ticket in Backlog (`public/js/follow-up.js`). Sending it back on a card writes
-  `revertRequested`, and the automation reverts that card's commits back
-  off the branch. **A card in Backlog must never have live commits on a
+  `revertRequested`, and unless the advisor finds a quicker safe fix (above) the
+  automation reverts that card's commits back off the branch. **A card in Backlog must never have live commits on a
   train**, or a "rejected" ticket would still ship in the next deploy. If
   a later ticket built on top of it the revert conflicts: nothing is
   force-pushed, the card is still sent back, and `revertBlockedBy` names
@@ -555,6 +723,23 @@ What the train changes:
     project's lock once every train-relevant item is gone, so ejecting one
     stuck ticket can never itself reopen Backlog to new work while others
     are still mid-build.
+  - **A ticket refused at deploy comes off by itself** (23 Dec 2026,
+    `a1url1yfUzDeQ2TIRPyZ`): `sweepDeployRefusals` / `takeRefusedOff` in
+    `run-backlog-automation.js` revert it, send it back with the reason and
+    make the same deploy request again for the rest; when another ticket is
+    built on it, the deploy stops and names that one, and offers a fix for the
+    release instead. One that such a fix names stays on (25 Dec 2026). The sweep also finds a
+    Deploy session's own failed check (`factCheckResult.checkId: "deploy"`)
+    when that session reported "error" and wrote no refusal. Statements about other
+    companies are checked before a ticket lands (`functions/fact-check.js`,
+    `factCheckAllowsLanding`), on pages read by `functions/source-pages.js`.
+    A list of statements counts only for the patch it came with, and a
+    failed check stays open until another run clears it. One whose WordPress
+    side was live already is marked `wordpressStep.status: "restore"`: the
+    next Deploy session puts the page back first.
+    REQUIREMENTS.md → "Fact check before testing". Tests:
+    `test/fact-check-flow.test.js`, `test/fact-check.test.js`,
+    `test/source-pages.test.js`.
 - **Deploy** (`processDeployTrain`, triggered by `projects/{id}.trainReady`)
   — merge `main` in, bump `APP_VERSION` once, open ONE PR
   (`Deploy <project> — N tickets`, body listing every `Backlog item:`
@@ -616,7 +801,11 @@ What the train changes:
   ordinary **Deploy to Main** button, so each click looked unheard and hit
   the same conflict, and the tickets never moved. Now:
   - The project header shows **Deploy blocked — retry** with a warning
-    icon and the pipeline's reason on hover. A click still retries.
+    icon and the pipeline's reason on hover. A click still retries. Since 23
+    Dec 2026 a merge conflict or a red pull request shows no button, only the
+    reason, until the train changes (`deployRefused`); the retry button is
+    left for a deploy run that failed for another reason, and for a conflict
+    found while landing a ticket.
   - The conflict records the branch and `main` tips it was found against
     (`trainConflictAt`). `resumeConflictedTrain`, called from
     `resumeRedTrains`, re-arms `trainReady` once either has moved, for
@@ -755,6 +944,78 @@ re-checks the Routine's step 1 itself — every ticket's `deployCommit` must
 be an ancestor of the branch — on top of its existing nothing-in-testing,
 merge and CI guards. `test/train-lock.test.js` and
 `test/train-lock-trigger.test.js` cover the predicate and the trigger.
+
+**A run uses up only the click it acts on, and a second click on a release
+already going is refused** (23 Dec 2026). The pipeline resumed a PH Website
+release by itself; Deploy to Main was clicked four seconds later; the resumed
+run stamped `deployRequestHandledAt` with the current time, so the new click
+counted as handled. When that click's own Deploy session reported "done",
+nothing handed the release over and it waited for another click. Now:
+
+- `deployRequestHandledAt` is the time of the click that was used up, never
+  the clock (`consumedClickStamp()` in `functions/train-lock.js`), so a later
+  click stays open.
+- A click whose own Deploy session has still to report (running, or not fired
+  yet within the 5 minutes) is not used up by a run that something older
+  armed. If the WordPress step check stops that run, the tickets are not
+  flagged and the project's note says no click is needed: the session's
+  report hands the release over as usual. If the session dies, the 25-minute
+  and 2-hour limits below still decide it.
+- If that session reports an error instead, a new click is needed after all:
+  `onDeployRoutineSettled` (and `reconcileDeployRequests` as the safety net)
+  replaces that note, and only that note, with "Click Deploy to Main again".
+  A session that dies gets the refusal below, which says the same.
+- When the release ships, every click made on it so far is used up, so a
+  report arriving afterwards cannot start the next release. The same happens
+  when a train is emptied with no deploy run (its last ticket deleted or sent
+  back): `onBacklogItemTrainLockRecompute` and `reconcileLockedTrains()` use
+  up the open click of every project on the train as they unlock it.
+- While the release is resuming, deploying, queued, waiting for its tests or
+  for a person to merge its PR, or while the click's own session is running, a
+  second click is refused with "Already deploying, no need to click." and
+  writes nothing: the board's button (`requestDeployNotify`) and the
+  `approve_deploy_to_main` MCP tool share one check, `deployInFlight()` in
+  `public/js/card-state.js`, made again in the transaction that writes the
+  click. After a refusal, a conflict or a merge, a new click works as before.
+
+`test/wordpress-handover.test.js` replays the timeline.
+
+**A PH Website click that no session served is made again by itself** (24 Dec
+2026), at most twice, 10 minutes apart, for the same train head only, before any
+ticket is flagged: `deployRetryPlan()` in `functions/train-lock.js` decides and
+`retryUnservedClick` in `run-backlog-automation.js` writes the click. Never after a
+heartbeat. A session that reports after its release was flagged for silence has
+its reason put on the project and the cards (`replaceSilenceWithReport`). See
+`REQUIREMENTS.md` → "The deployment train". Tests: `test/deploy-retry.test.js`.
+
+**A PH Website train waits for the WordPress step** (14 Dec 2026). Its
+Deploy session applies the site changes before it reports (Deploy flow step
+3d). It writes `deployRoutine.heartbeatAt` as its first action and at least every
+10 minutes, with `lastAppliedItemId` when step 3d
+starts and after each ticket. `trainHandover()` (which
+`trainHandoverReason()` wraps) then measures the 25 minutes from the latest
+heartbeat instead of the fire, with a hard cap of 2 hours from the fire.
+At the cap, after the heartbeats stop, a PH Website click with no Deploy
+session (5 minutes) and one whose session never sent a heartbeat (25
+minutes), `trainHandover()` returns `refuse: true` and
+`reconcileDeployRequests` does NOT hand the train over (JGOn4JkrP6FRwx8L93Q5,
+14 Dec 2026): it flags each train ticket with a WordPress side
+waiting-on-input (`blocked.kind: "wordpress-step"`) with the reason
+("WordPress step may be incomplete … Last ticket applied", or "WordPress side
+NOT applied: …"), consumes the click and sets `deployRoutine.status` "error".
+The tickets stay Approved for Deployment. Before any merge,
+`processDeployTrain` also refuses a PH Website train while a ticket with a
+WordPress side has no `wordpressStep` record for this click saying applied
+with live checks passed, or not needed with a reason (`wordpressStepGate`);
+a passing gate clears its flags. There is no desktop-prompt fallback. A
+PH Website train where no ticket has a WordPress side has nothing to wait
+for and is handed over as usual. A session with no `ph-wordpress` tools
+(after waiting for a server still connecting) reaches the server with
+`scripts/ph-wp-mcp.js`, which retries Cloudflare rate limits and challenge
+pages with bounded backoff. Other trains are unchanged.
+`test/wordpress-handover.test.js`, `test/train-lock.test.js` and
+`test/ph-wp-mcp.test.js` cover it; `ph-website/README.md` → "How a deploy
+works" has the detail.
 
 **A merge here must explicitly re-trigger the deploy — it doesn't happen
 for free.** GitHub deliberately suppresses `on: push` triggers for pushes
@@ -959,7 +1220,10 @@ manifest), writes only what differs, reads it back byte for byte, and records
 `projects/{id}.docsSync`. `lastSyncedMain` advances only when every project
 succeeded; otherwise the same head is retried, at most 5 times. A mirror over
 20,000 characters is refused (`MIRROR_CAP`, matching `firestore.rules`):
-split it with `sourceSlices`. `dsp-integration/scripts/sync-board-docs.mjs`
+split it with `sourceSlices`. A Requirements/README over 1,000,000 bytes is
+refused too (`CORE_DOC_CAP`, just under Firestore's 1 MiB per document) and
+also stops the console's own deploy, which runs `scripts/sync-board-docs.js`
+first: move sections of it into another file. `dsp-integration/scripts/sync-board-docs.mjs`
 writes content only and no longer touches `docsSync`.
 
 **The New Project modal now asks for the repo folder alongside the name**
@@ -1243,6 +1507,7 @@ What the board downloads, and when — see `SECURITY-PERFORMANCE.md` for the mea
 - **Live cards only.** `app.js` listens to `backlogItems` where `status != archived` (~20 cards, not ~450). The Archived tickets page, the Archived projects page, the revision review page and anything needing an archived card call `ensureArchivedItems()`, which loads them once, **over a field-masked REST `runQuery`, never through the SDK** (2 Nov 2026: the SDK read put ~100 MB of archived tickets into the IndexedDB cache and every later load stalled scanning it; `auth-gate.js`'s `CACHE_GEN` clears such a cache once — see `SECURITY-PERFORMANCE.md`, "2 Nov 2026"). Until then, per-project archived counts, last activity and the newest `testVersion` come from `refreshArchivedStats()`, one field-masked `runQuery` read, re-run when a card enters or leaves the live set.
 - **Persistent local cache.** Firestore runs with `persistentLocalCache` + `persistentMultipleTabManager` (IndexedDB, shared across tabs), so reloads paint from disk and the server sends only changes. The REST prime waits `PRIME_HEAD_START_MS` for a listener to claim its collection first and so only runs on a cold first visit. `js/local-cache.js` deletes the cache on sign-out. The SDK falls back to memory where IndexedDB is unavailable.
 - **Lazy listeners.** `faqArticles`, `faqCategories`, `skills`, `concepts` and `projectDocs` start (REST prime + listener, kept afterwards) the first time a page using them opens — `ensureLazy()` at the top of each page opener.
+- **Agents have a context file; people have short comments (22 Dec 2026, `9Gxdfdteegh4JzjnJ1La`).** `functions/ticket-context.js` holds the rule, and the limit (2 lines, 160 characters) is applied in three places: the MCP tools (`add_item_comment`, `fail_testing`), the automation (`notesCommitWrites`, one commit for the short note and its full text) and the trigger `onBacklogItemContext`, which catches a session writing straight to Firestore. The trigger leaves keyed automation notes alone, because the automation replaces those by value. `onTicketContextState` keeps each replaced current state, and `backfillTicketContextOnPipelineRun` converts the tickets already on the board once (marker `systemStatus/ticketContextBackfill`; archived tickets are left). Code that reads a comment's words goes through `noteText` / `isNoteOf`; before a send-back comment is shortened, the card's testing-round fields are stored. **A new automation message needs its row in `functions/note-shorts.js`**: what happened, then "Next: …". That table holds the written short form of each of the automation's own messages, because a sentence picked out of one can say the opposite (a failed live deploy read "The card stays in Merged to Main", 22 Dec 2026); `test/note-shorts.test.js` reads every `appendNote` call and fails on one that can be too long and has no row. A build's request carries at most 18,000 bytes of comments, newest first (`itemNotesBlock`), so it stays under the 64 KiB the Routine accepts. A test that checks the automation's full wording requires `test/full-notes.js`. The shared skills `ph-build-agent` (its comment and `[docs-impact]` rules) and `ph-reviewer` (the review log) need the same wording on the Skills page: full text to the context history, a 2-line comment, current state read first and rewritten last. Tests: `test/ticket-context.test.js`, `test/note-shorts.test.js`, `test/firestore-rules.test.js`.
 - **`patchFiles` never stays on the card (5 Oct 2026).** A ticket's `patchFiles` (the full content of every file it changes, up to ~180 KB) used to sit on the `backlogItems` document. The live listener can't mask fields, so every open tab downloaded it for every in-flight card, and again on every small write to that card. Firestore's bill was almost all internet egress (~99 GB a month). The Routine still writes `patchFiles` + `patchReady` on the card, unchanged. `functions/patch-offload.js` (trigger `onBacklogItemPatchFilesOffload`) then moves it in one transaction to `backlogItems/{id}/pipeline/patch`, which no client listens to or can read (no rule). `run-backlog-automation.js` reads it from either place (`patchFilesFor`). A card written before this shipped moves on its next write. Tests: `test/patch-offload.test.js`.
 - **No size ceiling on a patch (16 Oct 2026).** A card is one Firestore document (1 MiB), and that used to be the most one ticket could change: a build session that hit it built a slice and filed the remainder as a new Backlog ticket, so a ticket looked like it bounced back to Backlog after every Ready for Dev click (Display Types, 24VWhzDd… → nPskZXYO… → pEbqIDwD…, all in one hour). Now the Routine writes the overflow to `backlogItems/{id}/patchParts/1..N` (each `{patchFiles, patchBaseSha}`, automation user only — `firestore.rules`) before setting `patchPartCount: N` + `patchReady` on the card. `patchFilesFor` appends parts 1..N to the card's files; a part from another build (wrong `patchBaseSha`) or a stale count is never applied; `dropPatchFiles` deletes the parts with the rest. `ROUTINE_INSTRUCTIONS.md` now forbids splitting a ticket for size. Tests: `test/patch-offload.test.js`, `test/firestore-rules.test.js`.
 - **`patchFiles` is dropped once shipped.** `run-backlog-automation.js` deletes a card's `patchFiles` when it reaches Merged to Main (`finishTrain`, `processMergePr`), and `dropPatchFiles` also deletes the `pipeline/patch` copy; `sweepShippedPatchFiles()` prunes any shipped or archived card still carrying them (hourly, 25 cards a run, clock kept in `systemStatus/pipeline.patchFilesSweptAt`).
@@ -1341,13 +1606,14 @@ change to a mirror replaces.
 **No tool merges or moves a card's status by its own route — with three
 deliberate, narrowly-scoped, admin-only exceptions, each the board's own
 button for tickets named by id (20 Oct 2026):** `send_to_build` (Ready for
-Dev) and `fail_testing` (Failed testing: Ready for Testing tickets back to Backlog with a reason, rebuild queued), `approve_for_deployment` (Ready for Testing → Approved for
+Dev) and `fail_testing` (Failed testing: Ready for Testing or Approved for Deployment tickets back to Backlog with a reason; the advisor picks the quickest safe fix, else reverted and rebuilt), `approve_for_deployment` (Ready for Testing → Approved for
 Deployment; non-green tests need `acknowledgeTests`), then
 `approve_deploy_to_main` (admin only, since 27 Sep 2026) fires the exact same trigger
 the console's own **Deploy to Main** button writes; it never merges
 anything itself, and only when every ticket on the project's train is
 already Approved for Deployment and Ready for Testing is empty for it —
-the same condition that shows that button — logging every call to
+the same condition that shows that button, and never while the release is
+already going ("Already deploying, no need to click.") — logging every call to
 `mcpAuditLog`. Two read-only tools, `get_ready_for_testing_board` and
 `get_approved_for_deployment_board`, are MCP Apps: each binds a
 `ui://backlog-tracker/…` view (`functions/mcp-app-views.js`, served via
@@ -1401,18 +1667,40 @@ tickets sat blocked. Now:
   (read by `functions/identity.js` and the Kanban store, applied through
   `kanban-core.setPersonAliases()`). Clients can read it, nobody can write
   it but the admin SDK.
-- **No address is needed.** An admin is an ordinary row in Settings → User
-  Management with role `admin` — the owner has one like everyone else. The
-  claim is an optional break-glass for an account that must stay an admin
-  even if its row is deleted. Before any rules deploy,
+- **No address is needed to administer the console.** An admin is an ordinary
+  row in Settings → User Management with role `admin` — the owner has one like
+  everyone else. The claim also keeps that account an admin if its row is
+  deleted.
+- **The Answer Engine needs the claim** (24 Dec 2026). An admin row alone is
+  not enough for these, whoever's row it is:
+  - the **review ticket**: `functions/site-questions-review.js` assigns it to
+    the enabled admin whose sign-in carries `owner: true` (both the row and
+    the claim). With none, no ticket is raised;
+  - the owner's **Approve** and **Send back** on a held answer, on the page
+    and on the ticket (`POST /mcp/site-questions/decide` and `/approve`).
+    Another admin gets "It is held for the account owner."
+
+  Until 24 Dec 2026 a missing owner was only logged, so answers waited and
+  nobody was told. Now, while at least one answer on the "Needs you" list
+  waits and no owner is found, the server keeps `noOwner {since, count}` on
+  `consoleConfig/siteQuestionsReview`, and the Dashboard's Needs attention
+  (and `get_pipeline_health`, for an admin) says so and how to fix it. The
+  next write to the Answer Engine, or the hourly run, after the claim is set
+  raises the ticket and clears the notice. The owner signs out and in again,
+  or waits up to an hour, for their own sign-in to carry the claim.
+- **The deploy check.** Before any rules deploy,
   `deploy-backlog-tracker.yml` runs `scripts/set-owner-claim.js`, which
   checks that someone can administer the console (an owner claim, or an
   enabled admin row whose person can sign in) and stops the deploy if
-  nobody can. It never prints an address (this repo's run logs are public).
-- **Optional**: to give an account the claim, set the `CONSOLE_OWNER_EMAIL`
+  nobody can. When no account carries the claim, it says so in its log and
+  the deploy goes on. It never prints an address (this repo's run logs are
+  public).
+- **To mark the account owner**: set the `CONSOLE_OWNER_EMAIL`
   (and, for a second sign-in address of the same person,
   `CONSOLE_OWNER_ALIASES`) repository secret — `gh secret set` prompts for
-  the value — or run the script once by hand:
+  the value — then run the **Deploy backlog-tracker** workflow with `force`
+  ticked (without it, a run whose content is already live skips this step; any
+  deploy that changes the console applies it too). Or run the script once by hand:
 
 ```bash
 cd backlog-tracker/scripts
@@ -2111,7 +2399,13 @@ including Rob's manual Partner Central account link and role mapping, are in
 `deploy/aws/README.md`. The catalogue is **Sandbox** until an admin switches to
 **AWS** with an explicit `LIVE` confirmation. Settings → Integrations & MCP →
 **AWS Partner Central** shows Connected / Not linked yet / Error, the catalogue,
-the last successful call and the last 20 calls; every call is in
+the last successful call and the last 20 calls, and (10 Dec 2026, ticket
+cddUB2GQu0NoEXeARD3L) a **Switch to live (AWS)** / **Switch back to Sandbox**
+button under "Catalogue in use": going live opens a dialog whose confirm
+button stays disabled until `LIVE` is typed exactly, then posts
+`POST /partnerCentral/v1/config {catalog: "AWS", confirm: "LIVE"}`; going back
+is a plain confirm (`{catalog: "Sandbox"}`); the status and audit table reload
+after either, and a refused call shows the server's error text. Every call is in
 `partnerCentralAudit` (server-only), CloudTrail has the AWS side. Test:
 `node test/partner-central.test.js`. **ACE table (6 Nov 2026)**: Promote › Leads shows the
 opportunities under the board (`ace-core.js`, `leads-page.js`, `ace-grid.js`) from
@@ -2142,7 +2436,7 @@ submits. Results are in `leadFunding/{leadId}` (server-written, member-readable)
 `public/js/funding-core.js`. **POC approved** marks the claim sign-off document (skill
 `aws-ace-poc-claim`) as due. See `REQUIREMENTS.md` → "AWS funding drafts on the lead card".
 
-**Lead enrichment and prospecting (24 Nov 2026).** Every new company lead in Promote › Leads is sent to Partner Central's lead enrichment by itself (`functions/pc-lead-enrich.js`, the write trigger `partnerCentralLeadOnWrite`): an engagement with a Lead context, then a prospecting task the trigger follows until AWS answers (no Cloud Scheduler). What AWS says (lead readiness, AWS Marketplace engagement, solution fit, eligible AWS programs such as Greenfield, segment and geography) is kept on `leads/{id}.partnerCentral`, shown in the lead summary's AWS Partner Central section, and feeds the lead score on each card (`leadScore` in `public/js/leads-core.js`). A live result scoring 70 or more moves a lead from Lead to Hot Lead once (off switch: `autoPromote: false` on `partnerCentralState/config`). Test leads always use the Sandbox catalogue with placeholder contact details; deleting a lead deletes only the console record (Partner Central cannot delete an engagement). Redeploy `deploy/aws/partner-central-role.yaml` first (new `LeadEnrichmentAndProspecting` policy). Test: `node test/pc-lead-enrich.test.js`. See REQUIREMENTS.md → "Leads: AWS Partner Central lead enrichment, the lead score and Hot Lead promotion".
+**Lead enrichment and prospecting (24 Nov 2026).** Every new company lead in Promote › Leads is sent to Partner Central's lead enrichment by itself (`functions/pc-lead-enrich.js`, the write trigger `partnerCentralLeadOnWrite`): an engagement with a Lead context, then a prospecting task the trigger follows until AWS answers (no Cloud Scheduler). What AWS says (lead readiness, AWS Marketplace engagement, solution fit, eligible AWS programs such as Greenfield, segment and geography) is kept on `leads/{id}.partnerCentral`, shown in the lead summary's AWS Partner Central section, and feeds the lead score on each card (`leadScore` in `public/js/leads-core.js`). A live result scoring 70 or more moves a lead from Lead to Hot Lead once (off switch: `autoPromote: false` on `partnerCentralState/config`). Test leads always use the Sandbox catalogue with placeholder contact details; deleting a lead deletes only the console record (Partner Central cannot delete an engagement). Redeploy `deploy/aws/partner-central-role.yaml` first (new `LeadEnrichmentAndProspecting` policy). **Send all to Partner Central** (11 Dec 2026, editors, Leads title row) sends every lead never sent or left `not-sent` / `error` in one go (`POST /partnerCentral/v1/leads/enrich-all`, a dry run first for the confirm dialog: catalogue, how many, skipped and why), one at a time with a pause, and shows sent, skipped and failed; the **Not sent: contact incomplete** chip filters the board to leads needing a contact email; the best outreach windows are shown in local time, never UTC. Test: `node test/pc-lead-enrich.test.js`. See REQUIREMENTS.md → "Leads: AWS Partner Central lead enrichment, the lead score and Hot Lead promotion".
 
 **Hot lead → ACE opportunity draft (24 Nov 2026).** `functions/ace-draft.js`
 (triggers `aceDraftOnLeadWrite` on `leads/{id}` and `aceDraftOnSessionWrite` on
@@ -2166,6 +2460,8 @@ Test: `node test/ace-draft.test.js`.
 
 **ACE opportunities in the console (7 Nov 2026).** Promote › Leads lists Customer, Opportunity, stage, review status, Score, revenue, Expected delivery date, Created and Last updated. Clicking an opportunity opens `public/js/ace-detail.js`: edit and **Save to ACE** (`PATCH /partnerCentral/v1/ace/{id}`, read-merge-write `UpdateOpportunity`, score re-read), **New opportunity** (`POST /partnerCentral/v1/ace`), and documents in Storage `ace/{id}/` (`public/js/ace-docs.js`, `storage.rules`; not sent to AWS). Live sync needs the role link in `deploy/aws/README.md`. See REQUIREMENTS.md → "ACE opportunities managed in the console".
 
+**ACE opportunities: synced copy, stage and full details, readable over MCP (17 Dec 2026, ticket tF7Dwyj3Tx5NVX3Rlfje).** The console keeps a synced copy of every ACE opportunity: `syncAce` in `functions/partner-central.js` reads the list, each opportunity (`GetOpportunity`) and AWS's summary of it (`GetAwsOpportunitySummary`) and stores the whole thing in `aceOpportunities/{catalog}_{id}` (server-only): stage, review status, title, customer, business problem, next steps, expected revenue, target close date, AWS products, solutions and Marketplace offers (identifiers as AWS returns them), the AWS account team, the partner team, AWS's own side, the matched lead and `syncedAt`. The sync runs **hourly** (the existing hourly `aceToGa4` call runs `syncAceIfDue` first; no scheduler job and no new workflow), **when the Leads page loads** and the copy is over 15 minutes old, and on **Sync now** in the table's title row (`POST /partnerCentral/v1/ace/refresh`, editors). Its status is `partnerCentralState/aceSync`; the table shows "Last synced …", and a failed sync shows an alert beside the rows of the last good one. An opportunity AWS stops listing is kept and marked `listed: false`. **Lead match** (`matchLeads`): the opportunity id on the lead (`aceOpportunityId`, or its ACE draft's), then the 12-digit AWS account id, the website's domain, the company name; a lead linked to one opportunity is never matched to another by name, and two candidate leads match nobody ("Check lead"). **MCP**: `list_ace_opportunities` and `get_ace_opportunity` (`functions/ace-tools.js`, also in `run_script`) read the copy and say when it was last synced; `refresh: true` syncs first. **Collaboration channel status** is returned as `unknown` with a note: the Partner Central API does not report it (if AWS ever sends one it is passed on). Tests: `node test/partner-central.test.js`, `node test/ace-tools.test.js`, `node test/ace.test.mjs`, and two "ACE" scenarios in `test/ui/console-click.test.mjs`. See REQUIREMENTS.md → "ACE opportunities: the synced copy".
+
 ### Media Studio provider keys — the `MEDIA_KEYS_ENC_KEY` secret (4 Nov 2026)
 
 **Settings → Integrations & MCP → Media Studio API keys** (admins only) is
@@ -2176,7 +2472,8 @@ uploading to the media library. `functions/media-keys.js` (function
 
 - **Encrypted before storage**: AES-256-GCM with a fresh IV per write and the
   provider id as additional authenticated data, under `MEDIA_KEYS_ENC_KEY`.
-  Ciphertexts live in `mediaProviderKeys/{gemini|ltx|wordpress}` and every
+  Ciphertexts live in `mediaProviderKeys/{provider}`, one document per entry
+  in `PROVIDERS` (see "Which keys" below), and every
   set, test, delete and runtime read is logged in `mediaKeyAudit`. Both
   collections are closed to every client by `firestore.rules`, and the
   rules tests assert it.
@@ -2186,9 +2483,23 @@ uploading to the media library. `functions/media-keys.js` (function
   stored key with its provider without generating anything: Gemini lists
   models, LTX is sent an empty job that it rejects, and WordPress reads
   `users/me`. Saving a key runs the test straight away.
+- **Which keys** (`PROVIDERS` in `functions/media-keys.js`; the last three
+  are not Media Studio keys but are stored, tested and audited the same way):
+
+  | Provider id | Key | Env-var name | From `/v1/runtime` |
+  |---|---|---|---|
+  | `gemini` | Google Gemini — Nano Banana Pro and Veo 3.1 | `GEMINI_API_KEY` | yes |
+  | `ltx` | LTX 2.5 (Lightricks) | `LTX_API_KEY` | yes |
+  | `wordpress` | WordPress media library (application password, with its site URL) | `WP_AUTH` (+ `WP_SITE_URL`) | yes |
+  | `builtwith` | BuiltWith — the tech-stack lookup for Promote › Leads (`functions/lead-enrich.js`) | `BUILTWITH_API_KEY` | yes |
+  | `githubdiagrams` | GitHub read-only token for `offline2online/diagrams` (`drawio-doc.js`, the architecture Documentation page) | `DIAGRAMS_GITHUB_TOKEN` | yes |
+  | `phwordpress` | `ph-mcp` on personalisationhub.com (application password) — the one-way sync of the Answer Engine (formerly the Question bank; `functions/site-questions-sync.js`); only `ph-mcp:<password>` is accepted and **Test** checks it signs in as `ph-mcp` | `PH_WP_MCP_AUTH` | **no** (`runtime: false`) |
+
 - **Read back only by the automation**: `GET /mediaKeys/v1/runtime` with
   `X-Board-Key: <BOARD_API_KEY>` returns the decrypted keys under their
-  environment-variable names. This is what `media-studio/src/console-keys.js`
+  environment-variable names — every key above except those marked
+  `runtime: false` (today `phwordpress`), which the route skips: only the
+  functions that use them read them, server-side. This is what `media-studio/src/console-keys.js`
   calls, so `.github/workflows/media-studio.yml` needs no provider secrets of
   its own. Ten wrong keys from one address lock that address out for ten
   minutes.
@@ -3248,9 +3559,11 @@ The code is here:
 | `public/js/kanban/kanban-editor.js` | The rich-text editor (the FAQ editor's toolbar, plus @mentions, screenshots, screen recording) |
 | `public/css/kanban.css` | Its styles; anything that would reach the rest of the console is scoped to `html[data-page="staff-kanban"]` |
 | `functions/kanban.js` | `syncMemberDirectory` (names and photos for every member), `/mcp/kanban/agent-fill` (Claude writes the ticket from a voice note), `/mcp/kanban/directory-sync`, `/mcp/kanban/backfill` (fills `kanbanCards` from `kanbanTasks`, moves inline screenshots to Storage; idempotent, called by the board when the cards are behind), and the thirteen `kanban_*` MCP tools (including `kanban_list_notifications` and `kanban_mark_notifications_read`) |
+| `functions/kanban-context.js` | A Staff Kanban ticket's agent context (`kanban-staff-board/REQUIREMENTS.md` → KB-CTX), on the shared `ticket-context.js`, which takes a PH key as well as a ticket id: agents' comments cut to 2 lines, the final summary on Completed / Withdrawn (`kanbanContextTask`), a replaced current state kept (`kanbanContextState`), a long comment the automation account wrote directly (`kanbanContextComment`), agent tickets seeded from the staff ticket and their final summaries returned, and `kanban_active_context` |
+| `functions/kanban-deps.js` | Cross-board dependencies (`kanban-staff-board/REQUIREMENTS.md` → KB-TASK-5b): the `kanbanDepsTask` (kanbanTasks) and `kanbanDepsAgent` (backlogItems) triggers mirror a blocks / is blocked by link between a Staff Kanban ticket and an Agent Board ticket onto the other ticket (`kanbanBlocks`, `dependsOnItemIds`, `links`), and rebuild `kanbanLocks/{PH-n}` (what it waits on and blocks, with each one's board, title and column, and whether it is locked) as either side moves; when the last blocker is delivered the lock lifts and the assignee is notified (`kind: "unlocked"`). `lockFor` is what `kanban_move_task` checks |
 | `functions/kanban-agent.js` | Send to Agent (`kanban-staff-board/REQUIREMENTS.md` → KB-AGENT-1): `/mcp/kanban/send-to-agent` (`propose`: Claude's split of a ticket into agent tickets, or the ticket itself without a key; `confirm`: files them in an Agent Board project's Backlog with `ownerEmail` and `kanbanKey`, and lists them on the ticket), assignee only; and the `kanbanAgentRollup` trigger on `backlogItems`, which recounts a ticket's built agent tickets and moves it to Ready for Testing through `kanban_move_task` when all are built. Send to my agents (1 Dec 2026): the agent tickets also get `boardOwnerEmail`, `epicKey`, the parent's description and attachments (`kanbanAttachments`) and the classifier's model; `agentTools` is the MCP tool `kanban_send_to_my_agents` (dry run by default) |
 | `functions/kanban-notify.js` | The notification fan-out: triggers on `kanbanTasks` and its comments write one `kanbanNotifications` doc per recipient (assigned, testing, returned, commented, mention, closed; never to the actor), and a daily job deletes ones read more than 30 days ago |
-| `scripts/set-owner-claim.js` | Run on every deploy, before any rules deploy: fails the deploy if nobody can administer the console (no owner claim and no enabled admin row). Only if the optional `CONSOLE_OWNER_EMAIL` / `CONSOLE_OWNER_ALIASES` secrets are set does it apply the `owner: true` claim (+ `aliasOf`), an owner row and `consoleConfig/identity.personAliases`. Never prints an address. See "The account owner" |
+| `scripts/set-owner-claim.js` | Run on every deploy, before any rules deploy: fails the deploy if nobody can administer the console (no owner claim and no enabled admin row), and says in its log when no account carries the owner claim, which the Answer Engine's review ticket and the owner's Approve depend on. Only if the `CONSOLE_OWNER_EMAIL` / `CONSOLE_OWNER_ALIASES` secrets are set does it apply the `owner: true` claim (+ `aliasOf`), an owner row and `consoleConfig/identity.personAliases`. Never prints an address. See "The account owner" |
 | `scripts/apply-person-aliases.js` | Run on every deploy: removes an alias's `consoleUsers` / `memberDirectory` rows and moves tickets, comments, mentions and Kanban settings that name it onto its owner (idempotent; `--dry` reports only) |
 | `functions/kanban-core.js` | Generated CommonJS copy of `kanban-core.js`: `node test/kanban-core-copy.mjs --write` after changing the source (`kanban-mcp.test.js` fails until you do) |
 
@@ -3379,10 +3692,18 @@ management" scenario in `test/ui/console-click.test.mjs`.
 - `functions/help-search.js` — the public, read-only help search for AI agents (`helpSearch` function, `/help-api/**`: search, article, a stateless public read-only remote MCP server that proxies the site's eight WebMCP tools live from `/wp-json/ph-agent/v1/tools`, cached 5 min with `X-Cache`; presents as "Personalisation Hub" with agent `instructions`, serves the site's `llms.txt`/`llms-full.txt` as MCP resources, and an empty `prompts/list`). Published and in-range only, never drafts or `pendingRevision`; rate limited per address and endpoint (429 + `X-RateLimit-*`), cached (search and article, `X-Cache`), monitored with abuse/error alerts to `NOTIFY_WEBHOOK_URL` (test with the `helpApiTestAlert` function), logs queries to `helpSearchLog`. See REQUIREMENTS.md → "Public help search for AI agents".
 - `functions/faq-feed.js` — the published-content record builders shared with `scripts/faq-export.js`, the live feed `GET /help-api/data/{index,releases}.json` / `articles/<id>.json` (served by `help-search.js`), and the debounced Support Centre refresh ping (`pingSupportCentreOnArticleChange` / `…OnCategoryChange` in `index.js`). See REQUIREMENTS.md → "Live data feed and refresh ping".
 
-- **Promote › Conversion Funnel** (`#promote/conversion-funnel`, 9 Nov 2026; `public/js/funnel-page.js` and `funnel-core.js`): nine-stage funnel from ad impression to deployed opportunity, then Revenue from the Partner Central S3 export (`functions/pc-export.js`), with combinable filters and compare-to-previous-period. Stages 1-5 read the server-written `funnelDaily` collection, filled by the daily ingest (`functions/funnel-ingest.js`, below); stages 6-9 come from the ACE opportunities joined to Leads and Prospects (TAM). The page and the Dashboard tile show when the data was last updated and flag a source that failed (`consoleConfig/funnelIngest`). See REQUIREMENTS.md → Promote section: Conversion Funnel.
-- **Promote › License Manager** (`#promote/license-manager`, 24 Nov 2026; `public/js/licences-page.js` and `licences-core.js`): every AWS Marketplace agreement with the buyer's company and contact (GetAgreementContacts), linked to the matching Prospects (TAM) company and lead by AWS account ID or by company name plus email domain; weaker matches wait in a Review queue for a person to link. Won leads without an agreement are listed as awaiting one. Server-written `licences` collection; **Sync from AWS Marketplace** calls `functions/marketplace-agreements.js` through the Partner Central function (`/partnerCentral/v1/licences/sync`, `/link`). See REQUIREMENTS.md → Promote section: License Manager.
-- `functions/funnel-ingest.js` — the Conversion Funnel's daily ingest (HTTP function `funnelIngest`, 19 Nov 2026): GA4 (unique users, sessions, `/industries/*` page views, unique industry-page users per day and per industry, product tour starts, calculator uses, demo requests, downloads, lead forms), Google Ads impressions and clicks (through the Ads account linked to GA4), the console's leads (test and archived ones left out) and ACE opportunities, written per calendar day in the configured zone (default Australia/Sydney, set to match the GA4 property; never UTC) with industry and country. No new schedule or secret: the hourly `aceToGa4` call runs it when due (the first run backfills 90 days, then every 6 hours or more it refreshes the last 3 days; a 150 s budget per hourly call, with any sources left over run on the next call), or POST `funnelIngest` with `X-Board-Key` and `{"mode":"backfill"}`. GA4 is read with the function's own service account, which needs Viewer on GA4 property 473743482 (and the Analytics Data API enabled); `consoleConfig/funnelIngest` may override `ga4PropertyId` / `timeZone` and holds each source's status. Test: `node test/funnel-ingest.test.js`.
+- **Promote › Conversion Funnel** (`#promote/conversion-funnel`, 9 Nov 2026; `public/js/funnel-page.js` and `funnel-core.js`): seven-step funnel in which each step is a subset of the one above (11 Dec 2026): Visitors → Engaged visitors → Tried a tool → Leads (website leads, `isWebsiteLead` in `leads-core.js`, the same rule as the Dashboard tile) → ACE opportunities → Won (launched) → Revenue from the Partner Central S3 export (`functions/pc-export.js`); "% of previous" and "% of top" are capped at 100% and the row flagged when the sources disagree. Ad impressions and clicks are not funnel steps: they sit in a Paid card lower on the page (Impressions, Clicks, CTR and Paid visitors, with change vs the previous period; "–" under an Industry filter, since Google Ads rows carry no industry), a **By industry** section (11 Dec 2026, `buildIndustries`: the visitors' industry mix as one stacked bar, and a sortable table of the nine site industries plus No industry yet with Visitors by GA4's `industry_interest`, share, Engaged, Tried a tool, website Leads, Visitor → lead %, ACE opportunities and a trend; a row click filters the page, a "⋯" menu opens the industry page or the GA4 Audiences list; it falls back to industry-page visitors, with a tooltip, while `industry_interest` is not registered), an **AI assistants** channel (11 Dec 2026: visitors and leads referred by an AI assistant's answer, matched on the session source against the one list in `functions/ai-sources.js`; still counted in Visitors) and a **Visitors by channel** card in the Paid area listing every channel, with combinable filters and compare-to-previous-period (the page opens on the last 7 days with Compare on, 23 Dec 2026, ticket q6Za9vUPimOvn76w5cK8), in the Apple-style layout (11 Dec 2026: date segments, Compare and a Filter sheet in the header, filters as removable chips, headline cards for Visitors, Leads, ACE opportunities and Revenue, a one-accent funnel, and a status pill for the last update and failures; rules in `public/css/apple.css`). Visitors, Engaged visitors, Tried a tool and the Paid card read the server-written `funnelDaily` collection, filled by the daily ingest (`functions/funnel-ingest.js`, below); Leads, ACE opportunities and Won come from the console's Leads and ACE opportunities joined to Prospects (TAM). The page and the Dashboard tile show when the data was last updated and flag a source that failed (`consoleConfig/funnelIngest`). A **Search & AI visibility** section (12 Dec 2026, `public/js/visibility-section.js`, rules in `visibility-core.js`, generated copy `functions/visibility-core.js` via `test/visibility-core-copy.mjs`) shows, for the three focus groups only (16 Dec 2026, ticket CmyZ9LwO1iig8O16FmhS: Retail media, Omni-channel personalisation and Digital signage for retail, `VIS_FOCUS_GROUPS`; one tab each, the selected tab kept in the URL as `#promote/conversion-funnel/visibility/<slug>`), whether personalisationhub.com ranks and AI answers name Personalisation Hub for buyer questions, week by week. The section opens on a summary (22 Dec 2026, ticket fNGyjYNDMveisTEYYA2Z; its own rules in `visibility-view-core.js`): the last check, with a warning past 7 days, one card per category with PH's share of AI answers, the leader's, the gap and its direction (the cards are the tabs), a ranked bar chart and "Fix next". Then an AG Grid of every tracked question with a sortable 0 to 2 score per competitor (named, website cited), sector, winner and Losing filters, and a side panel per question; then the selected category's detail: "PH vs competitors" by run, and folded away the latest run by surface, the scorecard and weekly trend with the search and AI work live dates, the vendors named instead and the work tickets (titles starting "Search & AI:" or "SEO"). Every vendor has one colour and marker everywhere, PH the brand teal. The page reads funnel, visibility, then Paid, By industry and Human vs AI with their tables folded (`folds.js`). Competitors are per group in one place, `GROUP_VENDORS` in `visibility-core.js`: Retail media and Digital signage for retail against Broadsign, onQ Digital, Fusion Signage and Engagis; Omni-channel personalisation against Dynamic Yield, Emarsys, MoEngage and Salesforce; beside those fixed ones, each group's top performers in AI answers are added from the data after every run and marked "From data" (top 5 over the last four runs, named in at least two answers, answers to at least 5 questions; `TOP_RULE`, `trackedVendors`; never a name in `EXCLUDED_VENDORS`, the one list to edit), those that drop out are listed with their history, and the category card shows the target to beat: the leader, its share of AI answers, PH's and the gap, which the weekly optimisation run works from, recording an "Aimed at:" line on each ticket (ticket goHunyb85omM2rNY1m70); all of that is Google's AI answer, and ChatGPT, Perplexity, Gemini and Copilot each have their own head-to-head line, scorecard and trend, never mixed (`AI_ENGINES`, 23 Dec 2026); Criteo is tracked as also named on Retail media only, with a separate quieter "Also named: Criteo n of m" line, never as a competitor (tickets QYFI58W1pVdzP0lvK08R, 38mva3bjPKMWj7lIuTKV, pSj52cjm5d0YOBMvfnPN, 07c07bsHKzUuJM4b1Cyn, 3HzORHZRWJdeNCzfWzxm, 5IDmxJcEnQfQpBQBCDhF). Connected experiences, Fuel & convenience and Grocery are not shown: their questions are inactive (a one-off seed step, `visibilitySeedFocusGroups`), not deleted, and their rows and history are kept; questions that can carry a location (the country the weekly rankings run sets Google to, shown beside the question; seven onQ Digital and retail media platform questions, four set to Australia, and four Fusion Signage, Engagis and retail media signage questions, three set to Australia, ticket pSj52cjm5d0YOBMvfnPN), and seven self-hosted vs SaaS evaluation questions whose checks tag the objections raised in their notes (ticket CKCDBkJY9oNbjTh4ak6T); editors manage the questions on the page and the weekly agent check writes results over MCP (`functions/visibility.js`: `list_visibility_questions`, `get_visibility_summary`, `record_visibility_check`). The **Answer Engine** was under it until 22 Dec 2026 and is now its own section, Support › Answer Engine, linked from the section's heading (16 Dec 2026, ticket T0b8wsoUHxdQnsJwr4Hm; `public/js/question-bank-section.js`, rules in `site-questions-core.js`, generated copy `functions/site-questions-core.js` via `test/site-questions-core-copy.mjs`) holds the master copy of every question answered on personalisationhub.com. **Each question has exactly one owner page**, so pages stop competing for the same search, and WordPress only displays what the bank holds. A question equal to an approved or published one (ignoring case, punctuation, s/z spelling, contractions, hyphens, stop words and plurals) is refused; a near-duplicate (60% of words shared, or a short question's words all in a longer one) is saved flagged. **A variant** narrows an owner question: it has its own owner page, links to its parent's owner page in its answer and does not repeat its parent's question. Editors manage questions on that page, and agents write them over MCP (`functions/site-questions.js`: `list_site_questions`, `get_site_question`, `upsert_site_question`, `retire_site_question`, `get_duplicate_report`). New entries, including the weekly rankings run's, start as proposed. The first call imports, once, the 340 questions the site printed on 16 Dec 2026 as published (`site-questions-import.json` in functions/, made by `scripts/site-questions-import.mjs`). **One-way sync to WordPress** (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS; `functions/site-questions-sync.js`): each change to an approved or published entry on a synced page (`set_site_question_page_sync`, admin) is pushed to personalisationhub.com's `ph_faq` entries as ph-mcp, read back and compared (one retry, then "sync failed" with the reason); retired entries are unpublished; entries failing the duplicate check are refused before anything is sent; a daily drift check overwrites edits made in WordPress and unpublishes entries with no bank id. It runs on the entry's write, a retry sweep on the pipeline writes and the hourly `aceToGa4` call (no scheduler job). The credential is Settings → Integrations & MCP → "PH website sync" (ph-mcp only; until saved, entries stay pending). The page shows each question's sync state, the last sync time in Sydney time and a sync log; MCP `sync_site_questions` (one page or all, dry run) and `get_sync_status`. The site's cache refresh route (`ph-faq/v1/refresh`) is not there yet: pushes record it as unavailable. See REQUIREMENTS.md → Promote section: Conversion Funnel.
+- `public/js/steady-render.js` (21 Dec 2026): how the Conversion Funnel redraws from live data without moving the page: unchanged sections are not rewritten, updates wait for the scroll to stop, and the reader's place and sideways-scrolled tables are kept. Rules in `REQUIREMENTS.md` → "Promote section: Conversion Funnel".
+- **Promote › License Manager** (`#promote/license-manager`, 24 Nov 2026; `public/js/licences-page.js` and `licences-core.js`): one row per buyer AWS account (11 Dec 2026), with a dropdown of its licences and agreements (ended ones only there), a summary of free-trial, paid and ending-soon accounts that filters the table, and PH's own AWS account marked and sorted last; editors name an account's company and link it to a TAM company or lead (`awsAccounts`, `/partnerCentral/v1/licences/account`, kept across syncs). Each account shows the buyer's company and contact (GetAgreementContacts), linked to the matching Prospects (TAM) company and lead by AWS account ID or by company name plus email domain; weaker matches wait in a Review queue for a person to link. Won leads without an agreement are listed as awaiting one. Server-written `licences` collection; **Sync from AWS Marketplace** calls `functions/marketplace-agreements.js` through the Partner Central function (`/partnerCentral/v1/licences/sync`, `/link`, `/account`). The same sync reads the seller-issued Trial and Paid licences from AWS License Manager, read-only (`functions/license-manager.js`, server-written `licenceTerms`; Licence and Trial ends on the account row, each licence with a read-only View terms panel in the dropdown; licence terms are never changed from the console). See REQUIREMENTS.md → Promote section: License Manager.
+- `functions/funnel-ingest.js` — the Conversion Funnel's daily ingest (HTTP function `funnelIngest`, 19 Nov 2026): GA4 (unique users, sessions, `/industries/*` page views, unique industry-page users per day and per industry, users and sessions by the user-scoped `industry_interest` (`ga4-industry-interest`, the last industry page viewed; recorded as `notRegistered` rather than failed while that custom dimension is not registered), product tour starts, calculator uses, `industry_page_engaged` events, demo requests, downloads, lead forms, and two GA4 people reports with no event dimension, `engagedUsers` and `toolUsers`, each counting a person once over the Engaged / Tried a tool step's events), the session channel (AI assistants when `sessionSource` is on `functions/ai-sources.js`'s list, else the default channel group) on `ga4-site` and on channel-split copies of the industry-interest and events reports (`ga4-industry-interest-channel`, `ga4-events-channel`, read by the page only under a Channel filter), Google Ads impressions and clicks (through the Ads account linked to GA4), the console's leads (test and archived ones left out) and ACE opportunities, written per calendar day in the configured zone (default Australia/Sydney, set to match the GA4 property; never UTC) with industry and country. No new schedule or secret: the hourly `aceToGa4` call runs it when due (the first run backfills 90 days, then every 6 hours or more it refreshes the last 3 days; a 150 s budget per hourly call, with any sources left over run on the next call), or POST `funnelIngest` with `X-Board-Key` and `{"mode":"backfill"}`. GA4 is read with the function's own service account, which needs Viewer on GA4 property 473743482 (and the Analytics Data API enabled); `consoleConfig/funnelIngest` may override `ga4PropertyId` / `timeZone` and holds each source's status. Test: `node test/funnel-ingest.test.js`.
+- `functions/ai-sources.js` — the AI assistants channel's one maintained host list (`AI_SOURCE_HOSTS`, `isAiSource`, 11 Dec 2026): read by the funnel ingest; `public/js/funnel-core.js` carries the same list for lead channels and `test/funnel.test.mjs` checks they match. See REQUIREMENTS.md → "The AI assistants channel".
+- `functions/agent-traffic-ingest.js` — AI agent and crawler requests from personalisationhub.com (HTTP function `agentTrafficIngest`, `POST /agentTrafficIngest/v1/submit` with the `LEAD_INGEST_KEY` as `X-Lead-Key`, 11 Dec 2026): each day's aggregates replace that day's `funnelDaily` `ai-agents` rows; status in `consoleConfig/funnelIngest.sources["ai-agents"]`. Feeds the Conversion Funnel's AI agent requests card and Human vs AI section, never the funnel. See REQUIREMENTS.md → "Human vs AI traffic".
 - `functions/pc-export.js` — the Partner Central S3 data export importer (24 Nov 2026): the funnel ingest's `pc-export` source reads the newest export run from the PH-owned bucket set in `consoleConfig/funnelIngest.pcExportBucket` (+ `pcExportPrefix`, `pcExportRegion`), with the Partner Central role's own short-lived credentials (no key; `s3:ListBucket`/`s3:GetObject` on that bucket only, `deploy/aws/partner-central-role.yaml` → `ExportBucketName`). Columns are read by header aliases (`HEADER_ALIASES`); each opportunity's attributed revenue, Marketplace revenue and funding used become `pc-export` rows in `funnelDaily`, joined on the ACE opportunity id and then the company to Prospects (TAM) and Leads, with any Demand Center campaign. They feed the funnel's Revenue stage. Until a bucket is set the Revenue row reads "Not set up yet". Set-up steps: `deploy/aws/README.md` → "Partner Central data export". Test: `node test/funnel-ingest.test.js`.
+- **Support › Answer Engine** (`#question-bank`; `#answer-engine` and `#support/answer-engine` open it too; 22 Dec 2026, ticket YXo5CdmxpcsFtLGyk5gn; `public/js/question-bank-section.js`, `question-bank-core.js`, `question-bank-route.js`): every question the website answers in one AG Grid, moved out of the Conversion Funnel (old links redirect), with header-row filters kept in the URL (`public/js/grid-filters.js`, shared with Prospects), Needs you, the Help Centre articles each answer links to (missing or unpublished ones flagged), AI performance where a question is tied to a visibility question, the duplicate report and the sync log. One line under the heading says what it is for. "The bank" here and in the code is its stored set of questions; ids, collections, files and MCP tool names were not renamed (23 Dec 2026). Editors edit, approve or retire from the "⋯" menu: `POST /mcp/site-questions/{save,approve,retire}` runs the same functions as the MCP tools, so a person's change goes through the same fact check and sync; only the account owner can approve a held question. Spec: `REQUIREMENTS.md` → "Support: Answer Engine".
+- `functions/fact-check.js`, `functions/source-pages.js` (+ `source-hosts.json`): a ticket's statements about other companies are checked before it lands (23 Dec 2026, ticket a1url1yfUzDeQ2TIRPyZ); the second reads one public vendor page safely. Asked by `notifyOnProjectFactCheck` and `onSourceReadRequested`; `scripts/source-read.js` and `scripts/fact-check.js` are the sessions' side. REQUIREMENTS.md → "Fact check before testing".
+- `functions/site-questions.js` — the Answer Engine's MCP tools and its **fact check gate** (22 Dec 2026, ticket 5ZkQWpBtUpTQusW0MyrT; rules in `public/js/site-questions-core.js`). Agents add, reword and retire questions on their own, but a change waits beside the live version until the top Claude model (Opus or above), in a run other than the writer's, passes that exact text against its `sources` (`record_site_question_review`; queue: `list_site_questions {check: "needs-review"}`). A change that names a competitor (`VENDORS` in `visibility-core.js`) or has no source is held for the account owner, who decides signed in to the console (`POST /mcp/site-questions/decide`), never over MCP. The strictest result for an exact text stands (`verdicts`, by hash): a later pass never lifts a fail, a hold or a rejection. Moving a live question off its page waits like a retirement. The sync refuses text with no approval for its hash and leaves the website as it is. Every step is in `siteQuestionHistory`, listed newest first by its number (`seq`, counted per question in `historySeq`), not its time. A one-off backfill keeps what was live, tags each question's `industry` and applies `site-questions-factcheck.json` (in functions/), the first fact check of the 215 published questions. See REQUIREMENTS.md → Support: Answer Engine → Fact check gate.
+- `functions/site-questions-review.js` — the Answer Engine's **one review ticket** (22 Dec 2026, ticket xwMyb9PcQ5lrsIhMBCTz): a single Staff Kanban ticket for the account owner listing every question held for their decision (`ownerQueue` in `site-questions-core.js`, the same list as the "Needs you" filter), raised, updated and closed by itself. With no account owner (the `owner: true` claim) it cannot be raised: the marker `consoleConfig/siteQuestionsReview` then carries `noOwner` and Needs attention says so (24 Dec 2026). `public/js/question-review.js` is the panel on that ticket: one approve for the lot, take one out, or send one back with a comment (`POST /mcp/site-questions/decide` with `items`). `REQUIREMENTS.md` → "Support: Answer Engine" → "The one review ticket".
+- `functions/site-questions-sync.js` — the Answer Engine's one-way sync to WordPress (16 Dec 2026, ticket fAppe7i1v2DIeG6vL5iS), started by three Firestore triggers in `functions/index.js` (no scheduler job): `onSiteQuestionWritten` on `siteQuestions/{questionId}` (a write that changes the question, answer, owner page, order, status or parent of an entry on a synced page, or one already pushed, pushes that entry); `onSiteQuestionPageWritten` on `siteQuestionPages/{pageId}` (turning a page's `synced` on or off runs the sync for that page); and `retrySiteQuestionSyncOnPipelineRun` on `systemStatus/pipeline` (each backlog automation run, the same document `syncDocMirrorsOnPipelineRun` listens on: the retry sweep `retryIfDue`, at most every 2 minutes, `consoleConfig/siteQuestionSync.lastRetryAt`). The daily drift check (`driftIfDue`) runs on the hourly `aceToGa4` call. See REQUIREMENTS.md → Support: Answer Engine → One-way sync to WordPress.
 
 ## PH Agent Context (19 Nov 2026)
 
@@ -4128,6 +4449,20 @@ holds it to them:
   `node test/support-page-core.test.mjs`, `node test/ui/support-inbox.test.mjs`
   (the page in Chromium at 390, 820 and 1280 px, light and dark) and
   `node test/ui/support-touch.test.mjs` (the iPad, above).
+
+## Preview links on PH Website tickets (14 Dec 2026)
+
+A PH Website ticket in Ready for Testing shows a **Preview** button under its title,
+one per blog post or page it changes, and the same buttons at the top of Edit item.
+Each opens a WordPress draft the build session made and checked through the
+personalisationhub.com WordPress MCP (sign in to WordPress to see a draft); nothing is
+live until the ticket is deployed. A ticket with nothing to preview (a snippet-only
+change) says "No preview: <reason>" instead. A PH Website patch with neither is not
+landed and is rebuilt once. Fields `previewLinks` / `previewNotApplicable`; code
+`functions/preview-links.js`, `public/js/preview-links.js`; spec `REQUIREMENTS.md` →
+"Preview links on PH Website tickets"; how a session makes them
+`ROUTINE_INSTRUCTIONS.md` → "PH Website builds: a preview link for every post or page
+changed".
 
 ## Dashboard — the landing page (17 Nov 2026)
 

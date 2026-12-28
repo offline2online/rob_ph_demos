@@ -100,8 +100,11 @@ export async function startHarness() {
     const mediaKeyWrites = [];
     const aceWrites = [];
     const pcAgentCalls = [];
+    let pcCatalog = seed.pcCatalog || "Sandbox";
+    const pcAudit = [];
     const enrichCalls = [];
     const supportCalls = [];
+    const questionCalls = []; // /mcp/site-questions/{save,approve,retire}; seed.questionAnswer[action] is {status, body}
     const agentSendCalls = [];
     const voiceMentionCalls = [];
     // Settings → My Claude Routine (/mcp/me/routine-binding): seed.routineBinding
@@ -109,6 +112,7 @@ export async function startHarness() {
     const routineWrites = [];
     let routineBound = !!(seed.routineBinding && seed.routineBinding.hasRoutineBinding);
     const aceStore = (seed.aceOpportunities || []).map((o) => ({ ...o }));
+    const aceSync0 = { lastSyncedAt: "2026-12-17T08:00:00Z", ...(seed.aceSync || {}) };
     // Hot Lead → ACE opportunity draft (functions/ace-draft.js): seed.leadAce[leadId] is what
     // GET /partnerCentral/v1/leads/{id}/ace answers; seed.aceSyncPending is the queued stage changes.
     const leadAce = JSON.parse(JSON.stringify(seed.leadAce || {}));
@@ -138,6 +142,11 @@ export async function startHarness() {
             return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(routineBound ? { registered: true, hasRoutineBinding: true } : { cleared: true, hasRoutineBinding: false }) });
           }
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ hasRoutineBinding: routineBound, boundAt: null, bootstrapPrompt: "Fetch backlog-tracker/ROUTINE_INSTRUCTIONS.md and follow it.", routinesUrl: "https://claude.ai/code/routines" }) });
+        }
+        if (url.pathname.startsWith("/mcp/site-questions/")) {
+          const action = url.pathname.split("/").pop(), a = (seed.questionAnswer || {})[action] || {};
+          questionCalls.push({ action, body: JSON.parse(route.request().postData() || "{}") });
+          return route.fulfill({ status: a.status || 200, contentType: "application/json", body: JSON.stringify(a.body || { waiting: true, check: "needs-review", live: true }) });
         }
         if (url.pathname.startsWith("/mcp/") && !url.pathname.startsWith("/mcp/kanban/")) {
           // /mcp/claims/sync is the background membership check.
@@ -184,6 +193,16 @@ export async function startHarness() {
           aceStore.unshift(opp);
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ id: opp.id, opportunity: opp }) });
         }
+        // The synced copy (functions/partner-central.js → syncAce). seed.aceSync is its status
+        // ({ lastSyncedAt, syncError }); Sync now (POST /v1/ace/refresh) stamps a new lastSyncedAt
+        // unless seed.aceSyncFails, and is recorded in aceWrites.
+        const aceList = () => ({ catalog: "Sandbox", truncated: false, opportunities: aceStore, lastSyncedAt: aceSync0.lastSyncedAt || null, syncError: aceSync0.syncError || null });
+        if (url.pathname === "/partnerCentral/v1/ace/refresh" && route.request().method() === "POST") {
+          aceWrites.push({ method: "POST", path: url.pathname, body: {} });
+          if (seed.aceStatus && seed.aceStatus !== 200) return route.fulfill({ status: seed.aceStatus, contentType: "application/json", body: JSON.stringify({ error: seed.aceError || "Server error" }) });
+          if (seed.aceSyncFails) aceSync0.syncError = seed.aceSyncFails; else { aceSync0.lastSyncedAt = "2026-12-17T09:40:00Z"; aceSync0.syncError = null; }
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(aceList()) });
+        }
         const aceOne = /^\/partnerCentral\/v1\/ace\/([^/]+)$/.exec(url.pathname);
         if (aceOne) {
           const opp = aceStore.find((o) => o.id === decodeURIComponent(aceOne[1]));
@@ -197,7 +216,7 @@ export async function startHarness() {
         }
         if (url.pathname === "/partnerCentral/v1/ace") {
           if (seed.aceStatus && seed.aceStatus !== 200) return route.fulfill({ status: seed.aceStatus, contentType: "application/json", body: JSON.stringify({ error: seed.aceError || "Server error" }) });
-          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ catalog: "Sandbox", truncated: false, opportunities: aceStore }) });
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(aceList()) });
         }
         // Hot Lead → ACE opportunity draft: the lead summary's read (not recorded), Draft (a create held
         // for approval, predicted score 64) and Sync ACE stages (one call); writes go in pcAgentCalls.
@@ -246,7 +265,7 @@ export async function startHarness() {
         // returned to the test in aceWrites, like the ACE writes.
         if (url.pathname.startsWith("/partnerCentral/v1/licences/")) {
           const input = JSON.parse(route.request().postData() || "{}"); aceWrites.push({ method: route.request().method(), path: url.pathname, body: input });
-          const body = url.pathname.endsWith("/sync") ? { ok: true, count: 2, contactErrors: 0, truncated: false } : { ok: true, agreementId: input.agreementId, prospectId: input.prospectId };
+          const body = url.pathname.endsWith("/sync") ? { ok: true, count: 2, contactErrors: 0, truncated: false, licenceTerms: { ok: true, count: 2, detailErrors: 0, truncated: false } } : { ok: true, agreementId: input.agreementId, prospectId: input.prospectId };
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
         }
         // AWS funding for a lead (functions/partner-central.js /v1/funding/{leadId}/*): a check answers
@@ -264,8 +283,22 @@ export async function startHarness() {
           const funding = fund[2] === "poc-approved" ? { ...checked, pocApproved: body.clear ? null : { at: "2026-11-24T11:00:00Z", by: "admin@ph.example", amount: null, currency: "USD", reference: null } } : checked;
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ funding }) });
         }
+        // Catalogue switch (POST /v1/config): answers like the server (AWS needs confirm "LIVE";
+        // seed.pcConfigError fails it), keeps the catalogue for status, and adds a config:set-catalog
+        // audit row. Each POST is in pcAgentCalls.
+        if (url.pathname === "/partnerCentral/v1/config" && route.request().method() === "POST") {
+          const body = JSON.parse(route.request().postData() || "{}");
+          pcAgentCalls.push({ method: "POST", path: url.pathname, body });
+          const fail = (status, error) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ error }) });
+          if (seed.pcConfigError) return fail(500, seed.pcConfigError);
+          if (!["Sandbox", "AWS"].includes(body.catalog)) return fail(400, "catalog must be Sandbox or AWS");
+          if (body.catalog === "AWS" && body.confirm !== "LIVE") return fail(400, 'switching to the live AWS catalogue needs confirm: "LIVE"');
+          pcCatalog = body.catalog;
+          pcAudit.unshift({ at: "2026-12-10T10:00:00Z", operation: "config:set-catalog", catalog: pcCatalog, by: "admin@ph.example", ok: true });
+          return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true, catalog: pcCatalog }) });
+        }
         if (url.pathname.startsWith("/partnerCentral/")) {
-          const body = url.pathname.endsWith("/audit") ? { entries: [] } : { state: "not-linked", catalog: "Sandbox", roleArn: "arn:aws:iam::817173160653:role/PH-Console-PartnerCentral", lastSuccessAt: null, lastError: null, note: "Not linked yet" };
+          const body = url.pathname.endsWith("/audit") ? { entries: pcAudit } : { state: "not-linked", catalog: pcCatalog, roleArn: "arn:aws:iam::817173160653:role/PH-Console-PartnerCentral", lastSuccessAt: null, lastError: null, note: "Not linked yet" };
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
         }
         // Company enrichment (functions/lead-enrich.js): the button only queues a run; the
@@ -359,7 +392,7 @@ export async function startHarness() {
     // a case's own 8 s wait, and the case failed on a page that was still
     // starting (Modals @820px, Promote Leads, mobile-shell; 24 Oct-14 Nov 2026).
     if (waitForApp) await appRendered(page).catch(() => {});
-    return { page, context, problems, refused, mediaKeyWrites, aceWrites, pcAgentCalls, enrichCalls, supportCalls, agentSendCalls, voiceMentionCalls, routineWrites, origin, close: () => context.close() };
+    return { page, context, problems, refused, mediaKeyWrites, aceWrites, pcAgentCalls, enrichCalls, supportCalls, questionCalls, agentSendCalls, voiceMentionCalls, routineWrites, origin, close: () => context.close() };
   }
 
   return {

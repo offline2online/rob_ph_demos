@@ -6,9 +6,10 @@ API token, Location API proxy). Requirements and the concept README are on the b
 Promo Template").
 
 The default promotions, in the editor's tab order: **Sales Promos** (`promo=sale`, a two-scene brand sale whose end date is
-wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and Seasonal (`promo=occasions`).
-Personalisation Hub's campaign schedules decide when every promotion plays, except Seasonal, which plays its seasons
-by their dates.
+wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and the six day templates, each its own promotion with its own code: Christmas (`christmas`), New
+Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`), Easter (`easter`) and Anzac Day
+(`anzac-day`). The campaign URL names exactly which one plays; Personalisation Hub's campaign schedules decide when.
+A location also makes its own **local promos** (`promo=local-promo`) and its own version of Morning and Afternoon.
 See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [pharmacy-screen/README.md](pharmacy-screen/README.md).
 
 ## Handover package
@@ -42,7 +43,7 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 | Folder | What it is |
 |---|---|
 | `pharmacy-screen/` | The screen page and its render modules ([README](pharmacy-screen/README.md)) |
-| `pharmacy-screen/admin/` | The admin editor: pharmacies, promotions, templates and PH API Settings; sign-in from Personalisation Hub, as an administrator or as a store user for one's own pharmacy ([docs/PH-EMBED.md](docs/PH-EMBED.md), [README](pharmacy-screen/admin/README.md)) |
+| `pharmacy-screen/admin/` | The admin editor: pharmacies, promotions, templates (the ones a location makes itself included) and PH API Settings; sign-in from Personalisation Hub, as an administrator or as a store user for one's own pharmacy ([docs/PH-EMBED.md](docs/PH-EMBED.md), [README](pharmacy-screen/admin/README.md)) |
 | `pharmacy-screen/config-api/` | Config API and store, Cloud Function `pharmacyScreenConfigApi` ([README](pharmacy-screen/config-api/README.md)) |
 | `pharmacy-screen/ph-proxy/` | PH API token settings and Location API proxy, Cloud Function `pharmacyScreenPhApi` ([README](pharmacy-screen/ph-proxy/README.md)) |
 | `pharmacy-screen/seed/` | Launch data and the script that loads it ([README](pharmacy-screen/seed/README.md)); not published |
@@ -58,11 +59,11 @@ npm run deploy:aws -- --region ap-southeast-2 --admin-email <your sign-in addres
 
 | | URL |
 |---|---|
-| Screen | https://rob-ph-demos-pharmacy-screen.web.app/pharmacy-screen.html?device=TEST&promo=morning&orientation=portrait&mockapi=1 |
+| Screen | https://rob-ph-demos-pharmacy-screen.web.app/pharmacy-screen.html?device=TEST&promo=morning&mockapi=1 |
 | Admin | https://rob-ph-demos-pharmacy-screen.web.app/admin/ |
 | API | https://rob-ph-demos-pharmacy-screen.web.app/api (health check: `/api/health`) |
 
-The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's Promo Performance). The API is served through the same Hosting site, which rewrites:
+The site root redirects to the admin app, keeping its query string (`<site>?store=<code>` opens that store's page). The API is served through the same Hosting site, which rewrites:
 
 | Path | Function |
 |---|---|
@@ -109,17 +110,16 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
 
 - **What it shows**: exactly what `pharmacy-screen.html` shows for that pharmacy, promotion and orientation: one
   full loop from the first scene (as `loop=1`), with all animation and the template's background, logo, colours and
-  copy as saved. A Seasonal promotion plays the season the preview shows (`occasion=`).
+  copy as saved.
 - **The pharmacy's own details, not the sample hours**: the video is made from the real screen page with the
-  pharmacy's **Screen device ID** (Settings → Pharmacy details), so its store name, opening hours, suburb and logo
-  come from Personalisation Hub through the PH API proxy, as on that screen. The button is disabled, with a tooltip
-  saying what to do, for the master template (pick a pharmacy) and for a pharmacy with no device ID. The "Open
-  today" bar shows the store's state at the time the video is made.
+  pharmacy's own settings (Settings → Pharmacy details, or Pharmacy settings on the store's page) as its store data:
+  name, opening hours, suburb, colours and logo. The button is disabled, with a tooltip saying what to do, for the
+  master template (pick a pharmacy) and for a pharmacy with a required field empty (it names them). The "Open
+  today" bar shows the store's state at the time the video is made. Special opening hours are not in it.
 - **Saved version**: the editor saves as it goes; Download MP4 first sends any edit still waiting, and makes
   nothing if a save failed. Its tooltip says it uses the saved version.
 - **File name**: `<pharmacy-name>-<promotion>-<portrait|landscape>-<seconds>s_android.mp4`, lower case and
-  hyphenated (`beaumaris-pharmacy-sales-promos-portrait-10s_android.mp4`); a Seasonal one adds the season
-  (`…-seasonal-christmas-portrait-7s_android.mp4`).
+  hyphenated (`beaumaris-pharmacy-sales-promos-portrait-10s_android.mp4`).
 - **How it is made**: `POST /api/admin/videos` (admin only, the same sign-in as the rest of `/api/admin`) starts a
   job; the editor reads `GET /api/admin/videos/{id}` until it is done ("Preparing video… 40%" under the row) and
   then downloads the file from a link that expires after an hour (a V4 signed URL on Firebase, a presigned URL on
@@ -144,7 +144,10 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
   binary), or the headless browser cannot, the job fails at once with a plain message ("this deployment's video
   encoder (ffmpeg) could not start…"), the browser is closed and the one-render slot is free again; the system's
   reason (ENOENT, EACCES) is in the log and on the stored job (`errorDetail`, never shown in the editor). If ffmpeg
-  exits mid-render, the frame being written fails at once instead of waiting for ever.
+  exits mid-render, the frame being written fails at once instead of waiting for ever. The cloud workers start the
+  default export of `@sparticuz/chromium` (an ES module; calling the module itself was the 7 Dec 2026 "headless
+  browser could not start" failure), and if Chromium reports a missing system library they start it once more with
+  the package's own libraries (`bin/al2023.tar.br`, first on `LD_LIBRARY_PATH`).
 
 The format, measured from a video that plays on the real Android 12 player (25 Nov 2026; an earlier export in
 H.264 High, 30 fps, with a silent AAC track did not play). Required, not a preference:
@@ -184,7 +187,7 @@ The same code runs in both environments; only the adapters behind it differ.
 |---|---|---|
 | PH API token at rest | Envelope-encrypted (AES-256-GCM data key) in Firestore `pharmacyScreen/private/settings/phApi`, the data key wrapped by Cloud KMS key `ph-api-token` | The same envelope (AES-256-GCM data key) in DynamoDB item `pharmacyScreen#private`, the data key wrapped by a customer-managed AWS KMS key (90-day rotation, encryption context = the envelope's AAD), in the retailer's AWS account; the Lambdas can run inside their VPC (`aws/README.md`). AWS Secrets Manager holds only CloudFront's origin header, not the token |
 | Who can decrypt | Only `pharmacyScreenPhApi` reads and decrypts it; the key can be used only by the functions' service account (which the config API also runs as, see the Transaction API rows below) | Only the proxy, by its IAM role |
-| Transaction API token at rest (publishing logged sales) | The same envelope in Firestore `pharmacyScreen/private/settings/transactionApi` (no client access), the data key wrapped by the same Cloud KMS key `ph-api-token` under its own AAD (`pharmacy-screen:transaction-api-token:v1`) | The same envelope in the DynamoDB config table (`settings/transactionApi`), the data key wrapped by the same customer-managed KMS key under its own encryption context (`purpose` = `pharmacy-screen:transaction-api-token:v1`) |
+| Transaction API token at rest (only used while sales logged before 28 Dec 2026 still wait to be sent) | The same envelope in Firestore `pharmacyScreen/private/settings/transactionApi` (no client access), the data key wrapped by the same Cloud KMS key `ph-api-token` under its own AAD (`pharmacy-screen:transaction-api-token:v1`) | The same envelope in the DynamoDB config table (`settings/transactionApi`), the data key wrapped by the same customer-managed KMS key under its own encryption context (`purpose` = `pharmacy-screen:transaction-api-token:v1`) |
 | Who can decrypt it | Only the config API (`pharmacyScreenConfigApi`), in memory, to send. Both functions run as the same runtime service account, so the two tokens are kept apart by their AAD only, not by IAM | Only the config API (`ConfigApi`): its IAM role may use the KMS key only with the Transaction API token's encryption context, so it can never unwrap the PH API token, and `PhApi` never reads this token |
 | Admin sign-in | The Personalisation Hub session of the person looking at the editor, checked by the server with PH: administrator or store user ([docs/PH-EMBED.md](docs/PH-EMBED.md)) | Cognito or miPharmacy's identity provider (OIDC), same admin role check; sign-in from Personalisation Hub is not wired there yet |
 
@@ -225,7 +228,7 @@ After the first deploy:
 
 1. Sign-in is from Personalisation Hub ([docs/PH-EMBED.md](docs/PH-EMBED.md)): give the functions' service
    account `roles/iam.serviceAccountTokenCreator` on itself once, and have the HQ Admin (Pharmacy Promos) and
-   Retail Admin (Promo Performance, formerly Display Promotions) pages hand their session to the editor ("What PH's iframe pages must do").
+   Retail Admin (Display Promotions, formerly Promo Performance) pages hand their session to the editor ("What PH's iframe pages must do").
    An HQ Admin user with role `ADMIN` is then an administrator, and a Retail Admin user is a store user for
    their own store; there is no role to grant by hand.
 2. The Firebase sign-in is the fallback while `PS_ADMIN_AUTH=ph+firebase`, for opening the editor where the PH page hands no session over: turn on Google sign-in once if it is off (Firebase console → Authentication → Sign-in method → Google; the deploy warns when it is), sign in at the admin URL once (it shows "Admin role required"), grant yourself the admin role with `cd pharmacy-screen/config-api && npm install && node scripts/set-admin-claim.js --project rob-ph-demos --email <your sign-in address>`, then sign out and in again to pick it up.

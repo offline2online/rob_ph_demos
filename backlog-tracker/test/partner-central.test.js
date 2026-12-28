@@ -3,7 +3,7 @@
 // Run: node test/partner-central.test.js
 "use strict";
 const assert = require("assert");
-const { createPartnerCentralApi, signRequest, normaliseOpportunity, sanitiseAceInput, OPERATIONS, parseAgentResult, parseMcpBody, AGENT_MCP, AGENT_TOOLS, buildFundingPrompt, parseFundingReply, isSubmitLike } = require("../functions/partner-central");
+const { createPartnerCentralApi, opportunityDetails, matchLeads, matchDomain, signRequest, normaliseOpportunity, sanitiseAceInput, OPERATIONS, parseAgentResult, parseMcpBody, AGENT_MCP, AGENT_TOOLS, buildFundingPrompt, parseFundingReply, isSubmitLike } = require("../functions/partner-central");
 
 function fakeDb() {
   const state = {};
@@ -190,8 +190,64 @@ check("GET /v1/ace is open to editors but not signed-out callers, pages the list
   assert.strictEqual(r.statusCode, 200);
   assert.strictEqual(r.body.opportunities.length, 1);
   assert.strictEqual(r.body.opportunities[0].awsSeller.name, "Ann Lee");
-  assert.deepStrictEqual(calls.filter((c) => c.url.includes("selling")).map((c) => c.init.headers["x-amz-target"].split(".")[1]), ["ListOpportunities", "GetOpportunity"]);
+  assert.deepStrictEqual(calls.filter((c) => c.url.includes("selling")).map((c) => c.init.headers["x-amz-target"].split(".")[1]), ["ListOpportunities", "GetOpportunity", "GetAwsOpportunitySummary"]);
   assert.strictEqual((await call(api, "POST", "/v1/opportunities", { token: "ed@x.example", body: {} })).statusCode, 403, "writes stay admin only");
+});
+
+// Ticket GvgDrSDkux0HJKTSNu14: the Score column was empty for every row because the score
+// was read from GetOpportunity, which has none. AWS's 0-100 Opportunity Quality Score is on
+// GetAwsOpportunitySummary as Insights.OpportunityQuality.Score.
+check("the ACE score is AWS's Opportunity Quality Score from GetAwsOpportunitySummary", async () => {
+  const noScore = { ...DETAIL }; delete noScore.AwsOpportunityInsights;
+  const r = normaliseOpportunity(SUMMARY, noScore, { Insights: { OpportunityQuality: { Score: 64, Trend: "Improving" }, EngagementScore: "High" } });
+  assert.deepStrictEqual({ s: r.score, src: r.scoreSource, t: r.scoreTrend }, { s: 64, src: "aws", t: "Improving" });
+  const none = normaliseOpportunity(SUMMARY, noScore, { Insights: { OpportunityQuality: null } });
+  assert.deepStrictEqual({ s: none.score, src: none.scoreSource }, { s: null, src: null });
+  assert.strictEqual(OPERATIONS.GetAwsOpportunitySummary.service, "selling");
+  const { api, calls } = makeApi({ awsReply: (url, init) => {
+    const op = init.headers["x-amz-target"].split(".")[1];
+    if (op === "GetOpportunity") return { status: 200, body: noScore };
+    if (op === "GetAwsOpportunitySummary") return { status: 200, body: { RelatedOpportunityId: "O1", Insights: { OpportunityQuality: { Score: 64 } } } };
+    return { status: 200, body: { OpportunitySummaries: [SUMMARY] } };
+  } });
+  const rows = (await call(api, "GET", "/v1/ace", { token: "ed@x.example" })).body.opportunities;
+  assert.strictEqual(rows[0].score, 64);
+  assert.strictEqual(rows[0].scoreSource, "aws");
+  const sum = JSON.parse(calls.find((c) => c.init.headers && c.init.headers["x-amz-target"] === "AWSPartnerCentralSelling.GetAwsOpportunitySummary").init.body);
+  assert.deepStrictEqual(sum, { Catalog: "Sandbox", RelatedOpportunityIdentifier: "O1" });
+  assert.strictEqual((await call(api, "GET", "/v1/ace/O1", { token: "ed@x.example" })).body.opportunity.score, 64, "one opportunity read carries the score too");
+});
+
+check("an unscored draft falls back to the agent's predicted score; ResourceNotFound does not mark the connection errored", async () => {
+  const noScore = { ...DETAIL }; delete noScore.AwsOpportunityInsights;
+  const { api, db } = makeApi({ awsReply: (url, init) => {
+    const op = init.headers["x-amz-target"].split(".")[1];
+    if (op === "GetOpportunity") return { status: 200, body: { ...noScore, Id: JSON.parse(init.body).Identifier } };
+    if (op === "GetAwsOpportunitySummary") return { status: 404, body: { __type: "ResourceNotFoundException", message: "not found" } };
+    return { status: 200, body: { OpportunitySummaries: [SUMMARY, { ...SUMMARY, Id: "O2" }] } };
+  } });
+  await db.collection("leadAce").doc("lead1").set({ opportunityId: "O1", predictedScore: 66 });
+  await db.collection("leadAce").doc("lead2").set({ opportunityId: "O3", predictedScore: 140 });
+  const r = await call(api, "GET", "/v1/ace", { token: "ed@x.example" });
+  assert.strictEqual(r.statusCode, 200);
+  const byId = Object.fromEntries(r.body.opportunities.map((o) => [o.id, o]));
+  assert.deepStrictEqual({ s: byId.O1.score, src: byId.O1.scoreSource }, { s: 66, src: "predicted" });
+  assert.deepStrictEqual({ s: byId.O2.score, src: byId.O2.scoreSource }, { s: null, src: null }, "no AWS score and no prediction: not scored");
+  const st = (await call(api, "GET", "/v1/status")).body;
+  assert.notStrictEqual(st.state, "error");
+  assert.strictEqual(st.lastError, null, "a summary AWS does not hold yet is not a connection error");
+});
+
+check("a summary refused for another reason (AccessDenied) is still recorded on the connection", async () => {
+  const { api } = makeApi({ awsReply: (url, init) => {
+    const op = init.headers["x-amz-target"].split(".")[1];
+    if (op === "GetAwsOpportunitySummary") return { status: 403, body: { __type: "AccessDeniedException", message: "no access" } };
+    if (op === "GetOpportunity") return { status: 200, body: DETAIL };
+    return { status: 200, body: { OpportunitySummaries: [SUMMARY] } };
+  } });
+  const r = await call(api, "GET", "/v1/ace", { token: "ed@x.example" });
+  assert.strictEqual(r.statusCode, 200);
+  assert.match((await call(api, "GET", "/v1/status")).body.lastError || "", /AccessDeniedException/);
 });
 
 check("a detail call that fails leaves the row with what the list gave", async () => {
@@ -495,6 +551,142 @@ check("lead enrichment: only the four engagement/prospecting operations were add
   assert.strictEqual(JSON.parse(calls[calls.length - 1].init.body).Catalog, "AWS", "a real lead follows the live setting");
   db.state.partnerCentralState.config.autoPromote = false;
   assert.strictEqual((await api.loadConfig()).autoPromote, false);
+});
+
+// ── The synced copy (ticket tF7Dwyj3Tx5NVX3Rlfje): stage and every detail, stored, matched to the right lead ──
+const FULL = {
+  ...DETAIL, Arn: "arn:aws:partnercentral:us-east-1::catalog/Sandbox/opportunity/O1", OpportunityType: "Net New Business", PartnerOpportunityIdentifier: "P-1", PrimaryNeedsFromAws: ["Co-Sell - Deal Support"],
+  Customer: { Account: { CompanyName: "Acme Retail", WebsiteUrl: "https://www.acme-retail.co.uk/home", AwsAccountId: "123456789012", Industry: "Retail", Address: { CountryCode: "GB", City: "Leeds" } }, Contacts: [{ FirstName: "Cara", LastName: "Buyer", Email: "cara@acme.example", BusinessTitle: "CMO" }] },
+  LifeCycle: { Stage: "Qualified", ReviewStatus: "Approved", TargetCloseDate: "2026-12-31", NextSteps: "Send quote", ReviewComments: "Looks good", NextStepsHistory: [{ Time: "2026-11-01T00:00:00Z", Value: "Intro call" }] },
+  Project: { ...DETAIL.Project, Title: "Menu boards", CustomerBusinessProblem: "Stale menus", CustomerUseCase: "Digital signage", DeliveryModels: ["SaaS or PaaS"], SalesActivities: ["Initialized discussions with customer"], ExpectedCustomerSpend: [{ Amount: "2200", CurrencyCode: "USD", Frequency: "Monthly", TargetCompany: "AWS" }] },
+  RelatedEntityIdentifiers: { AwsProducts: ["AmazonCloudFront"], Solutions: ["S-0000001"], AwsMarketplaceOffers: ["offer-abc"] },
+  SoftwareRevenue: { DeliveryModel: "Contract", Value: { Amount: "1000", CurrencyCode: "USD" } },
+  OpportunityTeam: [{ FirstName: "Pat", LastName: "Partner", Email: "pat@ph.example", BusinessTitle: "Alliance lead" }],
+};
+const AWS_SUMMARY = {
+  RelatedOpportunityId: "O1", Origin: "Partner Referral", InvolvementType: "Co-Sell", Visibility: "Full",
+  Insights: { OpportunityQuality: { Score: 71 }, EngagementScore: "High", NextBestActions: "Share the pricing" },
+  LifeCycle: { Stage: "Qualified", NextSteps: "AWS to intro the SA" },
+  OpportunityTeam: [{ FirstName: "Ann", LastName: "Lee", Email: "ann@amazon.com", BusinessTitle: "PDM" }, { FirstName: "Bo", LastName: "Sa", Email: "kim@amazon.com", BusinessTitle: "Solutions Architect" }],
+  RelatedEntityIds: { AwsProducts: ["AmazonCloudFront", "AmazonS3"], Solutions: [] },
+};
+const syncReply = (list = [SUMMARY]) => (url, init) => {
+  const op = init.headers["x-amz-target"].split(".")[1];
+  if (op === "GetOpportunity") { const id = JSON.parse(init.body).Identifier; const row = list().find((x) => x.Id === id) || SUMMARY; return { status: 200, body: { ...FULL, Id: id, LifeCycle: { ...FULL.LifeCycle, Stage: row.LifeCycle.Stage } } }; }
+  if (op === "GetAwsOpportunitySummary") return { status: 200, body: AWS_SUMMARY };
+  return { status: 200, body: { OpportunitySummaries: list() } };
+};
+
+check("opportunityDetails flattens everything AWS returns, and says the collaboration channel is unknown unless AWS reports one", () => {
+  const d = opportunityDetails(SUMMARY, FULL, AWS_SUMMARY);
+  assert.deepStrictEqual(d.awsProducts, ["AmazonCloudFront", "AmazonS3"], "products from the opportunity and from AWS's summary, once each");
+  assert.deepStrictEqual({ s: d.solutions, m: d.marketplaceOffers }, { s: ["S-0000001"], m: ["offer-abc"] });
+  assert.deepStrictEqual(d.awsTeam.map((m) => `${m.name} <${m.email}> ${m.title}`), ["Ann Lee <ann@amazon.com> PDM", "Bo Sa <kim@amazon.com> Solutions Architect"]);
+  assert.deepStrictEqual(d.partnerTeam.map((m) => m.email), ["pat@ph.example"]);
+  assert.deepStrictEqual(d.customerContacts.map((m) => [m.name, m.title]), [["Cara Buyer", "CMO"]]);
+  assert.deepStrictEqual(d.aws, { involvementType: "Co-Sell", involvementTypeChangeReason: null, visibility: "Full", stage: "Qualified", nextSteps: "AWS to intro the SA", targetCloseDate: null, closedLostReason: null, engagementScore: "High", nextBestActions: "Share the pricing" });
+  assert.deepStrictEqual(d.expectedSpend, [{ amount: 2200, currency: "USD", frequency: "Monthly", targetCompany: "AWS" }]);
+  assert.deepStrictEqual(d.softwareRevenue, { deliveryModel: "Contract", effectiveDate: null, expirationDate: null, amount: 1000, currency: "USD" });
+  assert.deepStrictEqual({ t: d.opportunityType, o: d.origin, n: d.primaryNeedsFromAws, c: d.customerCountry, r: d.reviewComments, h: d.nextStepsHistory }, { t: "Net New Business", o: "Partner Referral", n: ["Co-Sell - Deal Support"], c: "GB", r: "Looks good", h: [{ at: "2026-11-01T00:00:00Z", text: "Intro call" }] });
+  assert.strictEqual(d.collaborationChannel.status, "unknown");
+  assert.match(d.collaborationChannel.note, /Not available from the AWS Partner Central API/);
+  assert.strictEqual(opportunityDetails(null, { ...FULL, CollaborationChannel: { Status: "Active", Name: "acme-co-sell" } }, null).collaborationChannel.status, "Active", "a channel AWS does report is passed on");
+  const bare = opportunityDetails({ Id: "O2" }, null, null);
+  assert.deepStrictEqual({ a: bare.aws, p: bare.awsProducts, t: bare.awsTeam, s: bare.softwareRevenue }, { a: null, p: [], t: [], s: null }, "nothing is invented for a part AWS did not send");
+  assert.strictEqual(normaliseOpportunity(SUMMARY, FULL, AWS_SUMMARY).awsSeller.email, "ann@amazon.com", "the table's AWS account manager is the AWS summary's team");
+});
+
+check("matchLeads: the opportunity id wins, a linked lead is never matched by name, and an ambiguous match picks nobody", () => {
+  const rows = [
+    { id: "O1", customer: "Acme Retail", website: "", awsAccountId: "" },
+    { id: "O2", customer: "Acme Retail", website: "", awsAccountId: "" },
+    { id: "O3", customer: "Other name", website: "https://shop.beta.co.uk/x", awsAccountId: "" },
+    { id: "O4", customer: "Gamma Ltd", website: "", awsAccountId: "111122223333" },
+    { id: "O5", customer: "Twin", website: "", awsAccountId: "" },
+    { id: "O6", customer: "Nobody", website: "https://gmail.com", awsAccountId: "" },
+  ];
+  const leads = [
+    { id: "L1", company: { name: "ACME Retail Ltd" }, aceOpportunityId: "O2" },
+    { id: "L2", company: { name: "Beta", website: "beta.co.uk" } },
+    { id: "L3", company: { name: "Something else", awsAccountId: "111122223333" } },
+    { id: "L4", company: { name: "Twin" } }, { id: "L5", company: { name: "Twin Inc" } },
+    { id: "L6", company: { name: "Gmail person", website: "gmail.com" } },
+    { id: "L7", company: { name: "Acme Retail" }, test: true },
+    { id: "L8", company: { name: "Drafted" } },
+  ];
+  const m = matchLeads([...rows, { id: "O9", customer: "Unrelated" }], leads, [{ leadId: "L8", opportunityId: "O9" }]);
+  const got = (id) => { const x = m.get(id); return [x.lead && x.lead.id, x.leadMatch]; };
+  assert.deepStrictEqual(got("O2"), ["L1", "opportunity-id"]);
+  assert.deepStrictEqual(got("O1"), [null, "none"], "the lead linked to O2 is not name-matched to O1, and a test lead never matches");
+  assert.deepStrictEqual(got("O3"), ["L2", "website"]);
+  assert.deepStrictEqual(got("O4"), ["L3", "aws-account-id"]);
+  assert.deepStrictEqual(got("O5"), [null, "ambiguous"]);
+  assert.deepStrictEqual(m.get("O5").leadCandidates.map((c) => c.id), ["L4", "L5"]);
+  assert.deepStrictEqual(got("O6"), [null, "none"], "a free-mail domain matches nobody");
+  assert.deepStrictEqual(got("O9"), ["L8", "opportunity-id"], "the lead's ACE draft links it too");
+  assert.strictEqual(matchDomain("https://www.Shop.Acme.com.au/path"), "acme.com.au");
+});
+
+check("GET /v1/ace stores every opportunity in full, answers from the stored copy, and Sync now reads AWS again", async () => {
+  let stage = "Qualified";
+  const { api, db, calls } = makeApi({ awsReply: syncReply(() => [{ ...SUMMARY, LifeCycle: { ...SUMMARY.LifeCycle, Stage: stage } }]) });
+  await db.collection("leads").doc("L1").set({ company: { name: "Acme Retail" } });
+  const aws = () => calls.filter((c) => c.url.includes("selling")).length;
+  const r1 = await call(api, "GET", "/v1/ace", { token: "ed@x.example" });
+  assert.strictEqual(r1.statusCode, 200);
+  assert.ok(r1.body.lastSyncedAt && !r1.body.syncError, "the answer says when it was synced");
+  assert.deepStrictEqual(r1.body.opportunities[0].lead, { id: "L1", name: "Acme Retail" });
+  assert.strictEqual(r1.body.opportunities[0].leadMatch, "company-name");
+  const stored = db.state.aceOpportunities.Sandbox_O1;
+  assert.deepStrictEqual({ c: stored.catalog, l: stored.listed, p: stored.awsProducts, off: stored.marketplaceOffers, team: stored.awsTeam.length, ch: stored.collaborationChannel.status }, { c: "Sandbox", l: true, p: ["AmazonCloudFront", "AmazonS3"], off: ["offer-abc"], team: 2, ch: "unknown" });
+  const n = aws();
+  stage = "Committed";
+  const r2 = await call(api, "GET", "/v1/ace", { token: "ed@x.example" });
+  assert.strictEqual(aws(), n, "a second read inside 15 minutes does not call AWS");
+  assert.strictEqual(r2.body.opportunities[0].stage, "Qualified");
+  assert.strictEqual((await call(api, "POST", "/v1/ace/refresh", { token: "" })).statusCode, 401);
+  const r3 = await call(api, "POST", "/v1/ace/refresh", { token: "ed@x.example" });
+  assert.strictEqual(r3.statusCode, 200);
+  assert.ok(aws() > n, "Sync now calls AWS");
+  assert.strictEqual(r3.body.opportunities[0].stage, "Committed", "and the table shows the stage AWS holds now");
+  assert.strictEqual(db.state.partnerCentralState.aceSync.count, 1);
+  assert.strictEqual(db.state.partnerCentralState.aceSync.runningUntil, null, "the lease is released");
+});
+
+check("a failed sync keeps the last good copy and says so; an opportunity AWS stops listing is kept, marked unlisted", async () => {
+  let mode = "two";
+  const { api, db } = makeApi({ awsReply: (url, init) => {
+    const op = init.headers["x-amz-target"].split(".")[1];
+    if (op === "ListOpportunities" && mode === "down") return { status: 500, body: { __type: "InternalServerException", message: "boom" } };
+    return syncReply(() => (mode === "two" ? [SUMMARY, { ...SUMMARY, Id: "O2" }] : [SUMMARY]))(url, init);
+  } });
+  assert.strictEqual((await call(api, "GET", "/v1/ace")).body.opportunities.length, 2);
+  mode = "down";
+  const bad = await call(api, "POST", "/v1/ace/refresh");
+  assert.strictEqual(bad.statusCode, 200);
+  assert.match(bad.body.syncError, /InternalServerException/);
+  assert.strictEqual(bad.body.opportunities.length, 2, "the rows of the last good sync are still shown");
+  mode = "one";
+  const ok = await call(api, "POST", "/v1/ace/refresh");
+  assert.strictEqual(ok.body.syncError, null, "a later good sync clears the error");
+  assert.deepStrictEqual(ok.body.opportunities.map((o) => o.id), ["O1"]);
+  assert.strictEqual(db.state.aceOpportunities.Sandbox_O2.listed, false, "kept, not deleted");
+  assert.deepStrictEqual((await api.aceRead({ includeUnlisted: true })).opportunities.map((o) => [o.id, o.listed]).sort(), [["O1", true], ["O2", false]]);
+});
+
+check("with nothing stored, a failed first sync is an error (as before); another run's lease skips the sync; the hourly call syncs only when due", async () => {
+  const down = makeApi({ awsReply: () => ({ status: 403, body: { __type: "AccessDeniedException", message: "no" } }) });
+  assert.strictEqual((await call(down.api, "GET", "/v1/ace")).statusCode, 502);
+  const { api, db, calls } = makeApi({ awsReply: syncReply(() => [SUMMARY]) });
+  await db.collection("partnerCentralState").doc("aceSync").set({ runningUntil: new Date(Date.now() + 60000) });
+  assert.deepStrictEqual(await api.syncAce({ by: "t" }), { ok: false, skipped: "another sync is running" });
+  await db.collection("partnerCentralState").doc("aceSync").set({ runningUntil: new Date(Date.now() - 1000) });
+  assert.strictEqual((await api.syncAceIfDue()).ok, true, "an expired lease does not block; nothing synced yet, so it is due");
+  const n = calls.length;
+  assert.deepStrictEqual(await api.syncAceIfDue(), { skipped: "not due" });
+  assert.strictEqual(calls.length, n);
+  db.state.partnerCentralState.aceSync.lastSuccessAt = new Date(Date.now() - 55 * 60000);
+  assert.strictEqual((await api.syncAceIfDue()).ok, true, "due again after 50 minutes");
 });
 
 (async () => {

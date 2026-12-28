@@ -1,0 +1,401 @@
+{
+ "about": "The how-to band on /personalisation/ (page 3566), ticket 3P41p97Ib8sk3PFBzyfH: two answers as numbered steps, placed after ph-omni-connect by tools/omni-platform-pages.mjs. Names no vendor. Every step is from the Help Centre (sources).",
+ "page": 3566,
+ "path": "/personalisation/",
+ "ticket": "3P41p97Ib8sk3PFBzyfH",
+ "after": "ph-omni-connect",
+ "cssid": "ph-omni-howto",
+ "sources": [
+  "faq/data/articles/faq-art-51000361015.json",
+  "faq/data/articles/faq-art-51000361014.json",
+  "faq/data/articles/faq-art-51000500901.json",
+  "faq/data/articles/faq-art-51000495815.json",
+  "faq/data/articles/faq-art-51000290830.json",
+  "faq/data/articles/faq-art-campaign-insights.json"
+ ],
+ "howtos": [
+  {
+   "q": "How to use online customer data to personalise the in-store experience",
+   "a": "To use online customer data in store, recognise the customer when they arrive, look up what they did online, and let that decide what the screens show and what staff see. You need three things: an identifier you hold online, a way to check in at the store, and a rule for each offer.",
+   "steps": [
+    [
+     "Choose the identifier.",
+     "Pick one your customer data platform can look up, such as a hashed email address or mobile number."
+    ],
+    [
+     "Pick the online signals that matter in store.",
+     "Start with a few: recent page views, products held, purchase history or purchase intent."
+    ],
+    [
+     "Let customers check in.",
+     "A queue, an appointment, a click and collect order or a QR code on a screen captures the identifier on arrival."
+    ],
+    [
+     "Send the data to the store visit.",
+     "Your platform looks the customer up and posts what it knows to the Visitor API."
+    ],
+    [
+     "Set a rule for each campaign.",
+     "The screen plays the offer whose rule matches. If nothing matches, it plays its normal rotation."
+    ],
+    [
+     "Show staff the same picture.",
+     "When they pick the customer up from the queue, the staff tablet shows their profile and recent interactions."
+    ],
+    [
+     "Measure and adjust.",
+     "Compare playback and engagement by store. Add your sales data to see what each campaign sold."
+    ]
+   ]
+  },
+  {
+   "q": "How to use loyalty data to personalise offers in store and online",
+   "a": "To use loyalty data for offers in store and online, set up each offer once, decide which members should see it, and run it on every channel from that one rule. Online, the member is known when they sign in. In store, they are known once they check in.",
+   "steps": [
+    [
+     "Choose what the loyalty data will change.",
+     "Purchase history, products held and member segments are good places to start."
+    ],
+    [
+     "Build one campaign.",
+     "Make a default offer, then a version for each group of members."
+    ],
+    [
+     "Set who sees each version.",
+     "One set of targeting rules applies on every channel the campaign runs on."
+    ],
+    [
+     "Switch on the channels.",
+     "Website, mobile app, in-store screens, mobile store sites and staff tablets."
+    ],
+    [
+     "Let members check in at the store.",
+     "A QR code, the queue, an appointment, click and collect or proximity links the visit to the member."
+    ],
+    [
+     "Keep the data in your own cloud.",
+     "The platform runs in your own AWS account. Brands that fund offers see results, never member data."
+    ],
+    [
+     "Compare stores and channels, then change the offer.",
+     "Feed in transactions so results include what was bought in store."
+    ]
+   ]
+  }
+ ],
+ "band": {
+  "id": "b0e3f010",
+  "elType": "e-flexbox",
+  "settings": {
+   "classes": {
+    "$$type": "classes",
+    "value": [
+     "g-4577899",
+     "g-53b9d9e"
+    ]
+   },
+   "_cssid": {
+    "$$type": "string",
+    "value": "ph-omni-howto"
+   }
+  },
+  "elements": [
+   {
+    "id": "b0e3f00f",
+    "elType": "e-flexbox",
+    "settings": {
+     "classes": {
+      "$$type": "classes",
+      "value": [
+       "g-b050f16"
+      ]
+     }
+    },
+    "elements": [
+     {
+      "id": "b0e3f004",
+      "elType": "e-flexbox",
+      "settings": {
+       "classes": {
+        "$$type": "classes",
+        "value": [
+         "g-5f74812"
+        ]
+       }
+      },
+      "elements": [
+       {
+        "id": "b0e3f002",
+        "elType": "e-flexbox",
+        "settings": {
+         "classes": {
+          "$$type": "classes",
+          "value": [
+           "g-d95d0ec"
+          ]
+         }
+        },
+        "elements": [
+         {
+          "id": "b0e3f001",
+          "elType": "widget",
+          "settings": {
+           "classes": {
+            "$$type": "classes",
+            "value": [
+             "g-af92302"
+            ]
+           },
+           "paragraph": {
+            "$$type": "escaped-html",
+            "value": "Step by step"
+           }
+          },
+          "elements": [],
+          "widgetType": "e-paragraph",
+          "editor_settings": {
+           "title": "omni-howto"
+          },
+          "version": "0.0"
+         }
+        ],
+        "isInner": false,
+        "editor_settings": {
+         "title": "omni-howto"
+        },
+        "version": "0.0"
+       },
+       {
+        "id": "b0e3f003",
+        "elType": "widget",
+        "settings": {
+         "classes": {
+          "$$type": "classes",
+          "value": [
+           "g-3073cdc"
+          ]
+         },
+         "tag": {
+          "$$type": "string",
+          "value": "h2"
+         },
+         "title": {
+          "$$type": "escaped-html",
+          "value": "Use the customer data you already have"
+         }
+        },
+        "elements": [],
+        "widgetType": "e-heading",
+        "editor_settings": {
+         "title": "omni-howto"
+        },
+        "version": "0.0"
+       }
+      ],
+      "isInner": false,
+      "editor_settings": {
+       "title": "omni-howto"
+      },
+      "version": "0.0"
+     },
+     {
+      "id": "b0e3f00d",
+      "elType": "e-flexbox",
+      "settings": {
+       "classes": {
+        "$$type": "classes",
+        "value": [
+         "g-267aa2d"
+        ]
+       }
+      },
+      "elements": [
+       {
+        "id": "b0e3f008",
+        "elType": "e-flexbox",
+        "settings": {
+         "classes": {
+          "$$type": "classes",
+          "value": [
+           "g-755e2b6"
+          ]
+         }
+        },
+        "elements": [
+         {
+          "id": "b0e3f005",
+          "elType": "widget",
+          "settings": {
+           "classes": {
+            "$$type": "classes",
+            "value": [
+             "g-d43bbad"
+            ]
+           },
+           "tag": {
+            "$$type": "string",
+            "value": "h3"
+           },
+           "title": {
+            "$$type": "escaped-html",
+            "value": "How to use online customer data to personalise the in-store experience"
+           }
+          },
+          "elements": [],
+          "widgetType": "e-heading",
+          "editor_settings": {
+           "title": "omni-howto"
+          },
+          "version": "0.0"
+         },
+         {
+          "id": "b0e3f006",
+          "elType": "widget",
+          "settings": {
+           "classes": {
+            "$$type": "classes",
+            "value": [
+             "g-a414115"
+            ]
+           },
+           "paragraph": {
+            "$$type": "escaped-html",
+            "value": "To use online customer data in store, recognise the customer when they arrive, look up what they did online, and let that decide what the screens show and what staff see. You need three things: an identifier you hold online, a way to check in at the store, and a rule for each offer."
+           }
+          },
+          "elements": [],
+          "widgetType": "e-paragraph",
+          "editor_settings": {
+           "title": "omni-howto"
+          },
+          "version": "0.0"
+         },
+         {
+          "id": "b0e3f007",
+          "elType": "widget",
+          "widgetType": "html",
+          "settings": {
+           "html": "<ol class=\"ph-omni-steps ph-omni-howto-steps\" style=\"margin:4px 0 0;padding-left:1.3em;color:#5A6479;font-size:15.5px;line-height:1.55\"><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Choose the identifier.</strong> Pick one your customer data platform can look up, such as a hashed email address or mobile number.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Pick the online signals that matter in store.</strong> Start with a few: recent page views, products held, purchase history or purchase intent.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Let customers check in.</strong> A queue, an appointment, a click and collect order or a QR code on a screen captures the identifier on arrival.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Send the data to the store visit.</strong> Your platform looks the customer up and posts what it knows to the Visitor API.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Set a rule for each campaign.</strong> The screen plays the offer whose rule matches. If nothing matches, it plays its normal rotation.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Show staff the same picture.</strong> When they pick the customer up from the queue, the staff tablet shows their profile and recent interactions.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Measure and adjust.</strong> Compare playback and engagement by store. Add your sales data to see what each campaign sold.</li></ol>",
+           "_element_id": "ph-omni-howto-online"
+          },
+          "elements": [],
+          "isInner": false
+         }
+        ],
+        "isInner": false,
+        "editor_settings": {
+         "title": "omni-howto"
+        },
+        "version": "0.0"
+       },
+       {
+        "id": "b0e3f00c",
+        "elType": "e-flexbox",
+        "settings": {
+         "classes": {
+          "$$type": "classes",
+          "value": [
+           "g-755e2b6"
+          ]
+         }
+        },
+        "elements": [
+         {
+          "id": "b0e3f009",
+          "elType": "widget",
+          "settings": {
+           "classes": {
+            "$$type": "classes",
+            "value": [
+             "g-d43bbad"
+            ]
+           },
+           "tag": {
+            "$$type": "string",
+            "value": "h3"
+           },
+           "title": {
+            "$$type": "escaped-html",
+            "value": "How to use loyalty data to personalise offers in store and online"
+           }
+          },
+          "elements": [],
+          "widgetType": "e-heading",
+          "editor_settings": {
+           "title": "omni-howto"
+          },
+          "version": "0.0"
+         },
+         {
+          "id": "b0e3f00a",
+          "elType": "widget",
+          "settings": {
+           "classes": {
+            "$$type": "classes",
+            "value": [
+             "g-a414115"
+            ]
+           },
+           "paragraph": {
+            "$$type": "escaped-html",
+            "value": "To use loyalty data for offers in store and online, set up each offer once, decide which members should see it, and run it on every channel from that one rule. Online, the member is known when they sign in. In store, they are known once they check in."
+           }
+          },
+          "elements": [],
+          "widgetType": "e-paragraph",
+          "editor_settings": {
+           "title": "omni-howto"
+          },
+          "version": "0.0"
+         },
+         {
+          "id": "b0e3f00b",
+          "elType": "widget",
+          "widgetType": "html",
+          "settings": {
+           "html": "<ol class=\"ph-omni-steps ph-omni-howto-steps\" style=\"margin:4px 0 0;padding-left:1.3em;color:#5A6479;font-size:15.5px;line-height:1.55\"><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Choose what the loyalty data will change.</strong> Purchase history, products held and member segments are good places to start.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Build one campaign.</strong> Make a default offer, then a version for each group of members.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Set who sees each version.</strong> One set of targeting rules applies on every channel the campaign runs on.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Switch on the channels.</strong> Website, mobile app, in-store screens, mobile store sites and staff tablets.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Let members check in at the store.</strong> A QR code, the queue, an appointment, click and collect or proximity links the visit to the member.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Keep the data in your own cloud.</strong> The platform runs in your own AWS account. Brands that fund offers see results, never member data.</li><li style=\"margin:0 0 10px\"><strong style=\"color:#1C2540\">Compare stores and channels, then change the offer.</strong> Feed in transactions so results include what was bought in store.</li></ol>",
+           "_element_id": "ph-omni-howto-loyalty"
+          },
+          "elements": [],
+          "isInner": false
+         }
+        ],
+        "isInner": false,
+        "editor_settings": {
+         "title": "omni-howto"
+        },
+        "version": "0.0"
+       }
+      ],
+      "isInner": false,
+      "editor_settings": {
+       "title": "omni-howto"
+      },
+      "version": "0.0"
+     },
+     {
+      "id": "b0e3f00e",
+      "elType": "widget",
+      "widgetType": "html",
+      "settings": {
+       "html": "<p style=\"margin:20px 0 0;color:#5A6479;font-size:15.5px;line-height:1.55\">Comparing platforms? See <a href=\"/best-omnichannel-personalisation-platforms/\" style=\"text-transform:none;font-size:inherit;color:#0F7A9A;text-decoration:underline\">the best omnichannel personalisation platforms for retailers</a>.</p>",
+       "_element_id": "ph-omni-howto-more"
+      },
+      "elements": [],
+      "isInner": false
+     }
+    ],
+    "isInner": false,
+    "editor_settings": {
+     "title": "omni-howto"
+    },
+    "version": "0.0"
+   }
+  ],
+  "isInner": false,
+  "editor_settings": {
+   "title": "omni-howto"
+  },
+  "version": "0.0"
+ }
+}

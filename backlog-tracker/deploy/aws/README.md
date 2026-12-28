@@ -48,6 +48,41 @@ License Manager (`functions/marketplace-agreements.js`): `SearchAgreements` and
 Untested live: confirm on the first **Sync from AWS Marketplace** that the call succeeds and that
 the stored `contactsRaw` carries the buyer's name, email, company and country.
 
+### License Manager: seller-issued licences (AWS License Manager, read-only)
+
+The same **Sync from AWS Marketplace** also reads the licences PH issues in AWS License Manager
+(`functions/license-manager.js`): `ListLicenses`, `GetLicense`, `ListLicenseVersions` and
+`ListDistributedGrants` on `license-manager.us-east-1.amazonaws.com` (signing name
+`license-manager`, target `AWSLicenseManager`, JSON 1.1), with the same keyless role
+(`PH-Console-PartnerCentral` in the listing account `817173160653`). The page shows each customer's
+Trial and Paid licence, when the trial ends, the licence status and the entitlements.
+
+**Read-only, by rule (10 Dec 2026).** Staff read licences and link them to leads; licence conditions
+are never created, edited, extended or deleted from the console. The module's closed list
+(`LICENSE_MANAGER_OPERATIONS`) holds only reads and refuses anything else before signing (audited in
+`partnerCentralAudit`), and the `LicenseManagerReadOnly` policy in `partner-central-role.yaml` allows
+only `ListLicenses`, `GetLicense`, `ListLicenseVersions`, `ListDistributedGrants` and `GetGrant`,
+with an explicit Deny on `Create*`, `Update*`, `Delete*`, `Checkout*`, `CheckIn*`, `Extend*`,
+`Accept*`, `Reject*`, `Tag*` and `Untag*`. Trial extensions stay a manual step in the AWS License
+Manager console (documentation: "Extend Trial Renewals for AWS Seller-Issued Licenses").
+
+1. **Redeploy the stack** (`partner-central-role.yaml`, same parameters) to add the
+   `LicenseManagerReadOnly` policy. `MarketplaceAgreementsRead` is unchanged. Until then the page
+   shows "The last read from AWS License Manager failed: AccessDeniedException ..." at the top,
+   and the agreements still sync.
+2. **Verify on the first sync**: press **Sync from AWS Marketplace**; the status line should say
+   "... and N licences from AWS License Manager". Then check, for one customer, that **Trial ends**
+   matches the trial's end date in the AWS License Manager console (shown in your local time), and
+   that the row's **Licence** reads Trial / Paid as expected.
+3. **Home region**: `HOME_REGION` is `us-east-1`. If the licences live elsewhere,
+   `consoleConfig/licenceSync.termsRegionMismatch` names the region the licences reported; change the
+   constant in `license-manager.js` (and the endpoint follows).
+4. **Trial or Paid**: License Manager has no explicit flag, so each licence is classified from its
+   metadata, then its SKU, entitlement names and name (`licenceTypeSource` says which); anything else
+   reads "Type unknown", never Paid. If live licences read "Type unknown", adjust `classifyLicence`.
+5. **The buyer**: a licence's buyer account is its `Beneficiary`, else the recipient of its
+   distributed grant; both are stored (`recipientAccountId`, `grantAccountIds`).
+
 ## Safety
 
 * Catalogue is **Sandbox** until an admin switches to **AWS** (live) in Settings and types `LIVE`.

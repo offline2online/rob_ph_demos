@@ -1,0 +1,73 @@
+[
+ {
+  "id": "f1x0001",
+  "elType": "e-flexbox",
+  "settings": {},
+  "elements": [
+   {
+    "id": "936fd845",
+    "elType": "widget",
+    "settings": {
+     "classes": {
+      "$$type": "classes",
+      "value": [
+       "e-7863ee64-3905"
+      ]
+     },
+     "paragraph": {
+      "$$type": "escaped-html",
+      "value": "Comparing platforms? See <a href=\"/broadsign-alternative/\">Personalisation Hub vs Broadsign</a>."
+     },
+     "tag": {
+      "$$type": "string",
+      "value": "p"
+     }
+    },
+    "elements": [],
+    "widgetType": "e-paragraph",
+    "styles": {
+     "e-7863ee64-3905": {
+      "id": "e-7863ee64-3905",
+      "label": "local",
+      "type": "class",
+      "variants": [
+       {
+        "meta": {
+         "breakpoint": "desktop",
+         "state": null
+        },
+        "props": {
+         "font-size": {
+          "$$type": "size",
+          "value": {
+           "size": 16,
+           "unit": "px"
+          }
+         },
+         "margin": {
+          "$$type": "dimensions",
+          "value": {
+           "block-start": {
+            "$$type": "size",
+            "value": {
+             "size": 24,
+             "unit": "px"
+            }
+           }
+          }
+         }
+        },
+        "custom_css": null
+       }
+      ]
+     }
+    },
+    "editor_settings": {
+     "title": "cmp-link"
+    },
+    "version": "0.0"
+   }
+  ],
+  "isInner": false
+ }
+]

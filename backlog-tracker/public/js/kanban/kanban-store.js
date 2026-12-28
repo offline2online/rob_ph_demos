@@ -74,6 +74,10 @@ export function taskFromDoc(id, d) {
     labels: Array.isArray(d.labels) ? d.labels : [],
     epic: d.epic || "",
     links: Array.isArray(d.links) ? d.links : [],
+    // An admin's unlock of a locked ticket (yrjTyVBTfy09asCsoxqN); the server clears it.
+    lockOverride: d.lockOverride && typeof d.lockOverride === "object" ? d.lockOverride : null,
+    // The question bank's review ticket (KB-TASK-12b): written by the server only.
+    questionReview: d.questionReview && typeof d.questionReview === "object" ? d.questionReview : null,
     flagged: !!d.flagged,
     needsMoreWork: normNeedsWork(d.needsMoreWork),
     watchers: Array.isArray(d.watchers) ? d.watchers : [],
@@ -545,12 +549,24 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     return res;
   }
 
+  // Collects a batch's writes and commits them in a transaction: unlike a batch, it takes nothing off
+  // the board until the server has agreed, and it fails when offline instead of being sent later.
+  function collectWrites() {
+    const ops = [];
+    return {
+      set: (...a) => { ops.push(["set", a]); },
+      update: (...a) => { ops.push(["update", a]); },
+      delete: (...a) => { ops.push(["delete", a]); },
+      commit: () => runTransaction(db, async (tx) => { for (const [op, a] of ops) tx[op](...a); }),
+    };
+  }
+
   // Deleting an epic unlinks its children (KB-TASK-7).
   async function deleteTask(key) {
     const kids = await fetchChildren(key);
-    const b = writeBatch(db);
-    // The tickets it was linked to forget it.
     const own = (await fetchTask(key).catch(() => null)) || full.get(key) || {};
+    const b = collectWrites();
+    // The tickets it was linked to forget it.
     await linkOps(b, key, own.links || [], []);
     for (const k of kids) {
       b.update(doc(db, "kanbanTasks", k.key), { epic: "", ...stamp() });
@@ -562,6 +578,18 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     await b.commit();
     tasks.delete(key); extra.delete(key); full.delete(key); sources.delete(key); bump();
     changed("tasks");
+  }
+
+  // Takes a ticket out of its epic or parent, on the server first (the same rule as a delete).
+  async function removeFromParent(key, parentKey, kind) {
+    const cur = await ensure(key);
+    const b = collectWrites();
+    b.update(doc(db, "kanbanTasks", key), { epic: "", ...stamp() });
+    cardOps(b, key, cur, { epic: "" });
+    activityOps(b, key, [`removed from ${kind} ${parentKey}`]);
+    await b.commit();
+    for (const m of [tasks, extra, full]) if (m.has(key)) m.set(key, { ...m.get(key), epic: "" });
+    bump(); changed("tasks");
   }
 
   // via: "voice" marks a comment that was dictated (KB-VOICE-1), so its author is shown it to check.
@@ -588,7 +616,7 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
   }
   // Delete a comment: its author, or an admin for anyone's (the rules check which).
   async function deleteComment(key, id) {
-    const b = writeBatch(db);
+    const b = collectWrites();
     b.delete(doc(db, "kanbanTasks", key, "comments", id));
     b.update(doc(db, "kanbanTasks", key), { commentCount: increment(-1), ...stamp() });
     const cur = await ensure(key);
@@ -650,6 +678,30 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     return onSnapshot(doc(db, "kanbanTasks", key, "agentRollup", "status"), (snap) => cb(snap.exists() ? snap.data() : null), () => cb(null));
   }
 
+  // Cross-board dependencies (yrjTyVBTfy09asCsoxqN): every ticket's lock as
+  // the server keeps it (kanbanLocks: what it waits on and blocks, on either
+  // board, and whether it is locked). Only tickets with such links have one.
+  // cb(Map key → lock doc).
+  function watchLocks(cb) {
+    return onSnapshot(collection(db, "kanbanLocks"), (snap) => {
+      const m = new Map();
+      snap.forEach((d) => m.set(d.id, d.data()));
+      cb(m);
+    }, () => cb(new Map()));
+  }
+  // An admin unlocks a locked ticket with a reason, logged in its activity.
+  // blockers: the keys still open, which the unlock covers.
+  async function unlockTask(key, reason, blockers) {
+    const why = String(reason || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (!why) throw new Error("A reason is needed to unlock a ticket");
+    const b = writeBatch(db);
+    b.update(doc(db, "kanbanTasks", key), { lockOverride: { by: me, at: new Date().toISOString(), reason: why, blockers: (blockers || []).slice(0, 50) }, ...stamp() });
+    activityOps(b, key, [`unlocked by an admin: ${why}`]);
+    await b.commit();
+    const f = full.get(key);
+    if (f) full.set(key, { ...f, lockOverride: { by: me, reason: why, blockers } });
+  }
+
   async function saveSettings(patch) {
     const b = writeBatch(db);
     b.set(doc(db, "kanbanSettings", "main"), { ...patch, updatedAt: serverTimestamp(), updatedBy: me }, { merge: true });
@@ -663,6 +715,6 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
 
   return {
     state, get, getFull, current, warmThread, start, stop, watchRelease, fetchTask, fetchChildren, searchServer, watchComments, watchActivity, readActivity,
-    createTask, updateTask, changeCriteria, deleteTask, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, backfill: () => (backfill ? backfill() : Promise.resolve()),
+    createTask, updateTask, changeCriteria, deleteTask, removeFromParent, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, watchLocks, unlockTask, backfill: () => (backfill ? backfill() : Promise.resolve()),
   };
 }

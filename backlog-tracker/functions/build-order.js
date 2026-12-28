@@ -166,6 +166,41 @@ function validateDependsOn(selfId, ids, { exists, depsOf, titleOf }) {
   return { ids: list };
 }
 
+// ── 2b. Staff Kanban tickets as dependencies (yrjTyVBTfy09asCsoxqN) ──────────
+// An agent ticket's dependsOnItemIds may name a Staff Kanban ticket by its PH
+// key. Every rule here reads a dependency's status, so a Kanban ticket is
+// mapped onto the same words: it holds ("backlog") until it is Completed
+// ("published-live", landed), and a withdrawn one reads as "archived" — it
+// will never land, so it releases the wait the way an archived ticket does.
+// Callers read kanbanTasks/{key} for a PH key and pass it through this.
+const KANBAN_KEY_RE = /^PH-\d+$/i;
+function isKanbanKey(s) {
+  return typeof s === "string" && KANBAN_KEY_RE.test(s.trim());
+}
+function kanbanDependency(key, task) {
+  if (!task) return null;
+  const done = task.status === "done";
+  const withdrawn = done && task.resolution === "withdrawn";
+  return {
+    id: String(key).toUpperCase(), board: "kanban", kanbanStatus: task.status || "backlog",
+    title: `${String(key).toUpperCase()} ${task.title || ""}`.trim(),
+    status: withdrawn ? "archived" : done ? "published-live" : "backlog",
+    blocked: null, dependsOnItemIds: [],
+  };
+}
+// Read every dependency of these ids: backlogItems for ticket ids, kanbanTasks
+// (mapped) for PH keys. getAll(collection, ids) → [data | null] in order.
+async function readDependencies(ids, getAll) {
+  const list = uniq(ids);
+  const agent = list.filter((id) => !isKanbanKey(id));
+  const kanban = list.filter(isKanbanKey).map((k) => k.toUpperCase());
+  const out = {};
+  if (agent.length) (await getAll("backlogItems", agent)).forEach((d, n) => { out[agent[n]] = d ? { id: agent[n], ...d } : null; });
+  if (kanban.length) (await getAll("kanbanTasks", kanban)).forEach((d, n) => { out[kanban[n]] = kanbanDependency(kanban[n], d); });
+  for (const id of list) if (isKanbanKey(id) && !(id in out)) out[id] = out[id.toUpperCase()];
+  return out;
+}
+
 // ── 3. Lanes: tickets likely to touch the same files ─────────────────────────
 
 const PATH_RE = /(?:[\w.-]+\/)*[\w-]+(?:\.[\w-]+)*\.(?:js|mjs|cjs|ts|tsx|jsx|html|css|rules|json|ya?ml|sh|py)\b/g;
@@ -261,6 +296,7 @@ function planBuildOrder(items, { depsById = {}, building = [] } = {}) {
       if ((d.status || "backlog") !== "backlog") continue; // on the train, approved, live or archived
       const inClick = clickById.has(id);
       const isBuilding = inClick || buildingIds.has(id) || !!d.patchReady;
+      if (d.board === "kanban") { waitingFor.push({ id, title: titleOfItem(d), inClick: false, building: true, kanban: true }); continue; }
       waitingFor.push({ id, title: titleOfItem(d), inClick, building: isBuilding });
     }
     if (waitingFor.length) held.push({ item, waitingFor });
@@ -297,10 +333,12 @@ function buildOrderSummary({ fire, held, queued, notSent }) {
   const parts = fire.length ? [`${fire.length} started`] : [];
   if (held.length) {
     const unsent = notSent.map((n) => `"${n.title}"`);
-    const waitTitles = uniq(held.flatMap((h) => h.waitingFor.filter((w) => w.building).map((w) => w.title)));
+    const waitTitles = uniq(held.flatMap((h) => h.waitingFor.filter((w) => w.building && !w.kanban).map((w) => w.title)));
+    const kanbanTitles = uniq(held.flatMap((h) => h.waitingFor.filter((w) => w.kanban).map((w) => w.title)));
     const pieces = [];
     if (unsent.length) pieces.push(`${held.length === 1 ? "it needs" : "they need"} ${unsent.join(", ")}, which ${unsent.length === 1 ? "was" : "were"} not sent`);
     if (waitTitles.length) pieces.push(`${unsent.length ? "and " : ""}${held.length === 1 && !unsent.length ? "it builds" : "they build"} after ${waitTitles.map((t) => `"${t}"`).join(", ")} reaches Ready for Testing`);
+    if (kanbanTitles.length) pieces.push(`${pieces.length ? "and " : ""}${held.length === 1 && !pieces.length ? "it waits" : "they wait"} for ${kanbanTitles.map((t) => `"${t}"`).join(", ")} to be Completed on the Staff Kanban`);
     parts.push(`${held.length} held: ${pieces.join(" ")}`);
   }
   if (queued.length) parts.push(`${queued.length} queued (same area, ${LANE_WIDTH} at a time)`);
@@ -311,7 +349,7 @@ function buildOrderSummary({ fire, held, queued, notSent }) {
 function heldBlock(waitingFor, nowIso = new Date().toISOString()) {
   return {
     reason: DEPENDENCY_REASON,
-    note: `Waiting for: ${waitingFor.map((w) => w.title).join("; ")}. This ticket builds by itself once ${waitingFor.length === 1 ? "it has" : "they have"} reached Ready for Testing. Nothing to answer.`,
+    note: `Waiting for: ${waitingFor.map((w) => w.title).join("; ")}. This ticket builds by itself once ${waitingFor.length === 1 ? "it has" : "they have"} reached ${waitingFor.some((w) => isKanbanKey(w.id)) ? (waitingFor.every((w) => isKanbanKey(w.id)) ? "Completed on the Staff Kanban" : "Ready for Testing (a Staff Kanban ticket: Completed)") : "Ready for Testing"}. Nothing to answer.`,
     setBy: BUILD_ORDER_SETTER,
     setAt: nowIso,
   };
@@ -334,10 +372,17 @@ function builtOnBlock(landed) {
 
 // ── 5. A queued ticket: has its lane-mate settled? ──────────────────────────
 
+// A title short enough for a comment of two short lines.
+const clipped = (t, max = 40) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+
 // queued: the waiting card (with queuedAfter: {itemId, title, at})
 // pred:   the card it is queued after (null = deleted)
+// releaseFix: `queued` fixes the release that is closing (sweepBuildQueue asks
+//         fixesRelease). A patch ahead of it that is held for the next release
+//         waits for this release to merge, and this release waits for the fix,
+//         so the fix goes ahead however long either has waited.
 // → { release: false } or { release: true, why }
-function queueReleasePlan(queued, pred, nowMs = Date.now()) {
+function queueReleasePlan(queued, pred, nowMs = Date.now(), { releaseFix = false } = {}) {
   const q = queued && queued.queuedAfter;
   if (!q || !q.itemId) return { release: false };
   const title = (pred && pred.title) || q.title || "the ticket ahead of it";
@@ -345,6 +390,7 @@ function queueReleasePlan(queued, pred, nowMs = Date.now()) {
   const st = pred.status || "backlog";
   if (st === "archived") return { release: true, why: `"${title}" was archived` };
   if (st !== "backlog") return { release: true, why: `"${title}" has landed on the train` };
+  if (pred.patchReady && pred.buildAfterTrain && releaseFix) return { release: true, why: `"${clipped(title)}" is held for the next release, so this fix goes ahead` };
   if (pred.patchReady) return { release: false };
   if (pred.blocked && pred.blocked.reason) return { release: true, why: `"${title}" is blocked (${pred.blocked.reason}), so this one goes ahead` };
   const fire = pred.lastFire || {};
@@ -420,4 +466,5 @@ module.exports = {
   laneKeysOf, lanesOf, laneOrder,
   planBuildOrder, buildOrderSummary, heldBlock, landedDependencies, builtOnBlock,
   queueReleasePlan, dependencyWaitPlan, cycleBlock, toMillis,
+  isKanbanKey, kanbanDependency, readDependencies,
 };

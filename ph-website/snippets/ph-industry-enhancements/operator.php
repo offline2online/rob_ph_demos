@@ -41,15 +41,15 @@ const OPERATOR_LIVE          = true;
 const OPERATOR_SLUG          = 'run-your-own-rmn';
 const OPERATOR_PATH          = '/run-your-own-rmn/';
 const OPERATOR_TITLE         = 'Run Your Own RMN';
-const OPERATOR_DOC_TITLE     = 'Run Your Own Retail Media Network (RMN) - Personalisation Hub';
+const OPERATOR_DOC_TITLE     = 'Run Your Own Retail Media Network (RMN) | Personalisation Hub';
 /** The page's public address (canonical, og:url, JSON-LD, llms.txt and the twin). */
 const OPERATOR_URL           = 'https://personalisationhub.com/run-your-own-rmn/';
 const OPERATOR_SITE          = 'https://personalisationhub.com';
-const OPERATOR_META_DESC     = 'Run your own retail media network (RMN) on a white-label platform with real-time in-store personalisation. Estimate your earnings and take the tour.';
-const OPERATOR_OG_TITLE      = 'Run Your Own Retail Media Network (RMN)';
+const OPERATOR_META_DESC     = 'Run your own retail media network across venues you don\'t own, on a white label platform in your own AWS account. Estimate your earnings and take the tour.';
+const OPERATOR_OG_TITLE      = 'Run Your Own Retail Media Network (RMN) | Personalisation Hub';
 /** Used for og:image only when neither the home page nor SEOPress names a social image: the home hero, which shows content. */
 const OPERATOR_OG_FALLBACK   = 'https://personalisationhub.com/wp-content/uploads/2026/11/home-hero-bg.webp';
-const OPERATOR_LLMS_SUMMARY  = 'run your own retail media network on a white-label platform with real-time in-store personalisation, in your own AWS account; estimate your earnings with the calculator and take the interactive product tour.';
+const OPERATOR_LLMS_SUMMARY  = 'for people who want to start their own retail media network across venues they don\'t own: a white label retail media platform under your own brand with real-time in-store personalisation, in your own AWS account; estimate your earnings with the earnings estimator (benefits calculator) and take the interactive product tour. Beyond advertising income, personalised in-store offers are a bigger joint opportunity: incremental sales for the venues and the endemic brands that fund the offers.';
 /** The blocks' shortcodes: block => tag. */
 const OPERATOR_SHORTCODES    = array( 'calculator' => 'ph_operator_calculator', 'tour' => 'ph_operator_tour', 'faq' => 'ph_operator_faq', 'request' => 'ph_operator_request' );
 /** The page's empty Elementor mount containers, in page order: block => the container's CSS ID (operator_mount_blocks()). */
@@ -77,6 +77,8 @@ const OPERATOR_INCOME_SHARE   = 0.5;
 const OPERATOR_RETAILER_SHARE = 0.7;
 
 require_once __DIR__ . '/operator-content.php';
+/* The page's definition, "If you are a ..." pointers and main question with its steps (industry-faq.php 'run-your-own-rmn'). */
+require_once __DIR__ . '/industry-answers.php';
 
 /* ---------- Calculator (mirrors operator.js) ---------- */
 
@@ -175,6 +177,12 @@ function operator_page_id() {
 	return $found;
 }
 
+/** The page's modified time (ISO 8601, GMT), or '' when the page is not found. */
+function operator_modified_iso() {
+	$id = function_exists( 'get_post_modified_time' ) ? operator_page_id() : 0;
+	return $id ? (string) get_post_modified_time( 'c', true, $id ) : '';
+}
+
 /** True on the page itself (the queried object is the resolved page). False everywhere when there is no page. */
 function operator_is_page() {
 	if ( ! function_exists( 'is_page' ) || ! is_page() ) {
@@ -226,7 +234,7 @@ function operator_robots( array $robots ) {
 	return $robots;
 }
 
-/** The browser and SEOPress title on the page: "Run Your Own Retail Media Network (RMN) - Personalisation Hub". Other pages are untouched. */
+/** The browser and SEOPress title on the page: "How to Start a Retail Media Network | Personalisation Hub" (14 Dec 2026, target search "start a retail media network"). Other pages are untouched. */
 function operator_document_title( $title ) {
 	return operator_is_page() ? OPERATOR_DOC_TITLE : $title;
 }
@@ -370,15 +378,19 @@ function operator_og_image() {
 }
 
 /**
- * The page's head JSON-LD: one @graph of Organization, WebSite, WebPage, Service and BreadcrumbList. The FAQPage is printed by the FAQ
+ * The page's head JSON-LD: one @graph of Organization (the shared node's name, url, logo and sameAs, ind_org_node()), WebSite, WebPage, SoftwareApplication
+ * (ind_retail_software_node()), Service and BreadcrumbList. The FAQPage is printed by the FAQ
  * block itself ([ph_operator_faq], operator_faq_ld()), from the same list as the visible questions, so the two cannot drift.
+ * $modified: the page's modified time (ISO 8601, GMT), the WebPage dateModified and the same time as the "Last updated" line printed at
+ * the end of the page (industry-answers.php, 'updated_end'); omitted when ''.
  */
-function operator_graph() {
+function operator_graph( $modified = '' ) {
 	$site = OPERATOR_SITE;
 	return array(
 		'@context' => 'https://schema.org',
 		'@graph'   => array(
-			array( '@type' => 'Organization', '@id' => $site . '/#organization', 'name' => 'Personalisation Hub', 'url' => $site . '/' ),
+			// The shared Organization's identity (name, url, logo, sameAs); not its areaServed, which this page has never declared.
+			array_merge( array( '@type' => 'Organization', '@id' => $site . '/#organization', 'name' => 'Personalisation Hub', 'url' => $site . '/' ), array_intersect_key( ind_org_node(), array_flip( array( 'name', 'url', 'logo', 'sameAs' ) ) ) ),
 			array( '@type' => 'WebSite', '@id' => $site . '/#website', 'url' => $site . '/', 'name' => 'Personalisation Hub', 'inLanguage' => 'en-GB', 'publisher' => array( '@id' => $site . '/#organization' ) ),
 			array(
 				'@type'       => 'WebPage',
@@ -391,12 +403,14 @@ function operator_graph() {
 				'about'       => array( '@type' => 'Thing', 'name' => 'Retail media network' ),
 				'breadcrumb'  => array( '@id' => OPERATOR_URL . '#breadcrumb' ),
 				'mainEntity'  => array( '@id' => OPERATOR_URL . '#service' ),
-			),
+			) + ( '' !== (string) $modified ? array( 'dateModified' => (string) $modified ) : array() ),
+			// The page's SoftwareApplication: its definition, self-hosted, no trial offer (the page does not show the trial).
+			ind_retail_software_node( 'run-your-own-rmn' ),
 			array(
 				'@type'       => 'Service',
 				'@id'         => OPERATOR_URL . '#service',
 				'name'        => 'Run your own retail media network',
-				'serviceType' => 'White-label retail media network platform',
+				'serviceType' => 'White label retail media network platform',
 				'description' => OPERATOR_META_DESC,
 				'url'         => OPERATOR_URL,
 				'provider'    => array( '@id' => $site . '/#organization' ),
@@ -415,6 +429,9 @@ function operator_graph() {
 
 /** JSON for an inline script tag: no raw "</" or "&", so content can never end the tag. */
 function operator_json_ld( array $graph ) {
+	if ( isset( $graph['@graph'] ) && is_array( $graph['@graph'] ) ) {
+		$graph['@graph'] = array_values( array_filter( $graph['@graph'] ) ); // a node that could not be built (null) is left out.
+	}
 	$j = json_encode( $graph, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP );
 	return false === $j ? '' : $j;
 }
@@ -445,16 +462,16 @@ function operator_head_html( array $img, $live ) {
 	if ( $live ) {
 		$h .= '<link rel="alternate" type="text/markdown" href="' . $a( OPERATOR_URL . '?format=md' ) . '">' . "\n";
 	}
-	return $h . '<script type="application/ld+json">' . operator_json_ld( operator_graph() ) . '</script>' . "\n";
+	return $h . '<script type="application/ld+json">' . operator_json_ld( operator_graph( operator_modified_iso() ) ) . '</script>' . "\n";
 }
 
 /**
  * The markdown twin (?format=md), built from the lists in operator-content.php: the calculator and FAQ the blocks render, and the copy
  * the Elementor page carries (word for word from the build brief; tests/operator.test.php checks the brief holds every line).
  * The calculator is described by its inputs, outputs, the defaults' figures in both modes and the page's own "How it's calculated"
- * text; neither share constant is ever in it.
+ * text; neither share constant is ever in it. $updated: the page's modified date, printed as "Last updated: <date>" (ai-surface.php).
  */
-function operator_twin() {
+function operator_twin( $updated = '' ) {
 	$d     = operator_defaults();
 	$cards = function ( array $rows ) {
 		$md = '';
@@ -467,12 +484,10 @@ function operator_twin() {
 		. '**' . OPERATOR_SUBLINE . ".**\n\n" . OPERATOR_HERO_P . "\n\n## Key facts\n\n" . $cards( operator_why_items() )
 		. '- **Venues:** ' . OPERATOR_VENUES_P . ' For example: ' . strtolower( implode( ', ', OPERATOR_VENUE_TYPES ) ) . ".\n\n"
 		. "## Your head start in a changing industry\n\n" . implode( "\n\n", OPERATOR_HEAD_START ) . "\n\n"
-		. "## Three ways to run your own network\n\n" . OPERATOR_WAYS_INTRO . "\n\n" . $cards( operator_ways() ) . "\n## How it works\n\n";
-	foreach ( operator_steps() as $st ) {
-		$md .= $st[0] . '. **' . $st[1] . ':** ' . $st[2] . "\n";
-	}
+		. "## Three ways to run your own network\n\n" . OPERATOR_WAYS_INTRO . "\n\n" . $cards( operator_ways() );
 	$md .= "\n## Built to fix retail media's fragmentation\n\n" . implode( "\n\n", OPERATOR_STANDARDS_LEADS ) . "\n\n" . $cards( operator_standards() )
 		. "\n## Give independents a fighting chance\n\n" . implode( "\n\n", OPERATOR_INDEP_LEADS ) . "\n\n**" . OPERATOR_INDEP_BAND[0] . '** ' . OPERATOR_INDEP_BAND[1] . "\n\n" . $cards( operator_independents() )
+		. "\n## " . OPERATOR_JOINT[0] . "\n\n" . operator_line_md( OPERATOR_JOINT[1] ) . "\n\n" . operator_line_md( OPERATOR_JOINT[2] ) . "\n"
 		. "\n## Benefits calculator\n\nThe page's benefits calculator (\"What could it be worth to you?\") estimates what your network could earn. Choose \"" . OPERATOR_MODES['operator'] . '" or "' . OPERATOR_MODES['retailer'] . "\", change any input and the figures update.\n\nInputs (default in brackets):\n\n";
 	foreach ( operator_calc_fields() as $k => $f ) {
 		$v   = 'range' === $f['type'] ? $d[ $k ] . '%' : ( '' !== $f['prefix'] ? $f['prefix'] : '' ) . $d[ $k ];
@@ -485,13 +500,39 @@ function operator_twin() {
 			$md .= '- ' . $l . ': ' . $out[ $k ] . "\n";
 		}
 	}
-	$md .= "\nHow it's calculated: " . OPERATOR_HOW_CALC . "\n\nOn the page, a browser agent can run the calculator with the WebMCP tool `estimate_rmn_earnings` (its `audience` is \"operator\" or \"retailer\").\n\n## FAQ\n\n";
-	foreach ( operator_faq() as $qa ) {
+	$md .= "\nHow it's calculated: " . OPERATOR_HOW_CALC . "\n\n**" . OPERATOR_CALC_JOINT[0] . '** ' . OPERATOR_CALC_JOINT[1] . "\n\nOn the page, a browser agent can run the calculator with the WebMCP tool `estimate_rmn_earnings` (its `audience` is \"operator\" or \"retailer\").\n\n## FAQ\n\n";
+	$moved = operator_faq_moved() ? faq_entries_qa_md( operator_page_id() ) : null; // the question bank's entries once the page moved
+	foreach ( null === $moved ? operator_faq() : $moved as $qa ) {
 		$md .= '### ' . $qa[0] . "\n\n" . $qa[1] . "\n\n" . ( empty( $qa[2] ) ? '' : '[' . OPERATOR_FAQ_CTA[0] . '](' . OPERATOR_URL . OPERATOR_FAQ_CTA[1] . ")\n\n" );
 	}
 	$md .= "## Interactive product tour\n\n" . OPERATOR_TOUR_H . ': ' . OPERATOR_TOUR_P . ' Unlock it on the page (' . OPERATOR_URL . '#tour) with your full name, email, where you plan to operate, your background and your agreement to be contacted; our team will also follow up with more on the opportunity.' . "\n"
 		. "\n## " . OPERATOR_REQUEST_EB . "\n\n" . OPERATOR_REQUEST_H . ': ' . OPERATOR_REQUEST_P . ' To register your interest, use the form at the bottom of the page (' . OPERATOR_URL . '#request-info): your full name, email, where you plan to operate, the industry you want to run your network in (' . strtolower( implode( ', ', OPERATOR_VENUE_TYPES ) ) . ', or another you name), your background, anything you\'d like us to know (optional) and your agreement to be contacted.' . "\n";
-	return $md;
+	// The pointer line and "How do I start my own retail media network?" with its five steps, before "## Key facts", as the page shows them (the intro is OPERATOR_HERO_P).
+	$md = ind_twin_with_answers( $md, OPERATOR_SLUG );
+	return function_exists( __NAMESPACE__ . '\\ai_twin_with_updated' ) ? ai_twin_with_updated( $md, $updated ) : $md;
+}
+
+/** The page's modified date for its twin ("12 December 2026"), or '' when the page is not found. */
+function operator_updated_date() {
+	$id = operator_page_id();
+	return $id && function_exists( __NAMESPACE__ . '\\ai_post_modified_date' ) ? ai_post_modified_date( get_post( $id ) ) : '';
+}
+
+/**
+ * The page's earnings calculator as one line of llms.txt's "## Business model calculator" section, generated from the fields and
+ * outputs the calculator block renders (operator-content.php). It is not a calculators() entry: it has two modes and no workbook, so the
+ * calculate_business_model tool does not run it; browser agents run it on the page with estimate_rmn_earnings.
+ */
+function operator_calc_llms_line() {
+	$in = array();
+	foreach ( operator_calc_fields() as $f ) {
+		$in[] = lcfirst( $f['label'] );
+	}
+	$out = array();
+	foreach ( operator_calc_outputs( 'operator' ) as $l ) {
+		$out[] = lcfirst( $l );
+	}
+	return '- [Run Your Own RMN earnings calculator](' . OPERATOR_URL . '): Enter a few figures about a retail media network across venues (' . implode( ', ', $in ) . '), choose "' . OPERATOR_MODES['operator'] . '" or "' . OPERATOR_MODES['retailer'] . '", and get an instant estimate of what the network could earn. Outcome: ' . implode( ', ', $out ) . '. No workbook download; on the page, browser agents can run it with the WebMCP tool `estimate_rmn_earnings`.';
 }
 
 /** llms.txt: a "## Run your own RMN" section with the page's twin, only once the page is live. Placed before "## Pricing and trial". */
@@ -499,6 +540,12 @@ function operator_llms_filter( $text, $live ) {
 	$text = (string) $text;
 	if ( ! $live || false !== strpos( $text, '## Run your own RMN' ) ) {
 		return $text;
+	}
+	// The earnings calculator joins the "## Business model calculator" section (calculators.php, an earlier ph_llms_txt filter), after its last line.
+	$calc = strpos( $text, '## Business model calculator' );
+	$sup  = false === $calc ? false : strpos( $text, "\nSupported industries:", $calc );
+	if ( false !== $sup && false === strpos( $text, operator_calc_llms_line() ) ) {
+		$text = substr( $text, 0, $sup ) . operator_calc_llms_line() . "\n" . substr( $text, $sup );
 	}
 	$sec = "## Run your own RMN\n\n- [Run your own retail media network (RMN)](" . OPERATOR_URL . '?format=md): ' . OPERATOR_LLMS_SUMMARY . " On the page, browser agents can run its earnings calculator with the WebMCP tool estimate_rmn_earnings.\n\n";
 	$at  = strpos( $text, '## Pricing and trial' );
@@ -513,7 +560,7 @@ function operator_agent_page( $live ) {
 	if ( ! $live || ! operator_page_id() ) {
 		return null;
 	}
-	return array( 'title' => 'Run your own retail media network (RMN)', 'url' => OPERATOR_URL, 'summary' => ucfirst( OPERATOR_LLMS_SUMMARY ), 'md' => operator_twin() );
+	return array( 'title' => 'Run your own retail media network (RMN)', 'url' => OPERATOR_URL, 'summary' => ucfirst( OPERATOR_LLMS_SUMMARY ), 'md' => operator_twin( operator_updated_date() ) );
 }
 
 /** robots.txt: the page's path in the AI agents' allow group (ai-surface.php, ph_ai_robots_allow), only once live. */
@@ -712,6 +759,11 @@ function operator_enqueue() {
 	wp_add_inline_script( 'ph-operator-10063', 'window.PH_OPERATOR = ' . wp_json_encode( array( 'endpoint' => '/wp-json/ph-site/v1/operator-lead', 'tour' => OPERATOR_TOUR_PATH ) ) . ';', 'before' );
 }
 
+/** True when the Run Your Own RMN page moved its FAQ to the question bank's loop (faq-entries.php faq_moved()); false in the tests. */
+function operator_faq_moved() {
+	return function_exists( __NAMESPACE__ . '\\faq_moved' ) && function_exists( 'get_page_by_path' ) && operator_page_id() > 0 && faq_moved( operator_page_id() );
+}
+
 /* ---------- Mount containers ---------- */
 
 /** A block's HTML by name ('calculator', 'faq', 'tour', 'request'), or '' for any other name. */
@@ -719,8 +771,8 @@ function operator_block_html( $name ) {
 	if ( 'calculator' === $name ) {
 		return operator_calculator_html();
 	}
-	if ( 'faq' === $name ) {
-		return operator_faq_html();
+	if ( 'faq' === $name ) { // nothing once the page moved its FAQ to the question bank (faq-entries.php, ticket he4yefXIPcFldnVaUng7)
+		return operator_faq_moved() ? '' : operator_faq_html();
 	}
 	if ( 'request' === $name ) {
 		return operator_request_html();
@@ -790,6 +842,7 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_OPERATOR_TEST' ) ) {
 	add_action( 'wp_head', function () {
 		if ( operator_is_page() ) {
 			echo operator_head_html( operator_og_image(), operator_is_live() ); // phpcs:ignore WordPress.Security.EscapeOutput -- escaped in operator_head_html().
+			do_action( 'ph_org_ld_printed' ); // the shared Organization is on this page (PH Agent Endpoint's site-wide fallback stays quiet).
 		}
 	}, 1 );
 	foreach ( array( 'seopress_titles_desc', 'seopress_titles_canonical', 'seopress_social_og_title', 'seopress_social_og_desc', 'seopress_social_og_url', 'seopress_social_og_thumb', 'seopress_social_og_type', 'seopress_social_twitter_card_summary', 'seopress_social_twitter_card_title', 'seopress_social_twitter_card_desc', 'seopress_social_twitter_card_thumb' ) as $hook ) {
@@ -815,7 +868,7 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_OPERATOR_TEST' ) ) {
 		header( 'Link: <' . OPERATOR_URL . '>; rel="canonical"' );
 		header( 'X-Robots-Tag: noindex' );
 		header( 'Cache-Control: public, max-age=300' );
-		echo operator_twin(); // phpcs:ignore WordPress.Security.EscapeOutput -- plain-text markdown.
+		echo operator_twin( operator_updated_date() ); // phpcs:ignore WordPress.Security.EscapeOutput -- plain-text markdown.
 		exit;
 	}, -1 );
 	add_filter( 'pre_get_document_title', __NAMESPACE__ . '\\operator_document_title', 999 );

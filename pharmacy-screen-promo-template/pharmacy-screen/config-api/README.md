@@ -23,15 +23,19 @@ space without overlapping: the proxy serves `/api/settings/**` and
 config-api/
   index.js                    Cloud Functions (2nd gen) entry: pharmacyScreenConfigApi, Download MP4's
                               worker pharmacyScreenVideoWorker (a Cloud Tasks queue function) and
-                              pharmacyScreenTransactionOutbox (every 5 minutes: sales still to publish)
+                              pharmacyScreenTransactionOutbox (every 5 minutes: the last sales still to send)
   src/api.js                  routes + HTTP behaviour, framework-neutral
   src/http.js                 Node / Cloud Functions request adapter
   src/service.js              every read and write (transactions, publishing, audit)
   src/validate.js             input checks and normalising
-  src/transaction-api.js      publishing logged sales to the PH Transaction API (REQUIREMENTS.md item 44): the
-                              settings (write-only token, Test connection), the outbox in the tap's transaction,
-                              sending with retry and backoff, undo (never a RETURN; voids behind sendVoids)
+  src/promo-performance.js    the stored history of brand campaigns, enquiries and sales, read only (REQUIREMENTS.md
+                              item 47)
+  src/transaction-api.js      settling the sales still waiting for the PH Transaction API (items 44 and 47): the
+                              settings (write-only token, Test connection), sending with retry and backoff until the
+                              outbox is empty
   src/secret-store.js         the Transaction API token's envelope encryption (twin of ../ph-proxy/src/secret-store.js)
+  src/own-templates.js        the templates a location makes itself: layouts, checks, store scoping, their images
+  src/image.js                an uploaded image checked by its content and stripped of metadata (no dependency)
   src/publish.js              the public screen config, built by allow-list
   src/builtins.js             the two built-in templates (read-only, in code)
   src/video/                  Download MP4 (../../README.md → "Download MP4"):
@@ -40,6 +44,7 @@ config-api/
     clock.js                  the stepped clock the page runs under (timers, rAF, Date, CSS animations)
     format.js                 the Android 12 signage format: ffmpeg arguments, file name, 120 s cap
     worker.js                 a cloud worker's render step (@sparticuz/chromium, playwright-core, ffmpeg-static)
+                              (the Chromium package is an ES module: its default export is started)
   src/adapters/
     memory-store.js           in-memory store (tests, dev server)
     firestore-store.js        Firestore store under pharmacyScreen/
@@ -79,16 +84,17 @@ Firestore (`PS_FIRESTORE_ROOT`, default `pharmacyScreen`):
 
 | Path | What | Client access (rules) |
 | --- | --- | --- |
-| `pharmacyScreen/config/pharmacies/{id}` | `storeCode`, `name`, `device` (only when set: the PH device ID Download MP4 reads the store's data with; never published), `phFields` (only with a device: the values Personalisation Hub supplies, `name` / `storeCode` / `Suburb` / `State` / `Phone` / `StoreCode` / `logo`; while set, a save keeps the stored name and store code, drops a hand-set token of those names, and a logo upload gets 409 `managed-in-personalisation-hub`; taken only when the device is set or changed, dropped when it is cleared; `src/validate.js` `lockPhFields`; never published), `colours {primary, accent}`, `logo {path, url, contentType} \| null`, `content {<promotion id>: {...}}`, `detached {<promotion id>: [section ids]}` (only when a section is managed separately), `tokens {<token name>: text}` (only when a token is set by hand; names as `js/tokens.js` `isSettableToken`, never a template slot or `StoreName` / `CloseTime` / `OpenTime`, which are dropped; text up to 200 characters, 50 per pharmacy; blank values dropped) | none |
-| `pharmacyScreen/config/promotions/{id}` | `name`, `promoId`, `templateId`, `schedule {type: "annual", from, to}` (`"MM-DD"`, inclusive, every year; only for an annual schedule, none stored for No schedule), `master {...}` (the master template's content; only once saved) | none |
+| `pharmacyScreen/config/pharmacies/{id}` | `storeCode`, `name`, `businessType` (`dentist` \| `medical-centre`; none: a pharmacy; `src/business-types.js`), `details {address, suburb, state, phone, hours}` (what its previews and Download MP4 need besides the name, colours and logo; only the ones filled in; never published; `src/details.js`), `saved {<field>: {at, by: "hq" \| "store"}}` (when each of those fields was last changed and by which side; written by the service only, never published), `colours {primary, accent}`, `logo {path, url, contentType} \| null`, `content {<promotion id>: {...}}`, `detached {<promotion id>: [section ids]}` (only when a section is managed separately), `tokens {<token name>: text}` (only when a token is set by hand; names as `js/tokens.js` `isSettableToken`, never a template slot or `StoreName` / `CloseTime` / `OpenTime`, which are dropped; text up to 200 characters, 50 per pharmacy; blank values dropped) | none |
+| `pharmacyScreen/config/promotions/{id}` | `name`, `promoId`, `templateId`, `master {...}` (the master template's content; only once saved), `typeMasters {<business type>: {...}}` (the other business types' masters; only once saved) | none |
+| `pharmacyScreen/config/ownTemplates/{pharmacy id}` | the templates that location made itself: `templates [...]` in priority order, `media {…}`; only the first active one is published (`localPromo`) | none |
 | `pharmacyScreen/config/templates/{id}` | custom templates: `name`, `kind`, `basedOn`, `html`, `css`, `backgrounds {portrait, landscape}` | none |
-| `pharmacyScreen/config/services/{id}` | `label`, `icon`, `category`, `headline`, `accent`, `line1`, `line2`, `offeredBy [store codes]` | none |
+| `pharmacyScreen/config/services/{id}` | `businessType` (none: `pharmacy`), `label`, `icon`, `category`, `headline`, `accent`, `line1`, `line2`, `offeredBy [store codes]` | none |
 | `pharmacyScreen/config/brandCampaigns/{id}` | Promo Performance brand campaigns: `brand`, `campaign`, `thumbnailLabel`, `thumbnailHeadline`, `sortOrder`, `thumbnail {path, url, contentType, width, height} \| null` | none |
 | `pharmacyScreen/performance/taps/{id}` | one per enquiry or sale tap: `storeCode`, `promoKind` (`brandCampaign` \| `service` \| `brand`; `own` on taps from before item 38), `itemId` (`promoId` before item 38), `name` and `featuredIn [{id, name}]` (service or brand), `kind` (`enquiry` \| `sale`), `at`, `userId`, `day` (Sydney date), `group` (only on a tap that counts towards a promotion's records: `brandCampaigns` \| `salesPromos` \| `morning` \| `afternoon`; item 40) | none |
 | `pharmacyScreen/performance/counts/{storeCode}` | that store's tap counters, written with each tap: `total`, `days` (last 56 Sydney days), `today {day, stacks}` (the undo stacks, event ids newest last) `names` (each item's name, and a service's or brand's `featuredIn`, at its last tap), all keyed `"<prefix>:<itemId>"` (`brand:` brand campaign, `svc:` service, `pbrand:` brand, `own:` promotion-level history); plus `records` (per promotion: this day's and week's sales, best earlier day and week, when a record was last set and celebrated) and `streak {from, last}` (item 40) | none |
 | `pharmacyScreen/audit/entries/{id}` | one per write: `at`, `actorUid`, `actorEmail`, `action`, `entity`, `entityId`, `changedFields`, `before`, `after` (+ `promotionId`, `media`, `clonedFrom`, `fallbackTemplateId`, `promotionsFellBack` where relevant) | none |
 | `pharmacyScreen/published/screens/{storeCode}` | the published screen config (below) | public read |
-| `pharmacyScreen/video/jobs/{id}` | Download MP4 jobs: `status` (`queued`, `rendering`, `done`, `failed`), `progress`, `pharmacyId`, `promotionId`, `orientation`, `occasion`, `pageUrl`, `fileName`, `seconds`, `url`, `error`, `createdBy`, `createdAt`, `finishedAt` | none |
+| `pharmacyScreen/video/jobs/{id}` | Download MP4 jobs: `status` (`queued`, `rendering`, `done`, `failed`), `progress`, `pharmacyId`, `promotionId`, `orientation`, `pageUrl`, `fileName`, `seconds`, `url`, `error`, `createdBy`, `createdAt`, `finishedAt` | none |
 | `pharmacyScreen/video/locks/render` | the one-render-at-a-time lease: `jobId`, `until` (ms) | none |
 
 Every admin record also has `version`, `createdAt`, `createdBy`,
@@ -100,7 +106,8 @@ in any string, but does not fix its shape.
 **Master template** (`src/inherit.js`) — a promotion's `master` is the
 content every pharmacy uses for it by default. Its sections are `greeting`
 (`greeting`, `introTitle`, `introSub`, `introDur`), `slots`, `close`,
-`headlines`, `address` (`showAddress`), `occasions` and `footer`. A pharmacy
+`headlines`, `address` (`showAddress`), `beats` (a day template's copy and
+seconds) and `footer`. A pharmacy
 inherits each section unless `detached[<promotion id>]` lists it; then its own
 `content` for that section is used and later master changes no longer reach
 it. Fields in no section are always the pharmacy's. The published screen
@@ -123,36 +130,31 @@ to the built-in of that kind.
 promotion's (`promo=sale`): drawn by the screen (`../js/render.js` →
 `renderSale`) from each pharmacy's `content[<promotion id>].sale`, which the
 API checks (`src/validate.js` → `saleValue`: brands 1-6, value 1-99, a real
-`endDate`, seconds 1-60). It is reserved for that promotion: another
+`endDate`, seconds 1-60). It is reserved for that promotion and copies of it: another
 promotion can't use it (400), and the Sales Promos promotion can't be deleted
 or have its promo ID or template changed (409 `builtin-promotion`). It can't
 be cloned (400). `sale` is in no master section (`src/inherit.js`), so a
 pharmacy's own copy always wins over the master's.
 
-**Occasion templates** — six more built-ins, kind `occasion`, one per
-occasion: `builtin-occasion-christmas`, `-new-year`, `-australia-day`,
+**Day templates** — six more built-ins, kind `occasion`:
+`builtin-occasion-christmas`, `-new-years`, `-australia-day`,
 `-valentines-day`, `-easter`, `-anzac-day`. Each carries `occasion` (the
 part after `builtin-occasion-`), which the published config passes on so the
-screen draws that occasion (`../js/render.js` → `OCCASIONS`, the standalone
-designs in `../js/occasions.js`, the Christmas photo and fonts self-hosted in
-`../css/`; the built-ins carry no html, css or backgrounds). The seeded
-Seasonal promotion (`promo=occasions`) uses `builtin-occasion-christmas`;
-`builtin-occasion-fallback` is the Fallback (what plays whenever no season is
-on; the pharmacy's branded "Thank you"). The published screen config always
-names the Fallback as a Seasonal promotion's template (`src/publish.js`): the
-screen plays a pharmacy's running "Activate on display"
-(`content[<promotion id>].activation = {occasion, until: "YYYY-MM-DD"}`,
-published only when well formed, `cleanActivation` in `src/seasonal.js`), else
-the season whose dates hold the store's date (each season's `from` / `to`
-dates ride in the pharmacy content, `content.occasions.<season>`), else the
-Fallback. The old per-pharmacy Season pick (`content[<promotion id>].season`)
-is still stored but no longer published.
-They can't be cloned (400: there is no editable HTML version of an
-occasion). A pharmacy's content for an occasion promotion keeps every
-occasion's copy, `content.occasions.<occasion>.beats[]` (one per beat of the
+screen draws it (`../js/render.js` → `OCCASIONS`, the standalone designs in
+`../js/occasions.js`, the Christmas photo and fonts self-hosted in `../css/`;
+the built-ins carry no html, css or backgrounds). Each is reserved for the
+promotion whose promo ID is its `occasion` (`BUILTIN_PROMOTIONS` in
+`src/builtins.js`) and for copies made with `from` (they carry `basedOn`):
+another promotion can't use it (400), and those six
+promotions, like Sales Promos, can't be deleted or have their promo ID or
+template changed (409 `builtin-promotion`). Morning, Afternoon and Closed
+can't be deleted either (`PERMANENT_CODES`). `builtin-occasion-fallback` is the
+Fallback, what a screen shows when there is nothing to play: no promotion can
+use it. Its copy is published as `fallback` where the location's differs from
+the screen's default (`src/publish.js`). They can't be cloned (400: there is
+no editable HTML version). The content is `beats[]` (one per beat of the
 design, Christmas 2 and the others 3: `text`, plus `label` where the design
-has a label line). Copy saved earlier as `scenes[3]` (`title`, `sub`,
-`line1`, `line2`) is still read by the screen and the editor.
+has a label line).
 
 **Media** goes to the bucket `PS_MEDIA_BUCKET` (default
 `<project>-pharmacy-screen-media`) under `pharmacyScreen/media/logos/{pharmacyId}/…`
@@ -160,10 +162,10 @@ and `pharmacyScreen/media/backgrounds/{templateId}/{orientation}-…`, named by
 content hash. A replaced or deleted object is removed once no record points
 at it (a cloned template shares its source's backgrounds until one is
 replaced). Logos: PNG or WebP, up to 2 MB. Backgrounds: PNG, JPEG or WebP,
-up to 5 MB. Brand campaign thumbnails (`pharmacyScreen/media/brand-campaigns/{id}/…`):
-PNG, JPEG or WebP, exactly 330 × 400 px (read from the file's header), up to 2 MB (the editor crops and resizes any
-photo to a 330 × 400 JPEG before upload, so a real upload is ~50–100 KB); replaced, cleared or
-removed with the campaign, the old object is deleted. SVG is refused. The file's bytes must match its type.
+up to 5 MB. Brand campaign thumbnails uploaded
+before 28 Dec 2026 stay under `pharmacyScreen/media/brand-campaigns/{id}/…`. SVG is refused. The file's bytes must match its type.
+Images for a location's own templates are under `pharmacyScreen/media/own/{pharmacyId}/`: their type is read from the content,
+and only the parts of the file that draw the picture are stored (`src/image.js`).
 
 ### Published screen config
 
@@ -224,41 +226,48 @@ code.
 | --- | --- | --- |
 | GET | `/api/admin/me` | who you are |
 | GET, POST | `/api/admin/pharmacies` | list (without `content`) / create |
-| GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete |
-| PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content |
-| PUT | `/api/admin/pharmacies/{id}/promotions/{promotionId}/state` | store users (their own pharmacy; 403 for another) and HQ: `{active: true\|false}` marks one of the pharmacy's promotions Active or Inactive → the pharmacy record with `promotionStates[<promotionId>] = {active, since, by}` and its new `version`. No `If-Match`; the same state again is a no-op (no audit entry). Audit-logged with `promotionState: {before, after}`; not published to screens. A promotion created over the API carries `startsInactive: true` (Inactive until a pharmacy switches it on) |
-| PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove |
-| GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId}` |
+| GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete. A store user, at their own location (403 otherwise): read, and `PATCH` with `businessType` (with `confirmServices: true` after a 409 `services-in-use`) and `detached` only; its own settings and logo are the two rows below |
+| PUT | `/api/admin/pharmacies/{id}/details` | the fields its previews need: any of `name`, `address`, `suburb`, `state`, `phone`, `hours`, `primary`, `accent`; only the ones sent change, blank clears one, no version check (the last save wins) → the record. A store user: its own location only (403 otherwise) |
+| PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content. A store user: Morning's and Afternoon's only, at their own location (403 otherwise); with `PATCH …/{id}` `{detached}` they choose which of those two's sections are their own, and what is stored for other promotions stays |
+| PUT | `/api/admin/pharmacies/{id}/promotions/{promotionId}/state` | administrators only: `{active: true\|false}` marks one of the pharmacy's promotions Active or Inactive → the pharmacy record with `promotionStates[<promotionId>] = {active, since, by}` and its new `version`. No `If-Match`; the same state again is a no-op (no audit entry). Audit-logged with `promotionState: {before, after}`; not published to screens. A promotion created over the API carries `startsInactive: true` (Inactive until a pharmacy switches it on) |
+| GET, POST | `/api/admin/pharmacies/{id}/templates` | store users (their own pharmacy; 403 for another) and HQ: the templates that location made itself, with the layouts and limits / create `{name, design}` ([DATA-CONTRACT.md](../../docs/DATA-CONTRACT.md) → "A location's own templates") |
+| GET, PATCH, DELETE | `…/templates/{templateId}`; POST `…/duplicate` | store users (own pharmacy) and HQ: read / change / delete / copy one; `If-Match` with its version |
+| PUT | `…/templates/{templateId}/state` | store users (own pharmacy) and HQ: `{active: true\|false}`; 409 `template-incomplete` |
+| PUT | `/api/admin/pharmacies/{id}/template-order` | store users (own pharmacy) and HQ: `{order: [ids, highest priority first]}`, all of them; 409 `order-out-of-date` otherwise |
+| POST | `/api/admin/pharmacies/{id}/template-images` | store users (own pharmacy) and HQ: an image for such a template (raw PNG, JPEG or WebP body, at most 4 MB) → `201 {imageId, url, width, height}` |
+| PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove. A store user: its own location only |
+| GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId, master?}`, or `{name, promoId, from}` to start as a copy of promotion `from`: its design (one with HTML of its own is copied too), `master` and every business type's master (`service.js` → `copyOf`) |
 | GET, PATCH, PUT, DELETE | `/api/admin/promotions/{id}` | read / update / delete |
 | GET, POST | `/api/admin/templates` | list (built-ins first) / create a custom `{name, kind, html?, css?}` |
 | GET, PATCH, PUT, DELETE | `/api/admin/templates/{id}` | read / update / delete (custom only; delete falls back) |
-| POST | `/api/admin/templates/{id}/clone` | clone a built-in or custom `{name?}` (not an occasion template: 400) |
+| POST | `/api/admin/templates/{id}/clone` | clone a built-in or custom `{name?}` (not a day template: 400) |
 | PUT, DELETE | `/api/admin/templates/{id}/backgrounds/{portrait\|landscape}` | upload (raw image body) / remove |
+| GET | `/api/admin/business-types` | the business types `[{id, name, label, noun}]` (store users too; `src/business-types.js`, docs/DATA-CONTRACT.md → "Business types") |
 | GET, POST | `/api/admin/services` | list (store users too; each with its `sku`, item 42) / create (administrators; `sku` optional: `PHS-` and a short code, unique, else made from the label) |
 | GET, PATCH, PUT, DELETE | `/api/admin/services/{id}` | read / update (the `sku` never changes: a different one is refused, 400) / delete |
 | GET | `/api/admin/audit?limit=&entity=&entityId=` | newest first, up to 500 |
-| GET, POST | `/api/admin/brand-campaigns` | Promo Performance: list (by `sortOrder`, then brand; store users too) / create `{brand, campaign, thumbnailLabel?, thumbnailHeadline?, sku?, rrp?, category?, sortOrder?}` (no `sortOrder`: after the last one; `sku`, `rrp` and `category` as in REQUIREMENTS.md item 42, `src/sku.js`) |
-| GET, PATCH, PUT, DELETE | `/api/admin/brand-campaigns/{id}` | read (store users too) / update / remove (its tap history is kept; its thumbnail is deleted) |
-| PUT, DELETE | `/api/admin/brand-campaigns/{id}/thumbnail` | upload (raw 330 × 400 PNG, JPEG or WebP body) / clear |
-| POST | `/api/admin/promo-taps` | store users and HQ: log a tap `{storeCode, promoKind: "brandCampaign"\|"service"\|"brand", itemId, kind: "enquiry"\|"sale"}`, plus `name` and `featuredIn` (ids of the active promotions featuring it) for a service or brand, and `sku`, `rrp` and `category` for a pharmacy brand (a brand campaign's and a library service's are read on the server; the event keeps all three as at the tap, item 42) → `201 {event, counts, records, streak: {days}}`: the event also carries `group`, the promotion its sale counts towards for records (`brandCampaigns`, `salesPromos`, `morning` or `afternoon`; none for a service only another promotion features), and `records` lists what a sale newly set (REQUIREMENTS.md items 38 and 40; docs/DATA-CONTRACT.md → Promo Performance). Never against a promotion: `promoKind: "own"` is refused (400). `storeCode` may be left out by a store user with one store. 403 for another store, 404 for an unknown campaign or store code, 400 for a service or brand no promotion features, 409 past 300 services and brands per store |
-| POST | `/api/admin/promo-taps/undo` | `{storeCode, promoKind, itemId, kind}`: takes back the store's most recent tap of that `kind` for that item, today (Sydney) only → `{undone: {id, …} \| null, undoId, counts}`; the tap's event is kept (marked `undoneAt`) and an undo event `{kind: "undo", undoes}` is added (REQUIREMENTS.md item 43); nothing to undo is a no-op (`undone: null`) |
-| GET | `/api/admin/promo-totals?storeCode=<code>\|all` | enquiries and sales per item: `{storeCode, stores, timeZone, today, weekStart, rows: [{promoKind, itemId, name, detail?, featuredIn?, removed, today, week, toDate}], summary: {brandCampaign, service, brand, pharmacy, legacyPromotion}}`, each count `{enquiry, sale}`; `legacyPromotion` rows are the promotion-level counts from before item 38 (history only). Today and This week (from Monday) are Australia/Sydney days. HQ: one store or all; a store user: their own store(s) only. `&byStore=1` adds `byStore: [{storeCode, rows}]`, each store's own rows with any enquiry or sale to date (no admin page asks for it now: HQ's Brand Campaigns page read it until item 41, and its Results tab reads `promo-series`) |
-| GET | `/api/admin/promo-series?storeCode=<code>\|all&from=&to=&metric=sale\|enquiry` | the Results tabs (REQUIREMENTS.md items 39 and 41): per-day counts of `metric` per item for `from`…`to` (Sydney days, at most 28, default the last 14 to today) and the previous range of the same length: `{storeCode, stores, timeZone, today, metric, from, to, previousFrom, previousTo, keptFrom, days, previousDays, series: [{promoKind, itemId, name, detail?, featuredIn?, removed, current, previous, total, previousTotal, storeCount}], summary: {brandCampaign, service, brand, pharmacy: {current, previous}}}` (docs/DATA-CONTRACT.md → Promo Performance). Store scope as promo-totals (another store: 403); 400 for a bad day, metric or a range over 28 days |
-| GET | `/api/admin/promo-records?storeCode=<code>` | Your records on the Results tab (REQUIREMENTS.md item 40): `{storeCode, timeZone, today, weekStart, streak {days, from, loggedToday}, records [{group, name, today, week, bestDay, bestWeek, recordThisWeek}]}` for Brand campaigns, Sales Promos, Morning and Afternoon (sales only; a week is Monday to Sunday, Sydney). A store user only their own store. A tap's answer also carries `records` (what that sale newly set) and `streak {days}` |
-| GET | `/api/admin/promo-activity?storeCode=<code>\|all&from=&to=&event=&promo=&offset=&limit=` | HQ's Activity log (REQUIREMENTS.md item 43), administrators only: every tap and undo event, newest first, on Sydney days `from`…`to` (default the last 3 days, at most 92), filtered by `event` (`all`\|`sale`\|`enquiry`\|`undo`) and `promo` (`all`\|`brandCampaigns`\|`salesPromos`\|`morning`\|`afternoon`), paged (`limit` 1–200, default 25; `all=1` every row, for the Excel export) → `{total, truncated, rows: [{id, at, date, time, storeCode, pharmacy, event, undone?, undoes?, name, sku, category, promotion, group, loggedBy, publish?}], …}`; `publish` is a sale's (or an undo's) Transaction API status (item 44) |
-| GET | `/api/admin/settings/transaction-api` | The PH Transaction API settings (item 44), administrators only: `{baseUrl, baseUrlIsDefault, defaultBaseUrl, token: {set, last4?, setAt?, setBy?}, sendVoids, secretStore, pending, version, updatedAt}`. The token is never returned |
-| PUT | `/api/admin/settings/transaction-api` | `{baseUrl?, token?, sendVoids?}`: save the address (https, a host `PS_TRANSACTION_API_ALLOWED_HOSTS` allows), set or replace the token (envelope-encrypted; audit-logged with its last 4), switch voids on or off |
+| GET | `/api/admin/brand-campaigns`, `/api/admin/brand-campaigns/{id}` | logged history, store users too: the brand campaigns as last saved (by `sortOrder`, then brand) |
+| POST, PATCH, PUT, DELETE | `/api/admin/brand-campaigns…`, `…/{id}`, `…/{id}/thumbnail` | `410 retired`: brand campaigns are no longer managed here (REQUIREMENTS.md item 47) |
+| POST | `/api/admin/promo-taps`, `/api/admin/promo-taps/undo` | `410 retired`: enquiries and sales are no longer logged here (store users and HQ) |
+| GET | `/api/admin/promo-totals?storeCode=<code>\|all` | logged history: enquiries and sales per item: `{storeCode, stores, timeZone, today, weekStart, rows: [{promoKind, itemId, name, detail?, featuredIn?, removed, today, week, toDate}], summary: {brandCampaign, service, brand, pharmacy, legacyPromotion}}`, each count `{enquiry, sale}`; `legacyPromotion` rows are the promotion-level counts from before item 38 (history only). Today and This week (from Monday) are Australia/Sydney days. HQ: one store or all; a store user: their own store(s) only. `&byStore=1` adds `byStore: [{storeCode, rows}]`, each store's own rows with any enquiry or sale to date |
+| GET | `/api/admin/promo-series?storeCode=<code>\|all&from=&to=&metric=sale\|enquiry` | logged history: per-day counts of `metric` per item for `from`…`to` (Sydney days, at most 28, default the last 14 to today) and the previous range of the same length: `{storeCode, stores, timeZone, today, metric, from, to, previousFrom, previousTo, keptFrom, days, previousDays, series: [{promoKind, itemId, name, detail?, featuredIn?, removed, current, previous, total, previousTotal, storeCount}], summary: {brandCampaign, service, brand, pharmacy: {current, previous}}}` (docs/DATA-CONTRACT.md → Logged history). Store scope as promo-totals (another store: 403); 400 for a bad day, metric or a range over 28 days |
+| GET | `/api/admin/promo-records?storeCode=<code>` | logged history: records and streak: `{storeCode, timeZone, today, weekStart, streak {days, from, loggedToday}, records [{group, name, today, week, bestDay, bestWeek, recordThisWeek}]}` for Brand campaigns, Sales Promos, Morning and Afternoon (sales only; a week is Monday to Sunday, Sydney). A store user only their own store. |
+| GET | `/api/admin/promo-activity?storeCode=<code>\|all&from=&to=&event=&promo=&offset=&limit=` | logged history, administrators only: every tap and undo event, newest first, on Sydney days `from`…`to` (default the last 3 days, at most 92), filtered by `event` (`all`\|`sale`\|`enquiry`\|`undo`) and `promo` (`all`\|`brandCampaigns`\|`salesPromos`\|`morning`\|`afternoon`), paged (`limit` 1–200, default 25; `all=1` every row) → `{total, truncated, rows: [{id, at, date, time, storeCode, pharmacy, event, undone?, undoes?, name, sku, category, promotion, group, loggedBy, publish?}], …}`; `publish` is a sale's (or an undo's) Transaction API status (item 44) |
+| GET | `/api/admin/settings/transaction-api` | The PH Transaction API settings, administrators only, used while sales logged before 28 Dec 2026 still wait: `{baseUrl, baseUrlIsDefault, defaultBaseUrl, token: {set, last4?, setAt?, setBy?}, sendVoids, secretStore, pending, retired, version, updatedAt}`. The token is never returned |
+| PUT | `/api/admin/settings/transaction-api` | `{baseUrl?, token?, sendVoids?}`: save the address (https, a host `PS_TRANSACTION_API_ALLOWED_HOSTS` allows), set or replace the token (envelope-encrypted; audit-logged with its last 4), switch voids on or off. `410 retired` once nothing waits, as for the next two POSTs |
 | DELETE | `/api/admin/settings/transaction-api/token` | Remove the token (audit-logged) |
 | POST | `/api/admin/settings/transaction-api/test` | Test connection: the API's ping, then an empty batch with the token → `{ok, step, message}` |
 | POST | `/api/admin/settings/transaction-api/send-pending` | Send every sale still waiting now → `{sent, failed, pending, settings}` |
-| POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation, occasion?}` → `201 {id, status: "queued", …}`. `409 no-device` when the pharmacy has no screen device ID, `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
+| POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation}`, or `{pharmacyId, templateId, orientation}` for one of the location's own templates → `201 {id, status: "queued", …}`. `409 details-missing` when a field its previews need is empty (`details.missing` lists them), `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
 | GET | `/api/admin/videos/{id}` | `{id, status, progress, orientation, seconds, fileName, url, error}`: `url` (a download link that expires after an hour) once `done`, `error` (a plain message) once `failed` |
 
 Rules the API enforces:
 
 - **Store codes** are 2-32 letters, digits and hyphens, stored upper-case,
   and unique across pharmacies. **Promo IDs** are 1-40 lower-case letters,
-  digits and hyphens (used as `promo=<id>`), unique across promotions. Both
+  digits and hyphens (used as `promo=<id>`), unique across promotions, and
+  fixed once created (409 `promo-id-fixed`). `local-promo` is reserved (409
+  `reserved-promo-id`). Both
   checks run inside the write transaction, so two concurrent writes cannot
   both claim one.
 - **Optimistic concurrency**: send `If-Match: "<version>"` (or
@@ -272,11 +281,9 @@ Rules the API enforces:
   public screens.
 - Fields a request sends that an entity doesn't have are dropped. Media
   references are set only by the upload endpoints.
-- **Promo Performance** (`src/promo-performance.js`): brand campaigns are written by the admin role only and
-  read by store users; a store user may log, undo and read taps only for the store codes in their session
-  (`actor.stores`), whatever the request says. A tap is one transaction that checks the campaign or promotion
-  still exists, writes the event and updates the store's counter document, so a total is one read per store
-  and never a scan of every tap. Taps are not audit-logged (they are the data, not configuration).
+- **Logged history** (`src/promo-performance.js`) is read only: nothing creates, changes or deletes a brand campaign,
+  a tap or a counter. A store user reads only the store codes in their session (`actor.stores`), whatever the request
+  says. The one write left is a waiting sale's `publish` status, by the outbox drain (`src/transaction-api.js`).
 - Refused requests (401/403/4xx) write nothing and log nothing.
 
 ## Configuration
@@ -329,9 +336,12 @@ npm run test:emulator  # Firestore + Storage rules and the Firestore adapter, on
 `npm test` covers CRUD of every entity, 401/403 on every admin route,
 template-delete fallback, unique store codes and promo IDs (including
 concurrent creates), the public read returning no secret or admin fields,
-the audit log, versions, uploads and validation, and Promo Performance
-(`test/promo-performance.test.js`: brand campaigns, taps, undo, store scoping, totals across stores, Sydney
-day and week boundaries). `aws/test/` runs both suites against the DynamoDB store. `test:emulator` loads the
+the audit log, versions, uploads and validation, the logged history
+(`test/promo-performance.test.js`: writes refused, reads, store scoping, totals across stores, Sydney day and week
+boundaries), settling the outbox (`test/transaction-api.test.js`), a location's own templates and their images
+(`test/own-templates.test.js`), business types (`test/business-types.test.js`) and what a store user may change (`test/store-scope.test.js`). `test/legacy-writes.js` is the last release's
+writing code, kept only to give those tests real history. `aws/test/` runs the API, logged history,
+own templates, business types and store user suites against the DynamoDB store. `test:emulator` loads the
 real repo-root `firestore.rules` and `rules/storage.rules` and checks that no
 client (anonymous, signed in, or even with the admin claim) can write
 anything under `pharmacyScreen/`, that admin records and the audit log are

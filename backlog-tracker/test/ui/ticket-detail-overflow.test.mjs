@@ -159,6 +159,63 @@ try {
     } catch (err) { failed += 1; console.log(`FAIL  ${label}\n      ${String(err.message).split("\n").join("\n      ")}`); }
     await o.close();
   }
+  // ── Code blocks in a Staff Kanban ticket wrap, and copy in one click (KB-MOD-3, PH-334) ──
+  // A prompt pasted as a code block ran off the right of the ticket in one long line, under the Details column.
+  // Every line now wraps inside the panel with its line breaks kept, nothing scrolls sideways, and the block's Copy
+  // button copies exactly its text, in the description and in a comment, at phone and desktop widths.
+  const CODE_LINES = ["Paste this into Claude Code: " + "read the ticket, find the code, fix the cause and run the tests ".repeat(6), "", "  indented line kept", LONG_URL];
+  const CODE_TEXT = CODE_LINES.join("\n");
+  const preHtml = `<pre class="ql-syntax" spellcheck="false">${CODE_TEXT.replace(/&/g, "&amp;").replace(/</g, "&lt;")}\n</pre>`;
+  const codeTask = { ...KB.kanbanTasks[k0], description: `<p>Run this:</p>${preHtml}<p>Then check it.</p>`, descriptionText: CODE_TEXT };
+  for (const width of [390, 820, 1440]) {
+    const label = `staff kanban ticket code blocks wrap and copy @${width}px`;
+    const o = await harness.open({ seed: kanbanSeed({ user: { email: "editor@ph.example", role: "admin" }, extra: {
+      kanbanTasks: { [k0]: codeTask }, kanbanCards: { [k0]: cardOfTask({ ...codeTask, key: k0 }) },
+      [`kanbanTasks/${k0}/comments`]: { cc1: { author: "editor@ph.example", text: CODE_TEXT, html: preHtml, at: t(T0) } },
+    } }), width, height: 900, hash: "#staff-kanban" });
+    try {
+      const { page } = o;
+      await page.waitForSelector(`.kb-card[data-key="${k0}"]`, { timeout: 20000 });
+      await page.click(`.kb-card[data-key="${k0}"]`);
+      await until(() => page.evaluate(() => document.querySelectorAll("#task-form .kb-code pre").length >= 2), "the description's and the comment's code blocks");
+      const m = await page.evaluate(() => {
+        const vw = document.documentElement.clientWidth, side = document.querySelector("#kb-task-side");
+        const sr = side && side.getClientRects().length ? side.getBoundingClientRect() : null;
+        return [...document.querySelectorAll("#task-form .kb-code")].map((box) => {
+          const pre = box.querySelector("pre"), r = pre.getBoundingClientRect(), cs = getComputedStyle(pre), btn = box.querySelector("[data-copy-code]");
+          const br = btn && btn.getBoundingClientRect();
+          return { where: box.closest(".kb-comment") ? "comment" : "description", ws: cs.whiteSpace, wrap: cs.overflowWrap, sideways: pre.scrollWidth - pre.clientWidth,
+            pastViewport: Math.round(r.right - vw), underSide: sr && sr.left > r.left ? Math.round(r.right - sr.left) : -1, lines: pre.textContent.split("\n").length,
+            tall: r.height > 60, btn: !!btn && btn.tagName === "BUTTON" && /Copy/.test(btn.textContent), btnInCorner: !!br && br.right <= r.right + 1 && br.top >= r.top - 1 && br.top - r.top < 20 && r.right - br.right < 20 };
+        });
+      });
+      assert.equal(m.length, 2, "one code block in the description and one in the comment");
+      for (const b of m) {
+        assert.equal(b.ws, "pre-wrap", `${b.where}: white-space`);
+        assert.equal(b.wrap, "anywhere", `${b.where}: overflow-wrap`);
+        assert.ok(b.sideways <= 1, `${b.where}: the block scrolls sideways by ${b.sideways}px`);
+        assert.ok(b.pastViewport <= 0, `${b.where}: the block runs ${b.pastViewport}px past the viewport`);
+        assert.ok(b.underSide <= 0, `${b.where}: the block runs ${b.underSide}px under the Details column`);
+        assert.ok(b.lines >= CODE_LINES.length, `${b.where}: line breaks kept (${b.lines} lines)`);
+        assert.ok(b.tall, `${b.where}: the long lines wrap onto several rows`);
+        assert.ok(b.btn && b.btnInCorner, `${b.where}: a Copy button in the block's top right corner`);
+      }
+      const pageW = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      assert.ok(pageW <= 0, `the page scrolls sideways by ${pageW}px`);
+      // Copy: exactly the block's text, line breaks and the blank line kept, without Quill's own closing newline.
+      await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (s) => { window.__copied.push(s); } } }); });
+      for (const [i, where] of [[0, "description"], [1, "comment"]]) {
+        await page.evaluate((i) => document.querySelectorAll("#task-form .kb-code [data-copy-code]")[i].click(), i);
+        await until(() => page.evaluate((n) => window.__copied.length > n, i), `the ${where} block copied`);
+        assert.equal(await page.evaluate((i) => window.__copied[i], i), CODE_TEXT, `${where}: Copy copies the block's whole text`);
+      }
+      assert.match(await page.evaluate(() => document.querySelector("#task-form .kb-code [data-copy-code]").textContent), /Copied/, "the button says it copied");
+      assert.equal(await page.evaluate(() => document.querySelector("#task-backdrop").hidden), false, "copying leaves the ticket open");
+      if (o.problems.length) throw new Error(`the page reported problems:\n ${o.problems.join("\n ")}`);
+      console.log(`PASS  ${label}`);
+    } catch (err) { failed += 1; console.log(`FAIL  ${label}\n      ${String(err.message).split("\n").join("\n      ")}`); }
+    await o.close();
+  }
 } finally { await harness.close(); }
 if (failed) { console.log(`\n${failed} failed`); process.exit(1); }
-console.log(`\nticket detail, and the tickets on both boards, never scroll sideways at ${WIDTHS.join(", ")} px`);
+console.log(`\nticket detail, and the tickets on both boards, never scroll sideways at ${WIDTHS.join(", ")} px; Staff Kanban code blocks wrap and copy`);

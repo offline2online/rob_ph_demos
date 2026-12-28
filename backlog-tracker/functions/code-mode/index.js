@@ -41,7 +41,7 @@ const SCRIPT_TOOLS = [
     returns: "ItemSummary & { desc: string; previewUrl: string | null; testVersion: string | null; lastFailureReason: { category: string | null; summary: string | null; text: string; at: string | null } | null; train: { deployBranch: string | null; deployCommit: string | null; mergeCommit: string | null; prNumber: number | null; deployConclusion: string | null; deployRuns: Array<{ workflow: string | null; dispatchedAt: string | null; conclusion: string | null }> | null }; notes: Array<{ author: string; text: string; at: string | null }> }",
     note: "One ticket in full, with every comment (notes)." },
   { name: "get_pipeline_health", args: "{ projectId?: string }",
-    returns: "{ generatedAt: string; trains: Array<{ projectId: string; project: string; state: string; line: string; waitingOn: string | null; stuckReason: string | null; ageHours: number; overdue: boolean; onTrain: number }>; needsAttention: Array<{ kind: string; id: string; projectId: string; project: string; title: string; line: string; waitingOn: string | null; since: string | null; ageHours: number; overdue: boolean; nextAction: string | null }>; truncated?: boolean }",
+    returns: "{ generatedAt: string; trains: Array<{ projectId: string; project: string; state: string; line: string; waitingOn: string | null; stuckReason: string | null; ageHours: number; overdue: boolean; onTrain: number }>; needsAttention: Array<{ kind: string; id: string; projectId: string; project: string; title: string; line: string; waitingOn: string | null; since: string | null; ageHours: number; overdue: boolean; nextAction: string | null }>; reworkLast7Days: { byCause: Array<{ cause: string | null; sendBacks: number; hours: number }>; total: { sendBacks: number; hours: number } }; truncated?: boolean }",
     note: "Each project's train in one line, and everything waiting on a person." },
   // Project documents: list or search them, then read one a section at a time
   { name: "list_project_documents", args: "{ projectId: string; query?: string /* 2-200 characters */; offset?: number }",
@@ -65,6 +65,11 @@ const SCRIPT_TOOLS = [
   { name: "get_lead", args: "{ leadId?: string; company?: string }",
     returns: "the list_leads entry plus { createdAt: string | null; history: Array<{ at: string; by: string; kind: string; text: string }>; research: object | null }",
     note: "By leadId, or by company name." },
+  // AWS ACE opportunities (the synced copy of AWS Partner Central; kept short, the description has a size cap)
+  { name: "list_ace_opportunities", args: "{ stage?: string; reviewStatus?: string; customer?: string; q?: string; refresh?: boolean; limit?: number; offset?: number }",
+    returns: "{ lastSyncedAt: string | null; syncError: string | null; total: number; nextOffset?: number; opportunities: Array<{ id: string; title: string; customer: string; stage: string; [more: string]: unknown }> }" },
+  { name: "get_ace_opportunity", args: "{ opportunityId?: string; customer?: string; refresh?: boolean }",
+    returns: "{ lastSyncedAt: string | null; opportunity: object }" },
   // Staff Kanban and releases
   { name: "kanban_list_people", args: "{}",
     returns: "{ people: Array<{ email: string; name: string; fullName: string | null }>; releases: Array<{ id: string; name: string; version: string | null; live: boolean; date: string | null }>; sprints: Array<{ id: string; name: string; start: string | null; end: string | null }>; projects: Array<{ id: string; name: string }>; currentRelease: string | null; statuses: string[]; resolutions: string[] }",

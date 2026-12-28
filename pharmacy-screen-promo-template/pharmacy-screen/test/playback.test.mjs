@@ -1,4 +1,4 @@
-// Playing once (the player, unless loop=1): the Seasonal beats' timings end with the last beat on screen.
+// Playing once (the player, unless loop=1): the day templates' beats' timings end with the last beat on screen.
 // The player's own behaviour (scenes held, restarts, loop=1) is tested in Chromium: test/ui/playback.test.mjs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -166,23 +166,36 @@ export function ticketFromSub(sub) {
   return { key: k ? keyOf(+k[1]) : "", raw };
 }
 
-// Hours to "1d 4h" (1d = 8h), rounded to the half hour.
+// Durations are stored as hours (a number), kept to the minute: 10m is 1/6.
+// Whole minutes in an hours value (10m stored as 1/6 → 10).
+export const toMins = (h) => Math.round(+h * 60);
+// Hours to "10m", "3h", "1h 30m", "12h 30m"; 0 → "0h". Days are not shown.
 export function fmtH(h) {
   if (h == null || h === "" || isNaN(h)) return "—";
-  h = Math.round(+h * 2) / 2;
-  if (h === 0) return "0h";
-  const d = Math.floor(h / 8), r = +(h - d * 8).toFixed(1);
-  return [d ? `${d}d` : "", r ? `${r}h` : ""].filter(Boolean).join(" ");
+  const m = toMins(h);
+  if (m === 0) return "0h";
+  const sign = m < 0 ? "-" : "", a = Math.abs(m), hh = Math.floor(a / 60), mm = a % 60;
+  return sign + [hh ? `${hh}h` : "", mm ? `${mm}m` : ""].filter(Boolean).join(" ");
 }
-// "1d 4h", "6h", "30m", "1.5" (hours) → hours; "" → null; nonsense → NaN.
-export function parseDur(str) {
+const DUR_UNIT = { d: 8, day: 8, days: 8, h: 1, hr: 1, hrs: 1, hour: 1, hours: 1, m: 1 / 60, min: 1 / 60, mins: 1 / 60, minute: 1 / 60, minutes: 1 / 60 };
+// "1d 4h", "6h", "10m", "45 min", "1h 30m", "1.5h", "1.5" (hours) → hours, to the
+// minute (1d = 8h); "" → null; nonsense → NaN. unit "m" reads a bare number as
+// minutes (the ticket panel's unit switch); a unit typed in the text always wins.
+export function parseDur(str, unit) {
   const s = String(str == null ? "" : str).trim().toLowerCase();
   if (!s) return null;
-  if (/^\d+(\.\d+)?$/.test(s)) return +s;
+  if (/^\d+(\.\d+)?$/.test(s) || /^\.\d+$/.test(s)) return unit === "m" ? Math.round(+s) / 60 : Math.round(+s * 60) / 60;
   let total = 0, matched = false;
-  const rest = s.replace(/(\d+(?:\.\d+)?)\s*([dhm])(?![a-z])/g, (_, n, u) => { matched = true; total += +n * (u === "d" ? 8 : u === "h" ? 1 : 1 / 60); return ""; });
-  if (!matched || rest.replace(/[\s,]/g, "")) return NaN;
-  return Math.round(total * 100) / 100;
+  const rest = s.replace(/(\d+(?:\.\d+)?|\.\d+)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m)(?![a-z])/g, (_, n, u) => { matched = true; total += +n * DUR_UNIT[u]; return ""; });
+  if (!matched || rest.replace(/[\s,]|\band\b/g, "")) return NaN;
+  return Math.round(total * 60) / 60;
+}
+// Hours as a bare number in the panel's unit: "m" → whole minutes ("20"),
+// "h" → hours to 2 places ("0.33", "1.5", "3").
+export function fmtUnit(h, unit) {
+  if (h == null || h === "" || isNaN(h)) return "";
+  const m = toMins(h);
+  return unit === "m" ? String(m) : String(+(m / 60).toFixed(2));
 }
 
 export const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -413,10 +426,22 @@ export function activityMoves(activity) {
   }
   return out;
 }
-// tasks: the board's cards ({ key, title, type, status, resolution, assignee, closedAt });
+// Handed over for testing: the testing hand-off (statusChange) reassigns a ticket to its tester and
+// keeps the developer in previousAssignee. Such a ticket is still that developer's work, so their
+// summary keeps it while it is in Ready for Testing, Approved, or was completed in the window. It is
+// counted apart ("handed"), never in the columns: those say what the person holds now, so no ticket
+// is counted on two people's cards.
+const STAFF_HANDED = ["ready-for-testing", "approved"];
+function staffHandedOver(tasks, who, recentClosed) {
+  return (tasks || []).filter((t) => t && t.previousAssignee && canonicalEmail(t.previousAssignee) === who && canonicalEmail(t.assignee || "") !== who
+    && (STAFF_HANDED.includes(t.status) || (recentClosed(t) && res(t) !== "withdrawn")));
+}
+// tasks: the board's cards ({ key, title, type, status, resolution, assignee, previousAssignee, closedAt });
 // person: a member's email; activity: { key: [{ at, text }] } for the tickets read so far.
 // Returns { total, counts: { tasks: {column: n}, epics: {column: n} }, completed: { tasks, epics },
-//   moves (every one in the window, newest first), pending (tickets not read yet) }.
+//   handed: { total, testing, approved, completed } (tickets this person handed over for testing, now with someone else),
+//   moves (every one in the window, newest first; one on a handed-over ticket carries heldBy, who has it now),
+//   pending (tickets not read yet) }.
 export function staffSummary(tasks, person, { activity = {}, now = Date.now(), recentDays = STAFF_RECENT_DAYS } = {}) {
   const nowMs = typeof now === "number" ? now : new Date(now).getTime();
   const since = nowMs - recentDays * DAY_MS;
@@ -432,24 +457,29 @@ export function staffSummary(tasks, person, { activity = {}, now = Date.now(), r
     if (t.status in counts[side]) counts[side][t.status]++;
     else if (recentClosed(t) && res(t) !== "withdrawn") completed[side]++;
   }
-  // The tickets the card reads the log of: every open one, and those closed in the window.
-  const relevant = mine.filter((t) => t.status !== "done" || recentClosed(t));
+  const handedOver = staffHandedOver(tasks, who, recentClosed);
+  const handed = { total: handedOver.length, testing: 0, approved: 0, completed: 0 };
+  for (const t of handedOver) handed[t.status === "ready-for-testing" ? "testing" : t.status === "approved" ? "approved" : "completed"]++;
+  // The tickets the card reads the log of: every open one, those closed in the window, and those handed over for testing.
+  const relevant = mine.filter((t) => t.status !== "done" || recentClosed(t)).concat(handedOver);
   const moves = [];
   let pending = 0;
   for (const t of relevant) {
     const log = activity[t.key];
     if (!log) { pending++; continue; }
-    for (const m of activityMoves(log)) if (m.ms >= since && m.ms <= nowMs + 60000) moves.push({ key: t.key, title: t.title || "", type: t.type || "task", ...m, at: new Date(m.ms).toISOString() });
+    const heldBy = canonicalEmail(t.assignee || "") === who ? {} : { heldBy: t.assignee || "" };
+    for (const m of activityMoves(log)) if (m.ms >= since && m.ms <= nowMs + 60000) moves.push({ key: t.key, title: t.title || "", type: t.type || "task", ...heldBy, ...m, at: new Date(m.ms).toISOString() });
   }
   moves.sort((a, b) => b.ms - a.ms || keyNumber(b.key) - keyNumber(a.key));
-  return { total: mine.length, counts, completed, moves, pending };
+  return { total: mine.length, counts, completed, handed, moves, pending };
 }
 // The keys a staff summary needs the activity log of (see staffSummary).
 export function staffSummaryKeys(tasks, person, { now = Date.now(), recentDays = STAFF_RECENT_DAYS } = {}) {
   const nowMs = typeof now === "number" ? now : new Date(now).getTime();
   const since = nowMs - recentDays * DAY_MS, who = canonicalEmail(person);
+  const recentClosed = (t) => t.status === "done" && !!t.closedAt && new Date(t.closedAt).getTime() >= since;
   return (tasks || []).filter((t) => t && t.assignee && canonicalEmail(t.assignee) === who
-    && (t.status !== "done" || (t.closedAt && new Date(t.closedAt).getTime() >= since))).map((t) => t.key);
+    && (t.status !== "done" || recentClosed(t))).concat(staffHandedOver(tasks, who, recentClosed)).map((t) => t.key);
 }
 
 // ── Spoken names → @mentions (KB-VOICE-1) ────────────────────────────────
@@ -859,7 +889,7 @@ export function agentDraft(raw, ctx = {}) {
   const est = low.match(/\b(\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|half|couple)\s*(?:of\s*)?(?:an?\s*)?(hours?|hrs?|days?|minutes?|mins?)\b/);
   if (est && /(take|estimate|about|around|roughly|should be|needs?|maybe|probably|half)/.test(low.slice(Math.max(0, est.index - 30), est.index + est[0].length))) {
     const n = NUM[est[1]] != null ? NUM[est[1]] : +est[1];
-    out.estimate = /^d/.test(est[2]) ? n * 8 : /^m/.test(est[2]) ? Math.round((n / 60) * 4) / 4 : n;
+    out.estimate = /^d/.test(est[2]) ? n * 8 : /^m/.test(est[2]) ? Math.round(n) / 60 : Math.round(n * 60) / 60;
   }
   // release: named ("PH 4.13", "4.13") or "this / next release"
   const named = releases.find((r) => [r.version, r.name].filter(Boolean).some((v) => {
@@ -1041,8 +1071,8 @@ export function cleanTaskFields(input, { partial = false, existingCriteria = [] 
   if ("due" in input) { const s = String(input.due || ""); if (s && !/^\d{4}-\d{2}-\d{2}$/.test(s)) errors.push("due must be YYYY-MM-DD"); else v.due = s; }
   for (const k of ["estimate", "logged"]) if (k in input) {
     const raw = input[k];
-    const n = raw === "" || raw == null ? null : typeof raw === "number" ? raw : parseDur(raw);
-    if (Number.isNaN(n) || (n != null && (n < 0 || n > 100000))) errors.push(`${k} must be hours or a duration like 1d 4h`);
+    const n = raw === "" || raw == null ? null : typeof raw === "number" ? (Number.isFinite(raw) ? Math.round(raw * 60) / 60 : NaN) : parseDur(raw);
+    if (Number.isNaN(n) || (n != null && (n < 0 || n > 100000))) errors.push(`${k} must be hours or a duration like 10m, 1h 30m or 1d 4h`);
     else v[k] = k === "logged" ? n || 0 : n;
   }
   if ("labels" in input) {
@@ -1051,7 +1081,9 @@ export function cleanTaskFields(input, { partial = false, existingCriteria = [] 
   }
   if ("links" in input) {
     const l = Array.isArray(input.links) ? input.links : [];
-    v.links = l.filter((x) => x && LINK_TYPES.includes(x.type) && keyNumber(x.key) != null).map((x) => ({ type: x.type, key: String(x.key).toUpperCase() }))
+    // A PH key, or (blocks / is blocked by only) an Agent Board ticket id, kept as typed (ticket yrjTyVBTfy09asCsoxqN).
+    v.links = l.filter((x) => x && LINK_TYPES.includes(x.type) && (keyNumber(x.key) != null || (CROSS_LINK_TYPES.includes(x.type) && isAgentId(x.key))))
+      .map((x) => ({ type: x.type, key: isAgentId(x.key) ? String(x.key).trim() : String(x.key).toUpperCase() }))
       .filter((x, i, all) => all.findIndex((y) => linkId(y) === linkId(x)) === i).slice(0, 50);
   }
   if ("acceptanceCriteria" in input) {
@@ -1179,6 +1211,96 @@ export function agentBuilt(item) {
   if (AGENT_BUILT.includes(item.status)) return stamped;
   return item.status === "archived" && !!(item.mergeCommit || item.deployCommit);
 }
+// ── Cross-board dependencies (ticket yrjTyVBTfy09asCsoxqN) ─────────────────
+// A Staff Kanban "is blocked by" / "blocks" link may name an Agent Board ticket
+// (its 20-character id) as well as a PH key, and an Agent Board ticket's
+// dependsOnItemIds may name a PH key. Both sides carry the link: "PH-3 is
+// blocked by X" is {is blocked by, X} on PH-3 and "PH-3" in X.kanbanBlocks;
+// "X waits for PH-3" is "PH-3" in X.dependsOnItemIds and {blocks, X} on PH-3
+// (the server mirrors the agent side: functions/kanban-deps.js).
+// A ticket with an open blocker is locked: it can't move past Ready for Dev
+// (it may still be withdrawn). The server keeps kanbanLocks/{key} — who it
+// waits on and who it blocks, with each one's board, title and column — for
+// every member to read, since Agent Board tickets are their owners' own.
+export const AGENT_ID_RE = /^[A-Za-z0-9]{20}$/;
+export const isAgentId = (s) => typeof s === "string" && AGENT_ID_RE.test(s.trim()) && keyNumber(s) == null;
+export const CROSS_LINK_TYPES = ["blocks", "is blocked by"];
+export const LOCKED_COLUMNS = ["in-progress", "ready-for-testing", "approved", "done"];
+export const KANBAN_LOCKS = "kanbanLocks";
+export const LOCK_REASON_MAX = 300;
+// One side of a dependency, as kanbanLocks, kanban_get_task and get_backlog_item
+// show it. board "kanban": item is the kanbanTasks doc; "agent": the
+// backlogItems doc; null when the ticket no longer exists.
+// Delivered: an Agent Board ticket Merged to Main (Live) (or archived after
+// merging), a Staff Kanban ticket Completed. Closed (no longer blocks): delivered,
+// or one that will never deliver — withdrawn, deleted, archived unmerged.
+export function dependencyRef(board, key, item) {
+  const ref = { board, key: String(key), title: null, status: null, column: "Removed", delivered: false, closed: true, gone: true, withdrawn: false };
+  if (!item) return ref;
+  const status = item.status || "backlog";
+  if (board === "agent") {
+    const delivered = status === "published-live" || (status === "archived" && !!item.mergeCommit);
+    return Object.assign(ref, { title: String(item.title || key).slice(0, 200), status, column: AGENT_STATUS_LABEL[status] || status, delivered, closed: delivered || status === "archived", gone: false, projectId: item.projectId || null });
+  }
+  const withdrawn = status === "done" && item.resolution === "withdrawn";
+  const delivered = status === "done" && !withdrawn;
+  return Object.assign(ref, { title: String(item.title || key).slice(0, 200), status, column: statusLabel(status, status === "done" ? item.resolution || "completed" : null), delivered, closed: status === "done", gone: false, withdrawn, assignee: item.assignee || "" });
+}
+export const boardOfKey = (k) => (isAgentId(k) ? "agent" : "kanban");
+export const BOARD_LABEL = { kanban: "Staff Kanban", agent: "Agent Board" };
+// The links that are dependencies: [{ dir: "waits" | "blocks", key, board }].
+export function dependencyLinks(links) {
+  const out = [];
+  for (const l of Array.isArray(links) ? links : []) {
+    if (!l || !CROSS_LINK_TYPES.includes(l.type) || typeof l.key !== "string") continue;
+    const dir = l.type === "is blocked by" ? "waits" : "blocks";
+    if (!out.some((x) => x.dir === dir && x.key === l.key)) out.push({ dir, key: l.key, board: boardOfKey(l.key) });
+  }
+  return out;
+}
+// An admin's unlock: { by, at, reason, blockers: [keys open when granted] }.
+export function cleanLockOverride(v) {
+  if (!v || typeof v !== "object") return null;
+  const reason = String(v.reason == null ? "" : v.reason).replace(/\s+/g, " ").trim().slice(0, LOCK_REASON_MAX);
+  if (!reason) return null;
+  const blockers = (Array.isArray(v.blockers) ? v.blockers : []).filter((k) => typeof k === "string" && k).slice(0, 50);
+  return { by: String(v.by || ""), at: String(v.at || ""), reason, blockers };
+}
+// waiting: dependencyRef rows for the ticket's blockers; override as above.
+// → { locked, open: [rows still open], overridden }. An override covers the
+// blockers that were open when it was granted; a new blocker locks again.
+export function lockOf(waiting, override) {
+  const open = (waiting || []).filter((r) => r && !r.closed);
+  const ov = cleanLockOverride(override);
+  const overridden = !!ov && open.length > 0 && open.every((r) => ov.blockers.includes(r.key));
+  return { locked: open.length > 0 && !overridden, open, overridden };
+}
+// One blocker in words: "D6vf… (Agent Board: PH Website MCP, Backlog)".
+export const dependencyText = (r) => `${r.key} (${BOARD_LABEL[r.board] || r.board}: ${r.title || r.key}, ${r.column})`;
+// A move the lock refuses → the reason, else null. lock: a kanbanLocks doc or
+// lockOf() result ({ locked, open|waitingOn }).
+export function moveRefusal(task, status, resolution, lock) {
+  if (!task || !lock || !lock.locked) return null;
+  if (!LOCKED_COLUMNS.includes(status) || status === task.status) return null;
+  if (status === "done" && resolution === "withdrawn") return null;
+  const open = (lock.open || (lock.waitingOn || []).filter((r) => !r.closed));
+  return `${task.key} is locked until its blocker${open.length === 1 ? " is" : "s are"} delivered: waiting on ${open.map(dependencyText).join("; ") || "another ticket"}. It can stay in Backlog or Ready for Dev, or be withdrawn.`;
+}
+// kanbanLocks/{key} as the server stores it. waiting / blocks: dependencyRef rows.
+export function lockDoc(key, waiting, blocks, override) {
+  const l = lockOf(waiting, override);
+  const strip = (r) => ({ board: r.board, key: r.key, title: r.title, column: r.column, status: r.status, delivered: r.delivered, closed: r.closed, gone: r.gone, withdrawn: !!r.withdrawn });
+  return { key, locked: l.locked, overridden: l.overridden, waitingOn: (waiting || []).map(strip), blocks: (blocks || []).map(strip), override: cleanLockOverride(override) };
+}
+// The note an assignee gets when the lock lifts by itself.
+export function unlockedText(key, waiting) {
+  const rows = waiting || [];
+  const anyWithdrawn = rows.some((r) => !r.delivered && r.closed);
+  const agent = rows.some((r) => r.board === "agent" && r.delivered);
+  if (anyWithdrawn && !rows.some((r) => r.delivered)) return `${key} is unlocked: its blocker was withdrawn or removed, not delivered`;
+  return `${key} is ready to start: its blocker ${rows.length > 1 ? "tickets are" : "is"} ${agent ? "live" : "done"}`;
+}
+
 // The agent tickets that still exist → { total, done }.
 export function agentRollup(items) {
   const live = (items || []).filter(Boolean);
@@ -1323,4 +1445,108 @@ export async function externaliseInlineImages(html, upload) {
 export function dataUriParts(uri) {
   const m = /^data:([^;,]+);base64,([\s\S]*)$/.exec(String(uri || ""));
   return m ? { contentType: m[1], base64: m[2].replace(/\s+/g, "") } : null;
+}
+
+// ── Approval tickets (uTgCKSNOnAJTZsgMSCex, 14 Dec 2026) ───────────────────
+// A Staff Kanban ticket that asks a person to approve content (the weekly
+// blog, LinkedIn and video approvals) shows one Approve button and a Request
+// changes link instead of asking for each tick box. It is an approval ticket
+// when it carries the label approval, or (tickets filed before the label)
+// its title starts with "Approve".
+// (A pattern, not a quoted word: the icon-font check reads every quoted icon-like word as an icon.)
+export const APPROVAL_LABEL_RE = /^\s*approval\s*$/i;
+export function isApprovalTicket(t) {
+  if (!t) return false;
+  const labels = Array.isArray(t.labels) ? t.labels : [];
+  if (labels.some((l) => APPROVAL_LABEL_RE.test(String(l || "")))) return true;
+  return /^\s*approve\b/i.test(String(t.title || ""));
+}
+// The criteria Approve ticks: those that are approvals ("Video approved"). A
+// criterion that is a later step ("Posted on LinkedIn after the blog post is
+// live") is left for whoever does it. A ticket whose criteria name no approval
+// at all treats every criterion as one.
+const APPROVAL_CRITERION_RE = /\bapprov/i;
+export function approvalCriteria(list) {
+  const l = Array.isArray(list) ? list : [];
+  const named = l.filter((c) => c && APPROVAL_CRITERION_RE.test(String(c.text || "")));
+  return named.length ? named : l.filter(Boolean);
+}
+// What pressing Approve does to a ticket's criteria:
+// → { tick: [ids to tick], approved: bool (every approval criterion is done
+//   already), completes: bool (no criterion left open afterwards, so the ticket
+//   is Completed, which releases the Agent Board tickets waiting on it),
+//   remaining: [texts of the criteria left open] }.
+export function approvalPlan(t) {
+  const list = Array.isArray(t && t.acceptanceCriteria) ? t.acceptanceCriteria : [];
+  const appr = approvalCriteria(list);
+  const tick = appr.filter((c) => !c.done).map((c) => c.id);
+  const remaining = list.filter((c) => c && !c.done && !tick.includes(c.id)).map((c) => String(c.text || ""));
+  return { tick, approved: !tick.length && (appr.length > 0 || t.status === "done"), completes: !remaining.length, remaining };
+}
+// The links in a ticket's description, in order and once each: [{ text, url }].
+// Only http(s) links; text is the link's own words, or the line it sits on.
+export function linksInHtml(html) {
+  const out = [];
+  const s = String(html || "");
+  const add = (url, text) => {
+    url = String(url || "").replace(/&amp;/g, "&").trim();
+    if (!/^https?:\/\//i.test(url) || out.some((x) => x.url === url)) return;
+    out.push({ text: htmlToText(String(text || "")).replace(/\s+/g, " ").trim().slice(0, 120) || url, url });
+  };
+  const re = /<a\b[^>]*\bhref\s*=\s*("([^"]*)"|'([^']*)')[^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(s))) add(m[2] != null ? m[2] : m[3], m[4]);
+  // Bare addresses typed or pasted as plain text.
+  const plain = s.replace(re, " ").replace(/<[^>]+>/g, " ");
+  for (const u of plain.match(/https?:\/\/[^\s<>"')\]]+/gi) || []) add(u.replace(/[.,;:!?]+$/, ""), "");
+  return out;
+}
+// The Request changes link: a new Claude chat already holding the ticket's
+// context (its key and title, its items and their links, the Agent Board
+// tickets it waits on and releases) and what to do with the feedback. The
+// chat needs the PH Agent Console connector to write anything back.
+export const CLAUDE_NEW_CHAT = "https://claude.ai/new";
+export function requestChangesPrompt(t, { links = [], waitingOn = [], blocks = [], ticketUrl = "" } = {}) {
+  const key = String((t && t.key) || "");
+  const list = Array.isArray(t && t.acceptanceCriteria) ? t.acceptanceCriteria : [];
+  const items = approvalCriteria(list).map((c) => `- ${String(c.text || "").slice(0, 120)}`);
+  const agent = (rows) => rows.filter((r) => r && r.board === "agent").map((r) => `- ${r.key}: ${String(r.title || r.key).slice(0, 120)} (${r.column || "unknown column"})`);
+  const lines = [
+    `I need changes before I can approve Staff Kanban ticket ${key}: "${String((t && t.title) || "").slice(0, 160)}".`,
+    ticketUrl ? `Ticket: ${ticketUrl}` : "",
+    items.length ? `Items to approve:\n${items.join("\n")}` : "",
+    links.length ? `Links:\n${links.slice(0, 12).map((l) => `- ${l.text === l.url ? l.url : `${l.text}: ${l.url}`}`).join("\n")}` : "",
+    agent(waitingOn).length ? `Agent Board tickets that produce this content:\n${agent(waitingOn).join("\n")}` : "",
+    agent(blocks).length ? `Agent Board tickets waiting on this approval:\n${agent(blocks).join("\n")}` : "",
+    `Using the PH Agent Console connector: read the ticket with kanban_get_task("${key}"), then ask me what needs to change for each item. When I have told you, write my feedback on ${key} with kanban_comment, starting "Changes requested:"; record it as rework on each Agent Board ticket that produces the content with add_item_comment (and send it back with fail_testing if it is in Ready for Testing); leave ${key} open and its approval boxes unticked so it comes back to me for approval. Then tell me what you wrote where.`,
+  ];
+  return lines.filter(Boolean).join("\n\n");
+}
+export const requestChangesUrl = (t, ctx) => `${CLAUDE_NEW_CHAT}?q=${encodeURIComponent(requestChangesPrompt(t, ctx))}`;
+
+// ── Where a ticket stands (KB-CTX-3) ──────────────────────────────────────
+// One or two plain lines for the top of its comments: where it is and what
+// happens next. Worked out from the ticket itself, so it is right at every
+// stage without anyone writing it. name(email) → the person's name; lock: its
+// kanbanLocks doc or lockOf() result.
+export function kanbanStanding(t, { name = (e) => String(e).split("@")[0], lock = null } = {}) {
+  if (!t || !t.status) return [];
+  const cut = (s, n) => { const x = String(s || "").replace(/\s+/g, " ").trim(); return x.length > n ? `${x.slice(0, n - 1).trimEnd()}…` : x; };
+  const who = t.assignee ? name(t.assignee) : "";
+  if (t.status === "done") return t.resolution === "withdrawn" ? ["Withdrawn. Nothing more is planned."] : ["Completed. Nothing more to do."];
+  const total = Number.isInteger(t.agentTotal) ? t.agentTotal : 0, built = Number.isInteger(t.agentDone) ? t.agentDone : 0;
+  const agents = total ? ` ${built} of ${total} agent ticket${total > 1 ? "s" : ""} built.` : "";
+  const open = lock && lock.locked ? (lock.open || (lock.waitingOn || []).filter((r) => !r.closed)) : [];
+  if (open.length) return [`Waiting for ${cut(open[0].title || open[0].key, 70)}${open.length > 1 ? ` and ${open.length - 1} more` : ""}.`, "Next: it unlocks by itself once that is delivered."];
+  const sentBack = normNeedsWork(t.needsMoreWork);
+  if (sentBack && ADVANCE_FROM.includes(t.status)) return [`Sent back from testing: ${cut(sentBack.reason, 90)}`, `Next: ${who || "someone"} fixes it and sends it back to testing.`];
+  const at = `${statusLabel(t.status, null)}${who ? `, with ${who}` : ", not assigned"}.${agents}`;
+  const next = {
+    backlog: who ? `${who} checks it and moves it to Ready for Dev.` : "someone takes it.",
+    "ready-for-dev": who ? `${who} starts it.` : "someone takes it.",
+    "in-progress": total && built < total ? "the agents finish building, then it goes to testing." : `${who || "someone"} finishes it and sends it to testing.`,
+    "ready-for-testing": who ? `${who} tests it.` : "someone tests it.",
+    approved: "it is released, then marked Completed.",
+  }[t.status];
+  return next ? [at, `Next: ${next}`] : [at];
 }

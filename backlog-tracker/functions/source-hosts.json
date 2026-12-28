@@ -1,0 +1,29 @@
+{
+  "//": "The websites the fact check may read (functions/source-pages.js). A name covers its subdomains. Adding one is an ordinary ticket: it is reviewed and takes effect when it is merged. No session can add one at run time.",
+  "hosts": [
+    "broadsign.com",
+    "criteo.com",
+    "engagis.com",
+    "fusionsignage.com.au",
+    "kevel.com",
+    "onqdigitalgroup.com.au",
+    "vistarmedia.com",
+    "adobe.com",
+    "aws.amazon.com",
+    "bloomreach.com",
+    "braze.com",
+    "clevertap.com",
+    "emarsys.com",
+    "insiderone.com",
+    "klaviyo.com",
+    "mastercard.com",
+    "moengage.com",
+    "nosto.com",
+    "salesforce.com",
+    "sap.com",
+    "iab.com",
+    "mediapost.com",
+    "placeexchange.com",
+    "personalisationhub.com"
+  ]
+}

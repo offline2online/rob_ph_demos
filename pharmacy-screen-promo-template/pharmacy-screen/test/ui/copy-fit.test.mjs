@@ -1,4 +1,4 @@
-// Copy-fit audit as a test: every seeded pharmacy x promotion x scene (every occasion of the Occasions promotion),
+// Copy-fit audit as a test: every seeded pharmacy x promotion x scene, and the Fallback,
 // portrait and landscape, at each "Open today"
 // bar state, rendered headlessly; fails if any headline or content line leaves the brand panel or content area
 // (tools/overflow-audit.mjs, the port of the prototype's audit). A self-test proves an over-long headline fails and
@@ -38,14 +38,14 @@ test('every seeded pharmacy x promotion x scene fits, in portrait and landscape'
       }
     }
   }
-  // Occasions: every occasion, for every seeded store and orientation (and the no-suburb store), every beat
+  // The day templates and the Fallback, for every seeded store and orientation (and the no-suburb store), every beat
   // (Christmas has two, the others three).
-  const OCC = ['christmas', 'new-year', 'australia-day', 'valentines-day', 'easter', 'anzac-day'];
+  const OCC = ['christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day', 'fallback'];
   for (const device of [...seeded.map((c) => 'DEVICE-' + c), 'TEST-NO-SUBURB']) {
     for (const occasion of OCC) {
       for (const orientation of ['portrait', 'landscape']) {
-        const n = r.scenes.filter((s) => s.device === device && s.promo === 'occasions' && s.occasion === occasion && s.orientation === orientation && s.bar === 'open').length;
-        assert.equal(n, occasion === 'christmas' ? 2 : 3, `${device} occasions/${occasion} ${orientation}: ${n} scenes audited`);
+        const n = r.scenes.filter((s) => s.device === device && s.promo === (occasion === 'fallback' ? null : occasion) && s.occasion === occasion && s.orientation === orientation && s.bar === 'open').length;
+        assert.equal(n, occasion === 'christmas' ? 2 : 3, `${device} ${occasion} ${orientation}: ${n} scenes audited`);
       }
     }
   }
@@ -57,18 +57,17 @@ test('every seeded pharmacy x promotion x scene fits, in portrait and landscape'
 test('occasion copy is shrunk to its text box; copy that cannot fit fails the audit and names the beat', async () => {
   // A long line on Easter: auto-fit shrinks it into the text box, so it passes.
   const ok = copy(CONFIG);
-  const occ = ok.pharmacies.find((p) => p.storeCode === 'VIC-MP-001').content.occasions.occasions;
+  const occ = ok.pharmacies.find((p) => p.storeCode === 'VIC-MP-001').content;
   occ.easter = { beats: [{ text: 'Happy Easter to everyone in ${Suburb} and the surrounding neighbourhoods' }, { text: 'Wishing you a restful long weekend' }, { text: 'Take time to recharge' }] };
-  ok.promotions.find((p) => p.id === 'occasions').template = 't_occ_easter';
   const r = await runAudit({ browser, config: ok, devices: ['DEVICE-VIC-MP-001'], orientations: ['portrait', 'landscape'], times: { open: 'wed-12:00' } });
   assert.deepEqual(r.failures, []);
   // Far too much copy for any size: the beat is named.
   const bad = copy(ok);
-  bad.pharmacies.find((p) => p.storeCode === 'VIC-MP-001').content.occasions.occasions.easter.beats[1].text = 'Wishing you a restful long weekend, '.repeat(20).trim();
+  bad.pharmacies.find((p) => p.storeCode === 'VIC-MP-001').content.easter.beats[1].text = 'Wishing you a restful long weekend, '.repeat(20).trim();
   const r2 = await runAudit({ browser, config: bad, devices: ['DEVICE-VIC-MP-001'], orientations: ['portrait'], times: { open: 'wed-12:00' } });
-  const occFails = r2.failures.filter((f) => / occasions\/easter /.test(f));
+  const occFails = r2.failures.filter((f) => / easter portrait /.test(f));
   assert.ok(occFails.length >= 1, 'the over-long beat was not caught: ' + r2.failures.join(' | '));
-  for (const f of occFails) assert.match(f, /^DEVICE-VIC-MP-001 VIC-MP-001 occasions\/easter portrait scene 2 \(Beat 2\) bar=open: ".+" leaves the text box/);
+  for (const f of occFails) assert.match(f, /^DEVICE-VIC-MP-001 VIC-MP-001 easter portrait scene 2 \(Beat 2\) bar=open: ".+" leaves the text box/);
 });
 
 test('a headline too long to fit fails the audit and names the scene', async () => {
@@ -93,7 +92,7 @@ test('landscape: the headline is centred in the brand panel and large (Morning, 
   const ctx = await browser.newContext({ viewport: { width: 960, height: 540 } });
   try {
     const page = await ctx.newPage();
-    await page.goto(`http://127.0.0.1:${server.address().port}/pharmacy-screen.html?mockapi=1&device=DEVICE-VIC-MP-001&orientation=landscape&scene=0&now=wed-12:00`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/pharmacy-screen.html?mockapi=1&device=DEVICE-VIC-MP-001&orientation=landscape&promo=morning&scene=0&now=wed-12:00`);
     await page.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready);
     await page.evaluate(() => document.fonts.ready);
     for (const [promo, tipY] of [['morning', 480], ['afternoon', 480], ['closed', 540]]) {
@@ -134,5 +133,30 @@ test('landscape: the headline is centred in the brand panel and large (Morning, 
   } finally {
     await ctx.close();
     server.close();
+  }
+});
+
+test('every dentist and medical centre service and master fits, in portrait and landscape', async () => {
+  const { BUSINESS_TYPES, masterFor } = require('../../config-api/src/business-types.js');
+  const services = JSON.parse(fs.readFileSync(path.join(ROOT, 'seed/fixtures/services.json'), 'utf8')).services;
+  const { serviceToSlot } = await import('../../admin/js/model.js');
+  const cfg = copy(CONFIG);
+  const ph = cfg.pharmacies.find((p) => p.storeCode === 'VIC-MP-001');
+  for (const { id } of BUSINESS_TYPES.filter((t) => t.id !== 'pharmacy')) {
+    const at = (promoId, templateId) => masterFor({ promoId, templateId }, id);
+    const morning = at('morning', 'builtin-promotion-scenes');
+    // Every service as the picker adds it, four to a promotion (five or more chips leave the portrait greeting's box,
+    // whatever the services: pharmacy ones too); then the masters as they are.
+    const added = services.filter((s) => s.businessType === id).map((s) => serviceToSlot({ ...s, id: s.key }));
+    assert.equal(added.length, 12);
+    for (const slots of [added.slice(0, 4), added.slice(4, 8), added.slice(8), morning.slots]) {
+      ph.content.morning = { ...morning, slots };
+      ph.content.afternoon = at('afternoon', 'builtin-promotion-scenes');
+      ph.content.closed = at('closed', 'builtin-opening-hours');
+      ph.content.christmas = at('christmas', 'builtin-occasion-christmas');
+      const r = await runAudit({ browser, config: cfg, devices: ['DEVICE-VIC-MP-001'], times: { open: 'wed-12:00' } });
+      assert.deepEqual(r.failures, [], `${id}: ${r.failures.join('\n')}`);
+      for (const o of ['portrait', 'landscape']) assert.equal(r.scenes.filter((s) => s.promo === 'morning' && s.orientation === o).length, slots.length + 2);
+    }
   }
 });

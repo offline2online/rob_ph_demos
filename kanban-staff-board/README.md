@@ -133,6 +133,12 @@ heading (KB-MCP-1; `backlog-tracker/MCP.md` → Staff Kanban).
   and shows n/m done on its card; a fifth level is refused; and when all of a parent's children are done
   it moves to Ready for Testing by itself, and its parent in turn. REQUIREMENTS.md → KB-TASK-14 (the
   prototype still has epics only).
+- **Cross-board dependencies** (console build, 13 Dec 2026). A "blocks" / "is blocked by" link can
+  name an Agent Board ticket id, and an Agent Board ticket can build after a PH key. A ticket with an
+  open blocker is locked out of In Progress and later columns (padlock on the card, Dependencies panel
+  in the ticket) until the blocker is delivered (Merged to Main / Completed), then unlocks by itself
+  and notifies its assignee; an admin can unlock with a reason. Server:
+  `backlog-tracker/functions/kanban-deps.js`. REQUIREMENTS.md → KB-TASK-5b.
 - **Send to Agent** (console build, 15 Nov 2026; not in the prototype). On a ticket assigned to you,
   the modal's **Agent tickets** section has **Send to Agent**: Claude proposes a split into agent
   tickets (title, description, acceptance criteria), you pick the Agent Board project, edit, add or
@@ -148,6 +154,14 @@ heading (KB-MCP-1; `backlog-tracker/MCP.md` → Staff Kanban).
   The **agent status roll-up** (1 Dec 2026): anyone who opens the ticket sees each agent ticket's
   column, owner, blocked state and last failure reason there, read-only and live, while the agent
   boards stay personal; `kanban_get_task` returns the same as `agentRollup`. REQUIREMENTS.md → KB-AGENT-1.
+- **Agent context** (console build, 22 Dec 2026; not in the prototype). Each ticket has one context file
+  for agents, apart from its comments: a current state and a dated history, read and written over MCP by
+  key. Agents' comments are cut to two lines with the full text kept there; comments people type are never
+  cut. Above the comments, one or two lines say where the ticket stands. **⋮ → View agent context** opens
+  the file read-only. `kanban_active_context` gives an agent everything its person is working on in one
+  call (In Progress, then Ready for Dev). Agent tickets start from the staff ticket's current state and
+  send their final summary back when they go live. Server: `backlog-tracker/functions/kanban-context.js`
+  on the shared `ticket-context.js`. REQUIREMENTS.md → KB-CTX.
 - **Rich descriptions and comments**. The description uses the same editor as Help Centre articles. The
   comment box uses a compact version. Type `@` to mention someone, and they get a notification when you save or comment (the bell in the console topbar; Watch a ticket to follow its comments; rest the mouse on a mention in the bell to read the comment that tagged you without opening the ticket). Paste,
   drop or upload screenshots; they're downscaled and stored with the ticket. The record button captures your screen as a

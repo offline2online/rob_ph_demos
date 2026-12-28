@@ -96,15 +96,15 @@ test("pharmacies: create, read, list, update, delete", async () => {
 
 test("promotions: create, read, list, update, delete", async () => {
   const { call } = setup();
-  const c = await call("POST", "/api/admin/promotions", { body: { name: "Morning", promoId: "Morning", templateId: "builtin-promotion-scenes" } });
+  const c = await call("POST", "/api/admin/promotions", { body: { name: "Evening", promoId: "Evening", templateId: "builtin-promotion-scenes" } });
   assert.equal(c.status, 201);
-  assert.equal(c.body.promoId, "morning", "promo ID lower-cased");
+  assert.equal(c.body.promoId, "evening", "promo ID lower-cased");
   const id = c.body.id;
-  assert.equal((await call("GET", `/api/admin/promotions/${id}`)).body.name, "Morning");
+  assert.equal((await call("GET", `/api/admin/promotions/${id}`)).body.name, "Evening");
   assert.equal((await call("GET", "/api/admin/promotions")).body.length, 1);
-  const u = await call("PUT", `/api/admin/promotions/${id}`, { body: { name: "Mornings", promoId: "am" } });
+  const u = await call("PUT", `/api/admin/promotions/${id}`, { body: { name: "Evenings", promoId: "evening" } });
   assert.equal(u.status, 200);
-  assert.equal(u.body.promoId, "am");
+  assert.equal(u.body.promoId, "evening");
   assert.equal(u.body.templateId, "builtin-promotion-scenes", "unsent fields kept");
   assert.equal((await call("POST", "/api/admin/promotions", { body: { name: "X", promoId: "x", templateId: "nope" } })).status, 400, "unknown template refused");
   assert.equal((await call("DELETE", `/api/admin/promotions/${id}`)).status, 200);
@@ -115,14 +115,14 @@ test("templates: built-ins listed and read-only; custom clone, edit, delete", as
   const { call } = setup();
   const list = (await call("GET", "/api/admin/templates")).body;
   assert.deepEqual(list.map((t) => [t.id, t.builtIn]), [["builtin-promotion-scenes", true], ["builtin-opening-hours", true], ["builtin-sale", true],
-    ...["fallback", "christmas", "new-year", "australia-day", "valentines-day", "easter", "anzac-day"].map((o) => [`builtin-occasion-${o}`, true])]);
+    ...["fallback", "christmas", "new-years", "australia-day", "valentines-day", "easter", "anzac-day"].map((o) => [`builtin-occasion-${o}`, true])]);
   assert.deepEqual(list.filter((t) => t.kind === "occasion").map((t) => [t.name, t.occasion]), [
-    ["Fallback", "fallback"], ["Christmas", "christmas"], ["New Year's", "new-year"], ["Australia Day", "australia-day"], ["Valentine's Day", "valentines-day"], ["Easter", "easter"], ["Anzac Day", "anzac-day"]]);
+    ["Fallback", "fallback"], ["Christmas", "christmas"], ["New Year's", "new-years"], ["Australia Day", "australia-day"], ["Valentine's Day", "valentines-day"], ["Easter", "easter"], ["Anzac Day", "anzac-day"]]);
   // Occasion templates are read-only and can't be cloned (there is no HTML version of an occasion).
   assert.equal((await call("PATCH", "/api/admin/templates/builtin-occasion-easter", { body: { name: "Mine" } })).status, 403);
   const occClone = await call("POST", "/api/admin/templates/builtin-occasion-easter/clone", { body: { name: "Easter copy" } });
   assert.equal(occClone.status, 400);
-  assert.match(occClone.body.error.message || JSON.stringify(occClone.body), /seasonal template: it has no editable HTML.*Currently active promotion drop-down/);
+  assert.match(occClone.body.error.message || JSON.stringify(occClone.body), /Easter has no editable HTML/);
 
   // The sale template is read-only and can't be cloned either.
   const saleClone = await call("POST", "/api/admin/templates/builtin-sale/clone", { body: { name: "Sale copy" } });
@@ -249,7 +249,7 @@ test("store codes are unique (case-insensitive), on create and on update", async
   const dup = await call("POST", "/api/admin/pharmacies", { body: { ...beaumaris, storeCode: "VIC-MP-001", name: "Other" } });
   assert.equal(dup.status, 409);
   assert.equal(dup.body.error.code, "duplicate-store-code");
-  const other = (await call("POST", "/api/admin/pharmacies", { body: { ...beaumaris, storeCode: "VIC-MP-002", name: "North Ringwood" } })).body;
+  const other = (await call("POST", "/api/admin/pharmacies", { body: { ...beaumaris, storeCode: "VIC-MP-002", name: "Aspendale Pharmacy" } })).body;
   const clash = await call("PATCH", `/api/admin/pharmacies/${other.id}`, { body: { storeCode: "vic-mp-001" } });
   assert.equal(clash.status, 409);
   assert.equal((await call("PATCH", `/api/admin/pharmacies/${other.id}`, { body: { storeCode: "VIC-MP-002", name: "Same code is fine" } })).status, 200, "keeping your own code is not a clash");
@@ -319,41 +319,30 @@ test("published config follows every change: rename, store code change, promotio
   await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { body: { name: "Renamed" } });
   assert.equal((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body.name, "Renamed");
 
-  await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { promoId: "am" } });
-  assert.deepEqual(Object.keys((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body.promotions), ["am"]);
+  await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { name: "Mornings" } });
+  assert.equal((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body.promotions.morning.name, "Mornings");
 
   await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { body: { storeCode: "VIC-MP-010" } });
   assert.equal((await call("GET", "/api/screens/VIC-MP-001", { auth: null })).status, 404, "old code unpublished");
   assert.equal((await call("GET", "/api/screens/VIC-MP-010", { auth: null })).status, 200);
 
-  await call("DELETE", `/api/admin/promotions/${morning.id}`);
-  assert.deepEqual((await call("GET", "/api/screens/VIC-MP-010", { auth: null })).body.promotions, {});
+  const lunch = (await call("POST", "/api/admin/promotions", { body: { name: "Lunch", promoId: "lunch", templateId: "builtin-promotion-scenes" } })).body;
+  const codes = async () => Object.keys((await call("GET", "/api/screens/VIC-MP-010", { auth: null })).body.promotions);
+  assert.deepEqual(await codes(), ["lunch", "morning"]);
+  assert.equal((await call("DELETE", `/api/admin/promotions/${lunch.id}`)).status, 200);
+  assert.equal((await call("DELETE", `/api/admin/promotions/${morning.id}`)).status, 409, "Morning is built in");
+  assert.deepEqual(await codes(), ["morning"]);
 });
 
-test("promotion schedule: no schedule by default; Annual keeps a start and end date and is published", async () => {
+test("a promotion has no schedule: Personalisation Hub Core schedules everything", async () => {
   const { call } = setup();
   const { morning } = await seedBasics(call);
-  assert.equal(morning.schedule, undefined, "no schedule by default");
-  const screen = async () => (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body.promotions.morning;
-  assert.equal((await screen()).schedule, undefined);
-
-  const annual = { type: "annual", from: "11-01", to: "01-15" };
-  const u = await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { schedule: annual } });
+  const u = await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { name: "Mornings", schedule: { type: "annual", from: "11-01", to: "01-15" } } });
   assert.equal(u.status, 200);
-  assert.deepEqual(u.body.schedule, annual);
-  assert.deepEqual((await screen()).schedule, annual, "published with the promotion");
-
-  const c = await call("POST", "/api/admin/promotions", { body: { name: "Winter", promoId: "winter", templateId: "builtin-promotion-scenes", schedule: { type: "annual", from: "06-01", to: "08-31" } } });
-  assert.equal(c.status, 201);
-  assert.deepEqual(c.body.schedule, { type: "annual", from: "06-01", to: "08-31" });
-
-  const none = await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { schedule: { type: "none" } } });
-  assert.equal(none.body.schedule, undefined, "No schedule removes the dates");
-  assert.equal((await screen()).schedule, undefined);
-
-  for (const bad of [{ type: "weekly" }, { type: "annual", from: "13-01", to: "01-01" }, { type: "annual", from: "02-30", to: "03-01" }, { type: "annual", from: "01-01" }, "annual"]) {
-    assert.equal((await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { schedule: bad } })).status, 400, JSON.stringify(bad));
-  }
+  assert.deepEqual([u.body.name, "schedule" in u.body], ["Mornings", false]);
+  assert.equal("schedule" in (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body.promotions.morning, false);
+  const ph = (await call("GET", "/api/admin/pharmacies")).body[0];
+  for (const path of ["schedules", "schedules/x", "schedules-manager"]) assert.equal((await call("GET", `/api/admin/pharmacies/${ph.id}/templates/${morning.id}/${path}`)).status, 404, path);
 });
 
 // ── audit, versions, uploads, validation ────────────────────────────────
@@ -374,7 +363,8 @@ test("every write is audit-logged with who, what and which fields", async () => 
   await call("PATCH", `/api/admin/services/${s.id}`, { body: { label: "S2" } });
   await call("DELETE", `/api/admin/services/${s.id}`);
   await call("PATCH", `/api/admin/promotions/${morning.id}`, { body: { name: "M2" } });
-  await call("DELETE", `/api/admin/promotions/${morning.id}`);
+  const lunch = (await call("POST", "/api/admin/promotions", { body: { name: "Lunch", promoId: "lunch", templateId: "builtin-promotion-scenes" } })).body;
+  await call("DELETE", `/api/admin/promotions/${lunch.id}`);
   await call("DELETE", `/api/admin/pharmacies/${ph.id}`);
   // Refused writes are not logged.
   await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { auth: VIEWER, body: { name: "x" } });
@@ -384,7 +374,7 @@ test("every write is audit-logged with who, what and which fields", async () => 
   assert.deepEqual(actions, [
     "pharmacy:create", "promotion:create", "pharmacy:update", "pharmacy:update", "pharmacy:upload", "pharmacy:remove-media",
     "template:clone", "template:update", "template:upload", "template:remove-media", "template:delete",
-    "service:create", "service:update", "service:delete", "promotion:update", "promotion:delete", "pharmacy:delete",
+    "service:create", "service:update", "service:delete", "promotion:update", "promotion:create", "promotion:delete", "pharmacy:delete",
   ]);
   assert.ok(audit.every((a) => a.actorUid === "u-admin" && a.at), "actor and time on every entry");
   const rename = audit.find((a) => a.entity === "pharmacy" && a.action === "update" && a.changedFields.includes("name"));
@@ -490,51 +480,6 @@ test("a function URL without the /api prefix routes the same", async () => {
   assert.equal((await call("GET", "/admin/pharmacies")).status, 200);
 });
 
-test("an Occasions promotion: picking an occasion is its template, and the published config says which", async () => {
-  const { call } = setup();
-  const { ph } = await seedBasics(call);
-  const occ = (await call("POST", "/api/admin/promotions", { body: { name: "Occasions", promoId: "occasions", templateId: "builtin-occasion-christmas" } })).body;
-  const copy = { occasions: { easter: { scenes: [{ title: "Happy Easter,<br>${Suburb}" }, { title: "M" }, { title: "S" }] } } };
-  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: copy })).status, 200);
-  let cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
-  // Published as the fallback: the screen plays a running "Activate on display", else the season whose dates hold
-  // the store's date, else the fallback (js/render.js liveOccasion).
-  assert.deepEqual([cfg.promotions.occasions.template.id, cfg.promotions.occasions.template.kind, cfg.promotions.occasions.template.occasion], ["builtin-occasion-fallback", "occasion", "fallback"]);
-  // The old Season pick no longer moves a screen, and is not published.
-  const mine = (await call("GET", `/api/admin/pharmacies/${ph.id}`)).body.content[occ.id];
-  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, season: "easter" } })).status, 200);
-  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
-  assert.equal(cfg.promotions.occasions.template.occasion, "fallback");
-  assert.equal(cfg.promotions.occasions.content.season, undefined);
-  assert.equal(cfg.promotions.occasions.content.occasions.easter.scenes[0].title, "Happy Easter,<br>${Suburb}");
-  // "Activate on display" is published with the content; a malformed one is left out.
-  const act = { occasion: "christmas", until: "2026-12-27" };
-  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, activation: act } })).status, 200);
-  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
-  assert.deepEqual(cfg.promotions.occasions.content.activation, act);
-  // While it runs (the publish is dated 20 Nov 2026) the template is the activated season too, so a screen still on
-  // a player from before Activate on display, which plays the template's season, shows it as well.
-  assert.deepEqual([cfg.promotions.occasions.template.id, cfg.promotions.occasions.template.occasion], ["builtin-occasion-christmas", "christmas"]);
-  // Over (its last day before the publish date): published as the fallback again.
-  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, activation: { occasion: "easter", until: "2026-11-19" } } })).status, 200);
-  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
-  assert.equal(cfg.promotions.occasions.template.occasion, "fallback");
-  // Its last day is still running.
-  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, activation: { occasion: "easter", until: "2026-11-20" } } })).status, 200);
-  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
-  assert.equal(cfg.promotions.occasions.template.occasion, "easter");
-  for (const bad of [{ occasion: "halloween", until: "2026-12-27" }, { occasion: "christmas", until: "12-27" }, "christmas"]) {
-    assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/content/${occ.id}`, { body: { ...mine, activation: bad } })).status, 200);
-    cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
-    assert.equal(cfg.promotions.occasions.content.activation, undefined, JSON.stringify(bad));
-    assert.equal(cfg.promotions.occasions.template.occasion, "fallback", JSON.stringify(bad));
-  }
-  // The promotion's own template moves no existing store either.
-  assert.equal((await call("PATCH", `/api/admin/promotions/${occ.id}`, { body: { templateId: "builtin-occasion-anzac-day" } })).status, 200);
-  cfg = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
-  assert.equal(cfg.promotions.occasions.template.occasion, "fallback");
-});
-
 test("master template: a promotion's master is inherited section by section; detached sections are the pharmacy's own", async () => {
   const { call } = setup();
   const { ph, morning } = await seedBasics(call);
@@ -618,56 +563,6 @@ test("tokens set by hand: saved on the pharmacy, published to its screens, blank
   const back = await call("PATCH", `/api/admin/pharmacies/${ph.id}`, { body: { tokens: {} } });
   assert.equal(back.body.tokens, undefined);
   assert.ok(!("tokens" in (await pub())));
-});
-
-test("Screen device ID verified: the values Personalisation Hub supplies (phFields) are kept, the rest stay editable", async () => {
-  const { call } = setup();
-  const { ph } = await seedBasics(call);
-  const patch = (body) => call("PATCH", `/api/admin/pharmacies/${ph.id}`, { body });
-  const pub = async () => (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
-  await patch({ tokens: { Suburb: "Sandringham", Website: "mipharmacy.example" } });
-
-  // Verified (the editor sends the device with the fields PH returned; no logo_url for this store): a hand-set
-  // value for a PH-supplied token is dropped, so screens show PH's.
-  const DEV = "6890ee6121f42e90ded7baa4d80cc63b2a2b4eb4bfad71c88601712b5397aece";
-  const v = await patch({ device: DEV, name: "Beaumaris Pharmacy", storeCode: "VIC-MP-001", phFields: ["name", "storeCode", "Suburb", "State", "Phone"] });
-  assert.equal(v.status, 200);
-  assert.deepEqual(v.body.phFields, ["name", "storeCode", "Suburb", "State", "Phone", "StoreCode"], "${StoreCode} goes with the store code");
-  assert.deepEqual(v.body.tokens, { Website: "mipharmacy.example" });
-  assert.deepEqual((await pub()).tokens, { Website: "mipharmacy.example" });
-  assert.ok(!("phFields" in (await pub())), "the published config is unchanged in shape");
-
-  // A save with a different name, store code or suburb keeps PH's (silently: 200 with the stored values).
-  const e = await patch({ name: "Somewhere Else", storeCode: "VIC-MP-099", tokens: { Suburb: "Testville", StoreCode: "X1", Website: "new.example" } });
-  assert.equal(e.status, 200);
-  assert.equal(e.body.name, "Beaumaris Pharmacy");
-  assert.equal(e.body.storeCode, "VIC-MP-001");
-  assert.deepEqual(e.body.tokens, { Website: "new.example" }, "a token PH has no value for stays editable");
-  // phFields cannot be shrunk without the device changing, so it cannot unlock anything.
-  assert.deepEqual((await patch({ phFields: [], device: DEV, name: "Again" })).body.name, "Beaumaris Pharmacy");
-  assert.equal((await patch({ phFields: ["colours"], device: "OTHER-1" })).status, 400, "unknown field names refused");
-
-  // The logo is editable here (PH has none for this store)…
-  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/logo`, { body: PNG, headers: { "content-type": "image/png" } })).status, 200);
-  // …and refused once PH supplies one.
-  await patch({ device: "" });
-  await patch({ device: DEV, phFields: ["name", "storeCode", "logo"] });
-  assert.equal((await call("PUT", `/api/admin/pharmacies/${ph.id}/logo`, { body: PNG2, headers: { "content-type": "image/png" } })).status, 409);
-
-  // Device cleared: everything is editable again.
-  const c = await patch({ device: "", name: "Beaumaris Pharmacy Plus", tokens: { Suburb: "Testville" } });
-  assert.equal(c.body.device, undefined);
-  assert.equal(c.body.phFields, undefined);
-  assert.equal(c.body.name, "Beaumaris Pharmacy Plus");
-  assert.deepEqual(c.body.tokens, { Suburb: "Testville" });
-
-  // A pharmacy verified before phFields existed takes the editor's list once (backfill), then it is locked.
-  await patch({ device: DEV });
-  const b = await patch({ device: DEV, name: "Beaumaris Pharmacy", phFields: ["name", "storeCode", "Suburb"] });
-  assert.deepEqual(b.body.phFields, ["name", "storeCode", "Suburb", "StoreCode"]);
-  assert.equal(b.body.name, "Beaumaris Pharmacy");
-  assert.deepEqual(b.body.tokens, undefined);
-  assert.equal((await patch({ name: "Nope" })).body.name, "Beaumaris Pharmacy");
 });
 
 test("screen read endpoint: an ETag lets a poll that finds nothing new cost a 304 with no body", async () => {
@@ -828,7 +723,7 @@ test("Sales Promos: a built-in that can't be deleted or re-pointed; the sale tem
   // It can't be deleted.
   const del = await call("DELETE", `/api/admin/promotions/${sale.id}`);
   assert.equal(del.status, 409);
-  assert.match(del.body.error.message, /built-in promotion and can't be deleted/);
+  assert.match(del.body.error.message, /built-in template and can't be deleted/);
   // A pharmacy with no sale copy of its own publishes the master's; its own copy, once saved, wins.
   let pub = (await call("GET", "/api/screens/VIC-MP-001", { auth: null })).body;
   assert.equal(pub.promotions.sale.template.kind, "sale");

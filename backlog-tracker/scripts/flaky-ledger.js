@@ -106,6 +106,38 @@ function casesNeedingTicket(ledger, { now, openTickets = [] }) {
   });
 }
 
+// An open ticket already filed for this case, or null.
+function openTicketFor(ledger, caseId, tickets) {
+  const filed = (((ledger && ledger.cases) || []).find((c) => c.id === caseId) || {}).ticketId;
+  const title = flakyTicketTitle(caseId).toLowerCase();
+  return (tickets || []).find((t) => t && OPEN_STATUSES.includes(t.status)
+    && ((filed && t.id === filed) || (t.flakyCaseId && t.flakyCaseId === caseId) || String(t.title || "").trim().toLowerCase() === title)) || null;
+}
+
+// The bug for a test that sent a ticket back it has nothing to do with
+// (functions/triage.js, route "rerun-test"). Filed at once, not at three: it
+// already failed twice in one run.
+function unrelatedTestTicketDesc({ name, file, runUrl, evidenceUrl, error }) {
+  return [
+    "## Outcome",
+    `The test \`${name}\` (${file}) failed twice in one run on a ticket that changes nothing it reads, and also failed in a run without that ticket. Fix the test so it waits on the condition it asserts (never a fixed sleep or a wall-clock limit); do not change what it asserts about the product and do not remove it. If it turns out to be right, fix what it found instead.`,
+    "",
+    `Failure: ${error || "not recorded"}`,
+    `Run with the ticket: ${runUrl || "not recorded"}`,
+    `Run without it: ${evidenceUrl || "not recorded"}`,
+    "",
+    "## Test steps",
+    `1. Run ${file} 20 times in a row and report the pass count in the build note: expect 20/20.`,
+    "2. The project's own test command passes.",
+    "",
+    "## Dependencies",
+    "None.",
+    "",
+    "## Spec reference",
+    "backlog-tracker/REQUIREMENTS.md → \"Flaky tests: retry once, record, ticket at three\" and \"The advisor takes every send-back first\".",
+  ].join("\n");
+}
+
 // The ticket's description, in the four intake sections.
 function flakyTicketDesc(c, now) {
   const n = flakesInWindow(c, now);
@@ -131,4 +163,5 @@ function flakyTicketDesc(c, now) {
 module.exports = {
   FLAKE_WINDOW_MS, FLAKE_TICKET_THRESHOLD, MAX_CASES, MAX_PROCESSED_RUNS, OPEN_STATUSES,
   emptyLedger, flakesFromArtifact, applyRun, flakesInWindow, flakesThisWeek, casesNeedingTicket, flakyTicketTitle, flakyTicketDesc,
+  openTicketFor, unrelatedTestTicketDesc,
 };

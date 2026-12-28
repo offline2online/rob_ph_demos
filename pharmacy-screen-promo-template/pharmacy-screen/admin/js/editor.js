@@ -8,15 +8,18 @@ import CONFIG from '../config.js';
 import { signIn, showBlocked, hideGate } from './auth.js';
 import { createClient } from './api.js';
 import { createSaveQueue } from './save-queue.js';
-import { createPerformance } from './performance.js';
-import { createBrandCampaigns } from './brand-campaigns.js';
-import { rt, pt, bindRichText, bindPlainText } from './rich-text.js';
+import { createLibrary } from './library.js';
+import { rt, pt, bindRichText, bindPlainText, tokenWording } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import * as M from './model.js';
-import { storeModel, resolvePromotion, sequence, sceneName, renderScene, renderMessage, saleCopy, saleFooter, saleFinishes, saleDateText, saleValue, cleanYmd, SALE_MAX_BRANDS, SALE_MAX_BRAND_LENGTH, DEFAULT_HTML, footerConfig, boost, tileTop, occasionOf, occasionFieldName, beatSeconds, seasonDates, seasonDatesOf, fmtMonthDay, scheduledOccasion, activationUntil, activationOn, FALLBACK_OCCASION } from '../../js/render.js';
+import { storeModel, resolvePromotion, sequence, sceneName, renderScene, renderMessage, saleCopy, saleFooter, saleFinishes, saleDateText, saleValue, cleanYmd, SALE_MAX_BRANDS, SALE_MAX_BRAND_LENGTH, DEFAULT_HTML, footerConfig, boost, tileTop, occasionOf, occasionFieldName, beatSeconds } from '../../js/render.js';
 import { esc, TEMPLATE_TOKENS } from '../../js/tokens.js';
 import { geom } from '../../js/fit-text.js';
 import { nowInStateOn, storeDate } from '../../js/hours.js';
+import { createOwnTemplates } from './own-templates.js';
+import { createStorePage } from './store-page.js';
+import { createDetailsForm } from './details-form.js';
+import * as D from './details.js';
 
 const $ = (id) => document.getElementById(id);
 const pref = {
@@ -30,13 +33,14 @@ const S = {
   promotions: [],
   templates: [],
   services: [],
+  types: [], // the business types (config-api/src/business-types.js): {id, name, label, noun}
   cur: null, // the selected pharmacy, full record with content; id null while it is a new, unsaved pharmacy;
              // {isMaster: true, …} while the master template is selected (its content is each promotion's master)
   masterSrc: null, // the pharmacy record a promotion without a master starts from, in the master template view
   note: null, // {promotionId, sec}: the section just set to be managed separately, to say so on it
   dpTab: null, // selected promotion's record id
   phApi: null,
-  txApi: null, // the Transaction API settings (no token: only whether one is saved and its last 4)
+  txApi: null, // the Transaction API settings while sales still wait for it (no token: only whether one is saved and its last 4)
   sample: null, // seed fixtures for Reset, if this deployment serves them
   lock: null, // pharmacy view: the store code an admin/?store=<code> link locks the editor to (null: the admin view)
 };
@@ -64,19 +68,19 @@ const baseOf = (id = S.dpTab) => (promo(id) ? M.baseOfTemplate(S.templates, prom
 const isHours = (id = S.dpTab) => baseOf(id) === 'hours';
 const isOcc = (id = S.dpTab) => baseOf(id) === 'occasion';
 const isSale = (id = S.dpTab) => baseOf(id) === 'sale';
-// A Seasonal promotion's "Currently active promotion" drop-down (23 Nov 2026). liveSeasonOf: what this pharmacy's
-// screens play today (M.seasonOf, as the screen works it out: a running "Activate on display", else the season whose
-// dates hold today, else the Fallback; the master template has no screens, so just its dates). seasonOf: what the
-// editor shows and edits, the one picked in the drop-down to preview (occPick, never saved), else the live one.
-// Picking one previews it here only; "Activate on display" is what changes the screens.
-const occPick = {};
-const occPickKey = (p) => `${S.cur ? (S.cur.isMaster ? 'master' : S.cur.id || 'new') : ''}|${p.id}`;
-const liveSeasonOf = (p = promo()) => M.seasonOf(p, S.cur && S.cur.content ? S.cur.content[p.id] : null);
-const seasonOf = (p = promo()) => occPick[occPickKey(p)] || liveSeasonOf(p);
+/** The day template promotion `id` plays ('christmas', …), or ''. */
+const occId = (id = S.dpTab) => (promo(id) ? M.occasionOfTemplate(promo(id).templateId) : '');
 const tmpl = (id) => M.findTemplate(S.templates, id);
 const curT = () => tmpl(promo().templateId);
 /** Templates are shared by every pharmacy: read-only for built-ins, and for everything in the pharmacy view. */
 const tplRO = (T) => !!(T && T.builtIn) || !!S.lock;
+
+// The location's business type: `kind()` its {name, label, noun}; `say()` wording written for a pharmacy, in its words;
+// masterOf() the master template it inherits (in the master template view, the one being edited).
+const kind = () => M.typeOf(S.types, S.cur);
+const say = (text, opts) => M.inType(text, kind(), opts);
+const masterOf = (p) => M.masterFor(p, S.cur);
+tokenWording.of = (text) => say(text, { label: true });
 
 /** This pharmacy's content for a promotion, with the fields its current template needs. In the master template
  *  view, the promotion's master (or, until one is saved, the starting pharmacy's content). For a pharmacy, the
@@ -84,33 +88,37 @@ const tplRO = (T) => !!(T && T.builtIn) || !!S.lock;
 function content(id = S.dpTab) {
   const p = promo(id);
   const all = S.cur.content || (S.cur.content = {});
-  if (S.cur.isMaster && !all[p.id]) all[p.id] = p.master || M.clone((S.masterSrc && S.masterSrc.content && S.masterSrc.content[p.id]) || M.newContentFor({ promoId: p.promoId }, baseOf(id)));
+  if (S.cur.isMaster && !all[p.id]) all[p.id] = masterOf(p) || M.clone((S.masterSrc && S.masterSrc.content && S.masterSrc.content[p.id]) || M.newContentFor({ promoId: p.promoId, templateId: p.templateId }, baseOf(id)));
   const b = baseOf(id), c = all[p.id];
   const fits = b === 'sale' ? c && c.sale && Array.isArray(c.sale.brands) && c.sale.brands.length > 0 && !!cleanYmd(c.sale.endDate)
-    : b === 'occasion' ? c && c.occasions && M.OCCASION_CHOICES.every((o) => c.occasions[o.id] && Array.isArray(c.occasions[o.id].beats) && c.occasions[o.id].beats.length === occasionOf(o.id).beats.length)
+    : b === 'occasion' ? c && Array.isArray(c.beats) && c.beats.length === occasionOf(occId(id)).beats.length
     : b === 'hours' ? c && Array.isArray(c.headlines) && c.headlines.length >= 3 : c && Array.isArray(c.slots) && c.close && typeof c.greeting === 'string';
-  if (!fits) all[p.id] = c ? M.ensureContent(c, b) : M.newContentFor(p, b);
-  if (!S.cur.isMaster && p.master) {
+  if (!fits) all[p.id] = c ? M.ensureContent(c, b, occId(id)) : M.newContentFor(p, b, S.cur);
+  const master = masterOf(p);
+  if (!S.cur.isMaster && master) {
     // In place, so the editor's bindings keep pointing at this object.
     const det = M.detachedOf(S.cur, p.id), key = `${p.version}|${det.join(',')}`, syn = S.cur._syn || (S.cur._syn = {});
-    if (syn[p.id] !== key) { syn[p.id] = key; Object.assign(all[p.id], M.ensureContent(M.syncInherited(all[p.id], p.master, det), b)); }
+    if (syn[p.id] !== key) { syn[p.id] = key; Object.assign(all[p.id], M.ensureContent(M.syncInherited(all[p.id], master, det), b, occId(id))); }
   }
   return all[p.id];
 }
 
 const previewCode = () => S.cur.storeCode || 'NEW';
 
-function previewModel() {
+/** The location on screen as the render engine reads it: {cfg, store}. */
+function previewStore() {
   // The master template previews its ${Suburb} / ${StoreName} / ${Phone} tokens as written (M.previewPharmacy).
-  const ph = { ...M.previewPharmacy(S.cur), storeCode: previewCode() };
+  const ph = { ...M.previewPharmacy(S.cur), storeCode: previewCode(), businessLabel: kind().label };
   const cfg = M.renderConfig({ pharmacies: [ph], promotions: S.promotions, templates: S.templates });
-  content();
-  // A pharmacy with a Screen device ID previews its store's own data, read live from Personalisation Hub (liveFor),
-  // through the screen's own store mapping (storeModel); otherwise, and for the master template, sample data.
-  const live = liveFor(S.cur);
-  const store = storeModel(M.campaignForPreview(live ? live.data : null, previewCode(), ph.name), cfg);
-  // A Seasonal promotion previews the one in the Currently active promotion drop-down.
-  const play = resolvePromotion(cfg, store, promo().promoId, isOcc() ? { occasion: seasonOf() } : {});
+  // A pharmacy previews its own settings (js/details.js), through the screen's own store mapping; the master template
+  // sample data.
+  return { cfg, store: storeModel(S.cur.isMaster ? M.sampleCampaign(previewCode(), ph.name) : D.campaignOf(ph), cfg) };
+}
+function previewModel() {
+  if (!ownOpen()) content();
+  const { cfg, store } = previewStore();
+  // The location's own template being filled in, as it is in the form; else the selected promotion.
+  const play = ownOpen() ? own.play() : resolvePromotion(cfg, store, promo().promoId);
   return { cfg, store, play };
 }
 
@@ -153,15 +161,17 @@ function fit() {
 new ResizeObserver(fit).observe($('stage'));
 
 function renderScreen(force) {
-  if (!S.cur || !S.promotions.length) return;
+  if (!S.cur || (!S.promotions.length && !ownOpen())) return;
   // An occasion plays as one CSS loop: while playing it is drawn once (and again only when its copy, orientation or
   // promotion changes, restarting the loop and the timeline with it); paused, the selected beat is held still.
-  const occLoop = isOcc() && playing;
+  const occLoop = !ownOpen() && isOcc() && playing;
   const minute = occLoop ? 0 : Math.floor(Date.now() / 60000);
-  const key = [S.cur.id, S.dpTab, occLoop ? 'loop' : scene, ver, orient, minute, barState].join('|');
+  const tab = ownOpen() ? 'own' : S.dpTab;
+  const missing = renderMissing();
+  const key = [missing, S.cur.id, tab, occLoop ? 'loop' : scene, ver, orient, minute, barState].join('|');
   if (key === lastKey && !force) return;
   if (occLoop) { scene = 0; elapsed = 0; }
-  const sceneChanged = !lastKey.startsWith([S.cur.id, S.dpTab, scene].join('|') + '|');
+  const sceneChanged = !lastKey.startsWith([missing, S.cur.id, tab, scene].join('|') + '|');
   lastKey = key;
   renderPill();
   const el = $('screen');
@@ -169,7 +179,8 @@ function renderScreen(force) {
     model = previewModel();
     if (scene >= sequence(model.play).length) scene = 0;
     const pc = previewClock(model.store);
-    renderScene(el, { store: model.store, play: model.play, orientation: orient, scene, now: pc.now, today: pc.today, enter: sceneChanged, loop: occLoop });
+    if (missing) el.innerHTML = ''; // the promotion's scenes and seconds still show, not its picture
+    else renderScene(el, { store: model.store, play: model.play, orientation: orient, scene, now: pc.now, today: pc.today, enter: sceneChanged, loop: occLoop });
   } catch (e) {
     model = null;
     renderMessage(el, orient, 'Preview unavailable', (e && (e.detail || e.message)) || String(e));
@@ -179,17 +190,42 @@ function renderScreen(force) {
   if (sceneChanged) markEditor(false);
 }
 
-/** The pill under the preview: "Live opening hours" when the preview has this pharmacy's store data from
- *  Personalisation Hub, else "Sample opening hours"; its tooltip says where the data came from, or how to get it. */
+/** The pill under the preview: whose opening hours it shows. */
 let pillKey = '';
 function renderPill() {
-  const d = M.previewDataLabel({ live: liveFor(S.cur), master: !!(S.cur && S.cur.isMaster), hasDevice: !!(S.cur && S.cur.device) });
-  if (d.tip === pillKey) return;
-  pillKey = d.tip;
+  const d = M.previewDataLabel({ master: !!(S.cur && S.cur.isMaster) });
+  if (say(d.tip) === pillKey) return;
+  pillKey = say(d.tip);
   $('pvData').textContent = d.label;
-  $('pvData').classList.toggle('live', d.live);
-  $('pvTip').textContent = d.tip;
+  $('pvTip').textContent = say(d.tip);
 }
+
+/** With a required field empty there is no preview (js/details.js): which fields, and the way to fill them in. Returns
+ *  them as text, '' when the preview shows. */
+let missingKey = null;
+function renderMissing() {
+  const text = D.listOf(D.missingFields(S.cur)), key = [text, kind().noun, !$('settingsView').hidden].join('|');
+  if (key === missingKey) return text;
+  missingKey = key;
+  document.querySelector('.pv').classList.toggle('nopv', !!text);
+  $('pvMissing').hidden = !text;
+  $('pvMissingTx').textContent = say(`Add this pharmacy's ${text} to see it.`);
+  $('pvMissingBtn').textContent = S.lock ? say('Open Pharmacy settings', { label: true }) : $('settingsView').hidden ? 'Open Settings' : 'Go to the first one';
+  $('stMissing').hidden = !text;
+  $('stMissing').children[1].textContent = say(`Previews are off until this pharmacy's settings are complete. Missing: ${text}.`);
+  return text;
+}
+/** To the first empty field: head office's in Settings, a location's in the settings on its own page. */
+async function goToMissing() {
+  const first = D.missingFields(S.cur)[0];
+  if (S.lock && $('stView').hidden) {
+    if (!(await leaveEditor())) return;
+    showStore();
+    refreshStore();
+  } else if (!S.lock && $('settingsView').hidden) $('setBtn').click();
+  if (first) details.focus(first.id);
+}
+$('pvMissingBtn').onclick = $('stMissing').lastElementChild.onclick = goToMissing;
 
 function sceneLabel(i) { return model ? sceneName(model.play, i) : ''; }
 function renderSceneBtns() {
@@ -204,6 +240,7 @@ const droppedHl = () => (model && model.play && model.play.droppedHeadline >= 0 
 const sceneOfHeadline = (h) => { const x = droppedHl(); return x < 0 || h < x ? h : h === x ? -1 : h - 1; };
 const headlineOfScene = (i) => { const x = droppedHl(); return x < 0 || i < x ? i : i + 1; };
 function editorTarget(i) {
+  if (ownOpen()) return null;
   if (isOcc()) return document.querySelector(`#occList .slot[data-o="${i}"]`);
   if (isSale()) return document.querySelector(`#dpBody .slot[data-sc="${i}"]`);
   if (isHours()) return document.querySelector(`#hlSec .slot[data-h="${headlineOfScene(i)}"]`);
@@ -229,6 +266,9 @@ function goScene(i, scroll) {
 }
 $('tl').onclick = (e) => { const b = e.target.closest('button'); if (b) goScene(+b.dataset.i, true); };
 $('playBtn').onclick = () => setPlaying(!playing);
+/** Play the preview from the start, entrances and text effects included. */
+function replay() { scene = 0; elapsed = 0; lastKey = ''; setPlaying(true); }
+$('rpBtn').onclick = replay;
 $('stage').onclick = () => goScene(scene, true);
 $('dpBody').addEventListener('focusin', (e) => {
   if (e.target.closest('.icp-pop')) return;
@@ -249,8 +289,9 @@ $('dpBody').addEventListener('focusin', (e) => {
 
 function loop(now) {
   const dt = (now - last) / 1000; last = now;
+  if ($('app').hidden) { requestAnimationFrame(loop); return; }
   const s = seq();
-  if (playing && s.length) { elapsed += dt; if (elapsed >= s[scene].t) { elapsed = 0; scene = (scene + 1) % s.length; } }
+  if (playing && s.length) { elapsed += dt; if (elapsed >= s[scene].t) { elapsed = 0; scene = (scene + 1) % s.length; if (ownOpen()) lastKey = ''; } } // its one scene plays again, effects too
   $('screen').classList.toggle('leaving', playing && s.length > 0 && elapsed > ((s[scene] && s[scene].t) || 2) - 0.25);
   renderScreen();
   // renderScreen() may have just rebuilt the preview (another tab, an edit): the total, the bars and the playback
@@ -258,7 +299,7 @@ function loop(now) {
   const q = seq();
   const tot = q.reduce((a, b) => a + b.t, 0), pos = q.slice(0, scene).reduce((a, b) => a + b.t, 0) + Math.min(elapsed, (q[scene] && q[scene].t) || 0);
   $('tl').querySelectorAll('.bar i').forEach((f, i) => { f.style.width = (i < scene ? 100 : i > scene ? 0 : Math.min(1, elapsed / ((q[scene] && q[scene].t) || 1)) * 100) + '%'; });
-  $('tlTime').innerHTML = `<b>${secs(pos)}</b> / ${secs(tot)} · ${q.length} scenes`;
+  $('tlTime').innerHTML = `<b>${secs(pos)}</b> / ${secs(tot)} · ${q.length} scene${q.length === 1 ? '' : 's'}`;
   renderPlayback(tot);
   renderDl();
   requestAnimationFrame(loop);
@@ -277,23 +318,30 @@ $('orTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setO
 
 // ───────────────────────── pharmacy content edits ─────────────────────────
 
+/** Run a write of pharmacy `ph`'s promotions `ids`; while it has failed, they are on `ph.unsaved` (changeType asks). */
+async function tracked(ph, ids, run) {
+  const list = ph.unsaved || (ph.unsaved = new Set());
+  try { await run(); ids.forEach((id) => list.delete(id)); } catch (e) { ids.forEach((id) => list.add(id)); throw e; }
+}
+
 /** Save one promotion's content for pharmacy `ph` (a new pharmacy's content goes with its create). */
 function saveContent(ph, promotionId) {
   if (!ph.id) return;
   const id = ph.id;
-  Save.later(`content:${id}:${promotionId}`, `ph:${id}`, async () => {
+  Save.later(`content:${id}:${promotionId}`, `ph:${id}`, () => tracked(ph, [promotionId], async () => {
     const res = await api.setContent(id, promotionId, ph.content[promotionId], ph.version);
     ph.version = res.version;
     if (S.cur === ph) syncListRow();
-  });
+  }));
 }
 
 /** Save the master template of promotion `p` (the content the master view edits). */
 function saveMaster(p) {
-  p.master = S.cur.content[p.id];
+  const type = M.typeIdOf(S.cur), own = type === M.PHARMACY;
+  if (own) p.master = S.cur.content[p.id]; else p.typeMasters = { ...p.typeMasters, [type]: S.cur.content[p.id] };
   const start = $('msStart'); if (start) start.remove();
-  Save.later(`master:${p.id}`, `promo:${p.id}`, async () => {
-    const res = await api.updatePromotion(p.id, { master: p.master }, p.version);
+  Save.later(`master:${type}:${p.id}`, `promo:${p.id}`, async () => {
+    const res = await api.updatePromotion(p.id, own ? { master: p.master } : { typeMasters: { [type]: p.typeMasters[type] } }, p.version);
     p.version = res.version;
   });
 }
@@ -316,7 +364,7 @@ function renderPlayback(tot) {
   $('pbTip').textContent = M.playbackHelp(n);
 }
 function screenPage() { return CONFIG.screenPage || new URL('../pharmacy-screen.html', location.href).href; }
-function urlText() { return M.templateUrl(screenPage(), promo() ? promo().promoId : '', orient); }
+function urlText() { return M.templateUrl(screenPage(), promo() ? promo().promoId : ''); }
 function renderJson() {
   if (!S.cur) return;
   const ph = { ...S.cur, storeCode: S.cur.storeCode };
@@ -351,7 +399,7 @@ function renderDp() {
   const bf = S.cur ? `${S.cur.id}|${S.dpTab}` : '';
   if (bf !== barFor) { barFor = bf; barState = null; lastKey = ''; }
   const B = $('dpBody');
-  if (!S.promotions.length) { B.innerHTML = '<span class="hint">No promotions yet. Add one with New promotion.</span>'; return; }
+  if (!S.promotions.length) { B.innerHTML = '<span class="hint">No templates yet. Add one on the Templates page.</span>'; return; }
   const s = S.cur, d = content();
   if (isHours()) {
     // Each headline is a scene with its own seconds on screen (headlineDurs[i]; blank: the default).
@@ -386,7 +434,7 @@ function renderDp() {
   const cset = (obj, k, v) => { if (land) M.setLandscapeText(obj, k, v); else obj[k] = v; };
   const lf = (id, label, obj, k) => f(id, label, cv(obj, k), cph(obj, k));
   const lr = (id, label, obj, k) => rt(id, label, cv(obj, k), label, cph(obj, k));
-  const landNote = land ? '<div class="inh-bar land-note" id="landNote" role="status"><span class="pill inh-pill"><span class="ms">stay_current_landscape</span>Editing landscape wording</span><span class="ms help" title="Landscape screens are inside the pharmacy, so these lines can say it differently from portrait. Leave a field empty to use the portrait wording, shown greyed. The greeting, chip labels, icons and timings are shared.">info</span></div>' : '';
+  const landNote = land ? `<div class="inh-bar land-note" id="landNote" role="status"><span class="pill inh-pill"><span class="ms">stay_current_landscape</span>Editing landscape wording</span><span class="ms help" title="Landscape screens are inside the ${kind().noun}, so these lines can say it differently from portrait. Leave a field empty to use the portrait wording, shown greyed. The greeting, chip labels, icons and timings are shared.">info</span></div>` : '';
   B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start"></span>${landNote}<div><div class="slot"><div class="slot-h">Top: Greeting<label class="dur" style="margin-left:auto" title="How long this shows on screen"><span class="ms">timer</span><input type="number" id="ddur" min="1" max="60" step="0.5" value="${+d.introDur || 3}" aria-label="Seconds on screen">s</label></div><div class="stack">${rt('dg', 'Headline', d.greeting)}${lf('dit', 'Line 1', d, 'introTitle')}${lf('dis', 'Line 2', d, 'introSub')}</div></div></div>
    <div id="slotsSec" style="display:grid;gap:12px"><div id="slotList" style="display:grid;gap:12px">${d.slots.map((x, i) => `<div class="slot" data-i="${i}"><div class="slot-h"><span class="ms drag" title="Drag to reorder" aria-label="Drag to reorder">drag_indicator</span><span class="ic" style="background:${esc(s.colours.primary)}"><span class="ms">${esc(x.icon)}</span></span>Promotion ${i + 1}<span class="hint" style="font-weight:400">· ${esc(x.label)}</span>
       <span style="margin-left:auto;display:flex;gap:2px;align-items:center"><label class="dur" title="How long this shows on screen"><span class="ms">timer</span><input type="number" id="s${i}dur" min="1" max="60" step="0.5" value="${+x.dur || 2}" aria-label="Seconds on screen">s</label><button type="button" class="text mv" data-mv="-1" ${i ? '' : 'disabled'} title="Move up" aria-label="Move up"><span class="ms">arrow_upward</span></button><button type="button" class="text mv" data-mv="1" ${i < d.slots.length - 1 ? '' : 'disabled'} title="Move down" aria-label="Move down"><span class="ms">arrow_downward</span></button>
@@ -398,7 +446,7 @@ function renderDp() {
      ${lf(`s${i}line2`, 'Line 2', x, 'line2')}</div></div>`).join('')}</div>
    <button type="button" id="addSlot" ${d.slots.length < maxSlots() ? '' : S.lock ? 'hidden' : 'disabled'} style="justify-self:start" aria-expanded="false"><span class="ms">add</span>Add promotion</button>
    <div class="svcpick" id="svcPick" hidden>
-     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="search" id="svcQ" placeholder="Search ${S.services.length} services" style="flex:1;min-width:180px" autocomplete="off">
+     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input type="search" id="svcQ" placeholder="Search ${M.servicesFor(S.services, S.cur).length} services" style="flex:1;min-width:180px" autocomplete="off">
        <button type="button" class="text" id="svcBlank"><span class="ms">edit_note</span>Blank promotion</button>
        <button type="button" class="text" id="svcClose" title="Close without adding" aria-label="Close without adding"><span class="ms">close</span>Close</button></div>
      <div class="svclist" id="svcList"></div></div></div>
@@ -416,11 +464,11 @@ function renderDp() {
   const reflow = () => { scene = 0; elapsed = 0; lastKey = ''; changed(); renderDp(); };
   const drawSvc = () => {
     const used = new Set(d.slots.map((x) => x.svc));
-    // Every service in the library, whatever the pharmacy: its own service list may be out of date.
-    const groups = M.filterServices(S.services, { q: $('svcQ').value, mine: false });
+    // Every library service of the location's business type, whatever the store: its own service list may be out of date.
+    const groups = M.filterServices(S.services, { q: $('svcQ').value, mine: false, type: M.typeIdOf(S.cur) });
     $('svcList').innerHTML = groups.length ? groups.map((g) => `<div class="svccat">${esc(g.category)}</div>` + g.services.map((v) => `<button type="button" class="svc" data-id="${esc(v.id)}" ${used.has(v.id) ? 'aria-pressed="true"' : ''}>
       <span class="ic" style="background:linear-gradient(145deg,${tileTop(s.colours.primary)},${esc(s.colours.primary)})"><span class="ms">${esc(v.icon)}</span></span>
-      <span class="svct"><b>${esc(v.headline || v.label)}</b><span>${esc(v.accent)}</span>${v.sku ? `<span class="svcsku">SKU ${esc(v.sku)}</span>` : ''}</span>
+      <span class="svct"><b>${esc(v.headline || v.label)}</b><span>${esc(v.accent)}</span></span>
       ${used.has(v.id) ? '<span class="hint">Added</span>' : ''}</button>`).join('')).join('')
       : '<div class="hint">No services match. Clear the search.</div>';
   };
@@ -487,39 +535,26 @@ function sectionEls(B) {
   const by = (id) => B.querySelector('#' + id);
   const up = (id, sel) => { const e = by(id); return e && e.closest(sel); };
   return { greeting: up('dg', '.slot'), slots: by('slotsSec'), close: up('cdur', '.slot'), footer: by('footSlot'),
-    headlines: by('hlSec'), address: up('cAddr', 'label'), occasions: by('occList') };
+    headlines: by('hlSec'), address: up('cAddr', 'label'), beats: by('occList') };
 }
 
 function decorateSections(B) {
   const p = promo();
   if (S.cur.isMaster) { renderMasterStart(B, p); return; }
-  if (!p || !p.master) return;
+  if (!p || !masterOf(p)) return;
   const det = new Set(M.detachedOf(S.cur, p.id)), els = sectionEls(B), canEdit = !!S.cur.id;
   for (const sec of M.sectionsForBase(baseOf())) {
     const el = els[sec];
     if (!el) continue;
-    if (sec === 'occasions') {
-      // Seasonal content is always the pharmacy's own; the master only reaches it when the pharmacy copies it.
-      const wrap = document.createElement('div');
-      wrap.className = 'inh own';
-      wrap.dataset.sec = sec;
-      wrap.innerHTML = `<div class="inh-bar"><span class="pill inh-pill"><span class="ms">storefront</span>This pharmacy's own</span>
-        <span class="ms help" tabindex="0" role="img" aria-label="About seasonal content" title="The season, its copy and its dates are this pharmacy's own. Changes to the master template never reach its screens. Copy from master replaces this season's copy and dates with the master's as they are now.">info</span>
-        <button type="button" class="text" id="occCopyMaster" style="margin-left:auto;min-height:28px;padding:0 6px;white-space:nowrap" ${canEdit && p.master.occasions ? '' : 'disabled'}><span class="ms">content_copy</span>${cmArm ? 'Click again to copy' : 'Copy from master'}</button></div>`;
-      el.replaceWith(wrap);
-      wrap.append(el);
-      wrap.querySelector('#occCopyMaster').onclick = copySeasonFromMaster;
-      continue;
-    }
     const own = det.has(sec), name = M.SECTION_NAMES[sec];
     const wrap = document.createElement('div');
     wrap.className = 'inh' + (own ? ' own' : '');
     wrap.dataset.sec = sec;
-    wrap.innerHTML = `<div class="inh-bar"><span class="pill inh-pill"><span class="ms">${own ? 'edit_note' : 'account_tree'}</span>${own ? 'Managed separately' : 'Inherited from master'}</span>
-      <span class="ms help" title="${own ? `${esc(name)} is this pharmacy's own. Changes to the master template no longer reach it.` : S.lock ? `${esc(name)} comes from the master template. Choose Edit to change it for this pharmacy.` : `${esc(name)} comes from the master template. Edit it there, or manage it separately for this pharmacy.`}">info</span>
-      <button type="button" class="text inh-act" data-sec="${sec}" data-own="${own ? 1 : 0}" ${canEdit ? '' : 'disabled title="Add the pharmacy name and store code first"'}><span class="ms">${own ? 'undo' : 'edit'}</span>${own ? 'Revert to master' : S.lock ? 'Edit' : 'Edit for this pharmacy'}</button></div>`;
+    wrap.innerHTML = `<div class="inh-bar"><span class="pill inh-pill"><span class="ms">${own ? 'edit_note' : 'account_tree'}</span>${S.lock ? (own ? 'Your version' : 'HQ default') : own ? 'Managed separately' : 'Inherited from master'}</span>
+      <span class="ms help" title="${S.lock ? (own ? `${esc(name)} is ${say("this pharmacy's own")}. Changes head office makes no longer reach it.` : `${esc(name)} follows head office. Choose Edit to change it for ${say('this pharmacy')}.`) : own ? `${esc(name)} is ${say("this pharmacy's own")}. Changes to the master template no longer reach it.` : `${esc(name)} comes from the master template. Edit it there, or manage it separately for ${say('this pharmacy')}.`}">info</span>
+      <button type="button" class="text inh-act" data-sec="${sec}" data-own="${own ? 1 : 0}" ${canEdit ? '' : `disabled title="${say('Add the pharmacy name and store code first')}"`}><span class="ms">${own ? 'undo' : 'edit'}</span>${own ? (S.lock ? 'Use HQ default' : 'Revert to master') : S.lock ? 'Edit' : say('Edit for this pharmacy')}</button></div>`;
     if (own && S.note && S.note.promotionId === p.id && S.note.sec === sec) {
-      wrap.insertAdjacentHTML('beforeend', `<div class="inh-alert" role="status"><span class="ms">info</span><span><b>${esc(name)}</b> is now managed separately for ${esc(S.cur.name)}. Changes to the master template no longer reach it until you revert it to the master.</span><button type="button" class="text inh-x" aria-label="Dismiss"><span class="ms">close</span></button></div>`);
+      wrap.insertAdjacentHTML('beforeend', `<div class="inh-alert" role="status"><span class="ms">info</span><span>${S.lock ? `<b>${esc(name)}</b> is now your version. Changes head office makes no longer reach it until you choose Use HQ default.` : `<b>${esc(name)}</b> is now managed separately for ${esc(S.cur.name)}. Changes to the master template no longer reach it until you revert it to the master.`}</span><button type="button" class="text inh-x" aria-label="Dismiss"><span class="ms">close</span></button></div>`);
     }
     el.replaceWith(wrap);
     wrap.append(el);
@@ -555,87 +590,85 @@ async function setSection(sec, on) {
   // keep the section's Edit / Revert button where it was on screen, and focused.
   keepPlace(`#dpBody .inh[data-sec="${sec}"] .inh-act`, () => { ver++; lastKey = ''; renderDp(); renderJson(); renderRestore(); });
   const id = ph.id;
-  await Save.queue(`ph:${id}`, async () => {
+  await Save.queue(`ph:${id}`, () => tracked(ph, [p.id], async () => {
     // Its own copy first (the master's, until edited), then the switch, so the screen never plays an empty section.
     const a = await api.setContent(id, p.id, ph.content[p.id], ph.version); ph.version = a.version;
     const b = await api.updatePharmacy(id, { detached: ph.detached }, ph.version); ph.version = b.version;
     if (S.cur === ph) syncListRow();
-  });
+  }));
 }
 
-/** Pharmacy view: "Restore to default" at the top of the page, in place of "shared by all pharmacies". It puts
- *  every section of every promotion back to the master template; available while any section is managed
- *  separately, and asks for a second click before it discards this pharmacy's own changes. */
+/** The store's page: "Restore to default" at the top of the editor, in place of "shared by all pharmacies". It puts every
+ *  section of Morning and Afternoon back to the HQ default; available while any section is the location's own, and asks for
+ *  a second click before it discards its changes. Its content of any other template is never touched. */
 let rsArm = false;
-// Seasonal content is always the pharmacy's own and is not part of Restore to default: its own "Copy from master"
-// brings one season back, when the pharmacy asks.
-const ownSections = (ph) => Object.values((ph && ph.detached) || {}).some((l) => Array.isArray(l) && l.some((s) => s !== 'occasions'));
-const seasonalOnly = (detached) => Object.fromEntries(Object.entries(detached || {}).filter(([, l]) => Array.isArray(l) && l.includes('occasions')).map(([id]) => [id, ['occasions']]));
+const isOwn = (p) => ((S.cur && S.cur.detached && S.cur.detached[p.id]) || []).length > 0;
+const ownSections = () => S.promotions.some(isOwn);
 function renderRestore() {
   $('restoreWrap').hidden = !S.lock; $('promoShared').hidden = !!S.lock;
   if (!S.lock || !S.cur) return;
-  const any = ownSections(S.cur);
+  const any = ownSections();
   if (!any) rsArm = false;
   $('restoreBtn').disabled = !any || !S.cur.id;
-  $('restoreBtn').title = any ? '' : 'Every section already uses the master template';
+  $('restoreBtn').title = any ? '' : 'Every section already follows the HQ default';
   $('restoreTx').textContent = rsArm ? 'Click again to restore' : 'Restore to default';
 }
 async function restoreDefaults() {
   const ph = S.cur;
-  if (!S.lock || !ph.id || !ownSections(ph)) return;
+  if (!S.lock || !ph.id || !ownSections()) return;
   if (!rsArm) { rsArm = true; renderRestore(); setTimeout(() => { rsArm = false; renderRestore(); }, 4000); return; }
   rsArm = false;
+  await useDefault(S.promotions.filter(isOwn).map((p) => p.id));
+}
+/** Every section of the promotions `ids` follows the HQ default again. */
+async function useDefault(ids) {
   await Save.flush();
-  ph.detached = seasonalOnly(ph.detached);
+  const ph = S.cur;
+  ph.detached = Object.fromEntries(Object.entries(ph.detached || {}).filter(([id]) => !ids.includes(id)));
   S.note = null;
-  // Sales Promos has no sections (its copy is the pharmacy's own), so it is left as it is, like Seasonal.
-  const ids = S.promotions.filter((p) => p.master && !isOcc(p.id) && !isSale(p.id)).map((p) => p.id);
   for (const id of ids) content(id); // each inherited section takes the master's copy again
   ver++; lastKey = ''; scene = 0; elapsed = 0; renderDp(); renderJson(); renderRestore();
   const id = ph.id;
-  await Save.queue(`ph:${id}`, async () => {
+  await Save.queue(`ph:${id}`, () => tracked(ph, ids, async () => {
     for (const pid of ids) { const a = await api.setContent(id, pid, ph.content[pid], ph.version); ph.version = a.version; }
     const b = await api.updatePharmacy(id, { detached: ph.detached }, ph.version); ph.version = b.version;
     if (S.cur === ph) syncListRow();
-  });
+  }));
 }
 
-/** Seasonal: put the master's copy, dates and timings of the season on screen into this pharmacy's own, as they are
- *  now. The pharmacy's act, asked for twice; nothing else ever brings a master change to it. */
-let cmArm = false;
-function copySeasonFromMaster() {
-  const ph = S.cur, p = promo();
-  if (!ph || ph.isMaster || !ph.id || !isOcc() || !p.master || !p.master.occasions) return;
-  if (!cmArm) { cmArm = true; renderDp(); setTimeout(() => { if (cmArm) { cmArm = false; renderDp(); } }, 4000); return; }
-  cmArm = false;
-  const id = seasonOf(p), from = p.master.occasions[id];
-  if (from) { content().occasions[id] = M.clone(from); delete ph._syn; content(); }
-  changed();
-  scene = 0; elapsed = 0; lastKey = ''; renderDp(); renderJson();
-}
 $('restoreBtn').onclick = () => restoreDefaults().catch(Save.fail);
 
 /** Master view, promotion with no master saved yet: which pharmacy it starts from, and Save as master. */
 function renderMasterStart(B, p) {
-  if (!p || p.master) return;
-  const opts = S.pharmacies.map((x) => `<option value="${esc(x.id)}" ${S.masterSrc && S.masterSrc.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+  if (!p || masterOf(p)) return;
+  const opts = S.pharmacies.filter((x) => M.typeIdOf(x) === M.typeIdOf(S.cur)).map((x) => `<option value="${esc(x.id)}" ${S.masterSrc && S.masterSrc.id === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
   B.insertAdjacentHTML('afterbegin', `<div class="inh-alert warn" id="msStart"><span class="ms">info</span><span>No master saved for this promotion yet.${opts ? ' Starting from' : ''}</span>
     ${opts ? `<select id="msSrc" aria-label="Start from pharmacy">${opts}</select>` : ''}<button type="button" class="primary" id="msSave">Save as master</button></div>`);
   if ($('msSrc')) $('msSrc').onchange = async (e) => { S.masterSrc = await api.getPharmacy(e.target.value); delete S.cur.content[p.id]; ver++; lastKey = ''; renderDp(); renderJson(); };
   $('msSave').onclick = () => { saveMaster(p); ver++; renderDp(); renderJson(); };
 }
 
+// One master template per business type: '__master' is Pharmacy's (as it always was), '__master:<type id>' the others'.
 const MASTER_ID = '__master';
-/** Open the master template: the promotions' masters, previewed with the default branding. */
-async function selectMaster() {
+const masterId = (type) => (type === M.PHARMACY ? MASTER_ID : `${MASTER_ID}:${type}`);
+const isMasterId = (id) => id === MASTER_ID || S.types.some((x) => masterId(x.id) === id);
+const masterName = (x) => (x.id === M.PHARMACY ? 'Master template' : `Master template · ${x.name}`);
+const masterRecord = (type) => ({ id: '', isMaster: true, businessType: type.id, name: masterName(type), storeCode: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: masterContent(type) });
+/** Open a master template: the promotions' masters for its business type, previewed with the default branding. */
+async function selectMaster(id = MASTER_ID) {
+  const type = S.types.find((x) => masterId(x.id) === id) || { id: M.PHARMACY };
   await Save.flush();
-  if (!S.masterSrc && S.pharmacies.length && S.promotions.some((p) => !p.master)) S.masterSrc = await api.getPharmacy(S.pharmacies[0].id);
-  S.cur = { id: '', isMaster: true, name: 'Master template', storeCode: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null,
-    content: Object.fromEntries(S.promotions.filter((p) => p.master).map((p) => [p.id, p.master])) };
+  const src = S.pharmacies.find((x) => M.typeIdOf(x) === M.PHARMACY);
+  if (!S.masterSrc && src && S.promotions.some((p) => !p.master)) S.masterSrc = await api.getPharmacy(src.id);
+  S.cur = masterRecord(type);
   S.note = null;
-  pref.set('pharmacy', MASTER_ID);
   renderStoreSel(); loadStore();
 }
+
+/** Each promotion's master for a type. Sales Promos has one sale for every type until another is saved: a copy, so
+ *  editing it for one type never changes the pharmacies'. */
+const masterContent = (type) => Object.fromEntries(S.promotions.map((p) => [p, M.masterFor(p, { businessType: type.id })]).filter(([, m]) => m)
+  .map(([p, m]) => [p.id, type.id !== M.PHARMACY && m === p.master ? M.clone(m) : m]));
 
 /** The master view says what the master is, above the promotions. */
 function showMasterChrome(on) {
@@ -643,112 +676,41 @@ function showMasterChrome(on) {
   if (!card && on) {
     card = document.createElement('div');
     card.className = 'card'; card.id = 'masterCard';
-    card.innerHTML = `<div class="sect">Master template <span class="ms help" title="Every pharmacy, including each new one, uses these promotions by default. A pharmacy can manage any section separately, and keeps its own name, logo and colours.">info</span></div>
-      <span class="lockmsg"><span class="ms">account_tree</span><span>Default content for every pharmacy</span></span>`;
+    card.innerHTML = `<div class="sect">Master template <span class="ms help" id="masterHelp">info</span></div>
+      <span class="lockmsg"><span class="ms">account_tree</span><span id="masterTx"></span></span>`;
     const promoCard = document.querySelector('.promo-mod');
     if (promoCard) promoCard.before(card);
   }
   if (card) card.hidden = !on;
-}
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-/** A day and month picker for one end of a season's dates ("MM-DD"). */
-function monthDayPick(id, label, md) {
-  const [m, d] = md.split('-').map(Number);
-  return `<label class="f"><span>${label}</span><span class="mdpick"><select id="${id}d" aria-label="${label}: day">${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}" ${i + 1 === d ? 'selected' : ''}>${i + 1}</option>`).join('')}</select>
-    <select id="${id}m" aria-label="${label}: month">${MONTHS.map((x, i) => `<option value="${i + 1}" ${i + 1 === m ? 'selected' : ''}>${x}</option>`).join('')}</select></span></label>`;
-}
-const readMonthDay = (id) => { const m = +$(id + 'm').value, d = Math.min(+$(id + 'd').value, DAYS_IN[m - 1]); return String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0'); };
-
-// A promotion's Schedule: No schedule (the default) or Annual, which shows a start and an end date that repeat every
-// year. Drawn into #npSched (New promotion) and #pmSched (the selected promotion), with ids prefixed np / pm.
-const SCHEDULE_HELP = 'When this promotion runs. No schedule (the default): it plays whenever Personalisation Hub Core plays its promo ID. Annual: from the start date to the end date every year, inclusive; the dates are saved with the promotion and go out in its screen config.';
-function scheduleFields(prefix, s) {
-  const x = M.scheduleOf({ schedule: s }), annual = x.type === 'annual';
-  return `<label class="f"><span>Schedule <span class="ms help" title="${esc(SCHEDULE_HELP)}">info</span></span><select id="${prefix}Sch" aria-label="Schedule">${M.SCHEDULE_TYPES.map((t) => `<option value="${t.id}" ${t.id === x.type ? 'selected' : ''}>${t.name}</option>`).join('')}</select></label>`
-    + (annual ? monthDayPick(prefix + 'From', 'Starts', x.from) + monthDayPick(prefix + 'To', 'Ends', x.to) : '');
-}
-const readSchedule = (prefix) => ($(prefix + 'Sch').value === 'annual' ? { type: 'annual', from: readMonthDay(prefix + 'From'), to: readMonthDay(prefix + 'To') } : { type: 'none' });
-function drawSchedule(prefix, s, onChange) {
-  const el = $(prefix + 'Sched');
-  el.innerHTML = scheduleFields(prefix, s);
-  el.onchange = (e) => {
-    if (e.target.id === prefix + 'Sch') {
-      // Switching to Annual shows its dates (today to 31 Dec until changed); back to No schedule hides them.
-      el.innerHTML = scheduleFields(prefix, e.target.value === 'annual' ? M.defaultAnnual() : null);
-      $(prefix + 'Sch').focus();
-    }
-    if (onChange) onChange(readSchedule(prefix));
-  };
+  if (!on) return;
+  $('masterHelp').title = say('Every pharmacy, including each new one, uses these promotions by default. A pharmacy can manage any section separately, and keeps its own name, logo and colours.');
+  $('masterTx').textContent = say('Default content for every pharmacy');
 }
 
 /**
- * A seasonal promotion: this pharmacy's dates and copy for the season the promotion is set to. The dates card says
- * (in both views, as "Every year: <start> to <end>"; read-only in the pharmacy view) when the screen plays this season
- * by itself each year (from and to, inclusive, in the store's time zone; Easter
- * moves each year, so its dates are worked out: Good Friday to Easter Monday). Then one card per beat of the design (a
- * main line, and a small label line where the design has one), each with its own seconds on screen (the loop is their
- * sum; at the defaults, an equal share of the design's 12 s). The season itself is picked in the Season drop-down
- * above (the pharmacy's own; what plays outside every season's dates); each season keeps its own copy and dates.
+ * A day template (Christmas, New Year's, …): one card per beat of the design (a main line, and a small label line where
+ * the design has one), each with its own seconds on screen (the loop is their sum; at the defaults, an equal share of
+ * the design's 12 s). It plays whenever its URL is opened, so nothing here is a date.
  */
 function renderOccasion(B, d) {
-  const occ = occasionOf(seasonOf());
-  const o = d.occasions[occ.id];
-  const f = pt; // every plain copy field has + Add token and its tokens used (rich-text.js)
-  const field = (layout, x, i, key) => (key === 'label' ? f(`o${i}label`, occasionFieldName(layout, 'label'), x.label) : rt(`o${i}text`, occasionFieldName(layout, 'text'), x.text));
-  if (occ.fallback) return renderFallback(B, occ, o, field);
-  const year = new Date().getFullYear(), r = seasonDates(occ.id, o, year), movable = occ.season && occ.season.easter && !seasonDatesOf(o).from;
-  const span = (from, to) => fmtMonthDay(from) + (to !== from ? ' to ' + fmtMonthDay(to) : '');
-  // Both views show the start and end dates as a yearly schedule ("Every year: 15 Dec to 27 Dec"). The admin view can
-  // change them; the pharmacy view shows them read-only (an administrator sets them, like the seconds on screen).
-  const datesHelp = `The screen plays ${occ.name} by itself from the start date to the end date every year, in the store's time zone. Outside every season's dates it plays the Fallback. Activate on display can start it early; it still ends on the end date.`;
-  const pickers = movable ? `<span class="hint" id="occEaster">Good Friday to Easter Monday, worked out each year</span>`
-    : `<div class="grid2">${monthDayPick('occFrom', 'Starts', r.from)}${monthDayPick('occTo', 'Ends', r.to)}</div>`;
-  const dates = `<div class="slot" id="occDates"><div class="slot-h">Dates<span class="ms help" title="${esc(datesHelp)}">info</span><span class="pill" id="occYearly" style="margin-left:auto;font-weight:400"><span class="ms" style="font-size:14px" aria-hidden="true">event_repeat</span><span>Every year:</span><span id="occWhen">${esc(span(r.from, r.to))}${movable ? ' this year' : ''}</span></span></div>
-    ${pickers}</div>`;
-  B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loopText(M.loopSeconds(o, undefined, occ.id))}</span>
-   <div id="occList" style="display:grid;gap:12px">${dates}${occ.beats.map((layout, i) => {
-    const x = o.beats[i], keys = layout.label ? (layout.label.pos === 'below' ? ['text', 'label'] : ['label', 'text']) : ['text'];
+  const occ = occasionOf(occId()), loop = () => loopText(M.loopSeconds(d, 'occasion', occ.id));
+  const field = (x, i, layout, key) => (key === 'label' ? pt(`o${i}label`, occasionFieldName(layout, 'label'), x.label) : rt(`o${i}text`, occasionFieldName(layout, 'text'), x.text));
+  B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loop()}</span>
+   <div id="occList" style="display:grid;gap:12px">${occ.beats.map((layout, i) => {
+    const x = d.beats[i], keys = layout.label ? (layout.label.pos === 'below' ? ['text', 'label'] : ['label', 'text']) : ['text'];
     return `<div class="slot" data-o="${i}"><div class="slot-h">Beat ${i + 1}${durInput(`o${i}dur`, beatSeconds(x, occ.beats.length))}</div>
-     <div class="stack">${keys.map((k) => field(layout, x, i, k)).join('')}</div></div>`;
+     <div class="stack">${keys.map((k) => field(x, i, layout, k)).join('')}</div></div>`;
   }).join('')}</div>`;
-  if (!movable) {
-    const setDates = () => {
-      o.from = readMonthDay('occFrom'); o.to = readMonthDay('occTo');
-      $('occWhen').textContent = span(o.from, o.to);
-      // An "Activate on display" of this season still ends on its (new) end date.
-      const a = d.activation;
-      if (a && a.occasion === occ.id) { const u = activationUntil(occ.id, d.occasions, M.storeToday()); if (u) a.until = u; }
-      relabelSeasons();
-      changed(); renderActivate();
-    };
-    ['occFromd', 'occFromm', 'occTod', 'occTom'].forEach((id) => { $(id).onchange = setDates; });
-  }
   occ.beats.forEach((layout, i) => {
-    const x = o.beats[i];
+    const x = d.beats[i];
     bindRt(`o${i}text`, (v) => { x.text = v; });
     if (layout.label) { $(`o${i}label`).oninput = (e) => { x.label = e.target.value; changed(); }; bindPlainText(`o${i}label`); }
     $(`o${i}dur`).oninput = (e) => {
       const v = M.clampDur(e.target.value);
       if (v === undefined) delete x.dur; else x.dur = v;
-      changed(); $('loopLen').textContent = loopText(M.loopSeconds(o, undefined, occ.id));
+      changed(); $('loopLen').textContent = loop();
     };
   });
-}
-
-/**
- * The Fallback ("Thank you", what plays whenever no season is on): its copy, beat by beat, in the pharmacy's branding.
- * It has no dates (a "When it plays" line says so instead) and fixed timings, exactly 7 s (2 + 3 + 2), so no seconds
- * on screen can be set.
- */
-function renderFallback(B, occ, o, field) {
-  const when = 'Plays whenever no season is on, in this pharmacy\'s colours with its logo and name. A season takes over on its start date, or when activated on display, and the screens come back here after its end date.';
-  B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loopText(M.loopSeconds(o, undefined, occ.id))}</span>
-   <div id="occList" style="display:grid;gap:12px"><div class="slot" id="occDates"><div class="slot-h">When it plays<span class="ms help" title="${esc(when)}">info</span><span class="pill" style="margin-left:auto;font-weight:400"><span class="ms" style="font-size:14px" aria-hidden="true">event_busy</span><span>Whenever no season is on</span></span></div></div>
-   ${occ.beats.map((layout, i) => `<div class="slot" data-o="${i}"><div class="slot-h">Beat ${i + 1}<span class="hint" style="margin-left:auto">${occ.durs[i]} s</span></div>
-     <div class="stack">${field(layout, o.beats[i], i, 'text')}</div></div>`).join('')}</div>`;
-  occ.beats.forEach((_, i) => bindRt(`o${i}text`, (v) => { o.beats[i].text = v; }));
 }
 
 // ───────────────────────── Sales Promos (promo=sale) ─────────────────────────
@@ -772,18 +734,13 @@ function renderSale(B, d) {
   const n = c.brands.length;
   const endHelp = 'The date the sale finishes, shown in caption line 2, the panel and the footer. The weekday is worked out from the date. It changes only the wording: Personalisation Hub schedules when the sale plays.';
   const footHelp = 'The band at the bottom of both scenes. By default its two lines are made from the headline, the offer and the end date.';
-  const skuHelp = 'One SKU per brand. Stored with every sale logged for this brand on Promo Performance so it can be matched to campaign data.';
   B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start">${loopText(M.loopSeconds(d, 'sale'))}</span>
    <div class="slot" data-sc="0" id="slScene1"><div class="slot-h">Scene 1: The brands${durInput('sl1dur', c.s1)}</div>
      <div class="stack"><div class="grid2">${f('slH1', 'Headline line 1', c.headline1)}${f('slH2', 'Headline line 2', c.headline2)}</div>
      <div class="f"><span>Brands <span class="hint">(${n} of ${SALE_MAX_BRANDS})</span></span>
-       <div class="slbrands" id="slBrands">${c.brands.map((b, i) => { const det = M.brandDetailOf(c, b); return `<div class="slbrand" data-b="${i}"><input id="slB${i}" value="${esc(b)}" maxlength="${SALE_MAX_BRAND_LENGTH}" aria-label="Brand ${i + 1}">
+       <div class="slbrands" id="slBrands">${c.brands.map((b, i) => `<div class="slbrand" data-b="${i}"><input id="slB${i}" value="${esc(b)}" maxlength="${SALE_MAX_BRAND_LENGTH}" aria-label="Brand ${i + 1}">
          <button type="button" class="text mv" data-mv="-1" ${i ? '' : 'disabled'} title="Move up" aria-label="Move brand ${i + 1} up"><span class="ms">arrow_upward</span></button><button type="button" class="text mv" data-mv="1" ${i < n - 1 ? '' : 'disabled'} title="Move down" aria-label="Move brand ${i + 1} down"><span class="ms">arrow_downward</span></button>
-         <button type="button" class="text del" ${n > 1 ? '' : 'disabled'} style="color:var(--err)" title="Remove brand" aria-label="Remove brand ${i + 1}"><span class="ms">delete</span></button></div>
-         <div class="sldet" data-b="${i}"><label class="f"><span>SKU<span class="ms help" title="${esc(skuHelp)}">info</span></span><input id="slSku${i}" class="mono" value="${esc(det.sku)}" maxlength="${M.SKU_MAX}" autocapitalize="characters" spellcheck="false" aria-label="Brand ${i + 1} SKU"></label>
-           <label class="f"><span>RRP $ (optional)<span class="ms help" title="When set, stored as the RRP with every sale logged for this brand.">info</span></span><input id="slRrp${i}" inputmode="decimal" placeholder="Optional" value="${esc(M.rrpText(det.rrp))}" aria-label="Brand ${i + 1} RRP"></label>
-           <label class="f"><span>Category</span><select id="slCat${i}" aria-label="Brand ${i + 1} category">${M.CATEGORIES.map((x) => `<option value="${esc(x)}"${(det.category || 'Uncategorised') === x ? ' selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
-           <span class="hint err" id="slDetErr${i}" hidden></span></div>`; }).join('')}</div>
+         <button type="button" class="text del" ${n > 1 ? '' : 'disabled'} style="color:var(--err)" title="Remove brand" aria-label="Remove brand ${i + 1}"><span class="ms">delete</span></button></div>`).join('')}</div>
        <button type="button" id="slAdd" style="justify-self:start" ${n < SALE_MAX_BRANDS ? '' : 'disabled'}><span class="ms">add</span>Add brand</button></div>
      ${f('slCap', 'Caption line 1', c.caption)}
      <label class="f"><span>Caption line 2<span class="ms help" title="Worked out from the end date.">info</span></span><input id="slCap2" value="${esc(saleFinishes(c))}" readonly></label></div></div>
@@ -820,51 +777,14 @@ function renderSale(B, d) {
   };
   // The brands: a structural change redraws the tab (and the preview's grid), keeping the place on the page.
   const restructure = (sel) => { changed(); keepPlace(sel, () => { lastKey = ''; renderDp(); }); };
-  // Each brand's SKU, RRP and category (REQUIREMENTS.md item 42) live in c.brandDetails, keyed by the brand's item key:
-  // renaming a brand moves them to its new key; removing one drops them.
-  const detKey = (i) => M.itemKey(M.plainCopy(c.brands[i]));
-  const setDet = (i, patch) => {
-    const k = detKey(i);
-    if (!k) return;
-    const det = { ...M.brandDetailOf(c, c.brands[i]), ...patch };
-    const all = { ...(c.brandDetails || {}) };
-    if (det.sku || det.rrp !== null || (det.category && det.category !== 'Uncategorised')) all[k] = { sku: det.sku, rrp: det.rrp, category: det.category === 'Uncategorised' ? '' : det.category };
-    else delete all[k];
-    if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails;
-  };
-  const detErr = (i, msg) => { const e = $(`slDetErr${i}`); e.textContent = msg; e.hidden = !msg; };
-  c.brands.forEach((_, i) => {
-    $(`slB${i}`).oninput = (e) => edit(() => {
-      const before = detKey(i), det = c.brandDetails && c.brandDetails[before];
-      c.brands[i] = e.target.value;
-      const after = detKey(i);
-      if (det && before !== after && c.brandDetails) {
-        const all = { ...c.brandDetails };
-        delete all[before];
-        if (after && !all[after]) all[after] = det;
-        if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails;
-      }
-    });
-    $(`slSku${i}`).oninput = (e) => {
-      const msg = M.skuProblem(e.target.value);
-      detErr(i, msg);
-      if (!msg) edit(() => setDet(i, { sku: M.cleanSku(e.target.value) }));
-    };
-    $(`slRrp${i}`).oninput = (e) => {
-      const v = M.parseRrp(e.target.value);
-      detErr(i, Number.isNaN(v) ? 'RRP must be a dollar amount, like 19.99, or left empty.' : '');
-      if (!Number.isNaN(v)) edit(() => setDet(i, { rrp: v }));
-    };
-    $(`slCat${i}`).onchange = (e) => edit(() => setDet(i, { category: e.target.value }));
-  });
+  // A brand's stored SKU, RRP and category (c.brandDetails, from when sales were logged) are left as they are.
+  c.brands.forEach((_, i) => { $(`slB${i}`).oninput = (e) => edit(() => { c.brands[i] = e.target.value; }); });
   $('slBrands').querySelectorAll('.slbrand').forEach((row) => {
     const i = +row.dataset.b;
     row.querySelectorAll('.mv').forEach((b) => { b.onclick = () => { const j = i + +b.dataset.mv; [c.brands[i], c.brands[j]] = [c.brands[j], c.brands[i]]; restructure(`#slB${j}`); }; });
     row.querySelector('.del').onclick = () => {
       if (c.brands.length <= 1) return;
-      const k = detKey(i);
       c.brands.splice(i, 1);
-      if (k && c.brandDetails && c.brandDetails[k] && !c.brands.some((b) => M.itemKey(M.plainCopy(b)) === k)) { const all = { ...c.brandDetails }; delete all[k]; if (Object.keys(all).length) c.brandDetails = all; else delete c.brandDetails; }
       restructure('#slAdd');
     };
   });
@@ -887,12 +807,15 @@ function renderSale(B, d) {
 // ───────────────────────── promotions (shared) ─────────────────────────
 
 function selectPromo(id) {
-  S.dpTab = id; $('newPromo').hidden = true; S.note = null; renderDp();
+  S.dpTab = id; S.note = null; renderDp();
   scene = 0; elapsed = 0; renderUrl(); renderJson(); lastKey = '';
 }
 $('dpTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) selectPromo(b.dataset.dp); };
 function renderPromoTabs() {
   $('dpTabs').innerHTML = S.promotions.map((x) => `<button role="tab" data-dp="${esc(x.id)}" aria-selected="${x.id === S.dpTab}" title="promo=${esc(x.promoId)}"><span class="ms" style="font-size:16px">${isHours(x.id) ? 'schedule' : isOcc(x.id) ? 'celebration' : isSale(x.id) ? 'sell' : 'campaign'}</span>${esc(x.name)}</button>`).join('');
+  // A tab can change width after it is drawn, when its fonts come in: the selected one is brought back into view then too.
+  tabSizes.disconnect();
+  for (const el of [$('dpTabs'), ...$('dpTabs').children]) tabSizes.observe(el);
   tabsActiveIntoView();
 }
 
@@ -920,151 +843,73 @@ const tabsStep = (dir) => { const el = $('dpTabs'); el.scrollBy({ left: dir * Ma
 $('dpPrev').onclick = () => tabsStep(-1);
 $('dpNext').onclick = () => tabsStep(1);
 $('dpTabs').addEventListener('scroll', tabsSync, { passive: true });
-new ResizeObserver(tabsActiveIntoView).observe($('dpTabs'));
-// The template drop-down: built-ins and custom templates. Seasonal templates are picked in the Season
-// drop-down of a seasonal promotion instead (occasionOptions); a new promotion can start as one (withOccasions).
-function tplOptions(sel, withOccasions) {
-  const g = (lab, arr) => (arr.length ? `<optgroup label="${lab}">${arr.map((t) => `<option value="${esc(t.id)}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>` : '');
-  const occ = (t) => t.kind === 'occasion';
-  // The sale template is the Sales Promos promotion's own (the config API refuses it for any other promotion).
-  return g('Built-in', S.templates.filter((t) => t.builtIn && !occ(t) && t.kind !== 'sale')) + g('Custom', S.templates.filter((t) => !t.builtIn)) + (withOccasions ? g('Seasonal', S.templates.filter(occ)) : '');
+const tabSizes = new ResizeObserver(tabsActiveIntoView);
+tabSizes.observe($('dpTabs'));
+// The Design drop-down: built-ins and custom ones. The sale's and the day templates' designs are not offered (the config
+// API refuses to switch to them); a copy of one of those keeps the design it was copied with, so it shows that alone.
+const fixedDesign = (t) => !!t && (t.kind === 'occasion' || t.kind === 'sale');
+function tplOptions(sel) {
+  const opt = (t) => `<option value="${esc(t.id)}" ${t.id === sel ? 'selected' : ''}>${esc(t.name)}</option>`;
+  const now = S.templates.find((t) => t.id === sel);
+  if (fixedDesign(now)) return opt(now);
+  const g = (lab, arr) => (arr.length ? `<optgroup label="${lab}">${arr.map(opt).join('')}</optgroup>` : '');
+  return g('Built-in', S.templates.filter((t) => t.builtIn && !fixedDesign(t))) + g('Custom', S.templates.filter((t) => !t.builtIn));
 }
-// Each season shows its start and end dates after its name ("Christmas (15 Dec – 27 Dec)"), in both views: the dates
-// of the pharmacy (or master template) on screen, the same ones as its Dates card, so they follow a change there.
-const seasonOccasions = () => (S.cur && isOcc() ? content().occasions : null);
-function occasionOptions(sel) {
-  return M.OCCASION_CHOICES.map((o) => `<option value="${esc(o.templateId)}" ${o.templateId === sel ? 'selected' : ''}>${esc(occasionLabel(o.id))}</option>`).join('');
-}
-// A pharmacy's line for what its screens play now ends in " · on display".
-function occasionLabel(id) {
-  const live = S.cur && !S.cur.isMaster && isOcc() ? liveSeasonOf() : '';
-  return M.seasonOptionLabel(id, seasonOccasions()) + (id === live ? ' · on display' : '');
-}
-function relabelSeasons() {
-  for (const opt of $('pmTpl').options) { const id = M.occasionOfTemplate(opt.value); if (id) opt.textContent = occasionLabel(id); }
-}
-const dayText = (ymd) => { const [y, m, d] = String(ymd).split('-'); return `${fmtMonthDay(m + '-' + d)} ${y}`; };
-/**
- * "Activate on display" beside the drop-down (a pharmacy's Seasonal promotion; not the master template, which has no
- * screens): pushes the one picked in the drop-down to this pharmacy's screens. Shown as "On display" (disabled) when
- * that is what they play already. Its tooltip says how long it runs.
- */
-function renderActivate() {
-  const b = $('pmActivate'), p = promo();
-  const show = !!p && isOcc() && !!S.cur && !S.cur.isMaster;
-  b.hidden = !show;
-  if (!show) return;
-  const c = (S.cur.content && S.cur.content[p.id]) || {}, today = M.storeToday();
-  const sel = seasonOf(p), live = liveSeasonOf(p), name = occasionOf(sel).name, act = activationOn(c.activation, today);
-  const on = sel === live;
-  b.disabled = on;
-  b.innerHTML = on ? '<span class="ms">check_circle</span>On display' : '<span class="ms">cast</span>Activate on display';
-  const until = on ? (act ? act.until : '') : activationUntil(sel, c.occasions, today);
-  b.title = on ? `${name} is playing on this pharmacy's screens${until ? ` until ${dayText(until)}, then the schedule carries on` : ''}.`
-    : sel === FALLBACK_OCCASION ? `Put the Fallback on this pharmacy's screens now. It plays until ${occasionOf(live).name} would have ended (${dayText(until)}), then the schedule carries on.`
-    : `Put ${name} on this pharmacy's screens now. It plays until its end date, ${dayText(until)}, then the screens go back to the Fallback. Next year it starts on its own dates again.`;
-  relabelSeasons();
-}
-$('pmActivate').onclick = () => {
-  const p = promo();
-  if (!p || !isOcc() || !S.cur || S.cur.isMaster) return;
-  const c = content(), today = M.storeToday(), id = seasonOf(p);
-  // What the schedule plays anyway needs no activation; anything else runs to its end date (activationUntil).
-  const until = id === scheduledOccasion(c.occasions, today) ? '' : activationUntil(id, c.occasions, today);
-  if (until) c.activation = { occasion: id, until }; else delete c.activation;
-  delete occPick[occPickKey(p)];
-  changed(); renderActivate();
-};
-let pmArm = false;
 function renderPromoMeta() {
-  renderActiveSwitch();
   const x = promo();
-  const occ = !!x && isOcc(x.id);
-  // Pharmacy view: the grey promotion section (name, promo ID, template, promo= line) is not shown on Morning,
-  // Afternoon, Closed or any other non-seasonal promotion; Seasonal keeps only its Season drop-down.
-  // Sales Promos is a built-in like Morning, Afternoon and Closed: no promotion settings in either view (its name, promo ID
-  // and template are fixed, and it can't be deleted; the config API refuses both).
-  $('promoMeta').hidden = !x || (!!S.lock && !occ) || isSale(x.id);
+  // Pharmacy view: the grey section (template name, code, design, promo= line) is not shown: it is shared by every
+  // location. Sales Promos and the day templates have none in either view: their name, code and design are fixed.
+  // Making, duplicating and deleting a template is on the Templates page (js/library.js).
+  $('promoMeta').hidden = !x || !!S.lock || M.isBuiltInPromotion(x);
   if (!x) return;
-  $('pmName').value = x.name; $('pmToken').value = x.promoId; $('pmTpl').innerHTML = occ ? occasionOptions(M.occasionTemplateId(seasonOf(x))) : tplOptions(x.templateId);
-  // Pharmacy view: the promotion's name, promo ID and template are shared by every pharmacy, so read-only (and the
-  // section hidden, above). On the Seasonal promotion it shows only the Season drop-down, which can be changed.
-  const occOnly = !!S.lock && occ;
-  $('pmName').readOnly = $('pmToken').readOnly = !!S.lock; $('pmTpl').disabled = !!S.lock && !occ;
-  $('pmName').closest('label').hidden = $('pmToken').closest('label').hidden = $('pmUrl').hidden = occOnly;
-  // A seasonal promotion picks its season here (read-only built-ins: nothing to edit or clone).
-  // Seasonal: the drop-down keeps its width (css .occ-pick); in the pharmacy view it has the whole row (.occ-only).
-  const pick = $('pmTpl').closest('label');
-  pick.classList.toggle('occ-pick', occ); pick.classList.toggle('occ-only', occOnly);
-  pick.querySelector('span').textContent = occ ? 'Currently active promotion' : 'Template';
-  $('pmTpl').setAttribute('aria-label', occ ? 'Currently active promotion' : 'Template');
-  $('pmHtml').hidden = occ;
-  renderActivate();
-  // Schedule: not on Seasonal (its seasons have their own dates, in the Dates card).
-  $('pmSched').hidden = occ;
-  if (!occ) drawSchedule('pm', x.schedule, (sch) => { if (S.lock) return; const p = promo(); p.schedule = sch; savePromotion(p); });
-  $('pmUrl').textContent = 'promo=' + x.promoId; $('pmErr').hidden = true; $('pmDel').hidden = !!S.lock || S.promotions.length < 2;
-  pmArm = false; $('pmDelTx').textContent = 'Delete promotion';
+  $('pmName').value = x.name; $('pmToken').value = x.promoId; $('pmTpl').innerHTML = tplOptions(x.templateId);
+  const fixed = fixedDesign(tmpl(x.templateId));
+  $('pmName').readOnly = !!S.lock; $('pmTpl').disabled = !!S.lock || fixed; $('pmHtml').hidden = fixed; // no HTML of its own
+  $('pmUrl').textContent = 'promo=' + x.promoId; $('pmErr').hidden = true;
 }
-// ───────────────────────── Active / Inactive (this pharmacy) ─────────────────────────
-// The switch above the promotion's settings, on a saved pharmacy (not the master template, which has no screens) in
-// both views, for Sales Promos, Morning, Afternoon and their clones only (M.hasActiveSwitch: Closed promotes nothing
-// and Seasonal plays by its season's dates). Same state, same endpoint as the switch on Promo Performance's rows
-// (REQUIREMENTS.md item 37).
+// ───────────────────────── The location's own templates ─────────────────────────
+// js/own-templates.js draws a location's local promos and the form of one, for a saved location (not a master template):
+// the list on the store's page (#stOwn), or above the promotions in the full editor. While the form is open it takes the
+// place of the promotions, and the preview shows the one in it.
 
-/** Save Active / Inactive for promotion `promotionId` of pharmacy `phId`, after any write already queued on that
- *  pharmacy (the answer carries the record's new version, which later content saves send). */
-function savePromotionState(phId, promotionId, active) {
-  return Save.queue(`ph:${phId}`, async () => {
-    const rec = await api.setPromotionState(phId, promotionId, active);
-    for (const r of [S.pharmacies.find((p) => p.id === rec.id), S.cur && S.cur.id === rec.id ? S.cur : null]) {
-      if (!r) continue;
-      if (rec.promotionStates) r.promotionStates = rec.promotionStates; else delete r.promotionStates;
-      r.version = rec.version;
-    }
-    return rec;
-  });
-}
-
-function renderActiveSwitch() {
-  const x = promo(), show = !!x && !!S.cur && !S.cur.isMaster && !!S.cur.id && M.hasActiveSwitch(x, S.templates);
-  $('pmState').hidden = !show;
-  if (!show) return;
-  const st = M.promotionState(S.cur, x), since = M.sinceText(st.since);
-  $('pmActive').setAttribute('aria-checked', String(st.active));
-  $('pmActiveLbl').textContent = st.active ? 'Active' : 'Inactive';
-  $('pmActiveSince').textContent = since ? `since ${since}` : '';
-}
-
-$('pmActive').onclick = async () => {
-  const x = promo(), ph = S.cur;
-  if (!x || !ph || ph.isMaster || !ph.id || !M.hasActiveSwitch(x, S.templates)) return;
-  const was = M.promotionState(ph, x), active = !was.active;
-  // Shown at once; put back if the server refuses it.
-  const keep = ph.promotionStates;
-  ph.promotionStates = { ...(keep || {}), [x.id]: { active, since: new Date().toISOString() } };
-  renderActiveSwitch();
-  try {
-    await savePromotionState(ph.id, x.id, active);
-  } catch (e) {
-    if (keep) ph.promotionStates = keep; else delete ph.promotionStates;
-    Save.fail(e);
+let own = null, me = null;
+const ownOpen = () => !!(own && own.open);
+function renderOwnTemplates() {
+  if (!own) {
+    own = createOwnTemplates({
+      card: $(S.lock ? 'stOwn' : 'ownCard'), form: $('ownForm'), api,
+      info: () => (S.cur && S.cur.id && !S.cur.isMaster ? { pharmacyId: S.cur.id } : null),
+      services: () => M.filterServices(S.services, { mine: false, type: M.typeIdOf(S.cur) }),
+      store: () => (D.missingFields(S.cur).length ? null : previewStore().store), // no previews until its settings are complete
+      onChange: (what) => {
+        ver++;
+        if (what === 'effect') return replay();
+        if (what !== 'open') return;
+        $('rpBtn').hidden = !own.effects;
+        document.querySelector('.promo-mod').hidden = ownOpen();
+        $('cpRow').hidden = !!S.lock || ownOpen(); $('cpField').hidden = true; // a location's own template has no campaign URL of its own
+        if (S.lock) { if (ownOpen()) showStoreEditor('Local promo'); else showStore(); } else if (!ownOpen()) renderDp();
+        dlMsg(''); replay();
+      },
+    });
   }
-  if (S.cur === ph) renderActiveSwitch();
-};
+  own.refresh();
+}
+/** Before anything that would close the form: false when the person chose to keep editing. */
+const ownLeave = () => (own ? own.leave() : Promise.resolve(true));
 
 function showPmErr(msg) { $('pmErr').textContent = msg; $('pmErr').hidden = !msg; }
 
 async function reloadPromotions() {
   S.promotions = M.orderPromotions(await api.listPromotions());
-  if (S.cur && S.cur.isMaster) for (const p of S.promotions) if (p.master) S.cur.content[p.id] = p.master;
+  if (S.cur && S.cur.isMaster) Object.assign(S.cur.content, masterContent({ id: M.typeIdOf(S.cur) }));
   if (!S.promotions.some((p) => p.id === S.dpTab)) S.dpTab = S.promotions[0] && S.promotions[0].id;
 }
 
 function savePromotion(p) {
   Save.later(`promo:${p.id}`, `promo:${p.id}`, async () => {
     try {
-      const res = await api.updatePromotion(p.id, { name: p.name, promoId: p.promoId, templateId: p.templateId, schedule: M.scheduleOf(p) }, p.version);
+      const res = await api.updatePromotion(p.id, { name: p.name, promoId: p.promoId, templateId: p.templateId }, p.version);
       p.version = res.version;
       showPmErr('');
     } catch (e) {
@@ -1079,61 +924,13 @@ function savePromotion(p) {
 }
 $('pmHtml').onclick = () => openHtml();
 $('pmTpl').onchange = (e) => {
-  if (S.lock && !isOcc()) return; // the pharmacy view changes only the Seasonal promotion's season
+  if (S.lock) return;
   const p = promo();
-  if (isOcc()) {
-    // Currently active promotion: a preview only (nothing saved, the screens unchanged) until Activate on display.
-    occPick[occPickKey(p)] = M.occasionOfTemplate(e.target.value) || FALLBACK_OCCASION;
-    scene = 0; elapsed = 0; lastKey = ''; renderDp(); renderJson();
-    return;
-  }
   p.templateId = e.target.value;
   savePromotion(p);
   scene = 0; elapsed = 0; ver++; renderDp(); renderJson();
 };
 $('pmName').oninput = (e) => { if (S.lock) return; const p = promo(); p.name = e.target.value || 'Untitled'; savePromotion(p); renderPromoTabs(); lastKey = ''; };
-$('pmToken').oninput = (e) => {
-  if (S.lock) return;
-  const t = M.slug(e.target.value), er = M.promoIdError(t, S.promotions, S.dpTab);
-  showPmErr(er); $('pmUrl').textContent = 'promo=' + t;
-  if (!er) { promo().promoId = t; savePromotion(promo()); renderUrl(); renderPromoTabs(); ver++; }
-};
-$('pmToken').onblur = () => { $('pmToken').value = promo().promoId; };
-$('pmDel').onclick = async () => {
-  if (S.lock) return;
-  if (!pmArm) { pmArm = true; $('pmDelTx').textContent = 'Click again to delete for all pharmacies'; setTimeout(() => { pmArm = false; $('pmDelTx').textContent = 'Delete promotion'; }, 4000); return; }
-  const p = promo();
-  await Save.flush();
-  try {
-    await Save.queue(`promo:${p.id}`, () => api.deletePromotion(p.id, p.version));
-    S.promotions = S.promotions.filter((x) => x.id !== p.id);
-    selectPromo(S.promotions[0] && S.promotions[0].id);
-  } catch (e) { showPmErr(e.message); }
-};
-let npTouched = false;
-$('newPromoBtn').onclick = () => { if (S.lock) return; $('npType').innerHTML = tplOptions(M.BUILTIN_SCENES, true); $('newPromo').hidden = false; $('npName').value = ''; $('npToken').value = ''; $('npErr').hidden = true; drawSchedule('np', null); $('npSched').hidden = false; npTouched = false; $('npName').focus(); };
-$('npCancel').onclick = () => { $('newPromo').hidden = true; };
-// A seasonal template's dates are its seasons' own (the Dates card), so a new seasonal promotion has no Schedule.
-$('npType').onchange = (e) => { $('npSched').hidden = !!M.occasionOfTemplate(e.target.value); };
-$('npName').oninput = (e) => { if (!npTouched) $('npToken').value = M.slug(e.target.value); };
-$('npToken').oninput = () => { npTouched = true; };
-$('npCreate').onclick = async () => {
-  if (S.lock) return;
-  const name = $('npName').value.trim(), t = M.slug($('npToken').value);
-  const er = name ? M.promoIdError(t, S.promotions) : 'Add a name.';
-  const show = (m) => { $('npErr').textContent = m; $('npErr').hidden = !m; };
-  show(er); if (er) return;
-  $('npCreate').disabled = true;
-  try {
-    const schedule = $('npSched').hidden ? { type: 'none' } : readSchedule('np');
-    const rec = await Save.queue('promo:new', () => api.createPromotion({ name, promoId: t, templateId: $('npType').value, ...(schedule.type === 'annual' ? { schedule } : {}) }));
-    S.promotions.push(rec);
-    $('newPromo').hidden = true;
-    selectPromo(rec.id);
-  } catch (e) { show(e.message); }
-  finally { $('npCreate').disabled = false; }
-};
-
 // ───────────────────────── templates (Edit HTML modal) ─────────────────────────
 
 let tmArm = false;
@@ -1145,7 +942,7 @@ function renderTmeta() {
   $('tmName').value = T.name; $('tmName').disabled = ro; $('tmLock').hidden = !ro; $('tmDel').hidden = ro;
   // Pharmacy view: no Clone either, since a clone is a new shared template.
   $('tmClone').hidden = !!S.lock;
-  $('tmLockTx').textContent = S.lock ? 'Shared by every pharmacy. Only an administrator can change it.' : 'Built-in template. Clone it to make your own version.';
+  $('tmLockTx').textContent = S.lock ? 'Shared by every location. Only an administrator can change it.' : 'Built-in template. Clone it to make your own version.';
   tmArm = false; $('tmDelTx').textContent = 'Delete';
   const used = S.promotions.filter((x) => x.templateId === T.id).map((x) => x.name);
   $('tmUsed').textContent = used.length ? 'Used by: ' + used.join(', ') : 'Not used by any promotion';
@@ -1274,10 +1071,10 @@ $('hdReset').onclick = async () => {
 // ───────────────────────── pharmacies ─────────────────────────
 
 function renderStoreSel() {
-  // A pharmacy with no Screen device ID is marked: its preview is sample data and Download MP4 is off.
-  const noDev = (s) => (String(s.device || '').trim() ? '' : ' · no screen device ID');
-  const rows = S.pharmacies.map((s) => { const x = s.id === S.cur.id ? S.cur : s; return `<option value="${esc(s.id)}">${esc(x.name || 'New pharmacy')}${x.storeCode ? ' · ' + esc(x.storeCode) : ''}${esc(noDev(x))}</option>`; });
-  if (!S.cur.id && !S.cur.isMaster) rows.push(`<option value="">${esc(S.cur.name || 'New pharmacy')}${S.cur.storeCode ? ' · ' + esc(S.cur.storeCode) : ''} (not saved yet)</option>`);
+  // A pharmacy with a required field empty is marked: it has no preview and no Download MP4.
+  const gaps = (s) => (D.missingFields(s).length ? ' · settings incomplete' : '');
+  const rows = S.pharmacies.map((s) => { const x = s.id === S.cur.id ? S.cur : s; const type = M.typeOf(S.types, x); return `<option value="${esc(s.id)}">${esc(x.name || 'No name')}${x.storeCode ? ' · ' + esc(x.storeCode) : ''}${type.id === M.PHARMACY ? '' : ' · ' + esc(type.name)}${gaps(x)}</option>`; });
+  if (!S.cur.id && !S.cur.isMaster) rows.push(`<option value="">${esc(S.cur.name || say('New pharmacy'))}${S.cur.storeCode ? ' · ' + esc(S.cur.storeCode) : ''} (not saved yet)</option>`);
   // The same list feeds Settings' pharmacy picker and the promotions page's Promo preview drop-down; Promo preview
   // also offers the master template, first.
   if (S.lock) {
@@ -1287,27 +1084,27 @@ function renderStoreSel() {
     $('storeSel').disabled = $('pvSel').disabled = true;
   } else {
     $('storeSel').innerHTML = rows.join('');
-    $('pvSel').innerHTML = [`<option value="${MASTER_ID}">Master template</option>`, ...rows].join('');
+    $('pvSel').innerHTML = [...S.types.map((x) => `<option value="${masterId(x.id)}">${esc(masterName(x))}</option>`), ...rows].join('');
   }
   $('storeSel').value = S.cur.id || '';
-  $('pvSel').value = S.cur.isMaster ? MASTER_ID : S.cur.id || '';
-  $('resetBtn').hidden = S.cur.isMaster || !sampleFor(S.cur.storeCode);
+  $('pvSel').value = S.cur.isMaster ? masterId(M.typeIdOf(S.cur)) : S.cur.id || '';
+  $('resetBtn').hidden = S.cur.isMaster || M.typeIdOf(S.cur) !== M.PHARMACY || !sampleFor(S.cur.storeCode);
   $('delBtn').hidden = S.cur.isMaster || S.pharmacies.length < 1 || (S.pharmacies.length < 2 && !!S.cur.id);
   delArm = false; $('delTx').textContent = 'Delete';
 }
 function detailsError() {
-  const msg = !S.cur.name.trim() ? 'Add a pharmacy name.' : M.storeCodeError(S.cur.storeCode, S.pharmacies, S.cur.id);
+  const msg = !S.cur.id && !S.cur.name.trim() ? say('Add a pharmacy name.') : say(M.storeCodeError(S.cur.storeCode, S.pharmacies, S.cur.id));
   return msg;
 }
 function showCodeErr(msg) { $('codeErr').textContent = msg; $('codeErr').hidden = !msg; $('sCode').style.borderColor = msg && /code/i.test(msg) ? 'var(--err)' : ''; }
 function syncListRow() {
   const row = S.pharmacies.find((p) => p.id === S.cur.id);
-  if (row) Object.assign(row, { name: S.cur.name, storeCode: S.cur.storeCode, colours: S.cur.colours, logo: S.cur.logo, device: S.cur.device || '', phFields: S.cur.phFields, version: S.cur.version });
+  if (row) Object.assign(row, { businessType: S.cur.businessType, name: S.cur.name, storeCode: S.cur.storeCode, colours: S.cur.colours, logo: S.cur.logo, details: S.cur.details, version: S.cur.version });
 }
 
-/** Pharmacy details or branding changed: create the pharmacy once it is valid, or save the change. */
+/** The store code changed, or a new pharmacy's fields: create the pharmacy once it is valid, or save the change. */
 function detailsChanged() {
-  ver++; renderJson(); renderDevInfo();
+  ver++; renderJson();
   const er = detailsError();
   showCodeErr(er);
   if (er) return;
@@ -1318,18 +1115,18 @@ function detailsChanged() {
   saveDetails(S.cur);
 }
 
-/** Save pharmacy `ph`'s name, store code and colours. */
+/** The version of the record a write answered with. When someone else saved in between, `ph` keeps its own: its promotions
+ *  may be out of date, and the next save of one is then refused instead of undoing theirs. */
+function took(ph, res) { if (res.version <= ph.version + 1) ph.version = res.version; }
+
+/** Save pharmacy `ph`'s store code. */
 function saveDetails(ph) {
   const id = ph.id;
   Save.later(`ph:${id}:details`, `ph:${id}`, async () => {
     try {
-      // With the device go the values Personalisation Hub supplies for it (phFields) and the hand-set tokens left
-      // once PH's are taken; the config API keeps PH's values whatever is sent (validate.js lockPhFields).
-      const res = await api.updatePharmacy(id, { name: ph.name, storeCode: ph.storeCode, colours: ph.colours, device: ph.device || '', phFields: ph.device ? ph.phFields || [] : [], tokens: ph.tokens || {} }, ph.version);
+      const res = await api.updatePharmacy(id, { storeCode: ph.storeCode }, ph.version);
       ph.version = res.version;
-      // The server's word on what it kept: PH's name and store code on a pharmacy with a verified device.
-      if (ph.device && Array.isArray(res.phFields)) { ph.phFields = res.phFields; ph.name = res.name; ph.storeCode = res.storeCode; }
-      if (S.cur === ph) { syncListRow(); renderStoreSel(); applyLocks(); }
+      if (S.cur === ph) { syncListRow(); renderStoreSel(); }
     } catch (e) {
       if (e.code === 'duplicate-store-code' || e.status === 400) { if (S.cur === ph) showCodeErr(e.message); return; }
       throw e;
@@ -1337,207 +1134,84 @@ function saveDetails(ph) {
   });
 }
 
-// ───────────────────────── Screen device ID ─────────────────────────
-// Settings → Pharmacy details, first field. Entering an ID (paste, Enter, or leaving the field; Check reads it again)
-// reads the device's store data through the PH API proxy (GET /api/device/{id}/campaign_data, the route the screen
-// uses, with the proxy's own cache in front of PH) and gives every preview of this pharmacy that store's own data
-// (liveFor). The ID is saved only once Personalisation Hub confirms its store is this pharmacy's: never for a
-// malformed or unknown ID, a device of another store, or while PH cannot answer. Once it is verified, every value PH
-// supplies is managed there (M.applyPh, phFields): the name and store code take PH's, a hand-set value for a token
-// PH fills is dropped, and the inputs for them leave Settings (applyLocks); PH's values show as read-only text under
-// the field. A value PH has none for (no logo_url, say) stays editable. Clearing the ID brings every input back.
-// Opening hours, suburb and logo are never copied into the pharmacy: the preview reads them live, as the screen
-// does. Read when a pharmacy is picked and on Check; nothing polls.
+// ───────────────────────── What the previews need ─────────────────────────
+// Name, address, suburb, state, phone, opening hours, colours and logo (js/details.js): head office fills them in here in
+// Settings, or the location in Pharmacy settings on its own page, the same record either way. Each save sends only the
+// fields that changed and the last one wins; the answer carries what the other side saved meanwhile.
 
-const LIVE = new Map(); // device ID -> {data, readAt}: the last store data read for it (kept through an outage)
-const devState = new WeakMap(); // pharmacy record -> {state, typed, error, filled}
-const devUi = (ph) => { let u = devState.get(ph); if (!u) devState.set(ph, (u = { state: 'idle', typed: null, error: null, filled: [] })); return u; };
-const inflight = new Map();
-let devSeq = 0;
-
-/** The live store data the preview uses for `ph`: its device's last read, when that store is this pharmacy's. */
-function liveFor(ph) {
-  if (!ph || ph.isMaster || !ph.device) return null;
-  const e = LIVE.get(ph.device);
-  if (!e) return null;
-  const code = M.normStoreCode(e.data && e.data.store_location && e.data.store_location.store_code);
-  return code && code === M.normStoreCode(ph.storeCode) ? e : null;
-}
-
-/** One read of a device's store data at a time. -> {ok: true, entry} | {ok: false, err} */
-function readDevice(id) {
-  if (inflight.has(id)) return inflight.get(id);
-  const p = api.campaignData(id).then((r) => {
-    if (!r || !r.data || !r.data.store_location) throw Object.assign(new Error('No store data'), { status: 502, code: 'UPSTREAM_UNAVAILABLE' });
-    const entry = { data: r.data, readAt: Date.parse(r.meta && r.meta.fetchedAt) || Date.now() };
-    LIVE.set(id, entry);
-    return { ok: true, entry };
-  }, (err) => {
-    if (err && (err.code === 'DEVICE_NOT_FOUND' || err.code === 'INVALID_DEVICE_ID')) LIVE.delete(id);
-    return { ok: false, err };
-  }).finally(() => inflight.delete(id));
-  inflight.set(id, p);
-  return p;
-}
-
-function liveChanged() { ver++; lastKey = ''; renderDevInfo(); renderTokens(); renderPill(); applyLocks(); renderLogo(); }
-
-/** Read the saved device's store data again (a pharmacy picked, or Check). */
-async function refreshLive(ph) {
-  const ui = devUi(ph);
-  ui.typed = null;
-  if (!ph || ph.isMaster || !ph.device) { ui.state = 'idle'; ui.error = null; if (S.cur === ph) liveChanged(); return; }
-  const id = ph.device;
-  ui.state = 'checking'; ui.error = null;
-  if (S.cur === ph) renderDevInfo();
-  const r = await readDevice(id);
-  if (ph.device !== id || ui.typed) return;
-  ui.state = r.ok ? 'ok' : 'error';
-  ui.error = r.ok ? null : M.lookupError(r.err, { readAt: LIVE.has(id) ? LIVE.get(id).readAt : null });
-  // A pharmacy whose device was verified before PH's values were managed takes them now (the config API accepts
-  // its phFields once, then keeps them).
-  if (r.ok && ph.id && !S.lock && !Array.isArray(ph.phFields) && !M.fillPlan(ph, r.entry.data, S.pharmacies).refusal) {
-    M.applyPh(ph, r.entry.data);
-    if (S.cur === ph) { $('sName').value = ph.name; $('sCode').value = ph.storeCode; renderStoreSel(); }
-    saveDetails(ph);
+let details = null;
+function loadDetails() {
+  if (!details) {
+    details = createDetailsForm({ root: $(S.lock ? 'stDetailsForm' : 'detailsForm'), auto: !S.lock, noun: () => kind().noun, onEdit: editField,
+      onSave: async (fields) => { const ph = S.cur; await Save.queue(`ph:${ph.id}`, () => sendFields(ph, fields)); },
+      onLogo: async (file) => {
+        const ph = S.cur, id = ph.id;
+        const res = await Save.queue(`ph:${id}`, () => (file ? api.setLogo(id, file) : api.removeLogo(id)));
+        takeRecord(ph, res);
+      } });
   }
-  if (S.cur === ph) liveChanged();
+  details.load(S.cur);
 }
-
-/** The ID in the field was entered: check it with Personalisation Hub, fill in, and save it if it is this store's. */
-async function commitDevice() {
-  if (S.lock || !S.cur || S.cur.isMaster) return;
-  const ph = S.cur, ui = devUi(ph), id = $('sDev').value.trim();
-  if (ui.state === 'checking' && (ui.typed || ph.device) === id) return; // Enter, then leaving the field
-  if (id === (ph.device || '')) { if (id) refreshLive(ph); return; }
-  const seq = ++devSeq;
-  if (!id) {
-    // Cleared: saved at once. The preview goes back to sample data and Download MP4 is off.
-    ph.device = ''; ph.phFields = undefined; ui.state = 'idle'; ui.typed = null; ui.error = null; ui.filled = [];
-    renderStoreSel(); renderDl(); detailsChanged(); liveChanged();
-    return;
-  }
-  ui.typed = id; ui.filled = [];
-  const bad = M.deviceIdError(id);
-  if (bad) { ui.state = 'error'; ui.error = { kind: 'invalid', message: bad }; renderDevInfo(); return; }
-  ui.state = 'checking'; ui.error = null; renderDevInfo();
-  const r = await readDevice(id);
-  // A slow answer for an ID the field no longer holds (or another pharmacy now picked) is dropped.
-  if (seq !== devSeq || S.cur !== ph || $('sDev').value.trim() !== id) return;
-  if (!r.ok) {
-    const e = M.lookupError(r.err);
-    ui.state = e.kind === 'down' || e.kind === 'not-set-up' ? 'held' : 'error';
-    ui.error = e;
-    renderDevInfo();
-    return;
-  }
-  const plan = M.fillPlan(ph, r.entry.data, S.pharmacies);
-  if (plan.refusal) { ui.state = 'refused'; ui.error = { kind: 'wrong-store', message: plan.refusal }; renderDevInfo(); return; }
-  // Verified: PH's name and store code are taken, with every other value it supplies (M.applyPh).
-  ui.filled = M.applyFill(ph, plan);
-  M.applyPh(ph, r.entry.data);
-  ph.device = id; ui.typed = null; ui.state = 'ok'; ui.error = null;
-  $('sName').value = ph.name; $('sCode').value = ph.storeCode;
-  renderStoreSel(); renderDl(); detailsChanged(); liveChanged();
+/** A field typed in Settings: on the preview at once, and saved shortly after. */
+function editField(id, value) {
+  const ph = S.cur;
+  D.setValue(ph, id, value);
+  if (id === 'name') renderStoreSel();
+  if (id === 'primary') renderDp();
+  fieldsChanged(ph);
+  if (ph.id) saveFields(ph, { [id]: value }); else detailsChanged();
 }
-
-const STATE_TEXT = { checking: 'Reading the store details from Personalisation Hub…' };
-function renderDevInfo() {
-  const ph = S.cur, box = $('sDevInfo');
-  if (!ph || ph.isMaster) { box.innerHTML = ''; return; }
-  const ui = devUi(ph), out = [];
-  const alert = (kind, icon, html, btn = '') => `<div class="inh-alert ${kind}" data-dev="${kind}"><span class="ms">${icon}</span><span>${html}</span>${btn}</div>`;
-  const entry = ph.device && !ui.typed ? LIVE.get(ph.device) : null;
-  const plan = entry ? M.fillPlan(ph, entry.data, S.pharmacies) : null;
-  $('sDev').setAttribute('aria-invalid', String(!!ui.typed && ['error', 'refused'].includes(ui.state)));
-  if (ui.state === 'checking') out.push(`<span class="hint" data-dev="checking"><span class="ms" style="font-size:16px">sync</span> ${STATE_TEXT.checking}</span>`);
-  else if (ui.typed && ui.error) {
-    const held = ui.state === 'held';
-    const tail = held ? ' Not saved yet: the device ID is saved once Personalisation Hub confirms which store it belongs to.' : ' The device ID was not saved.';
-    out.push(alert(held ? 'warn' : 'err', held ? 'cloud_off' : 'error', `${esc(ui.error.message)}${tail}`, held ? '<button type="button" class="text" data-dev-retry>Check again</button>' : ''));
-  } else if (!ph.device) {
-    out.push(alert('warn', 'info', 'No screen device ID yet. Until one is added, the preview shows sample data and Download MP4 is off.'));
-  } else if (plan && plan.refusal) {
-    out.push(alert('err', 'error', esc(plan.refusal.replace(/\.$/, '')) + '. The preview shows sample data until the device ID or the store code is corrected.'));
-  } else if (ui.error) {
-    out.push(alert(ui.error.kind === 'down' ? 'warn' : 'err', ui.error.kind === 'down' ? 'cloud_off' : 'error', esc(ui.error.message), '<button type="button" class="text" data-dev-retry>Check again</button>'));
-  }
-  const managed = M.phManaged(ph);
-  if (managed.size && !ui.typed && ui.state !== 'checking') {
-    // The values Personalisation Hub supplies, as plain read-only text next to the device ID: which pharmacy was
-    // matched and what its tokens resolve to. With no read yet (PH down), the saved name and store code.
-    const line = entry ? M.phLine(entry.data) : [ph.name, ph.storeCode].filter(Boolean).join(' · ');
-    out.unshift(`<p class="devsum" data-dev="managed"><span class="ms">verified</span><span id="sDevSum">${esc(line)}</span><span class="ms help" title="Managed in Personalisation Hub for this screen device ID, so they cannot be changed here. Clear the device ID to edit them here again.">info</span></p>`);
-  }
-  if (entry && plan && !plan.refusal && ui.state !== 'checking') {
-    const s = plan.summary, stale = !!(ui.error && ui.error.kind === 'down');
-    const tag = (t) => `<span class="devfill">${t}</span>`;
-    // Each value PH supplies says which token it fills (the name is ${StoreName}).
-    const tok = (field, name = field) => (managed.has(field) ? tag(`\${${name}}`) : '');
-    const rows = [
-      ['Store name', esc(s.name || '–') + tok('name', 'StoreName')],
-      ['Store code', esc(s.code || '–') + tok('StoreCode')],
-      ['Address', esc(s.address || '–')],
-      ['Suburb', esc(s.suburb || '–') + tok('Suburb')],
-      ['State', esc(s.state || '–') + tok('State')],
-      ['Postcode', esc(s.postcode || '–')],
-      ['Phone', esc(s.phone || '–') + tok('Phone')],
-      ['Timezone', esc(s.timezone || '–')],
-      ['Today', esc(s.today || 'No opening hours in Personalisation Hub')],
-      ['Logo', s.logo ? `<img class="devlogo" src="${esc(s.logo)}" alt="">${tag('shown on screens')}` : `None in Personalisation Hub, so screens show the logo uploaded under Branding${ph.logo ? '' : ' (none yet)'}`],
-    ];
-    out.push(`<div class="devcard" data-dev="live"><div class="devcard-h"><span class="dot" style="background:var(--${stale ? 'warn' : 'ok'})"></span><b>${stale ? 'Last read from Personalisation Hub' : 'Live from Personalisation Hub'}</b><span>· read ${esc(M.readAtText(entry.readAt))}</span></div>`
-      + `<dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd data-f="${k}">${v}</dd>`).join('')}</dl>`
-      + '</div>');
-  }
-  box.innerHTML = out.join('');
-  box.querySelectorAll('[data-dev-retry]').forEach((b) => { b.onclick = () => (ui.typed ? commitDevice() : refreshLive(ph)); });
-  applyLocks();
+function saveFields(ph, fields) {
+  ph.unsent = { ...ph.unsent, ...fields };
+  Save.later(`ph:${ph.id}:fields`, `ph:${ph.id}`, async () => {
+    const sent = ph.unsent;
+    ph.unsent = null;
+    try { await sendFields(ph, sent); } catch (e) { ph.unsent = { ...sent, ...ph.unsent }; throw e; }
+  });
 }
-
-/** Settings without an input for any value Personalisation Hub supplies (M.phManaged): the pharmacy name and store
- *  code, the tokens it fills, and the logo upload. Everything comes back when the device ID is cleared. */
-function applyLocks() {
-  const ph = S.cur, managed = M.phManaged(ph);
-  const name = managed.has('name'), code = managed.has('storeCode');
-  $('sName').closest('label').hidden = name;
-  $('sCode').closest('label').hidden = code;
-  $('sName').closest('.grid2').hidden = name && code;
-  const logo = managed.has('logo');
-  $('logoBtn').hidden = logo;
-  if (logo) $('logoRm').hidden = true;
-  $('logoPh').hidden = !logo;
-  const inputs = [...$('tokList').querySelectorAll('input[data-token]')];
-  for (const e of inputs) e.closest('label').hidden = managed.has(e.dataset.token);
-  // Every token the pharmacy uses comes from Personalisation Hub: the card says so rather than standing empty.
-  const allPh = inputs.length > 0 && inputs.every((e) => managed.has(e.dataset.token));
-  $('tokEmpty').textContent = allPh ? 'Every token this pharmacy uses comes from Personalisation Hub.' : 'No promotion or template uses a token yet.';
-  $('tokEmpty').hidden = !allPh && inputs.length > 0;
+const sendFields = async (ph, fields) => takeRecord(ph, await api.saveDetails(ph.id, fields));
+/** The fields as the server has them now, with what was typed since. */
+function takeRecord(ph, res) {
+  D.takeFields(ph, res);
+  for (const [id, value] of Object.entries(ph.unsent || {})) D.setValue(ph, id, value);
+  took(ph, res);
+  fieldsChanged(ph);
 }
-$('sDev').addEventListener('input', (e) => {
-  if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') { commitDevice(); return; }
-  const ui = devUi(S.cur);
-  if (ui.typed && ui.state !== 'checking') { ui.typed = null; ui.error = null; ui.state = 'idle'; renderDevInfo(); } // typing again clears the last message
-});
-$('sDev').addEventListener('change', () => commitDevice());
-$('sDev').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitDevice(); } });
-$('sDevCheck').onclick = () => { if (S.cur && $('sDev').value.trim() !== (S.cur.device || '')) commitDevice(); else if (S.cur) refreshLive(S.cur); };
+function fieldsChanged(ph) {
+  if (S.cur !== ph) return;
+  ver++;
+  if (ph.id) { syncListRow(); renderStoreSel(); }
+  details.fill(); renderJson(); renderDl(); drawStorePage(); renderMissing();
+}
+/** Settings, or this page, is looked at again: what the location saved meanwhile. */
+async function refreshPharmacy() {
+  const ph = S.cur, idle = () => S.cur === ph && !Save.pending() && !typeBusy && !$('app').hidden;
+  if (S.lock || !ph || !ph.id || ph.isMaster || !idle()) return;
+  const rec = await api.getPharmacy(ph.id);
+  if (!idle() || rec.version === ph.version) return;
+  if (ownOpen()) { takeRecord(ph, rec); return; }
+  S.cur = { ...rec, content: rec.content || {} };
+  S.note = null;
+  loadStore(); syncListRow(); renderStoreSel();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshPharmacy().catch(() => {}); });
 
 // ───────────────────────── Download MP4 ─────────────────────────
 // Under the preview, at the end of the Play/Pause row: an MP4 of the promotion on the preview, for the selected
 // pharmacy and orientation, in the Android 12 signage format (config-api/src/video/). Made on the server from the
-// real screen page with the pharmacy's screen device ID, so it shows the store's own name and opening hours, not the
-// sample hours. It uses what is saved: waiting edits are saved first, and nothing is made if a save failed.
+// real screen page with the pharmacy's own settings, so it shows its name and opening hours, not the sample hours. It uses what is saved: waiting edits are saved first, and nothing is made if a save failed.
 
 let dlBusy = false, dlKey = '';
 function dlBlocked() {
-  if (!S.cur || S.cur.isMaster || !S.cur.id) return 'Pick a pharmacy to download its video.';
-  if (!String(S.cur.device || '').trim()) return "Add this pharmacy's screen device ID in Settings to download its video.";
+  if (!S.cur || S.cur.isMaster || !S.cur.id) return say('Pick a pharmacy to download its video.');
+  if (ownOpen() && !own.saved) return 'Save this local promo first to download its video.';
+  const missing = D.missingFields(S.cur);
+  if (missing.length) return say(`Add this pharmacy's ${D.listOf(missing)} in Settings to download its video.`);
   return '';
 }
 function renderDl() {
   const why = dlBlocked();
-  const tip = dlBusy ? 'Preparing video…' : why || `Download this promotion as an MP4 (${orient}) for ${S.cur.name}. It uses the saved version.`;
+  const tip = dlBusy ? 'Preparing video…' : why || `Download this ${ownOpen() ? 'local promo' : 'promotion'} as an MP4 (${orient}) for ${S.cur.name}. It uses the saved version.`;
   const key = [dlBusy, tip].join('|');
   if (key === dlKey) return;
   dlKey = key;
@@ -1572,7 +1246,7 @@ function pollError(e) {
 async function downloadMp4() {
   if (dlBusy || dlBlocked()) return;
   const ph = S.cur, p = promo(), orientation = orient;
-  const body = { pharmacyId: ph.id, promotionId: p.id, orientation, ...(isOcc(p.id) ? { occasion: seasonOf(p) } : {}) };
+  const body = { pharmacyId: ph.id, orientation, ...(ownOpen() ? { templateId: own.saved.id } : { promotionId: p.id }) };
   dlBusy = true; renderDl();
   try {
     if (Save.pending()) { dlMsg('Saving your changes first…'); await Save.flush(); }
@@ -1613,12 +1287,12 @@ $('dlBtn').onclick = downloadMp4;
 async function createPharmacy() {
   const draft = S.cur;
   if (draft.id || detailsError()) return;
-  const sent = M.clone({ storeCode: draft.storeCode, name: draft.name, colours: draft.colours, content: draft.content || {}, ...(draft.device ? { device: draft.device, phFields: draft.phFields || [] } : {}), ...(draft.tokens ? { tokens: draft.tokens } : {}) });
+  const sent = M.clone({ businessType: M.typeIdOf(draft), storeCode: draft.storeCode, name: draft.name, colours: draft.colours, content: draft.content || {}, ...(draft.details ? { details: draft.details } : {}), ...(draft.tokens ? { tokens: draft.tokens } : {}) });
   try {
     const rec = await api.createPharmacy(sent);
-    draft.id = rec.id; draft.version = rec.version; if (draft.device) draft.phFields = rec.phFields || [];
+    draft.id = rec.id; draft.version = rec.version; draft.saved = rec.saved;
     S.pharmacies.push({ ...rec, content: undefined });
-    if (S.cur === draft) { pref.set('pharmacy', rec.id); renderStoreSel(); renderLogo(); renderTokens(); lastKey = ''; }
+    if (S.cur === draft) { pref.set('pharmacy', rec.id); renderStoreSel(); details.fill(); renderTokens(); renderOwnTemplates(); lastKey = ''; }
     saveEditsMadeDuring(draft, sent);
   } catch (e) {
     if (e.code === 'duplicate-store-code' || e.status === 400) { showCodeErr(e.message); return; }
@@ -1629,25 +1303,24 @@ async function createPharmacy() {
 /** Save what changed on `ph` since `sent` was posted (see createPharmacy). */
 function saveEditsMadeDuring(ph, sent) {
   const edits = M.editsSince(sent, ph);
+  if (M.typeIdOf(ph) !== M.typeIdOf(sent)) saveType(ph, M.typeIdOf(ph), { confirmServices: true }).catch(Save.fail);
   if (edits.details) saveDetails(ph);
+  if (edits.fields.length) saveFields(ph, Object.fromEntries(edits.fields.map((id) => [id, D.valueOf(ph, id) || (id === 'hours' ? {} : '')])));
   for (const promotionId of edits.content) saveContent(ph, promotionId);
 }
 
 function bindVal(id, get, set) { const e = $(id); e.value = get() ?? ''; e.oninput = () => { set(e.value); detailsChanged(); }; }
 function loadStore() {
   const s = S.cur;
+  if (own) own.reset();
   showMasterChrome(!!s.isMaster);
-  bindVal('sName', () => s.name, (v) => { s.name = v; renderStoreSel(); });
+  if (!s.isMaster) loadDetails();
+  renderType();
   $('sCode').readOnly = !!S.lock;
   bindVal('sCode', () => s.storeCode, (v) => { if (S.lock) return; s.storeCode = M.normStoreCode(v); $('sCode').value = s.storeCode; renderStoreSel(); });
-  $('sDev').value = s.device || '';
-  $('sDev').readOnly = !!S.lock; $('sDevCheck').disabled = !!S.lock;
-  if (!s.isMaster) refreshLive(s);
-  bindVal('cP', () => s.colours.primary, (v) => { s.colours.primary = v.toLowerCase(); renderLogo(); renderDp(); });
-  bindVal('cA', () => s.colours.accent, (v) => { s.colours.accent = v.toLowerCase(); });
   showCodeErr(s.id ? '' : detailsError());
-  $('logoIn').value = ''; $('logoErr').hidden = true;
-  renderLogo(); renderTokens(); renderDp(); renderUrl(); renderJson(); renderRestore();
+  renderTokens(); renderDp(); renderUrl(); renderJson(); renderRestore();
+  renderOwnTemplates();
   dlMsg(''); renderDl();
   scene = 0; elapsed = 0; lastKey = '';
 }
@@ -1657,18 +1330,14 @@ function renderTokens() {
   const s = S.cur, list = M.usedTokens(s, S.promotions, S.templates);
   $('tokEmpty').hidden = list.length > 0;
   $('tokList').innerHTML = list.map((t) => {
-    // A token Personalisation Hub fills for a verified device has no input (applyLocks hides it).
-    const live = t.name === 'Suburb' && liveFor(s), sub = live ? M.storeSummary(live.data).suburb : '';
-    const ph = sub ? `${sub} (from Personalisation Hub)` : t.data ? M.TOKEN_SOURCES[t.name] : 'Not set, shows nothing';
+    const ph = t.data ? M.TOKEN_SOURCES[t.name] : 'Not set, shows nothing';
     const used = t.promotions.length ? `Used in ${t.promotions.join(', ')}` : 'Not used by any promotion';
-    return `<label class="f"><span>\${${esc(t.name)}}</span><input data-token="${esc(t.name)}" value="${esc(t.value)}" placeholder="${esc(ph)}" maxlength="200" autocomplete="off"${s.id ? '' : ' disabled title="Add the pharmacy name and store code first"'}><span class="hint">${esc(used)}</span></label>`;
+    return `<label class="f"><span>\${${esc(t.name)}}</span><input data-token="${esc(t.name)}" value="${esc(t.value)}" placeholder="${esc(ph)}" maxlength="200" autocomplete="off"${s.id ? '' : ` disabled title="${say('Add the pharmacy name and store code first')}"`}><span class="hint">${esc(used)}</span></label>`;
   }).join('');
   for (const e of $('tokList').querySelectorAll('input[data-token]')) e.oninput = () => {
-    if (M.phManaged(s).has(e.dataset.token)) return;
     s.tokens = M.setToken(s, e.dataset.token, e.value);
     ver++; lastKey = ''; renderJson(); saveTokens(s);
   };
-  applyLocks();
 }
 /** Save pharmacy `ph`'s hand-set token values. */
 function saveTokens(ph) {
@@ -1679,60 +1348,123 @@ function saveTokens(ph) {
     if (S.cur === ph) syncListRow();
   });
 }
-function renderLogo() {
-  // A logo from Personalisation Hub (a verified device's logo_url) is the one screens show, and has no upload.
-  const live = M.phManaged(S.cur).has('logo') && liveFor(S.cur), phLogo = live ? M.storeSummary(live.data).logo : null;
-  const s = S.cur, url = phLogo || (s.logo && s.logo.url);
-  $('logoPrev').innerHTML = url ? `<img src="${esc(url)}" alt="">` : '<span class="hint" style="color:#fff">No logo</span>';
-  $('logoPrev').style.background = s.colours.primary;
-  $('logoRm').hidden = !url; $('logoBtnTx').textContent = url ? 'Replace logo' : 'Upload logo';
-  $('logoBtn').disabled = !s.id; $('logoBtn').title = s.id ? '' : 'Add the pharmacy name and store code first';
-  applyLocks();
-}
-function logoErr(m) { $('logoErr').textContent = m || ''; $('logoErr').hidden = !m; }
-$('logoBtn').onclick = () => $('logoIn').click();
-$('logoRm').onclick = async () => {
-  const id = S.cur.id;
-  try {
-    const res = await Save.queue(`ph:${id}`, () => api.removeLogo(id));
-    if (S.cur.id === id) { S.cur.logo = null; S.cur.version = res.version; syncListRow(); renderLogo(); ver++; renderJson(); }
-  } catch (e) { logoErr(e.message); }
-};
-$('logoIn').onchange = async (e) => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  if (f.type !== 'image/png') { logoErr('Upload a transparent PNG.'); return; }
-  const id = S.cur.id;
-  try {
-    const res = await Save.queue(`ph:${id}`, () => api.setLogo(id, f));
-    if (S.cur.id === id) { S.cur.logo = res.logo; S.cur.version = res.version; syncListRow(); renderLogo(); logoErr(''); ver++; renderJson(); }
-  } catch (err) { logoErr(err.message); }
-};
-
 async function selectPharmacy(id) {
   await Save.flush();
   const rec = await api.getPharmacy(id);
-  S.cur = M.ownSeasonal({ ...rec, content: rec.content || {} }, S.promotions);
+  S.cur = { ...rec, content: rec.content || {} };
   S.note = null;
   if (!S.lock) pref.set('pharmacy', id); // the pharmacy view never changes the admin view's remembered pharmacy
   renderStoreSel(); loadStore();
 }
-function newDraft() {
+function newDraft(businessType = M.PHARMACY) {
   // A new pharmacy starts with each promotion's master template and inherits every section of it.
-  return M.ownSeasonal({ id: null, storeCode: '', name: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: M.newPharmacyContent(S.promotions, S.templates) }, S.promotions);
+  return { id: null, businessType, storeCode: '', name: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: M.newPharmacyContent(S.promotions, S.templates, { businessType }) };
 }
+// ───────────────────────── Business type (REQUIREMENTS.md item 45) ─────────────────────────
+// It decides which master template and which library services the location gets. An administrator sets it in Settings →
+// the location's details (#sType), a location for itself on its own page, beside Morning and Afternoon (#stType): one
+// value. On a saved location the server says when services of the old type are on its screens (409 services-in-use); the
+// change is then sent again only once the person confirms it. The location's own content is kept.
+
+/** The drop-downs, and the page's wording in the location's words ([data-say]: text and title written for a pharmacy). */
+function renderType() {
+  for (const sel of [$('sType'), $('stType')]) {
+    sel.innerHTML = S.types.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
+    sel.value = M.typeIdOf(S.cur);
+  }
+  for (const el of document.querySelectorAll('[data-say]')) {
+    const src = el._say || (el._say = { text: el.childElementCount ? null : el.textContent, title: el.title });
+    if (src.text !== null) el.textContent = say(src.text, { label: true });
+    if (src.title) el.title = say(src.title, { label: true });
+  }
+}
+/** Save business type `type` for `ph`, and reload it with the content it now plays. */
+async function saveType(ph, type, extra = {}) {
+  const res = await Save.queue(`ph:${ph.id}`, () => api.updatePharmacy(ph.id, { businessType: type, ...extra }, ph.version));
+  ph.version = res.version;
+  const row = S.pharmacies.find((x) => x.id === ph.id);
+  if (row) Object.assign(row, { businessType: res.businessType, version: res.version });
+  if (S.cur === ph) await selectPharmacy(ph.id);
+}
+/** Ask before the business type, or what goes with it, changes. Resolves true to go ahead. */
+function ask(title, lines, ok) {
+  const dlg = $('typeDlg');
+  $('typeTitle').textContent = title;
+  $('typeTx').innerHTML = lines.map((x) => `<span>${esc(x)}</span>`).join('');
+  $('typeOk').textContent = ok;
+  return new Promise((resolve) => {
+    dlg.returnValue = '';
+    dlg.onclose = () => resolve(dlg.returnValue === 'ok');
+    $('typeCancel').onclick = () => dlg.close('cancel');
+    $('typeOk').onclick = () => dlg.close('ok');
+    dlg.showModal();
+    $('typeCancel').focus();
+  });
+}
+/** Services of the old type stay on, or leave, the location's screens. */
+const confirmType = (ph, from, to, used) => ask(`Change ${ph.name} to ${to.name}?`, [
+  `${from.name} services are in use in ${used.promotions.join(', ')}: ${used.services.join(', ')}.`,
+  S.lock ? `What you changed yourself is kept, so check it afterwards. The rest switches to the ${to.name} HQ default.`
+    : `Content managed separately here is kept, so check it afterwards. Sections inherited from master switch to the ${to.name} master template.`,
+], 'Change type');
+
+let typeBusy = false; // a change is being asked about or saved: the store's page is not read again meanwhile
+async function changeType(sel) {
+  if (typeBusy || !S.cur || S.cur.isMaster) return;
+  let ph = S.cur;
+  const next = sel.value, to = M.typeOf(S.types, { businessType: next });
+  if (next === M.typeIdOf(ph)) return;
+  typeBusy = true;
+  try {
+    if (!(await ownLeave())) return;
+    if (!ph.id) {
+      // Not saved yet: start again from the new type's master template, keeping the details already typed.
+      const start = newDraft(next);
+      Object.assign(ph, { businessType: next, content: start.content, detached: start.detached, _syn: {} });
+      ver++; renderStoreSel(); loadStore(); detailsChanged();
+      return;
+    }
+    sel.disabled = true;
+    await Save.flush();
+    if (ph.unsaved && ph.unsaved.size) {
+      const names = S.promotions.filter((p) => ph.unsaved.has(p.id)).map((p) => p.name).join(' and ');
+      if (!(await ask('Discard your changes?', [`Your last changes to ${names} could not be saved. Changing the business type discards them.`], 'Discard'))) return;
+      await selectPharmacy(ph.id);
+      ph = S.cur;
+    }
+    if (S.lock) Save.clear(); // nothing is unsaved here now: an error from before is over
+    try { await saveType(ph, next); } catch (err) {
+      if (err.code !== 'services-in-use') throw err;
+      if (await confirmType(ph, kind(), to, err.details)) await saveType(ph, next, { confirmServices: true });
+    }
+  } catch (err) { Save.fail(err); } finally {
+    typeBusy = false;
+    sel.disabled = false;
+    renderType(); renderStoreSel(); drawStorePage();
+    if (document.activeElement === document.body) sel.focus(); // disabled, it lost the focus
+  }
+}
+$('sType').onchange = () => { if (!S.lock) changeType($('sType')); };
+$('stType').onchange = () => changeType($('stType'));
+
 let delArm = false;
-$('storeSel').onchange = $('pvSel').onchange = (e) => { if (S.lock) return; if (e.target.value === MASTER_ID) selectMaster().catch(Save.fail); else if (e.target.value) selectPharmacy(e.target.value).catch(Save.fail); };
+$('storeSel').onchange = $('pvSel').onchange = async (e) => {
+  if (S.lock) return;
+  if (!(await ownLeave())) { renderStoreSel(); return; }
+  if (isMasterId(e.target.value)) selectMaster(e.target.value).catch(Save.fail); else if (e.target.value) selectPharmacy(e.target.value).catch(Save.fail);
+};
 // Adding a pharmacy, and its details and branding, live in Settings.
 $('addBtn').onclick = async () => {
-  if (S.lock) return;
+  if (S.lock || !(await ownLeave())) return;
   await Save.flush();
   S.cur = newDraft(); renderStoreSel(); loadStore();
   if ($('settingsView').hidden) $('setBtn').click();
-  $('sDev').focus(); // a new pharmacy can start from its Screen device ID alone: the rest fills in
+  details.focus('name');
 };
 $('delBtn').onclick = async () => {
   if (S.lock) return;
   if (!delArm) { delArm = true; $('delTx').textContent = 'Click again to delete'; setTimeout(() => { delArm = false; $('delTx').textContent = 'Delete'; }, 4000); return; }
+  if (!(await ownLeave())) return;
   await Save.flush();
   const s = S.cur;
   try {
@@ -1753,6 +1485,7 @@ async function loadSample() {
 }
 $('resetBtn').onclick = async () => {
   const s = S.cur, o = sampleFor(s.storeCode); if (!o || !s.id || S.lock) return;
+  if (!(await ownLeave())) return;
   await Save.flush();
   const contentNext = { ...(s.content || {}) };
   for (const p of S.promotions) if (o.content && o.content[p.promoId]) contentNext[p.id] = JSON.parse(JSON.stringify(o.content[p.promoId]));
@@ -1776,9 +1509,9 @@ $('resetBtn').onclick = async () => {
 $('setBtn').onclick = () => {
   const on = $('settingsView').hidden;
   $('settingsView').hidden = !on; $('contentView').hidden = on; $('toolbar').classList.toggle('inSettings', on);
-  $('setBtn').setAttribute('aria-pressed', on); $('setTx').textContent = on ? 'Back to promotions' : 'Settings';
+  $('setBtn').setAttribute('aria-pressed', on); $('setTx').textContent = on ? 'Back to editing' : 'Settings';
   $('setBtn').firstChild.textContent = on ? 'arrow_back' : 'settings';
-  if (on) { if (!S.lock) { loadPhApi(); loadTxApi(); } if (!S.cur.isMaster) renderTokens(); }
+  if (on) { if (!S.lock) { loadPhApi(); loadTxApi(); } if (!S.cur.isMaster) { renderTokens(); refreshPharmacy().catch(() => {}); } }
   // Settings works on pharmacies, never the master template: show the first pharmacy there.
   if (on && S.cur && S.cur.isMaster && S.pharmacies[0]) selectPharmacy(S.pharmacies[0].id).catch(Save.fail);
 };
@@ -1818,33 +1551,37 @@ $('apiRm').onclick = async () => {
   try { S.phApi = await Save.queue('phapi', () => api.removePhApiToken()); renderApi({ clearToken: true }); apiErr(''); } catch (e) { apiErr(e.message); }
 };
 
-// ── Transaction API (config-api/src/transaction-api.js): publishing logged sales, administrators only ──
-// The token is write-only: the server answers only whether one is saved and its last 4 characters.
+// ── Transaction API (config-api/src/transaction-api.js), administrators only ──
+// Sales are no longer logged here. The section shows only while sales logged before that still wait to be sent, so an
+// administrator can fix the address or token; it goes away once every one is sent or recorded as failed. The token is
+// write-only: the server answers only whether one is saved and its last 4 characters.
 function txErr(m) { $('txErr').textContent = m || ''; $('txErr').hidden = !m; }
 function txMsg(m, ok = false) { $('txMsg').textContent = m || ''; $('txMsg').hidden = !m; $('txMsg').classList.toggle('ok', !!ok); }
 function renderTx({ clearToken = false } = {}) {
   const a = S.txApi; if (!a) return;
+  $('txApiCard').hidden = !a.pending;
   if (document.activeElement !== $('txBase')) $('txBase').value = a.baseUrl || '';
   if (clearToken) $('txTok').value = '';
   const t = a.token || {};
   $('txTok').placeholder = t.set ? 'Paste a new token to replace it' : 'Paste token';
-  $('txState').innerHTML = t.set ? `<span class="dot" style="background:var(--ok)"></span>Token saved, encrypted · ••••${esc(t.last4)}` : '<span class="dot" style="background:var(--warn)"></span>No token saved: sales are not published';
+  $('txState').innerHTML = t.set ? `<span class="dot" style="background:var(--ok)"></span>Token saved, encrypted · ••••${esc(t.last4)}` : '<span class="dot" style="background:var(--warn)"></span>No token saved: these sales cannot be sent';
   $('txRm').hidden = !t.set;
   $('txSave').lastChild.textContent = t.set ? 'Replace token' : 'Save token';
   const n = a.pending || 0;
-  $('txPending').textContent = n ? `${n} sale${n === 1 ? '' : 's'} waiting to be sent. They are retried every 5 minutes.` : 'No sales waiting to be sent.';
-  $('txSend').hidden = !(n && t.set);
-  $('txVoids').checked = !!a.sendVoids;
+  $('txPending').textContent = `${n} sale${n === 1 ? '' : 's'} waiting to be sent.`;
+  $('txSend').hidden = !t.set;
 }
 async function loadTxApi() {
   try { S.txApi = await api.getTransactionApi(); renderTx({ clearToken: true }); txErr(''); } catch (e) { txErr(e.message); }
 }
+/** A refused write: when the last waiting sale was settled meanwhile (410), the section goes away. */
+function txFail(e) { if (e.status === 410) loadTxApi(); else txErr(e.message); }
 const txBase = () => $('txBase').value.trim();
 const txBaseOk = (u) => /^https:\/\/[^\s/]+/.test(u) || /^http:\/\/(localhost|127\.0\.0\.1)/.test(u);
 $('txBase').onchange = async () => {
   if (S.lock) return;
   const u = txBase(); if (!txBaseOk(u)) { txErr('Add the Transaction API address, starting with https://.'); return; }
-  try { S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ baseUrl: u })); renderTx(); txErr(''); txMsg(''); } catch (e) { txErr(e.message); }
+  try { S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ baseUrl: u })); renderTx(); txErr(''); txMsg(''); } catch (e) { txFail(e); }
 };
 $('txSave').onclick = async () => {
   if (S.lock) return;
@@ -1854,16 +1591,16 @@ $('txSave').onclick = async () => {
   try {
     S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ baseUrl: u, token: t }));
     $('txTok').value = ''; renderTx({ clearToken: true }); txErr(''); txMsg('');
-  } catch (e) { $('txTok').value = ''; txErr(e.message); }
+  } catch (e) { $('txTok').value = ''; txFail(e); }
 };
 $('txRm').onclick = async () => {
   if (S.lock) return;
-  try { S.txApi = await Save.queue('txapi', () => api.removeTransactionApiToken()); renderTx({ clearToken: true }); txErr(''); txMsg(''); } catch (e) { txErr(e.message); }
+  try { S.txApi = await Save.queue('txapi', () => api.removeTransactionApiToken()); renderTx({ clearToken: true }); txErr(''); txMsg(''); } catch (e) { txFail(e); }
 };
 $('txTest').onclick = async () => {
   if (S.lock) return;
   const b = $('txTest'); b.disabled = true; txErr(''); txMsg('Testing the connection…');
-  try { const r = await api.testTransactionApi(); txMsg(r.message, r.ok); if (!r.ok) { txMsg(''); txErr(r.message); } } catch (e) { txMsg(''); txErr(e.message); }
+  try { const r = await api.testTransactionApi(); txMsg(r.message, r.ok); if (!r.ok) { txMsg(''); txErr(r.message); } } catch (e) { txMsg(''); txFail(e); }
   b.disabled = false;
 };
 $('txSend').onclick = async () => {
@@ -1872,14 +1609,9 @@ $('txSend').onclick = async () => {
   try {
     const r = await api.sendPendingTransactions();
     S.txApi = r.settings; renderTx();
-    txMsg(`Sent ${r.sent}${r.failed ? `, ${r.failed} refused (see the Activity log)` : ''}${r.pending ? `, ${r.pending} still waiting` : ''}.`, !r.failed && !r.pending);
-  } catch (e) { txErr(e.message); }
+    txMsg(`Sent ${r.sent}${r.failed ? `, ${r.failed} refused` : ''}${r.pending ? `, ${r.pending} still waiting` : ''}.`, !r.failed && !r.pending);
+  } catch (e) { txFail(e); }
   b.disabled = false;
-};
-$('txVoids').onchange = async () => {
-  if (S.lock) return;
-  const on = $('txVoids').checked;
-  try { S.txApi = await Save.queue('txapi', () => api.saveTransactionApi({ sendVoids: on })); renderTx(); txErr(''); } catch (e) { $('txVoids').checked = !on; txErr(e.message); }
 };
 
 /**
@@ -1898,7 +1630,7 @@ async function copyText(t) {
   ta.remove();
   return ok;
 }
-/** Copy experience URL: the URL of the promotion and orientation on the preview. If the browser refuses to copy,
+/** Copy experience URL: the URL of the promotion on the preview, the same for every location and both orientations. If the browser refuses to copy,
  *  the URL is shown selected in a read-only field under the button, for the keyboard shortcut. */
 let cpTimer = 0;
 $('cpUrl').onclick = async () => {
@@ -1917,7 +1649,6 @@ $('cpUrl').onclick = async () => {
 async function main() {
   session = await signIn({ ...(CONFIG.auth || {}), apiBase: CONFIG.apiBase });
   api = createClient({ apiBase: CONFIG.apiBase, getToken: session.getToken });
-  let me;
   try {
     me = await api.me();
   } catch (e) {
@@ -1927,8 +1658,8 @@ async function main() {
     else showBlocked('The editor could not load', e.message, { signOut: session.signOut });
     return;
   }
-  const [pharmacies, promotions, templates, services] = await Promise.all([api.listPharmacies(), api.listPromotions(), api.listTemplates(), api.listServices(), loadSample()]);
-  S.pharmacies = pharmacies; S.promotions = M.orderPromotions(promotions); S.templates = templates; S.services = services;
+  const [pharmacies, promotions, templates, services, types] = await Promise.all([api.listPharmacies(), api.listPromotions(), api.listTemplates(), api.listServices(), api.listBusinessTypes(), loadSample()]);
+  S.pharmacies = pharmacies; S.promotions = M.orderPromotions(promotions); S.templates = templates; S.services = services; S.types = types;
   S.dpTab = S.promotions[0] && S.promotions[0].id;
   // Pharmacy view: admin/?store=<store code> (or ?storeCode=) opens the editor locked to that one pharmacy.
   // A store user (a Retail Admin session) is always locked to one of their own stores: the server only ever
@@ -1940,7 +1671,7 @@ async function main() {
   // The Experience URL in PH CTA Settings is <site>?store=${StoreCode}; opened outside Personalisation Hub the
   // placeholder arrives unresolved. That is no store at all: say so, for anyone, rather than open the editor.
   if (asked && !M.isStoreCode(asked)) {
-    showBlocked('Pharmacy not found', `This link has no store code (it reads ${asked}). Open it from Personalisation Hub, which fills in the store code.`, session.ph ? {} : { signOut: session.signOut });
+    showBlocked('Location not found', `This link has no store code (it reads ${asked}). Open it from Personalisation Hub, which fills in the store code.`, session.ph ? {} : { signOut: session.signOut });
     return;
   }
   if (mineOnly && (!own.length || (asked && !own.includes(asked)))) {
@@ -1950,31 +1681,16 @@ async function main() {
   const lock = asked || (mineOnly ? own.find((c) => S.pharmacies.some((p) => p.storeCode === c)) || own[0] : null);
   if (lock) {
     const mine = S.pharmacies.find((p) => p.storeCode === lock);
-    if (!mine && mineOnly) { showBlocked('Pharmacy not set up', `The store ${lock} has no display promotions yet. Ask your administrator to add it.`); return; }
-    if (!mine) { showBlocked('Pharmacy not found', `No pharmacy has the store code ${lock}. Check the link, or open the admin page without a store code.`, { signOut: session.signOut }); return; }
+    if (!mine && mineOnly) { showBlocked('Location not set up', `The store ${lock} has no display promotions yet. Ask your administrator to add it.`); return; }
+    if (!mine) { showBlocked('Location not found', `No location has the store code ${lock}. Check the link, or open the admin page without a store code.`, { signOut: session.signOut }); return; }
     S.lock = lock;
     applyLock();
+    await openStore(mine.id);
     hideGate();
-    // Everyone lands on the overview first. A store user (Retail Admin), and an administrator's ?store= link, land on
-    // that pharmacy's Promo Performance, as the store sees it; Manage promotions opens the editor below, unchanged.
-    // Records and the streak (item 40) are the store's own: an administrator's ?store= link shows neither.
-    await startPerformance(mine, { records: mineOnly });
     return;
   }
-  // An administrator lands on Brand Campaigns; Manage templates opens the template editor (openTemplates).
   hideGate();
-  await openBrandCampaigns();
-}
-
-/** The template editor's first pharmacy, as it has always opened: the pharmacy or master template last picked, else
- *  the first pharmacy. */
-async function loadEditor() {
-  const want = pref.get('pharmacy');
-  const first = S.pharmacies.find((p) => p.id === want) || S.pharmacies[0];
-  if (want === MASTER_ID) await selectMaster();
-  else if (first) await selectPharmacy(first.id);
-  else { S.cur = newDraft(); renderStoreSel(); loadStore(); }
-  startPreview();
+  openLibrary();
 }
 
 let previewStarted = false;
@@ -1987,107 +1703,209 @@ function startPreview() {
   try { document.fonts.ready.then(() => { lastKey = ''; }); document.fonts.addEventListener('loadingdone', () => { lastKey = ''; }); } catch (e) {}
 }
 
-// ───────────────────────── Promo Performance (store users) ─────────────────────────
-// js/performance.js draws the page; here it is switched with the promotion editor. The editor loads the pharmacy
-// the first time it is opened (Manage promotions, or Edit promotion on one of them), not before.
-
-let perf = null, perfPharmacyId = null;
 const tabIcon = (p) => (isHours(p.id) ? 'schedule' : isOcc(p.id) ? 'celebration' : isSale(p.id) ? 'sell' : 'campaign');
 
-async function startPerformance(pharmacy, { records = false } = {}) {
-  perfPharmacyId = pharmacy.id;
-  perf = createPerformance({
-    api,
-    storeCode: pharmacy.storeCode,
-    promotions: () => S.promotions,
-    // The editor's copy once it is open (it has the newest version), else the pharmacy as listed.
-    pharmacy: () => (S.cur && S.cur.id === perfPharmacyId ? S.cur : S.pharmacies.find((p) => p.id === perfPharmacyId)),
-    templates: () => S.templates,
-    services: () => S.services,
-    onSetState: (promotionId, active) => savePromotionState(perfPharmacyId, promotionId, active),
+/** Leave the editor for the page it was opened from: true once unsaved work is dealt with. */
+async function leaveEditor() {
+  if (!(await ownLeave())) return false;
+  if (own) own.reset();
+  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
+  return true;
+}
+/** The title bar of the editor, or (`page`: {title, tip}) of the page it is opened from. */
+function titleBar(page) {
+  document.title = $('pageTitle').textContent = page ? page.title : S.lock ? 'Display Promotions' : 'Pharmacy Screen Template';
+  if (page) { $('ovTip').textContent = page.tip; $('ovInfo').firstElementChild.setAttribute('aria-label', `About ${page.title}`); }
+  $('ovInfo').hidden = !page; $('ovBack').hidden = !!page; $('app').hidden = !!page;
+}
+
+// ───────────────────────── Templates ─────────────────────────
+// js/library.js draws the page an administrator lands on (REQUIREMENTS.md item 51). A card opens that template's master
+// here, and ← Templates comes back; the business type and location are picked in the editor (Promo preview).
+
+let library = null, editing = null; // editing: the template the editor was opened on
+const LIBRARY_PAGE = { title: 'Templates', tip: 'Every template, ready to use as a campaign in Personalisation Hub. Each has one URL, the same for every location, and shows that location\'s own branding. Personalisation Hub decides which template plays, and when.' };
+
+/** What a template's card draws and lasts, from each business type's master. */
+function masterPlay(p, type) {
+  const ph = { ...M.previewPharmacy(masterRecord(type)), storeCode: 'NEW', businessLabel: type.label };
+  const cfg = M.renderConfig({ pharmacies: [ph], promotions: S.promotions, templates: S.templates });
+  const store = storeModel(M.sampleCampaign('NEW', ph.name), cfg);
+  return { store, play: resolvePromotion(cfg, store, p.promoId) };
+}
+const pharmacyType = () => M.typeOf(S.types, null);
+/** One campaign plays at every location, so it lasts as long as the longest business type's. */
+const masterSeconds = (p) => M.playbackSeconds(Math.max(...(S.types.length ? S.types : [pharmacyType()]).map((type) => sequence(masterPlay(p, type).play).reduce((a, s) => a + s.t, 0))));
+
+function openLibrary() {
+  $('ovBack').lastElementChild.textContent = LIBRARY_PAGE.title;
+  $('promoSect').textContent = 'Templates';
+  library = createLibrary({
+    templates: () => S.promotions,
+    // The designs with editable HTML, and any made from them that no template uses.
+    layouts: () => S.templates.filter((t) => !fixedDesign(t) && (t.builtIn || !S.promotions.some((p) => p.templateId === t.id))),
+    previewOf: (p) => masterPlay(p, pharmacyType()),
+    secondsOf: masterSeconds,
+    urlOf: (p) => M.templateUrl(screenPage(), p.promoId),
     iconOf: tabIcon,
-    onManage: () => openEditor(null),
-    onEdit: (id) => openEditor(id),
-    records,
+    onLoad: async () => {
+      await Save.flush();
+      const [pharmacies, promotions, templates] = await Promise.all([api.listPharmacies(), api.listPromotions(), api.listTemplates()]);
+      return () => { S.pharmacies = pharmacies; S.templates = templates; S.promotions = M.orderPromotions(promotions); };
+    },
+    onCreate: async ({ name, code, from, layout }) => {
+      const body = from ? { from } : { templateId: layout, master: M.newContentFor({ templateId: layout }, M.baseOfTemplate(S.templates, layout)) };
+      const rec = await api.createPromotion({ name, promoId: code, ...body });
+      // A copy of a template with HTML of its own came with a design of its own.
+      if (!S.templates.some((t) => t.id === rec.templateId)) S.templates = await api.listTemplates();
+      S.promotions = M.orderPromotions([...S.promotions, rec]);
+      return rec;
+    },
+    onDelete: async (p) => {
+      await api.deletePromotion(p.id, p.version);
+      S.promotions = S.promotions.filter((x) => x.id !== p.id);
+    },
+    onEdit: (id) => editTemplate(id).catch(Save.fail),
+    onSettings: () => openSettings().catch(Save.fail),
+    copyText,
   });
-  showPerformance();
-  await perf.refresh();
+  showLibrary();
 }
-
-function showPerformance() {
-  $('app').hidden = true;
-  document.title = $('pageTitle').textContent = 'Promo Performance';
-  $('titleInfo').hidden = false; $('perfBack').hidden = true;
-  perf.show();
+function showLibrary(focusId) {
+  titleBar(LIBRARY_PAGE);
+  scrollTo(0, 0);
+  library.show(focusId);
 }
-
-async function openEditor(promotionId) {
-  perf.hide();
-  document.title = $('pageTitle').textContent = 'Display Promotions';
-  $('titleInfo').hidden = true; $('perfBack').hidden = false;
-  $('app').hidden = false;
-  if (!S.cur) { await selectPharmacy(perfPharmacyId); startPreview(); }
-  if (promotionId && S.promotions.some((p) => p.id === promotionId)) selectPromo(promotionId);
-  else requestAnimationFrame(() => { fit(); lastKey = ''; });
+/** The editor, on the master of template `id`. */
+async function editTemplate(id) {
+  library.hide(); titleBar(null);
+  editing = id;
+  if (!$('settingsView').hidden) $('setBtn').click();
+  S.dpTab = id;
+  try { await selectMaster(); } catch (e) { showLibrary(id); throw e; }
+  selectPromo(id);
+  startPreview();
+  scrollTo(0, 0);
+}
+/** Settings, on the location last picked. */
+async function openSettings() {
+  library.hide(); titleBar(null);
+  editing = null;
+  const at = S.pharmacies.find((p) => p.id === pref.get('pharmacy')) || S.pharmacies[0];
+  if (at) await selectPharmacy(at.id); else { S.cur = newDraft(); renderStoreSel(); loadStore(); }
+  if ($('settingsView').hidden) $('setBtn').click();
+  startPreview();
   scrollTo(0, 0);
 }
 
-$('perfBack').onclick = async () => {
-  if (!perf) return;
-  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
-  showPerformance();
-  scrollTo(0, 0);
-  perf.refresh();
-};
-
-// ───────────────────────── Brand Campaigns (administrators) ─────────────────────────
-// js/brand-campaigns.js draws the page; here it is switched with the template editor. An administrator (not on a
-// ?store= link) lands here; Manage templates opens the editor, which loads its pharmacy the first time it is opened,
-// and the editor's ← Brand Campaigns comes back (as a store user's ← Promo Performance does).
-
-let brands = null;
-
-async function openBrandCampaigns() {
-  try { await Save.flush(); } catch (e) { /* the save state pill says what failed */ }
-  if (!brands) {
-    brands = createBrandCampaigns({ api, pharmacies: () => S.pharmacies, promotions: () => S.promotions, templates: () => S.templates });
+$('ovBack').onclick = async () => {
+  if (!(await leaveEditor())) return;
+  if (storePage) {
+    const id = S.dpTab;
+    showStore();
+    storePage.focus(id);
+    refreshStore();
+    return;
   }
-  $('app').hidden = true;
-  document.title = $('pageTitle').textContent = 'Brand Campaigns';
-  $('bcInfo').hidden = false; $('bcBack').hidden = true;
-  brands.show();
-  scrollTo(0, 0);
-  await brands.refresh();
-}
-
-async function openTemplates() {
-  // A card left open is saved first; if it can't be, the page stays with its message.
-  if (brands && brands.editing && !(await brands.done())) return;
-  if (brands) brands.hide();
-  document.title = $('pageTitle').textContent = 'Pharmacy Screen Template';
-  $('bcInfo').hidden = true; $('bcBack').hidden = false;
-  $('app').hidden = false;
-  if (!S.cur) await loadEditor();
-  else requestAnimationFrame(() => { fit(); lastKey = ''; });
-  scrollTo(0, 0);
-}
-
-$('bcManage').onclick = () => openTemplates().catch(Save.fail);
-$('bcBack').onclick = async () => {
-  await openBrandCampaigns();
-  $('bcManage').focus();
+  showLibrary(editing);
+  if (!editing) $('tlSet').focus();
+  await library.refresh();
 };
 
-/** Pharmacy view: titled "Display Promotions" and showing only the promotions. The administrator's controls are
- *  hidden: the Promo preview drop-down, Settings (other pharmacies, details, tokens, branding, the PH API), the
- *  master template, creating or deleting promotions, every scene timing (hideTimings), the ${Suburb} hint, the
- *  remote config, and Copy experience URL with the playback duration. "Restore to default"
- *  replaces "shared by all pharmacies" (renderRestore), and Add promotion stops at 3 slots (maxSlots). Every write
- *  handler checks S.lock as well. */
+// ───────────────────────── The store's page ─────────────────────────
+// Where a store user, and an administrator's ?store= link, land: Local promos (js/own-templates.js), then Morning and
+// Afternoon (js/store-page.js). Editing either shows the editor in its place, and the way back returns here.
+
+const STORE_TITLE = 'Display Promotions';
+let storePage = null;
+
+/** Morning and Afternoon only: every other head office template is out of this page, and its content is never touched. */
+async function openStore(id) {
+  S.promotions = M.storePromotions(S.promotions);
+  S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
+  await selectPharmacy(id);
+  storePage = createStorePage({ root: $('stCards'), promotions: () => S.promotions, isOwn, still: storeStill,
+    oldServices: (p) => M.otherTypeServices(content(p.id), S.services, S.cur),
+    onEdit: (promotionId) => { selectPromo(promotionId); showStoreEditor('Morning and Afternoon'); },
+    onDefault: (promotionId) => storeDefault(promotionId).catch(Save.fail) });
+  document.fonts.addEventListener('loadingdone', () => { fontsIn++; drawStorePage(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshStore(); });
+  showStore();
+}
+/** Use the HQ default on a card: the whole template, once the person has confirmed what they lose. */
+async function storeDefault(promotionId) {
+  const p = promo(promotionId);
+  if (await ask(`Use the HQ default for ${p.name}?`, [`Everything you changed in ${p.name} is discarded, and it follows head office again.`], 'Use the HQ default')) {
+    try { await useDefault([promotionId]); } finally { drawStorePage(); }
+  }
+  storePage.focus(promotionId);
+}
+let fontsIn = 0; // copy is fitted in the screen's own fonts: the stills are drawn again once they are in
+function storeStill(p) {
+  if (D.missingFields(S.cur).length) return { icon: tabIcon(p), play: null, key: 'missing' };
+  const c = content(p.id), { cfg, store } = previewStore(), T = tmpl(p.templateId);
+  return { icon: tabIcon(p), store: () => store, play: () => resolvePromotion(cfg, store, p.promoId),
+    key: JSON.stringify([c, T && [T.id, T.version], store.name, store.suburb, store.brand, store.logo, store.tokens, store.sessions, fontsIn]) };
+}
+function drawStorePage() {
+  if (!storePage || $('stView').hidden) return;
+  renderMissing();
+  storePage.draw();
+  own.redraw();
+}
+function showStore() {
+  $('app').hidden = true;
+  $('stView').hidden = false;
+  $('ovBack').hidden = true;
+  document.title = $('pageTitle').textContent = STORE_TITLE;
+  drawStorePage();
+  scrollTo(0, 0);
+}
+/** The editor in place of the page: a local promo's form, which has its own way back, or Morning and Afternoon. */
+function showStoreEditor(title) {
+  $('stView').hidden = true;
+  $('app').hidden = false;
+  $('ovBack').hidden = ownOpen();
+  document.title = $('pageTitle').textContent = title;
+  startPreview();
+  scrollTo(0, 0);
+}
+/** What the server has now, when the page is shown again: another person's promos, or a head office change. Dropped when
+ *  the page has been left, or something was changed on it, while it was being read. */
+let refreshes = 0;
+async function refreshStore() {
+  if ($('stView').hidden || typeBusy) return;
+  const n = ++refreshes; // of two at once, the later one counts
+  const ph = S.cur, was = ph.version;
+  own.refresh(true);
+  try {
+    const [rec, promotions] = await Promise.all([api.getPharmacy(ph.id), api.listPromotions()]);
+    if (n !== refreshes || $('stView').hidden || typeBusy || S.cur !== ph || Save.pending() || ph.version !== was) return;
+    S.promotions = M.storePromotions(promotions);
+    if (!S.promotions.some((p) => p.id === S.dpTab)) S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
+    S.cur = { ...rec, content: rec.content || {} };
+    loadStore();
+    drawStorePage();
+    $('stErr').hidden = true;
+  } catch (e) {
+    if (n !== refreshes) return;
+    $('stErr').textContent = `The latest changes could not be loaded. ${e.message || ''}`.trim();
+    $('stErr').hidden = false;
+  }
+}
+
+/** The store's page: the administrator's controls are hidden: the Promo preview drop-down, Settings (other pharmacies,
+ *  details, tokens, branding, the PH API), the master template, creating or deleting promotions, every scene timing
+ *  (hideTimings), the ${Suburb} hint, the remote config, and Copy experience URL with the playback duration. "Restore to
+ *  default" replaces "shared by all pharmacies" (renderRestore), and Add promotion stops at 3 slots (maxSlots). Every
+ *  write handler checks S.lock as well, and the server refuses a store user the rest. */
 function applyLock() {
-  document.title = $('pageTitle').textContent = 'Display Promotions';
+  document.body.classList.add('store');
   $('toolbar').hidden = true; // Promo preview, the lock pill and Settings
-  for (const id of ['newPromoBtn', 'newPromo', 'settingsView']) $(id).hidden = true;
+  $('promoSect').textContent = 'Templates';
+  $('ovBack').lastElementChild.textContent = STORE_TITLE;
+  $('ownCard').remove();
+  $('settingsView').hidden = true;
   // Administrator-only page furniture: the ${Suburb} hint, the remote config, and Copy experience URL with the
   // playback duration and its tooltip (the campaign is set up by an administrator in the full editor).
   for (const id of ['dpHint', 'cfgBox', 'cpRow', 'dlBtn', 'dlMsg']) $(id).hidden = true;
@@ -2095,13 +1913,9 @@ function applyLock() {
 
 // Hook for the editor's end-to-end tests.
 window.pharmacyAdmin = {
-  // Ready once the editor has a pharmacy, or once the overview it opened on (Promo Performance, or an administrator's
-  // Brand Campaigns) has loaded.
-  get ready() { return !!S.cur || !!(perf && perf.ready) || !!(brands && brands.ready); },
-  get view() { return perf && !$('perfView').hidden ? 'performance' : brands && !$('bcView').hidden ? 'brand-campaigns' : 'editor'; },
-  get brandCampaigns() { return brands ? brands.state : null; },
-  get performance() { return perf ? perf.state : null; },
-  get results() { return perf ? perf.results.state : null; },
+  // Ready once the page it opens on is drawn.
+  get ready() { return !!(storePage || (library && library.ready)); },
+  get view() { return !$('tlView').hidden ? 'library' : !$('stView').hidden ? 'store' : 'editor'; },
   state: S, flush: () => Save.flush(), pending: () => Save.pending(),
 };
 

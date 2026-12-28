@@ -31,9 +31,11 @@ const { FieldValue, FieldPath } = require("firebase-admin/firestore");
 const crypto = require("crypto");
 const logger = require("firebase-functions/logger");
 const core = require("./kanban-core");
+const kanbanDeps = require("./kanban-deps");
 const identity = require("./identity");
 const notify = require("./kanban-notify");
 const capture = require("./kanban-capture");
+const kanbanContext = require("./kanban-context");
 
 const db = () => require("firebase-admin/firestore").getFirestore();
 const TASKS = "kanbanTasks";
@@ -80,6 +82,26 @@ function cardData(t, email, closedAt) {
   const c = core.cardOf(t);
   if (!c.open) c.closedAt = closedAt !== undefined ? closedAt : t.closedAt || FieldValue.serverTimestamp();
   return Object.assign(c, { updatedAt: FieldValue.serverTimestamp(), updatedBy: email });
+}
+// The fields a write must refresh when its sources change (as the page does).
+function derived(t) {
+  const descriptionText = core.htmlToText(t.description || "").slice(0, 20000);
+  return { descriptionText, mentions: core.mentionsIn(t.description || ""), searchTokens: core.searchTokens({ key: t.key, title: t.title, labels: t.labels, descriptionText }) };
+}
+// A new ticket goes to the top of Backlog (the lowest rank there minus 10), so
+// it is among the first cards the board draws (Backlog draws its first 25 by
+// rank, KB §13) instead of behind "Show more". Same one-query shape as nextRank.
+async function firstRank(status) {
+  let low = null;
+  try {
+    const snap = await db().collection(TASKS).where("status", "==", status).orderBy("rank", "asc").limit(1).get();
+    low = snap.docs.length ? snap.docs[0].data().rank || 0 : null;
+  } catch (err) {
+    if (!indexMissing(err)) throw err;
+    const col = await db().collection(TASKS).where("status", "==", status).get();
+    for (const d of col.docs) { const r = d.data().rank || 0; if (low === null || r < low) low = r; }
+  }
+  return low === null ? 10 : low - 10;
 }
 // Which collection a read of "the board" uses: the cards, once they have
 // caught up with the tickets, else the tickets (no ticket ever disappears).
@@ -163,7 +185,7 @@ const DRAFT_SCHEMA = {
     priority: { type: "string", enum: ["", "highest", "high", "medium", "low", "lowest"] },
     assignee: { type: "string", description: "One of the given people's ids (emails), or empty." },
     release: { type: "string", description: "One of the given release ids, or empty for none." },
-    estimateHours: { type: ["number", "null"], description: "Hours of work if an estimate was said (1 day = 8 hours), else null." },
+    estimateHours: { type: ["number", "null"], description: "Hours of work if an estimate was said (1 day = 8 hours; minutes as a fraction, e.g. 10 minutes = 0.1667), else null." },
     due: { type: "string", description: "YYYY-MM-DD if a deadline was said, else empty." },
     sprint: { type: "string", description: "One of the given sprint ids, or empty." },
     labels: { type: "array", items: { type: "string" } },
@@ -219,7 +241,7 @@ function draftFromClaude(o, c) {
     labels: Array.isArray(o.labels) ? [...new Set(o.labels.map((l) => String(l).trim().toLowerCase().replace(/\s+/g, "-")).filter(Boolean))].slice(0, 10) : [],
     flagged: o.flagged === true,
   };
-  if (typeof o.estimateHours === "number" && o.estimateHours > 0 && o.estimateHours < 10000) out.estimate = Math.round(o.estimateHours * 4) / 4;
+  if (typeof o.estimateHours === "number" && o.estimateHours > 0 && o.estimateHours < 10000) out.estimate = Math.round(o.estimateHours * 60) / 60;
   if (!out.title) return null;
   return out;
 }
@@ -643,7 +665,7 @@ function kanbanTools(h) {
   async function fullNamer() {
     const ppl = await people();
     const map = new Map(ppl.map((p) => [p.email, fullOf(p)]));
-    return (e) => (e ? map.get(core.canonicalEmail(e)) || String(e).split("@")[0] : "Unassigned");
+    return (e) => (e ? map.get(core.canonicalEmail(e)) || (e === "question-bank" ? "Answer Engine" : String(e).split("@")[0]) : "Unassigned");
   }
   // Tags people in a description (the `mention` argument of the create and update tools): each named member the
   // text doesn't already tag gets the chip the board's editor writes for an @mention, in a line at the end, so
@@ -792,21 +814,6 @@ function kanbanTools(h) {
     }
     return top + 10;
   }
-  // A new ticket goes to the top of Backlog (the lowest rank there minus 10), so
-  // it is among the first cards the board draws (Backlog draws its first 25 by
-  // rank, KB §13) instead of behind "Show more". Same one-query shape as nextRank.
-  async function firstRank(status) {
-    let low = null;
-    try {
-      const snap = await tasks().where("status", "==", status).orderBy("rank", "asc").limit(1).get();
-      low = snap.docs.length ? snap.docs[0].data().rank || 0 : null;
-    } catch (err) {
-      if (!indexMissing(err)) throw err;
-      const col = await tasks().where("status", "==", status).get();
-      for (const d of col.docs) { const r = d.data().rank || 0; if (low === null || r < low) low = r; }
-    }
-    return low === null ? 10 : low - 10;
-  }
   // What a list may read in one call, by document id; the answer carries a cursor for the rest.
   const LIST_PAGE = 500;
   const DONE_RECENT = 300;
@@ -932,11 +939,7 @@ function kanbanTools(h) {
   const activity = (batch, key, email, texts) => {
     for (const text of texts) if (text) batch.set(tasks().doc(key).collection("activity").doc(), { who: email, text: String(text).slice(0, 500), at: FieldValue.serverTimestamp() });
   };
-  // The fields a write must refresh when its sources change (as the page does).
-  function derived(t) {
-    const descriptionText = core.htmlToText(t.description || "").slice(0, 20000);
-    return { descriptionText, mentions: core.mentionsIn(t.description || ""), searchTokens: core.searchTokens({ key: t.key, title: t.title, labels: t.labels, descriptionText }) };
-  }
+  const shortenedNote = (said, key) => (said.shortened ? { shortened: true, comment: said.text, note: `The comment was over 2 lines or 160 characters. The thread shows this short version; the full text is in the ticket's agent context (get_ticket_context, itemId ${key}, history: true).` } : {});
   const asHtml = (text) => {
     const s = String(text || "");
     if (/<\/?(p|div|ul|ol|li|br|h[1-6]|strong|em|a)\b/i.test(s)) return s;
@@ -947,10 +950,10 @@ function kanbanTools(h) {
     type: { type: "string", enum: ["task", "bug", "epic"] }, priority: { type: "string", enum: ["highest", "high", "medium", "low", "lowest", ""] },
     assignee: PERSON, reporter: PERSON, release: { type: "string", description: "A console release id (kanban_list_people returns them too)." },
     sprint: { type: "string" }, project: { type: "string", description: "A console project (id or name) the ticket belongs to; empty clears it. kanban_list_people lists them." },
-    estimate: { type: ["string", "number"], description: "Hours, or a duration like 1d 4h (1d = 8h)." },
-    logged: { type: ["string", "number"], description: "Time logged: hours or a duration." }, due: { type: "string", description: "YYYY-MM-DD" },
+    estimate: { type: ["string", "number"], description: "A duration like 10m, 45 min, 1h 30m, 1.5h or 1d 4h (1d = 8h), or a bare number of hours (0.25 = 15m). Kept to the minute; shown as 10m, 1h 30m." },
+    logged: { type: ["string", "number"], description: "Time logged: a duration like 15m or 1h 30m, or a bare number of hours. Kept to the minute." }, due: { type: "string", description: "YYYY-MM-DD" },
     labels: { type: "array", items: { type: "string" } }, epic: { type: "string", description: "Parent ticket key (an epic, or a task or subtask: tickets nest at most four levels, Epic > Task > Subtask > Sub-subtask), or empty." },
-    links: { type: "array", items: { type: "object", properties: { type: { type: "string", enum: core.LINK_TYPES }, key: { type: "string" } }, required: ["type", "key"] } },
+    links: { type: "array", description: "Linked tickets, stored on both. key is a PH key, or (blocks / is blocked by only) an Agent Board ticket id: a ticket blocked by an open ticket is locked out of In Progress and later columns until it is delivered (an Agent Board ticket Merged to Main, a Staff Kanban ticket Completed).", items: { type: "object", properties: { type: { type: "string", enum: core.LINK_TYPES }, key: { type: "string", description: "PH-12, or a 20-character Agent Board ticket id." } }, required: ["type", "key"] } },
     flagged: { type: "boolean" },
     acceptanceCriteria: {
       type: "array", maxItems: core.AC_MAX_ITEMS,
@@ -1006,8 +1009,10 @@ function kanbanTools(h) {
   }
   // Parent automation: after ticket t (as now stored) changed status, each
   // parent still before testing whose children are all done moves to Ready
-  // for Testing, and its parent in turn. Returns the keys moved.
-  async function advanceParents(t, session, first) {
+  // for Testing, and its parent in turn. Returns the keys moved; a locked
+  // parent (KB-TASK-5b: an open blocker on either board) is not moved, is
+  // given an activity line saying why, and is listed in `locked` when passed.
+  async function advanceParents(t, session, first, locked) {
     if (!t || !t.epic || t.type === "epic") return [];
     const f = family();
     f.known.set(t.key, t);
@@ -1018,6 +1023,13 @@ function kanbanTools(h) {
       const p = f.get(pk);
       const ch = p && core.statusChange(p, "ready-for-testing", { firstName: first });
       if (!ch) continue;
+      if (core.moveRefusal(Object.assign({}, p, { key: pk }), "ready-for-testing", null, await kanbanDeps.lockFor(p))) {
+        const b = db().batch();
+        activity(b, pk, session.email, ["all its child tickets are done, but it stays put: it is locked until its blocker is delivered"]);
+        await b.commit();
+        if (Array.isArray(locked)) locked.push(pk);
+        continue;
+      }
       const patch = Object.assign({}, ch.patch, { rank: await nextRank("ready-for-testing") }, stamp(session.email), { closedAt: FieldValue.delete() });
       const b = db().batch();
       b.update(tasks().doc(pk), patch);
@@ -1067,10 +1079,14 @@ function kanbanTools(h) {
   // Links are stored on both tickets (KB-TASK-5): "A blocks B" is {blocks, B}
   // on A and {is blocked by, A} on B, written in one batch, so reading a ticket
   // never reads another. Links to nowhere, or to the ticket itself, are refused.
+  // An Agent Board ticket id (blocks / is blocked by only, yrjTyVBTfy09asCsoxqN)
+  // must name a ticket on the Agent Board; its side is written by the server
+  // (functions/kanban-deps.js), never in the caller's batch.
   async function checkLinks(links, selfKey) {
     const errs = [];
     for (const l of links || []) {
       if (l.key === selfKey) errs.push(`${selfKey} can't be linked to itself`);
+      else if (core.isAgentId(l.key)) { if (!(await db().collection("backlogItems").doc(l.key).get()).exists) errs.push(`link ${l.type} ${l.key}: no such Agent Board ticket`); }
       else if (!(await tasks().doc(l.key).get()).exists) errs.push(`link ${l.type} ${l.key}: no such ticket`);
     }
     return errs;
@@ -1081,7 +1097,7 @@ function kanbanTools(h) {
     const { added, removed } = core.linkChanges(before, after);
     for (const [list, add] of [[added, true], [removed, false]]) {
       for (const l of list) {
-        if (l.key === key) continue;
+        if (l.key === key || core.isAgentId(l.key)) continue;
         const inv = core.inverseOf(key, l);
         b.update(tasks().doc(l.key), Object.assign({ links: add ? FieldValue.arrayUnion(inv) : FieldValue.arrayRemove(inv) }, stamp(email)));
         activity(b, l.key, email, [`${add ? "linked" : "unlinked"}: ${inv.type} ${key}`]);
@@ -1099,6 +1115,7 @@ function kanbanTools(h) {
       case "closed": return `${who} closed ${what}`;
       case "mention": return `${who} mentioned you ${n.via === "comment" ? "in a comment on" : "on"} ${what}`;
       case "comment": return `${who} mentioned you in a comment on ${what}`;
+      case "unlocked": return n.text || `${what} is ready to start: its blocker was delivered`;
       default: return `${who} mentioned you on ${what}`;
     }
   };
@@ -1188,7 +1205,7 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_get_task",
-      description: "Staff Kanban: one ticket in full — description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none).",
+      description: "Staff Kanban: one ticket in full — standing (where it stands, in one or two lines), description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none). dependencies lists every blocks / is blocked by link (Staff Kanban or Agent Board) with its board, column and whether it is delivered; locked is true while an open blocker holds it out of In Progress and later columns. A comment marked shortened has its full text in the ticket's agent context: get_ticket_context with the key as itemId, which is also where an agent starts work on the ticket.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { key: KEY }, required: ["key"], additionalProperties: false },
       async run(args) {
@@ -1229,15 +1246,23 @@ function kanbanTools(h) {
             })),
           };
         }
+        // Cross-board dependencies (yrjTyVBTfy09asCsoxqN): every blocks / is
+        // blocked by link with its board, column and whether it is delivered.
+        const rows = await kanbanDeps.dependencyRows(t);
+        const lock = core.lockOf(rows.waiting, t.lockOverride);
+        const depRow = (direction) => (r) => ({ direction, board: r.board, key: r.key, title: r.title, column: r.column, delivered: r.delivered, open: !r.closed });
+        const dependencies = [...rows.waiting.map(depRow("is blocked by")), ...rows.blocks.map(depRow("blocks"))];
         return textResult(Object.assign(summary(t, first), {
+          standing: core.kanbanStanding(t, { name: first, lock }),
           projectName: project ? project.name : null, interface: linked,
+          dependencies, locked: lock.locked, lockOverride: core.cleanLockOverride(t.lockOverride),
           description: t.descriptionText || core.htmlToText(t.description || ""), descriptionHtml: t.description || "", reporter: t.reporter || null, previousAssignee: t.previousAssignee || null,
           acceptanceCriteria: core.decodeCriteria(t.acceptanceCriteria),
           links: (t.links || []).map((l) => ({ type: l.type, key: l.key })), attachments: (t.attachments || []).map((a) => ({ name: a.name, path: a.path || null, url: a.url || null, contentType: a.contentType || null, size: a.size || null, caption: a.caption || null })),
           level, levelName: core.levelName(level, t.type), children: kids, childrenOmitted: kidDocs && kidDocs.length > EPIC_CHILDREN ? "more than " + EPIC_CHILDREN : undefined, created: iso(t.createdAt), createdBy: t.createdBy || null, updated: iso(t.updatedAt),
           agentRollup,
           commentsOmitted: Math.max(0, nCs - cs.docs.length), activityOmitted: Math.max(0, nAct - act.docs.length),
-          comments: cs.docs.map((d) => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((c) => ({ id: c.id, author: c.author, at: iso(c.at), edited: c.editedAt ? iso(c.editedAt) : null, text: c.text })),
+          comments: cs.docs.map((d) => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((c) => ({ id: c.id, author: c.author, at: iso(c.at), edited: c.editedAt ? iso(c.editedAt) : null, text: c.text, ...(c.contextId ? { shortened: true } : {}) })),
           activity: act.docs.map((d) => d.data()).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((a) => ({ who: a.who, at: iso(a.at), text: a.text })),
         }));
       },
@@ -1320,12 +1345,13 @@ function kanbanTools(h) {
           tx.set(counterRef, { nextNumber: n + 1, updatedAt: FieldValue.serverTimestamp() });
           tx.set(tasks().doc(key), t);
           putCard(tx, key, t, session.email);
-          for (const l of t.links) tx.update(tasks().doc(l.key), Object.assign({ links: FieldValue.arrayUnion(core.inverseOf(key, l)) }, stamp(session.email)));
+          // An Agent Board ticket's side is written by functions/kanban-deps.js.
+          for (const l of t.links) if (!core.isAgentId(l.key)) tx.update(tasks().doc(l.key), Object.assign({ links: FieldValue.arrayUnion(core.inverseOf(key, l)) }, stamp(session.email)));
           return key;
         });
         const b = db().batch();
         activity(b, key, session.email, ["created this ticket over MCP"]);
-        for (const l of v.links || []) activity(b, l.key, session.email, [`linked: ${core.inverseOf(key, l).type} ${key}`]);
+        for (const l of v.links || []) if (!core.isAgentId(l.key)) activity(b, l.key, session.email, [`linked: ${core.inverseOf(key, l).type} ${key}`]);
         await b.commit();
         await audit(session, "kanban_create_task", { key, tagged: tag.tagged.length });
         return textResult(Object.assign({ created: true, key, status: "backlog" }, tag.tagged.length ? { tagged: tag.tagged } : {}));
@@ -1424,6 +1450,7 @@ function kanbanTools(h) {
           putCard(tx, key, t, session.email);
           activity(tx, key, session.email, [`created this API contract ticket over MCP, with its interface ${c.name}${args.artifactVersion != null ? ` (from artifact version ${args.artifactVersion})` : ""}`]);
           for (const l of links) {
+            if (core.isAgentId(l.key)) continue; // its side: functions/kanban-deps.js
             tx.update(tasks().doc(l.key), Object.assign({ links: FieldValue.arrayUnion(core.inverseOf(key, l)) }, stamp(session.email)));
             activity(tx, l.key, session.email, [`linked: ${core.inverseOf(key, l).type} ${key}`]);
           }
@@ -1493,7 +1520,7 @@ function kanbanTools(h) {
             if (epicMemo.get(epicExisting).problem) errors.push(epicMemo.get(epicExisting).problem); else v.epic = epicExisting;
           }
           for (const l of v.links || []) {
-            if (!linkMemo.has(l.key)) linkMemo.set(l.key, (await tasks().doc(l.key).get()).exists);
+            if (!linkMemo.has(l.key)) linkMemo.set(l.key, (await (core.isAgentId(l.key) ? db().collection("backlogItems") : tasks()).doc(l.key).get()).exists);
             if (!linkMemo.get(l.key)) errors.push(`link ${l.type} ${l.key}: no such ticket`);
           }
           if (viaRef !== null) {
@@ -1576,6 +1603,7 @@ function kanbanTools(h) {
             (b) => activity(b, key, session.email, [`created this ticket over MCP (bulk upload, row ${i + 1} of ${rows.length})`]),
           ];
           for (const l of t.links) {
+            if (core.isAgentId(l.key)) continue; // its side: functions/kanban-deps.js
             ops.push((b) => b.update(tasks().doc(l.key), Object.assign({ links: FieldValue.arrayUnion(core.inverseOf(key, l)) }, stamp(session.email))));
             ops.push((b) => activity(b, l.key, session.email, [`linked: ${core.inverseOf(key, l).type} ${key}`]));
           }
@@ -1691,7 +1719,7 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_move_task",
-      description: "Staff Kanban: move a ticket to another column. Moving to Ready for Testing assigns it to the ticket's designated tester, else to the `tester` you pass (an email); with neither the assignee is left alone and the result says so. There is no default tester. Moving it back to In Progress or Ready for Dev returns it to the developer. A ticket in Ready for Testing that did not pass: pass `needsMoreWork` (what still needs doing) with status backlog (as the board's button does), ready-for-dev or in-progress, and it goes back to the developer stamped Needs more work, shown at the top of its column until it reaches Ready for Testing again, when it is assigned straight back to the person who sent it back. To close one, use status done with resolution completed or withdrawn. When every child of the ticket's parent is then done, the parent moves to Ready for Testing by itself, and its parent in turn (parentsMovedToTesting lists them).",
+      description: "Staff Kanban: move a ticket to another column. Moving to Ready for Testing assigns it to the ticket's designated tester, else to the `tester` you pass (an email); with neither the assignee is left alone and the result says so. There is no default tester. Moving it back to In Progress or Ready for Dev returns it to the developer. A ticket in Ready for Testing that did not pass: pass `needsMoreWork` (what still needs doing) with status backlog (as the board's button does), ready-for-dev or in-progress, and it goes back to the developer stamped Needs more work, shown at the top of its column until it reaches Ready for Testing again, when it is assigned straight back to the person who sent it back. To close one, use status done with resolution completed or withdrawn. A locked ticket (one blocked by a ticket on either board that is not yet delivered) is refused any move into In Progress, Ready for Testing, Approved or Completed, with the blocker named; it can still be withdrawn. When every child of the ticket's parent is then done, the parent moves to Ready for Testing by itself, and its parent in turn (parentsMovedToTesting lists them); a locked parent stays where it is (parentsLocked lists it).",
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -1709,6 +1737,12 @@ function kanbanTools(h) {
         const [s, first] = await Promise.all([settings(), fullNamer()]);
         const ch = core.statusChange(cur, args.status, { resolution: args.resolution, tester: args.tester ? core.canonicalEmail(meOr(args.tester, session)) : "", firstName: first, needsMoreWork: reason ? { reason, by: session.email, at: new Date().toISOString() } : undefined });
         if (!ch) return textResult({ moved: false, key, status: cur.status, note: "Already there." });
+        // Cross-board dependencies (yrjTyVBTfy09asCsoxqN): a ticket with an open
+        // blocker stays in Backlog or Ready for Dev (it may still be withdrawn).
+        if (core.LOCKED_COLUMNS.includes(args.status) && args.status !== cur.status) {
+          const refusal = core.moveRefusal(Object.assign({}, cur, { key }), args.status, args.resolution, await kanbanDeps.lockFor(cur));
+          if (refusal) return toolError(refusal);
+        }
         const rank = await nextRank(args.status);
         const patch = Object.assign({}, ch.patch, { rank }, stamp(session.email), args.status === "done" ? { closedAt: FieldValue.serverTimestamp() } : { closedAt: FieldValue.delete() });
         const b = db().batch();
@@ -1720,10 +1754,11 @@ function kanbanTools(h) {
         await b.commit();
         // Parent automation (KB-TASK-14): parents whose children are now all done move to Ready for Testing.
         let advanced = [];
-        try { advanced = await advanceParents(Object.assign({}, cur, ch.patch), session, first); }
+        const lockedParents = [];
+        try { advanced = await advanceParents(Object.assign({}, cur, ch.patch), session, first, lockedParents); }
         catch (err) { logger.warn("kanban_move_task: parent automation", err); }
         await audit(session, "kanban_move_task", { key, status: args.status, resolution: ch.resolution, parentsMoved: advanced.length ? advanced : undefined });
-        return textResult({ moved: true, key, status: args.status, resolution: ch.resolution, needsMoreWork: ch.patch.needsMoreWork !== undefined ? ch.patch.needsMoreWork : undefined, note: ch.note || (args.status === "ready-for-testing" ? "No tester set, so the assignee is unchanged. Pass `tester` or assign one." : null), assignee: patch.assignee || cur.assignee || null, parentsMovedToTesting: advanced.length ? advanced : undefined });
+        return textResult({ moved: true, key, status: args.status, resolution: ch.resolution, needsMoreWork: ch.patch.needsMoreWork !== undefined ? ch.patch.needsMoreWork : undefined, note: ch.note || (args.status === "ready-for-testing" ? "No tester set, so the assignee is unchanged. Pass `tester` or assign one." : null), assignee: patch.assignee || cur.assignee || null, parentsMovedToTesting: advanced.length ? advanced : undefined, parentsLocked: lockedParents.length ? lockedParents : undefined });
       },
     },
     {
@@ -2006,11 +2041,11 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_comment",
-      description: "Staff Kanban: comment on a ticket, labelled with your email. Mention people by email in `mention` to notify them; the assignee, reporter and watchers are notified too (the board's notification trigger does it).",
+      description: "Staff Kanban: comment on a ticket, labelled with your email. Comments are for people: at most 2 lines and 160 characters, in plain words, saying what happened and what happens next. A longer one is not refused: its full text goes to the ticket's agent context and the thread shows a short version. Put working detail there yourself with append_ticket_context (the key as itemId). Mention people by email in `mention` to notify them; the assignee, reporter and watchers are notified too (the board's notification trigger does it).",
       scope: "board.write",
       inputSchema: {
         type: "object",
-        properties: { key: KEY, text: { type: "string", description: "Up to 4000 characters." }, mention: { type: "array", items: { type: "string" }, description: "Emails of people to notify." } },
+        properties: { key: KEY, text: { type: "string", description: "The comment. Over 2 lines or 160 characters it is shortened and kept in full in the agent context." }, mention: { type: "array", items: { type: "string" }, description: "Emails of people to notify." } },
         required: ["key", "text"], additionalProperties: false,
       },
       async run(args, session) {
@@ -2019,16 +2054,17 @@ function kanbanTools(h) {
         if (!cur) return toolError(`No ticket ${args.key}.`);
         const text = String(args.text || "").trim();
         if (!text) return toolError("text is required.");
-        if (text.length > 4000) return toolError("A comment is limited to 4000 characters.");
         const members = new Set((await people(session)).map((p) => p.email));
         const mention = [...new Set((args.mention || []).map((e) => String(e).trim().toLowerCase()))].filter((e) => members.has(e) && e !== session.email);
+        const said = kanbanContext.commentWrite(db(), key, { author: session.email, text });
         const b = db().batch();
-        b.set(tasks().doc(key).collection("comments").doc(), { author: session.email, html: asHtml(text), text, mentions: mention, at: FieldValue.serverTimestamp() });
+        b.set(tasks().doc(key).collection("comments").doc(), { author: session.email, html: asHtml(said.text), text: said.text, mentions: mention, via: "mcp", ...(said.contextId ? { contextId: said.contextId } : {}), at: FieldValue.serverTimestamp() });
+        said.write(b); // the full text and its short form in one commit
         b.update(tasks().doc(key), Object.assign({ commentCount: FieldValue.increment(1) }, stamp(session.email)));
         putCard(b, key, Object.assign({}, cur, { commentCount: (cur.commentCount || 0) + 1 }), session.email);
         await b.commit();
         await audit(session, "kanban_comment", { key, chars: text.length, mentions: mention.length });
-        return textResult({ added: true, key, author: session.email, notified: mention });
+        return textResult({ added: true, key, author: session.email, notified: mention, ...shortenedNote(said, key) });
       },
     },
     {
@@ -2037,7 +2073,7 @@ function kanbanTools(h) {
       scope: "board.write",
       inputSchema: {
         type: "object",
-        properties: { key: KEY, commentId: { type: "string" }, text: { type: "string", description: "The new text, up to 4000 characters." }, mention: { type: "array", items: { type: "string" }, description: "Emails of everyone the comment should mention." } },
+        properties: { key: KEY, commentId: { type: "string" }, text: { type: "string", description: "The new text; over 2 lines or 160 characters it is shortened, as kanban_comment does." }, mention: { type: "array", items: { type: "string" }, description: "Emails of everyone the comment should mention." } },
         required: ["key", "commentId", "text"], additionalProperties: false,
       },
       async run(args, session) {
@@ -2051,15 +2087,16 @@ function kanbanTools(h) {
         if (core.canonicalEmail(c.data().author) !== session.email) return toolError("You can only edit your own comments.");
         const text = String(args.text || "").trim();
         if (!text) return toolError("text is required.");
-        if (text.length > 4000) return toolError("A comment is limited to 4000 characters.");
         const members = new Set((await people(session)).map((p) => p.email));
         const mention = [...new Set((args.mention || []).map((e) => String(e).trim().toLowerCase()))].filter((e) => members.has(e) && e !== session.email);
+        const said = kanbanContext.commentWrite(db(), key, { author: session.email, text });
         const b = db().batch();
-        b.update(ref, { html: asHtml(text), text, mentions: mention, editedAt: FieldValue.serverTimestamp() });
+        b.update(ref, { html: asHtml(said.text), text: said.text, mentions: mention, contextId: said.contextId || FieldValue.delete(), editedAt: FieldValue.serverTimestamp() });
+        said.write(b);
         activity(b, key, session.email, ["edited a comment"]);
         await b.commit();
         await audit(session, "kanban_edit_comment", { key, commentId: ref.id, chars: text.length });
-        return textResult({ edited: true, key, commentId: ref.id });
+        return textResult({ edited: true, key, commentId: ref.id, ...shortenedNote(said, key) });
       },
     },
     {
@@ -2141,6 +2178,21 @@ function kanbanTools(h) {
       },
     },
     {
+      name: "kanban_active_context",
+      description: "Staff Kanban: what a person is working on, in one call, so an agent can start straight away: each of their tickets in In Progress, then in Ready for Dev, with its agent context's current state (what is being done, decisions, what is left). Backlog tickets are left out, because the person has not checked them yet. Yours by default; an admin can name another member in `assignee`. A ticket with no current state yet has the start of its description instead. get_ticket_context (the key as itemId) has the history, set_ticket_state rewrites a current state.",
+      scope: "board.read",
+      inputSchema: { type: "object", properties: { assignee: PERSON }, additionalProperties: false },
+      async run(args, session) {
+        const who = core.canonicalEmail(String(meOr(args.assignee, session) || session.email).trim().toLowerCase());
+        if (who !== session.email && session.role !== "admin") return toolError("You can ask for your own active context only; an admin can ask for another person's.");
+        if (who !== session.email && !(await people(session)).some((p) => String(p.email || "").toLowerCase() === who)) return toolError(`${who} is not a member (kanban_list_people lists them).`);
+        const found = await Promise.all(kanbanContext.ACTIVE_STATUSES.map((status) => tasks().where("assignee", "==", who).where("status", "==", status).get()));
+        const mine = found.flatMap((s) => s.docs.map((d) => Object.assign({}, d.data(), { key: d.id })));
+        const list = await kanbanContext.activeContext(db(), mine);
+        return textResult({ member: who, tickets: list.length, columns: kanbanContext.ACTIVE_STATUSES.map((s) => core.statusLabel(s, null)), active: list });
+      },
+    },
+    {
       name: "kanban_mark_notifications_read",
       description: "Staff Kanban: mark your notifications read — pass `ids` (from kanban_list_notifications) or `all: true`. The bell on the open board updates without a reload.",
       scope: "board.write",
@@ -2188,4 +2240,4 @@ function kanbanTools(h) {
   }));
 }
 
-module.exports = { clearCaches, imageResizer, captureRenderer: capture.renderer, ATTACH_MAX_BYTES, syncMemberDirectoryWrite, syncWholeDirectory, handleAgentFill, handleVoiceMentions, handleDirectorySync, handleBackfill, backfillSlice, handleBackfillLinks, backfillLinksSlice, boardCollection, kanbanTools, KANBAN_SCOPE, claudeDraft, draftFromClaude, cleanContext, AGENT_MODEL, DRAFT_SCHEMA };
+module.exports = { cardData, derived, firstRank, clearCaches, imageResizer, captureRenderer: capture.renderer, ATTACH_MAX_BYTES, syncMemberDirectoryWrite, syncWholeDirectory, handleAgentFill, handleVoiceMentions, handleDirectorySync, handleBackfill, backfillSlice, handleBackfillLinks, backfillLinksSlice, boardCollection, kanbanTools, KANBAN_SCOPE, claudeDraft, draftFromClaude, cleanContext, AGENT_MODEL, DRAFT_SCHEMA };

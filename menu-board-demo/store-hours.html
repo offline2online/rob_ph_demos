@@ -334,8 +334,10 @@ function updateStatusTime() {
   const el = document.getElementById('statusTime');
   if (!el) return;
   const n = new Date();
-  const timeStr = n.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  const dateStr = n.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  const tpl = getActiveTemplate(getActiveBrand());
+  const locale = tpl && tpl.timeFormat === 'us' ? 'en-US' : [];
+  const timeStr = n.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+  const dateStr = n.toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
   el.textContent = `${timeStr}  ·  ${dateStr}`;
 }
 
@@ -478,10 +480,23 @@ function _hoursByOpenDay() {
   return map;
 }
 
-function _shortTime(t) { return String(t || '').slice(0, 5); } // "05:00:00" → "05:00"
+function _shortTime(t) { // "05:00:00" → "05:00", or "5:00 AM" when the board's clock format is US
+  const hm = String(t || '').slice(0, 5);
+  const tpl = getActiveTemplate(getActiveBrand());
+  if (!tpl || tpl.timeFormat !== 'us' || !hm) return hm;
+  const [h, m] = hm.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h % 24 < 12 ? 'AM' : 'PM'}`;
+}
+// Midnight to midnight the next day.
+function _isAllDay(e) {
+  const o = WEEK_DAYS.indexOf(String(e.open_day).trim().toLowerCase());
+  const c = WEEK_DAYS.indexOf(String(e.close_day).trim().toLowerCase());
+  return /^00:00/.test(e.open_time) && /^00:00/.test(e.close_time) && c === (o + 1) % 7;
+}
 
 function _fmtHours(entries) {
   if (!entries || !entries.length) return { text: 'Closed', closed: true };
+  if (entries.length === 1 && _isAllDay(entries[0])) return { text: 'Open 24 Hours', closed: false };
   const text = entries.map(e => {
     const overnight = String(e.close_day).trim().toLowerCase() !== String(e.open_day).trim().toLowerCase();
     return `${_shortTime(e.open_time)} – ${_shortTime(e.close_time)}${overnight ? ' (+1 day)' : ''}`;

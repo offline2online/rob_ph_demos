@@ -1,0 +1,229 @@
+{
+ "readAt": "2026-12-16",
+ "site": "https://personalisationhub.com",
+ "note": "Questions written for personalisationhub.com but not in the bank import (data/faq-migration-source.json = backlog-tracker/functions/site-questions-import.json, read 16 Dec 2026): the Fusion Signage and Engagis comparison pages, published after it (comparison.php cmp_fusion_content() and cmp_engagis_content(), equal to the live pages), and the 2027 guide /best-retail-media-platforms/ (cmp_guide_content(), page 11270, scheduled to publish 1 Jan 2027; scheduled entries are reserved in the bank as proposed and the page moves after it is live). The bank holds them only once the Deploy session creates them (upsert_site_question with no id), so their bank ids are the bank's own.",
+ "entries": [
+  {
+   "id": "fusion-signage-alternative-01",
+   "question": "What is the difference between Personalisation Hub and Fusion Signage?",
+   "answer": "Personalisation Hub is retail media software that a retailer runs in its own AWS account, under its own brand, with advertiser self-service. Fusion Signage is a cloud-based digital signage CMS for designing, scheduling and managing content across screens. Personalisation Hub also plays the personalised version of each campaign that fits the moment at the screen, and measures every exposure against the retailer's own sales in a closed loop.",
+   "ownerPath": "/fusion-signage-alternative/",
+   "ownerPageId": 11234,
+   "order": 1,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "fusion-signage-alternative-02",
+   "question": "Is there an alternative to Fusion Signage for retail media?",
+   "answer": "Yes. Personalisation Hub is an alternative for retailers that want to run their own in-store retail media network: self-hosted in their own AWS account, white-labelled with their own name, logo and domain, with advertiser self-service and closed-loop sales measurement built in. It runs on the screens you already have, and you can start with the 30-day free trial on AWS Marketplace.",
+   "ownerPath": "/fusion-signage-alternative/",
+   "ownerPageId": 11234,
+   "order": 2,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "fusion-signage-alternative-03",
+   "question": "Can I sell ads on my store screens with a digital signage CMS?",
+   "answer": "Yes. With Personalisation Hub, each screen's rotation is split into slots: you keep some for your own campaigns and sell the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction. Brands and suppliers sign in, choose stores, screens and dates, upload their creative and book campaigns themselves, and nothing plays until you approve it.",
+   "ownerPath": "/fusion-signage-alternative/",
+   "ownerPageId": 11234,
+   "order": 3,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "fusion-signage-alternative-04",
+   "question": "Can I keep my existing screens?",
+   "answer": "Yes. Personalisation Hub's player is a progressive web app that runs on any digital signage hardware, such as a signage stick plugged into a screen you already have, or kiosk devices managed through your device management (MDM) solution. You register each screen to a store and a display type, and it plays that display type's playlist and your campaigns.",
+   "ownerPath": "/fusion-signage-alternative/",
+   "ownerPageId": 11234,
+   "order": 4,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "fusion-signage-alternative-05",
+   "question": "Does Personalisation Hub include sales attribution?",
+   "answer": "Yes. Closed-loop measurement is built in: every exposure is matched to the retailer's own checkout and sales data, store by store and screen by screen, so advertisers see the incremental result rather than a count of plays. Beyond media revenue, personalised offers shown at the moment of decision drive incremental sales for you and the brands that fund them.",
+   "ownerPath": "/fusion-signage-alternative/",
+   "ownerPageId": 11234,
+   "order": 5,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "fusion-signage-alternative-06",
+   "question": "Which is better for a retailer launching its own retail media network?",
+   "answer": "Personalisation Hub suits a retailer that wants to own its network: run it in its own AWS account under its own brand, sell slots to advertisers through self-service and DSPs, and prove every campaign against its own sales. That media revenue comes first, and personalised offers then add incremental sales shared with the brands that fund them. Fusion Signage may suit a retailer that only needs to schedule its own store content.",
+   "ownerPath": "/fusion-signage-alternative/",
+   "ownerPageId": 11234,
+   "order": 6,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "engagis-alternative-01",
+   "question": "What is the difference between Personalisation Hub and Engagis?",
+   "answer": "Personalisation Hub is retail media software that a retailer runs in its own AWS account, under its own brand, with advertiser self-service. Engagis provides managed digital signage and audiovisual services on its own Impress Plus platform. Personalisation Hub also plays the personalised version of each campaign that fits the moment at the screen, and measures every exposure against the retailer's own sales in a closed loop.",
+   "ownerPath": "/engagis-alternative/",
+   "ownerPageId": 11246,
+   "order": 1,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "engagis-alternative-02",
+   "question": "Is there an alternative to Engagis for retail media?",
+   "answer": "Yes. Personalisation Hub is an alternative for retailers that want to run their own in-store retail media network: self-hosted in their own AWS account, white-labelled with their own name, logo and domain, with advertiser self-service and closed-loop sales measurement built in. It runs on the screens you already have, and you can start with the 30-day free trial on AWS Marketplace.",
+   "ownerPath": "/engagis-alternative/",
+   "ownerPageId": 11246,
+   "order": 2,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "engagis-alternative-03",
+   "question": "Should a retailer run its retail media network in-house or through a managed service?",
+   "answer": "It depends on who should own the network. Run in-house with Personalisation Hub, the platform sits in the retailer's own AWS account under its own brand: the retailer approves every campaign, sells slots through self-service, direct deals and DSPs, and measures results against its own sales. A managed service suits a retailer that wants a supplier to produce its content and monitor playback.",
+   "ownerPath": "/engagis-alternative/",
+   "ownerPageId": 11246,
+   "order": 3,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "engagis-alternative-04",
+   "question": "Can I keep my existing screens?",
+   "answer": "Yes. Personalisation Hub's player is a progressive web app that runs on any digital signage hardware, such as a signage stick plugged into a screen you already have, or kiosk devices managed through your device management (MDM) solution. You register each screen to a store and a display type, and it plays that display type's playlist and your campaigns.",
+   "ownerPath": "/engagis-alternative/",
+   "ownerPageId": 11246,
+   "order": 4,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "engagis-alternative-05",
+   "question": "Does Personalisation Hub include sales attribution?",
+   "answer": "Yes. Closed-loop measurement is built in: every exposure is matched to the retailer's own checkout and sales data, store by store and screen by screen, so advertisers see the incremental result rather than a count of plays. Beyond media revenue, personalised offers shown at the moment of decision drive incremental sales for you and the brands that fund them.",
+   "ownerPath": "/engagis-alternative/",
+   "ownerPageId": 11246,
+   "order": 5,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "engagis-alternative-06",
+   "question": "Which is better for a retailer launching its own retail media network?",
+   "answer": "Personalisation Hub suits a retailer that wants to own its network: run it in its own AWS account under its own brand, sell slots to advertisers through self-service and DSPs, and prove every campaign against its own sales. That media revenue comes first, and personalised offers then add incremental sales shared with the brands that fund them. Engagis may suit a retailer that wants a fully managed service, from content production to hardware and installation.",
+   "ownerPath": "/engagis-alternative/",
+   "ownerPageId": 11246,
+   "order": 6,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq"
+  },
+  {
+   "id": "best-retail-media-platforms-01",
+   "question": "What is the best retail media platform for in-store screens in 2027?",
+   "answer": "For a retailer that wants to run its own in-store retail media network, Personalisation Hub: it runs in your own AWS account under your own brand, advertisers book campaigns themselves through self-service, DSPs buy your slots programmatically, each screen plays the personalised version that fits the moment, and closed-loop measurement matches every exposure to your own sales data. That media revenue comes first, and personalised offers then add incremental sales shared with the brands that fund them.",
+   "ownerPath": "/best-retail-media-platforms/",
+   "ownerPageId": 11270,
+   "order": 1,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq",
+   "scheduled": "2027-01-01"
+  },
+  {
+   "id": "best-retail-media-platforms-02",
+   "question": "What is the best retail media CMS?",
+   "answer": "One that schedules your content and also sells and measures advertising. In Personalisation Hub, each screen's rotation is split into slots: you keep some for your own campaigns and sell the rest as direct deals, programmatic guaranteed deals through a DSP, or open auction, and closed-loop measurement proves each campaign against your own sales. If you only need to schedule your own store content, with no advertising sales, a digital signage CMS such as Fusion Signage may suit.",
+   "ownerPath": "/best-retail-media-platforms/",
+   "ownerPageId": 11270,
+   "order": 2,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq",
+   "scheduled": "2027-01-01"
+  },
+  {
+   "id": "best-retail-media-platforms-03",
+   "question": "What should a retailer look for in a retail media platform?",
+   "answer": "Seven things: a way to sell your screen inventory to brands, advertiser self-service under your own brand, programmatic demand through DSPs, personalisation at the screen, closed-loop measurement against your own sales, your shopper data kept in your own cloud, and support for the screens you already have. Personalisation Hub has all seven.",
+   "ownerPath": "/best-retail-media-platforms/",
+   "ownerPageId": 11270,
+   "order": 3,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq",
+   "scheduled": "2027-01-01"
+  },
+  {
+   "id": "best-retail-media-platforms-04",
+   "question": "Can I run retail media on my existing screens?",
+   "answer": "Yes. Personalisation Hub's player is a progressive web app that runs on any digital signage hardware, such as a signage stick plugged into a screen you already have, or kiosk devices managed through your device management (MDM) solution. You register each screen to a store and a display type, and it plays that display type's playlist and your campaigns.",
+   "ownerPath": "/best-retail-media-platforms/",
+   "ownerPageId": 11270,
+   "order": 4,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq",
+   "scheduled": "2027-01-01"
+  },
+  {
+   "id": "best-retail-media-platforms-05",
+   "question": "Do I need a managed service to run an in-store retail media network?",
+   "answer": "No. With Personalisation Hub you run it in-house: the platform sits in your own AWS account under your own brand, you approve every campaign, sell slots through self-service, direct deals and DSPs, and measure results against your own sales. A managed service suits a retailer that wants a supplier to produce its content and monitor playback.",
+   "ownerPath": "/best-retail-media-platforms/",
+   "ownerPageId": 11270,
+   "order": 5,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq",
+   "scheduled": "2027-01-01"
+  },
+  {
+   "id": "best-retail-media-platforms-06",
+   "question": "Can I try a retail media platform before I buy?",
+   "answer": "Yes. Start a 30-day free trial of Personalisation Hub on AWS Marketplace and run it in one store, in your own AWS account. After the trial it is added to your AWS bill, and you can cancel the subscription at any time if you decide not to continue.",
+   "ownerPath": "/best-retail-media-platforms/",
+   "ownerPageId": 11270,
+   "order": 6,
+   "slugs": [
+    "retail-media"
+   ],
+   "section": "faq",
+   "scheduled": "2027-01-01"
+  }
+ ]
+}

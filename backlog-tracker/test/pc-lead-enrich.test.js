@@ -4,7 +4,7 @@
 // promotion, Send again, and a deleted lead. No network, no Firebase: AWS is a stub.
 "use strict";
 const assert = require("assert");
-const { createPcLeadEnrich, buildEngagement, readEngagement, notSendable, countryCode, TEST_CONTACT } = require("../functions/pc-lead-enrich");
+const { createPcLeadEnrich, buildEngagement, readEngagement, notSendable, batchPlan, countryCode, TEST_CONTACT } = require("../functions/pc-lead-enrich");
 const core = require("../functions/leads-core");
 
 let n = 0;
@@ -19,7 +19,10 @@ function fakeDb(seed) {
   });
   return {
     state,
-    collection: (name) => { assert.strictEqual(name, "leads"); return { doc: ref }; },
+    collection: (name) => {
+      assert.strictEqual(name, "leads");
+      return { doc: ref, async get() { return { docs: Object.keys(state.leads).map((id) => ({ id, data: () => state.leads[id] })) }; } };
+    },
     async runTransaction(fn) {
       const tx = {
         get: (r) => r.get(),
@@ -44,7 +47,7 @@ const ENGAGEMENT = {
   ],
 };
 
-function makePc({ catalog = "Sandbox", autoPromote = true, taskStatus = ["COMPLETED"], engagement = ENGAGEMENT, failOn = null } = {}) {
+function makePc({ catalog = "Sandbox", autoPromote = true, taskStatus = ["COMPLETED"], engagement = ENGAGEMENT, failOn = null, failFor = null } = {}) {
   const calls = [];
   let polls = 0;
   const pc = {
@@ -54,6 +57,7 @@ function makePc({ catalog = "Sandbox", autoPromote = true, taskStatus = ["COMPLE
       const effective = ctx && ctx.sandbox ? "Sandbox" : (ctx && ctx.config ? ctx.config.catalog : catalog);
       calls.push({ op, payload, catalog: effective, by: ctx && ctx.by });
       if (failOn === op) throw new Error("AccessDeniedException: not authorised");
+      if (failFor && op === "CreateEngagement" && payload.Contexts[0].Payload.Lead.Customer.CompanyName === failFor) throw new Error("ThrottlingException: Rate exceeded");
       if (op === "CreateEngagement") return { Id: "eng-1", Arn: "arn:eng-1" };
       if (op === "StartProspectingFromEngagementTask") return { TaskId: "task-abcdefghijklmn", TaskStatus: "PENDING", Identifiers: payload.Identifiers };
       if (op === "GetProspectingFromEngagementTask") { const st = taskStatus[Math.min(polls++, taskStatus.length - 1)]; return { TaskId: payload.TaskIdentifier, Engagements: [{ EngagementIdentifier: "eng-1", EngagementContextId: "ctx-pr", Status: st }] }; }
@@ -73,10 +77,10 @@ function makePc({ catalog = "Sandbox", autoPromote = true, taskStatus = ["COMPLE
 let clock = Date.parse("2026-11-24T10:00:00Z");
 const now = () => new Date(clock);
 const sleep = async (ms) => { clock += ms; };
-function make(seed, opts) {
+function make(seed, opts, extra) {
   const db = fakeDb(seed);
   const pc = makePc(opts);
-  const api = createPcLeadEnrich({ db, partnerCentral: pc, now, sleep, logger: { warn() {}, info() {}, error() {} } });
+  const api = createPcLeadEnrich({ db, partnerCentral: pc, now, sleep, logger: { warn() {}, info() {}, error() {} }, ...(extra || {}) });
   return { db, pc, api };
 }
 const snap = (d) => ({ exists: d !== undefined, data: () => d });
@@ -240,6 +244,106 @@ check("a task still running after the follow window re-fires through partnerCent
   await api.onLeadWrite(ev("T1", b2, db.state.leads.T1));
   assert.strictEqual(db.state.leads.T1.partnerCentral.status, "error");
   assert.match(db.state.leads.T1.partnerCentral.reason, /five hours/);
+});
+
+// PAJVE60hdXcK3JKO27xo: Send all to Partner Central.
+const mixed = () => ({
+  A: { ...REAL, company: { name: "Has Email Co", countries: ["UK"] } },
+  B: { ...REAL, company: { name: "No Email Co" }, contacts: [{ id: "x", name: "Bo", email: "" }], partnerCentral: { status: "not-sent", reason: "contact incomplete" } },
+  C: { ...REAL, company: { name: "Done Co" }, partnerCentral: { status: "done", catalog: "AWS" } },
+  D: { ...REAL, company: { name: "Retry Co" }, partnerCentral: { status: "error", reason: "boom", catalog: "AWS", attempts: 1 } },
+  E: { ...REAL, company: { name: "Busy Co" }, partnerCentral: { status: "running", taskId: "t", catalog: "AWS" } },
+  F: { ...REAL, leadType: "operator", company: { name: "" } },
+  G: { ...REAL, company: { name: "Old Co" }, archivedAt: "2026-11-01T00:00:00Z" },
+});
+const post = async (api, user, body) => {
+  const res = { code: 0, body: null, status(c) { this.code = c; return this; }, set() { return this; }, json(b) { this.body = b; return this; } };
+  const handled = await api.handle({ method: "POST", path: "/partnerCentral/v1/leads/enrich-all", body, get: (h) => (h === "x-user" ? user : "") }, res);
+  assert.strictEqual(handled, true);
+  return res;
+};
+
+check("batchPlan: only never-sent, not-sent and error leads are sent; done, sending and running are left alone", () => {
+  const m = mixed();
+  assert.deepStrictEqual(batchPlan(m.A), { send: true, force: false });
+  assert.deepStrictEqual(batchPlan(m.B), { send: false, reason: "contact incomplete" });
+  assert.deepStrictEqual(batchPlan(m.C), { send: false, reason: "already enriched" });
+  assert.deepStrictEqual(batchPlan(m.D), { send: true, force: true });
+  assert.deepStrictEqual(batchPlan(m.E), { send: false, reason: "being enriched now" });
+  assert.deepStrictEqual(batchPlan({ ...m.E, partnerCentral: { status: "sending" } }), { send: false, reason: "being enriched now" });
+  assert.strictEqual(batchPlan(m.F).reason, notSendable(m.F));
+  assert.strictEqual(batchPlan(m.G).reason, "the lead is archived");
+  assert.deepStrictEqual(batchPlan({ ...REAL, partnerCentral: { status: "not-sent", reason: "contact incomplete" } }), { send: true, force: false }, "a contact added since: sent");
+});
+
+check("Send all: a dry run counts without sending; the run sends one at a time with a pause, and counts sent, skipped and failed", async () => {
+  const pauses = [];
+  let t0 = Date.parse("2026-12-11T10:00:00Z");
+  const { db, pc, api } = make(mixed(), { catalog: "AWS" }, { now: () => new Date(t0), sleep: async (ms) => { pauses.push(ms); t0 += ms; }, batchPauseMs: 1500 });
+  const dry = await post(api, "ed@ph.example", { dryRun: true });
+  assert.strictEqual(dry.code, 200);
+  assert.deepStrictEqual(dry.body, { ok: true, catalog: "AWS", toSend: 2, testLeads: 0, dryRun: true,
+    skipped: { "contact incomplete": 1, "already enriched": 1, "being enriched now": 1, "network operator inquiries are people, not companies": 1, "the lead is archived": 1 } });
+  assert.strictEqual(pc.calls.length, 0, "a dry run calls nothing at AWS");
+  const before = JSON.stringify([db.state.leads.B, db.state.leads.C, db.state.leads.E]);
+  const run = await post(api, "ed@ph.example", {});
+  assert.strictEqual(run.code, 200);
+  assert.strictEqual(run.body.sent, 2); assert.deepStrictEqual(run.body.failed, []); assert.strictEqual(run.body.notReached, 0);
+  assert.deepStrictEqual(pauses, [1500], "one pause between the two sends");
+  assert.strictEqual(db.state.leads.A.partnerCentral.status, "running"); assert.strictEqual(db.state.leads.A.partnerCentral.sentBy, "ed@ph.example");
+  assert.strictEqual(db.state.leads.D.partnerCentral.status, "running"); assert.strictEqual(db.state.leads.D.partnerCentral.attempts, 2, "an error lead is sent again");
+  assert.strictEqual(JSON.stringify([db.state.leads.B, db.state.leads.C, db.state.leads.E]), before, "the other leads are unchanged");
+  assert.ok(pc.calls.every((c) => c.catalog === "AWS"));
+  // Again: nothing is sent twice.
+  pc.calls.length = 0;
+  const again = await post(api, "ed@ph.example", {});
+  assert.strictEqual(again.body.sent, 0); assert.strictEqual(again.body.toSend, 0);
+  assert.strictEqual(again.body.skipped["being enriched now"], 3);
+  assert.strictEqual(pc.calls.length, 0, "a lead already sent is not sent twice");
+});
+
+check("Send all: a failing AWS call is reported against its lead with AWS's text, and the batch carries on", async () => {
+  const { db, api } = make({
+    A: { ...REAL, company: { name: "Fails Co" } },
+    B: { ...REAL, company: { name: "Works Co" } },
+  }, { catalog: "Sandbox", failFor: "Fails Co" });
+  const run = await post(api, "ed@ph.example", {});
+  assert.strictEqual(run.body.sent, 1);
+  assert.deepStrictEqual(run.body.failed, [{ id: "A", name: "Fails Co", reason: "ThrottlingException: Rate exceeded" }]);
+  assert.strictEqual(db.state.leads.A.partnerCentral.status, "error"); assert.match(db.state.leads.A.partnerCentral.reason, /Rate exceeded/);
+  assert.strictEqual(db.state.leads.B.partnerCentral.status, "running");
+});
+
+check("Send all: stops before the time limit and says how many it did not reach; viewers and GET are refused", async () => {
+  const seedMany = {};
+  for (let i = 0; i < 5; i++) seedMany[`L${i}`] = { ...REAL, company: { name: `Co ${i}` } };
+  let t0 = Date.parse("2026-12-11T10:00:00Z");
+  const { db, api } = make(seedMany, {}, { now: () => new Date(t0), sleep: async (ms) => { t0 += ms; }, batchPauseMs: 1000, batchBudgetMs: 1500 });
+  const run = await post(api, "ed@ph.example", {});
+  assert.strictEqual(run.body.sent, 2); assert.strictEqual(run.body.notReached, 3);
+  assert.strictEqual(Object.values(db.state.leads).filter((l) => l.partnerCentral).length, 2, "the rest are untouched, for the next press");
+  const viewer = await post(api, "viewer@ph.example", { dryRun: true });
+  assert.strictEqual(viewer.code, 403);
+  const res = { code: 0, status(c) { this.code = c; return this; }, set() { return this; }, json(b) { this.body = b; return this; } };
+  await api.handle({ method: "GET", path: "/partnerCentral/v1/leads/enrich-all", get: () => "ed@ph.example" }, res);
+  assert.strictEqual(res.code, 405);
+});
+
+check("pcContactIncomplete and outreachWindowText: the filter's rule and local-time windows, never UTC", () => {
+  const lead = (x) => core.normaliseLead("x", { ...REAL, ...x });
+  assert.strictEqual(core.pcContactIncomplete(lead({ contacts: [{ name: "Bo", email: "" }] })), true);
+  assert.strictEqual(core.pcContactIncomplete(lead({})), false, "a complete contact");
+  assert.strictEqual(core.pcContactIncomplete(lead({ contacts: [], test: true })), false, "a test lead is sent with placeholders");
+  assert.strictEqual(core.pcContactIncomplete(lead({ contacts: [], leadType: "operator" })), false);
+  assert.strictEqual(core.pcContactIncomplete(lead({ contacts: [], partnerCentral: { status: "done" } })), false);
+  const at = { now: new Date("2026-12-11T10:00:00Z") };
+  assert.strictEqual(core.outreachWindowText({ day: "MONDAY", start: "09:00", end: "11:00" }, { ...at, timeZone: "UTC" }), "Mon 9:00–11:00 AM");
+  assert.strictEqual(core.outreachWindowText({ day: "MONDAY", start: "14:00", end: "16:00" }, { ...at, timeZone: "America/New_York" }), "Mon 9:00–11:00 AM");
+  assert.strictEqual(core.outreachWindowText({ day: "TUESDAY", start: "11:00", end: "13:00" }, { ...at, timeZone: "Europe/London" }), "Tue 11:00 AM–1:00 PM");
+  assert.strictEqual(core.outreachWindowText({ day: "MONDAY", start: "02:00", end: "04:00" }, { ...at, timeZone: "America/Los_Angeles" }), "Sun 6:00–8:00 PM", "the local day");
+  assert.strictEqual(core.outreachWindowText({ day: "MONDAY", start: "09:00", end: "11:00" }, { now: new Date("2026-07-01T10:00:00Z"), timeZone: "Europe/London" }), "Mon 10:00 AM–12:00 PM", "summer time");
+  assert.strictEqual(core.outreachWindowText({ day: "", start: "09:00" }), "");
+  assert.ok(!/UTC/.test(core.outreachWindowText({ day: "FRIDAY", start: "09:00", end: "11:00" })));
 });
 
 check("readEngagement: no prospecting result yet reads as empty, not as a failure", () => {
