@@ -88,6 +88,7 @@
     {"path":"backlog-tracker/test/mcp-server.test.js","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]},
     {"path":"backlog-tracker/test/site-questions-review.test.js","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]},
     {"path":"backlog-tracker/test/site-questions.test.mjs","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]},
-    {"path":"backlog-tracker/test/ui/console-click.test.mjs","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]}
+    {"path":"backlog-tracker/test/ui/console-click.test.mjs","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]},
+    {"path":"backlog-tracker/test/kanban-rules.test.js","project":"New5VKTF2QBqT3T4YEla","shared":["oTcLAbnhUUO2S7NkbsuV"]}
   ]
 }

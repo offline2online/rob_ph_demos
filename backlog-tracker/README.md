@@ -3630,6 +3630,12 @@ A dictated comment's names become @mentions through `POST /mcp/kanban/voice-ment
 (`functions/kanban.js` `handleVoiceMentions`), the one place the server-only staff
 pronunciation list is matched for the page; a comment belongs to the person
 whichever of their addresses wrote it (`kanbanAuthorIsCaller` in `firestore.rules`).
+**Reactions on a comment (29 Dec 2026, rules only until the Staff Kanban part ships):** a
+comment may carry `reactions: { like: [address], rocket: [address] }`, each person at most once
+per kind, under their canonical address (`canonicalEmail`). An editor or admin adds or removes
+only their own (`kanbanReactionsOk` in `firestore.rules`), in a write that changes nothing else,
+with `updateDoc` and `arrayUnion` / `arrayRemove` of one address; a whole list written from an
+old copy is refused, so two people reacting at once are both kept.
 `kanban-staff-board/REQUIREMENTS.md` → KB-VIEW-1, KB-VIEW-2, KB-HIST-1, KB-VOICE-1. Spec, test plan and the
 signed-off prototype are in `kanban-staff-board/` (project "Staff Kanban" on
 the board). Every ticket has its own address, `#staff-kanban/ticket/PH-<n>`:
