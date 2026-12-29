@@ -929,7 +929,9 @@ function rerunPending(card, shas) {
   const tt = card && card.trainTest;
   if (!keys.length || !tt || !Array.isArray(tt.workflows)) return false;
   const owned = [...new Set([card.deployCommit, ...(shas || [])].filter(Boolean))];
-  return tt.workflows.some((w) => w.state === "failed" && Number(w.attempt || 1) < 2
+  // A failure whose re-run was cancelled is re-run again until the limit.
+  if (tt.workflows.some((w) => w.state === "failed" && w.cancelledAttempt && w.cancelledAttempt <= RETEST_MAX)) return true;
+  return tt.workflows.some((w) => w.state === "failed" && !w.cancelledAttempt && Number(w.attempt || 1) < 2
     && owned.some((sha) => keys.some((k) => k === `${w.workflow}@${sha}:rerun` || k.startsWith(`${w.workflow}@${sha}:rerun:`))));
 }
 
@@ -4335,25 +4337,27 @@ function worstTrainTestState(states) {
   return TRAIN_TEST_WORST_FIRST.find((s) => list.includes(s));
 }
 
-// One workflow's state from its runs on the card's own commit (newest first),
+// One workflow's state from its runs on the card's own commit (decidingRun),
 // or null when there is no real run yet (none, or all held as action_required).
 function trainTestRunState(runs) {
-  const r = newestRealRun(runs);
+  const r = decidingRun(runs);
   if (!r) return null;
   const status = String(r.status || "").toLowerCase();
   const attempt = Number(r.attempt || r.run_attempt || 1);
-  if (status === "queued" || status === "in_progress") return { state: "running", runUrl: r.url || "", attempt };
+  if (["queued", "in_progress", "pending"].includes(status)) return { state: "running", runUrl: r.url || "", attempt };
   const concl = String(r.conclusion || "").toLowerCase();
   if (concl === "success") return { state: "passed", runUrl: r.url || "", attempt };
-  if (["failure", "timed_out", "startup_failure"].includes(concl)) return { state: "failed", runUrl: r.url || "", attempt };
+  if (["failure", "timed_out", "startup_failure"].includes(concl)) return { state: "failed", runUrl: r.url || "", attempt, ...(r.cancelledAttempt ? { cancelledAttempt: r.cancelledAttempt } : {}) };
   return { state: "not-run", runUrl: r.url || "", attempt };
 }
 
 // `attempt` is the run attempt the state describes: a "failed" at attempt 1
-// may still be re-run by the automation (handOffWaitingOn).
-function trainTestEntry(t, state, runUrl, sinceIso, attempt) {
+// may still be re-run by the automation (handOffWaitingOn), and so may one
+// whose re-run was cancelled (`cancelledAttempt`).
+function trainTestEntry(t, state, runUrl, sinceIso, attempt, cancelledAttempt) {
   const e = { workflow: t.workflow, label: t.label, state, runUrl: runUrl || "", since: sinceIso };
   if (attempt) e.attempt = attempt;
+  if (cancelledAttempt) e.cancelledAttempt = cancelledAttempt;
   return e;
 }
 
@@ -4387,17 +4391,22 @@ function nextCardTrainTest(card, runsByWorkflow, nowMs, backfillPaths) {
   const recSince = rec && rec.since ? rec.since : nowIso;
   const sinceMs = Date.parse(recSince);
   const workflows = trainTestWorkflowsFor(card, backfillPaths).map((t) => {
-    const found = trainTestRunState((runsByWorkflow || {})[t.workflow]);
-    const state = found ? found.state : (Number.isFinite(sinceMs) && nowMs - sinceMs >= TRAIN_TEST_START_GRACE_MS ? "not-run" : "starting");
+    let found = trainTestRunState((runsByWorkflow || {})[t.workflow]);
+    // Just started again (retestUnrunWorkflows): GitHub may not list the new run yet.
+    const restart = retestRecord(card, t.workflow);
+    const restarting = !!restart.atMs && nowMs - restart.atMs < TRAIN_TEST_START_GRACE_MS && (!found || found.state === "not-run");
+    if (restarting) found = null;
+    const state = restarting ? "starting" : found ? found.state : (Number.isFinite(sinceMs) && nowMs - sinceMs >= TRAIN_TEST_START_GRACE_MS ? "not-run" : "starting");
     const prev = old.get(t.workflow);
     const runUrl = found ? found.runUrl : "";
     const attempt = found ? found.attempt : 0;
+    const cancelledAttempt = (found && found.cancelledAttempt) || 0;
     const same = prev && prev.state === state && (prev.runUrl || "") === runUrl && (prev.attempt || 0) === attempt;
-    return trainTestEntry(t, state, runUrl, same && prev.since ? prev.since : nowIso, attempt);
+    return trainTestEntry(t, state, runUrl, same && prev.since ? prev.since : nowIso, attempt, cancelledAttempt);
   });
   const state = worstTrainTestState(workflows.map((w) => w.state));
   if (rec && rec.state === state && rec.workflows.length === workflows.length
-    && workflows.every((w) => { const p = old.get(w.workflow); return p && p.state === w.state && (p.runUrl || "") === w.runUrl && (p.attempt || 0) === (w.attempt || 0); })) return undefined;
+    && workflows.every((w) => { const p = old.get(w.workflow); return p && p.state === w.state && (p.runUrl || "") === w.runUrl && (p.attempt || 0) === (w.attempt || 0) && (p.cancelledAttempt || 0) === (w.cancelledAttempt || 0); })) return undefined;
   return { sha: card.deployCommit, state, workflows, since: recSince, updatedAt: nowIso };
 }
 
@@ -4412,9 +4421,74 @@ function memoByKey(fetcher) {
 }
 
 // Runs of one workflow on one commit, newest first. Throws on a gh failure.
-function fetchWorkflowRunsOnSha(workflow, sha) {
-  return JSON.parse(run("gh", ["api", `repos/${REPO}/actions/workflows/${workflow}/runs?head_sha=${sha}&per_page=10`,
-    "-q", "[.workflow_runs[] | {id, attempt: .run_attempt, headSha: .head_sha, status, conclusion, url: .html_url}]"]) || "[]");
+const RUN_FIELDS_JQ = "{id, attempt: .run_attempt, headSha: .head_sha, status, conclusion, url: .html_url, startedAt: .run_started_at}";
+function fetchWorkflowRunsOnSha(workflow, sha, gh = (args) => run("gh", args)) {
+  const runs = JSON.parse(gh(["api", `repos/${REPO}/actions/workflows/${workflow}/runs?head_sha=${sha}&per_page=10`,
+    "-q", `[.workflow_runs[] | ${RUN_FIELDS_JQ}]`]) || "[]");
+  return withEarlierAttempts(runs, (id, n) => JSON.parse(gh(["api", `repos/${REPO}/actions/runs/${id}/attempts/${n}`, "-q", RUN_FIELDS_JQ]) || "null"));
+}
+
+// GitHub lists only a run's latest attempt, so a re-run that is going or was
+// cancelled hides the result of the attempt before it. For each such run on
+// attempt 2 or later, the newest earlier attempt that reached a result is read:
+//   cancelled: that attempt stands in for the run; `cancelledAttempt` is the
+//              attempt that was cancelled (trainRunVerdict counts it);
+//   going:     the run stays going, and when that attempt failed,
+//              `failedAttemptAt` says when it started (decidingRun reads it).
+// A re-run that started before the newest pass on the commit is not read: it
+// cannot change the answer. One that can't be read beside a pass counts as
+// going until the next sweep reads it: a pass is never trusted over a result
+// nobody could see. Pure but for `fetchAttempt`.
+function withEarlierAttempts(runs, fetchAttempt) {
+  const list = runs || [];
+  const startOf = (r) => Date.parse((r && r.startedAt) || "");
+  const passes = list.filter((r) => runOutcome(r) === "passed").map(startOf);
+  return list.map((r) => {
+    const latest = Number((r && r.attempt) || 1);
+    const outcome = runOutcome(r);
+    if (latest < 2 || !(outcome === "running" || (outcome === "none" && isRealRun(r)))) return r;
+    if (passes.some((p) => p >= startOf(r))) return r;
+    for (let n = latest - 1; n >= 1; n--) {
+      let a = null;
+      try { a = fetchAttempt(r.id, n); } catch (err) {
+        if (/HTTP 404/.test(String((err && err.message) || "") + String((err && err.stderr) || ""))) continue; // no such attempt any more: it hides nothing
+        return passes.length ? { ...r, status: "in_progress", conclusion: null, failedAttemptAt: r.startedAt || "" } : r;
+      }
+      const was = a ? runOutcome(a) : "none";
+      if (was !== "passed" && was !== "failed") continue;
+      if (outcome === "none") return { ...r, ...a, id: r.id, headSha: r.headSha, attempt: n, cancelledAttempt: latest };
+      return was === "failed" ? { ...r, failedAttemptAt: a.startedAt || "" } : r;
+    }
+    return r;
+  });
+}
+
+// The run that speaks for a train's head, for the readers that list runs by
+// branch (trainTestsRed, the deploy gate, the Staff Kanban loop). A restarted
+// run is on a train-retest/<sha> branch, so the runs on the commit itself are
+// always read too, even when the branch's own run passed: a later run there
+// may have failed, and these readers must agree with the card. A pass on the
+// branch while those (on the head, or on the commit that speaks for it) can't
+// be read counts as still going until the next sweep reads them. Throws only if the branch list can't be read.
+function readHeadRun(workflow, branch, head, gh = (args) => run("gh", args)) {
+  const listed = JSON.parse(gh(["run", "list", "--repo", REPO, "--workflow", workflow, "--branch", branch,
+    "--limit", "10", "--json", "databaseId,attempt,headSha,status,conclusion,url,startedAt"]) || "[]").map((r) => ({ ...r, id: r.databaseId }));
+  let best = gateRunFor(listed, head);
+  const unread = new Set();
+  for (const sha of new Set([head, best && best.headSha].filter(Boolean))) {
+    try {
+      const onSha = fetchWorkflowRunsOnSha(workflow, sha, gh);
+      if (!Array.isArray(onSha) || !onSha.length) continue;
+      const ids = new Set(onSha.map((r) => String(r.id)));
+      best = gateRunFor([...onSha, ...listed.filter((r) => !ids.has(String(r.id)))], head);
+      if (sha === head && best && best.headSha === head) break;
+    } catch (err) {
+      unread.add(sha);
+      console.log(`[train-tests] couldn't read ${workflow} on ${String(sha).slice(0, 7)} (${scrubSecrets(err.message)})`);
+    }
+  }
+  if (best && (unread.has(best.headSha) || unread.has(head)) && runOutcome(best) === "passed") return { ...best, status: "in_progress", conclusion: null };
+  return best;
 }
 function fetchCommitFiles(sha) {
   return JSON.parse(run("gh", ["api", `repos/${REPO}/commits/${sha}`, "-q", "[.files[].filename]"]) || "[]");
@@ -4456,7 +4530,7 @@ async function evidenceRunsFor(workflow, card, commits, runsFor, opts = {}) {
   if (!onlyStaleEvidence(commits, card.deployCommit)) return [];
   const rejudged = rejudgeShaOf(card, commits);
   if (rejudged && rejudged !== "none") {
-    const real = newestRealRun(await runsFor(workflow, rejudged));
+    const real = decidingRun(await runsFor(workflow, rejudged));
     if (real) return [real];
   }
   if (!opts.borrow) return [];
@@ -4464,8 +4538,8 @@ async function evidenceRunsFor(workflow, card, commits, runsFor, opts = {}) {
   // reverted change. Never the culprit's evidence — a failure up there is not
   // this ticket's.
   for (const sha of borrowableShas(commits, card.deployCommit)) {
-    const real = newestRealRun(await runsFor(workflow, sha));
-    if (real) return [real];
+    const real = decidingRun(await runsFor(workflow, sha));
+    if (real && runOutcome(real) !== "none") return [real];
   }
   return [];
 }
@@ -4482,10 +4556,32 @@ async function laterPassFor(workflow, card, commits, runsFor) {
   if (at < 0) return null;
   for (let i = list.length - 1; i > at; i--) {
     if (staleAt(list, i)) continue;
-    const real = newestRealRun(await runsFor(workflow, list[i].sha));
-    if (real) return trainRunVerdict(real) === "passed" ? real : null;
+    const real = decidingRun(await runsFor(workflow, list[i].sha));
+    if (real && runOutcome(real) !== "none") return trainRunVerdict(real) === "passed" ? real : null;
   }
   return null;
+}
+
+// Does a card that read "passed" have to be read again? See recordCardTrainTests.
+// Yes when its own evidence is now a failure (or that failure's re-run), on
+// whichever commit that evidence is, unless a run further up the train than the
+// failure passed: the culprit scan's "fixed further up the train"
+// (pickRedCulprit), so the chip and the scan agree. A pass on a commit that a
+// revert made stale fixes nothing any more, and an old red is not brought back
+// by a ticket that has only just landed.
+async function passReopened(card, commits, runsFor) {
+  const at = (sha) => commits.findIndex((c) => c && c.sha === sha);
+  for (const t of trainTestWorkflowsFor(card)) {
+    const real = decidingRun(await evidenceRunsFor(t.workflow, card, commits, runsFor));
+    if (!real || !(runOutcome(real) === "failed" || (isLiveRun(real) && typeof real.failedAttemptAt === "string"))) continue;
+    const from = at(real.headSha) >= 0 ? at(real.headSha) : at(card.deployCommit); // a re-test commit is off the train: place it at its card
+    let fixed = false;
+    for (let i = commits.length - 1; i > from && !fixed; i--) {
+      fixed = !staleAt(commits, i) && runOutcome(decidingRun(await runsFor(t.workflow, commits[i].sha))) === "passed";
+    }
+    if (!fixed) return true;
+  }
+  return false;
 }
 
 // Once per sweep, just before ejectRedCulprits: keep every train card's
@@ -4506,19 +4602,26 @@ async function recordCardTrainTests(runsFor = memoByKey(fetchWorkflowRunsOnSha),
       }
       const commits = card.deployBranch ? commitsByBranch.get(card.deployBranch) : null;
       const rec = card.trainTest && card.trainTest.sha === card.deployCommit ? card.trainTest : null;
-      if (rec && (rec.state === "passed" || rec.state === "not-applicable")) continue; // settled
+      if (rec && rec.state === "not-applicable") continue; // settled
+      // Settled too, unless a later run failed: a pass is reopened only by a
+      // failure newer than it (or that failure's re-run) on the card's own
+      // evidence, never by a run going, cancelled, stale or missing. The reads
+      // are shared with ejectRedCulprits (same sweep, same memo).
+      if (rec && rec.state === "passed" && !(commits && await passReopened(card, commits, runsFor))) continue;
       const files = rec ? null : await filesFor(card.deployCommit);
       const runsByWorkflow = {};
       for (const t of trainTestWorkflowsFor(card, files)) {
         runsByWorkflow[t.workflow] = commits ? await evidenceRunsFor(t.workflow, card, commits, runsFor, { borrow: true }) : await runsFor(t.workflow, card.deployCommit);
-        if (commits && ["failed", "rerun"].includes(trainRunVerdict(newestRealRun(runsByWorkflow[t.workflow])))) {
+        if (commits && ["failed", "rerun"].includes(trainRunVerdict(decidingRun(runsByWorkflow[t.workflow])))) {
           const fixed = await laterPassFor(t.workflow, card, commits, runsFor);
           if (fixed) runsByWorkflow[t.workflow] = [fixed];
         }
       }
       const next = nextCardTrainTest(card, runsByWorkflow, Date.now(), files);
       if (next) await patchItem(card.id, { trainTest: next });
-      await retestUnrunWorkflows(card, next || rec, gh);
+      const fresh = evidenceCandidates(commits, card.deployCommit).filter((c) => !c.stale).map((c) => c.sha);
+      const testSha = !fresh.length || fresh.includes(card.deployCommit) ? card.deployCommit : fresh[fresh.length - 1];
+      await retestUnrunWorkflows(card, next || rec, gh, { runsFor, testSha });
     } catch (err) {
       console.log(`[card-tests] ${card.id}: couldn't record its test state (${scrubSecrets(err.message)})`);
     }
@@ -4601,47 +4704,99 @@ async function sweepAutoApprovals(filesFor = memoByKey(fetchCommitFiles)) {
 // itself) or never started read "not-run" for good: nothing re-ran it, the
 // culprit scan stopped at it, and a person had to approve it "with tests
 // acknowledged" (s8kRVURn, 23 Oct 2026: 2h51m). Each workflow is started
-// again once on the card's own commit, through a throwaway
-// train-retest/<sha> branch like the check on main; the branch is deleted
-// once that run has a result. Pure part: which workflows to start / clean up.
+// again on the card's own commit, through a throwaway train-retest/<sha>
+// branch like the check on main; the branch is deleted once there is a result.
+// A restart can be cancelled too (s05W1NfP, 29 Dec 2026), so it is tried up to
+// RETEST_MAX times, never while another run is going on that commit, and then
+// the card says once what to do. One key per workflow on trainTestReruns,
+// replaced in place so the 20-key limit never drops the count:
+//   <workflow>@<sha>:retest:<n>:<ms>  started again n times, last at ms
+//   <workflow>@<sha>:retested         it reached a result
+//   <workflow>@<sha>:retest-spent     gave up, and the card says so
+//   <workflow>@<sha>:retest-spent:done  a result came after that (a person's
+//                                     re-run): branch deleted, never told twice
+// A bare `:retest` (before 30 Dec 2026) is one restart.
+const RETEST_MAX = 3;
 const retestRef = (sha) => `train-retest/${String(sha).slice(0, 12)}`;
-function retestPlan(card, trainTest) {
-  const keys = (card && card.trainTestReruns) || [];
-  const sha = card && card.deployCommit;
-  const out = { start: [], cleanup: [] };
-  if (!sha || !trainTest || trainTest.sha !== sha || !Array.isArray(trainTest.workflows)) return out;
-  for (const w of trainTest.workflows) {
-    const started = keys.includes(`${w.workflow}@${sha}:retest`);
-    if (w.state === "not-run" && !started && !keys.includes(`${w.workflow}@${sha}:retested`)) out.start.push(w);
-    else if (started && (w.state === "passed" || w.state === "failed")) out.cleanup.push(w);
+const isRetestKey = (k, workflow, sha) => k.startsWith(`${workflow}@${sha}:retest`);
+function retestRecord(card, workflow) {
+  const out = { count: 0, atMs: 0, done: false, spent: false };
+  for (const k of (card && card.trainTestReruns) || []) {
+    if (!isRetestKey(k, workflow, card.deployCommit)) continue;
+    const [kind, n, ms] = k.slice(`${workflow}@${card.deployCommit}:`.length).split(":");
+    if (kind === "retested") out.done = true;
+    else if (kind === "retest-spent") { out.spent = true; out.done = n === "done"; }
+    else { out.count = Number(n) || 1; out.atMs = Number(ms) || 0; }
   }
   return out;
 }
-async function retestUnrunWorkflows(card, trainTest, gh = (args) => run("gh", args)) {
-  const plan = retestPlan(card, trainTest);
-  if (!plan.start.length && !plan.cleanup.length) return;
+// Pure: which workflows to start, clean up after, or give up on.
+function retestPlan(card, trainTest, nowMs = Date.now()) {
+  const sha = card && card.deployCommit;
+  const out = { start: [], cleanup: [], giveUp: [] };
+  if (!sha || !trainTest || trainTest.sha !== sha || !Array.isArray(trainTest.workflows)) return out;
+  for (const w of trainTest.workflows) {
+    const rec = retestRecord(card, w.workflow);
+    if (w.state === "not-run" && !rec.spent) {
+      if (rec.atMs && nowMs - rec.atMs < TRAIN_TEST_START_GRACE_MS) continue; // just started again
+      (rec.done || rec.count >= RETEST_MAX ? out.giveUp : out.start).push(w);
+    } else if ((rec.count || (rec.spent && !rec.done)) && (w.state === "passed" || w.state === "failed")) out.cleanup.push(w);
+  }
+  return out;
+}
+const retestSpentNote = (label) =>
+  `Tests never finished: ${label} kept being cancelled.\nNext: open "Tests not run" on this card and choose Re-run all jobs on GitHub.`;
+
+// `testSha`: the commit to test, where a revert after the card's own commit has
+// made that one stale (a run on it could not speak for the card).
+async function retestUnrunWorkflows(card, trainTest, gh = (args) => run("gh", args), { runsFor = null, nowMs = Date.now(), testSha = card.deployCommit } = {}) {
+  const plan = retestPlan(card, trainTest, nowMs);
+  if (!plan.start.length && !plan.cleanup.length && !plan.giveUp.length) return;
   const sha = card.deployCommit;
   let keys = card.trainTestReruns || [];
   let notes = null;
-  for (const w of plan.start) {
-    if (!dispatchOnSha(w.workflow, sha, gh, retestRef(sha))) continue;
-    keys = withKey(keys, `${w.workflow}@${sha}:retest`);
-    notes = await appendNote(card, `The ${w.label || w.workflow} never reached a result on this ticket's commit ${sha.slice(0, 7)} (cancelled or never started), so it was started again. Nothing to do.`);
-    console.log(`[card-tests] ${card.id}: ${w.workflow} never ran to a result on ${sha.slice(0, 7)} — started it again`);
+  const restarted = new Set();
+  const setKey = (w, kind) => { keys = withKey(keys.filter((k) => !isRetestKey(k, w.workflow, sha)), `${w.workflow}@${sha}:${kind}`); };
+  for (const w of [...plan.start, ...plan.giveUp]) {
+    // Never beside a run already going on this commit: the two would share its
+    // concurrency group, and one would cancel the other.
+    if (runsFor && (await runsFor(w.workflow, testSha)).some(isLiveRun)) continue;
+    if (plan.giveUp.includes(w)) {
+      setKey(w, "retest-spent");
+      notes = await appendNote(card, retestSpentNote(w.label || w.workflow));
+      console.log(`[card-tests] ${card.id}: ${w.workflow} never ran to a result on ${sha.slice(0, 7)} after ${RETEST_MAX} restarts — the card says what to do`);
+      continue;
+    }
+    const n = retestRecord(card, w.workflow).count + 1;
+    const started = dispatchOnSha(w.workflow, testSha, gh, retestRef(testSha));
+    // A start GitHub refused counts too, or a refusal would repeat for ever.
+    setKey(w, `retest:${n}:${nowMs}`);
+    restarted.add(w.workflow);
+    if (started && n === 1) notes = await appendNote(card, `The ${w.label || w.workflow} never reached a result on this ticket's commit ${sha.slice(0, 7)} (cancelled or never started), so it was started again. Nothing to do.`);
+    console.log(`[card-tests] ${card.id}: ${w.workflow} never ran to a result on ${sha.slice(0, 7)} — ${started ? "started it again" : "couldn't start it again"} (${n} of ${RETEST_MAX})`);
   }
-  for (const w of plan.cleanup) {
-    keys = withKey(keys.filter((k) => k !== `${w.workflow}@${sha}:retest`), `${w.workflow}@${sha}:retested`);
+  for (const w of plan.cleanup) setKey(w, retestRecord(card, w.workflow).spent ? "retest-spent:done" : "retested");
+  if (plan.cleanup.length && !keys.some((k) => k.includes(`@${sha}:retest`) && !/:(retested|retest-spent:done)$/.test(k))) {
+    for (const x of new Set([sha, testSha])) {
+      try { gh(["api", "-X", "DELETE", `repos/${REPO}/git/refs/heads/${retestRef(x)}`]); } catch { /* already gone */ }
+    }
   }
-  if (plan.cleanup.length && !keys.some((k) => k.endsWith(`@${sha}:retest`))) {
-    try { gh(["api", "-X", "DELETE", `repos/${REPO}/git/refs/heads/${retestRef(sha)}`]); } catch { /* already gone */ }
-  }
+  const before = card.trainTestReruns || [];
+  if (!notes && !restarted.size && keys.length === before.length && keys.every((k, i) => k === before[i])) return;
   card.trainTestReruns = keys;
-  await patchItem(card.id, { trainTestReruns: keys, ...(notes ? { notes, updatedAt: new Date().toISOString() } : {}) });
+  const fields = { trainTestReruns: keys, ...(notes ? { notes } : {}), ...(notes || restarted.size ? { updatedAt: new Date(nowMs).toISOString() } : {}) };
+  if (restarted.size) {
+    // The card reads "starting" at once, not "not run" until the next sweep.
+    const nowIso = new Date(nowMs).toISOString();
+    const workflows = trainTest.workflows.map((w) => (restarted.has(w.workflow) ? trainTestEntry(w, "starting", "", nowIso) : w));
+    fields.trainTest = { ...trainTest, workflows, state: worstTrainTestState(workflows.map((w) => w.state)), updatedAt: nowIso };
+  }
+  await patchItem(card.id, fields);
 }
 
 // Which of a train's Ready for Testing cards to tell about a failed run.
 // Pure, for test/train-tests.test.js.
-//   testRun: newest run on the branch, { headSha, status, conclusion, url } or null
+//   testRun: the run that speaks for the head (readHeadRun), { headSha, status, conclusion, url } or null
 //   head:    the commit that run has to have tested to still count — the
 //            branch's head, or (see testedHeadOf) the last commit before a
 //            prototype rebuild that changed only generated output
@@ -4670,7 +4825,7 @@ function testedHeadOf(runSha, head, changedSince) {
 }
 
 // What projects/{id}.trainTestsRed should become after reading one test
-// workflow's newest run. Pure, for test/train-tests.test.js. The field is a
+// workflow's deciding run (readHeadRun). Pure, for test/train-tests.test.js. The field is a
 // map keyed by workflow (a project can be red on two at once), each entry
 // { sha, url, at }. Returns the new map, or undefined for "no change": a
 // failed run on the tested commit sets the entry, a passed one clears it,
@@ -4709,6 +4864,52 @@ function nextTrainTestsRed(current, workflow, testRun, tested, nowIso) {
 function newestRealRun(runs) {
   return (runs || []).find((r) => r && String(r.conclusion || "").toLowerCase() !== "action_required"
     && !["waiting", "requested", "pending"].includes(String(r.status || "").toLowerCase())) || null;
+}
+const isRealRun = (r) => !!newestRealRun([r]);
+// Going, or queued behind another run of its concurrency group ("pending").
+const isLiveRun = (r) => !!r && (String(r.status || "").toLowerCase() === "pending" || (isRealRun(r) && String(r.status || "").toLowerCase() !== "completed"));
+// passed, failed, running, or none (cancelled, skipped: it tested nothing).
+function runOutcome(r) {
+  if (isLiveRun(r)) return "running";
+  if (!r || !isRealRun(r)) return "none";
+  const concl = String(r.conclusion || "").toLowerCase();
+  if (concl === "success") return "passed";
+  return ["failure", "timed_out", "startup_failure"].includes(concl) ? "failed" : "none";
+}
+
+// ── The one run that speaks for a commit ───────────────────────────────────
+// Everything that judges a train reads a workflow's runs through this, so the
+// card, trainTestsRed, the deploy gate and the culprit scan always agree. The
+// newest CREATED run used to speak, whatever it was: on 29 Dec 2026 a run that
+// passed on its second attempt was hidden by a later, cancelled one, and a
+// tested ticket read "Tests not run" (s05W1NfPTGO04C51kJq9). Now, among the
+// runs on the newest listed commit:
+//   1. the newest result decides if it is a pass, unless a failure newer than
+//      it is being re-run (withEarlierAttempts: `failedAttemptAt`): then wait
+//      for that re-run. A run going for the first time never hides a pass.
+//      Newest is by when the attempt started (a re-run keeps its old place in
+//      GitHub's list), or the list's own order when a start time is missing;
+//   2. else a run still going: wait for it;
+//   3. else the failure: a cancelled run never hides it;
+//   4. else the newest run, which tested nothing.
+// A pass on another commit never counts. Pure, for test/card-test-status.test.js.
+function decidingRun(runs) {
+  const known = (runs || []).filter((r) => isRealRun(r) || isLiveRun(r));
+  if (!known.length) return null;
+  const same = known.filter((r) => r.headSha === known[0].headSha);
+  const startOf = (r) => Date.parse(r.startedAt || "");
+  if (same.every((r) => Number.isFinite(startOf(r)))) same.sort((a, b) => startOf(b) - startOf(a));
+  const result = same.find((r) => ["passed", "failed"].includes(runOutcome(r)));
+  if (result && runOutcome(result) === "passed") {
+    const passedAt = startOf(result);
+    const rerunOfNewerFailure = same.find((r) => {
+      if (!isLiveRun(r) || typeof r.failedAttemptAt !== "string") return false;
+      const failedAt = Date.parse(r.failedAttemptAt);
+      return Number.isFinite(failedAt) && Number.isFinite(passedAt) ? failedAt > passedAt : true; // no start time: wait
+    });
+    return rerunOfNewerFailure || result;
+  }
+  return same.find(isLiveRun) || result || same[0];
 }
 
 // ── Each ticket is judged on a run that did not contain a reverted ticket ───
@@ -4776,15 +4977,19 @@ function borrowableShas(commits, cardSha) {
   return out;
 }
 
-// The run that judges a card: the newest real run on the newest non-stale
-// candidate that has one, or null. `runsBySha`: { [sha]: runs, newest first }.
+// The run that judges a card: the deciding run on the newest non-stale
+// candidate that has one, or null. A candidate whose runs were all cancelled
+// speaks only when no other has a result: a restart runs on the card's own
+// commit. `runsBySha`: { [sha]: runs, newest first }.
 function cardEvidenceRun(commits, cardSha, runsBySha, opts = {}) {
   const candidates = evidenceCandidates(commits, cardSha, opts).filter((c) => !c.stale);
+  let untested = null;
   for (let i = candidates.length - 1; i >= 0; i--) {
-    const real = newestRealRun((runsBySha || {})[candidates[i].sha]);
-    if (real) return real;
+    const real = decidingRun((runsBySha || {})[candidates[i].sha]);
+    if (real && runOutcome(real) !== "none") return real;
+    untested = untested || real;
   }
-  return null;
+  return untested;
 }
 
 // ── A ticket left with no verdict by a revert is tested again on its own ────
@@ -4839,7 +5044,7 @@ function rejudgeShaOf(card, commits) {
 // carries the approved deploy through with nobody clicking again.
 //
 // Pure, for test/train-tests.test.js. `checks`: one entry per required
-// workflow, { workflow, label, run: newest run or null, speaksForHead }
+// workflow, { workflow, label, run: the deciding run or null, speaksForHead }
 // where speaksForHead says that run tested the head being shipped (itself,
 // or the commit before a prototype rebuild — testedHeadOf). Returns
 // { state: "green" | "pending" | "missing" | "red", workflows: [...] } —
@@ -4865,22 +5070,18 @@ function trainTestGate(checks) {
   return { state, workflows };
 }
 
-// Reads the gate for a train that checkoutTrain() has fetched. Never throws:
-// anything it can't read counts as "missing", and missing tests are started.
-// The run that speaks for the head in the deploy gate. A run still going on
-// the head commit does not hide one of the same workflow on the same commit
-// that already passed: the deploy dispatches its own run while the PR's run
-// tests the very same code (PR #474, 26 Oct 2026: held ~15 minutes on the
-// duplicate after the PR's run had passed). The newest completed run on the
-// head decides, so a later failure still wins. Pure, for test/self-heal.test.js.
+// The run that speaks for a train's head: the deciding run on the head commit
+// itself, else (a generated-only head) on the newest listed commit, which
+// testedHeadOf then judges. A run still going on the head does not hide one
+// that already passed there: the deploy dispatches its own run while the PR's
+// run tests the very same code (PR #474, 26 Oct 2026: held ~15 minutes on the
+// duplicate). Pure, for test/self-heal.test.js.
 function gateRunFor(runs, head) {
-  const real = (runs || []).filter((r) => newestRealRun([r]));
-  const newest = real[0] || null;
-  if (!newest || !head || newest.headSha !== head || String(newest.status).toLowerCase() === "completed") return newest;
-  const decided = real.find((r) => r.headSha === head && String(r.status).toLowerCase() === "completed");
-  return decided && String(decided.conclusion).toLowerCase() === "success" ? decided : newest;
+  return decidingRun((runs || []).filter((r) => r && r.headSha === head)) || decidingRun(runs);
 }
 
+// Reads the gate for a train that checkoutTrain() has fetched. Never throws:
+// anything it can't read counts as "missing", and missing tests are started.
 function readTrainTestGate(deployBranch) {
   let paths = [];
   try {
@@ -4895,8 +5096,7 @@ function readTrainTestGate(deployBranch) {
     let testRun = null;
     let speaksForHead = false;
     try {
-      testRun = gateRunFor(JSON.parse(run("gh", ["run", "list", "--repo", REPO, "--workflow", t.workflow, "--branch", deployBranch,
-        "--limit", "10", "--json", "headSha,status,conclusion,url"]) || "[]"), head);
+      testRun = readHeadRun(t.workflow, deployBranch, head);
       if (testRun && testRun.headSha === head) speaksForHead = true;
       else if (testRun && testRun.headSha) {
         let ancestor = false;
@@ -4940,7 +5140,7 @@ function readTrainTestGate(deployBranch) {
 // Pure, for test/train-tests.test.js.
 //   order: the train's commits, oldest first
 //   cards: the train's cards ({ id, status, deployCommit })
-//   runs:  { [sha]: newest real run on that commit ({ status, conclusion }) }
+//   runs:  { [sha]: the deciding run on that commit ({ status, conclusion }) }
 //   opts.deployParkedRed: the approved deploy is parked red (see above)
 //   opts.skip: Set of deployCommits with no verdict that can't hold the scan
 //              (the workflow doesn't run for them, or no re-test is possible)
@@ -5020,6 +5220,10 @@ function provenGreenMain(commits, cards, runs, culprit) {
 //   running: not finished   passed: success
 //   rerun:   red on attempt 1   failed: red on attempt 2 or later
 //   none:    cancelled, skipped, anything else (no verdict)
+// A failure whose re-run was cancelled (withEarlierAttempts) has not been
+// settled, whichever attempt failed: it is re-run again, up to RETEST_MAX
+// re-runs of that run in all, then it stands (rerunsSpent says when that is no
+// reason to send the ticket back).
 // Pure, for test/train-rerun.test.js.
 function trainRunVerdict(r) {
   if (!r) return "none";
@@ -5027,8 +5231,21 @@ function trainRunVerdict(r) {
   const concl = String(r.conclusion).toLowerCase();
   if (concl === "success") return "passed";
   if (!["failure", "timed_out", "startup_failure"].includes(concl)) return "none";
+  if (r.cancelledAttempt) return r.cancelledAttempt > RETEST_MAX ? "failed" : "rerun";
   return Number(r.attempt || r.run_attempt || 1) >= 2 ? "failed" : "rerun";
 }
+
+// The run's re-runs were cancelled and nothing proves the failure is the
+// ticket's: no finished re-run confirmed it, or it was kept on the train as an
+// unrelated test (keepAndTestAgain). It keeps the train red, but the ticket is
+// not sent back for it: the card says once what to do (rerunsSpentNote). Pure.
+function rerunsSpent(card, workflow, r) {
+  if (!card || !r || !r.cancelledAttempt) return false;
+  const kept = `${rerunKey(workflow, card.deployCommit, "triage")}:${r.id}:`;
+  return Number(r.attempt || 1) < 2 || (card.trainTestReruns || []).some((k) => k.startsWith(kept));
+}
+const rerunsSpentNote = (label) =>
+  `Tests failed (${label}); the re-run was cancelled.\nNext: open "Tests failed" on this card and re-run the jobs, or use Failed testing.`;
 
 // What to do about the run that judges a card: rerun, eject or wait.
 function culpritAction(r) {
@@ -5062,7 +5279,12 @@ const rerunRunKey = (workflow, sha, kind, runId) => `${rerunKey(workflow, sha, k
 
 // The automation has already re-run this run (new per-run key), or re-ran
 // some run on this commit before keys named the run (old key). Pure.
+// `rerunIdOf` is what that key names: the run, plus the attempt when its
+// re-run was cancelled and it is being re-run again.
+const rerunIdOf = (r) => (r.cancelledAttempt ? `${r.id}:${r.cancelledAttempt}` : r.id);
 const alreadyRerun = (card, workflow, sha, runId) => {
+  // `<runId>:<attempt>`: that attempt was cancelled, and only its own key counts.
+  if (String(runId).includes(":")) return ((card && card.trainTestReruns) || []).includes(rerunRunKey(workflow, sha, "rerun", runId));
   const keys = (card && card.trainTestReruns) || [];
   return keys.includes(rerunRunKey(workflow, sha, "rerun", runId)) || keys.includes(rerunKey(workflow, sha, "rerun"));
 };
@@ -5071,9 +5293,9 @@ const alreadyRerun = (card, workflow, sha, runId) => {
 // a note names what failed, not only a run URL.
 const failedCase = (summary) => (summary ? ` (${summary})` : "");
 
-const rerunNote = (label, sha, url, summary = "") =>
+const rerunNote = (label, sha, url, summary = "", cancelledAttempt = 0) =>
   `The ${label} failed on this ticket's own commit ${sha.slice(0, 7)}${failedCase(summary)} (${url || "no link"}). ` +
-  `Re-running it once to rule out a flaky test before anything is sent back. Nothing to do yet.`;
+  (cancelledAttempt ? `The re-run was cancelled, so it is started again. Nothing to do yet.` : `Re-running it once to rule out a flaky test before anything is sent back. Nothing to do yet.`);
 
 // The card that owns a run's head commit: its deployCommit, its newest
 // deployCommits entry, or (as recordCardTrainTests judges it) a later
@@ -5093,7 +5315,7 @@ function flakyPassKey(card, workflow, r) {
   if (trainRunVerdict(r) !== "passed" || Number(r.attempt || 1) < 2 || !r.headSha) return null;
   const keys = card.trainTestReruns || [];
   const perRun = rerunRunKey(workflow, r.headSha, "rerun", r.id);
-  if (keys.includes(perRun)) {
+  if (keys.some((k) => k === perRun || k.startsWith(`${perRun}:`))) { // `:<n>`: its re-run was cancelled and started again
     const flaky = rerunRunKey(workflow, r.headSha, "flaky", r.id);
     return keys.includes(flaky) ? null : flaky;
   }
@@ -5114,6 +5336,7 @@ const toldAbout = (card, workflow, sha) => (card.testsFailedShas || []).includes
 //   ownerId: the `Backlog item:` trailer of the commit, for when no card on
 //            the train holds it (null for a merge of main or a revert)
 //   afterRerun: the run was re-run and failed again
+//   spent:   its re-runs were cancelled and it is not sent back (rerunsSpent)
 //   summary: the failing case, from the run's log (failureSummaryOf)
 //   branch, spell: name the red spell (trainRedSpell.since); with them each
 //            bystander's note is keyed, so it gets one note per spell
@@ -5123,7 +5346,7 @@ const toldAbout = (card, workflow, sha) => (card.testsFailedShas || []).includes
 // itself, and its note says so (Flow 6/9: on 14 Nov 2026 the owner was told
 // "If this ticket's change caused it, use Failed testing" while the train sat
 // held).
-function trainFailureNotes({ workflow, label, sha, url, cards, ownerId = null, afterRerun = false, summary = "", branch = null, spell = null, runId = null }) {
+function trainFailureNotes({ workflow, label, sha, url, cards, ownerId = null, afterRerun = false, summary = "", branch = null, spell = null, runId = null, spent = false }) {
   const owns = (c) => c.deployCommit === sha || (c.deployCommits || []).includes(sha);
   const owner = (cards || []).find(owns) || (ownerId ? (cards || []).find((c) => c.id === ownerId) : null);
   if (!owner && ownerId) return [];
@@ -5137,7 +5360,7 @@ function trainFailureNotes({ workflow, label, sha, url, cards, ownerId = null, a
     let key = spellKey;
     if (owner && c.id === owner.id) {
       key = noteKeys.trainTest(c.deployCommit || sha, workflow, runId);
-      text = `The ${label} FAILED on this ticket's own commit ${s7}${again}${what}: ${url}. Deploy to Main is withheld until it is green. ` +
+      text = spent ? rerunsSpentNote(label) : `The ${label} FAILED on this ticket's own commit ${s7}${again}${what}: ${url}. Deploy to Main is withheld until it is green. ` +
         `The automation checks that the failure is this ticket's (the tickets before it, and main without it) and then sends it back by itself, with the failing test as the rebuild's brief. Nothing to do.`;
     } else if (owner) {
       text = `The train is red: ${label} failed at ${s7}, ${owner.title || "a ticket"} (${owner.id})'s commit, not this ticket's change${what}. Deploy to Main is withheld until it is green. Nothing to do on this ticket; this note is updated when the train is green again.`;
@@ -5181,7 +5404,7 @@ const baseKeyPrefix = (workflow, sha) => `${workflow}@${sha}:base:`;
 // What to do about a culprit whose own run failed for good, from the run on
 // the main commit it contained. Pure, for test/train-base-check.test.js.
 //   baseSha: that main commit ("" when GitHub couldn't say)
-//   baseRun: the newest real run of the workflow on baseSha, or null
+//   baseRun: the deciding run of the workflow on baseSha, or null
 //   keys:    the culprit's trainTestReruns (a dispatch is `<wf>@<sha>:base:<ms>`)
 // Returns { act } — eject, hold (main is red too), wait, dispatch (start the
 // run on main) or rerun-base (main red on attempt 1: re-run it once) — and
@@ -5216,8 +5439,8 @@ function baseCheckAction({ workflow, baseSha, baseRun, keys, nowMs }) {
 // Pure, for test/train-base-check.test.js.
 //   red:      the gate's red workflows ([{ workflow }])
 //   onBase:   { [workflow]: trainRunVerdict on the main commit the train contains }
-//   onMain:   { [workflow]: { verdict, onTrain } } for the newest real run on
-//             main; onTrain says the train already contains that commit
+//   onMain:   { [workflow]: { verdict, onTrain } } for the newest run with a
+//             verdict on main (decidedMainRun); onTrain says the train already contains that commit
 //   mainHead: main's tip now      resyncedTo: the main tip last taken for this
 // Returns { mainRed, resync } — resync is the main tip to take, or null.
 function heldDeployMainPlan({ red, onBase, onMain, mainHead, resyncedTo }) {
@@ -5521,7 +5744,7 @@ async function mainIsAlsoRed(t, culprit, r, branch, runsFor, gh, ghLog) {
   const keys = culprit.trainTestReruns || [];
   const evidenceSha = r.headSha || culprit.deployCommit;
   const baseSha = mainBaseOf(evidenceSha, gh);
-  const baseRun = baseSha ? newestRealRun(await runsFor(t.workflow, baseSha)) : null;
+  const baseRun = baseSha ? decidingRun(await runsFor(t.workflow, baseSha)) : null;
   const step = baseCheckAction({ workflow: t.workflow, baseSha, baseRun, keys, nowMs: Date.now() });
   const save = async (fields) => { await patchItem(culprit.id, { ...fields, updatedAt: new Date().toISOString() }); };
   if (step.act === "eject") {
@@ -5559,7 +5782,7 @@ async function mainIsAlsoRed(t, culprit, r, branch, runsFor, gh, ghLog) {
   const head = mainHeadSha(gh);
   const resyncKey = `${t.workflow}@${head}:resync`;
   if (head && head !== baseSha && !(culprit.trainTestReruns || []).includes(resyncKey)
-    && trainRunVerdict(newestRealRun(await runsFor(t.workflow, head))) === "passed") {
+    && trainRunVerdict(decidingRun(await runsFor(t.workflow, head))) === "passed") {
     culprit.trainTestReruns = withKey(culprit.trainTestReruns, resyncKey);
     let text;
     try {
@@ -5598,7 +5821,7 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
       for (const t of TRAIN_TEST_WORKFLOWS) {
         const runs = {};
         for (const c of trainCards) {
-          const real = newestRealRun(await evidenceRunsFor(t.workflow, c, commits, runsFor));
+          const real = decidingRun(await evidenceRunsFor(t.workflow, c, commits, runsFor));
           if (real) runs[c.deployCommit] = real;
         }
         const projectId = (trainCards.find((c) => c.projectId) || {}).projectId || null;
@@ -5651,24 +5874,37 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
         const culprit = scan.culprit;
         if (!culprit) continue;
         const r = runs[culprit.deployCommit];
-        // Kept on the train for an unrelated test, and that run is starting again.
-        if ((culprit.trainTestReruns || []).includes(`${rerunKey(t.workflow, culprit.deployCommit, "triage")}:${r.id}:${Number(r.attempt || 1)}`)) continue;
+        // Kept on the train for an unrelated test, and that run is starting
+        // again. Not when that re-run was cancelled: nothing is starting then.
+        if (!r.cancelledAttempt && (culprit.trainTestReruns || []).includes(`${rerunKey(t.workflow, culprit.deployCommit, "triage")}:${r.id}:${Number(r.attempt || 1)}`)) continue;
         const action = culpritAction(r);
         const reSha = r.headSha || culprit.deployCommit;
-        const reKey = rerunRunKey(t.workflow, reSha, "rerun", r.id);
+        const reKey = rerunRunKey(t.workflow, reSha, "rerun", rerunIdOf(r));
+        const spentKey = rerunRunKey(t.workflow, reSha, "rerun-spent", r.id);
         let rerunCouldNotStart = false;
         if (action === "rerun") {
-          if (alreadyRerun(culprit, t.workflow, reSha, r.id)) break; // already re-run; GitHub still shows attempt 1 — wait
+          if (alreadyRerun(culprit, t.workflow, reSha, rerunIdOf(r))) break; // already re-run; GitHub still shows attempt 1 — wait
           if (rerunTrainRun(r.id, gh)) {
-            const notes = await appendNote(culprit, rerunNote(t.label, culprit.deployCommit, r.url, failureSummaryOf(r.id, ghLog)), { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r && r.id) });
+            const notes = await appendNote(culprit, rerunNote(t.label, culprit.deployCommit, r.url, failureSummaryOf(r.id, ghLog), r.cancelledAttempt), { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r && r.id) });
             culprit.notes = notes;
-            culprit.trainTestReruns = withKey(culprit.trainTestReruns, reKey);
+            culprit.trainTestReruns = withKey((culprit.trainTestReruns || []).filter((k) => k !== spentKey), reKey);
             await patchItem(culprit.id, { notes, trainTestReruns: culprit.trainTestReruns, updatedAt: new Date().toISOString() });
             console.log(`[train-rerun] ${branch}: ${t.workflow} red at ${culprit.deployCommit.slice(0, 7)} (${culprit.id}) — re-running once before acting`);
             break; // this branch waits for the re-run
           }
           rerunCouldNotStart = true; // fall through: send it back as before
         } else if (action === "wait") {
+          continue;
+        }
+        // Every re-run was cancelled (or this one would not start, and the next
+        // sweep tries again): said once, and the ticket stays where it is.
+        if (rerunsSpent(culprit, t.workflow, r)) {
+          if (!(culprit.trainTestReruns || []).includes(spentKey)) {
+            culprit.notes = await appendNote(culprit, rerunsSpentNote(t.label), { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r.id) });
+            culprit.trainTestReruns = withKey(culprit.trainTestReruns, spentKey);
+            await patchItem(culprit.id, { notes: culprit.notes, trainTestReruns: culprit.trainTestReruns, updatedAt: new Date().toISOString() });
+            console.log(`[train-rerun] ${branch}: ${t.workflow} red at ${reSha.slice(0, 7)} (${culprit.id}), its re-run cancelled ${rerunCouldNotStart ? "and refused" : `at attempt ${r.cancelledAttempt}`} — not sent back, the card says what to do`);
+          }
           continue;
         }
         // The ticket before it passed this workflow on the same main: main is
@@ -5687,7 +5923,7 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
           base.why === "base-green" ? " and main without it passes"
             : base.why === "train-green" ? `, on the same main (${proven.card.id}'s run passed just before it)`
               : base.why === "base-never-ran" ? " (main without it could not be tested)" : ""}: ${r.url || ""}${
-          rerunCouldNotStart ? " (the re-run could not start, so this is the first run's result)" : " (it failed again when re-run)"}`;
+          rerunCouldNotStart && !r.cancelledAttempt ? " (the re-run could not start, so this is the first run's result)" : " (it failed again when re-run)"}`;
         // The send-back is recorded now. What happens next is the advisor's
         // decision (handleSendBack), which this same run asks for. No project:
         // nothing to rebuild onto, so nothing to decide either.
@@ -5790,7 +6026,7 @@ async function rejudgeCards(branch, t, cards, commits, runsFor, gh) {
           } else {
             sha = "none";
           }
-        } else if (Date.now() - Number(started.split(":").pop()) > REJUDGE_START_GRACE_MS && !newestRealRun(await runsFor(t.workflow, sha))) {
+        } else if (Date.now() - Number(started.split(":").pop()) > REJUDGE_START_GRACE_MS && !decidingRun(await runsFor(t.workflow, sha))) {
           sha = "none"; // dispatched, never ran
         }
         if (sha === "none") keys = withKey(keys.filter((k) => !k.startsWith(`${key}=`)), `${key}=none`);
@@ -5884,6 +6120,15 @@ async function processKanbanE2eHeal() {
   }
 }
 
+// What the heal loop makes of the head's run. "rerun" is a re-run still to
+// come; a failure no finished re-run confirmed raises no fix ticket either:
+// its card says what to do (rerunsSpent). Pure.
+function healVerdict(r) {
+  const v = trainRunVerdict(r);
+  const unconfirmed = !!(r && r.cancelledAttempt) && Number(r.attempt || 1) < 2;
+  return v === "passed" ? "passed" : v === "failed" && !unconfirmed ? "failed" : "running";
+}
+
 async function healBranch(branch, branchCards, workflows) {
   let head;
   try { run("git", ["fetch", "origin", branch, "main", "--quiet"]); head = run("git", ["rev-parse", `origin/${branch}`]).trim(); }
@@ -5903,13 +6148,11 @@ async function healBranch(branch, branchCards, workflows) {
   for (const t of needed) {
     let r = null;
     try {
-      r = newestRealRun(JSON.parse(run("gh", ["run", "list", "--repo", REPO, "--workflow", t.workflow, "--branch", branch,
-        "--limit", "10", "--json", "databaseId,attempt,headSha,status,conclusion,url"]) || "[]").map((x) => ({ ...x, id: x.databaseId })));
+      r = readHeadRun(t.workflow, branch, head);
     } catch (err) { console.log(`[kanban-e2e] ${branch}: couldn't read ${t.workflow} (${scrubSecrets(err.message)})`); }
     let verdict = "running";
     if (r && r.headSha === head) {
-      const v = trainRunVerdict(r);
-      verdict = v === "passed" ? "passed" : v === "failed" ? "failed" : "running"; // "rerun" = the single re-run is pending
+      verdict = healVerdict(r);
     }
     verdicts.push({ workflow: t.workflow, label: t.label, verdict });
     if (verdict === "failed") failedRuns.push({ t, run: r });
@@ -6024,9 +6267,7 @@ async function reportTrainTestResults() {
     };
     for (const t of TRAIN_TEST_WORKFLOWS) {
       try {
-        const testRun = newestRealRun(JSON.parse(run("gh", ["run", "list", "--repo", REPO, "--workflow", t.workflow, "--branch", branch,
-          "--limit", "10", "--json", "databaseId,attempt,headSha,status,conclusion,url"]) || "[]")
-          .map((r) => ({ ...r, id: r.databaseId })));
+        const testRun = readHeadRun(t.workflow, branch, head);
         if (!testRun) continue;
         // A first failure on a run that still speaks for the head is re-run
         // once (below, after the staleness check) and treated as still
@@ -6042,15 +6283,16 @@ async function reportTrainTestResults() {
         const tested = testedHeadOf(testRun.headSha, head, changedSince);
         if (trainRunVerdict(testRun) === "rerun" && tested === testRun.headSha) {
           const owner = await ownerOfTestedRun(branch, trainCards, testRun.headSha);
-          if (owner && alreadyRerun(owner, t.workflow, testRun.headSha, testRun.id)) continue; // re-run already started; GitHub still shows attempt 1
+          if (owner && alreadyRerun(owner, t.workflow, testRun.headSha, rerunIdOf(testRun))) continue; // re-run already started; GitHub still shows attempt 1
           if (rerunTrainRun(testRun.id)) {
             console.log(`[train-tests] ${branch}: ${t.workflow} red on ${String(testRun.headSha).slice(0, 7)} — re-running once before reporting`);
             if (!owner) {
               console.log(`[train-tests] ${branch}: no train card owns ${String(testRun.headSha).slice(0, 7)}, so the re-run of ${t.workflow} is on no card`);
             } else {
-              const key = rerunRunKey(t.workflow, testRun.headSha, "rerun", testRun.id);
-              owner.trainTestReruns = withKey(owner.trainTestReruns, key);
-              owner.notes = await appendNote(owner, rerunNote(t.label, testRun.headSha, testRun.url, failureSummaryOf(testRun.id)),
+              const key = rerunRunKey(t.workflow, testRun.headSha, "rerun", rerunIdOf(testRun));
+              const spentKey = rerunRunKey(t.workflow, testRun.headSha, "rerun-spent", testRun.id);
+              owner.trainTestReruns = withKey((owner.trainTestReruns || []).filter((k) => k !== spentKey), key);
+              owner.notes = await appendNote(owner, rerunNote(t.label, testRun.headSha, testRun.url, failureSummaryOf(testRun.id), testRun.cancelledAttempt),
                 { key: noteKeys.trainTest(owner.deployCommit || testRun.headSha, t.workflow, testRun.id) });
               await patchItem(owner.id, { notes: owner.notes, trainTestReruns: owner.trainTestReruns, updatedAt: new Date().toISOString() });
             }
@@ -6078,7 +6320,7 @@ async function reportTrainTestResults() {
             spellChanged = true;
           }
           notes_ = trainFailureNotes({ workflow: t.workflow, label: t.label, sha: tested, url: testRun.url, cards: trainCards, ownerId, afterRerun,
-            summary: failureSummaryOf(testRun.id), branch, spell: spell && spell.since, runId: testRun.id });
+            summary: failureSummaryOf(testRun.id), branch, spell: spell && spell.since, runId: testRun.id, spent: rerunsSpent(owner, t.workflow, testRun) });
         }
         for (const n of notes_) {
           const card = trainCards.find((c) => c.id === n.id);
@@ -9231,7 +9473,10 @@ function isInfraCheck(c) {
 }
 function trainChecksState(rollup, required = REQUIRED_TRAIN_CHECKS) {
   const listAll = Array.isArray(rollup) ? rollup : [];
-  const infra = listAll.filter(isInfraCheck);
+  // A cancelled check says nothing once another run of the same check on this
+  // head passed or is going (decidingRun's rule, for the PR's checks).
+  const sameCheck = (a, b) => (a.name || a.context) === (b.name || b.context) && (a.workflowName || "") === (b.workflowName || "");
+  const infra = listAll.filter((c) => isInfraCheck(c) && !listAll.some((o) => o !== c && !isInfraCheck(o) && sameCheck(o, c)));
   const list = listAll.filter((c) => !isInfraCheck(c));
   const all = rollupState(list);
   if (all === "failure") return "failure";
@@ -11985,7 +12230,7 @@ module.exports = {
   // test/train-tests.test.js — console tests run on each train push
   TRAIN_TEST_WORKFLOWS, trainTestFailureTargets, touchesConsoleTests,
   // test/train-rerun.test.js — a failed train test is re-run once before anyone acts on it
-  trainRunVerdict, culpritAction, rerunTrainRun, trainFailureNotes, flakyPassKey, flakyNote, ejectRedCulprits,
+  trainRunVerdict, culpritAction, rerunTrainRun, trainRunsRerunThisSweep, rerunsSpent, trainFailureNotes, flakyPassKey, flakyNote, ejectRedCulprits,
   // test/train-base-check.test.js — a ticket is never sent back for a failure main already has
   baseCheckingNote, heldForMainNote, baseCheckAction, failureSummaryFromLog, isMainMergeCommit, BASE_CHECK_GIVE_UP_MS, baseCheckRef, heldForMain,
   // …and train-base/* branches are deleted once they are done with
@@ -11995,8 +12240,8 @@ module.exports = {
   // ...and an approved deploy held red by main resumes once main is fixed
   heldDeployMainPlan, heldDeployMainRedNote, decidedMainRun,
   reportTrainTestResults, trainRunOwner, alreadyRerun, rerunRunKey, fdoc,
-  processKanbanE2eHeal, healBranch,
-  trainTestsFor, testedHeadOf, nextTrainTestsRed, trainTestGate, newestRealRun, pickRedCulprit,
+  processKanbanE2eHeal, healBranch, healVerdict,
+  trainTestsFor, testedHeadOf, nextTrainTestsRed, trainTestGate, newestRealRun, decidingRun, withEarlierAttempts, readHeadRun, retestRecord, RETEST_MAX, pickRedCulprit,
   // test/train-eject-after-revert.test.js — a ticket is judged on a run that did not contain a reverted ticket
   afterRevertDispatches, cardEvidenceRun, evidenceCandidates, onlyStaleEvidence, borrowableShas,
   // test/card-test-status.test.js — each train card's own test result
