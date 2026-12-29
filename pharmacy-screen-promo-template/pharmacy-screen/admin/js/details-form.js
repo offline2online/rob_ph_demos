@@ -1,8 +1,8 @@
-// The form for the fields every preview of a location needs (REQUIREMENTS.md item 53, js/details.js): in Settings for head
-// office, and as Pharmacy settings on the location's own page. Both edit the same record. Under each field: who saved it
-// last and when, or that it is empty.
+// The form for a location's details, which its previews show (REQUIREMENTS.md items 53 and 54, js/details.js): in Settings
+// for head office, and in Settings on the location's own page. Both edit the same record. Every field is optional. Under
+// each one: who saved it last and when.
 //
-//   createDetailsForm({ root, auto, noun, onEdit, onSave, onLogo }) -> { load, fill, focus, dirty }
+//   createDetailsForm({ root, auto, noun, onEdit, onSave, onLogo }) -> { load, fill, focus, discard, dirty }
 //
 // auto: true saves as you type, like the rest of Settings (onEdit(id, value)); false keeps the changes in the form until
 //   Save changes (onSave({id: value}), which resolves once they are stored and throws the reason they are not).
@@ -20,9 +20,8 @@ export function createDetailsForm({ root, auto, noun, onEdit, onSave, onLogo }) 
   let ph = null, saving = false;
   let draft = {}; // what was changed here and is not on the record: everything until it is saved, or a day with a time missing
   const $ = (id) => document.getElementById(id);
-  const req = '<i class="req" aria-hidden="true">*</i> ';
   const saved = (id) => `<span class="hint df-saved" id="df-${id}" data-saved="${id}"></span>`;
-  const text = (id, label, more = '') => `<label class="f"><span>${req}${label}</span><input id="${INPUT[id]}" autocomplete="off" aria-required="true" aria-describedby="df-${id}" ${more}>${saved(id)}</label>`;
+  const text = (id, label, more = '') => `<label class="f"><span>${label}</span><input id="${INPUT[id]}" autocomplete="off" aria-describedby="df-${id}" ${more}>${saved(id)}</label>`;
   const token = auto ? ' <code class="tok" id="sNameTok" title="Copy shows this name where it has ${StoreName}. On screens it is the store name from Personalisation Hub, and this one only when it has none there.">${StoreName}</code>' : '';
   root.classList.add('df');
   root.innerHTML = `<div class="grid2">
@@ -30,17 +29,17 @@ export function createDetailsForm({ root, auto, noun, onEdit, onSave, onLogo }) 
       ${text('phone', 'Phone', 'maxlength="40" inputmode="tel" placeholder="e.g. 03 9000 0000"')}
       ${text('address', 'Address', 'maxlength="200" placeholder="e.g. 12 Bay Street, Brighton"')}
       ${text('suburb', 'Suburb', 'maxlength="80" placeholder="e.g. Brighton"')}
-      <label class="f"><span>${req}State</span><select id="sState" aria-required="true" aria-describedby="df-state"><option value="">Pick a state</option>${STATES.map((s) => `<option>${s}</option>`).join('')}</select>${saved('state')}</label>
+      <label class="f"><span>State</span><select id="sState" aria-describedby="df-state"><option value="">Not set</option>${STATES.map((s) => `<option>${s}</option>`).join('')}</select>${saved('state')}</label>
     </div>
-    <div class="f" role="group" aria-labelledby="dfHoursT" aria-describedby="df-hours"><span id="dfHoursT">${req}Opening hours</span>
+    <div class="f" role="group" aria-labelledby="dfHoursT" aria-describedby="df-hours"><span id="dfHoursT">Opening hours</span>
       <div class="df-hours" id="dfHours">${DAYS.map((d) => `<div class="df-day" data-day="${d}"><label class="chk"><input type="checkbox" aria-label="${DAY_NAMES[d]}: open">${DAY_NAMES[d]}</label>
         <span class="df-times"><input type="time" data-t="open" aria-label="${DAY_NAMES[d]} opens">to<input type="time" data-t="close" aria-label="${DAY_NAMES[d]} closes"></span><span class="hint df-closed">Closed</span></div>`).join('')}</div>
       <span class="hint err" id="dfHoursErr" role="alert" hidden></span>${saved('hours')}</div>
     <div class="grid2">
-      <label class="f"><span>${req}Primary colour</span><input id="cP" type="color" aria-describedby="df-primary">${saved('primary')}</label>
-      <label class="f"><span>${req}Accent colour</span><input id="cA" type="color" aria-describedby="df-accent">${saved('accent')}</label>
+      <label class="f"><span>Primary colour</span><input id="cP" type="color" aria-describedby="df-primary">${saved('primary')}</label>
+      <label class="f"><span>Accent colour</span><input id="cA" type="color" aria-describedby="df-accent">${saved('accent')}</label>
     </div>
-    <div class="f"><span>${req}Logo <span class="ms help" title="Transparent PNG, light artwork for the dark header. Shown top centre on every screen.">info</span></span>
+    <div class="f"><span>Logo <span class="ms help" title="Transparent PNG, light artwork for the dark header. Shown top centre on every screen.">info</span></span>
       <div class="logo-row"><div class="logo-prev" id="logoPrev"></div>
         <input id="logoIn" type="file" accept="image/png" hidden>
         <button type="button" id="logoBtn"><span class="ms">upload</span><span id="logoBtnTx">Upload logo</span></button>
@@ -93,13 +92,9 @@ export function createDetailsForm({ root, auto, noun, onEdit, onSave, onLogo }) 
     $('logoBtn').disabled = !ph.id;
     $('logoBtn').title = ph.id ? '' : 'Add the name and store code first';
   }
-  /** Under each field, and the bar: what is saved, empty or still to be saved. */
+  /** Under each field who saved it, and in the bar whether there is something to save. */
   function marks() {
-    for (const { id } of FIELDS) {
-      const el = root.querySelector(`[data-saved="${id}"]`), empty = !valueOf(ph, id);
-      el.textContent = [empty ? 'Not filled in' : '', savedText(ph, id, noun())].filter(Boolean).join(' · ');
-      el.classList.toggle('warn', empty);
-    }
+    for (const { id } of FIELDS) root.querySelector(`[data-saved="${id}"]`).textContent = savedText(ph, id, noun());
     if (auto) return;
     const n = Object.keys(draft).length;
     $('dfState').textContent = saving ? 'Saving…' : n ? 'You have unsaved changes.' : 'No changes to save.';
@@ -118,12 +113,16 @@ export function createDetailsForm({ root, auto, noun, onEdit, onSave, onLogo }) 
     fill();
   }
 
+  const discard = () => { draft = {}; if (!auto) say($('dfErr'), ''); say($('dfHoursErr'), ''); fill(); };
   if (!auto) {
     addEventListener('beforeunload', (e) => { if (Object.keys(draft).length) { e.preventDefault(); e.returnValue = ''; } });
-    $('dfCancel').onclick = () => { draft = {}; say($('dfErr'), ''); say($('dfHoursErr'), ''); fill(); };
+    $('dfCancel').onclick = discard;
     $('dfSave').onclick = async () => {
-      if (saving || !Object.keys(draft).length || halfDays(draft.hours || {}).length) { $('dfHoursErr').scrollIntoView({ block: 'center' }); return; }
-      const sent = draft;
+      if (saving) return;
+      // Hours with a time missing stay in the form, with the message; everything else is saved.
+      const { hours, ...rest } = draft, half = halfDays(hours || {}).length > 0, sent = hours && !half ? draft : rest;
+      if (half) $('dfHoursErr').scrollIntoView({ block: 'center' });
+      if (!Object.keys(sent).length) return;
       saving = true; say($('dfErr'), ''); marks();
       try {
         await onSave(sent);
@@ -146,6 +145,8 @@ export function createDetailsForm({ root, auto, noun, onEdit, onSave, onLogo }) 
 
   return {
     load, fill,
+    /** Drop what is not saved. */
+    discard,
     /** Bring field `id` into view and put the focus on it. */
     focus(id) {
       const el = id === 'hours' ? $('dfHours').querySelector('input') : id === 'logo' ? $('logoBtn') : $(INPUT[id]);

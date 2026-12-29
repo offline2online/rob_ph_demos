@@ -1,5 +1,5 @@
-// The fields every preview of a location needs (REQUIREMENTS.md item 53), and what a preview draws from them. No DOM: runs
-// under `node --test`. The config API holds the same list and mapping (config-api/src/details.js, which says how they are
+// A location's details, which its previews show (REQUIREMENTS.md items 53 and 54), and what a preview draws from them. All
+// optional: only Download MP4 needs every one. No DOM: runs under `node --test`. The config API holds the same list and mapping (config-api/src/details.js, which says how they are
 // stored); test/admin-model.test.mjs checks that the two agree.
 
 import { DAYS } from '../../js/hours.js';
@@ -34,7 +34,7 @@ export function setValue(ph, id, value) {
   else ph.details = { ...ph.details, [id]: value };
 }
 
-/** The required fields `ph` has no value for, in the order the form shows them. */
+/** The fields `ph` has no value for, in the order the form shows them: Download MP4 waits for them. */
 export const missingFields = (ph) => (ph && !ph.isMaster ? FIELDS.filter((f) => !valueOf(ph, f.id)) : []);
 
 /** "suburb, phone and logo" */

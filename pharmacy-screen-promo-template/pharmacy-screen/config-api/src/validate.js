@@ -141,7 +141,7 @@ function safeJson(value, field, depth = 0) {
   throw bad(`${field} must be JSON`);
 }
 
-// What a location's previews need besides its name, colours and logo (src/details.js): {suburb, state, address, phone,
+// What a location's previews show besides its name, colours and logo (src/details.js): {suburb, state, address, phone,
 // hours}. Blank values are dropped. Never published to a screen, which reads its store's own from Personalisation Hub.
 const STATES = Object.freeze(["Australian Capital Territory", "New South Wales", "Northern Territory", "Queensland", "South Australia", "Tasmania", "Victoria", "Western Australia"]);
 const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];

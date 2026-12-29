@@ -112,9 +112,9 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
   full loop from the first scene (as `loop=1`), with all animation and the template's background, logo, colours and
   copy as saved.
 - **The pharmacy's own details, not the sample hours**: the video is made from the real screen page with the
-  pharmacy's own settings (Settings → Pharmacy details, or Pharmacy settings on the store's page) as its store data:
+  pharmacy's own settings (Settings → Pharmacy details, or Settings on the store's page) as its store data:
   name, opening hours, suburb, colours and logo. The button is disabled, with a tooltip saying what to do, for the
-  master template (pick a pharmacy) and for a pharmacy with a required field empty (it names them). The "Open
+  master template (pick a pharmacy) and for a pharmacy with one of its details empty, as a video can't fill it in later (it names them). The "Open
   today" bar shows the store's state at the time the video is made. Special opening hours are not in it.
 - **Saved version**: the editor saves as it goes; Download MP4 first sends any edit still waiting, and makes
   nothing if a save failed. Its tooltip says it uses the saved version.

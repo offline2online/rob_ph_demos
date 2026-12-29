@@ -193,8 +193,8 @@ test('Copy experience URL: when the browser refuses to copy at all, the URL is s
 
 test('Retail Admin: a store user edits its own location\'s Morning, and only its own', async () => {
   const { ctx, frame } = await host('as=store&store=VIC-MP-004');
-  await frame.click('.st-card:has(h3:text-is("Morning")) .pf-dots');
-  await frame.click('.st-card:has(h3:text-is("Morning")) [data-act=edit]');
+  await frame.click('.st-card .pf-dots');
+  await frame.click('.st-card [role=menuitem][data-act=edit]');
   await frame.click('.inh[data-sec=greeting] .inh-act');
   await frame.fill('#dit', 'Only at Ocean Grove');
   await frame.evaluate(() => window.pharmacyAdmin.flush());

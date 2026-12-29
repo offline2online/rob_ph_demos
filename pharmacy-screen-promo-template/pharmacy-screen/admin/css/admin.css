@@ -301,11 +301,10 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .slpct{display:flex;align-items:center;gap:6px;color:var(--text,#333)}
 .slpct input{flex:1;min-width:0}
 .slot input[readonly],.meta-row input[readonly]{background:var(--panel);color:var(--muted)}
-/* What a location's previews need (js/details-form.js): Settings, and Pharmacy settings on the store's page. */
+/* A location's details (js/details-form.js): head office's Settings, and the location's own. */
 .df,.df div.f,.df-hours{grid-template-columns:minmax(0,1fr)}
 .df{display:grid;gap:12px;min-width:0;container-type:inline-size}
 .df .grid2{align-items:start}
-.df .req{color:var(--err);font-style:normal}
 .df .hint.warn,.ow-bar .hint.warn{color:var(--warn)}
 .df-hours{display:grid;gap:4px;color:var(--text)}
 .df-day{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;min-height:32px}
@@ -316,11 +315,6 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .df-day.open .df-closed{display:none}
 .df .ow-bar .hint:first-child{flex:1 1 auto}
 .df .ow-bar .err{flex:1 1 100%;order:-1}
-/* No preview until those are filled in: which are missing takes its place; the scenes, seconds and URL stay. */
-.pv-missing{display:grid;justify-items:center;gap:8px;text-align:center;border:1px dashed var(--border);border-radius:8px;background:var(--panel);padding:32px 16px;min-width:0;overflow-wrap:anywhere}
-.pv-missing .ms{font-size:24px;color:var(--muted)}
-.pv-missing b{font-weight:500}
-.nopv :is(#orTabs,.stage,#playBtn,.pvnote,#rpBtn){display:none!important}
 /* A phone-width editor column: the Pharmacies picker takes its own line and Add pharmacy / Reset / Delete go under it,
    so the bar never runs past its card (it did at 390px). */
 @container edcol (max-width:520px){.toolbar.phbar{flex-wrap:wrap}.toolbar.phbar .pick{flex:1 1 100%}}
@@ -348,7 +342,6 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-menu [role=menuitem]:hover:not([disabled]){background:var(--primary-tint);color:var(--primary)}
 .pf-menu [role=menuitem] .ms{font-size:18px}
 /* A row's Active / Inactive switch: the whole button is the 44 px target. */
-.pf-own{border:1px solid var(--border);border-radius:8px;min-width:0}
 .pr-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
 .pr-switch:hover{color:var(--text)}
 .pr-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
@@ -357,7 +350,7 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pr-switch:hover .ph-switch::before{opacity:.85}
 .pr-stl{min-width:56px;text-align:left}
 
-/* ---- Templates (js/library.js): the page an administrator lands on ----
+/* ---- The cards (js/cards.js) of Templates and of a location's Display Promotions ----
    Portrait cards, five or six across in HQ Admin's frame on a laptop and two on a phone. The preview is the screen's own
    1080x1920 drawing, scaled to the card and shown whole. A menu or tooltip opens over the next card, so the cards
    themselves never clip. */
@@ -370,7 +363,7 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-stage{position:relative;aspect-ratio:9/16;overflow:hidden;border-radius:7px 7px 0 0;background:var(--panel)}
 .tl-stage>*{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;pointer-events:none}
 /* Without the day designs' black backing, which shows as a hairline along the edge at some card widths. */
-.tl-list .tl-stage>.occasion{background:none}
+.tl-stage>.occasion{background:none}
 .tl-none{display:grid;place-content:center;justify-items:center;gap:32px;padding:0 64px;color:var(--muted);font-size:96px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .tl-none .ms{font-size:240px}
 .tl-body{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0;padding:4px 4px 8px 12px;border-top:1px solid var(--divider)}
@@ -384,9 +377,9 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-url{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 4px;margin-top:8px;padding-right:8px;cursor:default}
 .tl-copy{min-height:44px;padding:4px 10px;white-space:nowrap}
 .tl-url .pbdur .ms{font-size:16px}
-.tl-url .infowrap{position:static}
-.tl-url .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
-.tl-url .infotip{left:-4px;right:0;width:auto;max-width:none;bottom:calc(100% + 4px)}
+:is(.tl-url,.tl-note,.ow-count) .infowrap{position:static}
+:is(.tl-url,.tl-note,.ow-count) .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
+:is(.tl-url,.tl-note) .infotip{left:-4px;right:0;width:auto;max-width:none;bottom:calc(100% + 4px)}
 .tl-local{cursor:default}
 .tl-local:hover{border-color:var(--border)}
 .tl-local h2{display:flex;align-items:center;min-height:44px;font-weight:500}
@@ -444,62 +437,52 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .sc-dlg .bad{border-color:var(--err)}
 .sc-dlg .grid2[hidden]{display:none}
 @container (min-width:320px){.sc-dlg .grid2:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}
-/* The store's page (index.html #stView): Local promos, then Morning and Afternoon, then its settings. */
+/* A location's Display Promotions (index.html #stView): the cards of its local promos (own-templates.js), then Morning and
+   Afternoon (store-page.js), in one grid; and its Settings. */
 .st[hidden]{display:none}
-.st>.card{width:100%;max-width:900px;margin:0 auto}
-.st>.card+.card{margin-top:16px}
-.st>.st-missing{max-width:900px;margin:0 auto 16px}
-.st>.pf-err{max-width:900px;margin:16px auto 0}
-.sc-head .infowrap .ms{padding:14px;margin:-14px}
-.st-cards{container:stc/inline-size;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
-.st-card{display:flex;align-items:center;align-content:flex-start;flex-wrap:wrap;gap:12px;min-width:0;border:1px solid var(--border);border-radius:8px;padding:12px 4px 12px 12px}
-.st-card>.inh-alert{flex:1 1 100%;min-width:0;margin-right:8px;font-size:12px}
-.st-card>.inh-alert>span:not(.ms){min-width:min(180px,100%);overflow-wrap:anywhere}
-.st-type{flex:0 1 200px}
-.st-card .thumb{width:90px}
-.st-tx{flex:1 1 0;min-width:0;display:grid;gap:6px;justify-items:start}
-.st-tx h3{margin:0;font-size:14px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.st-card .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
-/* A still of the screen (thumb.js), scaled down by --th: its icon until it is drawn. */
-.thumb{position:relative;flex:none;width:45px;aspect-ratio:9/16;border-radius:4px;overflow:hidden;display:grid;place-items:center;background:var(--panel);box-shadow:inset 0 0 0 1px var(--border);color:var(--muted);user-select:none}
-.thumb>.ms{font-size:20px}
-.thumb>.screen{position:absolute;left:0;top:0;transform-origin:0 0;transform:scale(var(--th));visibility:hidden;pointer-events:none}
-.thumb.in>.screen{visibility:visible}
-.thumb>.screen *,.thumb>.screen *::before,.thumb>.screen *::after{animation:none!important;transition:none!important}
-/* Local promos (own-templates.js): the list, the layout picker, and the form with its crop frames and save bar. */
+.st>.pf-err{margin-bottom:16px}
+.st>.card{max-width:900px}
+.st-type{max-width:320px}
+.tl-run{display:contents}
+/* Stills: a sale's cards float and pulse on a screen, not here. */
+#owGrid .tl-stage *,#owGrid .tl-stage *::before,#owGrid .tl-stage *::after{animation:none!important;transition:none!important}
+.tl-note{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0;min-height:24px;padding-right:8px;cursor:default}
+.ow-card .tl-note .hint{flex:1 0 100%}
+.tl-note .pill{white-space:nowrap}
+/* As tall as the pill beside it: the 44px target reaches past the line. */
+.tl-note .infowrap .ms{margin-block:-10px}
+.tl-body>.inh-alert{margin:8px 8px 0 0;font-size:12px;padding:8px;cursor:default}
+.tl-body>.inh-alert>span{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+.tl-body>.inh-alert button{min-height:44px;padding:4px 8px;font-size:13px;text-align:left}
+/* Local promos: the count and its tooltip, the layout picker, the switch and the drag handle, the first card. */
 #owNew{min-height:44px;padding:0 16px;font-weight:500}
-.ow-empty{display:grid;justify-items:center;gap:8px;padding:24px 12px;text-align:center;border:1px dashed var(--border);border-radius:8px}
-.ow-empty[hidden]{display:none}
-.ow-empty>.ms{font-size:32px;color:var(--muted)}
-.ow-empty #owNew{margin-top:8px}
-.ow-list{container:owl/inline-size;touch-action:pan-y}
-.ow-row{position:relative;display:grid;grid-template-columns:44px 18px auto minmax(0,1fr) auto 44px;grid-template-areas:"drag no thumb text state more";align-items:center;gap:0 10px;padding:8px 4px 8px 0;min-width:0;background:var(--bg)}
-.ow-row:first-child{border-radius:8px 8px 0 0}.ow-row:last-child{border-radius:0 0 8px 8px}
-.ow-row+.ow-row{border-top:1px solid var(--divider)}
-.ow-row.dragging{z-index:6;box-shadow:0 6px 16px rgba(0,0,0,.16);cursor:grabbing}
-.ow-row.before{box-shadow:inset 0 3px 0 var(--primary)}
-.ow-row.after{box-shadow:inset 0 -3px 0 var(--primary)}
-.ow-drag{grid-area:drag;display:grid;place-items:center;min-height:56px;color:var(--muted);cursor:grab;touch-action:none;user-select:none}
-.ow-no{grid-area:no;font-weight:500;text-align:center;font-variant-numeric:tabular-nums}
-.ow-row>.thumb{grid-area:thumb}
-.ow-tx{grid-area:text;min-width:0;display:grid;gap:2px}
-.ow-row>.pr-switch{grid-area:state}
-.ow-row>.pf-more{grid-area:more}
-.ow-open{width:100%;min-width:0;min-height:44px;justify-content:flex-start;border:0;background:none;padding:0;font-weight:500}
-.ow-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ow-sub{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;min-width:0}
-.ow-first{border-color:var(--primary);color:var(--primary);background:var(--primary-tint);white-space:nowrap}
-.ow-row .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
-@container owl (max-width:520px){
-  .ow-row{grid-template-columns:44px 18px auto minmax(0,1fr) 44px;grid-template-areas:"drag no thumb text more" "drag no thumb state state";gap:0 6px}
-  .ow-row>.pr-switch{justify-self:start}
-  .ow-nm{white-space:normal;text-align:left;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}
-@container owl (max-width:260px){
-  .ow-row{grid-template-columns:44px 12px auto minmax(0,1fr) 44px;gap:0 4px}
-  .ow-row>.thumb{width:36px}
-  .ow-row .pr-switch{padding:0;gap:6px}.ow-row .pr-stl{min-width:0;font-size:13px}
-  .ow-first{padding:2px 6px}}
-@container stc (max-width:260px){.st-card{gap:8px}.st-card .thumb{width:64px}.st-tx>.pill{white-space:nowrap}}
+.ow-count{position:relative;display:flex;align-items:center;gap:8px}
+.ow-count .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;width:min(320px,80vw);max-width:none}
+.ow-no{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:9999px;background:var(--text);color:var(--bg);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
+.ow-first{border-color:var(--primary);color:var(--primary);background:var(--primary-tint)}
+.ow-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:auto;min-width:0;cursor:default}
+.ow-card .tl-body{grid-template-rows:auto auto 1fr;align-content:stretch}
+.ow-foot{align-self:end}
+.ow-foot .pr-switch{padding:0}
+.ow-drag{display:grid;place-items:center;width:44px;height:44px;margin-left:auto;color:var(--muted);cursor:grab;touch-action:none;user-select:none}
+.ow-drag:hover{color:var(--primary)}
+.ow-card.dragging{z-index:30;border-color:var(--primary);box-shadow:0 6px 16px rgba(0,0,0,.16);opacity:.9}
+.ow-card.dragging .ow-drag{cursor:grabbing}
+/* Where a dragged card would go: a bar in the gap beside the card. */
+.ow-card:is(.before,.after)::after{content:"";position:absolute;top:0;bottom:0;width:4px;border-radius:2px;background:var(--primary)}
+.ow-card.before::after{left:-11px}
+.ow-card.after::after{right:-11px}
+.ow-none{align-content:center;border-style:dashed;padding:0;font:inherit;text-align:center}
+.ow-none .tl-stage{display:grid;align-content:center;justify-items:center;gap:8px;padding:0 12px;border-radius:7px;background:none}
+.ow-none .tl-stage>*{position:static;width:auto;height:auto}
+.ow-none .ms{font-size:32px;color:var(--primary)}
+.ow-none b{font-weight:500}
+/* Where the logo goes, in a preview of a local promo (../js/own-templates.js). */
+.ow-logo .s-mark{width:360px;height:120px;font-size:30px}
+.full .ow-logo .s-mark{width:480px;height:180px;font-size:36px}
+.land .full .ow-logo .s-mark{height:130px}
+/* The page draws two across on a phone, as Templates does: under 160px of card, the switch's label is smaller. */
+@container frame (max-width:360px){.ow-foot .pr-switch{gap:6px}.ow-foot .pr-stl{min-width:0;font-size:13px}}
 /* Opened for one store (editor.js applyLock), on a tablet or a phone: everything pressed is at least 44 px. */
 .store :is(button,select,input:not([type=checkbox],[type=range])){min-height:44px}
 .store .sect .restore button.text{min-height:44px}

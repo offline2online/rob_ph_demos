@@ -9,9 +9,9 @@
 // and maps them to the shape the shared render engine (../js/render.js) takes, so the live preview draws
 // exactly what a screen draws.
 
-import { saleCopy, saleSeconds, saleDatePassed as saleDatePassedOn, defaultContent, occasionCopy, OCCASION_IDS, FALLBACK_OCCASION, DEFAULT_HTML, footerConfig, beatSeconds, defaultHeadlineSeconds, sceneSeconds, occasionOf, LANDSCAPE_INTRO, LANDSCAPE_CLOSE } from '../../js/render.js';
+import { storeModel, saleCopy, saleSeconds, saleDatePassed as saleDatePassedOn, defaultContent, occasionCopy, OCCASION_IDS, FALLBACK_OCCASION, DEFAULT_HTML, footerConfig, beatSeconds, defaultHeadlineSeconds, sceneSeconds, occasionOf, LANDSCAPE_INTRO, LANDSCAPE_CLOSE } from '../../js/render.js';
 import { storeDate } from '../../js/hours.js';
-import { FIELDS, valueOf } from './details.js';
+import { FIELDS, valueOf, campaignOf } from './details.js';
 import { DATA_TOKENS, isSettableToken, tokensIn, cleanTokens } from '../../js/tokens.js';
 
 export const BUILTIN_SCENES = 'builtin-promotion-scenes';
@@ -242,34 +242,36 @@ export function renderConfig({ pharmacies = [], promotions = [], templates = [] 
   };
 }
 
-// Store data for the master template's preview: a plain week, no suburb. (A pharmacy's: js/details.js campaignOf.)
-export function sampleCampaign(storeCode, name) {
-  const H = (d, o, c) => ({ open_day: d, open_time: o + ':00', close_day: d, close_time: c + ':00', is_active: true });
-  return { data: {
-    store_location: { store_code: storeCode, store_name: name || '', store_timezone: 'Australia/Melbourne' },
-    store_info: {
-      opening_hours: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'].map((d) => H(d, '09:00', '17:30')).concat([H('SATURDAY', '09:00', '13:00')]),
-      address_info: { suburb: '', address: '', postcode: '', state: '', phone_number: '' },
-    },
-  } };
+// ── what a preview draws (REQUIREMENTS.md items 23 and 54) ──
+// A detail that is filled in shows. One that is not shows its token exactly as written (${Suburb}, ${Phone}, ${State},
+// ${StoreName}), as every one does on a master template, which has no store of its own. With no opening hours a sample
+// week shows, and ${CloseTime} / ${OpenTime} take its times. Previews only: a screen has the store's own data from the
+// Location API.
+const PREVIEW_TOKENS = { Suburb: 'suburb', Phone: 'phone', State: 'state' };
+const SAMPLE_HOURS = { ...Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, { open: '09:00', close: '17:30' }])), sat: { open: '09:00', close: '13:00' } };
+const ownName = (ph) => (ph.isMaster ? '' : valueOf(ph, 'name'));
+const hasHours = (ph) => !ph.isMaster && !!valueOf(ph, 'hours');
+
+/** The tokens the preview of `ph` shows as written: ['Suburb', …]. A value set by hand in Settings → Tokens counts as filled in. */
+export function tokensAsWritten(ph) {
+  const set = cleanTokens(ph.tokens);
+  return [...(ownName(ph) ? [] : ['StoreName']), ...Object.keys(PREVIEW_TOKENS).filter((t) => !set[t] && !valueOf(ph, PREVIEW_TOKENS[t]))];
 }
 
-// The master template has no store of its own, so its preview shows the data tokens as written: ${StoreName},
-// ${Suburb} and ${Phone} appear in the copy exactly as typed, making clear the master carries them. ${CloseTime} /
-// ${OpenTime} keep the sample hours' times (the "Open today bar in the preview" tabs). Preview only: nothing saved.
-export const MASTER_PREVIEW_TOKENS = { Suburb: '${Suburb}', Phone: '${Phone}' };
-
-/** The pharmacy record the editor's preview draws: a pharmacy as it is; the master template with its tokens as written. */
-export function previewPharmacy(ph) {
-  if (!ph || !ph.isMaster) return ph;
-  return { ...ph, name: '${StoreName}', tokens: { ...cleanTokens(ph.tokens), ...MASTER_PREVIEW_TOKENS } };
+/** `ph` (a location's record, saved or not, or a master template) as the render engine reads it: {cfg, store}. */
+export function previewStore(ph, { promotions, templates, label }) {
+  const written = tokensAsWritten(ph), storeCode = ph.storeCode || 'NEW';
+  const tokens = { ...ph.tokens, ...Object.fromEntries(written.map((t) => [t, `\${${t}}`])) };
+  const rec = { ...ph, storeCode, tokens, name: ownName(ph) || '${StoreName}', businessLabel: label, details: { ...ph.details, hours: hasHours(ph) ? ph.details.hours : SAMPLE_HOURS } };
+  const cfg = renderConfig({ pharmacies: [rec], promotions, templates });
+  return { cfg, store: { ...storeModel(campaignOf(rec), cfg), asWritten: written } };
 }
 
-/** The pill under the preview and its tooltip: the location's own opening hours, or the master template's sample ones. */
-export function previewDataLabel({ master = false } = {}) {
-  const screens = " Each screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the promotion plays.";
-  if (!master) return { label: 'Own opening hours', tip: `The preview uses this pharmacy's own settings: its name, opening hours, suburb, logo and colours.${screens}` };
-  return { label: 'Sample opening hours', tip: `The master template previews sample opening hours (Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm).${screens}` };
+/** The pill under the preview of `ph` and its tooltip: whose opening hours show, and what happens to the tokens. */
+export function previewDataLabel(ph) {
+  const screens = 'On a screen, opening hours and words such as ${Suburb} are filled in automatically with the store\'s own details from Personalisation Hub.';
+  return hasHours(ph) ? { label: 'Own opening hours', tip: `The preview uses this pharmacy's details from Settings. ${screens}` }
+    : { label: 'Sample opening hours', tip: `The preview uses sample opening hours: Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm. ${screens}` };
 }
 
 /** A code suggested from a name: "Mother's Day" -> mothers-day. */

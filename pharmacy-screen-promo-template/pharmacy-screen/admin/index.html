@@ -37,21 +37,16 @@
     <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="button" class="primary danger" id="tlDelOk">Delete</button></div></dialog>
 </section>
 
-<!-- A location's own page, where a store user and an administrator's ?store= link land: Local promos (js/own-templates.js)
-     first, then Morning and Afternoon (js/store-page.js), then its settings (js/details-form.js). Edit opens the editor below (#app). -->
+<!-- A location's own page, where a store user and an administrator's ?store= link land: its local promos
+     (js/own-templates.js), then Morning and Afternoon (js/store-page.js), as cards like Templates'. Opening one shows the
+     editor below (#app); Settings has the business type and the location's details (js/details-form.js). -->
 <div id="stView" class="st" hidden>
-  <div class="inh-alert warn st-missing" id="stMissing" role="status" hidden><span class="ms" aria-hidden="true">warning</span><span></span><button type="button">Fill them in</button></div>
-  <section class="card sc" id="stOwn" aria-labelledby="owH" hidden></section>
-  <section class="card sc" aria-labelledby="stH">
-    <div class="sc-head"><h2 class="sect" id="stH">Morning and Afternoon <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Morning and Afternoon" aria-describedby="stTip">info</span><span class="infotip" id="stTip" role="tooltip" data-say>Head office makes these. Edit one to add your own services or change the wording: only this pharmacy's screens change. What you leave alone keeps following head office. Personalisation Hub decides when they play.</span></span></h2>
-      <label class="f st-type"><span>Business type <span class="ms help" data-say title="Decides which services this pharmacy can add, and the HQ default for the sections it has not changed. What it changed itself is kept.">info</span></span><select id="stType"></select></label></div>
-    <div class="st-cards" id="stCards"></div>
-  </section>
-  <section class="card sc" id="stDetails" aria-labelledby="stDetH">
-    <div class="sc-head"><h2 class="sect" id="stDetH"><span data-say>Pharmacy settings</span> <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About these settings" aria-describedby="stDetTip">info</span><span class="infotip" id="stDetTip" role="tooltip" data-say>Previews need every field here. Head office can fill them in too: you both change the same details, and the last save counts. This pharmacy's screens keep reading the store's own details from Personalisation Hub.</span></span></h2></div>
+  <div class="pf-err" id="stErr" role="alert" hidden></div>
+  <div id="stPage"><section class="perf" id="stOwn" aria-labelledby="pageTitle"></section></div>
+  <section class="card sc" id="stSettings" aria-labelledby="pageTitle" hidden>
+    <label class="f st-type"><span>Business type <span class="ms help" data-say title="Decides which services this pharmacy can add, and the HQ default for the sections it has not changed. What it changed itself is kept.">info</span></span><select id="stType"></select></label>
     <div id="stDetailsForm"></div>
   </section>
-  <div class="pf-err" id="stErr" role="alert" hidden></div>
 </div>
 
 <section id="gate" class="gate">
@@ -166,7 +161,7 @@
       </div>
     </div>
     <div class="card" id="detailsCard" style="margin-top:16px">
-      <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Previews and Download MP4 need every field marked *. This pharmacy can fill them in too, under Pharmacy settings on its own page: you both change the same details. Its screens keep reading the store's own details from Personalisation Hub.">info</span></div>
+      <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Optional: they show in the previews here. On this pharmacy's screens they come from Personalisation Hub automatically, except its colours, and its logo when Personalisation Hub has none. Download MP4 needs all of them. This pharmacy can fill them in too, in its own Settings: you both change the same details.">info</span></div>
       <div class="grid2">
         <label class="f"><span>Store code *</span><input id="sCode" placeholder="e.g. VIC-MP-006" autocapitalize="characters"></label>
         <label class="f"><span>Business type <span class="ms help" title="Decides which master template and which services this location gets. Its own content is kept when it changes.">info</span></span><select id="sType"></select></label>
@@ -218,7 +213,6 @@
 
   <div class="pv">
     <div class="tabs" role="tablist" id="orTabs" style="justify-self:center"><button role="tab" data-or="portrait" aria-selected="true"><span class="ms">stay_current_portrait</span>Portrait</button><button role="tab" data-or="landscape" aria-selected="false"><span class="ms">stay_current_landscape</span>Landscape</button></div>
-    <div class="pv-missing" id="pvMissing" role="status" hidden><span class="ms" aria-hidden="true">visibility_off</span><b>No preview yet</b><span id="pvMissingTx"></span><button type="button" id="pvMissingBtn"></button></div>
     <div class="stage" id="stage"><div class="screen" id="screen"></div></div>
     <div class="tl" id="tl" role="tablist" aria-label="Scenes"></div>
     <span class="tltime" id="tlTime"></span>
@@ -226,7 +220,7 @@
       <button id="playBtn" class="primary"><span class="ms" id="playIc">pause</span><span id="playTx">Pause</span></button>
       <div class="pvnote">
         <span class="pill" id="pvData">Sample opening hours</span>
-        <span class="infowrap"><span class="ms" id="pvInfo" tabindex="0" role="img" aria-label="About the opening hours in the preview" aria-describedby="pvTip">info</span><span class="infotip" id="pvTip" role="tooltip">The preview uses sample opening hours (Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm). Each screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the promotion plays.</span></span>
+        <span class="infowrap"><span class="ms" id="pvInfo" tabindex="0" role="img" aria-label="About the details in the preview" aria-describedby="pvTip">info</span><span class="infotip" id="pvTip" role="tooltip"></span></span>
       </div>
       <button type="button" id="rpBtn" title="Replay the text effects" hidden><span class="ms">replay</span><span id="rpTx">Replay</span></button>
       <button type="button" id="dlBtn" class="dl" aria-disabled="true"><span class="ms" id="dlIc">download</span><span id="dlTx">Download MP4</span></button>

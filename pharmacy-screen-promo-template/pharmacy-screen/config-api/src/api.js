@@ -167,7 +167,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", `${OWN}/{templateId}/state`, ({ actor, params: p, json }) => own.setState(actor, p.id, p.templateId, json()), STORE);
   route("PUT", "/api/admin/pharmacies/{id}/template-order", ({ actor, params: p, json }) => own.reorder(actor, p.id, json()), STORE);
   route("POST", "/api/admin/pharmacies/{id}/template-images", ({ actor, params: p, body }) => created(own.upload(actor, p.id, body)), { store: true, raw: true });
-  // What a location's previews need (src/details.js): head office for any location, a store user for its own.
+  // A location's details (src/details.js): head office for any location, a store user for its own.
   route("PUT", "/api/admin/pharmacies/{id}/details", ({ actor, params: p, json }) => svc.setPharmacyDetails(actor, p.id, json()), STORE);
   route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { store: true, raw: true });
   route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id), STORE);

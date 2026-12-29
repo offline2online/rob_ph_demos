@@ -1,7 +1,7 @@
 "use strict";
 
-// The fields every preview of a location needs (REQUIREMENTS.md item 53), filled in by head office (Settings) or by the
-// location itself (its page → Pharmacy settings). Both edit the same record:
+// A location's details, which its previews show (REQUIREMENTS.md items 53 and 54), filled in by head office (Settings) or by
+// the location itself (its page → Settings). All optional: only Download MP4 needs every one. Both edit the same record:
 //   name, colours, logo                   where they always were, published to screens as before
 //   details {suburb, state, address, phone, hours {mon: {open: "08:30", close: "19:00"}, …}}
 //                                         for the previews and Download MP4 only, never published: a screen reads its
@@ -34,7 +34,7 @@ const valueOf = (ph, id) => {
   return id === "hours" ? (v && Object.keys(v).length ? v : "") : v || "";
 };
 
-/** The required fields `ph` has no value for, in the order the form shows them. */
+/** The fields `ph` has no value for, in the order the form shows them. */
 const missingFields = (ph) => FIELDS.filter((f) => !valueOf(ph, f.id));
 
 /** "suburb, phone and logo" */

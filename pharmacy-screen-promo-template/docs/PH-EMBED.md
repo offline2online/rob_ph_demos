@@ -51,7 +51,7 @@ says "Pharmacy not found" rather than opening the editor.
 **Retail Admin's link is named Display Promotions** (it was "Promo Performance" from 4 Dec to 28 Dec 2026): set the CTA Name
 of the Retail Admin left-hand nav item that frames the editor (Company Settings → Retail Settings → CTA Settings → RETAIL
 ADMIN - LEFT HAND NAV MENU) to **Display Promotions**. The Experience URL does not change, and the editor works whatever the
-link is called. A store user lands on the store's page: **Local promos**, then **Morning and Afternoon**. HQ Admin's
+link is called. A store user lands on the store's page: a card for each of its local promos, then Morning and Afternoon, with **Settings** and **New local promo** at the top. HQ Admin's
 **Pharmacy Promos** link is unchanged;
 it opens on **Templates** (every template, its campaign URL and Edit) since 28 Dec 2026.
 
@@ -71,7 +71,7 @@ it opens on **Templates** (every template, its campaign URL and Edit) since 28 D
 | PH session | Editor role | May do |
 |---|---|---|
 | HQ Admin, role `ADMIN` (`PH_SESSION_HQ_ROLES`) | Administrator | Lands on **Templates**: every template, and the Local promo campaign, with its campaign URL to copy, New template, Duplicate and Delete. A card opens the editor (the master templates and all pharmacies) and **Settings** the rest (**← Templates** comes back). With `?store=<code>`, lands on that one store's own page, as the store sees it |
-| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | That store's page only: make, change, order, switch and delete its own location's templates (**Local promos** on the page, first called Your templates) and upload images for them; set its own business type; edit its own version of Morning and Afternoon, or go back to the HQ default; fill in its own settings (name, address, phone, opening hours, colours, logo). Nothing else: not head office's other templates, not the master, not another store, not its store code, tokens or head office's Settings (`403` from the server) |
+| Retail Admin, any role, for a store with a store code (`dealer_code`) | Store user for that one store | That store's page only: make, change, order, switch and delete its own location's templates (**Local promos** on the page, first called Your templates) and upload images for them; set its own business type; edit its own version of Morning and Afternoon, or go back to the HQ default; fill in its own details, all optional, in **Settings** (name, address, phone, opening hours, colours, logo). Nothing else: not head office's other templates, not the master, not another store, not its store code, tokens or head office's Settings (`403` from the server) |
 | Anything else, no session, or opened outside PH | None | "Access denied" |
 
 A store code in the URL that is not the user's own store shows "Access denied"; the server would refuse it in any

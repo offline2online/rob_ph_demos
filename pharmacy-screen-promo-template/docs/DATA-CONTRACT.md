@@ -247,8 +247,8 @@ record also has `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. F
 {
   "storeCode": "VIC-MP-001",              // 2-32 letters, digits, hyphens; stored upper-case; unique; must equal PH's store_code
   "name": "Beaumaris Pharmacy",           // admin label; ${StoreName} only when the Location API has no store_name
-  "details": {                            // what its previews and Download MP4 need besides the name, colours and logo; only
-                                          // the ones filled in; never published ("Pharmacy settings" below)
+  "details": {                            // what its previews and Download MP4 show besides the name, colours and logo; only
+                                          // the ones filled in; never published ("A location's details" below)
     "address": "1A East Concourse", "suburb": "Beaumaris", "state": "Victoria", "phone": "03 9589 2676",
     "hours": { "mon": { "open": "08:30", "close": "19:00" } }   // mon … sun; a day left out is closed
   },
@@ -414,7 +414,7 @@ active one, as `localPromo`, written in the same transaction as the change.
 
 Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
 
-### Pharmacy settings: what previews need (`details`)
+### A location's details, for its previews (`details`)
 
 `PUT /api/admin/pharmacies/{id}/details` with any of `name`, `address`, `suburb`, `state`, `phone`, `hours`, `primary`,
 `accent`: only the ones sent change, `""` (or `{}` for `hours`) clears one (a colour always has a value), and the answer is
@@ -428,7 +428,8 @@ last save of each field wins. The logo is `PUT` / `DELETE …/logo`, for the sam
 | `state` | `details.state` | the state's or territory's full name, e.g. `Victoria`; it also gives the preview's time zone |
 | `hours` | `details.hours` | `{mon: {open, close}, …}`, 24-hour `HH:MM`; a close at or before the open is the next day |
 
-Every one is required for a preview and for Download MP4 (`409 details-missing`, `error.details.missing` lists the ids).
+Every one is optional: a preview shows the token as written, and sample hours, for one that is empty (`previewStore()` in
+`admin/js/model.js`). Only Download MP4 needs them all (`409 details-missing`, `error.details.missing` lists the ids).
 `config-api/src/details.js` and `admin/js/details.js` hold the same list, and turn the fields into the Location API's shape
 (section 1) for the screen's own `storeModel()`. Screens never read `details`: their store's data is the Location API's.
 `device` and `phFields`, stored before 28 Dec 2026, are ignored and dropped on the next save.
@@ -764,5 +765,5 @@ promotion given the code `local-promo`.
 `not-found` / `unknown-promo`, 405, 410 `retired` (logging and brand campaign
 writes, section 4; Transaction API settings once nothing waits, section 5a), 409 `duplicate-store-code` / `duplicate-promo-id` / `version-conflict` / `too-many-templates`,
 413 `too-large`, 415 `unsupported-media-type`; 409 `details-missing` for a video of
-a pharmacy with a required field empty (section 4). On AWS, a promotion or template edit that would republish more
+a pharmacy with one of its details empty (section 4). On AWS, a promotion or template edit that would republish more
 than about 90 pharmacies in one transaction is refused with `too-many-writes` before anything is written.

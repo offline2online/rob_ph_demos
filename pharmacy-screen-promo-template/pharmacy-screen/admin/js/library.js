@@ -11,8 +11,9 @@
 //   DELETE /api/admin/promotions/{id}
 
 import { esc } from '../../js/tokens.js';
-import { renderScene } from '../../js/render.js';
 import { LOCAL_PROMO_ID, OWN_SECONDS } from '../../js/own-templates.js';
+import { createMenus } from './menus.js';
+import { cardHtml, actOf, drawStill, keepFitted } from './cards.js';
 import { slug, codeError, canDeletePromotion, playbackHelp, playbackSeconds, localPromoHelp } from './model.js';
 
 /** Searching by name starts to help once there are more templates than this. */
@@ -46,9 +47,9 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
 
   /** A card's code, Copy URL and playback duration, with `help` on where both go. */
   const urlHtml = (t, id, n, help) => `<code class="tl-code" title="Code: promo=${esc(t.promoId)}">${esc(t.promoId)}</code>
-          <div class="tl-url"><button type="button" class="tl-copy" data-act="copy" aria-label="Copy URL of ${esc(t.name)}"><span class="ms">link</span><span class="tl-ctx">Copy URL</span></button>
+          <div class="tl-url" data-keep><button type="button" class="tl-copy" data-act="copy" aria-label="Copy URL of ${esc(t.name)}"><span class="ms">link</span><span class="tl-ctx">Copy URL</span></button>
             <span class="pbdur"><span class="ms" aria-hidden="true">timer</span><span class="pf-sr">Playback duration: </span><b>${n}s</b><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="Where the URL and playback duration go" aria-describedby="${id}-t">info</span><span class="infotip" id="${id}-t" role="tooltip">${esc(help)}</span></span></span></div>
-          <input type="text" class="cpfield" readonly hidden aria-label="Campaign URL of ${esc(t.name)}" value="${esc(urlOf(t))}">`;
+          <input type="text" class="cpfield" data-keep readonly hidden aria-label="Campaign URL of ${esc(t.name)}" value="${esc(urlOf(t))}">`;
 
   function localHtml() {
     const n = playbackSeconds(OWN_SECONDS);
@@ -61,48 +62,28 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
       </article>`;
   }
 
-  function cardHtml(t, i) {
-    const n = secondsOf(t), id = `tl-${i}`;
-    return `<article class="tl-card" data-id="${esc(t.id)}" aria-labelledby="${id}">
-        <div class="tl-stage" aria-hidden="true"><div class="tl-screen" id="${id}-s"></div></div>
-        <div class="tl-body">
-          <div class="tl-top"><h2 id="${id}"><button type="button" class="tl-name" data-act="edit" title="${esc(t.name)}"><span>${esc(t.name)}</span></button></h2>
-            <div class="pf-more"><button type="button" class="pf-dots" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}-m" aria-label="More actions for ${esc(t.name)}" title="More actions"><span class="ms">more_horiz</span></button>
-              <div class="pf-menu" role="menu" id="${id}-m" hidden><button type="button" role="menuitem" data-act="edit"><span class="ms">edit_square</span>Edit</button><button type="button" role="menuitem" data-act="duplicate"><span class="ms">content_copy</span>Duplicate</button>${canDeletePromotion(t) ? '<button type="button" role="menuitem" data-act="delete"><span class="ms">delete</span>Delete</button>' : ''}</div></div></div>
-          ${urlHtml(t, id, n, playbackHelp(n, 'template'))}
-        </div>
-      </article>`;
-  }
+  const templateHtml = (t, i) => {
+    const n = secondsOf(t), at = `tl-${i}`;
+    return cardHtml({ id: t.id, at, name: t.name, under: urlHtml(t, at, n, playbackHelp(n, 'template')),
+      items: [['edit', 'edit_square', 'Edit'], ['duplicate', 'content_copy', 'Duplicate'], ...(canDeletePromotion(t) ? [['delete', 'delete', 'Delete']] : [])] });
+  };
 
-  // The box is 9:16 like the 1080x1920 drawing, so its width alone sets the scale; unrounded, so no edge is lost.
-  const fitStage = (stage) => { stage.firstElementChild.style.transform = `scale(${stage.getBoundingClientRect().width / 1080})`; };
-  const sizes = new ResizeObserver((es) => es.forEach((e) => { if (e.target.isConnected) fitStage(e.target); else sizes.unobserve(e.target); }));
-
-  /** Its opening scene, held still, drawn by the screen's own engine; its icon and name if that fails: never blank. */
   function drawPreview(card) {
     const t = byId(card.dataset.id), stage = card.querySelector('.tl-stage');
-    if (!t || t === LOCAL || !stage) return;
-    try {
-      renderScene(stage.firstElementChild, { ...previewOf(t), orientation: 'portrait', scene: 0, enter: false });
-    } catch (e) {
-      stage.firstElementChild.className = 'tl-none';
-      stage.firstElementChild.innerHTML = `<span class="ms">${esc(iconOf(t))}</span><span>${esc(t.name)}</span>`;
-    }
-    fitStage(stage);
+    if (t === LOCAL) keepFitted(stage);
+    else if (t) { let p; drawStill(stage, { play: () => (p = previewOf(t)).play, store: () => p.store, icon: iconOf(t), name: t.name }); }
   }
   const drawPreviews = () => { if (!root.hidden) list.querySelectorAll('.tl-card').forEach(drawPreview); };
 
   function render() {
-    openMenu = null;
+    menus.close();
     const all = templates(), many = all.length > SEARCH_OVER;
     if (!many) $('tlQ').value = '';
     $('tlFind').hidden = !many;
     const q = $('tlQ').value.trim().toLowerCase(), named = (t) => t.name.toLowerCase().includes(q), shown = all.filter(named);
     $('tlCount').innerHTML = q ? `<b>${shown.length}</b> of ${all.length} templates` : `<b>${all.length}</b> template${all.length === 1 ? '' : 's'}`;
-    sizes.disconnect();
-    list.innerHTML = shown.map(cardHtml).join('') + (named(LOCAL) ? localHtml() : '') || `<span class="hint">${q ? 'No template has that name.' : 'No templates yet.'}</span>`;
+    list.innerHTML = shown.map(templateHtml).join('') + (named(LOCAL) ? localHtml() : '') || `<span class="hint">${q ? 'No template has that name.' : 'No templates yet.'}</span>`;
     drawPreviews();
-    list.querySelectorAll('.tl-stage').forEach((s) => sizes.observe(s));
     drawn = stateKey();
   }
   /** What the cards show, without who saved a record when: that alone redraws nothing under a click. */
@@ -133,44 +114,12 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
     copying.set(b, setTimeout(() => { label.textContent = 'Copy URL'; icon.textContent = 'link'; }, ok ? 1600 : 4000));
   }
 
-  // ── the three-dots menus ─────────────────────────────────────────────
-
-  let openMenu = null;
-  function closeMenu(focusButton) {
-    if (!openMenu) return;
-    const { btn, menu } = openMenu;
-    openMenu = null;
-    menu.hidden = true; btn.setAttribute('aria-expanded', 'false');
-    if (focusButton) btn.focus();
-  }
-  function toggleMenu(btn) {
-    const same = openMenu && openMenu.btn === btn;
-    closeMenu(false);
-    if (same) return;
-    openMenu = { btn, menu: btn.nextElementSibling };
-    openMenu.menu.hidden = false; btn.setAttribute('aria-expanded', 'true');
-    openMenu.menu.firstElementChild.focus();
-  }
-  document.addEventListener('click', (e) => { if (openMenu && !openMenu.btn.parentElement.contains(e.target)) closeMenu(false); });
-  root.addEventListener('keydown', (e) => {
-    if (!openMenu) return;
-    if (e.key === 'Escape') { e.preventDefault(); closeMenu(true); return; }
-    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-    e.preventDefault();
-    const items = [...openMenu.menu.children], at = items.indexOf(document.activeElement);
-    items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
-  });
-
+  const menus = createMenus(list);
   list.addEventListener('click', (e) => {
-    const card = e.target.closest('.tl-card'), t = card && byId(card.dataset.id);
-    if (!t) return;
-    const dots = e.target.closest('.pf-dots');
-    if (dots) { toggleMenu(dots); return; }
-    const act = e.target.closest('[data-act]');
-    // The rest of the card opens the editor too, except around its own controls.
-    if (!act && (t === LOCAL || e.target.closest('.tl-url, .cpfield, .pf-more'))) return;
-    closeMenu(false);
-    ({ edit: () => onEdit(t.id), copy: () => copy(card, t), duplicate: () => askNew(t), delete: () => askDelete(t) })[act ? act.dataset.act : 'edit']();
+    const card = e.target.closest('.tl-card'), t = card && byId(card.dataset.id), act = t && actOf(e);
+    if (!act || (t === LOCAL && act === 'edit')) return;
+    menus.close();
+    ({ edit: () => onEdit(t.id), copy: () => copy(card, t), duplicate: () => askNew(t), delete: () => askDelete(t) })[act]();
   });
 
   // ── New template, Duplicate ──────────────────────────────────────────
@@ -282,7 +231,7 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
       return;
     }
     // Nothing is redrawn under the person using it: an open menu or dialog, or a page that already shows the answer.
-    if (openMenu || dlg.open || del.open || stateKey() === drawn) return;
+    if (menus.open || dlg.open || del.open || stateKey() === drawn) return;
     const card = document.activeElement && document.activeElement.closest('.tl-card'), id = card && card.dataset.id;
     const cls = id && ['tl-name', 'tl-copy', 'pf-dots'].find((c) => document.activeElement.classList.contains(c));
     render();
@@ -304,6 +253,6 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
       const card = focusId && cardOf(focusId);
       if (card) { card.scrollIntoView({ block: 'center' }); card.querySelector('.tl-name').focus({ preventScroll: true }); }
     },
-    hide() { visit++; closeMenu(false); root.hidden = true; },
+    hide() { visit++; menus.close(); root.hidden = true; },
   };
 }
