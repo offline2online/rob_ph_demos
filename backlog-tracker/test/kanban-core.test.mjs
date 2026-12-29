@@ -616,4 +616,14 @@ t("kanbanStanding: one or two plain lines at every stage (KB-CTX-3)", () => {
   for (const s of k.STATUS_KEYS) assert.ok(say({ status: s }).length <= 2 && say({ status: s }).length >= 1, s);
 });
 
+t("comment reactions: counted once per person whichever address is stored; a press adds yours or takes back what is stored (KB-MOD-3b)", () => {
+  k.setPersonAliases({ "owner.alias@example.com": "owner@example.com" });
+  const r = { like: ["huy@ph.example", "owner.alias@example.com", "owner@example.com"], rocket: "bad" };
+  assert.deepEqual(k.reactionPeople(r, "like"), ["huy@ph.example", "owner@example.com"]);
+  for (const none of [undefined, null, {}, { like: null }, [], r]) assert.deepEqual(k.reactionPeople(none, "rocket"), []);
+  assert.deepEqual(k.reactionToggle(undefined, "like", "Owner.Alias@example.com"), { add: "owner@example.com" }, "always added under the canonical address");
+  assert.deepEqual(k.reactionToggle({ like: ["owner.alias@example.com"] }, "like", "owner@example.com"), { remove: ["owner.alias@example.com"] }, "taken back as stored");
+  assert.deepEqual(k.reactionToggle({ like: ["huy@ph.example"] }, "rocket", "huy@ph.example"), { add: "huy@ph.example" }, "one kind says nothing about the other");
+});
+
 console.log(`\n${n} passed`);
