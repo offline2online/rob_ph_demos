@@ -13,6 +13,11 @@
       "name": "End-to-end test plan, TC-26 to TC-66"
     },
     {
+      "key": "e2e-test-plan-kb-c44-on",
+      "path": "kanban-staff-board/docs/E2E-TEST-PLAN-KB-C44-ON.md",
+      "name": "End-to-end test plan, KB-C44 onwards"
+    },
+    {
       "key": "e2e-report-2026-10-21",
       "path": "kanban-staff-board/docs/E2E-REPORT-2026-10-21.md",
       "name": "End-to-end run, 21 Oct 2026 (prototype, 25/25)"

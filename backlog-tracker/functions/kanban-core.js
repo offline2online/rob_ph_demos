@@ -278,6 +278,25 @@ function canonicalEmail(e) {
   const v = String(e == null ? "" : e).trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(PERSON_ALIASES, v) ? PERSON_ALIASES[v] : v;
 }
+// ── Reactions on a comment (KB-MOD-3b) ───────────────────────────────────
+// Stored on the comment as { like: [address], rocket: [address] }; firestore.rules (kanbanReactionsOk) lets a
+// person add or take away only their own. Counted per person, whichever of their addresses is stored (KB-PPL-3).
+const REACTIONS = [
+  { key: "like", label: "Like", icon: "thumb_up" },
+  { key: "rocket", label: "Rocket", icon: "rocket_launch" },
+];
+const reactionStored = (reactions, kind) => {
+  const l = reactions && typeof reactions === "object" ? reactions[kind] : null;
+  return Array.isArray(l) ? l.filter((e) => typeof e === "string" && e) : [];
+};
+// Who gave one kind, each person once, in the order they gave it.
+const reactionPeople = (reactions, kind) => [...new Set(reactionStored(reactions, kind).map(canonicalEmail))];
+// What pressing the button writes: { add: address }, or { remove: [addresses] } as they are stored.
+function reactionToggle(reactions, kind, me) {
+  const who = canonicalEmail(me);
+  const mine = [...new Set(reactionStored(reactions, kind).filter((e) => canonicalEmail(e) === who))];
+  return mine.length ? { remove: mine } : { add: who };
+}
 const isAliasEmail = (e) => Object.prototype.hasOwnProperty.call(PERSON_ALIASES, String(e == null ? "" : e).trim().toLowerCase());
 
 // ── Status changes: the one place the testing hand-off happens ───────────
@@ -1554,4 +1573,4 @@ function kanbanStanding(t, { name = (e) => String(e).split("@")[0], lock = null 
   return next ? [at, `Next: ${next}`] : [at];
 }
 
-module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, toMins, fmtH, parseDur, fmtUnit, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_RECENT_DAYS, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, AGENT_ID_RE, isAgentId, CROSS_LINK_TYPES, LOCKED_COLUMNS, KANBAN_LOCKS, LOCK_REASON_MAX, dependencyRef, boardOfKey, BOARD_LABEL, dependencyLinks, cleanLockOverride, lockOf, dependencyText, moveRefusal, lockDoc, unlockedText, agentRollup, AGENT_BLOCKED_LABEL, agentBlocked, agentLastFailure, agentRollupRows, AGENT_ROLLUP_DOC, agentRollupSummary, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts, APPROVAL_LABEL_RE, isApprovalTicket, approvalCriteria, approvalPlan, linksInHtml, CLAUDE_NEW_CHAT, requestChangesPrompt, requestChangesUrl, kanbanStanding };
+module.exports = { STATUSES, STATUS_KEYS, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, INVERSE_LINK, linkChanges, inverseOf, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL, FIELD_KEYS, defaultFields, currentReleaseId, normaliseSettings, res, statusLabel, statusShort, typeOf, prioOf, remaining, keyNumber, keyOf, ticketSub, ticketHash, ticketFromSub, toMins, fmtH, parseDur, fmtUnit, isoDay, fmtDate, daysBetween, workingDaysUntil, rankBetween, prioRank, needsWork, TESTING_TYPE_ORDER, typeBand, boardBand, byBoardOrder, dropNeighbours, PERSON_ALIASES, setPersonAliases, canonicalEmail, REACTIONS, reactionPeople, reactionToggle, isAliasEmail, NEEDS_WORK_BACK, normNeedsWork, statusChange, parseActivity, fmtAge, ticketHistory, STAFF_RECENT_DAYS, STAFF_COLUMNS, activityMoves, staffSummary, staffSummaryKeys, soundAlikes, matchSpokenNames, MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, canHaveChildren, isFinished, rollup, parentsToAdvance, fold, MAX_TOKENS, searchTokens, queryToken, searchTickets, PICK_LIMIT, matchesQuery, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, matchesShow, CAPACITY_HOURS_PER_DAY, releaseReport, AGENT_LABELS, agentDraft, htmlToText, mentionsIn, AC_MAX_ITEMS, AC_MAX_TEXT, newCriterionId, encodeCriteria, decodeCriteria, acCounts, cleanCriteria, diffCriteria, cleanTaskFields, editActivity, CARD_FIELDS, cardOf, AGENT_MAX_TICKETS, AGENT_DESC_MAX, AGENT_BUILT, AGENT_STATUS_LABEL, agentBuilt, AGENT_ID_RE, isAgentId, CROSS_LINK_TYPES, LOCKED_COLUMNS, KANBAN_LOCKS, LOCK_REASON_MAX, dependencyRef, boardOfKey, BOARD_LABEL, dependencyLinks, cleanLockOverride, lockOf, dependencyText, moveRefusal, lockDoc, unlockedText, agentRollup, AGENT_BLOCKED_LABEL, agentBlocked, agentLastFailure, agentRollupRows, AGENT_ROLLUP_DOC, agentRollupSummary, canSendToAgent, cleanAgentSplit, agentTicketDesc, cardPatchOf, hasInlineImages, externaliseInlineImages, dataUriParts, APPROVAL_LABEL_RE, isApprovalTicket, approvalCriteria, approvalPlan, linksInHtml, CLAUDE_NEW_CHAT, requestChangesPrompt, requestChangesUrl, kanbanStanding };
