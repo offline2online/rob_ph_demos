@@ -1221,6 +1221,8 @@ text passed can be moved to approved with `upsert_site_question`.
     (`/<vendor>-alternative/`, `/<vendor>-vs-<vendor>/`, `/best-…/`), so never on a feature or
     industry page. The refusal names the right page. A new question that names one competitor and
     gives no `ownerPath` is proposed on that competitor's page.
+    Salesforce is the exception: it is also a system the platform connects to, so an answer may
+    name it on any page (`integration` in `RIVAL_PAGES`); a question that names it may not.
   - **Status**: a new question is always `proposed`, whatever its source; a change
     moves it forward only (`proposed`, `approved`, `published`), and an approved or
     published question needs `ownerPath`. `source` is set on create and never
