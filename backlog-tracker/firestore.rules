@@ -2193,15 +2193,20 @@ service cloud.firestore {
         allow create: if isEditor() && incoming().author == callerEmail()
           && incoming().html is string && incoming().html.size() <= 200000
           && incoming().text is string && incoming().text.size() <= 20000
+          && !("reactions" in incoming())
           && incoming().at == request.time;
         // Edit your own (and only its text, mentions and edited-at); delete your own, or anyone's as an admin (KB-MOD-3).
         // "Your own" follows the person, not the address (KB-PPL-3): a comment their agent added over MCP is
         // stored under their canonical address, and they may be signed in here with their second one.
-        allow update: if isEditor() && kanbanAuthorIsCaller(resource.data.author)
-          && incoming().diff(resource.data).affectedKeys().hasOnly(["html", "text", "mentions", "editedAt"])
+        // (The cheap check of what changed comes first, so a reaction spends nothing on this rule.)
+        allow update: if incoming().diff(resource.data).affectedKeys().hasOnly(["html", "text", "mentions", "editedAt"])
+          && isEditor() && kanbanAuthorIsCaller(resource.data.author)
           && incoming().html is string && incoming().html.size() <= 200000
           && incoming().text is string && incoming().text.size() <= 20000
           && incoming().editedAt == request.time;
+        // React to anyone's comment, your own included: `reactions` and nothing else, so it is never an edit.
+        allow update: if incoming().diff(resource.data).affectedKeys().hasOnly(["reactions"])
+          && isEditor() && kanbanReactionsOk(incoming(), resource.data);
         allow delete: if isEditor() && (kanbanAuthorIsCaller(resource.data.author) || isAdmin());
       }
       // The agent status roll-up (YXmH8Ps10jL63duvdscx): each linked agent
@@ -2325,6 +2330,42 @@ service cloud.firestore {
       return kanbanNotifiedIs(author)
         || (signedIn() && author is string
             && get(/databases/$(database)/documents/consoleConfig/identity).data.get("personAliases", {}).get(author, "") == callerEmail());
+    }
+    // Reactions on a comment: { like: [address], rocket: [address] }, each person once per kind, under their
+    // canonical address. Written with arrayUnion / arrayRemove, so two people reacting at once are both kept; a
+    // whole list written from an old copy would drop someone else's address, and is refused.
+    // Values used more than once are bound with `let`: a call or an argument is evaluated again at each use, and
+    // a request may take 1,000 expressions (kanban-rules.test.js keeps 150 spare).
+    function kanbanReactionsOk(after, before) {
+      let next = after.get("reactions", {});
+      let prev = before.get("reactions", {});
+      let me = callerEmail();
+      let person = kanbanCallerPerson(me);
+      return next is map && next.keys().hasOnly(["like", "rocket"])
+        && kanbanReactionListOk(next.get("like", []), prev.get("like", []), me, person)
+        && kanbanReactionListOk(next.get("rocket", []), prev.get("rocket", []), me, person);
+    }
+    // One kind: as it was, or with the caller added at the end (unless either of their addresses is there), or
+    // with one address of the caller's taken out.
+    function kanbanReactionListOk(nextList, prevList, me, person) {
+      let next = nextList;
+      let prev = prevList;
+      return next == prev
+        || (next is list && !prev.hasAny([me, person]) && next == prev.concat([person]))
+        || (next is list && next.size() == prev.size() - 1 && kanbanReactionTaken(next, prev, me, person));
+    }
+    function kanbanReactionTaken(next, prev, me, person) {
+      let gone = prev.removeAll(next);
+      return gone.size() == 1 && next == prev.removeAll(gone)
+        && (gone[0] in [me, person] || kanbanAuthorIsCaller(gone[0]));
+    }
+    // The one address a person is stored under (kanban-core.js canonicalEmail): the `aliasOf` claim, else
+    // personAliases, else the address they are signed in with.
+    function kanbanCallerPerson(me) {
+      let claim = request.auth.token.get("aliasOf", "");
+      return claim is string && claim != "" ? claim.lower()
+        : (exists(/databases/$(database)/documents/consoleConfig/identity)
+          ? get(/databases/$(database)/documents/consoleConfig/identity).data.get("personAliases", {}).get(me, me) : me);
     }
     function kanbanNotifiedIs(to) {
       return to == callerEmail()
