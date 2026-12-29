@@ -18,7 +18,6 @@ import { startHarness, until, outDir, SDK_MODULES } from "./harness.mjs";
 import * as stub from "./firebase-stub.mjs";
 import { publicDir } from "./harness.mjs";
 import { retryCase } from "./flaky.mjs";
-import { shardOf } from "../../../kanban-staff-board/test/lib/profiles.mjs";
 
 // 1440 and 1280 desktop, 1180 tablet landscape, 820 tablet portrait, 390 phone.
 const WIDTHS = [1440, 1280, 1180, 820, 390];
@@ -9042,15 +9041,7 @@ function selfChecks() {
 }
 
 // ── Run ────────────────────────────────────────────────────────────────────
-// The cases this process runs. SCENARIO=<part of a name> runs just those;
-// UI_SHARD=i/n runs every n-th scenario-and-width, so CI's parts together run
-// each case once (test/ui-shards.test.js reads them with --list).
-const caseLabel = (s, width) => `${s.name} @${width}px`;
-const wantedCases = () => shardOf(WIDTHS.flatMap((width) => scenarios.map((s) => caseLabel(s, width))), process.env.UI_SHARD)
-  .filter((label) => !process.env.SCENARIO || label.includes(process.env.SCENARIO));
-
 async function main() {
-  if (process.argv.includes("--list")) { console.log(JSON.stringify(wantedCases())); return; }
   let failed = 0;
   for (const [name, err] of selfChecks()) {
     if (err) { failed += 1; console.log(`FAIL  self-check: ${name}\n      ${err.message}`); } else console.log(`PASS  self-check: ${name}`);
@@ -9071,11 +9062,10 @@ async function main() {
     }
 
     fs.mkdirSync(outDir, { recursive: true });
-    const wanted = new Set(wantedCases());
     for (const width of WIDTHS) {
       for (const s of scenarios) {
-        if (!wanted.has(caseLabel(s, width))) continue;
-        const label = caseLabel(s, width);
+        if (process.env.SCENARIO && !s.name.includes(process.env.SCENARIO)) continue; // SCENARIO=<part of a name> runs just those
+        const label = `${s.name} @${width}px`;
         // One attempt: a fresh page, the scenario, and what the page reported.
         const attempt = async () => {
           const o = await harness.open({ seed: s.seed(), width, height: width < 640 ? 800 : 900, ...(s.hash !== undefined ? { hash: s.hash } : {}) });

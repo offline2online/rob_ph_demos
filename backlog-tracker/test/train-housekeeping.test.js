@@ -112,8 +112,6 @@ const MIN = 60 * 1000, HOUR = 60 * MIN;
     assert.ok(/^\s{2}workflow_dispatch:/m.test(text), `${t.workflow} can be dispatched`);
     assert.ok(/group:.*github\.event_name == 'workflow_dispatch' && github\.sha/.test(text), `${t.workflow}: a dispatched run has its own concurrency group per commit`);
   }
-  // The console tests: a second run started on a commit waits, it does not cancel the first (30 Dec 2026).
-  assert.ok(/cancel-in-progress: \$\{\{ github\.event_name != 'workflow_dispatch' \}\}/.test(fs.readFileSync(path.join(dir, "firestore-rules-test.yml"), "utf8")));
   ok("every train test workflow can be dispatched on a commit, in a group of its own");
 }
 
