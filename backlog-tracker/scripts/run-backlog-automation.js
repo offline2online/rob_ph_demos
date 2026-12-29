@@ -2215,7 +2215,10 @@ async function settleWeeklyRun(card, outcome, now, lastClosedAt = 0) {
   // A run that broke or stalled may have saved rows first, so those are counted too.
   if (action === "finish" || weekly.hasStarted(card)) {
     const { questions, checks } = await loadVisibility();
-    result = weekly.runResult({ card, questions, checks, lastClosedAt });
+    // Why an engine asked by the server did not answer (functions/visibility.js → ask_visibility_engine).
+    const asks = {}, runDate = weekly.runDateOf(card);
+    if (runDate) for (const s of weekly.AI_ENGINES) asks[s] = await getDocOrNull(`visibilityEngineAsks/${runDate}_${s}`);
+    result = weekly.runResult({ card, questions, checks, lastClosedAt, asks });
     const final = weekly.finalOutcome(outcome, result);
     action = final.action;
     const after = [
