@@ -373,7 +373,8 @@ three dots.
 - **Switch** a promo to **Active** to let it play, **Inactive** to stop it. The highest Active one is marked **Plays first**.
 - **Change the order** by dragging a card by its handle (the six dots), or with **Move up** and **Move down** under its three dots.
 - **Under the three dots**: Edit, Duplicate, Rename, Move up, Move down and Delete (asks first; it can't be undone).
-- A switch or a new order is saved at once. If it could not be saved, the list goes back and says why.
+- A switch or a new order is saved at once. If it could not be saved, for example with no network, the list goes back
+  and says why. Make the change again once you are connected: it is not saved later by itself.
 
 **Plays first** does not mean it is on your screens now: that needs your **Local promo** segment to be on. Turn it on in Retail
 Admin → **Store Info** → **Store Segments**.

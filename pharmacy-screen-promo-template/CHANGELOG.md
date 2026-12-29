@@ -143,6 +143,9 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Fixed
 
+- **Local promos: a new order or a switch made with no network stayed on the cards**, with **Plays first** on the wrong one, and
+  the next change saved it as well. The cards now go back at once to what is saved, with the message, and a refused
+  change is never part of a later one (`admin/js/own-templates.js`, REQUIREMENTS.md item 52).
 - **`seed --reset` stopped with "Store code VIC-MP-004 is already used by …"** when VIC-MP-004 belonged to a pharmacy
   the seed did not make: Ocean Grove's move to it was refused with a warning, but `--reset` then still tried to give
   it that code. `--reset` now leaves Ocean Grove on its current code, with a warning, as a plain run does, and carries

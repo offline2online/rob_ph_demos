@@ -47,8 +47,10 @@ async function promos(...list) {
 }
 async function open({ token = 'dev-store', viewport = { width: 1024, height: 1000 }, path = '/admin/', touch = false } = {}) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch });
+  let down = false;
   await ctx.route('**/api/admin/**', async (route) => {
     try {
+      if (down) return await route.continue(); // route.fetch() is not the browser's own request: it would get through
       const response = await route.fetch();
       await new Promise((r) => setTimeout(r, LATE));
       await route.fulfill({ response });
@@ -63,7 +65,9 @@ async function open({ token = 'dev-store', viewport = { width: 1024, height: 100
   await page.click('#gateToken button[type=submit]');
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.view === 'store');
   await page.waitForSelector('#owNew:not([disabled])');
-  return { ctx, page, errors, close: async () => { assert.deepEqual(errors, []); await ctx.close(); } };
+  /** The network goes, as far as the browser can tell, or is back. */
+  const offline = async (v) => { down = v; await ctx.setOffline(v); };
+  return { ctx, page, errors, offline, close: async () => { assert.deepEqual(errors, []); await ctx.close(); } };
 }
 const row = (page, name) => page.locator('.ow-card', { has: page.locator(`.tl-name span:text-is("${name}")`) });
 const menu = async (page, name, act) => { await row(page, name).locator('.pf-dots').click(); await row(page, name).locator(`[role=menuitem][data-act=${act}]`).click(); };
@@ -304,11 +308,101 @@ test('the order: dragging, and Move up and Move down, save at once and hold; a r
   await menu(page, 'A', 'up');
   await page.waitForSelector('#owErr:not([hidden])');
   assert.match(await page.textContent('#owErr'), /^The new order was not saved\. /);
+  await row(page, 'B').waitFor({ state: 'detached' }); // it was the order before at once, and is now what was read again
   assert.equal(await order(), 'CA');
+  assert.match(await page.textContent('#owErr'), /^The new order was not saved\. /);
   // It works again from there, and the message goes.
   await menu(page, 'A', 'up');
   await said(page, 'A is now priority 1');
   assert.equal(await page.isHidden('#owErr'), true);
+  await close();
+});
+
+const NO_NETWORK = 'The server could not be reached. Check your connection and try again.';
+const failed = (page, text) => page.waitForFunction((t) => { const e = document.getElementById('owErr'); return !e.hidden && e.textContent === t; }, text);
+
+test('with no network a new order and a switch go back at once, with the message, and are not saved by a later change', async () => {
+  // The store's own page, and head office's editor at the same location.
+  for (const hq of [false, true]) {
+    await promos(['A', true], ['B', true], ['C', true]);
+    const { page, offline, close } = await open(hq ? { token: 'dev-admin', path: '/admin/?store=VIC-MP-004' } : {});
+    if (hq) {
+      await page.goto(`${dev.base}/admin/`); // still signed in
+      await page.click('#tlSet');
+      await page.selectOption('#storeSel', STORE);
+      await page.waitForFunction((id) => window.pharmacyAdmin.state.cur.id === id, STORE);
+      await page.click('#setBtn');
+      await page.waitForSelector('#ownCard .ow-card');
+    }
+    const as = ['1 A Active, Plays first', '2 B Active', '3 C Active'];
+    await offline(true);
+    await menu(page, 'B', 'up');
+    await failed(page, `The new order was not saved. ${NO_NETWORK}`);
+    assert.deepEqual(await rows(page), as);
+    await row(page, 'A').locator('.pr-switch').click();
+    await failed(page, `A was not switched off. ${NO_NETWORK}`);
+    assert.deepEqual(await rows(page), as);
+    assert.equal(await row(page, 'A').locator('.pr-switch').getAttribute('aria-checked'), 'true');
+    // The page is shown again, still with no network: nothing comes back.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    assert.deepEqual(await rows(page), as);
+
+    await offline(false);
+    await menu(page, 'C', 'up');
+    await said(page, 'C is now priority 2');
+    assert.equal(await page.isHidden('#owErr'), true);
+    const now = ['1 A Active, Plays first', '2 C Active', '3 B Active'];
+    assert.deepEqual(await rows(page), now);
+    assert.deepEqual((await saved()).map((t) => [t.name, t.active]), [['A', true], ['C', true], ['B', true]]);
+    if (!hq) {
+      await page.reload();
+      await page.waitForSelector('.ow-card');
+      assert.deepEqual(await rows(page), now);
+    }
+    await close();
+  }
+});
+
+test('several changes in a row: only the one that could not be saved goes back, whichever it was', async () => {
+  const run = async (lost, act, want, error) => {
+    await promos(['A', true], ['B', true], ['C', true]);
+    const { page, close } = await open();
+    let n = 0, go;
+    const all = new Promise((r) => { go = r; }); // nothing is answered until every change is made
+    // Reads fail as well, so what the cards go back to is the page's own.
+    await page.route(/\/(templates|template-order|state)$/, async (r) => { const lose = r.request().method() === 'GET' || ++n === lost; await all; return lose ? r.abort() : r.fallback(); });
+    await act(page);
+    go();
+    await failed(page, `${error} ${NO_NETWORK}`);
+    for (let i = 0; i < 100 && n < 3; i++) await page.waitForTimeout(20);
+    await page.waitForTimeout(LATE * 2);
+    assert.equal(n, 3, 'each was sent');
+    assert.deepEqual(await rows(page), want);
+    assert.deepEqual((await saved()).map((t, i) => `${i + 1} ${t.name} ${t.active ? 'Active' : 'Inactive'}`), want.map((w) => w.replace(', Plays first', '')));
+    assert.equal(await page.textContent('#owErr'), `${error} ${NO_NETWORK}`, 'the message stays when the ones after it are saved');
+    await close();
+  };
+  const act = async (page) => {
+    await menu(page, 'C', 'up'); // A C B
+    await row(page, 'A').locator('.pr-switch').click();
+    await menu(page, 'B', 'up'); // to priority 2: A B C again
+  };
+  await run(1, act, ['1 A Inactive', '2 B Active, Plays first', '3 C Active'], 'The new order was not saved.');
+  await run(2, act, ['1 A Active, Plays first', '2 B Active', '3 C Active'], 'A was not switched off.');
+  await run(3, act, ['1 A Inactive', '2 C Active, Plays first', '3 B Active'], 'The new order was not saved.');
+});
+
+test('saved, but the answer was lost with the network: the cards show it once the network is back', async () => {
+  await promos(['A', true], ['B', true]);
+  const { page, offline, close } = await open();
+  await page.route('**/state', async (r) => { await r.fetch(); await offline(true); await r.abort(); });
+  await row(page, 'A').locator('.pr-switch').click();
+  await failed(page, `A was not switched off. ${NO_NETWORK}`);
+  assert.deepEqual(await rows(page), ['1 A Active, Plays first', '2 B Active']);
+  assert.deepEqual((await saved()).map((t) => t.active), [false, true]);
+  await offline(false);
+  await page.waitForFunction(() => document.querySelector('.ow-card .pr-switch').getAttribute('aria-checked') === 'false');
+  assert.deepEqual(await rows(page), ['1 A Inactive', '2 B Active, Plays first']);
   await close();
 });
 

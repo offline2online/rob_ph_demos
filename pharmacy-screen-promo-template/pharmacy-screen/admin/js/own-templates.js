@@ -14,8 +14,9 @@
 // plays again from the start), 'open' when the form opened or closed.
 // The layouts, their text blocks and limits come from the server with the list, which decides what may be saved.
 //
-// A switch or a new order shows at once and is saved in turn, one write after another. When the server refuses one, the
-// list is read again, so it shows what is saved, with a message.
+// A switch or a new order shows at once and is saved in turn, one write after another. When one is not saved (the server
+// refused it, or could not be reached) it is taken off the list at once, with a message, and the list is read again, as
+// soon as it can be: the answer may have been lost after the server saved it.
 
 import { esc } from '../../js/tokens.js';
 import { saleFooter, saleDatePassed, saleValue, cleanYmd, SALE_MAX_BRANDS, SALE_MAX_BRAND_LENGTH } from '../../js/render.js';
@@ -41,7 +42,7 @@ function withEffects(design) {
 }
 
 export function createOwnTemplates({ card, form, page, api, info, services, store, onChange }) {
-  const L = { key: '', data: null, error: '', first: null }; // data: the server's list, with changes still being saved in it; first: its first read
+  const L = { key: '', data: null, error: '', first: null }; // data: the server's list as last known to be saved, and `pending`, the changes on their way to it; first: its first read
   let seq = 0;
   let E = null; // the form: {pharmacyId, id, version, active, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
   const $ = (id) => document.getElementById(id);
@@ -77,7 +78,8 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
 
   // ── the list ─────────────────────────────────────────────────────────
   const menus = createMenus($('owList'));
-  const shown = () => (L.data ? L.data.templates : []);
+  /** The promos as the cards show them: what is saved, with the changes still being saved made to it. */
+  const shown = () => (L.data ? L.data.pending.reduce((list, apply) => apply(list), L.data.templates) : []);
   let html = '', drag = null; // drag: the card being moved, {id, card, x, y (on the page), px, py (in the frame), to}
   function promoHtml(t, i, list, first, full) {
     return cardHtml({ id: t.id, at: `ow-${t.id}`, name: t.name, cls: 'ow-card',
@@ -135,53 +137,60 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
   }
   /** Read the list. An answer that something changed after, here or by opening another location, is dropped. */
   async function read(key, message = '') {
-    const n = ++seq;
+    const n = ++seq, late = () => n !== seq || (!!L.data && L.data.pending.length > 0);
     try {
       const d = await api.listOwnTemplates(key);
-      if (n !== seq || writing) return;
-      L.data = d; L.error = message;
+      if (late()) return;
+      L.data = { ...d, pending: [] }; L.error = message;
     } catch (e) {
-      if (n !== seq || writing) return;
+      if (late()) return;
       L.error = message || e.message;
     }
     draw();
   }
 
   // ── the switch and the order ─────────────────────────────────────────
-  let chain = Promise.resolve(), writing = 0, refused = '';
-  /** Show a change at once and save it after the ones before it. failed: what to say when the server refuses it. */
-  function change(run, failed, done) {
-    const key = L.key;
+  let chain = Promise.resolve();
+  /**
+   * Show a change at once and save it after the ones before it. apply(list): the list with the change made, and nothing
+   * else, so one that is not saved leaves nothing behind in the ones after it. run(key, list): save it, `list` being what
+   * is saved with this change made. failed: what to say when it is not saved.
+   */
+  function change(apply, run, failed, done) {
+    const key = L.key, d = L.data; // another location may be open when its turn comes
     seq++; // a read under way is older than this
     L.error = '';
-    writing++;
+    d.pending.push(apply);
     draw();
     chain = chain.then(async () => {
       let message = '';
-      try { await run(key); } catch (e) { message = `${failed} ${e.message || ''}`.trim(); }
-      writing--;
-      if (!here(key)) { refused = ''; return; }
-      if (message) refused = message; else announce(done);
-      if (writing || !refused) return;
-      const why = refused;
-      refused = '';
-      await read(key, why); // back to what is saved
+      try {
+        await run(key, apply(d.templates));
+        d.templates = apply(d.templates);
+      } catch (e) { message = `${failed} ${e.message || ''}`.trim(); }
+      d.pending.shift(); // changes are saved in turn: it is the first
+      if (!here(key)) return;
+      if (message) { d.unsure = true; L.error = message; draw(); } else announce(done);
+      if (!d.pending.length && (d.unsure || d !== L.data)) await read(key, L.error);
     });
   }
+  // unsure: something was not saved and the list has not been read since. With no network that read failed too.
+  addEventListener('online', () => { if (L.data && L.data.unsure && here(L.key)) read(L.key, L.error); });
   function announce(message) { $('owLive').textContent = ''; setTimeout(() => { $('owLive').textContent = message; }, 30); }
   function setState(t, active) {
-    L.data.templates = shown().map((x) => (x === t ? { ...t, active } : x));
-    change((key) => api.setOwnTemplateState(key, t.id, active), `${t.name} was not switched ${active ? 'on' : 'off'}.`, `${t.name} is ${active ? 'Active' : 'Inactive'}.`);
+    change((list) => list.map((x) => (x.id === t.id ? { ...x, active } : x)), (key) => api.setOwnTemplateState(key, t.id, active), `${t.name} was not switched ${active ? 'on' : 'off'}.`, `${t.name} is ${active ? 'Active' : 'Inactive'}.`);
   }
   /** Put a promo at place `to` (0 is the highest priority). */
   function move(id, to) {
-    const list = [...shown()], at = list.findIndex((x) => x.id === id);
-    if (at < 0 || to < 0 || to >= list.length || to === at) return;
-    const [t] = list.splice(at, 1);
-    list.splice(to, 0, t);
-    L.data.templates = list;
+    const now = shown(), at = now.findIndex((x) => x.id === id), t = now[at];
+    if (at < 0 || to < 0 || to >= now.length || to === at) return;
+    const place = (list) => {
+      const one = list.find((x) => x.id === id), rest = list.filter((x) => x !== one);
+      if (one) rest.splice(to, 0, one);
+      return rest;
+    };
     // The order as it is when its turn comes: a copy made meanwhile is in it.
-    change((key) => api.orderOwnTemplates(key, shown().map((x) => x.id)), 'The new order was not saved.', `${t.name} is now priority ${to + 1}.`);
+    change(place, (key, list) => api.orderOwnTemplates(key, list.map((x) => x.id)), 'The new order was not saved.', `${t.name} is now priority ${to + 1}.`);
   }
   // Dragging, by the handle: across and down the grid. Near the top or bottom edge the page scrolls, as cards are tall.
   const EDGE = 70;
