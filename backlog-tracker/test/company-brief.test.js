@@ -59,6 +59,15 @@ const viaPage = (k, email, { method = "GET", query = {} } = {}) => served(k, asy
   return { status: res.statusCode, body: res.body };
 });
 
+test("a ticket that waits for a Staff Kanban ticket is not said to be waiting for Ready for Dev, until that one is Completed", async () => {
+  const old = { statusEnteredAt: at(FIVE - 30 * HOUR), createdByEmail: OWNER };
+  const waits = (taskStatus) => cb.buildBrief({ ownerEmail: OWNER, projects: [{ id: "alpha", name: "Alpha" }], tasks: [{ key: "PH-5", title: "Setup", status: taskStatus, project: "alpha" }],
+    items: [{ id: "a", projectId: "alpha", title: "A", status: "backlog", dependsOnItemIds: ["PH-5"], ...old }, { id: "b", projectId: "alpha", title: "B", status: "backlog", dependsOnItemIds: ["shipped"], ...old }] },
+  { day: "2026-12-30", from: FIVE - DAY, to: FIVE }).rows.filter((r) => r.k === "ticketWait").map((r) => r.id).sort();
+  assert.deepStrictEqual(waits("in-progress"), ["b"]);
+  assert.deepStrictEqual(waits("done"), ["a", "b"]);
+});
+
 test("step 1: written once, at or after 5:00am Sydney, by itself, with its real time", async () => {
   const k = board();
   k.shipped("a1", "alpha");

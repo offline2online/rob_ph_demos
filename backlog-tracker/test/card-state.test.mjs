@@ -95,6 +95,27 @@ for (const [name, m] of [["esm", esm], ["cjs", cjs]]) {
   });
 }
 
+for (const [name, m] of [["esm", esm], ["cjs", cjs]]) {
+  test(`${name}: a ticket that waits for one this reader does not hold is never "Not sent to build"`, () => {
+    const at = (ids, more = {}) => ({ id: "i", projectId: "p1", title: "T", status: "backlog", statusEnteredAt: iso(30 * H), dependsOnItemIds: ids, ...more });
+    const listed = (item, opts) => m.needsAttention([item], [PROJECTS.idle], NOW, opts).map((e) => e.state);
+    for (const id of ["elsewhere", "PH-12"]) {
+      const s = m.cardState(at([id]), PROJECTS.idle, NOW, { itemsById: {} });
+      assert.deepStrictEqual([s.state, s.line, s.waitingOn, s.warn], ["after-dependency", "Builds after another ticket", "another ticket", false], id);
+      assert.deepStrictEqual(listed(at([id])), [], id);
+      assert.deepStrictEqual(listed(at([id]), { dependencies: { [id]: { status: "backlog", title: "Ahead" } } }), [], id);
+      assert.strictEqual(m.cardState(at([id]), PROJECTS.idle, NOW, { itemsById: {}, dependencies: { [id]: { status: "backlog", title: "Ahead" } } }).line, "Builds after Ahead");
+      for (const d of [{ status: "published-live" }, null]) assert.deepStrictEqual(listed(at([id]), { dependencies: { [id]: d } }), ["not-sent"], "landed, or gone");
+    }
+    // Nor does a held docs drift ticket say it starts by itself, nor one with a place in the queue that it was not sent.
+    assert.strictEqual(m.cardState(at(["x"], { buildAfterTrain: true, pipelineFiled: { step: "docs-drift" } }), PROJECTS.idle, NOW, { itemsById: {} }).state, "after-dependency");
+    assert.strictEqual(m.cardState(at(["x"], { queuedAfter: { itemId: "z", title: "Z", crossProject: true } }), PROJECTS.idle, NOW, { itemsById: {} }).state, "queued");
+    // Asked with no tickets at all (flow-metrics.js): the ticket's own state only.
+    assert.strictEqual(m.cardState(at(["x"]), null, NOW).state, "backlog");
+    assert.deepStrictEqual(listed(at([])), ["not-sent"]);
+  });
+}
+
 test("a card from before statusEnteredAt, buildSession or testRound still gets a line (falls back to updatedAt)", () => {
   const s = esm.cardState({ status: "ready-for-testing", updatedAt: iso(3 * H) }, null, NOW);
   assert.strictEqual(s.line, "Ready to test · 3 h");
@@ -197,7 +218,7 @@ test("waitingOn names who the card waits for", () => {
 
 test("the thresholds table drives the warning state", () => {
   const T = esm.AGE_THRESHOLDS;
-  assert.deepStrictEqual(Object.keys(T).sort(), ["backlog-blocked", "building", "ready-for-testing", "ready-to-publish"]);
+  assert.deepStrictEqual(Object.keys(T).sort(), ["backlog-blocked", "building", "not-sent", "ready-for-testing", "ready-to-publish"]);
   const warn = (status, ms, flags = {}) => esm.cardState({ status, statusEnteredAt: iso(ms), ...flags }, PROJECTS.idle, NOW, { itemsById: {} }).warn;
   assert.strictEqual(warn("ready-for-testing", T["ready-for-testing"] - 60000), false);
   assert.strictEqual(warn("ready-for-testing", T["ready-for-testing"]), true);
@@ -207,7 +228,8 @@ test("the thresholds table drives the warning state", () => {
   assert.strictEqual(warn("backlog", 0, { blocked: { reason: "needs-decision", setAt: iso(H) } }), false);
   assert.strictEqual(warn("backlog", 0, FLAGS.buildingLong), true, "a build running past 2 h");
   assert.strictEqual(warn("backlog", 0, FLAGS.buildingBeat), false);
-  assert.strictEqual(warn("backlog", 100 * H), false, "an unstarted Backlog card never warns");
+  assert.strictEqual(warn("backlog", T["not-sent"] - 60000), false);
+  assert.strictEqual(warn("backlog", T["not-sent"]), true, "nobody has sent it for a day (test/pipeline-filed.test.js)");
 });
 
 test("ageLabel: quiet ages", () => {
@@ -370,7 +392,7 @@ test("needsAttention lists a stale Ready for Testing card, a blocked card and a 
   const items = [
     { id: "stale", projectId: "p1", title: "Stale", status: "ready-for-testing", deployCommit: "c1", statusEnteredAt: iso(30 * H), createdByEmail: "owner@example.com" },
     { id: "blocked", projectId: "p1", title: "Blocked", status: "backlog", blocked: { reason: "needs-decision", setAt: iso(10 * H) }, createdByEmail: "someone@ph.example" },
-    { id: "quiet", projectId: "p1", title: "Quiet", status: "backlog", statusEnteredAt: iso(100 * H) },
+    { id: "quiet", projectId: "p1", title: "Quiet", status: "backlog", statusEnteredAt: iso(20 * H) },
     { id: "live", projectId: "p1", title: "Live", status: "published-live", deployConclusion: "success" },
   ];
   const list = esm.needsAttention(items, projects, NOW);

@@ -1605,6 +1605,8 @@ async function rpc(token, method, params, id = 1) {
     const H = 3600 * 1000;
     items.set("ph-stale", { projectId: "proj1", title: "Stale test", status: "ready-for-testing", deployCommit: "c1", statusEnteredAt: new Date(Date.now() - 30 * H).toISOString(), type: "feature" });
     items.set("ph-asked", { projectId: "proj1", title: "Asked", status: "backlog", blocked: { reason: "needs-decision", note: "A or B", setAt: new Date(Date.now() - 2 * H).toISOString() }, type: "feature" });
+    items.set("ph-unsent", { projectId: "proj1", title: "Unsent", status: "backlog", statusEnteredAt: new Date(Date.now() - 25 * H).toISOString(), type: "feature" });
+    items.set("ph-new", { projectId: "proj1", title: "New", status: "backlog", statusEnteredAt: new Date(Date.now() - 23 * H).toISOString(), type: "feature" });
     const VIEWER4 = "healthviewer@ph.example";
     const idToken = signIn(VIEWER4);
     addConsoleUser(VIEWER4, { role: "viewer" });
@@ -1627,7 +1629,28 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(stale.ageHours >= 29.9);
     const asked = out.needsAttention.find((e) => e.id === "ph-asked");
     assert.strictEqual(asked.waitingOn, "decision");
+    const unsent = out.needsAttention.find((e) => e.id === "ph-unsent");
+    assert.deepStrictEqual([unsent.line, unsent.waitingOn, unsent.nextAction, unsent.overdue], ["Not sent to build · 25 h · Next: Ready for Dev", "decision", "build", true]);
+    assert.ok(!out.needsAttention.some((e) => e.id === "ph-new"), "not before a day has passed");
     assert.ok(out.needsAttention.indexOf(stale) < out.needsAttention.indexOf(asked), "oldest first");
+    // One that waits for a ticket outside the list is held, not unsent, until that one has landed.
+    const old = (dependsOnItemIds) => ({ projectId: "proj1", title: "Waits", status: "backlog", statusEnteredAt: new Date(Date.now() - 30 * H).toISOString(), type: "feature", boardOwnerEmail: VIEWER4, dependsOnItemIds });
+    const tasks = env.store.col("kanbanTasks"), KEY = "PH-9071";
+    items.set("ph-away", { projectId: "otherproj", title: "Somebody else's", status: "backlog", type: "feature" });
+    tasks.set(KEY, { key: KEY, title: "A setup step", status: "in-progress" });
+    items.set("ph-waits", old(["ph-away"]));
+    items.set("ph-waits-staff", old([KEY.toLowerCase()]));
+    items.set("ph-waits-gone", old(["ph-deleted"]));
+    const waiting = async (args) => JSON.parse((await rpc(tok.body.access_token, "tools/call", { name: "get_pipeline_health", arguments: args })).body.result.content[0].text).needsAttention.filter((e) => /^ph-waits/.test(e.id)).map((e) => [e.id, e.nextAction]).sort();
+    const lineOf = async (id) => JSON.parse((await rpc(tok.body.access_token, "tools/call", { name: "list_backlog_items", arguments: { projectId: "proj1", status: "backlog", limit: 50 } })).body.result.content[0].text).items.find((i) => i.id === id).stateLine;
+    for (const args of [{ projectId: "proj1" }, {}]) assert.deepStrictEqual(await waiting(args), [["ph-waits-gone", "build"]], JSON.stringify(args));
+    assert.deepStrictEqual([await lineOf("ph-waits"), await lineOf("ph-waits-staff")], ["Builds after another ticket", `Builds after ${KEY} A setup step`], "no title of a ticket this caller may not see");
+    items.get("ph-away").status = "archived";
+    tasks.get(KEY).status = "done";
+    for (const args of [{ projectId: "proj1" }, {}]) assert.deepStrictEqual(await waiting(args), ["ph-waits", "ph-waits-gone", "ph-waits-staff"].map((id) => [id, "build"]), "landed");
+    assert.match(await lineOf("ph-waits"), /^Not sent to build/);
+    for (const id of ["ph-away", "ph-waits", "ph-waits-staff", "ph-waits-gone"]) items.delete(id);
+    tasks.delete(KEY);
     assert.ok(Array.isArray(out.trains));
     assert.strictEqual(out.thresholdsHours["ready-for-testing"], 24);
     assert.strictEqual(snapshot(), before, "it changes nothing");

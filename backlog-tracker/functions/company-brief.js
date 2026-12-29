@@ -24,6 +24,7 @@ const membership = require("./project-membership");
 const kanban = require("./kanban-core");
 const leads = require("./leads-core");
 const time = require("./schedule-time");
+const buildOrder = require("./build-order");
 
 const COLLECTION = "companyBriefs";
 const STATUS = "companyBrief";                 // its document in systemStatus
@@ -90,6 +91,18 @@ function outcomeOf(i, { from, to, lastOk = 0, carried = false }) {
   return list(i.notes).some((n) => saidByPerson(n) && inWin(n.at)) ? "discussed" : null;
 }
 
+// The tickets waited for that are not in `items` (card-state.js, ctx.dependencies): every open
+// agent ticket is there (readTickets), so one that is missing has shipped or is gone.
+function dependenciesOf(items, itemsById, tasks) {
+  const out = {};
+  for (const id of items.flatMap((i) => list(i.dependsOnItemIds))) {
+    if (itemsById[id]) continue;
+    const key = String(id).trim().toUpperCase();
+    out[id] = buildOrder.isKanbanKey(id) ? buildOrder.kanbanDependency(key, tasks.find((t) => t && t.key === key)) : null;
+  }
+  return out;
+}
+
 // ── Everything read → the rows a brief keeps ─────────────────────────────
 // data: { items, projects, members, tasks, settings, releases, leads, concepts, starts, ownerEmail }
 // Each row's `k` says what it is and, with p (project), id and c (concept), who may see it (rowFilter).
@@ -113,15 +126,16 @@ function buildBrief(data, { day, from, to, carry = [] }) {
 
   // Being built now, by whose agents.
   const itemsById = Object.fromEntries(items.map((i) => [i.id, i]));
+  const dependencies = dependenciesOf(items, itemsById, list(data.tasks));
   for (const i of items) {
     if ((i.status || "backlog") !== "backlog") continue;
-    if (cardState(i, projectOf.get(i.projectId), to, { itemsById }).waitingOn !== "automation") continue;
+    if (cardState(i, projectOf.get(i.projectId), to, { itemsById, dependencies }).waitingOn !== "automation") continue;
     rows.push({ k: "agent", id: i.id, p: i.projectId || "", t: clip(i.title, 90), w: person(i.ownerEmail) || person(i.boardOwnerEmail) || person(i.createdByEmail) });
   }
 
   // Waiting on a person or stuck: Needs attention's own rules, asked as the account owner.
   const viewer = { email: owner, canApprove: true };
-  const attention = [...needsAttention(items, projects, to), ...startAttention(data.starts, to)];
+  const attention = [...needsAttention(items, projects, to, { dependencies }), ...startAttention(data.starts, to)];
   for (const e of attention) {
     const item = e.kind === "ticket" ? itemsById[e.id] || {} : {};
     const routed = person(e.waitingOn === "tester" ? e.routedApproverEmail : e.waitingOn === "approver" ? e.routedDeployOwnerEmail : "");

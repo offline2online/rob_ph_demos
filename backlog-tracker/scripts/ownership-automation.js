@@ -77,7 +77,7 @@ function createOwnershipSteps(io) {
       await io.patchItem(item.id, { ...done, notes, ownershipStray: record });
       return { action: "refiled", parts };
     }
-    const notes = await io.appendNote(item, ownership.strayNote(parts));
+    const notes = await io.appendNote(item, ownership.strayNote(parts, parts.every((p) => p.fields.buildAfterTrain === true)));
     await io.patchItem(item.id, {
       ...done, notes, ownershipStray: record,
       desc: ownership.withDependencyLines(item.desc, parts),

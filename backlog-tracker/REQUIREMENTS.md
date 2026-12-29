@@ -312,6 +312,7 @@ copy `public/js/release-groups.js`).
   stages?: [{ stage: string, at: ISO string, model?: string, estimated?: true }], // 27 Dec 2026 (ZLGjnoYj8TVAQkIzn6Qz) — when the ticket entered each stage, oldest first, at most 60; `model` is the one a build was started on, `estimated` an entry read from an older ticket's history. Written by onBacklogItemStage only. See "Ticket flow"
   stepResults?: { attemptId: string, steps: [{ step: number, result: "passed" | "failed" | "not-run", evidence?: string, reason?: string }] } | null, // 28 Dec 2026 (AgNn0g84LnDjT35oudKF) — what the build found when it ran each numbered Test step, handed over with the patch and kept after it lands; `attemptId` is the build attempt it belongs to. See "Test steps a build proves". Pipeline only
   buildAfterTrain?: boolean,           // 26 Oct 2026 — a build that came due while this project's release was closing (trainLocked); the automation starts it on the first run after the train merges and clears it (sweepDeferredBuilds). Set by the automation or by the board's Answer
+  pipelineFiled?: { step: "docs-drift", projectId: string, itemIds: string[], at: timestamp }, // 30 Dec 2026 (wSpsblVYLWNhu3sriEiS) — the Deploy session of projectId filed this ticket for itself, because itemIds changed what a document says; with buildAfterTrain it starts by itself after that release. Carried to its slices and parts. Pipeline only. See "Tickets the pipeline files start by themselves"
   //   15 Nov 2026 (wPoSOXfp8Em06Vzp3Cz7): also set with patchReady when a BUILT patch became ready on a closing train — the patch is held on the card ("Built — joins the next release") and processApplyPatch lands it after the merge.
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
   foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns; since 26 Dec 2026 tests only, anything else is stopped before it lands (see "Code ownership"). Automation-only.
@@ -952,6 +953,42 @@ which already kept `pickRedCulprit` from blaming the card. On 26 Oct 2026
 four Retail Media cards read "failed" under a green head, and approving them
 asked for the tests to be acknowledged.
 
+### Tickets the pipeline files start by themselves (wSpsblVYLWNhu3sriEiS, 30 Dec 2026)
+
+On 29 Dec 2026 the Deploy session filed three docs drift tickets. No step starts such a
+ticket and nothing said it was waiting, so they sat in Backlog for up to 11 hours.
+
+- **The mark.** The Deploy session writes `pipelineFiled` with `buildAfterTrain` on a docs drift
+  ticket (ROUTINE_INSTRUCTIONS.md, step 3c). `sweepDeferredBuilds` asks for its build, once, on
+  the first run after the release it was filed from is no longer closing: merged, or refused or
+  failed and then unlocked. Until then it keeps its hold, however long that takes, also when
+  something could not be read. The card says "Starts by itself when the release it came from has
+  merged".
+- **Every slice and part the same.** Intake (`functions/ownership.js`) gives both fields to each
+  slice, and to a part it moves to another project, which also waits for the filing release. So
+  does a part split off a build.
+- **Another rule goes first** (`hasOwnRule` in `functions/pipeline-filed.js`): an open question
+  holds it until it is answered; a scheduled time, auto-build off or an owner (an agent ticket)
+  takes the hold off; a ticket it depends on holds it until that one has landed.
+- **No loop.** A release whose documents match files nothing. If every ticket that caused a drift
+  ticket was itself a docs drift ticket, the new one is not started; it gets one comment and,
+  after a day, is under Needs attention.
+- **One nobody marked** is found on each run (`adoptFields`) and started the same way: filed by
+  the automation account (no `createdByEmail`), type bug, titled "Docs drift: …" or saying "Docs
+  drift found by the Deploy session" or "found by the docs check of the deploy", never sent, not
+  flagged, and with no person's comment.
+- **One that needs a person's decision** is filed with a flag (`blocked`, reason `needs-decision`)
+  and without the marks. The flag is what keeps it from being found and started: the card shows
+  Answer.
+- **Started by a person meanwhile.** A held ticket (any `buildAfterTrain`) whose build session is
+  at work, or that has its place in the build queue, loses the hold, so that a running build is
+  never asked for again (`deferredBuildOutcome`). A flag cleared while the session ran and the
+  release was closing keeps the hold until that session ends.
+- After a refused deploy the ticket can build while the ticket that caused it is back in Backlog.
+  Its session checks the documents against the code as it is then.
+- Testing, approval and Deploy to Main stay with a person. Any other unsent ticket: "Needs
+  attention". Test: `test/pipeline-filed.test.js`.
+
 ### Late arrivals (wPoSOXfp8Em06Vzp3Cz7, 15 Nov 2026)
 
 On 14 Nov 2026 Backlog Tracker's train was locked at 23:34, its version bump
@@ -1042,7 +1079,8 @@ a code problem", about 5 hours). Now:
   shows the age beside the type badge ("2 h", "3 d"), in the warning colour
   past its column's threshold. The thresholds are one exported table,
   `AGE_THRESHOLDS` in `public/js/card-state.js`: Backlog blocked on a
-  person 24 h, building 2 h, Ready for Testing 24 h, Approved 12 h.
+  person 24 h, building 2 h, Ready for Testing 24 h, Approved 12 h, not sent
+  to build 24 h.
 - **One status line per card.** `cardState(item, project, now, ctx)` in
   `public/js/card-state.js` (plain ESM; `functions/card-state.js` is its
   generated CommonJS copy, `scripts/gen-card-state-cjs.sh`, and a test fails
@@ -1088,6 +1126,22 @@ Main, only when the header offers it, otherwise it scrolls to the project. **Wai
 a tester or approver. `needsAttention()` and `waitingOnMe()` in
 `card-state.js`; the same list is `get_pipeline_health` over MCP, which also
 returns the last 7 days' rework by cause.
+
+It also lists a Backlog ticket **nobody has sent to build for 24 hours** (30 Dec 2026, ticket
+wSpsblVYLWNhu3sriEiS): "Not sent to build · 25 h · Next: Ready for Dev", waiting on a person;
+the card says the same. Its button sends that ticket alone, through the project's own Ready for
+Dev. It is never started by itself: a person may have parked it. Not listed: a ticket that is held
+(flagged, waiting for another ticket or a release), has a scheduled time, was asked for or built
+since it entered Backlog, or whose project is Finalised or archived. A place in the queue that
+intake gave a ticket nobody has sent does not count as held. "Waiting on me" shows it to whoever
+filed it and to admins. Rule: `unsentSince` in `card-state.js`.
+
+**A ticket it waits for that the reader does not hold is not taken as landed**: another project's
+ticket when one project is asked for, a Staff Kanban one, or one a member may not see. Whoever
+calls `cardState` or `needsAttention` passes what it knows of those as `dependencies` (`{status,
+title}`, or null for one that is gone): `get_pipeline_health`, `list_backlog_items` and the daily brief
+read them, the board takes a Staff Kanban ticket's own card, and an admin's board holds every open ticket.
+With no answer the card says "Builds after another ticket" and is not listed as not sent.
 
 It also lists each focus group whose gap to its leader **widened** in the last 7 days of
 search and AI visibility checks against the 7 days before, with both gaps and the questions
@@ -1369,6 +1423,8 @@ complex ticket is cut into slices that build at the same time. The target: under
   the same time), the ticket is left as it is, with a comment: "Kept as one ticket: every item
   changes …" (`ownershipCheck.whole`). Name the files in the items and save, and it is looked
   at again.
+- **Slices of a ticket the pipeline filed start by themselves**: "Tickets the pipeline files start
+  by themselves".
 - **Sending one sends the group** (`withUnsentSlices`): a click, `send_to_build` or a scheduled
   start on any slice takes the others nobody has sent yet with it. A rebuild takes none. Every
   slice keeps the ticket's start time and its auto-build setting. A scheduled start never takes a

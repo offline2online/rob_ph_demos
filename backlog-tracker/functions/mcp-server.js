@@ -1944,9 +1944,9 @@ function matchTicketText(d, needle, fields) {
 
 // The card's status line (card-state.js, shared with the board): state,
 // waitingOn and how long it has waited, in hours.
-function itemStateFields(id, d, project, itemsById, now = Date.now()) {
+function itemStateFields(id, d, project, itemsById, dependencies = {}, now = Date.now()) {
   const projectItems = [...itemsById.values()].filter((x) => x && x.projectId === d.projectId);
-  const st = cardState.cardState({ id, ...d }, project || { id: d.projectId }, now, { itemsById: Object.fromEntries(itemsById), projectItems });
+  const st = cardState.cardState({ id, ...d }, project || { id: d.projectId }, now, { itemsById: Object.fromEntries(itemsById), dependencies, projectItems });
   return { state: st.state, stateLine: st.line, waitingOn: st.waitingOn, ageHours: Math.round((st.ageMs / 3600000) * 10) / 10, overdue: st.warn };
 }
 
@@ -2113,6 +2113,15 @@ async function dependencyRefsFor(ids, known = new Map()) {
     const r = kanbanCore.dependencyRef("agent", id, d);
     return { id, board: "agent", title: d.title || "", status, statusLabel: STATUS_LABELS[status] || status, column: STATUS_LABELS[status] || status, delivered: r.delivered, satisfied: status !== "backlog" };
   });
+}
+
+// The same tickets as a card's status line needs them (card-state.js, ctx.dependencies):
+// {id: {status, title}}, "backlog" while the build hold waits for it. No title for an agent
+// ticket this caller may not see.
+function dependencyStates(ids, refs, known, session) {
+  const asked = (Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string" && x); // as dependencyRefsFor reads them; a key may be stored in lower case
+  const titled = (r) => (r.board === "kanban" ? `${r.id} ${r.title || ""}`.trim() : known.get(r.id) && membership.canSeeTicket(known.get(r.id), session) ? r.title : "");
+  return Object.fromEntries((refs || []).map((r, n) => [asked[n], { status: r.satisfied ? "published-live" : "backlog", title: titled(r) }]));
 }
 
 // Validate a hand-set dependency list: ids that exist (ticket ids, or PH keys
@@ -3115,7 +3124,7 @@ const TOOLS = [
         nextCursor: from + limit < rows.length && last ? encodeListCursor(last.key, last.id) : null,
         items: page.map((r) => {
           const item = itemSummary(r.id, r.d, projects);
-          Object.assign(item, itemStateFields(r.id, r.d, projects.get(r.d.projectId), stateItems));
+          Object.assign(item, itemStateFields(r.id, r.d, projects.get(r.d.projectId), stateItems, dependencyStates(r.d.dependsOnItemIds, depRefs.get(r.id), readById, session)));
           if (depRefs.has(r.id)) item.dependsOn = depRefs.get(r.id);
           if (r.hit) { item.matchedIn = r.hit.matchedIn; item.snippet = r.hit.snippet; }
           return item;
@@ -3172,7 +3181,12 @@ const TOOLS = [
       // Sessions that cannot start, one entry per Routine: an admin sees every Routine's, a member their own.
       const starts = await db().collection("systemStatus").doc("routineStarts").get();
       gaps = gaps.concat(cardState.startAttention(starts.exists ? starts.data() : null, now, { seeAll, email: (session && session.email) || "", projectId: a.projectId || null }));
-      const needsAttention = [...cardState.needsAttention(items, projectList, now), ...gaps].sort((x, y) => y.ageMs - x.ageMs).map((e) => ({
+      // What a Backlog ticket waits for outside this list: another project's ticket, a Staff Kanban
+      // one, one that has shipped and been archived, or one this caller may not see.
+      const away = [...new Set(items.filter((i) => i.status === "backlog").flatMap((i) => (Array.isArray(i.dependsOnItemIds) ? i.dependsOnItemIds : [])))].filter((id) => !itemsById[id]);
+      const read = new Map();
+      const dependencies = dependencyStates(away, await dependencyRefsFor(away, read), read, session);
+      const needsAttention = [...cardState.needsAttention(items, projectList, now, { dependencies }), ...gaps].sort((x, y) => y.ageMs - x.ageMs).map((e) => ({
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,
         waitingOn: e.waitingOn, since: e.since, ageHours: hours(e.ageMs), overdue: e.warn, nextAction: e.action,
       }));

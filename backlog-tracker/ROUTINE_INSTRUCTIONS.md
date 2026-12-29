@@ -1904,7 +1904,20 @@ own `readyToDeploy` is information, not permission.
    title `Docs drift: <document> — <gap>`, `desc` with a filled
    `## Outcome` naming the document, the diff lines and the ticket ids that
    caused it). First list the project's open tickets and skip a gap one
-   already covers. **Never edit a document, `status` or any train field**:
+   already covers. **In the same write set** (30 Dec 2026)
+   `pipelineFiled: {step: "docs-drift", projectId: <this projectId>, itemIds:
+   [<the ids of the tickets that caused it>], at: <now, as a timestamp>}` and
+   `buildAfterTrain: true`. Its build then starts by itself, with no click, once
+   this release has merged, or when a refused one unlocks; so does every slice or
+   part intake cuts from it. Leave `releaseFix` off (that is step 2e's).
+   **A gap that needs a person's decision** (which of two documents is right) is
+   flagged in the same write instead: `blocked: {reason: "needs-decision", note:
+   <what has to be decided, as a statement>, setBy: "claude", setAt: <now, as a
+   timestamp>}`, with neither `pipelineFiled` nor `buildAfterTrain`. The flag is
+   what keeps it from starting: an unflagged docs drift ticket without the marks
+   is taken for one a session forgot to mark, and is started. A release of nothing but
+   docs drift corrections normally matches its documents: do not file a ticket to
+   record that deploy. **Never edit a document, `status` or any train field**:
    this step only files tickets. A train whose docs match files nothing.
    Append one `[spec-sync-check]` note to the DEPLOY REQUEST's first item
    listing the tickets filed or `in sync`, and report the same in the final
