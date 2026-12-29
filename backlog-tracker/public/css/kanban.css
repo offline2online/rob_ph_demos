@@ -403,6 +403,16 @@ textarea.kb-input { resize: vertical; line-height: 1.5; }
 .kb-comment-body { flex: 1; min-width: 0; }
 .kb-comment-meta { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .kb-comment-edited { font-style: italic; }
+/* Like and rocket reactions (KB-MOD-3b): filled icon and tint once you have given one */
+.kb-reacts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.kb-react { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 36px; height: 28px; min-height: 28px; padding: 0 9px; border: 1px solid var(--border); border-radius: 9999px; background: var(--bg); color: var(--text-muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.kb-react[hidden], .kb-react-n[hidden] { display: none; }
+.kb-react .material-symbols-outlined { font-size: 16px; }
+.kb-react:hover { border-color: var(--primary); }
+.kb-react[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-tint); color: var(--primary-text); }
+.kb-react[aria-pressed="true"] .material-symbols-outlined { font-variation-settings: 'FILL' 1, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
+.kb-react[aria-disabled="true"] { cursor: default; }
+.kb-react[aria-disabled="true"]:hover { border-color: var(--border); }
 .kb-comment-menu-wrap { position: relative; margin-left: auto; }
 .kb-comment-menu-btn { width: 28px; height: 28px; padding: 0; }
 .kb-comment-menu-btn .material-symbols-outlined { font-size: 18px; }
@@ -1050,6 +1060,7 @@ html[data-page="staff-kanban"] #dialog-backdrop { z-index: 60; }
 }
 @media (pointer: coarse) {
   .kb-ro-edit, .kb-comment-fix, .kb-voice-skip { width: 44px; height: 44px; }
+  .kb-react { min-width: 52px; height: 44px; min-height: 44px; }
   .kb-voice-pick, .kb-ro-more { min-height: 44px; }
 }
 

@@ -15,7 +15,7 @@ import {
   STATUSES, STATUS_LABEL, RESOLUTIONS, TYPES, PRIORITIES, LINK_TYPES, CORE_FIELDS, OPTIONAL_FIELDS, FIELD_LABEL,
   res, statusLabel, statusShort, typeOf, prioOf, remaining, fmtH, parseDur, fmtUnit, toMins, fmtDate, daysBetween, workingDaysUntil,
   statusChange, currentReleaseId, rankBetween, byBoardOrder, dropNeighbours, fold, searchTickets, hasInlineImages, PICK_LIMIT, filterTasks, SHOW_FILTERS, SHOW_COLUMNS, agentDraft, keyNumber, isoDay,
-  canonicalEmail, isAliasEmail, newCriterionId, AC_MAX_ITEMS, AC_MAX_TEXT, editActivity, ticketHash, ticketFromSub,
+  canonicalEmail, isAliasEmail, REACTIONS, reactionPeople, newCriterionId, AC_MAX_ITEMS, AC_MAX_TEXT, editActivity, ticketHash, ticketFromSub,
   isAgentId, CROSS_LINK_TYPES, BOARD_LABEL, moveRefusal, LOCK_REASON_MAX,
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
   AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
@@ -1516,8 +1516,8 @@ export function mountStaffKanban(ctx) {
     unwatchThread();
     watchAgents(key);
     const redraw = () => redrawComments();
-    threadUnsubs.push(store.watchComments(key, (list) => { if (draft && draft.key === key) { draft.comments = list; redraw(); } }));
-    threadUnsubs.push(store.watchActivity(key, (list) => { if (draft && draft.key === key) { draft.activity = list; redraw(); } }));
+    threadUnsubs.push(store.watchComments(key, (list) => { if (draft && draft.key === key) { const was = draft.comments; draft.comments = list; if (onlyReactionsChanged(was, list)) redrawReactions(); else redraw(); } }));
+    threadUnsubs.push(store.watchActivity(key, (list) => { if (draft && draft.key === key) { draft.activity = list; redrawHistory(); } }));
   }
   // Opening a ticket the board isn't holding (a mention, a link, a child in
   // another release) fetches it first.
@@ -2334,9 +2334,11 @@ export function mountStaffKanban(ctx) {
     editQ = null;
     el.innerHTML = commentsHTML();
     const n = $("#f-comment-count"); if (n) n.textContent = String((draft.comments || []).length);
-    const hw = $("#f-history-wrap"); if (hw) hw.innerHTML = historyHTML();
+    redrawHistory();
     if (editingComment) mountCommentEditor(keep);
   }
+  // (its own redraw: a new line in the log is no reason to rebuild a comment being edited)
+  function redrawHistory() { const hw = $("#f-history-wrap"); if (hw) hw.innerHTML = historyHTML(); }
   let editBase = null;
   async function mountCommentEditor(html) {
     const host = $("#f-comment-edit");
@@ -2362,6 +2364,41 @@ export function mountStaffKanban(ctx) {
     redrawComments();
     store.editComment(draft.key, id, { html, text }).then(() => toast("Comment updated")).catch(fail);
   }
+  // ── Reactions (KB-MOD-3b) ────────────────────────────────────────────────
+  // A new reaction changes the two buttons where they are: the thread is not redrawn, so a comment being edited,
+  // the keyboard focus and an open menu are left alone.
+  const reactionView = (c, r) => {
+    const who = reactionPeople(c.reactions, r.key), names = who.map(fullName).join(", ");
+    return { n: who.length, names, on: who.includes(canonicalEmail(state.me)), label: names ? `${r.label}, ${who.length}: ${names}` : r.label };
+  };
+  // A viewer sees the reactions there are and can't add one; the buttons still take focus, to name who gave them.
+  const reactionsHTML = (c) => (!c.id ? "" : `<div class="kb-reacts" role="group" aria-label="Reactions">${REACTIONS.map((r) => {
+    const v = reactionView(c, r);
+    return `<button type="button" class="kb-react" data-react="${r.key}" data-tip="${esc(v.names)}" aria-pressed="${v.on}" aria-label="${esc(v.label)}"${canWrite() ? "" : ` aria-disabled="true"${v.n ? "" : " hidden"}`}><span class="material-symbols-outlined" aria-hidden="true">${r.icon}</span><span class="kb-react-n"${v.n ? "" : " hidden"}>${v.n}</span></button>`;
+  }).join("")}</div>`);
+  const commentsBut = (list) => JSON.stringify((list || []).map(({ reactions, ...c }) => c));
+  const onlyReactionsChanged = (was, now) => now.length > 0 && commentsBut(was) === commentsBut(now);
+  function redrawReactions() {
+    for (const c of draft.comments || []) {
+      const li = c.id && $(`#f-comments [data-comment="${CSS.escape(c.id)}"]`);
+      if (li) for (const r of REACTIONS) {
+        const b = $(`[data-react="${r.key}"]`, li), n = b && $(".kb-react-n", b), v = reactionView(c, r);
+        if (!b) continue;
+        b.dataset.tip = v.names; b.setAttribute("aria-pressed", String(v.on)); b.setAttribute("aria-label", v.label);
+        n.textContent = String(v.n); n.hidden = !v.n;
+        if (!canWrite()) b.hidden = !v.n;
+      }
+    }
+    document.dispatchEvent(new Event("kb-tip-refresh"));
+  }
+  function reactPressed(b) {
+    const li = b.closest("[data-comment]"), c = li && draft && (draft.comments || []).find((x) => x.id === li.dataset.comment);
+    if (!c || !canWrite()) return;
+    store.toggleReaction(draft.key, c.id, b.dataset.react, c.reactions).catch((err) => {
+      console.warn("staff kanban: reaction not saved", err);
+      toast(err && err.code === "permission-denied" ? "Your reaction wasn't saved: you don't have permission." : "Your reaction wasn't saved. Check your connection and try again.");
+    });
+  }
   const deletingComments = new Set();
   async function deleteCommentFlow(id) {
     if (!draft || !id) return;
@@ -2385,7 +2422,7 @@ export function mountStaffKanban(ctx) {
     const items = [...(draft.comments || [])].sort((a, b) => String(a.at || "9").localeCompare(String(b.at || "9")));
     return items.map((c) => `<li class="kb-comment" data-comment="${esc(c.id || "")}">${avatar(c.author)}<div class="kb-comment-body"><div class="kb-comment-meta"><b>${esc(fullName(c.author))}</b> · ${fmtDate(c.at, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${c.voice ? ' · <span class="kb-comment-voice" title="Added by voice"><span class="material-symbols-outlined" aria-hidden="true">mic</span><span class="visually-hidden">Added by voice</span></span>' : ""}${c.edited ? ' · <span class="kb-comment-edited">edited</span>' : ""}${commentMenuHTML(c)}</div>${c.id && c.id === editingComment
         ? `<div class="kb-editor kb-editor-compact" id="f-comment-edit"></div><div class="kb-add-row kb-add-row-end"><button type="button" class="btn-ghost" data-comment-cancel>Cancel</button><button type="button" class="btn-ghost" data-comment-save disabled>Save</button></div>`
-        : `<div class="kb-comment-text${c.html ? " kb-rich" : ""}">${c.html ? KBEditor.withCodeCopy(KBEditor.linkify(KBEditor.sanitize(c.html))) : KBEditor.linkify(esc(c.text))}</div>`}</div></li>`).join("") || '<li class="kb-none">No comments yet</li>';
+        : `<div class="kb-comment-text${c.html ? " kb-rich" : ""}">${c.html ? KBEditor.withCodeCopy(KBEditor.linkify(KBEditor.sanitize(c.html))) : KBEditor.linkify(esc(c.text))}</div>`}${reactionsHTML(c)}</div></li>`).join("") || '<li class="kb-none">No comments yet</li>';
   };
   // ── History (KB-HIST-1) ──────────────────────────────────────────────────
   // The ticket's audit trail, newest first, in the reader's own time zone, under the figures read from it:
@@ -2542,6 +2579,8 @@ export function mountStaffKanban(ctx) {
       if (rl) { draft.labels = draft.labels.filter((x) => x !== rl.dataset.rmLabel); $("#f-labels").innerHTML = labelsHTML(); }
       const rk = e.target.closest("[data-rm-link]");
       if (rk) { draft.links.splice(+rk.dataset.rmLink, 1); $("#f-links").innerHTML = linksHTML(); }
+      const re = e.target.closest("[data-react]");
+      if (re) { reactPressed(re); return; }
       const cm = e.target.closest("[data-comment-menu]");
       if (cm) {
         const menu = cm.nextElementSibling, open = menu.hidden;
@@ -3809,6 +3848,17 @@ export function mountStaffKanban(ctx) {
     }, true);
     addEventListener("scroll", hide, true);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); });
+    // A comment's reaction names who gave it (KB-MOD-3b): on hover and keyboard focus, and after a tap. Its press
+    // is its own, so it is handled apart from the (i)s, after them (they put away whatever is showing); with nobody to
+    // name it shows nothing.
+    const reactOf = (e) => { const b = e.target.closest && e.target.closest(".kb-react"); return mine(b) ? b : null; };
+    let react = null;
+    const showReact = (b) => { react = b; if (b.dataset.tip) show(b); else hide(); };
+    document.addEventListener("pointerover", (e) => { react = null; const b = reactOf(e); if (b) showReact(b); });
+    document.addEventListener("focusin", (e) => { const b = reactOf(e); if (b && b.matches(":focus-visible")) showReact(b); });
+    document.addEventListener("focusout", (e) => { if (reactOf(e)) { react = null; hide(); } });
+    document.addEventListener("click", (e) => { react = null; const b = reactOf(e); if (b) showReact(b); }, true);
+    document.addEventListener("kb-tip-refresh", () => { if (react && react.isConnected) showReact(react); });
   }
 
   // ── Staff summary card (KB-LANE-2) ──────────────────────────────────────

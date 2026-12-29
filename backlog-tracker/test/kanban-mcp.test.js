@@ -1580,6 +1580,31 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     assert.strictEqual(env.store.col("kanbanNotifications").size, 0, "an edit that names nobody new tells nobody");
   });
 
+  await test("a reaction on a comment tells nobody and reads nothing (KB-MOD-3b)", async () => {
+    env.store.col("kanbanNotifications").clear();
+    env.store.col("kanbanTasks").set("PH-51", { ...base, watchers: [KIT] });
+    const was = { author: HUY, text: "x", mentions: [SAM] };
+    const ev = (before, after) => ({ id: "c3", params: { get key() { throw new Error("the ticket was read"); } }, data: { before: { data: () => before }, after: { data: () => after } } });
+    assert.strictEqual(await notify.commentEdited(ev(was, { ...was, reactions: { like: [ROB] } })), null);
+    assert.strictEqual(await notify.commentEdited(ev({ author: HUY, text: "x" }, { author: HUY, text: "x", reactions: { rocket: [ROB] } })), null);
+    assert.strictEqual(env.store.col("kanbanNotifications").size, 0);
+  });
+
+  await test("kanban_get_task returns each comment's reactions: kind, count and who; an edit over MCP keeps them", async () => {
+    const col = env.store.col("kanbanTasks/PH-51/comments");
+    col.set("r1", { author: SAM, html: "<p>x</p>", text: "x", mentions: [], at: new Date(Date.UTC(2026, 9, 1)), reactions: { rocket: [SAM], like: [HUY, SAM] } });
+    col.set("r2", { author: SAM, html: "<p>y</p>", text: "y", mentions: [], at: new Date(Date.UTC(2026, 9, 2)) });
+    col.set("r3", { author: SAM, html: "<p>z</p>", text: "z", mentions: [], at: new Date(Date.UTC(2026, 9, 3)), reactions: { like: [], rocket: [] } });
+    const read = async () => Object.fromEntries((await tool1(sam, "kanban_get_task", { key: "PH-51" })).json.comments.map((c) => [c.id, c.reactions]));
+    const got = await read();
+    assert.deepStrictEqual(got.r1.map((r) => [r.kind, r.count, r.who.map((w) => w.email)]), [["like", 2, [HUY, SAM]], ["rocket", 1, [SAM]]]);
+    assert.strictEqual(got.r1[0].who[0].name, "Lê Quang Huy");
+    assert.deepStrictEqual(got.r2, []); assert.deepStrictEqual(got.r3, []);
+    const e = await tool1(sam, "kanban_edit_comment", { key: "PH-51", commentId: "r1", text: "x, corrected" });
+    assert.ok(!e.isError, e.text);
+    assert.deepStrictEqual((await read()).r1, got.r1);
+  });
+
   await test("kanban_list_notifications / kanban_mark_notifications_read: unread first, only your own, count follows", async () => {
     env.store.col("kanbanNotifications").clear();
     const col = env.store.col("kanbanNotifications");

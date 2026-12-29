@@ -105,8 +105,15 @@ class Backend {
       if (op === "update" && !cur) throw Object.assign(new Error(`firebase-stub: update of missing document ${ref.path}`), { code: "not-found" });
       const next = { ...(cur || {}) };
       for (const [k, v] of Object.entries(data)) {
-        // A dotted update key writes a nested field; the console doesn't use them.
-        if (op === "update" && k.includes(".")) throw new Error("firebase-stub: dotted field paths not implemented");
+        // A dotted update key writes one nested field and leaves its siblings (a comment's reactions.like).
+        if (op === "update" && k.includes(".")) {
+          const parts = k.split("."), leaf = parts.pop();
+          let at = next;
+          for (const s of parts) at = at[s] = isObj(at[s]) ? { ...at[s] } : {};
+          const r = this.resolve(v, at[leaf], leaf);
+          if (r === undefined) delete at[leaf]; else at[leaf] = r;
+          continue;
+        }
         const r = this.resolve(v, next[k], k);
         if (r === undefined) delete next[k]; else next[k] = r;
       }
