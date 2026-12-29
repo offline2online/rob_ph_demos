@@ -25,6 +25,8 @@ const j = a.join(" ");
 const out = (v) => process.stdout.write(typeof v === "string" ? v : JSON.stringify(v));
 let m;
 if (a[0] === "run" && a[1] === "rerun") { fs.appendFileSync(${JSON.stringify(logFile)}, a[2] + "\\n"); out(""); }
+else if (a[0] === "workflow") fs.appendFileSync(${JSON.stringify(logFile)}, "dispatched\\n");
+else if ((m = j.match(/actions\\/runs\\/(\\d+)\\/attempts\\/(\\d+)/))) out((st.attempts || {})[m[1] + "/" + m[2]] || null);
 else if (a[0] === "run" && a[1] === "list") { out(st.list[a[a.indexOf("--workflow") + 1]] || []); }
 else if ((m = j.match(/branches\\/[^ ]+ /))) out(st.head);
 else if ((m = j.match(/compare\\/main\\.\\.\\.[^ ]+/))) out(st.commits);
@@ -100,6 +102,9 @@ function runs(...rs) {
   for (const r of rs) (bySha[r.headSha] = bySha[r.headSha] || []).push(r);
   setState({ list: { [WF]: rs.map((r) => ({ ...r, databaseId: r.id })) }, bySha: { [WF]: bySha } });
 }
+
+// A failure whose automatic re-run was cancelled (withEarlierAttempts' shape).
+const unconfirmed = (id, headSha, cancelledAttempt) => ({ ...mkRun(id, headSha, 1, "completed", "failure"), cancelledAttempt });
 
 let failed = 0;
 async function test(name, fn) {
@@ -212,6 +217,44 @@ const flakyNotes = (id) => noteTexts(id).filter((t) => t.startsWith("Passed on r
     await sweep();
     assert.deepStrictEqual(reruns(), ["700"]);
     assert.strictEqual(rerunNotes("c1").length, 0);
+  });
+
+  await test("a failure whose automatic re-run was cancelled is re-run again, not waited on for ever, and stands at the limit", async () => {
+    const c = (keys) => reset([{ id: "c1", status: "ready-for-testing", deployCommit: A, deployCommits: [A], trainTestReruns: keys }],
+      { head: A, commits: [{ sha: A, message: "Backlog item: c1" }] });
+    c([`${WF}@${A}:rerun:801`]);
+    runs(unconfirmed(801, A, 2));
+    await sweep();
+    assert.deepStrictEqual(reruns(), ["801"]);
+    assert.ok(card("c1").trainTestReruns.includes(`${WF}@${A}:rerun:801:2`), JSON.stringify(card("c1").trainTestReruns));
+    await sweep();
+    assert.deepStrictEqual(reruns(), ["801"], "GitHub still shows attempt 2: wait");
+    assert.strictEqual(card("c1").status, "ready-for-testing");
+    c([`${WF}@${A}:rerun:802`, `${WF}@${A}:rerun:802:2`, `${WF}@${A}:rerun:802:3`]);
+    runs(unconfirmed(802, A, 4));
+    await sweep();
+    assert.deepStrictEqual(reruns(), [], "three re-runs were cancelled: the failure stands");
+  });
+
+  await test("one run passed, a later one failed: its re-run reads running, cancelled it reads failed, and the gate's run agrees", async () => {
+    reset([{ id: "c1", status: "ready-for-testing", deployCommit: A, deployCommits: [A],
+      trainTest: { sha: A, state: "passed", since: "2026-12-29T20:00:00Z", workflows: [{ workflow: WF, label: LABEL, state: "passed", runUrl: "https://gh/run/900", since: "2026-12-29T20:00:00Z" }] } }],
+      { head: A, commits: [{ sha: A, message: "Backlog item: c1" }], files: { [A]: ["backlog-tracker/x.js"] } });
+    const at = (min) => new Date(Date.parse("2026-12-29T20:00:00Z") + min * 60000).toISOString();
+    const pass = { ...mkRun(900, A, 1, "completed", "success"), startedAt: at(0) };
+    const red = { ...mkRun(901, A, 1, "completed", "failure"), startedAt: at(30) };
+    setState({ attempts: { "901/1": red } });
+    const seen = async (second) => {
+      runs(second, pass);
+      await auto.recordCardTrainTests(); // a sweep's order: the chip, then the culprit scan and the branch readers
+      await sweep();
+      return [card("c1").trainTest.state, auto.trainRunVerdict(auto.readHeadRun(WF, "deploy/x", A)), reruns()];
+    };
+    assert.deepStrictEqual(await seen(red), ["failed", "rerun", ["901"]]);
+    assert.deepStrictEqual(await seen({ ...red, attempt: 2, status: "in_progress", conclusion: null, startedAt: at(60) }), ["running", "running", ["901"]], "waited for, nothing started");
+    assert.deepStrictEqual(await seen({ ...red, attempt: 2, conclusion: "cancelled", startedAt: at(60) }), ["failed", "rerun", ["901"]], "never passed");
+    assert.ok(card("c1").trainTestReruns.includes(`${WF}@${A}:rerun:901:2`), "re-run again, within the limit");
+    assert.deepStrictEqual((await seen({ ...red, attempt: 3, conclusion: "success", startedAt: at(90) })).slice(0, 2), ["passed", "passed"]);
   });
 
   fs.rmSync(dir, { recursive: true, force: true });

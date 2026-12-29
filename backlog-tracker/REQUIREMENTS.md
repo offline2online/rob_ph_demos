@@ -841,16 +841,53 @@ busy. Now:
   whose run was cancelled or never started read "not-run" for good, held
   the culprit scan and waited for someone to approve it "with tests
   acknowledged". `retestUnrunWorkflows` (from `recordCardTrainTests`)
-  starts each such workflow once more on the card's own commit through a
+  starts each such workflow again on the card's own commit through a
   throwaway `train-retest/<sha>` branch, notes the card, and deletes the
-  branch once the run has a result (`trainTestReruns` keys
-  `<workflow>@<sha>:retest` → `:retested`).
+  branch once the run has a result. Since 30 Dec 2026 a restart that is
+  cancelled too is tried at most twice more (`RETEST_MAX` 3 in all, at least
+  10 minutes apart), never while another run of that workflow is going or
+  queued on the commit; the card reads "Tests starting" meanwhile. After the
+  last one the card gets one note saying what to do, once. Keys on
+  `trainTestReruns`, one per workflow and commit, replaced in place:
+  `<workflow>@<sha>:retest:<n>:<ms>`, then `:retested` or `:retest-spent`.
+  When a person's re-run brings a result after that, the branch is deleted then
+  too (`:retest-spent:done`); it stays until then, because the note asks them
+  to re-run a run that may be on it.
+- **One run speaks for a commit, and every reader uses it (30 Dec 2026).** On
+  29 Dec a console run timed out, its restart and its re-run cancelled each
+  other, and the re-run's pass was hidden by the newer, cancelled run: a tested
+  ticket read "Tests not run". `decidingRun(runs)` now picks the run, among a
+  workflow's runs on the same commit: the newest result if it is a pass; else a
+  run still going (or queued); else the failure; else the newest cancelled run.
+  So a pass beats a cancelled run whichever was created first, a newer failure
+  is not hidden by an older pass, a cancelled run never hides a failure, and a
+  pass on another commit does not count. "Newest" is when the attempt started,
+  so a failure followed by a later pass on the same commit reads passed.
+  GitHub lists only a run's latest attempt, so `withEarlierAttempts` reads the
+  attempt before a re-run that is going or was cancelled, unless a pass started
+  after that re-run did. When the attempt before it failed, and failed after the
+  newest pass, the card reads "running" while the re-run is going and "failed"
+  when it was cancelled, never "passed". A run going for the first time does not
+  hide a pass. An attempt (or the commit's own runs) that can't be read beside a
+  pass counts as still running until the next sweep. A card that already read
+  "passed" is read again each sweep and reopened only by such a newer failure
+  (`passReopened`), never by a run that is going, cancelled or missing. A failure whose automatic
+  re-run was cancelled is re-run again, up to three re-runs, then it stands as
+  failed. The card's
+  chip and `approve_for_deployment` (both read `trainTest`), `trainTestsRed`,
+  the deploy gate, the Staff Kanban loop (`readHeadRun`: the branch's runs plus,
+  always, those on the commit itself, so a pass or a failure on `train-retest/*`
+  counts) and the culprit
+  scan all go through it. On a train PR, a cancelled check is ignored once
+  another run of the same check passed or is going (`trainChecksState`).
+  Runs of the console tests started on one commit queue instead of cancelling
+  each other (`cancel-in-progress` is off for `workflow_dispatch`).
 - **The deploy gate counts a pass on the head even while a duplicate runs**:
   Deploy to Main dispatches the train tests on the version-bump commit while
   the PR runs the same workflows on it; the gate read only the newest run, so
   a deploy held on a duplicate after the PR's run had passed (PR #474).
-  `gateRunFor` takes the newest completed run on the head commit when the
-  newest run is still going and that one passed.
+  `gateRunFor` takes `decidingRun` of the runs on the head commit, so a pass
+  there counts while a duplicate is still going.
 - **When a build can't be started at all, the card asks for an answer**: a
   rebuild that never started after its retries (`sweepRebuildRequests`), or
   two build sessions that never reported back (`sweepSilentBuildSessions`),
@@ -921,9 +958,10 @@ card's failure badge. `get_backlog_item` returns the summary too.
 After a successful revert the automation starts the train tests on the new
 head (`afterRevertDispatches`). A card's test verdict, for the auto-eject
 (`ejectRedCulprits`) and the card's chip (`recordCardTrainTests`), comes from
-`cardEvidenceRun`: the newest real run on the newest non-stale commit among
-the card's own commit and the reverts / generated-only commits directly after
-it. A run is stale when a commit at or before it was reverted by a later
+`cardEvidenceRun`: the deciding run (`decidingRun`, above) on the newest
+non-stale commit that has a result or a run going, among the card's own commit
+and the reverts / generated-only commits directly after it. A commit whose runs
+were all cancelled is passed over, unless none of them has anything better. A run is stale when a commit at or before it was reverted by a later
 commit, so a ticket is never blamed for an ejected ticket's failure.
 A card whose every candidate is stale (`onlyStaleEvidence`: `revert(S)` on
 a train B, S, L, M leaves L with only runs that held S) is covered by a later
@@ -1532,7 +1570,12 @@ re-run of everything. The rules now:
 - **Each test file runs in exactly one job of one workflow per train.** The
   console workflow runs as five parallel jobs, each with a time limit:
   `rules` (emulator), `offline` (unit, MCP, train, docs), `ui-console`,
-  `ui-touch`, `ui-kanban`. `ui-touch` runs as three parts and `ui-kanban`
+  `ui-touch`, `ui-kanban`. `ui-console` runs as three parts too (30 Dec 2026:
+  in one job it took 20 to 24 minutes and its 25-minute limit cancelled whole
+  runs; a part should end in 12 minutes or less, and when one does not, add a
+  part rather than raise the limit). Its parts share out
+  `console-click.test.mjs` by scenario and width and the other files whole
+  (`CASE_SHARDED` in `test/ui/shard.mjs`). `ui-touch` runs as three parts and `ui-kanban`
   as four, side by side (16 Nov 2026: the run took 28 minutes because
   `ui-kanban` did, and one deploy waited for it up to four times). A part is
   every n-th file (`UI_SHARD=i/n`, `test/ui/run-ui.mjs`) or every n-th
