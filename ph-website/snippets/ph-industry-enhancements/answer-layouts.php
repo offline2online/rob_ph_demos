@@ -58,8 +58,11 @@ const ANS_ICONS = array(
 );
 /** The eyebrow, number and icon colour: the accent of the page the section is on. */
 const ANS_TONES = array( 'orange', 'pink', 'green', 'blue' );
-/** A page's own content width in px at desktop: 1160 (industry pages), 1216 (Run Your Own RMN), 1280 (the feature pages). */
-const ANS_WIDTHS = array( 1160, 1216, 1280 );
+/**
+ * A page's own content width in px at a 1440px window: 1160 (industry pages), 1216 (Run Your Own RMN), 1260 (the White Label page, whose
+ * content runs to 90px from the window's edges at any width) or 1280 (the feature pages). 1216 and 1260 also carry their page's H2 style.
+ */
+const ANS_WIDTHS = array( 1160, 1216, 1260, 1280 );
 /** The longest opening a tile shows, in characters of text; the first sentence is always shown whole. */
 const ANS_OPENING = 220;
 
@@ -176,6 +179,56 @@ function ans_steps_html( array $o ) {
 		$h .= '<li class="ph-ans-card"><strong class="ph-ans-card-h">' . ans_esc( $st[0] ) . '</strong> <span class="ph-ans-text">' . $st[1] . '</span></li>';
 	}
 	return $h . '</ol>' . ( empty( $o['after'] ) ? '' : '<div class="ph-ans-below">' . $o['after'] . '</div>' ) . '</div></section>';
+}
+
+/**
+ * An icon list for a section's `below` (or an answer): short points as compact cards. $items: each [ lead, text HTML, icon ]: the point's bold
+ * opening words with their own punctuation, then the rest. A <ul> with the lead in <strong>, so its twin lines are a plain list's.
+ */
+function ans_points_html( array $items ) {
+	$h = '<ul class="ph-ans-grid ph-ans-points ph-ans-n' . count( $items ) . '" role="list">';
+	foreach ( $items as $it ) {
+		$h .= '<li class="ph-ans-card">' . ans_icon( $it[2] ?? '' ) . '<div><strong class="ph-ans-card-h">' . ans_esc( $it[0] ) . '</strong> <span class="ph-ans-text">' . $it[1] . '</span></div></li>';
+	}
+	return $h . '</ul>';
+}
+
+/**
+ * Link tiles: a heading that is not a question, an intro line and cards that each lead to a page. $o: heading, eyebrow, id, hid, tone, width,
+ * paper, intro (HTML), and items, each [ label, href, text, icon ]. The whole card is the link's target. The ": " between label and text is
+ * kept for the twin and for screen readers only, so the twin line is "- [label](href): text", as in a plain list.
+ */
+function ans_links_html( array $o ) {
+	$hid = ans_hid( $o );
+	$h   = ans_open( 'links', $hid, $o ) . '<div class="ph-ans-head">' . ans_heading( $hid, $o ) . ( empty( $o['intro'] ) ? '' : '<div class="ph-ans-body">' . $o['intro'] . '</div>' ) . '</div><ul class="ph-ans-grid" role="list">';
+	foreach ( $o['items'] as $it ) {
+		$h .= '<li class="ph-ans-card">' . ans_icon( $it['icon'] ?? '' ) . '<a class="ph-ans-card-h ph-ans-link" href="' . ans_esc( $it['href'] ) . '">' . ans_esc( $it['label'] ) . '</a><span class="ph-ans-sr">: </span><span class="ph-ans-text">' . ans_esc( $it['text'] ) . '</span></li>';
+	}
+	return $h . '</ul></div></section>';
+}
+
+/**
+ * A table for a section's `below`, with the look of the comparison table on /white-label-retail-media-platform/ (.ph-ind-compare-t); on a phone
+ * each row is a card. $o: label (the table's accessible name), cols (plain text), rows (each: the row heading as plain text, then HTML
+ * cells) and us (the number of the tinted column, 0 for none).
+ */
+function ans_table_html( array $o ) {
+	$us = function ( $i ) use ( $o ) {
+		return $i > 0 && (int) ( $o['us'] ?? 0 ) === $i ? ' class="ph-ans-us"' : '';
+	};
+	$h = '<div class="ph-ans-scroll" role="region" aria-label="' . ans_esc( $o['label'] ) . '" tabindex="0"><table class="ph-ans-table"><thead><tr>';
+	foreach ( $o['cols'] as $i => $c ) {
+		$h .= '<th scope="col"' . $us( $i ) . '>' . ans_esc( $c ) . '</th>';
+	}
+	$h .= '</tr></thead><tbody>';
+	foreach ( $o['rows'] as $r ) {
+		$h .= '<tr><th scope="row">' . ans_esc( $r[0] ) . '</th>';
+		foreach ( array_slice( $r, 1 ) as $i => $c ) {
+			$h .= '<td' . $us( $i + 1 ) . ' data-label="' . ans_esc( $o['cols'][ $i + 1 ] ) . '">' . $c . '</td>';
+		}
+		$h .= '</tr>';
+	}
+	return $h . '</tbody></table></div>';
 }
 
 /** True when a page's Elementor data (the _elementor_data meta string) holds one of the layouts: the page then needs enhance.css. */

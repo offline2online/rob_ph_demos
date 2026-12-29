@@ -9,6 +9,7 @@
  * ph-ind-howto, ph-ind-compare, ph-ind-faq) and prints nothing when one is missing: never after the H1 or anywhere in a hero.
  */
 define( 'PH_IND_ANSWERS_TEST', true );
+define( 'ABSPATH', '/' );
 $GLOBALS['ia_n'] = 0;
 $GLOBALS['ia_fails'] = 0;
 function ok( $cond, $msg ) {
@@ -20,6 +21,7 @@ function ok( $cond, $msg ) {
 }
 $dir = dirname( __DIR__ ) . '/snippets/ph-industry-enhancements';
 require_once $dir . '/industry-answers.php';
+require_once $dir . '/answer-layouts.php';
 use function AngieSnippets\PhIndustryEnhancements_10063\{ind_answers,ind_answers_all,ind_faq_html,ind_faq_ld_node,ind_ld_json,ind_answers_fill,ind_faq_mounted_in,ind_twin_faq_md,ind_twin_with_faq,ind_howto_html,ind_one_h1,ind_answers_doc_id,ind_answers_key_for_path,ind_answers_url,ind_twin_answers_md,ind_twin_with_answers,ind_pointer_line_html,ind_compare_html,ind_howto_ld_node,ind_updated_end_html,ind_append_updated_end};
 
 $all = require $dir . '/industry-faq.php';
@@ -258,8 +260,16 @@ foreach ( $paths as $key => $path ) {
 	}
 	/* The main question as an H2 with numbered steps */
 	$h = ind_howto_html( $key );
-	ok( 1 === substr_count( $h, '<h2' ) && false !== strpos( $h, '>' . htmlspecialchars( $e['howto']['q'], ENT_QUOTES, 'UTF-8' ) . '</h2>' ) && '?' === substr( $e['howto']['q'], -1 ), "$key: the main question is a question H2" );
-	ok( count( $e['howto']['steps'] ) >= 3 && count( $e['howto']['steps'] ) === substr_count( $h, '<li>' ) && false !== strpos( $h, '<ol class="ph-ind-steps">' ), "$key: numbered steps" );
+	ok( 1 === substr_count( preg_replace( '#<section class="ph-ind-compare".*?</section>#s', '', $h ), '<h2' ) && false !== strpos( $h, '>' . htmlspecialchars( $e['howto']['q'], ENT_QUOTES, 'UTF-8' ) . '</h2>' ) && '?' === substr( $e['howto']['q'], -1 ), "$key: the main question is a question H2" );
+	ok( count( $e['howto']['steps'] ) >= 3 && count( $e['howto']['steps'] ) === substr_count( $h, '<li class="ph-ans-card">' ) && false !== strpos( $h, '<ol class="ph-ans-grid ph-ans-g5"' ), "$key: numbered step tiles, five in a row" );
+	ok( 0 === strpos( $h, '<div data-phind="howto"><section class="ph-ans ph-ans-steps ' ) && 0 === preg_match( '/\sid="ph-ind-howto"/', $h ) && 1 === substr_count( $h, 'id="ph-ind-howto-h"' ), "$key: the shared layout; the container keeps the ph-ind-howto id and the heading the HowTo's" );
+	$cards = array();
+	preg_match_all( '#<li class="ph-ans-card">(.*?)</li>#s', $h, $cm );
+	foreach ( $cm[1] as $c ) {
+		$cards[] = html_entity_decode( strip_tags( $c ), ENT_QUOTES, 'UTF-8' );
+	}
+	ok( $cards === array_map( function ( $s ) { return $s[0] . '. ' . $s[1]; }, $e['howto']['steps'] ), "$key: each card is its step, word for word" );
+	ok( isset( $e['howto']['look']['eyebrow'] ) && 1 === substr_count( $h, '<p class="ph-ans-eyebrow">' . $e['howto']['look']['eyebrow'] . '</p>' ), "$key: one eyebrow above the question" );
 	$copy = json_encode( $e );
 	ok( false === stripos( $copy, 'personaliz' ), "$key: personalisation spelled with an S" );
 	ok( ! preg_match( '/\b(dsp|programmatic|sms|mcp)\b/i', json_encode( array( $e['howto'], $pl, $e['definition'] ?? '', $e['compare'] ?? '' ) ) ), "$key: the steps, pointers, definition and table say nothing about DSPs, programmatic, SMS or MCP" );
@@ -309,11 +319,11 @@ $rf = ind_answers_fill( $rp, 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '1
 ok( false === strpos( $rf, 'data-phind="definition"' ) && false === strpos( $rf, 'data-phind="pointers"' ) && false === strpos( $rf, 'data-phind="updated"' ), 'RMN: clean hero, nothing printed under the H1 (definition, pointer line and footnote are Elementor copy)' );
 ok( $rp === $rf, 'RMN: no named containers, the page comes back unchanged (no steps after the H1, no fallback)' );
 $rf = ind_answers_fill( '<div data-elementor-type="wp-page" data-elementor-id="10785"><div class="e-con"><h1>Run your own retail media network</h1><p>Without the upfront cost</p></div><div class="e-con" id="ph-ind-howto"></div><div id="ph-rmn-faq"></div></div>', 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '12 December 2026' );
-ok( 1 === substr_count( $rf, 'data-phind="howto"' ) && false !== strpos( $rf, 'id="ph-ind-howto"><section class="ph-ind-howto"' ) && false !== strpos( $rf, '</h1><p>Without the upfront cost</p></div>' ) && false === strpos( $rf, 'data-phind="faq"' ), 'RMN: steps once in their container, the subhead still directly under the H1, no FAQ added (operator-content.php prints it)' );
+ok( 1 === substr_count( $rf, 'data-phind="howto"' ) && false !== strpos( $rf, 'id="ph-ind-howto"><div data-phind="howto"><section class="ph-ans ph-ans-steps ph-ans-t-blue ph-ans-w1216"' ) && false !== strpos( $rf, '</h1><p>Without the upfront cost</p></div>' ) && false === strpos( $rf, 'data-phind="faq"' ), 'RMN: steps once in their container, the subhead still directly under the H1, no FAQ added (operator-content.php prints it)' );
 ok( 1 === substr_count( ind_append_updated_end( $rf, 'run-your-own-rmn', '2026-12-12T03:00:00+00:00', '12 December 2026' ), 'data-phind="updated"' ), 'RMN: Last updated once, at the end of the main content' );
 ok( ind_answers_fill( $rf, 'run-your-own-rmn', 'x', 'y' ) === $rf, 'RMN: filling twice changes nothing' );
 $rc = ind_answers_fill( '<div><h1>T</h1><div class="e-con" id="ph-ind-howto"></div></div>', 'run-your-own-rmn', 'x', 'y' );
-ok( false !== strpos( $rc, 'id="ph-ind-howto"><section class="ph-ind-howto" data-phind="howto"' ) && 1 === substr_count( $rc, 'data-phind="howto"' ), 'the steps fill their container when the page has one' );
+ok( false !== strpos( $rc, 'id="ph-ind-howto"><div data-phind="howto">' ) && 1 === substr_count( $rc, 'data-phind="howto"' ), 'the steps fill their container when the page has one' );
 /* White Label: one H1 */
 $wp = '<div data-elementor-type="wp-page" data-elementor-id="3266"><h1 class="elementor-heading-title">White label retail media platform, branded as your own</h1><div><h1 class="elementor-heading-title elementor-size-default">White label, branded as yours</h1></div><p>A white label retail media platform lets a retailer run its own retail media network under its own brand.</p></div>';
 $wf = ind_answers_fill( $wp, 'white-label-retail-media-platform', '2026-12-12T03:00:00+00:00', '12 December 2026' );
@@ -327,7 +337,10 @@ ok( ind_answers_fill( $wf, 'white-label-retail-media-platform', 'x', 'y' ) === $
 $wc = '<div data-elementor-type="wp-page" data-elementor-id="3266"><div class="hero"><h1>White Label Retail Media Platform</h1><p>Your retail media network, under your own brand.</p><p>A white label retail media platform lets a retailer run its own retail media network under its own brand.</p><div class="ctas"><a href="#">Try Free With AWS</a></div><div class="e-flexbox" id="ph-ind-pointers"></div></div><div class="e-flexbox" id="ph-ind-howto"></div><div class="e-flexbox" id="ph-ind-compare"></div><h2>Your Brand, Your Domain, Your Advertiser Relationships</h2></div>';
 $wcf = ind_answers_fill( $wc, 'white-label-retail-media-platform', '2026-12-14T03:00:00+00:00', '14 December 2026' );
 ok( false !== strpos( $wcf, 'id="ph-ind-pointers"><p class="ph-ind-pointer-line" data-phind="pointers">Launching media in your own stores? See <a href="/industries/retail-media/">Retail Media For Retailers</a>. Building a network across venues you don&#039;t own? See <a href="/run-your-own-rmn/">Run Your Own RMN</a>.</p></div>' ), 'White Label: exactly the ticket\'s pointer line, in its container under the buttons' );
-ok( false !== strpos( $wcf, 'id="ph-ind-howto"><section class="ph-ind-howto"' ) && false !== strpos( $wcf, 'id="ph-ind-compare"><section class="ph-ind-compare"' ) && strpos( $wcf, 'id="ph-ind-howto"' ) < strpos( $wcf, 'id="ph-ind-compare"' ), 'White Label: the steps and the table in their containers, the table after the steps' );
+ok( false !== strpos( $wcf, 'id="ph-ind-howto"><div data-phind="howto"><section class="ph-ans ph-ans-steps ph-ans-t-blue ph-ans-w1260"' ) && false !== strpos( $wcf, '</ol><div class="ph-ans-below"><section class="ph-ind-compare" data-phind="compare"' ) && 1 === substr_count( $wcf, '<table' ) && false !== strpos( $wcf, 'id="ph-ind-compare"></div>' ), 'White Label: the steps, then the table in the same section, once; the table\'s own container stays empty' );
+$wco = ind_answers_fill( '<div><h1>T</h1><div class="e-flexbox" id="ph-ind-compare"></div></div>', 'white-label-retail-media-platform', 'x', 'y' );
+ok( false !== strpos( $wco, 'id="ph-ind-compare"><section class="ph-ind-compare" data-phind="compare"' ) && false === strpos( $wco, 'data-phind="howto"' ), 'White Label with the table container only: the table still shows, in it' );
+ok( ind_answers_fill( $wcf, 'white-label-retail-media-platform', 'x', 'y' ) === $wcf, 'White Label with containers: filling twice changes nothing, the empty table container included' );
 ok( 1 === substr_count( $wcf, 'data-phind="pointers"' ) && false === strpos( $wcf, 'data-phind="updated"' ) && false === strpos( $wcf, 'data-phind="definition"' ) && 1 === substr_count( $wcf, '<h1' ), 'White Label: one pointer line, no hero date, no definition block, one H1' );
 ok( false === stripos( strip_tags( $wcf ), 'white-label' ) && false === stripos( $wcf, 'not ours' ) && false === stripos( json_encode( array_diff_key( $wl, array( 'path' => 1 ) ) ), 'white-label' ) && false === stripos( json_encode( $wl ), 'not ours' ), 'White Label: no "white-label" and no "not ours" in what this snippet prints' );
 /* White Label: Last updated at the end of the page, once */
@@ -340,7 +353,7 @@ ok( ind_append_updated_end( $ec, 'white-label-retail-media-platform', 'x', 'y' )
 ok( ! function_exists( 'AngieSnippets\\PhIndustryEnhancements_10063\\ind_def_html' ), 'no answer page prints a definition or date under the H1 any more (ind_def_html removed, rNOqtnZaCZHwubKVORvu)' );
 /* White Label: the Build / Join / White label table */
 $ct = ind_compare_html( 'white-label-retail-media-platform' );
-ok( 'Build, Join Or White Label: Which Retail Media Route Fits?' === $wl['compare']['h'] && false !== strpos( $ct, '<h2 class="ph-ind-compare-h" id="ph-ind-compare-h">Build, Join Or White Label: Which Retail Media Route Fits?</h2>' ), 'table: the ticket\'s heading, as an H2' );
+ok( 'Build, Join Or White Label: Which Retail Media Route Fits?' === $wl['compare']['h'] && false !== strpos( $ct, '<h2 class="ph-ans-h ph-ind-compare-h" id="ph-ind-compare-h">Build, Join Or White Label: Which Retail Media Route Fits?</h2>' ), 'table: the ticket\'s heading, as an H2' );
 ok( array( 'Build in-house', 'Join a third-party network', 'White label platform' ) === $wl['compare']['cols'] && 3 === substr_count( $ct, '<th scope="col"' ), 'table: three columns, Build in-house / Join a third-party network / White label platform' );
 ok( array( 'Time to launch', 'Brand advertisers see', 'Who owns the data', 'Who owns advertiser relationships', 'Upfront technology cost' ) === array_column( $wl['compare']['rows'], 0 ) && 5 === substr_count( $ct, '<th scope="row">' ) && 15 === substr_count( $ct, '<td' ) - 1, 'table: the five rows, each with a cell per column' );
 ok( 1 === substr_count( $ct, '<table' ) && false !== strpos( $ct, '<div class="ph-ind-compare-scroll" role="region" aria-labelledby="ph-ind-compare-h" tabindex="0">' ), 'table: a real HTML table in a region that scrolls sideways on a phone' );
@@ -372,7 +385,7 @@ $op = file_get_contents( $dir . '/operator.php' );
 ok( false !== strpos( $op, "require_once __DIR__ . '/industry-answers.php';" ) && false !== strpos( $op, '$md = ind_twin_with_answers( $md, OPERATOR_SLUG );' ), 'operator.php: the RMN twin opens with the same answers' );
 ok( false !== strpos( $mp, "if ( '' !== ind_answers_current_key() ) {" ), 'main.php: enhance.css on the two answer pages outside /industries/' );
 ok( false !== strpos( $as, 'ind_twin_with_answers( $md, $key )' ), 'ai-surface.php: industry twins open with the answers' );
-ok( false !== strpos( $css, '.ph-ind-howto .ph-ind-steps' ) && false !== strpos( $css, '.ph-ind-def .ph-ind-for' ), 'enhance.css styles the steps and the pointers' );
+ok( false !== strpos( $css, '#ph-ind-howto:has(>[data-phind]){' ) && false === strpos( $css, '.ph-ind-steps' ) && false !== strpos( $css, '.ph-ind-def .ph-ind-for' ), 'enhance.css styles the steps and the pointers' );
 ok( false !== strpos( $css, '#ph-ind-pointer-line a{font-size:inherit;' ) && false !== strpos( $css, 'text-decoration:underline' ) && false !== strpos( $css, '#ph-ind-pointer-line a:focus-visible{outline:3px solid' ), 'enhance.css: the Elementor pointer line\'s links keep its size and are underlined, with a visible focus ring' );
 /* 1Sxz34HKpqV1DRgjC70I: the kit's link style (.elementor-kit-6 a) and Elementor's .elementor a load after enhance.css, so the pointer line's link rule must outrank them (rendered check: hero-layout.test.mjs). */
 ok( false !== strpos( $css, '.elementor .ph-ind-pointer-line a,.ph-ind-pointer-line.ph-ind-pointer-line a,#ph-ind-pointer-line a{font-family:inherit;font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;letter-spacing:inherit;text-transform:none;color:inherit;text-decoration:underline;' ), 'enhance.css: pointer line links (class and CSS ID) outrank the kit link style and keep the line\'s font, size, weight and case, underlined' );
@@ -407,7 +420,7 @@ foreach ( array_keys( $all ) as $key ) {
 	$mounted = str_replace( '<div class="e-con"><h2>Band</h2>', '<div class="e-con" id="ph-ind-pointers"></div><div class="e-con" id="ph-ind-howto"></div><div class="e-con" id="ph-ind-compare"></div><div class="e-con" id="ph-ind-faq"></div><div class="e-con"><h2>Band</h2>', $bare );
 	$mo = ind_answers_fill( $mounted, $key, '2026-12-14T03:00:00+00:00', '14 December 2026' );
 	ok( false !== strpos( $mo, '<h1 class="elementor-heading-title">Heading</h1><p class="sub">Subhead</p><p>Intro paragraph.</p><div class="ctas">' ), "$key: with every container, the hero is untouched (subhead directly under the H1, then the intro)" );
-	foreach ( array( 'pointers' => 'ph-ind-pointers', 'howto' => 'ph-ind-howto', 'compare' => 'ph-ind-compare', 'faq' => 'ph-ind-faq' ) as $ph => $cid ) {
+	foreach ( array( 'pointers' => 'ph-ind-pointers', 'howto' => 'ph-ind-howto', 'compare' => empty( $all[ $key ]['howto'] ) ? 'ph-ind-compare' : 'ph-ind-howto', 'faq' => 'ph-ind-faq' ) as $ph => $cid ) {
 		if ( false !== strpos( $mo, 'data-phind="' . $ph . '"' ) ) {
 			ok( 1 === substr_count( $mo, 'data-phind="' . $ph . '"' ) && false !== strpos( $mo, 'id="' . $cid . '"><' ) && strpos( $mo, 'id="' . $cid . '"' ) < strpos( $mo, 'data-phind="' . $ph . '"' ), "$key: $ph printed once, inside its own container" );
 		}

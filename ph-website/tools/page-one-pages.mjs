@@ -19,6 +19,8 @@
 //   after the hero: for each of the page's two questions, the search phrase as an h2 and a direct answer of two or three sentences.
 //   The band is built from one of the page's own text bands (its containers, classes and type styles), so it follows the page design
 //   at every width. It is never placed in or above the hero.
+//   Since 28 Dec 2026 (ticket zvi4dCctlnSlANtLBaCm) 9971's band is two split sections instead (`split` below, made by
+//   answer-layouts.mjs): the same words, each beside a picture. A text-only band already on the page is replaced where it stands.
 // - 3266 and 3566 (the pages that rank first for the differentiator searches): one sentence each in two body paragraphs' bands,
 //   linking to the target pages with the search phrase as the link text.
 //
@@ -29,6 +31,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { band as layoutBand, splitHtml } from './answer-layouts.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const LEAD_ID = 'ph-answer-lead';
@@ -47,10 +50,36 @@ export const QUESTIONS = {
   'retail-media-17': { phrase: 'Retail media platform with a built-in SSP for in-store screens', owner: WL },
 };
 
+/** The brand screen photo is wide with its screen at the right edge: the layout's 4:3 crop keeps the right side, so the whole screen shows. */
+const BRAND_SCREEN = '<img src="https://personalisationhub.com/wp-content/uploads/2026/11/experiential-retail-media-shopper-tasting.webp" alt="A shopper tries a coconut drink in store beside a screen showing the brand\'s campaign, with the same campaign on their phone" width="1680" height="944" loading="lazy" decoding="async" style="object-position:100% 50%">';
+
+/**
+ * "Data stays in the retailer's own cloud account": a line drawing in the style of the check-in diagram on /personalisation/ (white card,
+ * ink outlines, brand fills). Its labels only repeat what the answer beside it says. Text is 15 units or more, so it reads on a phone.
+ */
+const box4 = (x, y, w, h, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="#fff" stroke="#1C2540" stroke-width="2"${extra}/>`;
+const label = (x, y, t) => `<text x="${x}" y="${y}" text-anchor="middle">${t}</text>`;
+const dataCard = (x, icon, name) => `${box4(x, 72, 124, 88)}${icon}${label(x + 62, 130, name)}${label(x + 62, 148, 'data')}`;
+const DATA_FIGURE = `<figure class="ph-rm-own" style="box-sizing:border-box;width:100%;margin:0;padding:20px;background:#fff;border:1px solid #DCE1EB;border-radius:20px"><svg viewBox="0 0 460 404" role="img" aria-labelledby="ph-rm-own-t ph-rm-own-d" xmlns="http://www.w3.org/2000/svg" style="font-family:inherit;font-size:15px;font-weight:600;letter-spacing:0" fill="#1C2540">
+<title id="ph-rm-own-t">Diagram: data stays in the retailer's own AWS account</title>
+<desc id="ph-rm-own-d">Shopper, campaign and sales data, Personalisation Hub and the retailer's internal AI models sit inside the retailer's own AWS account. Only reach and sales results leave it, to advertisers.</desc>
+<rect x="8" y="24" width="444" height="272" rx="18" fill="#F5F7FB" stroke="#1C2540" stroke-width="2" stroke-dasharray="6 6"/>
+<rect x="104" y="6" width="252" height="36" rx="18" fill="#1C2540"/><path d="M129 30a5 5 0 0 1 0-10 7 7 0 0 1 13-1 5.5 5.5 0 0 1 1 11z" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><text x="248" y="29" text-anchor="middle" fill="#fff">Your own AWS account</text>
+<path d="M90 160v24q0 10 10 10h260q10 0 10-10v-24M230 160v34M134 194v22M250 246h38" fill="none" stroke="#9AA3B5" stroke-width="2"/>
+${dataCard(28, '<circle cx="90" cy="89" r="6" fill="#EF60A7"/><path d="M78 110a12 11 0 0 1 24 0z" fill="#EF60A7"/>', 'Shopper')}
+${dataCard(168, '<rect x="217" y="82" width="26" height="19" rx="3" fill="#169BC2"/><path d="M230 101v8M222 109h16" stroke="#1C2540" stroke-width="2" stroke-linecap="round"/>', 'Campaign')}
+${dataCard(308, '<path d="M359 109V97M370 109V89M381 109V81" stroke="#60D838" stroke-width="7"/>', 'Sales')}
+${box4(28, 216, 222, 60)}<path d="M49 244v-5a6 6 0 0 1 12 0v5" fill="none" stroke="#1C2540" stroke-width="2"/><rect x="44" y="243" width="22" height="16" rx="3" fill="#60D838"/><text x="154" y="251" text-anchor="middle">Personalisation Hub</text>
+${box4(288, 216, 144, 60)}${label(360, 242, 'Your internal')}${label(360, 261, 'AI models')}
+<path d="M139 276v56M132 325l7 8 7-8" fill="none" stroke="#C43D82" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+${box4(28, 336, 404, 60)}${label(230, 362, 'Advertisers see')}${label(230, 381, 'reach and sales results')}
+</svg></figure>`;
+
 /**
  * page id -> what changes.
  * lead: refH2 / refP are the ids of an h2 and the paragraph under it in one of the page's own text bands (the style source), qa the two
- * questions in order with their direct answers. links: a new paragraph after the paragraph `after` (cloned from it), with `html`.
+ * questions in order with their direct answers; split: one entry per question ({ id, eyebrow, figure, flip, paper }) when the band is split
+ * sections instead of text (refH2 / refP are then not used). links: a new paragraph after the paragraph `after` (cloned from it), with `html`.
  */
 export const PAGES = {
   9971: {
@@ -61,8 +90,10 @@ export const PAGES = {
     // check allows three). 62px on desktop keeps it at three; tablet and mobile keep their own sizes.
     h1Desktop: 62,
     lead: {
-      refH2: 'a8672c2d',
-      refP: 'ddb7cbcb',
+      split: [
+        { id: 'ph-answer-software', eyebrow: LEAD_EYEBROW, figure: BRAND_SCREEN },
+        { id: 'ph-answer-in-house', eyebrow: 'Your data, your cloud', figure: DATA_FIGURE, flip: true, paper: true },
+      ],
       qa: [
         [
           'retail-media-01',
@@ -294,6 +325,28 @@ export function leadBand(pageId, data, lead) {
   return out;
 }
 
+/** The split sections' HTML, one string per question. */
+export const splitSections = (lead) =>
+  lead.qa.map(([qid, answer], i) => splitHtml({ tone: 'pink', ...lead.split[i], heading: QUESTIONS[qid].phrase, html: `<p>${esc(answer)}</p>` }));
+/** The HTML widgets of a band made of split sections ([] for a text-only band). */
+const htmlWidgets = (el) => {
+  const out = [];
+  walk([el], (e) => void (e.widgetType === 'html' && out.push(String(sv(e).html || ''))));
+  return out;
+};
+const isSplitBand = (el, lead) => JSON.stringify(htmlWidgets(el)) === JSON.stringify(splitSections(lead));
+
+/** The short-answer band as split sections: one container (LEAD_ID) with one HTML widget per question. */
+export function splitLeadBand(pageId, data, lead) {
+  const newId = idMaker(pageId, data);
+  const parts = splitSections(lead).map((html, i) => layoutBand(newId(`split${i}`), html));
+  const out = parts[0];
+  out.elements = parts.flatMap((p) => p.elements);
+  setCssId(out, LEAD_ID);
+  sv(out)._title = `Short answers under the hero (${LEAD_ID})`;
+  return out;
+}
+
 /** A new paragraph after the paragraph `after`, cloned from it, carrying the link sentence. */
 function linkParagraph(pageId, data, link) {
   const ref = find(data, (e) => e.id === link.after && e.widgetType === 'e-paragraph');
@@ -341,11 +394,14 @@ export function applyEdits(pageId, data) {
     const at = hero ? out.indexOf(hero) : -1;
     const have = find(out, (e) => cssId(e) === LEAD_ID);
     if (at !== 0) problems.push('the hero (the element holding the H1) is not the first element of the page');
-    else if (have) {
+    else if (have && out[1] === have && page.lead.split && !isSplitBand(have, page.lead)) {
+      out[1] = splitLeadBand(pageId, out, page.lead);
+      changes.push(`short-answer band replaced by split sections: ${page.lead.qa.map(([q]) => q).join(', ')}`);
+    } else if (have) {
       if (out[1] === have) changes.push('short-answer band already straight after the hero');
       else problems.push(`${LEAD_ID} is on the page but not straight after the hero`);
     } else {
-      const band = leadBand(pageId, out, page.lead);
+      const band = page.lead.split ? splitLeadBand(pageId, out, page.lead) : leadBand(pageId, out, page.lead);
       if (!band) problems.push(`style source not found (h2 ${page.lead.refH2} with paragraph ${page.lead.refP} in one group)`);
       else {
         out.splice(1, 0, band);
@@ -399,7 +455,9 @@ export function missing(pageId, data, meta = {}) {
     const band = data[1];
     if (!hero || data[0] !== hero) miss.push('hero is not the first element');
     if (!band || cssId(band) !== LEAD_ID) miss.push(`${LEAD_ID} is not the element straight after the hero`);
-    else {
+    else if (page.lead.split) {
+      if (!isSplitBand(band, page.lead)) miss.push('short answers as split sections');
+    } else {
       if (find([band], (e) => val(sv(e).tag) === 'h1')) miss.push('an H1 inside the short-answer band');
       const texts = [];
       walk([band], (e) => void ((e.widgetType === 'e-heading' || e.widgetType === 'e-paragraph') && texts.push(textOf(e))));

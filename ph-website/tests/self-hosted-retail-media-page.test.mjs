@@ -1,11 +1,11 @@
 // node ph-website/tests/self-hosted-retail-media-page.test.mjs : the Elementor side of /self-hosted-retail-media-platform/ (ticket
-// mn2m9o5Txj04fyRlISVq): pure functions on the live template page's data and on small stand-ins for the edited pages, and the commands against
+// mn2m9o5Txj04fyRlISVq; the designed top, ticket 7kzYvq6RYUMZYV8sn1Cg): pure functions on the live template page's data and on small stand-ins for the edited pages, and the commands against
 // a stand-in for fetch; no network.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { content, buildPage, editPage, bankWrites, main, QUESTIONS, EDITED, TEMPLATE_PAGE, TICKET } from '../tools/self-hosted-retail-media-page.mjs';
+import { content, buildPage, editPage, bankWrites, main, QUESTIONS, EDITED, SPLITS, TEMPLATE_PAGE, TICKET } from '../tools/self-hosted-retail-media-page.mjs';
 import { visibleText } from '../tools/onq-comparison-pages.mjs';
 import { questionKey, nearDuplicate, cleanSources } from '../../backlog-tracker/public/js/site-questions-core.js';
 
@@ -25,21 +25,40 @@ const live = buildPage(template, p, c.cta, { updated: '27 December 2026', faq: {
 const prev = buildPage(template, p, c.cta, { updated: '27 December 2026', faq: { preview: true } });
 ok(!live.problems.length && !prev.problems.length, 'the page builds');
 const ids = new Set(Object.values(EDITED).map((e) => e.id));
-walk(live.data, (e) => { ok(!ids.has(e.id) && /^[0-9a-f]{7}$/.test(e.id), `element id ${e.id} is its own`); ids.add(e.id); });
-const els = live.data[0].elements;
-ok(same(els.slice(0, 6).map((e) => e.widgetType), ['heading', 'text-editor', 'button', 'heading', 'text-editor', 'image']), 'hero (H1, one paragraph, the button), then the direct answer, then the picture');
-ok(els[0].settings.header_size === 'h1' && els[0].settings.title === p.h1 && els.filter((e) => e.settings.header_size === 'h1').length === 1, 'the H1 is the first thing on the page, and the only one');
-ok(plain(els[4].settings.editor) === `<p>${p.answer}</p>` && els[4].settings._element_id === 'ph-shrm-answer', 'the direct answer stands straight under the hero');
-const tables = els.filter((e) => e.widgetType === 'html' && e.settings.html.includes('<table'));
-ok(tables.length === 3 && tables.every((t) => t.settings.html.endsWith('</table></div>')) && tables.filter((t) => t.settings.html.includes('<style>')).length === 1, 'three tables, one style block, nothing written under a table');
-ok(p.sections.filter((s) => s.table).every((s, i) => (tables[i].settings.html.match(/data-label=/g) || []).length === s.table.rows.length * (s.table.cols.length - 1)), 'every cell is labelled for the phone cards');
+walk(live.data, (e) => { ok(!ids.has(e.id) && /^[0-9a-f]{7,8}$/.test(e.id), `element id ${e.id} is its own`); ids.add(e.id); });
+const [hero, answer, one, two, main_] = live.data;
+const els = main_.elements;
+const all = [];
+walk(live.data, (e) => all.push(e));
+ok(live.data.length === 6 && same(hero.elements.map((e) => e.elements.map((x) => x.widgetType)), [['heading', 'text-editor', 'button'], ['image']]), 'hero: H1, one paragraph and the button on the left, the picture on the right');
+ok(hero.settings.flex_direction === 'row' && hero.settings.flex_direction_tablet === 'column', 'the hero stacks from tablet down, copy first');
+const [h1, intro, button] = hero.elements[0].elements;
+ok(h1.settings.header_size === 'h1' && h1.settings.title === p.h1 && all.filter((e) => e.settings.header_size === 'h1').length === 1, 'the H1 is the first thing on the page, and the only one');
+ok(plain(intro.settings.editor) === `<p>${p.intro}</p>` && button.settings.text === c.cta[0] && button.settings.link.url === c.cta[1], 'the opening line and Try Free with AWS, as published');
+ok(hero.elements[1].elements[0].settings.image.url === p.image.url && hero.elements[1].elements[0].settings.image.alt === p.image.alt, "the page's own picture is the hero's");
+ok(answer.settings.background_color && answer.elements[0].settings.title === p.answer_h && answer.elements[0].settings.header_size === 'h2', 'the short answer: a tinted band, its label still an h2 (Requirements H2.8)');
+ok(plain(answer.elements[1].settings.editor) === `<p>${p.answer}</p>` && answer.elements[1].settings._element_id === 'ph-shrm-answer', 'the direct answer stands straight under the hero');
+[one, two].forEach((band, i) => {
+  const s = p.sections[i], m = band.elements[0].settings.html;
+  ok(band.settings.css_classes === 'ph-ans-band' && m.includes('class="ph-ans ph-ans-split ') && m.includes(`id="${SPLITS[i].id}"`) && plain(m).includes(`>${s.h2}</h2>`), `split section: ${s.h2}`);
+  ok(plain(m).includes(`<div class="ph-ans-body"><p>${s.p[0][0]}</p></div>`) && !m.includes('<details') && !m.includes('ph-ans-eyebrow'), `${s.h2}: the whole answer beside the picture, no word added`);
+  ok(m.indexOf('ph-ans-below') > 0 && m.indexOf('<table') > m.indexOf('ph-ans-below') && m.split('<table').length === 2, `${s.h2}: its table is inside its own section`);
+  ok(m.includes(`src="${SPLITS[i].img[0]}"`) && SPLITS[i].img[1].length > 20, `${s.h2}: a picture with alt text`);
+});
+ok(one.elements[0].settings.html.includes('ph-ans-flip') && !two.elements[0].settings.html.includes('ph-ans-flip'), 'the two questions alternate sides');
+ok(new Set([p.image.url, ...SPLITS.map((x) => x.img[0])]).size === 3, 'no picture is used twice');
+const tables = all.map((e) => e.settings.html || '').filter((x) => x.includes('<table'));
+ok(tables.length === 3 && tables.every((t) => t.includes('<div class="ph-ind-compare ph-shrm-t"><div class="ph-ind-compare-scroll" role="region"') && t.includes('</table></div></div>')), 'three tables in the White Label table\'s markup, each in its own scroll box');
+ok(all.filter((e) => (e.settings.html || '').includes('<style>')).length === 1 && tables[0].includes('<style>'), 'one style block, with the first table');
+ok(tables.map((t) => (t.match(/ph-ind-compare-us/g) || []).length).join() === `0,0,${p.sections[2].table.rows.length + 1}`, 'only the comparison marks our column');
+ok(p.sections.filter((s) => s.table).every((s, i) => same([...tables[i].matchAll(/<t[hd](?: [^>]*)?>(.*?)<\/t[hd]>/g)].map((m) => plain(m[1])), [...s.table.cols, ...s.table.rows.flat()])), "every cell equals the snippet's, in order");
 const text = plain(visibleText(live.data));
 ok(p.sections.flatMap((s) => [s.h2, ...(s.p || []).map((i) => i[0]), ...(s.ul || []).map((i) => i[0]), ...(s.table ? s.table.rows.flat() : [])]).every((s) => text.includes(s)), "all of the snippet's text is on the page");
-ok(els.some((e) => e.widgetType === 'template' && e.settings.template_id === '11614') && tables[0].settings.html.includes('.ph-faq-section:not(:has(details)){display:none}'), 'the FAQ section, hidden while it has no question');
+ok(els.some((e) => e.widgetType === 'template' && e.settings.template_id === '11614') && tables[0].includes('.ph-faq-section:not(:has(details)){display:none}'), 'the FAQ section, hidden while it has no question');
 ok(QUESTIONS.every((q) => plain(visibleText(prev.data)).includes(q.question)), 'a preview shows its proposed questions');
 const foot = els[els.length - 2].settings.html;
 ok([...p.help, ...p.more].every(([, href]) => foot.includes(`href="${href}"`)) && els[els.length - 1].widgetType === 'button', 'Help Centre and our own links, then the closing button');
-ok(live.data.length === 2 && live.data[1].elements[0].settings.editor.includes('Last updated 27 December 2026') && !JSON.stringify(live.data[0]).includes('Last updated'), 'Last updated in its own container at the end');
+ok(live.data[5].elements[0].settings.editor.includes('Last updated 27 December 2026') && !JSON.stringify(live.data.slice(0, 5)).includes('Last updated'), 'Last updated in its own container at the end');
 ok(buildPage([], p, c.cta, { updated: '', faq: { preview: true } }).problems.length > 0 && buildPage(template, p, c.cta, { updated: '', faq: { sectionId: 0 } }).problems.length === 1, 'a template page without its parts, or no FAQ template: refused');
 
 /* The edited pages, as small stand-ins */
@@ -131,6 +150,19 @@ ok(shown.rc === 0 && shown.writes.every((x) => /^(POST new|DELETE 9001)$/.test(x
 const again = await run(['preview', '--ticket', 'T1'], { site: shown });
 ok(again.rc === 0 && again.writes.length === 0, 'preview again with nothing changed: every draft is kept, with its id');
 ok(typeof (await run(['preview', '--ticket', 'T1'], { status: 'publish' })).rc === 'string', 'preview: refuses when the page is already live');
+/* --layout-only: the live page alone */
+const only = await run([...args, '--layout-only'], { site: done });
+ok(only.rc === 0 && only.writes.join() === 'POST 9001', 'layout-only apply: the live page and nothing else');
+ok((await run([...args, '--layout-only'], { site: done })).rc === 0 && done.store[9001].status === 'publish', 'layout-only apply a second time: still as built');
+const side = await run(['preview', '--ticket', 'T2', '--layout-only'], { site: done });
+const copy = Object.values(side.store).filter((x) => x.title.raw === `${p.h1} (preview T2)`);
+ok(side.rc === 0 && side.writes.join() === 'POST new' && copy.length === 1 && copy[0].status === 'draft' && !copy[0].slug && copy[0].meta._elementor_data.includes('11614'), 'layout-only preview: one draft copy, as the live page will be; the live page is not written');
+ok((await run(['preview', '--ticket', 'T2', '--layout-only'], { site: done })).writes.length === 0, 'layout-only preview again: the copy is kept');
+ok(none(await run([...args, '--layout-only'])), 'layout-only on a page that is not live: refused');
+const reworded = JSON.parse(done.store[9001].meta._elementor_data);
+reworded[1].elements[1].settings.editor = '<p>Other words.</p>';
+done.store[9001].meta._elementor_data = JSON.stringify(reworded);
+ok(none(await run([...args, '--layout-only'], { site: done })), 'layout-only when the live words differ: nothing is written');
 ok((await run(['nonsense'])).rc === 2, 'an unknown command shows the usage');
 fs.rmSync(dir, { recursive: true, force: true });
 
