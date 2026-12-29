@@ -2271,7 +2271,7 @@ if they drift), what is drawn in `public/js/flow-view.js`.
   connector, `scripts/flow-report.js` prints the same. All of them, and
   `reworkLast7Days`, count every ticket that changed column in the time asked for and every
   one still in the pipeline (Backlog, Ready for Testing, Approved), which can be held for
-  days without changing column. Past 1,500 tickets the week's were of only some.
+  days without changing column.
 - **Sydney time only**, on the page and in every answer.
 - **The weekly flow review.** The automation adds the recurring task "Weekly flow review" to
   this project's Scheduled panel, Mondays 7:00 am (`functions/flow-review.js`,
@@ -5372,8 +5372,25 @@ viewers too) must let an agent read every ticket and find why one failed:
   `["title","desc"]`); an unknown value is a tool error. With `search`, each
   item carries `matchedIn` and a `snippet` of up to 200 characters. All new
   inputs are validated in code.
-- *Read limit.* If the read reaches `MAX_READ_DOCS` (1,500) the response has
-  `truncated: true`; pass `projectId`.
+- *Read limit (30 Dec 2026, `olewoSDZ4uBYe7rJ5YfR`).* The board passed 1,500
+  tickets, most of them archived, and reads that took the first `MAX_READ_DOCS`
+  (1,500) in id order lost open tickets at random. So open and archived tickets
+  are read apart, never the whole collection with a limit:
+  - `readOpenTickets` (every status but archived) serves `list_backlog_items`,
+    `get_pipeline_health`, `get_flow_metrics` and, for who sees every ticket,
+    `list_projects`. A ticket whose status is missing counts as Backlog: two
+    count queries show whether there is one, and only then is it looked for.
+  - `list_projects`' counts are exact: the open tickets' project and status, and
+    one count query per project for its archived ones. A non-admin's are two
+    fields of the tickets they own or that are routed to them, each counted once.
+  - `list_backlog_items` reads archived tickets only when asked for, or for one
+    project. An archived search that reaches the limit has `truncated: true` and a
+    `note` naming `projectId`; its open tickets are complete. Without `projectId`,
+    `archivedHidden` is a count, left out for a `search` with `includeArchived: false`.
+  - If the open tickets ever reach the limit, the answer starts with `truncated`
+    and a note beginning `INCOMPLETE`; the Ready for Testing and Approved for
+    Deployment boards, which each read their own column, do the same.
+  - Every filter is an equality or `in`, so no composite index is needed.
 - `get_backlog_item` returns `lastFailureReason` `{category, summary, text, action, at}`
   (ISO `at`; `summary` is the one-line why, null for a person's rejection), or `null`.
 

@@ -43,6 +43,10 @@ times it is "doesn't load".
 - `functions/mcp-server.js`: `list_projects` counted statuses by reading
   every ticket in full (~100 MB per call, the first call most agents make);
   it and three other count-only reads now `select()` the fields they use.
+  Since 30 Dec 2026 it reads two fields of the open tickets only (about 140) and
+  counts the archived ones with one count query per project, so its cost no
+  longer grows with the archive; `get_pipeline_health` and an unsearched
+  `list_backlog_items` read no archived ticket either (REQUIREMENTS.md → "Read limit").
 - Data: `.github/workflows/backlog-maintenance.yml` runs
   `scripts/offload-shipped-patches.js` (moves `patchFiles` off shipped
   tickets into `pipeline/patch`, the same move `patch-offload.js` makes for

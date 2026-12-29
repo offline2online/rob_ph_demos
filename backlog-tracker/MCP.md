@@ -379,15 +379,16 @@ Every member is on the board, the owner included. Anywhere a person is named (`a
 
 ### Ticket history, agent instructions, test and link state
 
-**Reading ticket history.** `list_backlog_items` pages: it returns at most
-100 tickets per call (default 25), newest-updated first and then by id, plus
-`matched` (the total) and `nextCursor` — pass that back as `cursor` until it
-is `null`. A ticket updated during the walk can move. A `search` also covers
-archived tickets (`includeArchived`, default true when searching, false
-otherwise; `status` still decides when given, and `archivedHidden` says how
-many were left out) and, with `searchIn: ["notes"]`, comments; each hit then
-carries `matchedIn` and a `snippet`. `truncated: true` means the 1,500-ticket
-read limit was hit, so pass `projectId`. `get_backlog_item` includes
+**Reading ticket history.** `list_backlog_items` returns at most 100 tickets
+a call (default 25), newest-updated first, then by id, plus `matched` (the
+total) and `nextCursor`: pass that back as `cursor` until it is `null`. A
+ticket updated during the walk can move. A `search` also covers archived
+tickets (`includeArchived`, default true only when searching; `status` decides
+when given; `archivedHidden` says how many were left out, except in a search
+without `projectId`) and, with `searchIn: ["notes"]`, comments; each hit
+carries `matchedIn` and a `snippet`. `truncated: true` means an archived
+search was cut at 1,500, or, if `note` begins `INCOMPLETE`, that open tickets
+reached 1,500: pass `projectId`. `get_backlog_item` includes
 `lastFailureReason` (why it last came back), `reworkLog`,
 `testSteps`, and a
 `blocked` flag carries `question` and `options` when a person is being asked
@@ -570,14 +571,14 @@ as text until Anthropic switches on its MCP Apps host.
 **Model: chosen for you unless you choose, and never a blocker.**
 `create_backlog_item` and `update_backlog_item` take `model`: `auto` (the
 default on create — the board's classifier suggests `standard` or `advanced`
-from the description and records why, and works it out again whenever the
-description is saved), `standard`, `advanced` (Claude Opus first) or `fable`
+from the description and records why, again whenever the description is
+saved), `standard`, `advanced` (Claude Opus first) or `fable`
 (Claude Fable 5.2, for video and animation work). A model you give is never
-overridden by a suggestion; `auto` hands it back.
+overridden; `auto` hands it back.
 
 When the ticket is sent to build, the **advisor pre-flight** (21 Dec 2026)
-picks the model the build fires on and writes the choice and the reason on
-the card (`preflight`, and a "[pre-flight]" note): cost versus quality for
+picks the model the build fires on and writes it, with the reason, on the
+card (`preflight`, and a "[pre-flight]" note): cost versus quality for
 `auto` (Standard for copy, content and small fixes, Advanced for complex or
 multi-file code), your `standard`/`advanced` kept. The session then reviews
 the ticket with the Fable advisor and may tighten Test steps, Dependencies
@@ -614,11 +615,11 @@ list automatically. `update_backlog_item` takes the same argument and
 replaces the list (`[]` clears it). Every ticket that `list_backlog_items`
 and `get_backlog_item` return carries `dependsOnItemIds`,
 `dependsOnSource` (`"intake"`, `"build"`, `"manual"` or `null`) and
-`queuedAfter` (`{itemId, title}` or `null`). The results of
-`create_backlog_item` and `get_backlog_item` also carry `dependsOn`:
+`queuedAfter` (`{itemId, title}` or `null`). `create_backlog_item`
+and `get_backlog_item` also return `dependsOn`:
 one `{id, title, status, statusLabel}` per dependency (`status` is
-`"deleted"` for a ticket that no longer exists). `list_backlog_items` adds
-`dependsOn` only to a ticket that has dependencies. How the order is used is in
+`"deleted"` for a deleted ticket). `list_backlog_items` adds
+`dependsOn` only to a ticket that has dependencies. How it is used:
 [`REQUIREMENTS.md` → "Build order"](REQUIREMENTS.md#build-order-14-nov-2026-ticket-ze8h8cfaezob0etsrjsh).
 
 ### Write tools: your own Routine, agent tickets, owner scoping and approvals
