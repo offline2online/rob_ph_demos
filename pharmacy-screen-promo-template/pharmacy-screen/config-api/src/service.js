@@ -386,7 +386,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     }, { services: Boolean(body && (body.businessType !== undefined || hasServices(Object.values(body.content || {})))) });
   }
 
-  // The fields its previews need (src/details.js), from head office or the location itself: only the ones sent change,
+  // Its details, for its previews (src/details.js), from head office or the location itself: only the ones sent change,
   // and the last save of each wins, so there is no version check. Screens are sent a new config only for what they are
   // published (the name and colours).
   async function setPharmacyDetails(actor, id, body) {

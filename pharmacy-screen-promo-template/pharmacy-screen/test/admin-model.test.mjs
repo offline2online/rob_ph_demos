@@ -27,7 +27,7 @@ test('renderConfig maps admin records to the render engine, keyed by promo ID', 
   assert.equal(cfg.pharmacies[0].logo, '/media/l.png');
   assert.equal(cfg.pharmacies[0].content.morning, content['p-m']);
   // and the shared render engine accepts it
-  const store = storeModel(M.sampleCampaign('VIC-MP-009', 'Test Pharmacy'), cfg);
+  const store = storeModel({ data: { store_location: { store_code: 'VIC-MP-009', store_name: 'Test Pharmacy' }, store_info: {} } }, cfg);
   assert.equal(store.code, 'VIC-MP-009');
   assert.equal(store.suburb, '');
   const morning = resolvePromotion(cfg, store, 'morning');
@@ -277,28 +277,27 @@ test('the store page: Morning, then Afternoon, and no other head office template
   assert.deepEqual([ids(['sale']), M.storePromotions(null)], [[], []]);
 });
 
-test('master template preview: ${Suburb}, ${StoreName} and ${Phone} show as written; a pharmacy is unchanged', async () => {
+test('a preview shows a detail that is filled in, and the token as written for one that is not; a master template has none', async () => {
   const { rich, fill, applyStoreName } = await import('../js/tokens.js');
+  const of = (ph) => M.previewStore(ph, { promotions, templates, label: 'Practice' }).store;
   const master = { id: '', isMaster: true, name: 'Master template', storeCode: '', content: {} };
-  const ph = M.previewPharmacy(master);
-  assert.equal(ph.name, '${StoreName}');
-  assert.deepEqual(ph.tokens, { Suburb: '${Suburb}', Phone: '${Phone}' });
-  assert.equal(master.name, 'Master template', 'the master record itself is not changed');
-  assert.equal(master.tokens, undefined);
-  const cfg = M.renderConfig({ pharmacies: [{ ...ph, storeCode: 'NEW' }], promotions, templates });
-  const store = storeModel(M.sampleCampaign('NEW', ph.name), cfg);
-  assert.equal(store.name, '${StoreName}');
-  assert.equal(store.suburb, '${Suburb}');
-  assert.equal(store.phone, '${Phone}');
-  assert.equal(rich('Good morning,<br>${Suburb}', store.suburb), 'Good morning,<br>${Suburb}');
-  assert.equal(fill('Serving ${Suburb}', store.suburb), 'Serving ${Suburb}');
-  assert.equal(applyStoreName(rich('from the whole ${StoreName} team', store.suburb), store.name), 'from the whole ${StoreName} team');
-  // A pharmacy previews with its own data: no suburb in the sample data blanks the token with its comma.
-  const own = { id: 'x', name: 'Aspendale Pharmacy', storeCode: 'VIC-MP-002', tokens: { Custom: 'hi' } };
-  assert.equal(M.previewPharmacy(own), own);
-  const s2 = storeModel(M.sampleCampaign('VIC-MP-002', own.name), M.renderConfig({ pharmacies: [own], promotions, templates }));
-  assert.equal(rich('Good morning,<br>${Suburb}', s2.suburb), 'Good morning');
-  assert.equal(s2.name, 'Aspendale Pharmacy');
+  const bare = { id: 'x', name: ' ', storeCode: 'VIC-MP-002', colours: {}, logo: null };
+  for (const ph of [master, bare, { ...bare, id: null, storeCode: '' }]) {
+    const s = of(ph);
+    assert.deepEqual([s.name, s.suburb, s.phone, s.state], ['${StoreName}', '${Suburb}', '${Phone}', '${State}']);
+    assert.deepEqual(s.asWritten, ['StoreName', 'Suburb', 'Phone', 'State']);
+    assert.equal(rich('Good morning,<br>${Suburb}', s.suburb), 'Good morning,<br>${Suburb}');
+    assert.equal(fill('Serving ${Suburb}', s.suburb), 'Serving ${Suburb}');
+    assert.equal(applyStoreName(rich('from the whole ${StoreName} team', s.suburb), s.name), 'from the whole ${StoreName} team');
+    assert.deepEqual(s.sessions.map((x) => [x.day, x.open, x.close]).at(-1), ['sat', '09:00', '13:00'], 'the sample week');
+    assert.deepEqual([s.logo, s.label], [null, 'Practice']);
+  }
+  assert.deepEqual([master.name, master.tokens, bare.details], ['Master template', undefined, undefined], 'the record itself is not changed');
+  // One at a time: the rest stay tokens. A value set by hand in Settings → Tokens counts as filled in, and wins.
+  const one = of({ ...bare, details: { suburb: 'Aspendale' }, tokens: { Phone: '1300 000 000', Custom: 'hi' } });
+  assert.deepEqual([one.name, one.suburb, one.phone, one.state, one.tokens.Custom], ['${StoreName}', 'Aspendale', '1300 000 000', '${State}', 'hi']);
+  const hours = of({ ...bare, details: { hours: { sun: { open: '10:00', close: '16:00' } } } });
+  assert.deepEqual(hours.sessions.map((x) => x.day), ['sun'], 'its own hours, and none of the sample ones');
 });
 
 test('the editor goes by the store\'s date', () => {
@@ -313,7 +312,7 @@ test('the editor goes by the store\'s date', () => {
   assert.equal(M.loopSeconds({ beats: [{}, {}, {}] }, undefined, 'easter'), 12);
 });
 
-// ── what every preview of a location needs (js/details.js, REQUIREMENTS.md item 53) ──
+// ── a location's details, and what a preview draws from them (js/details.js, REQUIREMENTS.md items 53 and 54) ──
 
 import { createRequire } from 'node:module';
 import * as D from '../admin/js/details.js';
@@ -324,7 +323,7 @@ const FULL = {
   details: { address: '12 Bay Street', suburb: 'Brighton', state: 'Western Australia', phone: '03 9000 0006', hours: { mon: { open: '08:30', close: '19:00' }, sat: { open: '20:00', close: '02:00' } } },
 };
 
-test('required fields: the browser and the config API have the same list, the same gaps and the same store data', () => {
+test('the fields: the browser and the config API have the same list, the same gaps and the same store data', () => {
   assert.deepEqual(D.FIELDS, server.FIELDS.map((f) => ({ ...f })));
   assert.deepEqual(D.STATES, createRequire(import.meta.url)('../config-api/src/validate.js').STATES);
   const bare = { storeCode: 'X-1', name: '', colours: {}, logo: null };
@@ -341,8 +340,8 @@ test('required fields: the browser and the config API have the same list, the sa
 });
 
 test('a location\'s preview draws its own fields: every data token filled, its hours in its state\'s time', () => {
-  const cfg = M.renderConfig({ pharmacies: [FULL], promotions, templates });
-  const s = storeModel(D.campaignOf(FULL), cfg);
+  const s = M.previewStore(FULL, { promotions, templates, label: 'Pharmacy' }).store;
+  assert.deepEqual(s.asWritten, []);
   assert.deepEqual([s.name, s.suburb, s.state, s.phone, s.address, s.storeCode], ['Brighton Pharmacy', 'Brighton', 'Western Australia', '03 9000 0006', '12 Bay Street', 'VIC-MP-006']);
   assert.deepEqual([s.brand, s.logo], [{ p: '#0f1050', a: '#5ee6b0' }, 'https://media.example/logo.png']);
   assert.deepEqual(s.sessions.map((x) => [x.day, x.open, x.close, x.end - x.start]), [['mon', '08:30', '19:00', 630], ['sat', '20:00', '02:00', 360]]);
@@ -360,8 +359,9 @@ test('who saved a field last and when; the pill says whose opening hours show', 
   assert.equal(D.savedText(ph, 'phone', 'pharmacy', now), 'Head office · 2 Nov, 9:05 am');
   assert.equal(D.savedText(ph, 'name', 'pharmacy', now), 'Head office · 2 Nov 2025, 9:05 am');
   assert.equal(D.savedText(ph, 'state', 'pharmacy', now), '', 'saved before this was recorded');
-  assert.equal(M.previewDataLabel().label, 'Own opening hours');
-  assert.equal(M.previewDataLabel({ master: true }).label, 'Sample opening hours');
+  assert.equal(M.previewDataLabel(FULL).label, 'Own opening hours');
+  for (const none of [{ isMaster: true }, { ...FULL, details: { suburb: 'Brighton' } }, { ...FULL, details: undefined }]) assert.equal(M.previewDataLabel(none).label, 'Sample opening hours');
+  for (const x of [FULL, { isMaster: true }]) assert.match(M.previewDataLabel(x).tip, /words such as \$\{Suburb\} are filled in automatically/);
 });
 
 // ── stored SKU, RRP and category (REQUIREMENTS.md item 42) ──────────────

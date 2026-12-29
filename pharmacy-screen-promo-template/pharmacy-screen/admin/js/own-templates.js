@@ -1,14 +1,15 @@
-// A location's local promos, the templates it makes itself (REQUIREMENTS.md items 48, 50 and 52, docs/USER-GUIDE.md →
-// "Local promos"): the list in priority order, with the Active / Inactive switch, the order (dragging, or Move up and Move
-// down) and Edit, Duplicate, Rename and Delete under three dots; New local promo; and the form that fills one in. The
-// page's own preview shows the one being filled in as it is, saved or not (editor.js asks for play()).
+// A location's local promos, the templates it makes itself (REQUIREMENTS.md items 48, 50, 52 and 54, docs/USER-GUIDE.md →
+// "Local promos"): a card each (js/cards.js) in priority order, with the Active / Inactive switch, the order (dragging, or
+// Move up and Move down) and Edit, Duplicate, Rename and Delete under three dots; New local promo; and the form that
+// fills one in. The page's own preview shows the one being filled in as it is, saved or not (editor.js asks for play()).
 //
-//   createOwnTemplates({ card, form, api, info, services, store, onChange }) -> { refresh, redraw, reset, leave, open, play, saved }
+//   createOwnTemplates({ card, form, page, api, info, services, store, onChange }) -> { refresh, redraw, reset, leave, open, play, saved }
 //
+// page: {onSettings, after} when `card` is the location's Display Promotions page, with a page header like Templates has
+//   and the cards in `after` (Morning and Afternoon) in the same grid; null for a section of head office's editor.
 // info(): null for nothing to show (the master template, an unsaved location), else {pharmacyId}.
 // services(): the service library of the location's business type, grouped: [{category, services}].
-// store(): the location as the render engine reads it (js/render.js storeModel), for the list's previews; null for none
-//   (a required field of its settings is empty).
+// store(): the location as the render engine reads it (js/model.js previewStore), for the cards' previews.
 // onChange(what): 'draft' when the one on the preview changed, 'effect' when a text effect or its order did (the preview
 // plays again from the start), 'open' when the form opened or closed.
 // The layouts, their text blocks and limits come from the server with the list, which decides what may be saved.
@@ -22,8 +23,8 @@ import { ownPlay, ownImageBox, coverRect, cropView, cropFor, EFFECTS, blockSeque
 import { pt, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import { prepareImage } from './image-prep.js';
-import { createMenus, menuHtml } from './menus.js';
-import { drawThumb } from './thumb.js';
+import { createMenus } from './menus.js';
+import { cardHtml, actOf, drawStill } from './cards.js';
 
 const SIDES = [['portrait', 'Portrait', 'stay_current_portrait'], ['landscape', 'Landscape', 'stay_current_landscape']];
 const LAYOUT_ICON = { 'full-image': 'image', 'image-headline': 'art_track', 'service-spotlight': 'medical_services', 'sales-promo': 'sell' };
@@ -39,18 +40,18 @@ function withEffects(design) {
   return d;
 }
 
-export function createOwnTemplates({ card, form, api, info, services, store, onChange }) {
-  const L = { key: '', data: null, error: '' }; // data: the server's list, with changes still being saved in it
+export function createOwnTemplates({ card, form, page, api, info, services, store, onChange }) {
+  const L = { key: '', data: null, error: '', first: null }; // data: the server's list, with changes still being saved in it; first: its first read
   let seq = 0;
   let E = null; // the form: {pharmacyId, id, version, active, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
   const $ = (id) => document.getElementById(id);
 
-  card.innerHTML = `<div class="sc-head"><h2 class="sect" id="owH">Local promos <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About local promos" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Promos made for this location only, highest priority first. The Active one nearest the top plays first. Your screens show it only while your Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments. Personalisation Hub then decides when it plays. Each lasts 10 seconds.</span></span></h2>
-      <button type="button" class="primary" id="owNew"><span class="ms">add</span>New local promo</button></div>
-    <span class="hint" id="owCount" role="status"></span>
-    <div class="ow-empty" id="owEmpty" hidden><span class="ms" aria-hidden="true">campaign</span><b>No local promos yet</b><span class="hint">Make one from a photo, a service or a sale.</span></div>
-    <div class="pf-own ow-list" id="owList" hidden></div>
-    <span class="hint err" id="owErr" role="alert" hidden></span>
+  const about = `<span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About local promos" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Promos made for this location only, highest priority first. The Active one nearest the top plays first. Your screens show it only while your Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments. Personalisation Hub then decides when it plays. Each lasts 10 seconds.</span></span>`;
+  const add = '<button type="button" class="primary" id="owNew" disabled><span class="ms">add</span>New local promo</button>';
+  card.innerHTML = `${page ? `<div class="ov-head"><div class="ow-count"><p class="count" id="owCount" role="status"></p>${about}</div><div class="ov-acts"><button type="button" id="stSet"><span class="ms">settings</span>Settings</button>${add}</div></div>`
+    : `<div class="sc-head"><h2 class="sect" id="owH">Local promos ${about}</h2>${add}</div><span class="hint" id="owCount" role="status"></span>`}
+    <div class="pf-err" id="owErr" role="alert" hidden></div>
+    <div class="tl-list" id="owGrid"><div class="tl-run" id="owList"></div></div>
     <span class="pf-sr" id="owLive" aria-live="polite"></span>
     <dialog id="owPick" class="sc-dlg" aria-labelledby="owPickT"><div class="dlg-h"><h2 id="owPickT">New local promo</h2></div>
       <div class="dlg-b" id="owLayouts" role="group" aria-label="Pick a layout"></div>
@@ -67,6 +68,7 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
   guard.innerHTML = `<div class="dlg-h"><h2 id="owLeaveT">Discard your changes?</h2></div><div class="dlg-b"><span>This local promo has changes that are not saved.</span></div>
     <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Keep editing</button><button type="button" class="primary danger" id="owLeaveOk">Discard</button></div>`;
   document.body.append(guard);
+  if (page) { $('owGrid').append(page.after); $('stSet').onclick = page.onSettings; }
   for (const d of [...card.querySelectorAll('dialog'), guard]) d.querySelector('[data-close]').onclick = () => d.close();
 
   const say = (el, m) => { el.textContent = m || ''; el.hidden = !m; };
@@ -74,67 +76,62 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
   const here = (key) => key === L.key && !!info();
 
   // ── the list ─────────────────────────────────────────────────────────
-  const menus = createMenus(card);
+  const menus = createMenus($('owList'));
   const shown = () => (L.data ? L.data.templates : []);
-  let html = '', drag = null; // drag: the row being moved, {id, row, y, to}
-  function rowHtml(t, i, list, first, full) {
-    const nm = esc(t.name), kind = esc(layoutOf(t.design.layout).name);
-    return `<div class="ow-row" data-id="${esc(t.id)}" role="listitem" aria-label="Priority ${i + 1}: ${nm}">
-        <span class="ow-drag" title="Drag to change the order" aria-hidden="true"><span class="ms">drag_indicator</span></span>
-        <span class="ow-no" aria-hidden="true">${i + 1}</span>
-        <div class="thumb" aria-hidden="true"></div>
-        <div class="ow-tx"><button type="button" class="ow-open" data-act="edit"><span class="ow-nm">${nm}</span></button>
-          <span class="ow-sub"><span class="hint">${kind}</span>${t === first ? '<span class="pill ow-first">Plays first</span>' : ''}</span></div>
-        <button type="button" role="switch" class="pr-switch" aria-checked="${t.active === true}" aria-label="${nm} active"><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${t.active ? 'Active' : 'Inactive'}</span></button>
-        ${menuHtml(`owm-${esc(t.id)}`, `More actions for ${nm}`, [['edit', 'edit_square', 'Edit'], ['duplicate', 'content_copy', 'Duplicate', full], ['rename', 'edit_note', 'Rename'], ['up', 'arrow_upward', 'Move up', !i], ['down', 'arrow_downward', 'Move down', i === list.length - 1], ['delete', 'delete', 'Delete']])}
-      </div>`;
+  let html = '', drag = null; // drag: the card being moved, {id, card, x, y (on the page), px, py (in the frame), to}
+  function promoHtml(t, i, list, first, full) {
+    return cardHtml({ id: t.id, at: `ow-${t.id}`, name: t.name, cls: 'ow-card',
+      items: [['edit', 'edit_square', 'Edit'], ['duplicate', 'content_copy', 'Duplicate', full], ['rename', 'edit_note', 'Rename'], ['up', 'arrow_upward', 'Move up', !i], ['down', 'arrow_downward', 'Move down', i === list.length - 1], ['delete', 'delete', 'Delete']],
+      under: `<div class="tl-note"><span class="ow-no"><span class="pf-sr">Priority </span>${i + 1}</span>${t === first ? '<span class="pill ow-first">Plays first</span>' : ''}<span class="hint">${esc(layoutOf(t.design.layout).name)}</span></div>
+        <div class="ow-foot" data-keep><button type="button" role="switch" class="pr-switch" aria-checked="${t.active === true}" aria-label="${esc(t.name)} active"><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${t.active ? 'Active' : 'Inactive'}</span></button>
+          ${list.length > 1 ? '<span class="ow-drag" title="Drag to change the order" aria-hidden="true"><span class="ms">drag_indicator</span></span>' : ''}</div>` });
   }
+  const firstHtml = '<button type="button" class="tl-card ow-none" id="owNone"><span class="tl-stage"><span class="ms" aria-hidden="true">add</span><b>New local promo</b><span class="hint">Make one from a photo, a service or a sale.</span></span></button>';
   function draw() {
     const i = info(), d = L.data;
     card.hidden = !i || !!E;
     form.hidden = !i || !E;
-    if (!i || drag) return; // a row being moved is drawn when it is let go
+    if (!i || drag) return; // a card being moved is drawn when it is let go
     const list = shown(), n = list.length, full = !!d && n >= d.limit;
-    const empty = !!d && !n;
-    $('owEmpty').hidden = !empty;
-    (empty ? $('owEmpty') : card.querySelector('.sc-head')).append($('owNew')); // one button, where it is looked for
-    $('owNew').hidden = !d;
     $('owNew').disabled = !d || full;
-    $('owCount').hidden = empty || (!d && !!L.error);
+    $('owCount').hidden = !d && !!L.error;
     $('owCount').innerHTML = d ? `<b>${n}</b> of ${d.limit} local promos${full ? '. Delete one to make room for another.' : ''}` : 'Loading…';
     say($('owErr'), L.error);
-    $('owList').hidden = !n;
-    const next = list.map((t, at) => rowHtml(t, at, list, list.find((x) => x.active), full)).join('');
+    $('owGrid').hidden = !page && !n; // in the editor the count says it: the templates below stay where they are
+    const next = page && d && !n ? firstHtml : list.map((t, at) => promoHtml(t, at, list, list.find((x) => x.active), full)).join('');
     if (next !== html) {
-      // Redrawn: the previews move with their rows, and the focus stays on the control it was on.
-      const was = document.activeElement && $('owList').contains(document.activeElement) ? document.activeElement : null;
-      const back = was && [was.closest('.ow-row').dataset.id, was.closest('.pf-more') ? '.pf-dots' : was.matches('.pr-switch') ? '.pr-switch' : '.ow-open'];
-      const thumbs = new Map([...$('owList').querySelectorAll('.ow-row')].map((r) => [r.dataset.id, r.querySelector('.thumb')]));
+      // Redrawn: the previews move with their cards, and the focus stays on the control it was on.
+      const was = document.activeElement && document.activeElement.closest('.ow-card') ? document.activeElement : null;
+      const back = was && [was.closest('.ow-card').dataset.id, was.closest('.pf-more') ? '.pf-dots' : was.matches('.pr-switch') ? '.pr-switch' : '.tl-name'];
+      const stages = new Map(cards().map((c) => [c.dataset.id, c.querySelector('.tl-stage')]));
       menus.close();
       $('owList').innerHTML = html = next;
-      for (const r of $('owList').children) { const t = thumbs.get(r.dataset.id); if (t) r.querySelector('.thumb').replaceWith(t); }
-      const row = back && rowOf(back[0]);
-      if (row) row.querySelector(back[1]).focus({ preventScroll: true });
+      for (const c of cards()) { const s = stages.get(c.dataset.id); if (s) c.querySelector('.tl-stage').replaceWith(s); }
+      const to = back && cardOf(back[0]);
+      if (to) to.querySelector(back[1]).focus({ preventScroll: true });
     }
-    if (!card.offsetParent) return; // drawn while its page is hidden: redraw() when it shows
-    const s = n ? store() : null;
+    if (!n || !card.offsetParent) return; // drawn while its page is hidden: redraw() when it shows
+    const s = store();
     for (const t of list) {
-      drawThumb(rowOf(t.id).querySelector('.thumb'), { icon: iconOf(t), key: JSON.stringify([t.design, s && [s.name, s.suburb, s.phone, s.state, s.brand, s.logo, s.tokens], fonts]),
-        store: () => s, play: s && (() => ownPlay(t)) });
+      drawStill(cardOf(t.id).querySelector('.tl-stage'), { icon: iconOf(t), name: t.name, key: JSON.stringify([t.name, t.design, { ...s, content: 0, localPromo: 0 }, fonts]), store: () => s, play: () => ownPlay(t) });
     }
   }
-  const rowOf = (id) => $('owList').querySelector(`.ow-row[data-id="${CSS.escape(id)}"]`);
+  const cards = () => [...$('owList').querySelectorAll('.ow-card')];
+  const cardOf = (id) => $('owList').querySelector(`.ow-card[data-id="${CSS.escape(id)}"]`);
   // Copy is fitted in the screen's own fonts: drawn again once they are in.
   let fonts = 0;
   document.fonts.addEventListener('loadingdone', () => { fonts++; if (!card.hidden) draw(); });
 
-  /** Load the location on screen; `force` reads it again. */
+  /** Load the location on screen; `force` reads it again. Resolves once there is a list, or a message, to show. */
   async function refresh(force = false) {
     const i = info(), key = i ? i.pharmacyId : '';
-    if (key === L.key && !force) { draw(); return; }
-    if (key !== L.key) Object.assign(L, { key, data: null, error: '' });
+    if (key === L.key && !force) { draw(); await L.first; return; }
+    if (key !== L.key) Object.assign(L, { key, data: null, error: '', first: null });
     draw();
-    if (i) await read(key);
+    if (!i) return;
+    const reading = read(key);
+    if (!L.first) L.first = reading;
+    await reading;
   }
   /** Read the list. An answer that something changed after, here or by opening another location, is dropped. */
   async function read(key, message = '') {
@@ -186,29 +183,46 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
     // The order as it is when its turn comes: a copy made meanwhile is in it.
     change((key) => api.orderOwnTemplates(key, shown().map((x) => x.id)), 'The new order was not saved.', `${t.name} is now priority ${to + 1}.`);
   }
+  // Dragging, by the handle: across and down the grid. Near the top or bottom edge the page scrolls, as cards are tall.
+  const EDGE = 70;
   $('owList').addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.ow-drag') || e.button || shown().length < 2) return;
+    const handle = e.target.closest('.ow-drag');
+    if (!handle || e.button) return;
     e.preventDefault();
     menus.close();
-    const row = e.target.closest('.ow-row');
-    drag = { id: row.dataset.id, row, y: e.clientY, to: -1 };
-    row.setPointerCapture(e.pointerId);
-    row.classList.add('dragging');
+    const c = handle.closest('.ow-card');
+    drag = { id: c.dataset.id, card: c, x: e.clientX + scrollX, y: e.clientY + scrollY, px: e.clientX, py: e.clientY, to: -1 };
+    handle.setPointerCapture(e.pointerId);
+    c.classList.add('dragging');
+    requestAnimationFrame(scrollEdge);
   });
+  function scrollEdge() {
+    if (!drag) return;
+    const by = drag.moved && drag.py < EDGE ? -12 : drag.moved && drag.py > innerHeight - EDGE ? 12 : 0, was = scrollY;
+    if (by) scrollBy(0, by);
+    if (scrollY !== was) follow();
+    requestAnimationFrame(scrollEdge);
+  }
+  /** Put the card under the pointer, and mark where it would go: before or after the card nearest to it. */
+  function follow() {
+    const { card: c, x, y, px, py } = drag, others = cards().filter((o) => o !== c);
+    c.style.transform = `translate(${px + scrollX - x}px,${py + scrollY - y}px)`;
+    const far = (o) => { const r = o.getBoundingClientRect(); return Math.hypot(Math.max(r.left - px, 0, px - r.right), Math.max(r.top - py, 0, py - r.bottom)); };
+    const near = others.reduce((a, o) => (far(o) < far(a) ? o : a)), r = near.getBoundingClientRect(), after = px > r.left + r.width / 2;
+    drag.to = others.indexOf(near) + (after ? 1 : 0);
+    for (const o of others) { o.classList.toggle('before', o === near && !after); o.classList.toggle('after', o === near && after); }
+  }
   $('owList').addEventListener('pointermove', (e) => {
     if (!drag) return;
-    drag.row.style.transform = `translateY(${e.clientY - drag.y}px)`;
-    const others = [...$('owList').children].filter((r) => r !== drag.row);
-    const at = others.findIndex((r) => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
-    drag.to = at < 0 ? others.length : at;
-    others.forEach((r, i) => { r.classList.toggle('before', i === drag.to); r.classList.toggle('after', drag.to === others.length && i === others.length - 1); });
+    Object.assign(drag, { px: e.clientX, py: e.clientY, moved: true });
+    follow();
   });
   const drop = (keep) => {
     if (!drag) return;
-    const { id, row, to } = drag;
+    const { id, card: c, to } = drag;
     drag = null;
-    row.classList.remove('dragging'); row.style.transform = '';
-    for (const r of $('owList').children) r.classList.remove('before', 'after');
+    c.classList.remove('dragging'); c.style.transform = '';
+    for (const o of cards()) o.classList.remove('before', 'after');
     if (keep && to >= 0) move(id, to);
     draw();
   };
@@ -216,14 +230,16 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
   $('owList').addEventListener('pointercancel', () => drop(false));
   document.addEventListener('keydown', (e) => { if (drag && e.key === 'Escape') drop(false); });
 
-  $('owList').onclick = (e) => {
-    const row = e.target.closest('.ow-row'), act = e.target.closest('[data-act]'), sw = e.target.closest('.pr-switch');
-    const at = row ? shown().findIndex((x) => x.id === row.dataset.id) : -1, t = shown()[at];
-    if (!t || !(act || sw)) return;
-    if (sw) { setState(t, !t.active); return; }
+  $('owList').addEventListener('click', (e) => {
+    if (e.target.closest('#owNone')) { pickLayout(); return; }
+    const c = e.target.closest('.ow-card'), at = c ? shown().findIndex((x) => x.id === c.dataset.id) : -1, t = shown()[at];
+    if (!t) return;
+    if (e.target.closest('.pr-switch')) { setState(t, !t.active); return; }
+    const act = actOf(e);
+    if (!act) return;
     menus.close(true);
-    ({ edit: () => start(t), rename: () => askName(t), duplicate: () => duplicate(t), delete: () => askDelete(t), up: () => move(t.id, at - 1), down: () => move(t.id, at + 1) })[act.dataset.act]();
-  };
+    ({ edit: () => start(t), rename: () => askName(t), duplicate: () => duplicate(t), delete: () => askDelete(t), up: () => move(t.id, at - 1), down: () => move(t.id, at + 1) })[act]();
+  });
 
   /** Take a saved template into the list. */
   function take(t) {
@@ -270,10 +286,11 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
     return () => { L.data.templates = L.data.templates.filter((x) => x.id !== id); };
   });
 
-  $('owNew').onclick = () => {
+  $('owNew').onclick = pickLayout;
+  function pickLayout() {
     $('owLayouts').innerHTML = L.data.layouts.map((l) => `<button type="button" class="ow-layout" data-l="${esc(l.id)}"><span class="ms" aria-hidden="true">${LAYOUT_ICON[l.id] || 'dashboard'}</span><span class="svct"><b>${esc(l.name)}</b><span>${esc(l.about)}</span></span></button>`).join('');
     $('owPick').showModal();
-  };
+  }
   $('owLayouts').onclick = (e) => {
     const b = e.target.closest('[data-l]');
     if (!b) return;
@@ -306,8 +323,8 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
     onChange('open'); // before the list is drawn: the page it is on may have been hidden
     draw();
     if (!focus) return;
-    const row = id && card.querySelector(`.ow-row[data-id="${CSS.escape(id)}"] .ow-open`);
-    (row || $('owNew')).focus();
+    const at = id && cardOf(id);
+    (at ? at.querySelector('.tl-name') : $('owNew')).focus();
   }
   /** Ask before unsaved changes are lost: true to go on. */
   let leaving = null;
@@ -346,7 +363,7 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
   function drawForm() {
     const l = layoutOf(E.design.layout), d = E.design;
     const svc = l.service ? serviceField() : '';
-    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>Local promos</button><span class="pill">${E.active ? 'Active' : 'Inactive'}</span></div>
+    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>${page ? 'Display Promotions' : 'Local promos'}</button><span class="pill">${E.active ? 'Active' : 'Inactive'}</span></div>
       <div class="sect"><span>${esc(l.name)}</span></div>
       <label class="f"><span><i class="req">*</i> Name</span><input id="owfName" maxlength="80" autocomplete="off" value="${esc(E.name)}"></label>
       ${svc}

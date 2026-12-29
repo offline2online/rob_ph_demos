@@ -49,21 +49,27 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 - **Sales promo**, a fourth kind of local promo: the Sales Promos design with the location's own headline, brands, offer and end
   date. New layout `sales-promo` with a `sale` object in a template's design; saved templates are unchanged.
 
-- **A location sets its own business type (REQUIREMENTS.md item 45).** A **Business type** drop-down beside Morning and Afternoon
+- **A location sets its own business type (REQUIREMENTS.md item 45).** A **Business type** drop-down in Settings
   on the store's page: Pharmacy, Dentist or Medical centre, the same value administrators set in Settings. It switches the
   services offered (Service spotlight included), the HQ default and the wording. When the old type's services are in use it
   asks first and names them (no longer counting Closed, which shows none); what the location changed itself is kept, and a card that still shows old services offers **Use the
   HQ default**. `PATCH /api/admin/pharmacies/{id}` takes `businessType` from a store user for its own location (403 for another),
   audit-logged. No new setting, dependency or migration; same on Firebase and AWS.
 
-- **Pharmacy settings, filled in by head office or the pharmacy (REQUIREMENTS.md item 53).** The fields every preview needs
+- **A location's details, filled in by head office or the pharmacy (REQUIREMENTS.md item 53).** What its previews show
   (name, address, suburb, state, phone, opening hours, colours and logo) are under Settings → Pharmacy details for head office
-  and in a new **Pharmacy settings** section on the store's page. Both edit the same record, the last save wins, and each field
+  and in **Settings** on the store's page. Both edit the same record, the last save wins, and each field
   shows which side saved it last and when. New endpoint `PUT /api/admin/pharmacies/{id}/details`; a store user may now also
   change its own name, colours and logo. Two new optional fields on a pharmacy record, `details` and `saved`, never published.
 
 ### Changed
 
+- **A location lands on promo cards, like Templates, and its details are optional (REQUIREMENTS.md item 54).** Display Promotions
+  has the page header, grid and portrait cards of Templates: local promos in priority order, then Morning and Afternoon, with
+  **Settings** (the business type and the details) and **New local promo** at the top. Nothing has to be filled in, for head
+  office either: previews always show, with tokens such as `${Suburb}` as written, the logo placeholder and sample hours for
+  what is not filled in. Only Download MP4 still needs every detail. Screens, the API and permissions are unchanged. The cards
+  are one module for both pages (`admin/js/cards.js`, in place of `thumb.js`). New test setting `BROWSER_CLOCK`.
 - **No page shows what is active any more.** On your screens, the Active / Inactive switch on head office's templates, and New /
   Delete promotion in the editor are gone: Personalisation Hub decides what is active, and when. Administrators land on
   Templates, a store user on the store's own page. States already stored are kept; only an administrator can still change one,
@@ -153,8 +159,8 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ### Removed
 
 - **The Screen device ID field (REQUIREMENTS.md items 30 and 31)**, with its lookup, autofill and locked fields. Previews and
-  Download MP4 use the pharmacy's own settings instead and need every required field: **after this release each pharmacy has no
-  preview until its address, suburb, state, phone and opening hours are filled in.** Screens are not affected. A stored `device`
+  Download MP4 use the pharmacy's own details instead: a preview shows a token for one that is not filled in, and Download MP4
+  needs all of them, so **after this release it is off for a pharmacy until they are filled in.** Screens are not affected. A stored `device`
   and `phFields` are dropped the next time the pharmacy is saved. `409 no-device` is now `409 details-missing`.
 - **Promo Performance → On your screens: the Today / This week / Totals to date switch.** The logging tab no longer
   has a period switch. A brand campaign card and a service or brand row show today's enquiries and sales (what Undo

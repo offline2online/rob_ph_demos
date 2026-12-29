@@ -162,12 +162,15 @@ export function renderOwn(el, opts, u) {
   const land = orientation === 'landscape', [W, H] = sizeOf(orientation);
   const state = u.storeStateFor(s, opts.now, opts.today);
   // ${Suburb} (blanked with its comma when the store has none), the store's data, today's times and any token set by
-  // hand; one that has no value shows as nothing.
+  // hand; one that has no value shows as nothing. Only the admin's previews keep some as written (s.asWritten,
+  // admin/js/model.js previewStore): a screen never has any.
   const data = { ...cleanTokens(s.tokens), Phone: s.phone || '', State: s.state || '', StoreCode: s.storeCode || '' };
-  const T = (t) => timeTokens(applyTokens(applyStoreName(fill(t, s.suburb), s.name), data), fmtShort(state.closeTime, true), fmtShort(state.openTime, true)).replace(/\$\{\w+\}/g, '').trim();
+  const T = (t) => timeTokens(applyTokens(applyStoreName(fill(t, s.suburb), s.name), data), fmtShort(state.closeTime, true), fmtShort(state.openTime, true)).replace(/\$\{(\w+)\}/g, (m, k) => ((s.asWritten || []).includes(k) ? m : '')).trim();
 
   const logo = d.showLogo !== false && u.safeUrl(s.logo);
-  const logoHtml = logo ? `<div class="ow-logo"><img src="${esc(logo)}" alt="${esc(s.name)}"></div>` : '';
+  // Where a logo goes: said in a preview only, as the screen's own designs do (js/render.js logoHtml).
+  const place = !logo && s.asWritten && d.showLogo !== false ? `<div class="s-mark">${esc(s.label || 'Pharmacy')} logo</div>` : '';
+  const logoHtml = logo || place ? `<div class="ow-logo">${place || `<img src="${esc(logo)}" alt="${esc(s.name)}">`}</div>` : '';
   const image = imageHtml(d, orientation, u.safeUrl);
   let panel = PANELS[d.layout] && PANELS[d.layout][orientation];
   // A service with no image has the whole screen.

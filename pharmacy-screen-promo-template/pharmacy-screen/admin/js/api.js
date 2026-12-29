@@ -41,7 +41,7 @@ export function createClient({ apiBase = '', getToken }) {
     createPharmacy: (body) => req('POST', '/api/admin/pharmacies', { json: body }),
     updatePharmacy: (id, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}`, { json: fields, version }),
     setContent: (id, promotionId, content, version) => req('PUT', `/api/admin/pharmacies/${enc(id)}/content/${enc(promotionId)}`, { json: content, version }),
-    // What a location's previews need (js/details.js): only the fields sent change, and the last save wins (no version)
+    // A location's details (js/details.js): only the fields sent change, and the last save wins (no version)
     saveDetails: (id, fields) => req('PUT', `/api/admin/pharmacies/${enc(id)}/details`, { json: fields }),
     // Active / Inactive for one of the pharmacy's promotions (no version: the answer is the record with its new one)
     deletePharmacy: (id, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}`, { version }),

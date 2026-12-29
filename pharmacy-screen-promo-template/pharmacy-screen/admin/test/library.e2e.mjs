@@ -9,6 +9,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { startDevServer } from '../tools/dev-server.mjs';
+import { withClock } from './clock.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const BUILT_IN = [['Sales Promos', 'sale'], ['Morning', 'morning'], ['Afternoon', 'afternoon'], ['Closed', 'closed'], ['Christmas', 'christmas'], ["New Year's", 'new-years'], ['Australia Day', 'australia-day'], ["Valentine's Day", 'valentines-day'], ['Easter', 'easter'], ['Anzac Day', 'anzac-day']];
@@ -16,7 +17,7 @@ const DELAY = Number(process.env.API_DELAY_MS) || 0;
 let dev, browser;
 before(async () => {
   dev = await startDevServer({ quiet: true });
-  browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  browser = withClock(await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}));
   assert.equal((await api('PUT', '/api/settings/ph-api', { body: { baseUrls: ['https://ph.example.com'], token: 'library-test-token-1234' } })).status, 200); // the screens' store data
 });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
