@@ -959,7 +959,7 @@ function enginesOf(rows, comps, also) {
     const setUp = route !== null && (route !== "api" || vendorRuns.length > 0);
     const newest = route === "api" ? rows.filter((r) => engineOf(r) === surface && routeOf(r) === "api" && r.model).reduce((a, r) => (!a || r.runDate >= a.runDate ? r : a), null) : null;
     return {
-      key: `${surface}|${route || ""}`, surface, name: surfaceLabel(surface), route, setUp, note: setUp ? "" : route === null ? "Not set up: no official route" : "Not set up: no API reading yet",
+      key: `${surface}|${route || ""}`, surface, name: surfaceLabel(surface), route, setUp, note: setUp ? "" : route === null ? "Not set up: no official route" : "Not set up: no API reading yet. An admin can add the key in Settings → Integrations & MCP",
       model: newest ? newest.model : null, latestRun: vendorRuns.length ? vendorRuns[vendorRuns.length - 1].runDate : null, ...engineMeasures(rows, surface, mine), vendorRuns,
     };
   });

@@ -28,7 +28,7 @@ It needs nothing beyond Node 20 or later: no `npm install` and no build step.
 ### Keys: store them in the PH Agent Console (recommended)
 
 An admin opens the console at <https://backlog-tracker-e4ed2.web.app>, goes to
-**Settings → Integrations & MCP → Media Studio API keys** and pastes:
+**Settings → Integrations & MCP → API keys** and pastes:
 
 - the **Google Gemini** key (aistudio.google.com/apikey). This one key covers
   Nano Banana Pro and Veo 3.1.
@@ -46,7 +46,7 @@ GitHub workflow needs no other setup**. To use the keys on your own machine
 or in a Claude session, set `BOARD_API_KEY` there. In a cloud session, also
 allow `backlog-tracker-e4ed2.web.app` in the network settings. How it works:
 `backlog-tracker/functions/media-keys.js` and the console README →
-"Media Studio provider keys".
+"API keys in Settings".
 
 ### Or: keys in `.env`
 

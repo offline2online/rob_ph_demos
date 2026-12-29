@@ -3342,8 +3342,8 @@ exports.boardApi = onRequest({ secrets: [BOARD_API_KEY], cors: false, timeoutSec
 const mcp = require("./mcp-server");
 exports.mcpServer = mcp.mcpServer;
 
-// ── Media Studio provider keys ────────────────────────────────────────────
-// Settings → Integrations & MCP → "Media Studio API keys": admins store the
+// ── API keys ───────────────────────────────────────────────────────────
+// Settings → Integrations & MCP → "API keys": admins store the
 // Gemini / LTX / WordPress keys media-studio/ uses, encrypted (AES-256-GCM)
 // under MEDIA_KEYS_ENC_KEY — a random 32-byte key that deploy-backlog-
 // tracker.yml creates once and never replaces, and that only this function

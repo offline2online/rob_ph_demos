@@ -430,10 +430,11 @@ test or release. An admin changes the day, time or frequency, pauses or
 stops it in the project's Scheduled panel, or with the MCP tool
 `set_visibility_check_schedule`. **It needs `www.google.com`**: the build
 environment refused that address on 22 Dec 2026 and has read all 66 questions since 24 Dec 2026.
-**ChatGPT and Perplexity are read through their official APIs** and need `OPENAI_API_KEY` and
-`PERPLEXITY_API_KEY` as environment variables, and `api.openai.com` and `api.perplexity.ai` as allowed
-domains, of the environment the check's Routine runs in (claude.ai/code → the environment). Never
-put a key in code, a ticket or a comment. Without its key an engine stays "Not set up", and the run
+**ChatGPT and Perplexity are read through their official APIs, asked by the server** (29 Dec 2026):
+an admin adds the two keys in Settings → Integrations & MCP → API keys → Search & AI, where they are
+stored encrypted. The run's session calls the MCP tool `ask_visibility_engine`; the server decrypts the
+key, asks and records the rows (`functions/visibility-engines.js`), so no session ever holds a key.
+**Never put one in an environment variable**, code, a ticket or a comment: nothing reads it there. Without its key an engine stays "Not set up", and the run
 reads **Needs a look** in the Scheduled panel with the reason, the first time: that goes for any
 surface with no rows. Copilot has no official route, so it is not asked; Gemini is no longer checked. Its Routine also needs the PH Agent Console
 connector, the only way to save results. Full rules: `REQUIREMENTS.md` → "The weekly
@@ -2546,28 +2547,29 @@ Test: `node test/ace-draft.test.js`.
 
 **ACE opportunities: synced copy, stage and full details, readable over MCP (17 Dec 2026, ticket tF7Dwyj3Tx5NVX3Rlfje).** The console keeps a synced copy of every ACE opportunity: `syncAce` in `functions/partner-central.js` reads the list, each opportunity (`GetOpportunity`) and AWS's summary of it (`GetAwsOpportunitySummary`) and stores the whole thing in `aceOpportunities/{catalog}_{id}` (server-only): stage, review status, title, customer, business problem, next steps, expected revenue, target close date, AWS products, solutions and Marketplace offers (identifiers as AWS returns them), the AWS account team, the partner team, AWS's own side, the matched lead and `syncedAt`. The sync runs **hourly** (the existing hourly `aceToGa4` call runs `syncAceIfDue` first; no scheduler job and no new workflow), **when the Leads page loads** and the copy is over 15 minutes old, and on **Sync now** in the table's title row (`POST /partnerCentral/v1/ace/refresh`, editors). Its status is `partnerCentralState/aceSync`; the table shows "Last synced …", and a failed sync shows an alert beside the rows of the last good one. An opportunity AWS stops listing is kept and marked `listed: false`. **Lead match** (`matchLeads`): the opportunity id on the lead (`aceOpportunityId`, or its ACE draft's), then the 12-digit AWS account id, the website's domain, the company name; a lead linked to one opportunity is never matched to another by name, and two candidate leads match nobody ("Check lead"). **MCP**: `list_ace_opportunities` and `get_ace_opportunity` (`functions/ace-tools.js`, also in `run_script`) read the copy and say when it was last synced; `refresh: true` syncs first. **Collaboration channel status** is returned as `unknown` with a note: the Partner Central API does not report it (if AWS ever sends one it is passed on). Tests: `node test/partner-central.test.js`, `node test/ace-tools.test.js`, `node test/ace.test.mjs`, and two "ACE" scenarios in `test/ui/console-click.test.mjs`. See REQUIREMENTS.md → "ACE opportunities: the synced copy".
 
-### Media Studio provider keys — the `MEDIA_KEYS_ENC_KEY` secret (4 Nov 2026)
+### API keys in Settings (Media Studio provider keys and others) — the `MEDIA_KEYS_ENC_KEY` secret (4 Nov 2026)
 
-**Settings → Integrations & MCP → Media Studio API keys** (admins only) is
-where the keys `media-studio/` uses are kept: Google Gemini (Nano Banana Pro
+**Settings → Integrations & MCP → API keys** (admins only; three groups: Search & AI,
+Media Studio, Other integrations) is where provider keys are kept. `media-studio/` uses Google Gemini (Nano Banana Pro
 and Veo 3.1), LTX 2.5, and an optional WordPress application password for
-uploading to the media library. `functions/media-keys.js` (function
+uploading to the media library; the visibility check uses OpenAI and Perplexity. `functions/media-keys.js` (function
 `mediaKeys`, Hosting rewrite `/mediaKeys/**`) owns them:
 
 - **Encrypted before storage**: AES-256-GCM with a fresh IV per write and the
   provider id as additional authenticated data, under `MEDIA_KEYS_ENC_KEY`.
   Ciphertexts live in `mediaProviderKeys/{provider}`, one document per entry
   in `PROVIDERS` (see "Which keys" below), and every
-  set, test, delete and runtime read is logged in `mediaKeyAudit`. Both
+  set, test, delete, runtime read and use by the server is logged in `mediaKeyAudit`. Both
   collections are closed to every client by `firestore.rules`, and the
   rules tests assert it.
 - **Write-only from the browser**: the page shows "Saved, ends WXYZ", who
   saved it, when, the last test and the last use. There is no route that
   returns a value to a signed-in person, admins included. **Test** checks the
   stored key with its provider without generating anything: Gemini lists
-  models, LTX is sent an empty job that it rejects, and WordPress reads
-  `users/me`. Saving a key runs the test straight away.
-- **Which keys** (`PROVIDERS` in `functions/media-keys.js`; the last three
+  models, LTX is sent an empty job that it rejects, WordPress reads
+  `users/me`, OpenAI lists its models and Perplexity the account's files (its list of models is
+  public, so it would accept any key). Saving a key runs the test straight away.
+- **Which keys** (`PROVIDERS` in `functions/media-keys.js`; the last five
   are not Media Studio keys but are stored, tested and audited the same way):
 
   | Provider id | Key | Env-var name | From `/v1/runtime` |
@@ -2578,11 +2580,13 @@ uploading to the media library. `functions/media-keys.js` (function
   | `builtwith` | BuiltWith — the tech-stack lookup for Promote › Leads (`functions/lead-enrich.js`) | `BUILTWITH_API_KEY` | yes |
   | `githubdiagrams` | GitHub read-only token for `offline2online/diagrams` (`drawio-doc.js`, the architecture Documentation page) | `DIAGRAMS_GITHUB_TOKEN` | yes |
   | `phwordpress` | `ph-mcp` on personalisationhub.com (application password) — the one-way sync of the Answer Engine (formerly the Question bank; `functions/site-questions-sync.js`); only `ph-mcp:<password>` is accepted and **Test** checks it signs in as `ph-mcp` | `PH_WP_MCP_AUTH` | **no** (`runtime: false`) |
+  | `openai` | OpenAI (ChatGPT, for the visibility check; `functions/visibility-engines.js`) | none is read | **no** (`runtime: false`) |
+  | `perplexity` | Perplexity (for the visibility check; `functions/visibility-engines.js`) | none is read | **no** (`runtime: false`) |
 
 - **Read back only by the automation**: `GET /mediaKeys/v1/runtime` with
   `X-Board-Key: <BOARD_API_KEY>` returns the decrypted keys under their
   environment-variable names — every key above except those marked
-  `runtime: false` (today `phwordpress`), which the route skips: only the
+  `runtime: false` (`phwordpress`, `openai`, `perplexity`), which the route skips: only the
   functions that use them read them, server-side. This is what `media-studio/src/console-keys.js`
   calls, so `.github/workflows/media-studio.yml` needs no provider secrets of
   its own. Ten wrong keys from one address lock that address out for ten

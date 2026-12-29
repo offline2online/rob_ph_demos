@@ -69,7 +69,8 @@ const releaseGroups = require("./release-groups");
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY");
 // The workspace for a key made for the whole organisation ("unset" otherwise); see lead-enrich.js workspaceHeaders.
 const ANTHROPIC_WORKSPACE_ID = defineSecret("ANTHROPIC_WORKSPACE_ID");
-// Decrypts the question bank sync's ph-mcp key (media-keys.js "phwordpress"); already set for mediaKeys.
+// Decrypts the question bank sync's ph-mcp key (media-keys.js "phwordpress") and the visibility check's OpenAI
+// and Perplexity keys (ask_visibility_engine); already set for mediaKeys.
 const MEDIA_KEYS_ENC_KEY = defineSecret("MEDIA_KEYS_ENC_KEY");
 const { getFirestore, FieldValue, FieldPath } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
@@ -6528,7 +6529,7 @@ TOOLS.push(...require("./ace-tools").aceTools({ textResult, toolError, audit }))
 // Promote › Prospects (TAM): read the database, add and enrich companies (functions/prospects.js).
 TOOLS.push(...prospects.prospectsTools({ textResult, toolError, audit }));
 // Promote › Conversion Funnel › Search & AI visibility: the question sets, the summary, and a run's results (functions/visibility.js).
-TOOLS.push(...visibility.visibilityTools({ textResult, toolError, audit }));
+TOOLS.push(...visibility.visibilityTools({ textResult, toolError, audit, encKey: () => MEDIA_KEYS_ENC_KEY.value() }));
 // Recurring scheduled tasks (6BjqQaeN0XKqfcRPYq4w): functions/scheduled-tasks.js.
 TOOLS.push(...require("./scheduled-tasks").scheduledTaskTools({ textResult, toolError, audit, categories: CATEGORIES, suggestCategory, finalisedRefusal }));
 // Support › Question bank: every question the website answers, one owner page each (functions/site-questions.js).
@@ -6671,15 +6672,15 @@ const PROMPTS = [
 ];
 
 const SERVER_INSTRUCTIONS = [
-  "PH Agent Console: Personalisation Hub's backlog board, help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins release.",
+  "PH Agent Console: Personalisation Hub's backlog board, help centre. You act, and write, as the signed-in member. Viewers read, editors write, admins release.",
   "Tickets: list_projects, list_backlog_items, get_backlog_item. Context: get_ticket_context, set_ticket_state, append_ticket_context. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit. Boards: get_ready_for_testing_board, get_approved_for_deployment_board.",
   "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or prompt project_handover.",
-  "Docs: list_project_documents, get_project_document, get_project_docs; set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first, send all; max 20,000 chars); list_doc_revisions/get_doc_revision recover.",
+  "Docs: list_project_documents, get_project_document, get_project_docs; set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first; max 20,000 chars); list_doc_revisions/get_doc_revision recover.",
   REPO_WINS,
   "Concepts: create_concept, add_concept_comment, add_concept_critique, synthesise_concept_critiques, set_concept_description, set_concept_type, set_concept_readme, set_concept_requirements, set_concept_artifact, demote_project.",
   "Help centre: search_faq, get_faq_article; create_faq_article/update_faq_article only draft (list_pending_faq_revisions, get_faq_revision, comment_on_faq_revision); set_faq_visibility hides from website.",
   "Staff Kanban: kanban_* (kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item; agents can still create and assign staff tasks.",
-  "Leads: create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead (admin). Prospects: upsert_prospects. Search & AI: record_visibility_check, set_visibility_check_schedule; the Answer Engine (formerly the Question bank): upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync.",
+  "Leads: create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead (admin). Prospects: upsert_prospects. Search & AI: record_visibility_check, ask_visibility_engine, set_visibility_check_schedule; the Answer Engine (formerly the Question bank): upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync.",
   "Skills: upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
   "Release: other card moves and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. By ticket id: send_to_build (Ready for Dev; admin), approve_for_deployment (admin or routed approver; non-green: acknowledgeTests, say so), fail_testing (reason; admin), approve_deploy_to_main (whole train approved; admin or deploy owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project, unfreeze_project, create_scheduled_task, update_scheduled_task, pause_scheduled_task, resume_scheduled_task, delete_scheduled_task.",
 ].join(" ");
