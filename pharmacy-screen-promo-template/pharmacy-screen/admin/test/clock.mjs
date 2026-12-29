@@ -3,6 +3,7 @@
 //   BROWSER_CLOCK=2027-01-10T01:00:00Z npm test      a Sunday, noon in Melbourne
 //
 // Only the browser's: the servers in the test keep the real date. Without it, the browser has the real one too.
+// A test that pins its own date (`date` in open()) keeps that one.
 // Not for ph-embed.e2e.mjs: a Personalisation Hub session ends within the hour, so another date in the browser ends it.
 
 export function withClock(browser) {

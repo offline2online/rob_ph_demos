@@ -143,6 +143,12 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Fixed
 
+- **Local promos: a new order or a switch made with no network stayed on the cards**, with **Plays first** on the wrong one, and
+  the next change saved it as well. The cards now go back at once to what is saved, with the message, and a refused
+  change is never part of a later one (`admin/js/own-templates.js`, REQUIREMENTS.md item 52).
+- **Display Promotions and its Settings: info icons are easy to tap.** The icon beside the page title was 16 x 16 px to press and
+  is now 44 x 44, looking the same, as are those under a location's preview and beside a local promo's Image. Business type and
+  Logo help in Settings now opens on a tap; it only showed under a mouse before (REQUIREMENTS.md item 54).
 - **`seed --reset` stopped with "Store code VIC-MP-004 is already used by …"** when VIC-MP-004 belonged to a pharmacy
   the seed did not make: Ocean Grove's move to it was refused with a warning, but `--reset` then still tried to give
   it that code. `--reset` now leaves Ocean Grove on its current code, with a warning, as a plain run does, and carries

@@ -57,8 +57,9 @@ reads or writes the location's content of any other template.
 - **The cards** are Templates' (`js/cards.js`), in one grid (`#owGrid`): the local promos (`#owList`), then Morning and Afternoon
   (`#stCards`). The page is drawn once the local promos are read, so nothing moves along after it shows.
 - **Local promos** (`js/own-templates.js`, mounted in `#stOwn` with the page header; in the full editor in `#ownCard`). A switch or a new order is
-  drawn at once and saved one write after another (`change`); when one is refused the list is read again and drawn as saved,
-  with the reason in `#owErr`. Redraws keep the previews (`drawStill`), the focus and, when nothing changed, an open menu.
+  drawn at once and saved one write after another (`change`); `L.data.templates` holds only what is known to be saved and
+  `L.data.pending` the changes on their way, so one that is refused, or cannot reach the server, goes back at once with the
+  reason in `#owErr` and is not part of a later save. The list is then read again, with no network once it is back. Redraws keep the previews (`drawStill`), the focus and, when nothing changed, an open menu.
 - **Morning and Afternoon** (`js/store-page.js`). One the location
   changed has **Use the HQ default** under its dots (`storeDefault`, asks first), and beside the names of any services it still
   shows from the old business type (`model.js` `otherTypeServices`). **Edit** opens the editor (`showStoreEditor`) without the
@@ -71,7 +72,8 @@ reads or writes the location's content of any other template.
   something unsaved asks first.
 - Coming back into view reads the promos, the location and the masters again (`refreshStore`), dropped when something changed
   meanwhile.
-- `body.store` makes everything pressed at least 44 px.
+- `body.store` makes everything pressed at least 44 px, info icons included (the drawing stays 16 px). Their tooltips open on a
+  tap and close on a tap elsewhere; help here is never a `title`, which touch never shows.
 
 The link grants nothing: the server decides by the session. A store code in the URL that is not a store user's own shows
 "Access denied", and the API holds a store user to the routes marked `store` in `../config-api/src/api.js`, to its own
