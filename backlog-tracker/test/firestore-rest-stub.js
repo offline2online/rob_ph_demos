@@ -1,8 +1,8 @@
 // An in-memory Firestore behind global.fetch, for suites that drive the real
 // sweeps of scripts/run-backlog-automation.js: dotted masks, note transforms,
-// EQUAL / IN / GREATER_THAN / LESS_THAN_OR_EQUAL / ARRAY_CONTAINS / AND filters, 404 for a missing document, and the
+// EQUAL / IN / GREATER_THAN / AND filters, 404 for a missing document, and the
 // currentDocument.updateTime precondition. No network or credentials.
-// Used by routine-starts.test.js, start-hold.test.js, deploy-retry.test.js and auto-build-off.test.js.
+// Used by routine-starts.test.js and deploy-retry.test.js.
 "use strict";
 require("./full-notes"); // long notes are stored short: check their full text
 const fs = require("fs");
@@ -34,8 +34,6 @@ const matches = (fields, w) => {
   if (op === "EQUAL") return same(v, value);
   if (op === "IN") return value.arrayValue.values.some((x) => same(x, v));
   if (op === "GREATER_THAN") return !!v && !!v.timestampValue && Date.parse(v.timestampValue) > Date.parse(value.timestampValue);
-  if (op === "LESS_THAN_OR_EQUAL") return !!v && !!v.timestampValue && Date.parse(v.timestampValue) <= Date.parse(value.timestampValue);
-  if (op === "ARRAY_CONTAINS") return !!v && ((v.arrayValue && v.arrayValue.values) || []).some((x) => same(x, value));
   throw new Error(`stub: filter ${op}`);
 };
 global.fetch = async (url, o = {}) => {

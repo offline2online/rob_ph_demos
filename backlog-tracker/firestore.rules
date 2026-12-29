@@ -595,8 +595,7 @@ service cloud.firestore {
         // its runs, and how each ended. The automation and the run write it.
         "weeklyCheck",
         // Which recurring task (scheduleSeries/{id}) a ticket is a run of.
-        // autoBuildFromTask: the auto-build setting that task gave it.
-        "scheduleSeriesId", "autoBuildFromTask",
+        "scheduleSeriesId",
         // Heartbeats and build attempts (14 Nov 2026): a build session's own
         // report (status, heartbeatAt, phase, attemptId), the id of the
         // attempt the card is waiting on, and the id a patch was handed back
@@ -813,17 +812,13 @@ service cloud.firestore {
     // ticket's schedule is its owner's alone. Clearing one names nobody.
     // scheduledRun (what became of a schedule) is the automation's; a person may
     // only dismiss it (null).
-    // autoBuild (FpAd4zxDPrnhHclHrkre): whether the build starts by itself at that time. It goes
-    // with the schedule, so it is changed by whoever may change that, and cleared (null) with it.
     function scheduleByOk(changed) {
       let d = request.resource.data;
       return (!changed.hasAny(["scheduledRun"]) || d.get("scheduledRun", null) == null)
-        && (!changed.hasAny(["scheduledBuildAt", "scheduledBuildBy", "schedulePaused", "autoBuild"])
-          || (d.get("scheduledBuildAt", null) == null && d.get("scheduledBuildBy", null) == null
-            && (!changed.hasAny(["autoBuild"]) || d.get("autoBuild", null) == null))
+        && (!changed.hasAny(["scheduledBuildAt", "scheduledBuildBy", "schedulePaused"])
+          || (d.get("scheduledBuildAt", null) == null && d.get("scheduledBuildBy", null) == null)
           || (d.get("scheduledBuildBy", null) == callerEmail()
             && d.get("schedulePaused", false) is bool
-            && (d.get("autoBuild", null) == null || d.autoBuild is bool)
             && (d.get("ownerEmail", null) == null || d.ownerEmail == callerEmail())));
     }
     // A send-back always says why, whoever writes it: a person's Failed testing or
@@ -872,7 +867,6 @@ service cloud.firestore {
       let standing = itemWriterStanding();
       return standing != "" && itemPipelineFieldsAbsentButOwner() && approvalFieldsAbsent()
         && boardOwnerCreateOk() && d.get("scheduledRun", null) == null
-        && (d.get("autoBuild", null) == null || d.autoBuild is bool)
         && ((standing == "all" && !isAutomationAccount())
           || (d.get("boardOwnerEmail", null) == callerEmail() && isProjectMemberOf(d.projectId)))
         && projectNotFinalised(d.projectId);
@@ -972,11 +966,6 @@ service cloud.firestore {
           && (resource.data.get("ownerEmail", null) == null || resource.data.ownerEmail == callerEmail()
             || (changed.hasOnly(["enabled", "updatedAt", "updatedByEmail"]) && incoming().enabled == false)));
     }
-    // Auto-build when the time comes: a task's own setting. The board's own series always start by themselves.
-    function seriesAutoBuildOk(changed) {
-      return !changed.hasAny(["autoBuild"])
-        || (resource.data.get("kind", null) == "task" && incoming().autoBuild is bool);
-    }
     function seriesTimeOk(changed, field) {
       return !changed.hasAny([field]) || incoming()[field] == request.time;
     }
@@ -984,8 +973,7 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow create, delete: if false;
       allow update: if isAdmin()
-        && incoming().diff(resource.data).affectedKeys().hasOnly(["frequency", "enabled", "paused", "pausedAt", "resumedAt", "runNowRequestedAt", "autoBuild", "updatedAt", "updatedByEmail"])
-        && seriesAutoBuildOk(incoming().diff(resource.data).affectedKeys())
+        && incoming().diff(resource.data).affectedKeys().hasOnly(["frequency", "enabled", "paused", "pausedAt", "resumedAt", "runNowRequestedAt", "updatedAt", "updatedByEmail"])
         && incoming().updatedAt == request.time && incoming().updatedByEmail == callerEmail()
         && seriesFrequencyOk(incoming().frequency) && incoming().enabled is bool && incoming().paused is bool
         && seriesTaskOk(incoming().diff(resource.data).affectedKeys())

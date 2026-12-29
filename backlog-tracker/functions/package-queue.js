@@ -9,13 +9,7 @@
 // (one session per card, landing on the project's train). A failed batch is
 // marked and the queue moves on to the next one.
 
-const { scheduleWaiting, awaitsReadyForDev, toMs } = require("./schedule-time");
-
 const BATCH_TIMEOUT_MS = 45 * 60 * 1000;
-
-// Given a time of its own after its package was sent: its schedule starts it, or, once due with
-// auto-build off, a person. Not one a person sent while it was already waiting for Ready for Dev.
-const leftToSchedule = (item, pkg) => scheduleWaiting(item) || (awaitsReadyForDev(item) && Number.isFinite(toMs(pkg.queuedAt)) && toMs(item.scheduledRun.settledAt) > toMs(pkg.queuedAt));
 
 function itemOutcome(item) {
   if (!item) return "gone";
@@ -36,7 +30,7 @@ function itemOutcome(item) {
 }
 
 function batchOutcome(pkg, itemsById, nowMs) {
-  const outcomes = pkg.itemIds.map((id) => (leftToSchedule(itemsById[id], pkg) ? "scheduled" : itemOutcome(itemsById[id])));
+  const outcomes = pkg.itemIds.map((id) => itemOutcome(itemsById[id]));
   if (outcomes.some((o) => o === "pending")) {
     if (nowMs - (pkg.startedAt ?? nowMs) > BATCH_TIMEOUT_MS) return { done: true, ok: false, note: "Timed out waiting for the batch to build" };
     return { done: false };
@@ -45,8 +39,6 @@ function batchOutcome(pkg, itemsById, nowMs) {
   const landed = outcomes.filter((o) => o === "landed").length;
   if (bad) return { done: true, ok: false, note: `${bad} of ${pkg.itemIds.length} ticket(s) did not build` };
   const deferred = outcomes.filter((o) => o === "deferred").length;
-  const scheduled = outcomes.filter((o) => o === "scheduled").length;
-  if (scheduled && !deferred) return { done: true, ok: true, note: `${scheduled} ticket(s) have a scheduled time and were left to it` };
   if (!landed && !deferred) return { done: true, ok: false, note: "Nothing left in Backlog to build" };
   if (deferred) return { done: true, ok: true, note: `${deferred} ticket(s) build later, in order (held for a dependency or queued behind a same-area ticket)` };
   return { done: true, ok: true, note: null };
@@ -68,11 +60,7 @@ function nextQueueStep(queue, itemsById, nowMs) {
     }
     const queued = next.find((p) => p.status === "queued");
     if (!queued) break;
-    const buildable = queued.itemIds.filter((id) => itemsById[id] && itemsById[id].status === "backlog" && !itemsById[id].patchReady && !itemsById[id].blocked && !leftToSchedule(itemsById[id], queued));
-    if (!buildable.length && queued.itemIds.some((id) => leftToSchedule(itemsById[id], queued))) {
-      queued.status = "done"; queued.finishedAt = nowMs; queued.note = "Left to its scheduled time";
-      continue;
-    }
+    const buildable = queued.itemIds.filter((id) => itemsById[id] && itemsById[id].status === "backlog" && !itemsById[id].patchReady && !itemsById[id].blocked);
     if (!buildable.length) {
       queued.status = "failed"; queued.finishedAt = nowMs; queued.note = "Nothing left in Backlog to build";
       continue;

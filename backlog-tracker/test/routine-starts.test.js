@@ -126,16 +126,6 @@ async function sweep(now) { await auto.sweepRoutineStarts(now); await auto.sweep
     assert.deepStrictEqual(entries(T0 + 90 * MIN), []);
   });
 
-  await test("a ticket that came due with auto-build off waits for a person: not held, tried or released, though its fire failed within 3 hours", () => {
-    const card = (more) => ({ id: "t", projectId: "P1", status: "backlog", lastFire: { status: "failed", at: new Date(T0), sessionId: null, httpStatus: 503, model: "standard", account: "shared", firedVia: "shared" }, ...more });
-    const ready = { scheduledRun: { state: "ready", at: new Date(T0 + HOUR), settledAt: new Date(T0 + HOUR) } }, now = T0 + 2 * HOUR;
-    const open = { build_console: { kind: "build", account: "console", openedAt: T0, cause: "x", starts: {}, fails: [{ itemId: "t", model: "standard", n: 3, firstAt: T0 - HOUR, lastAt: T0 }] } };
-    const plan = (records, c) => { const p = rs.holdPlan({ records, cards: [c], held: c.startHold ? [c] : [], now }); return [p.hold.length, p.probes.length, p.release.length, p.clear.length]; };
-    const startHold = { routine: "build_console", since: new Date(T0), cause: "x" };
-    assert.deepStrictEqual([plan(open, card()), plan({}, card({ startHold }))], [[1, 1, 0, 0], [0, 0, 1, 0]], "with no schedule behind it");
-    assert.deepStrictEqual([plan(open, card(ready)), plan(open, card({ ...ready, startHold })), plan({}, card({ ...ready, startHold }))], [[0, 0, 0, 0], [0, 0, 0, 1], [0, 0, 0, 1]]);
-  });
-
   await test("the endpoint's own limit on fires (429) needs three in a row on one ticket, not two tickets of one click", async () => {
     reset(); ticket("t1"); ticket("t2");
     refused("t1", T0, { httpStatus: 429 }); refused("t2", T0, { httpStatus: 429 });

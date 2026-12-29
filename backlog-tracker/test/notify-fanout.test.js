@@ -208,46 +208,6 @@ async function click(db, mod, extra = {}) {
     assert.match(db.__state.backlogItems.c.blocked.note, /Waiting for: Slice 1/);
   });
 
-  await test("an automatic request that names no tickets starts nothing; a person's click with none still sends the whole Backlog", async () => {
-    const starts = async (extra) => {
-      const db = makeFakeDb(seed()), mod = loadIndex(db, secrets);
-      const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
-      try { await click(db, mod, extra); } finally { global.fetch = realFetch; }
-      return [stub.calls.length, db.__writes.length > 0];
-    };
-    const at = ts(Date.now()), automatic = { notifyRequestedAt: at, notifyAutomationAt: at };
-    for (const ids of [[], null, undefined]) assert.deepStrictEqual(await starts({ ...automatic, notifyItemIds: ids }), [0, false], `automatic, ${JSON.stringify(ids)}`);
-    assert.strictEqual((await starts({ ...automatic, notifyItemIds: ["b"] }))[0], 1);
-    for (const ids of [[], null]) assert.strictEqual((await starts({ notifyItemIds: ids }))[0], 3, "a person");
-    assert.strictEqual((await starts({ notifyAutomationAt: ts(1), notifyItemIds: [] }))[0], 3, "a person, after an earlier automatic request");
-  });
-
-  await test("Ready for Dev ends the wait of a ticket that came due with auto-build off", async () => {
-    const s = seed(), at = "2026-10-03T00:00:00Z";
-    s.backlogItems.b.scheduledRun = { state: "ready", at, settledAt: at };
-    const db = makeFakeDb(s), mod = loadIndex(db, secrets);
-    const realFetch = global.fetch; const stub = fireStub(); global.fetch = stub;
-    try { await click(db, mod, { notifyItemIds: ["a", "b"] }); } finally { global.fetch = realFetch; }
-    assert.strictEqual(stub.calls.length, 2);
-    assert.deepStrictEqual(db.__state.backlogItems.b.scheduledRun, { state: "started", at, settledAt: at });
-    assert.ok(!("scheduledRun" in db.__state.backlogItems.a));
-    // An automatic request never starts one that waits; a click that is held has ended the wait.
-    const waits = { state: "ready", at, settledAt: at }, now = ts(Date.now());
-    const go = async (more, extra, caps) => {
-      const x = seed(); Object.assign(x.backlogItems.b, { scheduledRun: waits, ...more }); if (caps) x.systemStatus = { usageLimits: { caps } };
-      const d = makeFakeDb(x), m = loadIndex(d, secrets), f = fireStub(); global.fetch = f;
-      try { await click(d, m, { notifyItemIds: ["b"], ...extra }); } finally { global.fetch = realFetch; }
-      return [f.calls.length, d.__state.backlogItems.b];
-    };
-    let [calls, b] = await go({}, { notifyRequestedAt: now, notifyAutomationAt: now });
-    assert.deepStrictEqual([calls, b.scheduledRun], [0, waits]);
-    [calls, b] = await go({ dependsOnItemIds: ["c"] }, {});
-    assert.deepStrictEqual([calls, b.blocked.reason, b.scheduledRun.state], [0, "waiting-on-dependency", "started"]);
-    const cap = { model: "all", account: "shared", since: new Date(), resetsAt: new Date(Date.now() + 3600e3) };
-    [calls, b] = await go({}, {}, { shared__all: cap });
-    assert.deepStrictEqual([calls, !!b.usageLimit, b.scheduledRun.state, b.lastFire], [0, true, "started", undefined]);
-  });
-
   await test("a click with three buildable tickets starts three sessions, one ticket each", async () => {
     const db = makeFakeDb(seed());
     const mod = loadIndex(db, secrets);

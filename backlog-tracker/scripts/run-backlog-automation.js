@@ -1134,15 +1134,6 @@ function queueBuildRequest(project, itemId, { retry = false } = {}) {
   if (!retry) entry.fresh.add(itemId);
   pendingBuildRequests.set(project.id, entry);
 }
-// Takes back a request made earlier in this run. A project left with none is dropped: an empty
-// list must never reach the board, where no names means the whole Backlog.
-function dropBuildRequest(projectId, itemId) {
-  const entry = pendingBuildRequests.get(projectId);
-  if (!entry) return;
-  entry.ids.delete(itemId);
-  entry.fresh.delete(itemId);
-  if (!entry.ids.size) pendingBuildRequests.delete(projectId);
-}
 function buildRequestFields(project, ids) {
   const at = new Date();
   return {
@@ -1192,10 +1183,6 @@ function escalationBlock(why, used, nowIso = new Date().toISOString()) {
 // Returns { action: "rebuild" | "defer" | "escalate", fields, sentence }:
 // the fields to write on the card and the sentence its note ends with.
 function selfHealPlan(item, project, why, { ignoreLock = false, nowIso } = {}) {
-  // A late patch of a ticket that has a scheduled time, or came due with auto-build off: not rebuilt here.
-  if (scheduleTime.notForAutomation(item)) {
-    return { action: "schedule", fields: {}, sentence: scheduleTime.waitsForPerson(item) ? "It is not rebuilt by itself: it waits for Ready for Dev." : "It is rebuilt at its scheduled time." };
-  }
   const used = Number(item && item.autoRebuilds) || 0;
   if (!project || used >= MAX_AUTO_REBUILDS) {
     return {
@@ -1349,24 +1336,22 @@ async function sweepAutoAnswers(now = Date.now()) {
     ] } },
   });
   for (const item of blocked) {
-    if (scheduleTime.waitsForPerson(item)) continue; // auto-build off: a person answers it, and starts it
     const plan = autoAnswerPlan(item, now);
     if (!plan) continue;
     try {
       if (plan.stampOnly) { await patchItem(item.id, plan.fields); continue; }
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
-      const scheduled = scheduleTime.notForAutomation(item); // the answer is taken, and its schedule starts it
-      const held = !scheduled && await heldByRelease(item, project);
+      const held = await heldByRelease(item, project);
       const notes = await appendNote(item, plan.text);
       const stamp = new Date(now).toISOString();
       if (held) {
         await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, buildAfterTrain: true, notes, updatedAt: stamp });
       } else {
         await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp });
-        if (!scheduled) queueBuildRequest(project, item.id);
+        queueBuildRequest(project, item.id);
       }
-      console.log(`[auto-answer] ${item.id}: question unanswered — senior agent's answer accepted, rebuild ${scheduled ? "left to its schedule" : held ? "deferred until the train merges" : "requested"}`);
+      console.log(`[auto-answer] ${item.id}: question unanswered — senior agent's answer accepted, rebuild ${held ? "deferred until the train merges" : "requested"}`);
     } catch (err) {
       console.error(`[auto-answer] ${item.id}: ${err.message}`);
     }
@@ -1404,13 +1389,12 @@ async function sweepToolsRetries(now = Date.now()) {
     try {
       const project = await getProject(item.projectId).catch(() => null);
       const plan = toolsRetryPlan(item, project);
-      if (!plan || !project || scheduleTime.waitsForPerson(item)) continue;
-      const scheduled = scheduleTime.notForAutomation(item); // the flag goes, and its schedule starts it
-      const held = !scheduled && await heldByRelease(item, project);
+      if (!plan || !project) continue;
+      const held = await heldByRelease(item, project);
       const notes = await appendNote(item, plan.text);
       const stamp = new Date(now).toISOString();
       await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(held ? { buildAfterTrain: true } : {}) });
-      if (!held && !scheduled) queueBuildRequest(project, item.id);
+      if (!held) queueBuildRequest(project, item.id);
       console.log(`[tools] ${item.id}: retried once on the project's own Routine`);
     } catch (err) {
       console.error(`[tools] ${item.id}: ${err.message}`);
@@ -1487,11 +1471,9 @@ async function sweepUsageLimits(now = Date.now()) {
         await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), usageLimit: item.usageLimit, updatedAt: new Date(now).toISOString() });
         continue;
       }
-      // The limit is recorded; a ticket with a time of its own, or waiting for a person, is not started here.
-      const left = scheduleTime.notForAutomation(item);
-      const waits = !left && await waitsForTrain(item, project);
+      const waits = await waitsForTrain(item, project);
       await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), ...(waits ? { buildAfterTrain: true } : {}), updatedAt: new Date(now).toISOString() });
-      if (!waits && !left) queueBuildRequest(project, item.id);
+      if (!waits) queueBuildRequest(project, item.id);
       console.log(`[usage-limit] ${item.id}: its session reported a limit (${limit.models.join(", ")})`);
     } catch (err) {
       console.error(`[usage-limit] ${item.id}: ${err.message}`);
@@ -1515,7 +1497,7 @@ async function sweepUsageLimits(now = Date.now()) {
       const since = timeMs(item.usageLimit.since);
       // Settled otherwise, given a time of its own (its schedule starts it), or put
       // back from the archive long after: no build.
-      if (item.patchReady || scheduleTime.notForAutomation(item) || (item.blocked && item.blocked.reason) || now - since > 14 * 24 * 60 * 60 * 1000) { await patchItem(item.id, { usageLimit: null }); continue; }
+      if (item.patchReady || scheduleTime.scheduleWaiting(item) || (item.blocked && item.blocked.reason) || now - since > 14 * 24 * 60 * 60 * 1000) { await patchItem(item.id, { usageLimit: null }); continue; }
       if (usageLimits.ms(item.buildSession && item.buildSession.heartbeatAt) > since && usageLimits.probeOutcome({ probe: { itemId: item.id, at: item.usageLimit.since } }, item, now) === "lifted") {
         await patchItem(item.id, { usageLimit: null }); // the test build is running
         continue;
@@ -1584,15 +1566,14 @@ async function sweepOldFlags(now = Date.now()) {
   });
   for (const item of backlog) {
     const plan = oldFlagPlan(item, now);
-    if (!plan || scheduleTime.waitsForPerson(item)) continue;
+    if (!plan) continue;
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
       const notes = await appendNote(item, plan.text);
-      const scheduled = scheduleTime.notForAutomation(item); // the flag goes, and its schedule starts it
-      const held = !scheduled && await heldByRelease(item, project);
+      const held = await heldByRelease(item, project);
       await patchItem(item.id, { ...plan.fields, notes, updatedAt: new Date(now).toISOString(), ...(held ? { buildAfterTrain: true } : {}) });
-      if (!held && !scheduled) queueBuildRequest(project, item.id);
+      if (!held) queueBuildRequest(project, item.id);
       console.log(`[old-flag] ${item.id}: cleared and queued again`);
     } catch (err) {
       console.error(`[old-flag] ${item.id}: ${err.message}`);
@@ -1633,7 +1614,6 @@ async function sweepModelSuggestions() {
 
 async function flushBuildRequests() {
   for (const [projectId, { project, ids, fresh }] of pendingBuildRequests) {
-    if (!ids.size) continue; // no names would read as "the whole Backlog"
     // Stamped before the project write that makes the function fire, so the
     // session (or error) it records on the card is always newer than this.
     const requestedAt = new Date();
@@ -1684,7 +1664,7 @@ function rebuildRequestOutcome(item, now = Date.now()) {
   const fire = item.lastFire;
   const started = !!(fire && fire.sessionId && timeMs(fire.at) >= requested);
   if (item.status !== "backlog" || item.patchReady || started) return "clear";
-  if (scheduleTime.scheduleWaiting(item) || scheduleTime.awaitsReadyForDev(item)) return "clear"; // given a time since, or paused: its schedule starts it, or a person
+  if (scheduleTime.scheduleWaiting(item)) return "clear"; // given a time since, or paused: its schedule starts it
   if (item.usageLimit) return "clear"; // stopped by a usage limit: sweepUsageLimits starts it, with no retries used
   if (item.startHold) return "clear"; // its Routine does not start: planStartHolds decides the next try
   if (now - requested < REBUILD_NEVER_STARTED_MS) return "wait";
@@ -1723,7 +1703,7 @@ function ceilingBlock(text, nowIso = new Date().toISOString()) {
 // the time to try again; the sweep re-requests it once that time has passed.
 function fireRetryDue(item, now = Date.now()) {
   const f = item && item.lastFire;
-  return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady && !scheduleTime.notForAutomation(item) &&
+  return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady && !scheduleTime.scheduleWaiting(item) &&
     !item.usageLimit && !item.startHold && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
 }
 async function sweepRebuildRequests() {
@@ -1796,7 +1776,6 @@ function deferredBuildOutcome(item, project, trainItems = []) {
   // itself, so the sweep leaves it alone rather than clearing the hold.
   if (item && item.status === "backlog" && item.patchReady && project) return "wait";
   if (!item || item.status !== "backlog" || item.patchReady || !project) return "clear";
-  if (scheduleTime.notForAutomation(item)) return "clear"; // given a time: its schedule starts it, or a person does
   if (item.blocked && item.blocked.reason) return "wait";
   return project.trainLocked && !cardState.passesTrainLock(item, project, trainItems) ? "wait" : "build";
 }
@@ -1840,7 +1819,7 @@ async function sweepUnbuiltReports(now = Date.now()) {
   });
   for (const item of done) {
     const next = unbuiltReportAction(item, now);
-    if (!next || scheduleTime.notForAutomation(item)) continue; // built at its time, with any reply, or started by a person
+    if (!next) continue;
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (next.action === "rebuild" && project && !(await heldByRelease(item, project))) {
@@ -1906,19 +1885,8 @@ async function sweepSilentBuildSessions(now = Date.now()) {
   });
   for (const item of started) {
     if (item.startHold) continue; // its Routine does not start: one ticket at a time (planStartHolds)
-    if (scheduleTime.awaitsReadyForDev(item)) continue; // auto-build off, and due since: a person starts it
     const next = silentBuildSession(item, now, BUILD_SESSION_RETRIES);
     if (!next) continue;
-    // Given a time while an earlier build ran, and that build has died: closed, not started again, so
-    // that its schedule does the rest. (The board's own check and blog runs keep their own retries.)
-    if (scheduleTime.notForAutomation(item) && !scheduleTime.builtInRun(item)) {
-      if (next.action === "ceiling") continue; // still reporting
-      try {
-        await patchItem(item.id, { "lastFire.status": "failed", "lastFire.error": "The build session stopped reporting.", updatedAt: new Date().toISOString() });
-        console.log(`[silent-build] ${item.id}: ${next.kind} — left to its schedule`);
-      } catch (err) { console.error(`[silent-build] ${item.id}: ${err.message}`); }
-      continue;
-    }
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (next.action === "ceiling") {
@@ -1992,7 +1960,7 @@ async function sweepRoutineStarts(now = Date.now()) {
     where: { fieldFilter: { field: { fieldPath }, op: "GREATER_THAN", value: { timestampValue: new Date(now - routineStarts.LOOK_BACK_MS).toISOString() } } },
   });
   const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt",
-    "startHold", "buildAfterTrain", "revertRequested", "rebuildRequestedAt", "title", "desc", "model", "scheduledRun"]);
+    "startHold", "buildAfterTrain", "revertRequested", "rebuildRequestedAt", "title", "desc", "model"]);
   const projects = await firedSince("projects", "deployRoutine.firedAt", ["name", "deployRoutine", "deploySilence", "deployNotifyRequestedByEmail"]);
   const events = [
     ...cards.filter((i) => !i.scheduledBuildAt).map((i) => routineStarts.buildStartEvent(i, now)),
@@ -2109,7 +2077,7 @@ async function sweepModelWaits(now = Date.now()) {
   });
   for (const item of errored) {
     const plan = buildPreflight.fableWaitPlan(item, now);
-    if (!plan || !plan.due || scheduleTime.notForAutomation(item)) continue; // tried again at its time, or by a person
+    if (!plan || !plan.due) continue;
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project || (project.trainLocked && !(await fixesRelease(item, project)))) continue;
@@ -2128,15 +2096,14 @@ async function sweepModelWaits(now = Date.now()) {
       { fieldFilter: { field: { fieldPath: "blocked.reason" }, op: "EQUAL", value: { stringValue: "model-unavailable" } } },
     ] } },
   });
-  for (const item of flagged.filter((i) => !scheduleTime.waitsForPerson(i))) {
+  for (const item of flagged) {
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project || (project.trainLocked && !(await fixesRelease(item, project)))) continue;
       const notes = await appendNote(item, "The \"model-unavailable\" flag was cleared: a model no longer holds a ticket. The advisor pre-flight picks the model for its next build, and falls back to the next best one if that does not start (video and animation work waits for Fable).");
-      const scheduled = scheduleTime.notForAutomation(item);
       await patchItem(item.id, { blocked: null, notes, updatedAt: new Date().toISOString() });
-      if (!scheduled) queueBuildRequest(project, item.id);
-      console.log(`[model-wait] ${item.id}: model-unavailable flag cleared — ${scheduled ? "left to its schedule" : "build requested"}`);
+      queueBuildRequest(project, item.id);
+      console.log(`[model-wait] ${item.id}: model-unavailable flag cleared — build requested`);
     } catch (err) {
       console.error(`[model-wait] ${item.id}: ${err.message}`);
     }
@@ -2157,19 +2124,6 @@ async function sweepModelWaits(now = Date.now()) {
 // or a run of a paused series (scheduleSeries/{id}), keeps its time and waits.
 // What became of the schedule is kept on the card (scheduledRun): the clock icon
 // and the Scheduled panel read it after scheduledBuildAt is cleared.
-// With "Auto-build when the time comes" off (autoBuild false, FpAd4zxDPrnhHclHrkre) a due
-// ticket is not started: its schedule is cleared, so it is back in the Backlog column, and a
-// person clicks Ready for Dev. The setting goes with the schedule it belonged to.
-// What an earlier click or fire may have left on such a ticket that another sweep would start it
-// from: taken off, so only a person's click starts it. Ready for Dev puts back a hold it still needs.
-function waitsForPersonPatch(item) {
-  return {
-    ...(item.blocked && item.blocked.reason === DEPENDENCY_REASON ? { blocked: null, blockedClearedAt: new Date().toISOString() } : {}),
-    ...(item.queuedAfter ? { queuedAfter: null } : {}), ...(item.buildAfterTrain ? { buildAfterTrain: false } : {}),
-    ...(item.rebuildRequestedAt ? { rebuildRequestedAt: null } : {}), ...(item.usageLimit ? { usageLimit: null } : {}), ...(item.startHold ? { startHold: null } : {}),
-    ...(item.lastFire && item.lastFire.status === "retrying" ? { "lastFire.status": "failed" } : {}),
-  };
-}
 async function sweepScheduledBuilds(now = Date.now()) {
   const scheduled = await runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -2199,18 +2153,16 @@ async function sweepScheduledBuilds(now = Date.now()) {
       const notes = await appendNote(item, plan.reason);
       // A weekly check run keeps the time it was really due: its 24 hours count from it.
       const due = weekly.isWeekly(item) || weeklyBlog.isBlog(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
-      const run = plan.action === "fire" ? "started" : plan.action === "ready" ? "ready" : plan.missed ? "missed" : null;
+      const run = plan.action === "fire" ? "started" : plan.missed ? "missed" : null;
       const scheduledRun = run && !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
       // rebuildRequestedAt in the same write: if this job stops before it asks for
       // the build, sweepRebuildRequests sees the request and asks again.
-      await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, autoBuild: null, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...(plan.action === "ready" ? waitsForPersonPatch(item) : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
-      // A build another step of this same run asked for is not sent either.
-      if (plan.action === "ready") dropBuildRequest(item.projectId, item.id);
+      await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
       if (plan.action === "fire" && project) {
         queueBuildRequest(project, item.id);
         console.log(`[schedule] ${item.id}: started on schedule`);
       } else {
-        console.log(`[schedule] ${item.id}: ${plan.action === "ready" ? "due, waiting for Ready for Dev" : `schedule cleared — ${plan.reason}`}`);
+        console.log(`[schedule] ${item.id}: schedule cleared — ${plan.reason}`);
       }
     } catch (err) {
       console.error(`[schedule] ${item.id}: ${err.message}`);
@@ -2403,21 +2355,14 @@ async function sweepScheduledTask(series, now) {
     await patchItem(t.id, { scheduledBuildAt: null, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
     Object.assign(t, { scheduledBuildAt: null, status: "archived" });
   }
-  // The task's auto-build setting changed: its upcoming ticket follows, unless a person set the ticket's own.
-  if (plan.autoBuild != null) {
-    const t = plan.upcoming;
-    const set = { autoBuild: plan.autoBuild, autoBuildFromTask: plan.autoBuild };
-    await patchItem(t.id, { ...set, updatedAt: stamp.toISOString() });
-    Object.assign(t, set);
-  }
   if (plan.skip) {
     const t = plan.skip;
     const at = new Date(scheduleTime.toMs(t.scheduledBuildAt));
-    const notes = await appendNote(t, plan.skipReason);
-    const scheduledRun = { state: "missed", at, by: t.scheduledBuildBy || null, settledAt: stamp, reason: plan.skipReason };
+    const notes = await appendNote(t, scheduledTasks.SKIP_REASON);
+    const scheduledRun = { state: "missed", at, by: t.scheduledBuildBy || null, settledAt: stamp, reason: scheduledTasks.SKIP_REASON };
     await patchItem(t.id, { scheduledBuildAt: null, scheduledRun, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
     Object.assign(t, { scheduledBuildAt: null, scheduledRun, status: "archived" });
-    console.log(`[scheduled-task] ${series.id}: ${t.id} skipped: ${plan.skipReason}`);
+    console.log(`[scheduled-task] ${series.id}: ${t.id} skipped, the run before it is still being built`);
   }
   if (plan.move) {
     const t = plan.upcoming;
@@ -2825,21 +2770,6 @@ async function placeAfterDependency(w, lookup) {
 // Not "Released: " or "Queue: ": the flow page reads those as a build starting.
 const stillQueuedNote = (mark) => `No longer waiting for its dependency. Queued: builds after "${mark.title || "another ticket"}"${mark.projectName ? ` (${mark.projectName})` : ""}.\nNext: it builds by itself when that ticket has landed.`;
 
-// A ticket with a scheduled time is not started by what it waited for: the hold goes (left on, it
-// would keep the build from starting at that time) and its schedule does the rest. Its
-// dependsOnItemIds and its place in the queue stay. With auto-build off nothing is said: the one
-// comment comes at its time. False when it has no scheduled time and
-// does not wait for a person's Ready for Dev (a click that was held is no longer waiting for one). A question is never taken off
-// here: only a wait for another ticket (dependencyIdsOf).
-async function releaseToSchedule(w) {
-  if (!scheduleTime.notForAutomation(w)) return false;
-  const stamp = new Date().toISOString();
-  const notes = !scheduleTime.waitsForPerson(w) ? await appendNote(w, "No longer waiting for another ticket.\nNext: it starts at its scheduled time.", { key: "schedule-wait" }) : null;
-  await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, ...(notes ? { notes } : {}), updatedAt: stamp });
-  console.log(`[dependency] ${w.id}: released, left to its schedule`);
-  return true;
-}
-
 // Every run: release a waiter whose dependencies have all left Backlog (or
 // will never land: deleted, archived), say so when one waits behind a ticket
 // that is itself blocked on a person ("Waiting for X, which is blocked: …"),
@@ -2878,8 +2808,6 @@ async function sweepDependencyWaits() {
       for (const id of ids) depsById[id] = await look(id);
       const statusById = Object.fromEntries(Object.entries(depsById).map(([id, d]) => [id, d ? d.status : null]));
       const stamp = new Date().toISOString();
-      // With auto-build off, a flag that is not a hold for another ticket is a person's: never read as a wait.
-      if (w.blocked.reason !== DEPENDENCY_REASON && scheduleTime.waitsForPerson(w)) continue;
       if (w.blocked.reason !== DEPENDENCY_REASON && !dependenciesLanded(ids, statusById)) {
         const m = dependencyMigration(w, Object.fromEntries(ids.map((id) => [id, titleOf(id)])));
         await patchItem(w.id, { ...m, updatedAt: stamp });
@@ -2913,7 +2841,7 @@ async function sweepDependencyWaits() {
       }
       // release
       const project = await getProject(w.projectId).catch(() => null);
-      if (!project || await releaseToSchedule(w)) continue;
+      if (!project) continue;
       // Also queued behind another project's ticket: the block goes, the place
       // stays, and sweepBuildQueue starts the build when that ticket settles.
       const place = await placeAfterDependency(w, lookup);
@@ -3040,7 +2968,6 @@ async function releaseDependents(landed) {
         if (!wProject) continue;
         const wasBlocked = !!(w.blocked && w.blocked.reason);
         if (!wasBlocked) continue; // never held (it fired after its dependency landed): nothing to release
-        if (await releaseToSchedule(w)) continue;
         // Also queued behind another project's ticket: as in sweepDependencyWaits.
         const place = await placeAfterDependency(w, lookup);
         if (place && place.queuedAfter) {
@@ -3093,7 +3020,6 @@ async function sweepBuildQueue(nowMs = Date.now()) {
       const cross = !!w.queuedAfter.crossProject;
       const gone = buildOrder.leftBacklog(pred);
       const held = !!(w.blocked && w.blocked.reason);
-      const scheduled = scheduleTime.notForAutomation(w);
       // Held on a dependency as well: its place stays while the ticket ahead is
       // still in Backlog, however slow or stuck. Nothing waits on the queue yet;
       // the three hours start when the dependency lands.
@@ -3108,14 +3034,14 @@ async function sweepBuildQueue(nowMs = Date.now()) {
       const next = cross ? await nextQueuePlace(w, predId, lookup, { carry: !gone, nowMs, skipStuck: !heldOnDependency })
         : releaseFix ? null : await nextQueuePlace(w, predId, lookup, { carry: !gone, nowMs, requested: true });
       if (next) {
-        const notes = held || scheduled || !next.requested ? null : await appendNote(w, `Still queued: ${gone ? plan.why : `"${(pred && pred.title) || "the ticket ahead"}" is not moving`}, and "${next.title}"${next.projectName ? ` (${next.projectName})` : ""} is ahead for the same files.\nNext: it builds by itself when that ticket has landed.`, { key: "build-queue" });
+        const notes = held || !next.requested ? null : await appendNote(w, `Still queued: ${gone ? plan.why : `"${(pred && pred.title) || "the ticket ahead"}" is not moving`}, and "${next.title}"${next.projectName ? ` (${next.projectName})` : ""} is ahead for the same files.\nNext: it builds by itself when that ticket has landed.`, { key: "build-queue" });
         await patchItem(w.id, { queuedAfter: next, updatedAt: stamp, ...(notes ? { notes } : {}) });
         console.log(`[build-queue] ${w.id}: now behind ${next.itemId} (${plan.why})`);
         continue;
       }
-      if (held || scheduled || (cross && !w.queuedAfter.requested)) {
-        // Held for something else meanwhile, given a time of its own (its schedule
-        // starts it), or marked at intake and never sent to build: just drop the queue marker.
+      if (held || (cross && !w.queuedAfter.requested)) {
+        // Held for something else meanwhile, or marked at intake and never sent
+        // to build: just drop the queue marker.
         await patchItem(w.id, { queuedAfter: null, updatedAt: stamp });
         continue;
       }
@@ -7346,7 +7272,7 @@ async function processApplyPatch(item) {
     const notes = await appendNote(item, modelRefusal.why);
     await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "Built on a model this ticket may not use" }) });
     const project = await getProject(item.projectId).catch(() => null);
-    if (modelRefusal.requeue && project && !scheduleTime.notForAutomation(item) && (!project.trainLocked || await fixesRelease(item, project))) queueBuildRequest(project, item.id);
+    if (modelRefusal.requeue && project && (!project.trainLocked || await fixesRelease(item, project))) queueBuildRequest(project, item.id);
     return;
   }
   const fallbackNote = advancedFallbackNote(item);
@@ -8354,9 +8280,8 @@ async function rebuildSentBack(item, project, fields = {}) {
   // A fix sent back is that release's fix again, so the closing release still does not hold it.
   fields = { ...fields, ...fixAgain(item) };
   const back = { ...item, ...fields, status: "backlog" };
-  const scheduled = scheduleTime.notForAutomation(back); // given a time since: its schedule starts it, or a person
-  const defer = !scheduled && !!(project && project.trainLocked) && !(await fixesRelease(back, project));
-  if (project && !defer && !scheduled) queueBuildRequest(project, item.id);
+  const defer = !!(project && project.trainLocked) && !(await fixesRelease(back, project));
+  if (project && !defer) queueBuildRequest(project, item.id);
   let deferNotes = null;
   if (defer && cardState.isReleaseFix(back, await trainForFix(back, project))) deferNotes = await appendNote(item, "This ticket fixes the release that is closing.\nNext: its rebuild starts as soon as the deploy has stopped.");
   else if (defer) deferNotes = await appendNote(item, `This project's release is closing (a ticket on its train is approved), so it ships without this ticket, and this ticket's rebuild starts by itself as soon as that train has merged.`);
@@ -8364,7 +8289,7 @@ async function rebuildSentBack(item, project, fields = {}) {
     ...fields, rebuildAfterRevert: false, updatedAt: new Date().toISOString(),
     ...(defer ? { buildAfterTrain: true, notes: deferNotes } : {}),
   });
-  console.log(`[rebuild] ${item.id}: ${scheduled ? "left to its schedule" : defer ? "deferred until the closing train merges" : "queued after the send-back"}`);
+  console.log(`[rebuild] ${item.id}: ${defer ? "deferred until the closing train merges" : "queued after the send-back"}`);
 }
 
 // ── The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn) ─────────
@@ -11856,7 +11781,7 @@ module.exports = {
   flushTriageRequests, requestAutoReviews,
   patchRefProblem,
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
-  autoAnswerPlan, sweepAutoAnswers, sweepToolsRetries, sweepUnbuiltReports, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
+  autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
   // test/usage-limits.test.js
   sweepUsageLimits, sweepRoutineStarts, sweepRebuildRequests, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
   resolveRevertDocConflict, tryAutoResolveRevertConflict, processRevertFromTrain, staleRevertRequest, sameProjectIds, blockerLabels,

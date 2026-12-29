@@ -29,7 +29,6 @@ const { MODEL_NAMES, NEXT_MODEL, isVideoWork, preflightPlan } = require("./build
 const { FIRST_HEARTBEAT_MS, heartbeatMs, reportTimeMs, silentBuildSession, millis: ms } = require("./notify-routine");
 const { accountKeyOf, capLifted, restartOrder } = require("./usage-limits");
 const { sydneyTime } = require("./card-state");
-const { awaitsReadyForDev } = require("./schedule-time");
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
@@ -254,8 +253,8 @@ const buildRecordId = (card) => recordId("build", groupOf((card.lastFire && card
   || accountKeyOf({ via: card.lastFire && card.lastFire.firedVia, email: card.ownerEmail || (card.lastFire && card.lastFire.requestedByEmail), projectId: card.projectId })));
 // Nothing this ticket may be built on is known to start.
 const mustWait = (r, card) => isOpen(r) && !modelsFor(card).some((m) => workingModels(r).includes(m));
-// Something else decides when this ticket is built. (Due with auto-build off: a person.)
-const settledOtherwise = (c) => (c.status || "backlog") !== "backlog" || !!(c.patchReady || c.usageLimit || c.scheduledBuildAt || c.buildAfterTrain || c.revertRequested || (c.blocked && c.blocked.reason) || awaitsReadyForDev(c));
+// Something else decides when this ticket is built.
+const settledOtherwise = (c) => (c.status || "backlog") !== "backlog" || !!(c.patchReady || c.usageLimit || c.scheduledBuildAt || c.buildAfterTrain || c.revertRequested || (c.blocked && c.blocked.reason));
 // What a ticket says about its wait. No Routine name: a personal one holds an address.
 const holdCause = (r) => `Build sessions do not start. ${r.cause || "The board cannot read why."}`;
 

@@ -542,7 +542,7 @@ function planSlices(item, { project, projects, files, backlog = [], byOwner = fa
     return {
       itemId: ids[n], title: titles[n],
       fields: {
-        ...carriedFields(item, ["needsProductOwnerTest", "targetQuestionIds", "scheduledBuildAt", "scheduledBuildBy", "autoBuild"]),
+        ...carriedFields(item, ["needsProductOwnerTest", "targetQuestionIds", "scheduledBuildAt", "scheduledBuildBy"]),
         projectId: item.projectId, title: titles[n], desc: descs[n], status: "backlog", createdVia: SLICE_VIA,
         sliceGroup: group(n), ...waits(n), ...(queue ? { queuedAfter: queue } : {}), ownershipCheck: check,
         createdAt: stamp, updatedAt: stamp,

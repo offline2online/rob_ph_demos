@@ -668,21 +668,14 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     // in case one was moved/deleted since it was selected); anything else
     // (unset, null, or an empty array) keeps the original "notify
     // everything currently in Backlog" behavior.
-    // One slice of a ticket sends the slices nobody has sent yet with it (a scheduled start: not one that waits for a person).
-    const askedIds = Array.isArray(after.notifyItemIds) ? buildOrder.withUnsentSlices(after.notifyItemIds, allBacklog, { automatic: ownerFiring.isAutomaticBuildRequest(after) }) : [];
-    // Only a person's click can mean the whole column: the pipeline's own request always names
-    // its tickets, so one that names none starts nothing (FpAd4zxDPrnhHclHrkre).
-    if (!askedIds.length && ownerFiring.isAutomaticBuildRequest(after)) {
-      logger.info("Automatic build request named no tickets: nothing started", { projectId: event.params.projectId });
-      return;
-    }
+    // One slice of a ticket sends the slices nobody has sent yet with it.
+    const askedIds = Array.isArray(after.notifyItemIds) ? buildOrder.withUnsentSlices(after.notifyItemIds, allBacklog) : [];
     if (askedIds.length > 0) {
       const wantedIds = new Set(askedIds);
       items = items.filter((i) => wantedIds.has(i.id));
       // An automatic retry asked for before a ticket was given a new time, or paused, must not
       // start it early: every scheduled start clears the time first. A person's own click may.
-      // Nor may one start a ticket that came due with auto-build off and waits for Ready for Dev.
-      if (ownerFiring.isAutomaticBuildRequest(after)) items = items.filter((i) => !scheduleTime.scheduleWaiting(i) && !scheduleTime.awaitsReadyForDev(i));
+      if (ownerFiring.isAutomaticBuildRequest(after)) items = items.filter((i) => !scheduleTime.scheduleWaiting(i));
     } else {
       // A ticket waiting for its scheduled time (or paused) is not in the
       // Backlog column, so a whole-column click must not start it early.
@@ -740,13 +733,6 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
         notifyRoutine: { status: "error", errorMessage: ownerRefusedNote, firedAt: new Date() },
       }, { merge: true });
       return;
-    }
-
-    // A person's click ends the wait of a ticket that came due with auto-build off. Recorded before
-    // anything can hold or queue it, so what later lets it go knows a person has sent it.
-    for (const i of items.filter(scheduleTime.awaitsReadyForDev)) {
-      i.scheduledRun = { ...i.scheduledRun, state: "started" };
-      await db.collection("backlogItems").doc(i.id).set({ scheduledRun: { state: "started" } }, { merge: true });
     }
 
     // Build order (ZE8h8cfaezOb0eTsRjSH, 14 Nov 2026): a click used to fire

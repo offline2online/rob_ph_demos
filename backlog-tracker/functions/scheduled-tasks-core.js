@@ -79,17 +79,16 @@ function instructionsProblem(text) {
   return applyIntake(t).blocked ? "instructions are too thin to build from: say what each run does and what should be different when it is done." : "";
 }
 const modelProblem = (model) => (model != null && !MODELS.includes(model) ? `model must be one of: ${MODELS.join(", ")}.` : "");
-const autoBuildProblem = (v) => (v != null && typeof v !== "boolean" ? "autoBuild is true (the build starts by itself at the set time) or false (the ticket waits for Ready for Dev)." : "");
 const storedModel = (model) => (model == null || model === "auto" ? null : model);
 
 // The whole new record. `nextRunAt` is set here so the task shows its next run at once, before
 // the automation has made the first ticket.
-function seriesFrom({ projectId, name, instructions, frequency, model = null, ownerEmail = null, category = null, autoBuild = true, byEmail, now }) {
+function seriesFrom({ projectId, name, instructions, frequency, model = null, ownerEmail = null, category = null, byEmail, now }) {
   const stamp = new Date(now);
   const text = String(instructions).trim();
   return {
     projectId, kind: KIND, name: String(name).trim(), description: st.outcomeLine(text), instructions: text,
-    model: storedModel(model), ownerEmail: lc(ownerEmail) || null, category: category || null, autoBuild: autoBuild !== false,
+    model: storedModel(model), ownerEmail: lc(ownerEmail) || null, category: category || null,
     frequency: st.normaliseFrequency(frequency), enabled: true, paused: false, pausedAt: null, resumedAt: null,
     runNowRequestedAt: null, runNowHandledAt: null, nextItemId: null, nextRunAt: new Date(st.nextStart(frequency, now)), plannedAt: null, runs: [],
     createdAt: stamp, createdByEmail: lc(byEmail) || null, createdVia: "mcp", updatedAt: stamp, updatedByEmail: lc(byEmail) || null, syncedAt: null,
@@ -97,7 +96,7 @@ function seriesFrom({ projectId, name, instructions, frequency, model = null, ow
 }
 function settingsFrom(series) {
   const d = series || {};
-  return { enabled: d.enabled !== false, paused: d.paused === true, resumedAt: d.resumedAt || null, frequency: st.normaliseFrequency(d.frequency), autoBuild: st.seriesAutoBuild(d) };
+  return { enabled: d.enabled !== false, paused: d.paused === true, resumedAt: d.resumedAt || null, frequency: st.normaliseFrequency(d.frequency) };
 }
 
 // Who may change a task. Every write tool is admin-only already (as in the Scheduled panel);
@@ -128,9 +127,6 @@ function ticketFor({ series, at, extraFor = null, now }) {
       ...(series.model ? { model: series.model, modelAuto: false } : {}),
       ...(owner ? { ownerEmail: owner } : {}),
       scheduledBuildAt: new Date(at), scheduledBuildBy: owner, scheduleSeriesId: series.id,
-      // Run now starts the build whatever the task says. autoBuildFromTask is the setting the task
-      // gave: while the ticket still has it, a change on the task reaches the ticket too.
-      autoBuild: extraFor ? true : st.seriesAutoBuild(series), autoBuildFromTask: extraFor ? true : st.seriesAutoBuild(series),
       createdByEmail: "backlog-automation", createdVia: "automation", createdAt: stamp, updatedAt: stamp,
     },
   };
@@ -142,22 +138,13 @@ function building(t) {
   const run = st.onceRun(t);
   return !!run && run.state === "running";
 }
-// A run that came due with auto-build off and that nobody has started: still in Backlog.
-function waitingForPerson(t) {
-  if ((t.status || "backlog") !== "backlog" || t.patchReady || st.scheduleWaiting(t)) return false;
-  const run = st.onceRun(t);
-  return !!run && run.state === "ready";
-}
 // The planned start of the latest regular run that is not `upcoming`.
 const lastPlanned = (tickets, upcoming) => Math.max(0, ...tickets.filter((t) => t !== upcoming && !isExtra(t)).map((t) => st.toMs(t.scheduledRun && t.scheduledRun.at) || 0));
 
 // What one pass does with one task and every ticket of it:
 //   upcoming: the regular ticket waiting for its time, or null
 //   cancel:  [ticket] waiting tickets to archive, the task having been switched off
-//   skip:    the upcoming ticket, due while the run before it is still being built, or, with
-//            auto-build off, still waiting for a person: not stacked (skipReason says which)
-//   autoBuild: the task's setting, when the upcoming ticket is to take it over (null: nothing to change).
-//            A setting a person gave the ticket itself is left alone. Also while the task is paused.
+//   skip:    the upcoming ticket, due while the run before it is still being built: not stacked
 //   move:    the upcoming ticket's new start (the frequency changed, or its time passed while
 //            paused: `resumed`). A time a person gave the ticket itself is left alone.
 //   withdraw: {ticket, at} the upcoming ticket's new start is over 24 hours away, so it is
@@ -171,14 +158,12 @@ function sweepPlan(tickets, series, now) {
   const all = tickets || [];
   const waiting = all.filter(st.scheduleWaiting).sort((a, b) => st.toMs(a.scheduledBuildAt) - st.toMs(b.scheduledBuildAt));
   const upcoming = waiting.find((t) => !isExtra(t)) || null;
-  const out = { settings: s, upcoming, cancel: [], skip: null, skipReason: null, autoBuild: null, move: null, resumed: false, withdraw: null, planned: null, create: null, runNow: null };
+  const out = { settings: s, upcoming, cancel: [], skip: null, move: null, resumed: false, withdraw: null, planned: null, create: null, runNow: null };
   if (!s.enabled) { out.cancel = waiting; return out; }
-  if (upcoming && !st.ownAutoBuild(upcoming) && st.autoBuildOn(upcoming) !== s.autoBuild) out.autoBuild = s.autoBuild;
   if (s.paused) return out;
   const last = lastPlanned(all, upcoming);
   const next = () => st.nextStart(s.frequency, Math.max(now, last), last);
   const busy = all.some(building);
-  const upcomingOff = !!upcoming && (out.autoBuild != null ? !out.autoBuild : !st.autoBuildOn(upcoming));
   const flagged = !!(upcoming && upcoming.blocked && upcoming.blocked.reason);
   // To `want`: moved when that is a day away or less, else withdrawn.
   const moveOrWithdraw = (want, resumed) => (st.seriesTicketDue(want, now) || flagged ? Object.assign(out, { move: want, resumed }) : Object.assign(out, { withdraw: { ticket: upcoming, at: want }, planned: want }));
@@ -186,8 +171,7 @@ function sweepPlan(tickets, series, now) {
     const at = st.toMs(upcoming.scheduledBuildAt);
     if (at <= now) {
       if (st.toMs(s.resumedAt) > at) moveOrWithdraw(next(), true);
-      else if (upcomingOff && all.some((t) => t !== upcoming && waitingForPerson(t))) Object.assign(out, { skip: upcoming, skipReason: SKIP_WAITING_REASON, planned: st.nextStart(s.frequency, Math.max(now, at), at) });
-      else if (busy && !flagged) Object.assign(out, { skip: upcoming, skipReason: SKIP_REASON, planned: st.nextStart(s.frequency, Math.max(now, at), at) });
+      else if (busy && !flagged) Object.assign(out, { skip: upcoming, planned: st.nextStart(s.frequency, Math.max(now, at), at) });
     } else if (at === st.toMs(series.plannedAt)) {
       const want = next();
       if (want !== at || !st.seriesTicketDue(want, now)) moveOrWithdraw(want, false);
@@ -210,14 +194,11 @@ function nextPlanned(series, s, last, now) {
   return st.nextStart(s.frequency, Math.max(now, last), last);
 }
 const SKIP_REASON = "The run before it was still being built when this one fell due, so it was skipped. The next run is not affected.";
-const SKIP_WAITING_REASON = "The run before it was still waiting for Ready for Dev when this one fell due, so it was skipped. Start that one, or archive it.";
 
 // One ticket of the task as a run in the panel, or null when it never started.
 const RUN_SUMMARY = { "ready-for-testing": "Ready for Testing", "ready-to-publish": "Approved for Deployment" };
 function runRow(t) {
   const run = st.onceRun(t);
-  // Due with auto-build off and archived without being started: it never ran.
-  if (run && run.state === "ready" && t.status === "archived" && !t.mergedAt) return null;
   const live = t.status === "published-live" || (t.status === "archived" && !!t.mergedAt);
   if (!run && !live) return null;
   const r = run || { at: st.toMs(t.createdAt), state: "completed", reason: "" };
@@ -235,7 +216,7 @@ function seriesState(tickets, series, now) {
   const upcoming = waiting.find((t) => !isExtra(t)) || null;
   const runs = all.filter((t) => !waiting.includes(t)).map(runRow).filter(Boolean);
   const have = new Set(all.map((t) => t.id));
-  const kept = (Array.isArray(series.runs) ? series.runs : []).filter((r) => r && r.itemId && r.state !== "running" && r.state !== "ready" && !have.has(r.itemId)).map((r) => ({ ...r, at: new Date(st.toMs(r.at)) }));
+  const kept = (Array.isArray(series.runs) ? series.runs : []).filter((r) => r && r.itemId && r.state !== "running" && !have.has(r.itemId)).map((r) => ({ ...r, at: new Date(st.toMs(r.at)) }));
   const on = s.enabled && !s.paused;
   const last = lastPlanned(all, upcoming);
   const nextAt = !on ? null : upcoming ? st.toMs(upcoming.scheduledBuildAt) : nextPlanned(series, s, last, now);
@@ -243,7 +224,7 @@ function seriesState(tickets, series, now) {
 }
 
 module.exports = {
-  KIND, ID_PREFIX, NAME_MAX, INSTRUCTIONS_MAX, MAX_ACTIVE_PER_PROJECT, MODELS, SKIP_REASON, SKIP_WAITING_REASON,
-  isTask, recurrenceFrom, recurrenceOut, nameProblem, instructionsProblem, modelProblem, autoBuildProblem, storedModel, seriesFrom, settingsFrom, changeRefusal,
-  isExtra, ticketIdFor, titleFor, ticketFor, building, waitingForPerson, sweepPlan, runRow, seriesState,
+  KIND, ID_PREFIX, NAME_MAX, INSTRUCTIONS_MAX, MAX_ACTIVE_PER_PROJECT, MODELS, SKIP_REASON,
+  isTask, recurrenceFrom, recurrenceOut, nameProblem, instructionsProblem, modelProblem, storedModel, seriesFrom, settingsFrom, changeRefusal,
+  isExtra, ticketIdFor, titleFor, ticketFor, building, sweepPlan, runRow, seriesState,
 };

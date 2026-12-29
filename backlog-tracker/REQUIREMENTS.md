@@ -205,7 +205,6 @@ blog post".
   enabled: boolean,             // false: the schedule was removed
   paused: boolean, pausedAt: timestamp | null, resumedAt: timestamp | null,
   runNowRequestedAt: timestamp | null,
-  autoBuild?: boolean,          // kind "task" only: false, and each run's ticket waits for Ready for Dev at its time. Absent is on
   updatedAt: timestamp, updatedByEmail: string | null,   // the last change by a person or their agent
   // Automation only:
   runNowHandledAt: timestamp | null, nextItemId: string | null, nextRunAt: timestamp | null,
@@ -221,8 +220,7 @@ session prepared for a coming run that has no ticket yet. The run's draft step r
 it and sets it back to null; the automation never touches it.
 
 Every member may read it. Only an admin may change it from a browser, and only
-the first group's `frequency`, `enabled`, `paused`, `autoBuild` (a task's, never one of
-the board's own series') and the request times, stamped
+the first group's `frequency`, `enabled`, `paused` and the request times, stamped
 with their own address and the server's time (`firestore.rules`). The board
 automation user, which sessions sign in as, may also write `preparation` (text of
 at most 20,000 characters, or null) and nothing else; no person may write it, an
@@ -239,8 +237,7 @@ once removed, `removedAt` and `removedByEmail`. Its `frequency` always names its
 series above were first stored. From a browser, an admin changes the same fields as for
 any series; a task with an owner is changed only by that owner, though any admin
 may switch it off (`enabled: false` alone); its name, instructions and model are
-changed over MCP only. A run's `state` may also be `"failed"` or
-`"ready"` (due with auto-build off, waiting for Ready for Dev). See "Recurring
+changed over MCP only. A run's `state` may also be `"failed"`. See "Recurring
 scheduled tasks over MCP".
 
 `scheduleSeries/weekly-visibility` also holds `gapAlerts: {at, groups: [{slug, title,
@@ -359,10 +356,8 @@ copy `public/js/release-groups.js`).
   ownerEmail?: string | null,   // xFzQgynkoMdV33iWJFZq — an agent ticket's owner (lowercased email): it fires only on that member's personal Routine, and only they can start it. Set by the server only (MCP ownedByMe; Send to Agent). Pipeline field — no browser writes it. See "Agent tickets fire under their owner's own Claude account"
   scheduledBuildAt?: timestamp | null, // k7mrKaRaW5T22u1jhZoG — Scheduled build: the build starts by itself at or shortly after this instant (Sydney time everywhere). Set in Edit item → "Start the build at (Sydney time)" or MCP create/update_backlog_item; cleared by the automation when it starts it. See "Scheduled builds in Sydney time"
   scheduledBuildBy?: string | null,    // k7mrKaRaW5T22u1jhZoG — who set scheduledBuildAt (lowercased). A browser may write only its own address (firestore.rules scheduleByOk); an agent ticket's schedule starts only when this is its owner
-  autoBuild?: boolean | null,   // FpAd4zxDPrnhHclHrkre — "Auto-build when the time comes": false, and at scheduledBuildAt the ticket goes back to Backlog for Ready for Dev instead of starting. Absent or null is on. Belongs to the schedule: cleared with it. Changed by whoever may change the schedule (scheduleByOk)
-  autoBuildFromTask?: boolean,  // FpAd4zxDPrnhHclHrkre — the setting a recurring task gave its run's ticket; while autoBuild still equals it, a change on the task reaches the ticket. Pipeline field (automation only)
   schedulePaused?: boolean,     // 36KDXzYu1f8PehhD51rM — the schedule is paused: scheduledBuildAt is kept and nothing starts. Setting a new time clears it
-  scheduledRun?: { state: "started" | "missed" | "ready" /* due with auto-build off: waiting for Ready for Dev */, at: timestamp, by: string | null, settledAt: timestamp, reason: string | null } | null, // 36KDXzYu1f8PehhD51rM — what became of a one-off schedule (`at` = the time it was set for). Written by sweepScheduledBuilds; a browser may only clear it (null). Behind the card's clock icon and a failed row in the Scheduled panel
+  scheduledRun?: { state: "started" | "missed", at: timestamp, by: string | null, settledAt: timestamp, reason: string | null } | null, // 36KDXzYu1f8PehhD51rM — what became of a one-off schedule (`at` = the time it was set for). Written by sweepScheduledBuilds; a browser may only clear it (null). Behind the card's clock icon and a failed row in the Scheduled panel
   scheduleSeriesId?: string,    // 36KDXzYu1f8PehhD51rM — the recurring task (scheduleSeries/{id}) this ticket is a run of. Pipeline field (automation only)
   weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check". kind "blog" (lwxXgb1dPU9d3v2Yifrj) marks a weekly blog run, with its own states and fields: see "The weekly blog post"
     kind: "visibility", catchUp: boolean, extra?: true /* a "Run now" run */, at: timestamp,   // the planned start
@@ -1370,10 +1365,7 @@ complex ticket is cut into slices that build at the same time. The target: under
   changes …" (`ownershipCheck.whole`). Name the files in the items and save, and it is looked
   at again.
 - **Sending one sends the group** (`withUnsentSlices`): a click, `send_to_build` or a scheduled
-  start on any slice takes the others nobody has sent yet with it. A rebuild takes none. Every
-  slice keeps the ticket's start time and its auto-build setting. A scheduled start never takes a
-  slice that waits for a person (auto-build off, also once its time has come); a person's Ready
-  for Dev takes them all. Slices
+  start on any slice takes the others nobody has sent yet with it. A rebuild takes none. Slices
   of one group share no lane for the lines they all repeat (`sliceGroup.laneKeys`), so those
   that need nothing all start at once.
 - **On the board** (`public/js/slice-view.js`). A bracket around the group's cards in each column
@@ -6720,62 +6712,11 @@ tickets; that ticket gets triggered at that moment."
   is neither started nor expired. A started or expired schedule is recorded in
   `scheduledRun`. `rebuildRequestedAt` is stamped in the write that clears the
   schedule, so a job that stops there is made good by the rebuild sweep.
-- **Only its schedule starts it.** While a ticket has a scheduled time, nothing else in the
-  automation does. When the ticket it waited for lands (`releaseToSchedule`), its lane-mate
-  lands (`sweepBuildQueue`) or the closing release merges (`deferredBuildOutcome`), only the
-  hold is taken off, so that it does not keep the build from its time. `dependsOnItemIds` stays.
-  Only a wait for another ticket is taken off there (`dependencyIdsOf`): a question stays. With
-  auto-build on, a plain flag on a ticket whose `dependsOnItemIds` have all landed is read as
-  such a wait, as on any ticket; with it off, a person's flag always stays.
-  Every step that could ask for a build asks `notForAutomation(item)` first (`schedule-time.js`):
-  a missing model or tool, a usage limit, a reply to a stopped build, a refused late patch and a
-  send-back all leave the ticket to its time. With auto-build on, a flag the automation answers by
-  itself is still taken off, or it would hold the start. A session that dies on a ticket that has
-  been given a time since is closed (`lastFire.status: "failed"`), not started again; one still
-  reporting is left to finish. A package batch leaves such a ticket out (`package-queue.js`).
-- **Auto-build when the time comes** (ticket FpAd4zxDPrnhHclHrkre, 29 Dec 2026).
-  Every scheduled ticket and recurring task has this option, on by default
-  (`autoBuild`; no stored value is on, so nothing had to be backfilled). It decides
-  the start of the build only: testing and Deploy to Main are as they were.
-  - *On*: the build starts by itself, as above.
-  - *Off*: at that time nothing starts. The automation clears the schedule, so the
-    ticket is back in the Backlog column, and leaves one comment that it is due and
-    needs Ready for Dev. It is recorded as `scheduledRun.state: "ready"`, neither
-    missed nor failed, and never turns the panel's badge amber. As nothing starts, a
-    flag, a closing release or a day's delay does not hold it. A question on the
-    ticket stays; a wait for another ticket is taken off, with anything else
-    (`waitsForPersonPatch`) that would later start the build by itself, and Ready
-    for Dev holds it again if that ticket has still not landed. From then until a
-    person starts it (`awaitsReadyForDev`) the automatic answer to a question, the
-    retry for a missing model or tool and every other automatic start leave it alone.
-    A person's Answer on the card starts it, as on any ticket. Before its time too, a
-    question on it is left for a person (`waitsForPerson`), so the only comment is the
-    one at its time. A click that was refused starts nothing, so it still waits. A
-    person's click ends the wait at once (`scheduledRun.state: "started"`), before a
-    dependency, a queue or a usage limit can hold it, so a held click still starts by
-    itself later. An automatic request never starts a ticket that still waits.
-    A build a person sent that is still running at that time clears the schedule with a
-    note, as above, and is retried like any build: it was started by a person.
-  - *No empty request*: a build asked for earlier in the same run is taken back
-    (`dropBuildRequest`). A request that names no tickets means the whole Backlog, so the
-    automation never writes one, and `notifyOnProjectReadyForReview` starts nothing for an
-    automatic request without names. Only a person's click can send the whole column.
-  - *Where*: a switch beside the start time in Edit item, and in the panel's Schedule
-    a ticket, Edit time, and Edit time or frequency of a recurring task; `autoBuild`
-    over MCP. It belongs to the schedule: a moved time keeps it, clearing or meeting
-    the schedule clears it, and a new schedule starts with it on.
-  - *The board's own series* (the search and AI visibility check, the weekly blog post,
-    Answer Engine fixes: `BUILT_IN_SERIES`) always start by themselves. They have no
-    switch and a stored value is ignored. The weekly flow review is an ordinary
-    recurring task, so it has the switch.
-  - *Who*: whoever may change the schedule (**Who**, above).
 - **Where it shows.** A waiting ticket is in the project's Scheduled panel, not
   in the Backlog column (next section).
 - **Tests**: `test/schedule-time.test.mjs` (in `test:train-lock`) — the
   conversions and DST refusals, the rules above, the sweep against an
-  in-memory Firestore, and the wiring; `test/auto-build-off.test.js` runs every step
-  of the job in `main()`'s order, before, at and after the time, for each kind of
-  ticket another step could start; `firestore-rules.test.js`
+  in-memory Firestore, and the wiring; `firestore-rules.test.js`
   (`scheduledBuildBy` is the caller's own).
 
 ## The Scheduled panel
@@ -6799,10 +6740,6 @@ generated copy), the page in `public/js/schedule-panel.js`.
   "Mondays, 6:40 am"), next run, last run with its result and reason. Sydney time
   throughout. A recurring task is one row whatever the number of its tickets; its
   past runs open in the row, each linking to its ticket.
-- **When due.** Every row with a run to come says "Builds automatically" or "Waits for
-  Ready for Dev" ("Scheduled builds in Sydney time" → "Auto-build when the time
-  comes"). A recurring task's row says the task's setting, with a second line when a
-  person set its next ticket differently.
 - **A recurring run's ticket is made 24 hours before its start, never earlier**
   (ticket s6Z6U1Z7eiLydXhyDKK0, 23 Dec 2026: "only added to the backlog 24 hours
   before the schedule commencement"). Until then the run is a time on its series
@@ -6832,8 +6769,7 @@ generated copy), the page in `public/js/schedule-panel.js`.
   Edit button on a narrow column.
 - **⋮ actions**: edit the time (or a recurring task's frequency), run now, pause,
   resume, remove the schedule.
-  - *Run now* always starts the build, whatever the auto-build option says. One-off:
-    its start time becomes now (and auto-build on), so it starts once, on the
+  - *Run now*, one-off: its start time becomes now, so it starts once, on the
     ordinary path. Recurring: one extra run ticket beside the scheduled one, which
     keeps its time; nothing is added while a run is going or already due.
   - *Pause*, one-off: the time is kept and nothing starts. Resuming after that
@@ -6911,15 +6847,6 @@ in `functions/scheduled-tasks.js`, the automation's step `sweepScheduledTasks` i
   built is skipped: its ticket is archived as missed with that reason, and the run
   after it is planned as usual. A run already built and waiting for a tester does
   not hold the next one.
-- **Auto-build off** (`autoBuild: false`). Each run's ticket carries the task's setting
-  from when it is made, so at its time it waits in Backlog for Ready for Dev; the task
-  shows that run as "Waiting for Ready for Dev". Changing the setting on the task also
-  changes an upcoming ticket within a few minutes, a paused task's too, unless a person
-  gave that ticket another setting (its `autoBuild` differs from `autoBuildFromTask`).
-  A run that falls due while an earlier one is still waiting for a person is not
-  stacked: its ticket is archived as missed with that reason, so the badge turns amber
-  until a run is started. Archiving the waiting ticket lets the next one through, and a
-  run archived without being started is not counted as a run.
 - **Change, pause, resume, remove** behave as the panel's own actions. A changed
   time moves the next run within a few minutes; a ticket it already has moves with
   it when the new start is a day away or less, and is otherwise withdrawn (archived

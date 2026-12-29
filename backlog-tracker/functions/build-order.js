@@ -34,7 +34,6 @@
 "use strict";
 
 const { parseSections } = require("./intake");
-const scheduleTime = require("./schedule-time");
 
 const MAX_DEPENDENCIES = 20;
 const DEPENDENCY_REASON = "waiting-on-dependency";
@@ -136,14 +135,11 @@ function withSlices(ids, get, selfId = null) {
 }
 // Sending one slice to build sends the group: the others nobody has sent yet go with
 // it. One already sent, held, stopped, blocked or waiting for its own time is left be.
-// `automatic`: the pipeline asked, not a person (a scheduled start), so a slice whose auto-build
-// is off is left be too, also once its time has come: it waits for a person's Ready for Dev.
-function withUnsentSlices(ids, backlog, { automatic = false } = {}) {
+function withUnsentSlices(ids, backlog) {
   const all = new Map((backlog || []).map((i) => [i.id, i]));
   const unsent = (i) => i && (i.status || "backlog") === "backlog" && !(i.blocked && i.blocked.reason) && !i.lastFire && !i.buildAttemptId && !i.patchReady
     && !i.usageLimit && !i.startHold && !i.startRetryAt && !i.rebuildRequestedAt && !i.scheduledBuildAt && !(i.queuedAfter && (i.queuedAfter.requested || !i.queuedAfter.crossProject));
-  const waitsForPerson = (i) => !scheduleTime.autoBuildOn(i) || scheduleTime.awaitsReadyForDev(i);
-  const mates = (id) => { const i = all.get(id); return i && i.sliceGroup && unsent({ ...i, scheduledBuildAt: null }) ? (i.sliceGroup.itemIds || []).filter((x) => unsent(all.get(x)) && !(automatic && waitsForPerson(all.get(x)))) : []; };
+  const mates = (id) => { const i = all.get(id); return i && i.sliceGroup && unsent({ ...i, scheduledBuildAt: null }) ? (i.sliceGroup.itemIds || []).filter((x) => unsent(all.get(x))) : []; };
   return uniq((ids || []).flatMap((id) => [id, ...mates(id)]));
 }
 

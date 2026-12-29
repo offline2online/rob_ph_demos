@@ -528,7 +528,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     assert.deepStrictEqual([auto.fireRetryDue(item, NOW), auto.rebuildRequestOutcome(item, NOW)], [true, "retry"]);
     const held = { ...item, scheduledBuildAt: at };
     assert.deepStrictEqual([auto.fireRetryDue(held, NOW), auto.rebuildRequestOutcome(held, NOW)], [false, "clear"]);
-    assert.match(fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8"), /isAutomaticBuildRequest\(after\)\) items = items\.filter\(\(i\) => !scheduleTime\.scheduleWaiting\(i\) && !scheduleTime\.awaitsReadyForDev\(i\)\)/);
+    assert.match(fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8"), /isAutomaticBuildRequest\(after\)\) items = items\.filter\(\(i\) => !scheduleTime\.scheduleWaiting\(i\)\)/);
   });
   await test("an extra run that fails is not called a missed week", () => {
     const none = { checkedAny: false, surfaces: [], missed: [], runDate: null };
