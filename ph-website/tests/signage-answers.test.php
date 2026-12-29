@@ -158,6 +158,8 @@ ok( 3 === substr_count( $md, 'Source:' ) && false === strpos( $md, '<!--' ) && f
 foreach ( $all[0]['risks'] as $r ) {
 	ok( false !== strpos( $md, $r['text'] . ' Source: [' . $r['label'] . '](' . $r['url'] . ').' ), 'twin has the incident with its source: ' . $r['label'] );
 }
+ok( false !== strpos( $md, 'at least six CMS platforms within a week, as reported by invidis.' ) && false !== strpos( $md, '[invidis, December 2026](https://invidis.com/news/2026/12/breaking-cms-providers-under-attack-digital-signage-industry-on-alert/)' ), 'twin has the December 2026 count, linked to the update that carries it' );
+ok( false === strpos( $md, 'a major digital signage provider' ), 'twin no longer says one provider' );
 ok( ! preg_match( '/yodeck/i', preg_replace( '/\]\([^)]*\)/', ']', $md ) ) && ! preg_match( '/yodeck/i', preg_replace( '/ href="[^"]*"/', '', $html ) ), 'the vendor\'s name is in the link address only, on the page and in the twin' );
 
 /* The file */

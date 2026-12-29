@@ -78,15 +78,15 @@ function sa_content() {
 				array( 'Your data.', 'Personalisation Hub itself holds none of your store, campaign or customer data. Campaign briefs, copy and brand guidelines go to the AI models you choose.', array( 'security' ) ),
 			),
 			// The risk is real; this is not a case for self-hosting, and says so. Two incidents: one on an installation the customer ran, one on
-			// a vendor's own cloud (ticket 4K05gst1iXwOxwt6tQ3J). The second names no vendor and gives no count: its source confirms none.
+			// vendors' platforms (ticket 4K05gst1iXwOxwt6tQ3J). The second names no vendor; its one count is the platforms invidis reported (ticket lDcDckf8DU99xkke2FFd).
 			'risks'    => array( array(
 				'text'  => 'The risk is real. In April 2025, attackers got into a Canadian digital signage network through phishing and changed the content on hundreds of screens. A user account was hacked, not the signage software, and the customer ran that installation itself. So where you host is one part of the answer: protect every account and restrict access too.',
 				'label' => 'invidis, April 2025',
 				'url'   => 'https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/',
 			), array(
-				'text'  => 'In December 2026, attackers broke into the cloud platform of a major digital signage provider and pushed unauthorised software to customers\' players. Screens went blank, and customer contact details were accessed.',
+				'text'  => 'In December 2026, a single attacker broke into at least six CMS platforms within a week, as reported by invidis. In a later report, invidis said player fleets were hijacked across multiple platforms, and screens were used to mine cryptocurrency and take part in denial-of-service attacks. On one platform, unauthorised software was pushed to customers\' players, screens went blank and customer contact details were accessed.',
 				'label' => 'invidis, December 2026',
-				'url'   => 'https://invidis.com/news/2026/12/cms-yodeck-recovers-after-serious-security-incident/',
+				'url'   => 'https://invidis.com/news/2026/12/breaking-cms-providers-under-attack-digital-signage-industry-on-alert/',
 			) ),
 			'src'      => array( 'security', 'aws' ),
 			'links'    => array( 'Self-hosted digital signage for retail chains' => '/self-hosted-digital-signage/', 'Where your data is stored and how the platform is secured' => '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
