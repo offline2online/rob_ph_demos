@@ -6390,7 +6390,7 @@ const scenarios = [
         ]),
       });
       s.docs.scheduleSeries = { "weekly-visibility": { projectId: PID, kind: "visibility", name: "Search and AI visibility check", description: "Asks every question.", frequency: { every: 1, weekday: "monday", time: "00:30", unit: "day" }, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0),
-        runs: [{ itemId: "n1", title: "Search and AI visibility check: 12 Jan 2027", state: "completed", at: t(T0), reason: "", summary: "Google web search: 2 of 2 questions checked", look: "ChatGPT: no rows. OPENAI_API_KEY is not set in the check's environment\nPerplexity: no rows. HTTP 401 from api.perplexity.ai" }] } };
+        runs: [{ itemId: "n1", title: "Search and AI visibility check: 12 Jan 2027", state: "completed", at: t(T0), reason: "", summary: "Google web search: 2 of 2 questions checked", look: "ChatGPT: no rows. Not set up. Add the key in Settings → Integrations & MCP\nPerplexity: no rows. HTTP 401 from api.perplexity.ai" }] } };
       s.user = { email: "admin@ph.example", role: "admin" };
       return s;
     },
@@ -6405,7 +6405,7 @@ const scenarios = [
       await c.visible(row, "the check's row");
       const text = await squash(row);
       assert.match(text, /Every day, 12:30 am/); assert.match(text, /Needs a look/); assert.doesNotMatch(text, /Finished/);
-      assert.deepStrictEqual(await c.page.$$eval(`${row} .sched-reason`, (els) => els.map((e) => e.textContent)), ["ChatGPT: no rows. OPENAI_API_KEY is not set in the check's environment", "Perplexity: no rows. HTTP 401 from api.perplexity.ai"]);
+      assert.deepStrictEqual(await c.page.$$eval(`${row} .sched-reason`, (els) => els.map((e) => e.textContent)), ["ChatGPT: no rows. Not set up. Add the key in Settings → Integrations & MCP", "Perplexity: no rows. HTTP 401 from api.perplexity.ai"]);
       if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/vis-needs-look-${c.width}.png` });
       await c.click("#sched-close", "close the panel");
       c.at("a trend per engine");
@@ -6415,7 +6415,7 @@ const scenarios = [
       const card = (k) => `${trends} [data-vis-engine-card="${k}"]`;
       assert.deepStrictEqual(await c.page.$$eval(`${trends} [data-vis-engine-card]`, (els) => els.map((e) => [e.dataset.visEngineCard, (e.querySelector("[data-vis-route]") || {}).textContent || ""])), [
         ["google-ai-overview|site-signed-out", "Site, signed out"], ["chatgpt|api", "API"], ["chatgpt|site-signed-out", "Site, signed out"], ["perplexity|api", "API"], ["perplexity|site-signed-in", "Site, signed in"], ["copilot|", ""], ["copilot|site-signed-in", "Site, signed in"]]);
-      assert.deepStrictEqual([await squash(`${card("copilot|")} [data-vis-engine-note]`), await squash(`${card("perplexity|api")} [data-vis-engine-note]`)], ["Not set up: no official route", "Not set up: no API reading yet"]);
+      assert.deepStrictEqual([await squash(`${card("copilot|")} [data-vis-engine-note]`), await squash(`${card("perplexity|api")} [data-vis-engine-note]`)], ["Not set up: no official route", "Not set up: no API reading yet. An admin can add the key in Settings → Integrations & MCP"]);
       // The API's points and the website's one are in two charts, on the same dates.
       const points = (k) => c.page.$$eval(`${card(k)} .vis-dot`, (els) => [...new Set(els.map((e) => e.dataset.visRun))]);
       assert.deepStrictEqual([(await points("chatgpt|api")).length, (await points("chatgpt|api"))[0], await points("chatgpt|site-signed-out")], [13, "2026-12-29", ["2026-12-27"]]);

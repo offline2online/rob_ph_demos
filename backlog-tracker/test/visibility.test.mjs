@@ -109,8 +109,9 @@ await test("the nine industries are the funnel's industries, by slug and name", 
   assert.strictEqual(core.industrySlugOf("Groceries"), "");
 });
 
-await test("the tools are list_visibility_questions and get_visibility_summary (read) and record_visibility_check and set_visibility_check_schedule (write)", () => {
-  assert.deepStrictEqual(Object.values(tools).map((t) => [t.name, t.scope]).sort(), [["get_visibility_summary", "board.read"], ["list_visibility_questions", "board.read"], ["record_visibility_check", "board.write"], ["set_visibility_check_schedule", "board.write"]]);
+const NOT_SET_UP = "Not set up: no API reading yet. An admin can add the key in Settings → Integrations & MCP";
+await test("the tools are list_visibility_questions and get_visibility_summary (read) and record_visibility_check, ask_visibility_engine and set_visibility_check_schedule (write)", () => {
+  assert.deepStrictEqual(Object.values(tools).map((t) => [t.name, t.scope]).sort(), [["ask_visibility_engine", "board.write"], ["get_visibility_summary", "board.read"], ["list_visibility_questions", "board.read"], ["record_visibility_check", "board.write"], ["set_visibility_check_schedule", "board.write"]]);
   assert.strictEqual(tools.set_visibility_check_schedule.role, "admin");
 });
 
@@ -1308,7 +1309,7 @@ await test("routes: an API reading and a website reading of one engine are two t
 await test("engines not set up say why and have no figures; Copilot has no official route", () => {
   const s = core.industrySummary("retail-media", [rmQ("a")], [rmRow("2026-12-24", "google-ai-overview", "a", { named: true }), rmRow("2026-12-27", "copilot", "a")]);
   assert.deepStrictEqual(s.engines.map((e) => [e.key, e.setUp, e.note, e.latestRun]), [
-    ["google-ai-overview|site-signed-out", true, "", "2026-12-24"], ["chatgpt|api", false, "Not set up: no API reading yet", null], ["perplexity|api", false, "Not set up: no API reading yet", null],
+    ["google-ai-overview|site-signed-out", true, "", "2026-12-24"], ["chatgpt|api", false, NOT_SET_UP, null], ["perplexity|api", false, NOT_SET_UP, null],
     ["copilot|", false, "Not set up: no official route", null], ["copilot|site-signed-in", true, "", "2026-12-27"]]);
   assert.deepStrictEqual([s.latest.named.n, s.latest.named.of, s.latest.named.date], [1, 1, "2026-12-24"], "the headline is Google's alone");
 });

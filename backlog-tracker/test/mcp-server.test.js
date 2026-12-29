@@ -1525,6 +1525,13 @@ async function rpc(token, method, params, id = 1) {
     const write = await rpc(viewerToken, "tools/call", { name: "record_visibility_check", arguments: { runDate: "2026-12-19", rows: [{ questionId: "grocery-01", surface: "google-web", siteRank: 4 }] } });
     assert.ok(write.body.error || write.body.result.isError, "refused");
     assert.strictEqual(env.store.col("visibilityChecks").size, before, "nothing written");
+    // Asking an AI engine spends the console's credit: refused too. With no key saved, a member's own call says where to add it.
+    const ask = { name: "ask_visibility_engine", arguments: { runDate: require("../functions/schedule-time").sydneyDay(Date.now()), surface: "chatgpt", questionIds: ["retail-media-01"] } };
+    const asked = await rpc(viewerToken, "tools/call", ask);
+    assert.ok(asked.body.error || asked.body.result.isError, "refused");
+    assert.strictEqual(env.store.col("visibilityEngineAsks").size, 0);
+    const none = JSON.parse((await rpc(tokens.access_token, "tools/call", ask)).body.result.content[0].text);
+    assert.deepStrictEqual([none.stop, none.reason, env.store.col("visibilityChecks").size], [true, "Not set up. Add the key in Settings → Integrations & MCP", before]);
   });
 
   await test("get_pipeline_health: train lines and Needs attention, viewers may call it, it writes nothing", async () => {

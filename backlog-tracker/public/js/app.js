@@ -14378,8 +14378,8 @@ document.getElementById("routine-binding-clear")?.addEventListener("click", asyn
   });
 });
 
-// ── Settings → Media Studio API keys ─────────────────────────────────────
-// Write-only key management for media-studio/ (functions/media-keys.js,
+// ── Settings → API keys ──────────────────────────────────────────────────
+// Write-only key management, in groups (functions/media-keys.js,
 // served at /mediaKeys/**). The browser sends a key once, over HTTPS, to an
 // admin-only endpoint that encrypts it before it is stored; nothing here can
 // read a key back — status rows carry only "…last4", who and when.
@@ -14394,13 +14394,16 @@ function mediaKeyDate(iso) {
   const d = new Date(iso);
   return isNaN(d) ? "" : d.toLocaleString("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 }
+// The groups of the list, in order; a key with none of these is under Media Studio.
+const API_KEY_GROUPS = [["search", "Search & AI"], ["media", "Media Studio"], ["other", "Other integrations"]];
+const apiKeyGroup = (p) => (API_KEY_GROUPS.some(([id]) => id === p.group) ? p.group : "media");
 let mediaKeysEncryptionReady = false;
 function renderMediaKeys(status) {
   const box = document.getElementById("media-keys-list");
   if (!box) return;
   mediaKeysEncryptionReady = !!status.encryptionReady;
   const warn = status.encryptionReady ? "" : '<p class="field-hint" style="color:#c62828;">Encryption isn\'t set up yet: the next console deploy creates its key. Until then keys can\'t be saved.</p>';
-  box.innerHTML = warn + status.providers.map((p) => {
+  const rowHTML = (p) => {
     const bits = [];
     if (p.set) {
       bits.push(`Saved, ends <code>${escapeHTML((p.hint || "").replace(/^…/, ""))}</code>`);
@@ -14432,6 +14435,10 @@ function renderMediaKeys(status) {
         <button type="button" class="btn-primary" data-media-key-act="save-key" disabled>Save</button>
       </div>
     </div>`;
+  };
+  box.innerHTML = warn + API_KEY_GROUPS.map(([id, name]) => {
+    const mine = status.providers.filter((p) => apiKeyGroup(p) === id);
+    return mine.length ? `<h4 class="media-keys-group">${escapeHTML(name)}</h4>${mine.map(rowHTML).join("")}` : "";
   }).join("");
 }
 // ── Settings → AWS Partner Central (functions/partner-central.js) ────────
@@ -14654,7 +14661,7 @@ async function loadMediaKeys() {
   try {
     renderMediaKeys(await mediaKeysCall("status", { method: "GET" }));
   } catch (err) {
-    box.innerHTML = `<p class="interface-row-empty">Couldn't load the Media Studio keys: ${escapeHTML(err.message)}</p>`;
+    box.innerHTML = `<p class="interface-row-empty">Couldn't load the API keys: ${escapeHTML(err.message)}</p>`;
   }
 }
 // A key row's Save is enabled only while its row differs from what is saved:
@@ -14693,7 +14700,7 @@ document.getElementById("media-keys-list")?.addEventListener("click", async (e) 
       await loadMediaKeys();
       if (!r.ok) await showAlert(`${label}: ${r.message}`);
     } else if (act === "remove-key") {
-      if (!(await showConfirmDialog(`Remove the ${label} key? Media Studio stops being able to use it until someone saves a new one.`, { title: "Remove key", okLabel: "Remove", danger: true }))) return;
+      if (!(await showConfirmDialog(`Remove the ${label} key? What uses it stops working until someone saves a new one.`, { title: "Remove key", okLabel: "Remove", danger: true }))) return;
       await deleteFlow.run({ key: `mediaKeys/${provider}`, button: btn, remove: () => mediaKeysCall(`keys/${provider}`, { method: "DELETE" }), busyText: "Removing key…", doneText: `${label} key removed`, failTitle: "Key not removed" });
       await loadMediaKeys();
     }

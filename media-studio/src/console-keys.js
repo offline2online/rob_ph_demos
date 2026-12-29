@@ -1,6 +1,6 @@
 'use strict';
 // Fetch the provider keys an admin saved in the PH Agent Console (Settings →
-// Integrations & MCP → Media Studio API keys). They are stored encrypted
+// Integrations & MCP → API keys). They are stored encrypted
 // there; functions/media-keys.js decrypts them only for a caller holding the
 // board automation key (BOARD_API_KEY — a GitHub secret, and in every
 // Routine-fired session's payload).

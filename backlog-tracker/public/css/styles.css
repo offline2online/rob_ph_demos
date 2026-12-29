@@ -1798,8 +1798,10 @@ html:not([data-console-role="admin"]) [data-admin-only] { display: none !importa
 .mcp-recommended { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 9999px; background: rgba(22,155,194,0.10); color: #169bc2; font-size: 11px; font-weight: 500; letter-spacing: 0; text-transform: none; vertical-align: 1px; }
 .mcp-connections { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .mcp-connection-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; padding: 8px 10px; border: 1px solid #e3e6eb; border-radius: 8px; background: #fff; }
-/* Settings → Media Studio API keys (functions/media-keys.js) */
+/* Settings → API keys (functions/media-keys.js) */
 .media-keys-list { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.media-keys-group { margin: 8px 0 0; font-size: 12px; font-weight: 600; text-transform: uppercase; color: var(--text-muted, #6b7280); }
+.media-keys-group:first-child { margin-top: 0; }
 .media-key-row { padding: 12px 14px; border: 1px solid #e3e6eb; border-radius: 8px; background: #fff; }
 .media-key-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .media-key-title { font-weight: 600; font-size: 13.5px; }

@@ -83,7 +83,7 @@ export const CODE_OWNERS = {
     {"path":"menu-board-demo/","project":"products-and-pricing","shared":[]},
     {"path":"Brands-Suppliers-Assets/","project":null,"shared":[]},
     {"path":"hello.html","project":null,"shared":[]},
-    {"path":"media-studio/","project":null,"shared":[]},
+    {"path":"media-studio/","project":"oTcLAbnhUUO2S7NkbsuV","shared":[]},
     {"path":"space-invaders/","project":null,"shared":[]}
   ]
 };
