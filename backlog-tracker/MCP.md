@@ -860,12 +860,12 @@ Reads (`get_backlog_item`, `list_backlog_items`) return `scheduledBuildAt`
 schedule it. See `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
 
 They also return `scheduled` (true: it waits in the project's Scheduled panel, not
-the Backlog column), `schedulePaused` (a new time resumes it), `autoBuild`,
-`scheduledRun` (how its last schedule ended) and `scheduleSeriesId` (the
-recurring task it runs for). `list_backlog_items` with a `projectId` and no
-`search`, on its first page, adds `scheduledTasks`: that panel's rows,
+the Backlog column), `schedulePaused` (setting a new time resumes it),
+`scheduledRun` (what became of its last schedule) and `scheduleSeriesId` (the
+recurring task it is a run of). `list_backlog_items` with a `projectId` and no
+`search`, on its first page, adds `scheduledTasks`: the same rows as that panel,
 soonest first, `{kind: "once" | "recurring", title, whatItDoes, runs, itemId,
-seriesId, paused, autoBuild, nextRun: {at, sydney, label}, nextRunLabel, running, lastRun:
+seriesId, paused, nextRun: {at, sydney, label}, nextRunLabel, running, lastRun:
 {itemId, state, at, sydney, label, reason}, needsLook}`, and for a recurring task
 `frequency` and its last 10 `pastRuns`. See `REQUIREMENTS.md` → "The Scheduled
 panel".
@@ -2219,9 +2219,9 @@ ticket has to be built first. It is one `scheduleSeries/{id}` record with `kind:
 
 | Tool | Who | What it does |
 |---|---|---|
-| `list_scheduled_tasks` | anyone who can read the project | `{projectId, includeRemoved?}` → the project's recurring tasks: `seriesId`, `title`, `whatItDoes`, `instructions`, `runs` ("Tuesdays, 7:00 am"), `recurrence`, `autoBuild`, `model`, `ownerEmail`, `enabled`, `paused`, `nextRun: {sydney, label}`, `nextRunLabel`, `running`, `lastRun`, `needsLook` and the last 10 `pastRuns` (`{itemId, title, state, at: {sydney, label}, reason, summary}`). The automation's own series (the weekly check, Answer Engine fixes) are listed too, with `changedWith` naming where each is changed (the Scheduled panel, and `set_visibility_check_schedule` for those two). |
-| `create_scheduled_task` | admin | `{projectId, title, instructions, recurrence, model?, ownerEmail?, category?, autoBuild?}`. `instructions` is what each run does: it becomes the Outcome of every run's ticket. |
-| `update_scheduled_task` | admin | `{seriesId, title?, instructions?, recurrence?, model?, category?, autoBuild?, enabled?}`. `recurrence` takes only what changes. `enabled: true` switches a removed task on again. |
+| `list_scheduled_tasks` | anyone who can read the project | `{projectId, includeRemoved?}` → the project's recurring tasks: `seriesId`, `title`, `whatItDoes`, `instructions`, `runs` ("Tuesdays, 7:00 am"), `recurrence`, `model`, `ownerEmail`, `enabled`, `paused`, `nextRun: {sydney, label}`, `nextRunLabel`, `running`, `lastRun`, `needsLook` and the last 10 `pastRuns` (`{itemId, title, state, at: {sydney, label}, reason, summary}`). The automation's own series (the weekly check, Answer Engine fixes) are listed too, with `changedWith` naming where each is changed (the Scheduled panel, and `set_visibility_check_schedule` for those two). |
+| `create_scheduled_task` | admin | `{projectId, title, instructions, recurrence, model?, ownerEmail?, category?}`. `instructions` is what each run does: it becomes the Outcome of every run's ticket. |
+| `update_scheduled_task` | admin | `{seriesId, title?, instructions?, recurrence?, model?, category?, enabled?}`. `recurrence` takes only what changes. `enabled: true` switches a removed task on again. |
 | `pause_scheduled_task` / `resume_scheduled_task` | admin | `{seriesId}`. The panel's Pause and Resume. |
 | `delete_scheduled_task` | admin | `{seriesId}`. The panel's Remove schedule: the task is switched off, never erased. |
 
@@ -2233,19 +2233,6 @@ ticket has to be built first. It is one `scheduleSeries/{id}` record with `kind:
   offset (`sydney`) and a label (`Tue 29 Dec 2026, 7:00 am AEDT`). None is UTC.
 - **`model`**: `standard`, `advanced`, `fable` or `auto` (the default: the board
   picks per run, as for any ticket).
-- **`autoBuild`** (boolean, default true): `false`, and each run's ticket appears in the
-  Backlog column at its time and waits for Ready for Dev (its run's `state` is
-  `"ready"`). A change also reaches the upcoming run's ticket within a few minutes,
-  unless a person changed that ticket's own. While one run still waits, the next is
-  skipped with that reason.
-  - **On one ticket**, `create_backlog_item` and `update_backlog_item` take `autoBuild`
-    too, with `scheduledBuildAt`: `false`, and at that time the ticket goes to the
-    Backlog column with a comment instead of starting. `create_backlog_item` refuses
-    `false` without a time; `update_backlog_item` changes it alone only on a scheduled
-    ticket. A moved time keeps it, a cleared schedule drops it, and a run of one of the
-    board's own series always starts by itself (`false` is refused).
-  - In `scheduledTasks`, `autoBuild` is null when nothing is scheduled any more, and
-    `nextRunAutoBuild` is there only when the next run's own ticket was set differently.
 - **`ownerEmail`** is optional and may only be the caller's own email. The runs are
   then that person's agent tickets and use their own Routine, and only they can
   change, pause or resume the task. Any admin may still remove it.
