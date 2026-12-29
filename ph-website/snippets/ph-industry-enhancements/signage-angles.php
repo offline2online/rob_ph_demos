@@ -136,7 +136,7 @@ function siga_pages() {
 					array( 'You have a customer data platform or a loyalty system that can look a member up through an API.', array( 'trigger' ) ),
 					array( 'Members have a reason to check in, such as a queue, an appointment or an offer.', array( 'visitor' ) ),
 					array( 'You can start without either. Screens can already change by store, time of day, weather and stock, with no loyalty data at all.', array( 'segments', 'industry' ) ),
-					array( 'If every screen should play the same schedule, a plain digital signage CMS is enough.', array( 'page:/digital-signage/' ) ),
+					array( 'If every screen should play the same schedule, a plain digital signage CMS is enough.', array( 'page:/fusion-signage-alternative/' ) ),
 				) ),
 				array( 'h2' => 'Where the loyalty and POS data stays', 'list' => 'p', 'items' => array(
 					array( 'The platform runs in your own AWS account, and Personalisation Hub itself holds none of your store, campaign or customer data.', array( 'security', 'visitor' ) ),

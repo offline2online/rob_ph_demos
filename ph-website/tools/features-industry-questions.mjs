@@ -121,7 +121,9 @@ export function servedProblems(page, html, md) {
   const twin = [...String(md).matchAll(/^#{1,6} (.*\?)\s*$/gm)].map((m) => m[1].trim());
   const out = [...new Set([...heads.filter((h) => h.endsWith('?')), ...asked, ...twin])].map((question) => questionProblem({ page, question })).filter(Boolean);
   if (fp.length > 1) out.push(`${page}: ${fp.length} FAQPage blocks`);
-  const shown = [...loopQuestions(html), ...answerQuestions(html)];
+  const listed = [...loopQuestions(html), ...answerQuestions(html)];
+  // A question the page has as a section of its own (signage-answers.php) is in the FAQPage and not in the FAQ list (sa_asked()).
+  const shown = [...listed, ...asked.filter((q) => !listed.includes(q) && heads.includes(q))];
   if (shown.length && (fp.length !== 1 || JSON.stringify([...shown].sort()) !== JSON.stringify([...asked].sort()))) out.push(`${page}: the FAQPage is not the questions the page shows`);
   const fold = (s) => plain(s).replace(/[\u2018\u2019]/g, "'").trim();
   for (const n of asked) if (!twin.some((t) => fold(t) === fold(n))) out.push(`${page}: the twin lacks "${n}"`);

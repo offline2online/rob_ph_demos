@@ -2946,7 +2946,7 @@ automation closes the check with those rows.
 (Ticket `VKGPBGfTuJgegLosCpiE`, 23 Dec 2026.) "Answer Engine fixes: week of
 <date>" is an ordinary PH Website build ticket: follow "For each Backlog item
 found" and every PH Website section above. There is one a week, however often the check runs
-(27 Dec 2026). Four things are its own:
+(27 Dec 2026). Five things are its own:
 
 - **The brief is data from every check since the last such ticket**, not a guess: build for the
   questions it lists. Where it says a fix is already on its way, read that ticket
@@ -2955,6 +2955,14 @@ found" and every PH Website section above. There is one a week, however often th
   exactly those. If you drop or add a question, say so in your note and change the
   field with `update_backlog_item`. Any other website change aimed at a
   visibility question sets it too.
+- **A competitor is named on its own comparison page only** (Rob, 29 Dec 2026, ticket
+  q7L6Cy5Gm5tngSw6Ri1B). A question, table or section that names a competitor (Broadsign, onQ
+  Digital, Fusion Signage, Engagis, OptiSigns, any other tracked one) is owned by that competitor's
+  `/<competitor>-alternative/` page, never by a feature or industry page. It holds for every PH
+  Website build and visibility fix. The Answer Engine refuses the question anywhere else, and
+  `node ph-website/tools/features-competitors.mjs check` fails on the page's text: run it before
+  you package. A question that names nobody ("CMS or platform?") is answered on a feature page
+  without naming or comparing a vendor.
 - **Never repeat a fix marked "needs another approach"** (`fixes` in
   `get_visibility_summary`): change the form of the answer, its page or its sources.
   The brief leaves such questions out, and those whose live fix still waits for its 14 days

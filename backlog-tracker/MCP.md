@@ -1213,6 +1213,13 @@ text passed can be moved to approved with `upsert_site_question`.
   - **The variant rule**: a variant (`parentId`) has its own owner page (not its
     parent's), its answer links to its parent's owner page (`[text](/parent-path/)`),
     and it does not repeat its parent's question.
+  - **A competitor's question sits on its own comparison page** (29 Dec 2026, ticket
+    q7L6Cy5Gm5tngSw6Ri1B): a question or answer that names a competitor (`RIVAL_PAGES` in
+    `site-questions-core.js`: Broadsign, onQ Digital, Fusion Signage, Engagis, OptiSigns, Yodeck,
+    ScreenCloud and the omnichannel vendors) is refused on every page that is not a comparison page
+    (`/<vendor>-alternative/`, `/<vendor>-vs-<vendor>/`, `/best-…/`), so never on a feature or
+    industry page. The refusal names the right page. A new question that names one competitor and
+    gives no `ownerPath` is proposed on that competitor's page.
   - **Status**: a new question is always `proposed`, whatever its source; a change
     moves it forward only (`proposed`, `approved`, `published`), and an approved or
     published question needs `ownerPath`. `source` is set on create and never

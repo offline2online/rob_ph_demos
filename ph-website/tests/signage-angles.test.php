@@ -148,9 +148,9 @@ $on = siga_llms_filter( $llms, array_keys( $pages ), true );
 \ok( false === strpos( siga_llms_filter( $llms, array( SIGA_SELF ), false ), SIGA_LOYALTY ), 'llms.txt: only the live page' );
 \ok( false !== strpos( sa_llms_filter( $on, true ), sa_llms_text() . "\n- [" . $pages[ SIGA_LOYALTY ]['h1'] ), 'llms.txt: the Digital Signage line still gains its questions' );
 
-/* /digital-signage/: its answer-first sections stay (five since ticket PxgoOzIQBmniZYthvrew moved the two industry questions), and it links to the pages */
+/* /digital-signage/: its answer-first sections stay (four since ticket q7L6Cy5Gm5tngSw6Ri1B took out the competitor comparison), and it links to the pages */
 $sa = sa_content();
-\ok( 5 === count( $sa ) && in_array( '/' . SIGA_SELF . '/', $sa[0]['links'], true ), '/digital-signage/ keeps its five sections and its security section links the self-hosted page' );
+\ok( 4 === count( $sa ) && in_array( '/' . SIGA_SELF . '/', $sa[0]['links'], true ), '/digital-signage/ keeps its four sections and its security section links the self-hosted page' );
 $sum = sa_page_edit()['summaries'];
 $to  = array();
 foreach ( $sum as $id => $s ) {

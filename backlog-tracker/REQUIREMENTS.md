@@ -12381,6 +12381,20 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   do not count: omni-channel, omni channel and omnichannel are the same, as are
   click-and-collect and click and collect. On a change, this is checked when
   the question, the status or the parent changes.
+- **A competitor's question sits on its own comparison page** (Rob, 29 Dec 2026, ticket
+  q7L6Cy5Gm5tngSw6Ri1B). `RIVAL_PAGES` (`site-questions-core.js`) lists each competitor that has
+  a comparison page, its names and that page; a new comparison page adds a line.
+  - Refused: a question or answer naming one of them on any page that is not a comparison page
+    (`isComparisonPage`: `<vendor>-alternative(s)`, `<vendor>-vs-<vendor>`, `best-…`), so a new
+    feature or industry page is covered without a list; and a question naming one competitor on
+    another competitor's page. The message names the right page. It covers adding, rewording,
+    moving and approving or publishing. Retiring, withdrawing, reordering and moving to the
+    right page always work.
+  - A new question that names one competitor, with no page given, is proposed on its page.
+    The weekly "Answer Engine fixes" brief gives that page as the owner page too.
+  - Salesforce is also named as a system the platform connects to, so an answer may name it
+    anywhere (`integration`); a question may not. Criteo is not listed: it may be a partner.
+  - The website's own pages are checked by `ph-website/tools/features-competitors.mjs`.
 - **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
   (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
   person to mark as a variant or reword. The measure is the Jaccard similarity

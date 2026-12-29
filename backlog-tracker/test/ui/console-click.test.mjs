@@ -136,7 +136,7 @@ const questionBankSeed = () => seed({
         "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed",
           // 5ZkQWpBtUpTQusW0MyrT: a rewording that names a competitor waits over the live answer.
           industry: "all-industries", sources: [{ kind: "help-article", url: "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/", title: "About Personalisation Hub", publisher: "Personalisation Hub" }],
-          pending: { changes: { answer: "Your own data, unlike Broadsign." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
+          pending: { changes: { answer: "Your own data, unlike Salesforce." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
         "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience. Help Centre: [How it works](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/); [Old one](https://personalisationhub.com/support-centre/digital-signage/gone/).", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
         "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", pending: { changes: { ownerPageId: null }, retire: false, offPage: true, author: { runId: "w-2", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-16T04:12:00.000Z", why: "Answered elsewhere" }, hash: "x", flag: null, review: null, decision: null }, ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
         "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same. [QR](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/) [Draft](https://personalisationhub.com/support-centre/digital-signage/draft-one/)", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
@@ -154,7 +154,7 @@ const questionBankSeed = () => seed({
       },
       consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
       siteQuestionHistory: {
-        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Broadsign." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
+        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Salesforce." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
         h2: { entryId: "home-01", at: "2026-12-20T02:00:00.000Z", event: "reviewed", by: "sam@ph.example", review: { result: "pass", reason: "Matches the source.", model: "claude-opus-5-6" } },
         // Saved one after the other, the later one with the earlier time (s0Vv6DqDyaiTcyl6PuOC).
         h4: { entryId: "home-01", at: "2026-12-20T04:00:00.001Z", seq: 1, event: "withdrawn", by: "sam@ph.example" },
@@ -6074,10 +6074,10 @@ const scenarios = [
       assert.strictEqual(await hash(), "#question-bank/home-01?needs=you");
       assert.match(await c.text('#qb-drawer [data-qb-answer="home-01"]'), /^Your own customer data\./, "the live answer first");
       assert.strictEqual(await c.page.getAttribute('#qb-drawer [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/");
-      assert.match(await c.text("#qb-drawer [data-qb-change]"), /unlike Broadsign[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
+      assert.match(await c.text("#qb-drawer [data-qb-change]"), /unlike Salesforce[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
       assert.match(await c.text("#qb-drawer-body"), /About Personalisation Hub[\s\S]*Not checked[\s\S]*Same question[\s\S]*All industries[\s\S]*Synced · last synced 16 Dec 2026, 3:12 pm Sydney/);
       assert.deepStrictEqual(await c.page.$$eval("#qb-drawer [data-qb-event]", (els) => els.map((e) => e.dataset.qbEvent)), ["changed", "withdrawn", "reviewed", "change-proposed"], "newest first in the order saved, this question's only");
-      assert.match(await c.text('#qb-drawer [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Broadsign\./);
+      assert.match(await c.text('#qb-drawer [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Salesforce\./);
       assert.match(await c.text('#qb-drawer [data-qb-event="reviewed"]'), /Passed · Matches the source\. · claude-opus-5-6/);
       await c.page.keyboard.press("Escape");
       await c.hidden("#qb-drawer", "Escape closes it");

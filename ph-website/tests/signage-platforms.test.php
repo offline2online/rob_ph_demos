@@ -157,7 +157,7 @@ foreach ( explode( "\n", $copy ) as $line ) {
 
 /* /digital-signage/ cites the incidents, so it links the guide and names none of the three vendors in its words */
 $sa  = sa_content();
-$cmp = end( $sa );
+$cmp = array_values( array_filter( $sa, function ( $s ) { return isset( $s['links']['Best digital signage software for retail'] ); } ) )[0];
 \ok( '/' . SIGP_GUIDE . '/' === ( $cmp['links'][ $pages[ SIGP_GUIDE ]['label'] ] ?? '' ), '/digital-signage/ links the guide' );
 array_walk_recursive( $sa, function ( &$v ) { $v = is_string( $v ) ? preg_replace( '#https?://\S+#', '', $v ) : $v; } );
 \ok( ! preg_match( '/OptiSigns|Yodeck|ScreenCloud/i', json_encode( $sa ) . json_encode( array_keys( $cmp['links'] ) ) ), '/digital-signage/ names none of the three vendors' );
