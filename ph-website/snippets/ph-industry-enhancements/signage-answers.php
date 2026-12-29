@@ -8,8 +8,8 @@
  * page's own data. Nothing here prints into the page. The only thing this file does on the site is add what the page now answers to
  * its own line in /llms.txt, once the page carries the sections. The ?format=md twin is made from the rendered page.
  *
- * Each section's question and answer are also a question bank entry (Support > Question bank), which puts them in the page's FAQ and
- * its FAQPage once approved. Change a question there first, then here (tests/signage-answers.test.php holds the text and its sources).
+ * Each section's question and answer are also a question bank entry (Support > Question bank), which puts them in the page's FAQPage once
+ * approved. The FAQ list leaves out a question the page already shows as a section (sa_asked(), used by faq-answers.php), so it is there once. Change a question there first, then here (tests/signage-answers.test.php holds the text and its sources).
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
 
@@ -22,14 +22,23 @@ require_once __DIR__ . '/security-claim.php'; // the one wording of the security
 const SA_PAGE_ID = 7020;
 const SA_URL     = 'https://personalisationhub.com/digital-signage/';
 /** The CSS ids of the bands, in page order. */
-const SA_BANDS = array( 'ph-ds-security', 'ph-ds-answers', 'ph-ds-ai', 'ph-ds-compare' );
+const SA_BANDS = array( 'ph-ds-security', 'ph-ds-answers', 'ph-ds-ai' );
 /**
- * A band the page no longer has, by CSS id, with the headings it had (ticket PxgoOzIQBmniZYthvrew): a question about one industry belongs on that
- * industry's page. The two are Answer Engine entries of /industries/grocery/ and /industries/convenience/ and print there (faq-answers.php).
+ * The bands the page no longer has, by CSS id, each with the headings it had.
+ *
+ * ph-ds-compare (ticket q7L6Cy5Gm5tngSw6Ri1B) compared one competitor. A question, table or section that names a competitor belongs on that
+ * competitor's own page (comparison.php, alternatives.php), never on a feature or industry page: tests/features-competitors.test.mjs fails.
+ * ph-ds-questions (same ticket) repeated each question that has its full answer lower on the page. Each question is on the page once.
+ *
+ * ph-ds-formats (ticket PxgoOzIQBmniZYthvrew): a question about one industry belongs on that industry's page. The two are Answer Engine entries of /industries/grocery/ and /industries/convenience/ and print there (faq-answers.php).
  * Never add a question that names one industry here: tests/features-industry-questions.test.mjs fails. The band ph-ds-industries links to every
  * industry page.
  */
-const SA_GONE = array( 'ph-ds-formats' => array( 'Which digital signage software suits supermarkets?', 'How do convenience stores use digital signage?' ) );
+const SA_GONE = array(
+	'ph-ds-formats'   => array( 'Which digital signage software suits supermarkets?', 'How do convenience stores use digital signage?' ),
+	'ph-ds-questions' => array( 'What retailers ask about digital signage', 'What should retailers look for in digital signage software?', 'How does personalised in-store digital signage work?', 'How does AI digital signage work in retail stores?', 'When is a plain digital signage CMS enough?' ),
+	'ph-ds-compare'   => array( 'When is a plain digital signage CMS enough?' ),
+);
 
 /** Help Centre articles the statements rest on, read on 22 December 2026: key => [ url, title ]. */
 function sa_help() {
@@ -58,7 +67,7 @@ function sa_help() {
  * The sections. Each: band (CSS id), targets (the visibility question ids it aims at), question (the H2), answer (40 to 60 words),
  * check (the "What to check" list; the security section has points and risks (the cited incidents, each with its source, one paragraph each) instead of a checklist and a table), cols and rows (the table; the first cell is the row heading), src (sa_help() keys for the answer),
  * row_src (the same for each row; 'page:<path>' is one of our own published pages), and links (text => path), shown under the table.
- * The last section is the comparison: its rows also carry vs_src, the vendor's own pages behind the vendor cell.
+ * No section names or compares another vendor (SA_GONE).
  */
 function sa_content() {
 	return array(
@@ -113,7 +122,8 @@ function sa_content() {
 			),
 			'src'      => array( 'about', 'segments', 'insights' ),
 			'row_src'  => array( array( 'security', 'aws', 'ip' ), array( 'about', 'enable' ), array( 'segments', 'schedule' ), array( 'about' ), array( 'insights' ), array( 'page:/digital-signage/', 'trial' ) ),
-			'links'    => array(),
+			// The guide only: this page cites security incidents, so it never names the vendors of the signage alternatives pages (ticket e2bjXjHtFzeMNnhZG7Rd).
+			'links'    => array( 'Best digital signage software for retail' => '/best-digital-signage-software-for-retail/' ),
 		),
 		array(
 			'band'     => 'ph-ds-answers',
@@ -157,37 +167,6 @@ function sa_content() {
 			'src'      => array( 'about', 'segments', 'insights' ),
 			'row_src'  => array( array( 'industry', 'uses' ), array( 'industry', 'segments' ), array( 'vision', 'insights' ), array( 'industry', 'insights' ) ),
 			'links'    => array( 'AI agents for retail personalisation' => '/ai-agents/' ),
-		),
-		array(
-			'band'     => 'ph-ds-compare',
-			'n'        => 5, // its number when the page went live with it: part of its element ids, so it stays when a section above it goes
-			'targets'  => array( 'retail-digital-signage-01' ),
-			'question' => 'When is a plain digital signage CMS enough?',
-			'answer'   => 'A plain digital signage CMS is enough when you only need to schedule your own content across screens and have no advertising to sell. Choose a personalisation and retail media platform when screens should respond to live store and shopper data, when suppliers will book screen time, or when you want to compare playback with sales.',
-			'check'    => array(
-				'Will anyone outside your team pay for screen time?',
-				'Should two stores, or two shoppers, ever see different content?',
-				'Is your store and customer data allowed to leave your own cloud?',
-			),
-			'cols'     => array( 'Compare', 'Personalisation Hub: personalisation and retail media platform', 'Fusion Signage: digital signage CMS' ),
-			'rows'     => array(
-				array( SEC_ROW, sec_cell( 'your' ), 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001.' ),
-				array( 'Built for', 'Campaigns that change by store, conditions and shopper, and selling screen time to brands.', 'Designing, scheduling and managing content across screens.' ),
-				array( 'Personalisation at the screen', 'The screen plays the version that fits the moment: the store, the local conditions, or a loyalty member who has checked in.', 'Scheduling and dayparting, which "updates content based on the time of day". Audience-based personalisation: Not stated on Fusion Signage\'s site.' ),
-				array( 'Advertiser self-service', 'Brands and suppliers choose stores, screens and dates, upload their creative and book campaigns themselves.', 'Not stated on Fusion Signage\'s site.' ),
-				array( 'Hardware', 'Runs on any digital signage hardware, including screens you already have.', 'Hardware-agnostic: "Use a screen you already have". Runs on common media players and smart screens.' ),
-				array( 'Pricing', 'USD 99 per display per month, on top of the Base Platform Licence of USD 5,000 per instance per month.', 'Licences are "generally per screen or media player", with prices listed on its site.' ),
-				array( 'Free trial', '30 days, on AWS Marketplace.', '21 days, with no credit card required.' ),
-			),
-			'src'      => array( 'about', 'uses', 'insights' ),
-			'row_src'  => array( array( 'security', 'aws', 'ip' ), array( 'about', 'uses' ), array( 'segments', 'visitor' ), array( 'page:/industries/grocery/' ), array( 'about' ), array( 'page:/digital-signage/' ), array( 'trial' ) ),
-			// Fusion Signage's own pages, as read for cmp_fusion_content() (comparison.php); the cells repeat what is recorded there.
-			'vs_src'   => array( array( '/features', '/' ), array( '/features' ), array( '/features' ), array( '/', '/features', '/solutions/retail' ), array( '/features' ), array( '/' ), array( '/solutions/retail' ) ),
-			'vs_show'  => array( 0 ), // rows whose vendor sources are visible links in the cell
-			'vs_site'  => 'https://fusionsignage.com.au',
-			'note'     => 'Fusion Signage facts checked 16 December 2026 on fusionsignage.com.au.',
-			// The guide only: this page cites security incidents, so it never names the vendors of the signage alternatives pages (ticket e2bjXjHtFzeMNnhZG7Rd).
-			'links'    => array( 'Personalisation Hub vs Fusion Signage in full' => '/fusion-signage-alternative/', 'Best digital signage software for retail' => '/best-digital-signage-software-for-retail/' ),
 		),
 	);
 }
@@ -277,6 +256,11 @@ function sa_has_bands( $data ) {
 
 function sa_live() {
 	return 'publish' === get_post_status( SA_PAGE_ID ) && sa_has_bands( get_post_meta( SA_PAGE_ID, '_elementor_data', true ) );
+}
+
+/** The questions a page shows as its own sections: /digital-signage/ once it carries the bands; none for any other page. */
+function sa_asked( $page_id ) {
+	return SA_PAGE_ID === (int) $page_id && sa_live() ? array_column( sa_content(), 'question' ) : array();
 }
 
 if ( function_exists( 'add_filter' ) && ! defined( 'PH_SA_TEST' ) ) {

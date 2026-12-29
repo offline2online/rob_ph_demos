@@ -2,7 +2,7 @@
 // (ph-website/tools/signage-answers-pages.mjs; ticket T39NSNVCakiai4z6cL8I). Pure functions only, no network.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { ANCHOR, FAQ, FEATURES, QUESTIONS, SECURITY, applyEdits, band, bandHtml, content, industriesBefore, isApplied, reviewHtml, summaryHtml, tableHtml, withPreviewStyles } from "../tools/signage-answers-pages.mjs";
+import { ANCHOR, FAQ, FEATURES, SECURITY, applyEdits, band, bandHtml, content, industriesBefore, isApplied, reviewHtml, summaryHtml, tableHtml, withPreviewStyles } from "../tools/signage-answers-pages.mjs";
 
 let fails = 0;
 let count = 0;
@@ -28,7 +28,7 @@ const page = [top(), box(FEATURES), industry, box("aaa0002"), low[0], box("aaa00
 const before = JSON.stringify(page);
 const r = applyEdits(page);
 ok(JSON.stringify(page) === before, "the input is not changed in place");
-ok(r.problems.length === 0 && same(cssOf(r.data), ["8dd72b1", SECURITY, FEATURES, QUESTIONS, ANCHOR, "aaa0002", "aaa0003", ...bands.slice(1), FAQ]), "security straight after the hero, the tiles and the industry tiles after the features, the full answers straight before the FAQ, and the two merged sections gone");
+ok(r.problems.length === 0 && same(cssOf(r.data), ["8dd72b1", SECURITY, FEATURES, ANCHOR, "aaa0002", "aaa0003", ...bands.slice(1), FAQ]), "security straight after the hero, the industry tiles after the features, the full answers straight before the FAQ, and the two merged sections gone");
 ok(same(r.data.filter((e) => /^aaa|^f0b|^1fd/.test(e.id)), page.filter((e) => /^aaa|^f0b|^1fd/.test(e.id))), "nothing else on the page changes");
 ok(r.data[0].elements[0].elements[0].settings.editor === `<p>${hero.new}</p>` && /[Hh]acked screens are a real risk/.test(hero.new), "the hero intro names the risk");
 const change = (fn) => { const d = JSON.parse(before); fn(d); return applyEdits(d); };
@@ -67,7 +67,7 @@ try {
 ok(threw, "data that is not a list is refused");
 
 // The page as it was live before the layouts: old-look bands high on the page end where the layouts put them (ticket XB84WtQed68HSlhf2WU6)
-const oldLook = JSON.parse(JSON.stringify(r.data)).filter((e) => ![...bands, QUESTIONS, ANCHOR].includes(e.settings._element_id));
+const oldLook = JSON.parse(JSON.stringify(r.data)).filter((e) => ![...bands, ANCHOR].includes(e.settings._element_id));
 const plain = (id) => ({ ...box("d5" + id.slice(-5), id), elements: [w("e" + id, "heading", { title: "Old look?" })] });
 oldLook.splice(1, 0, plain(SECURITY));
 oldLook.splice(3, 0, JSON.parse(JSON.stringify(industry)), ...bands.slice(1).map(plain));
@@ -83,25 +83,23 @@ ok(same(applyEdits(shuffled).data, r.data), "a band that was moved goes back to 
 
 // Markup: the shared layouts, with every published word
 const strip = (h) => h.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").replace(/ ([.,:])/g, "$1").trim();
-const all = [SECURITY, QUESTIONS, ANCHOR, ...bands.slice(1)];
+const all = [SECURITY, ANCHOR, ...bands.slice(1)];
 ok(all.every((id) => { const b = band(id); return b.settings.css_classes === "ph-ans-band" && b.settings._element_id === id && b.elements.every((e) => e.widgetType === "html"); }), "each band is a shared layout container (enhance.css loads for it) with its CSS id");
 const [sec, ...asked] = sections;
 const secHtml = bandHtml(SECURITY)[0];
 ok(/^<section class="ph-ans ph-ans-split /.test(secHtml) && /<img [^>]*alt="[^"]{20,}"/.test(secHtml), "the security question is a split with a described picture");
 ok(strip(secHtml) === strip([sec.question, sec.answer, ...sec.points.flatMap(([a, b]) => [a, b]), ...sec.risks.flatMap((x) => [x.text, "Source:", x.label + "."]), ...Object.keys(sec.links)].join(" ")), "the security section says the published words once, in order, and nothing else");
 ok(sec.risks.every((x) => secHtml.includes(`Source: <a href="${x.url}" target="_blank" rel="nofollow noopener">`)) && (secHtml.match(/<li class="ph-ans-card">/g) || []).length === 7, "seven points as cards; each incident with its source link");
-const tiles = bandHtml(QUESTIONS)[0];
 const answers = bands.slice(1).flatMap(bandHtml);
-ok((tiles.match(/<h3 /g) || []).length === 4 && asked.every((s) => tiles.includes(`<h3 class="ph-ans-card-h">${s.question}</h3>`)), "four tiles, one a question");
-const hrefs = [...tiles.matchAll(/href="#([^"]+)"/g)].map((x) => x[1]);
-ok(hrefs.length === 4 && new Set(hrefs).size === 4 && hrefs.every((h, i) => answers[i].includes(` id="${h}"`)), "each tile links down to its own full answer");
-ok([...tiles.matchAll(/<div class="ph-ans-body"><p>(.*?)<\/p>/g)].every((x, i) => asked[i].answer.startsWith(strip(x[1]))), "a tile shows the opening of its answer, word for word");
+const every = all.flatMap(bandHtml).join("");
+ok(asked.length === 3 && sections.every((s) => every.split(s.question + "</h").length === 2), "four questions, each heading on the page once");
+ok(asked.map((s, i) => /<section [^>]*\bid="([^"]+)"/.exec(answers[i])?.[1]).join() === "ph-ds-look-for,ph-ds-personalised,ph-ds-ai-stores", "each full answer keeps its anchor");
 asked.forEach((s, i) => {
-  const h = answers[i], shown = s.rows.map((row, n) => [...row, ...((s.vs_show || []).includes(n) ? ["Source:", s.vs_src[n].map((p) => (s.vs_site + p).replace(/^https:\/\//, "").replace(/\/$/, "")).join(", ")] : [])]).flat();
+  const h = answers[i], shown = s.rows.flat();
   ok(strip(h) === strip([s.question, s.answer, "What to check", ...s.check, ...s.cols, ...shown, s.note || "", ...Object.keys(s.links)].join(" ")), `${s.question}: the full answer says the published words once, in order, and nothing else`);
   ok(/ph-ans-split/.test(h) && h.includes("ph-ans-flip") === (i % 2 === 1), `${s.question}: a split, the picture on alternate sides`);
   ok((h.match(/<tr>/g) || []).length === s.rows.length + 1 && (h.match(/scope="row"/g) || []).length === s.rows.length && (h.match(/data-label=/g) || []).length === s.rows.length * (s.cols.length - 1), `${s.question}: one table row per row, every cell labelled for the phone cards`);
-  ok((h.match(/<!-- Source: https:\/\/fusionsignage\.com\.au\//g) || []).length === (s.vs_src ? s.rows.length : 0), `${s.question}: every vendor cell carries its source`);
+  ok(!/<!--|fusion/i.test(h), `${s.question}: no competitor, in the text or in a comment`);
   ok((tableHtml(s).match(/<tr>/g) || []).length === s.rows.length + 1, `${s.question}: the angle pages' table still builds`);
 });
 const ind = bandHtml(ANCHOR)[0];
@@ -118,12 +116,22 @@ const gone = Object.entries(content().gone);
 const [goneId, goneTitles] = gone[0];
 const formats = { ...box("d5f0001", goneId), elements: goneTitles.map((title, i) => ({ ...box("d5f001" + i), elements: [w("d5f002" + i, "heading", { title }), w("d5f003" + i, "text-editor", { editor: "<p>old</p>" })] })) };
 const live5 = JSON.parse(JSON.stringify(r.data));
-live5.splice(live5.findIndex((e) => e.settings._element_id === "ph-ds-compare"), 0, formats);
+live5.splice(live5.findIndex((e) => e.settings._element_id === "ph-ds-ai"), 0, formats);
 const r5 = applyEdits(live5);
-ok(gone.length === 1 && !isApplied(live5) && isApplied(r5.data) && same(r5.data, r.data) && r5.problems.length === 0 && r5.changes.filter((c) => !c.endsWith("already there")).length === 1, "the page loses the band with the two industry questions, and nothing else changes");
+ok(gone.length === 3 && !isApplied(live5) && isApplied(r5.data) && same(r5.data, r.data) && r5.problems.length === 0 && r5.changes.filter((c) => !c.endsWith("already there")).length === 1, "the page loses the band with the two industry questions, and nothing else changes");
 const edited = JSON.parse(JSON.stringify(live5));
 edited.find((e) => e.settings._element_id === goneId).elements[1].elements[0].settings.title = "Another question?";
 ok(applyEdits(edited).problems.length === 1, "a band someone has edited is reported, not removed");
+
+// The competitor comparison and the tiles that repeated the questions (ticket q7L6Cy5Gm5tngSw6Ri1B), as they were live
+const html = (id, css, heads) => ({ ...box(id, css), elements: heads.map((h, i) => w(id + i, "html", { html: `<section><h${i ? 3 : 2} class="ph-ans-h">${h}</h${i ? 3 : 2}><p>Text.</p></section>` })) });
+const live7 = JSON.parse(JSON.stringify(r.data));
+live7.splice(live7.findIndex((e) => e.settings._element_id === ANCHOR), 0, html("d5e0001", "ph-ds-questions", content().gone["ph-ds-questions"]));
+live7.splice(live7.findIndex((e) => e.settings._element_id === FAQ), 0, html("d5e0002", "ph-ds-compare", content().gone["ph-ds-compare"]));
+const r7 = applyEdits(live7);
+ok(!isApplied(live7) && r7.problems.length === 0 && same(r7.data, r.data) && r7.changes.filter((c) => /taken out/.test(c)).length === 2, "the comparison and the repeated questions go, and nothing else changes");
+live7.find((e) => e.settings._element_id === "ph-ds-compare").elements[0].settings.html = "<h2>Someone's own heading?</h2>";
+ok(applyEdits(live7).problems.length === 1, "an edited comparison is reported, not removed");
 
 console.log(fails ? `signage-answers-pages: ${fails} of ${count} FAILED` : `signage-answers-pages: all ${count} checks passed`);
 process.exit(fails ? 1 : 0);

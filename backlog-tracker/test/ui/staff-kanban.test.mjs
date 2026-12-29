@@ -1546,7 +1546,7 @@ function reviewSeed(user) {
   for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true, title: "Answer Engine: questions held for your decision", assignee: ROB, due: "2026-12-24" });
   Object.assign(seed.docs.kanbanTasks["PH-20"], { description: "<p>3 questions held for your decision.</p>", questionReview: { since: {}, raisedAt: "2026-12-22T00:00:00.000Z" } });
   const q = (id, d) => {
-    const x = { ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "search-query", ref: "x" }, slugs: [], sources: [], ...d };
+    const x = { ownerPath: "/broadsign-alternative/", ownerPageId: 10927, order: 1, status: "proposed", source: { kind: "search-query", ref: "x" }, slugs: [], sources: [], ...d };
     const hash = bankCore.gateOf(bankCore.normaliseEntry(id, x)).hash, review = { hash, result: "needs-rob", reason: `Checked ${id}.`, model: "claude-opus-5-6", runId: "r1" };
     if (x.pending) x.pending.review = review; else x.review = review;
     return x;
@@ -1568,7 +1568,7 @@ T("TC-QR1", "question bank review ticket: every held question with its details, 
   assert.equal(await p.$("#f-description-ro"), null, "the live list replaces the description");
   const text = (id) => p.innerText(`[data-qr="${id}"]`);
   assert.match(await p.textContent('[data-field="questions"]'), /due 24 Dec/);
-  assert.match(await text("q-a"), /Can screens show tram times\?[\s\S]*New question[\s\S]*No source[\s\S]*Yes\. See the guide\.[\s\S]*Checked q-a\.[\s\S]*Home/);
+  assert.match(await text("q-a"), /Can screens show tram times\?[\s\S]*New question[\s\S]*No source[\s\S]*Yes\. See the guide\.[\s\S]*Checked q-a\.[\s\S]*broadsign-alternative/);
   assert.match(await text("q-b"), /Changed: answer[\s\S]*Names a competitor[\s\S]*Yes, for most stores\.[\s\S]*Until now[\s\S]*It depends\.[\s\S]*Win a search/);
   assert.match(await p.innerText('[data-qr-group="live"]'), /On the website now 1[\s\S]*Does it run offline\?/i);
   assert.equal(await p.getAttribute('[data-qr="q-a"] [data-qr-open]', "href"), "#question-bank/q-a");

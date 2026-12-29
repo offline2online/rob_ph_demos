@@ -297,6 +297,7 @@ await test("the report lists an approved question with no page id, and the page 
 
 // ── The fact check gate (ticket 5ZkQWpBtUpTQusW0MyrT) ──
 const LIVE_ID = "personalisation-01";
+const VS_ID = "broadsign-alternative-03"; // on a comparison page, the only kind that may name a competitor
 const stored = (id) => stubDb.state.siteQuestions[id];
 const fresh = async () => { stubDb = fakeDb(); await ensureReady(); };
 
@@ -391,46 +392,46 @@ await test("no source, or a competitor's name, is held whatever the review says;
   assert.ok(core.matchesCheck(core.normaliseEntry(link, stored(link)), "no-source"));
   assert.strictEqual(body(await review(link, { sourceChecks: [{ url: HELP, supports: true }] })).check, "clear");
   // A competitor's name, in the text or a link, and one only the reviewer spotted.
-  const was = stored(LIVE_ID).answer;
-  body(await call("upsert_site_question", { id: LIVE_ID, answer: "Unlike BroadSign, it is one experience.", ...SRC, ...BY }));
-  const held = body(await review(LIVE_ID));
+  const was = stored(VS_ID).answer;
+  body(await call("upsert_site_question", { id: VS_ID, answer: "Unlike BroadSign, it is one experience.", ...SRC, ...BY }));
+  const held = body(await review(VS_ID));
   assert.deepStrictEqual([held.published, held.check, held.holds], [false, "held", [{ kind: "competitor", names: ["Broadsign"] }]]);
-  assert.strictEqual(stored(LIVE_ID).answer, was, "the live answer is unchanged");
+  assert.strictEqual(stored(VS_ID).answer, was, "the live answer is unchanged");
   assert.deepStrictEqual(["Fusion", "OnQ Solutions", "Broadsigns"].map((t) => core.competitorsIn(t)), [[], [], []]);
   assert.deepStrictEqual(core.competitorsIn("[x](/onq-digital-alternative/) and impress plus"), ["onQ Digital", "Engagis"]);
-  const hash = stored(LIVE_ID).pending.hash;
-  assert.match((await decideQuestion({ id: LIVE_ID, hash: "0", decision: "approved" }, "rob@ph.example")).error, /changed since/);
-  assert.match((await decideQuestion({ id: LIVE_ID, hash, decision: "rejected" }, "rob@ph.example")).error, /needs a comment/);
-  const yes = await decideQuestion({ id: LIVE_ID, hash, decision: "approved", comment: "Fine." }, "rob@ph.example");
+  const hash = stored(VS_ID).pending.hash;
+  assert.match((await decideQuestion({ id: VS_ID, hash: "0", decision: "approved" }, "rob@ph.example")).error, /changed since/);
+  assert.match((await decideQuestion({ id: VS_ID, hash, decision: "rejected" }, "rob@ph.example")).error, /needs a comment/);
+  const yes = await decideQuestion({ id: VS_ID, hash, decision: "approved", comment: "Fine." }, "rob@ph.example");
   assert.strictEqual(yes.published, true);
-  assert.strictEqual(stored(LIVE_ID).answer, "Unlike BroadSign, it is one experience.");
-  assert.strictEqual(stored(LIVE_ID).approval.kind, "owner");
+  assert.strictEqual(stored(VS_ID).answer, "Unlike BroadSign, it is one experience.");
+  assert.strictEqual(stored(VS_ID).approval.kind, "owner");
   // Changed afterwards: held again. Sent back: with the comment. A fail: never approvable.
-  body(await call("upsert_site_question", { id: LIVE_ID, answer: "Unlike Broadsign, it is one.", ...BY }));
-  const second = body(await review(LIVE_ID));
+  body(await call("upsert_site_question", { id: VS_ID, answer: "Unlike Broadsign, it is one.", ...BY }));
+  const second = body(await review(VS_ID));
   assert.strictEqual(second.check, "held");
-  assert.strictEqual((await decideQuestion({ id: LIVE_ID, hash: second.hash, decision: "rejected", comment: "Leave them out." }, "rob@ph.example")).outcome.check, "rejected");
-  body(await call("upsert_site_question", { id: LIVE_ID, answer: "Broadsign is worse.", ...BY }));
-  const bad = body(await review(LIVE_ID, { result: "fail", reason: "Not in the source." }));
+  assert.strictEqual((await decideQuestion({ id: VS_ID, hash: second.hash, decision: "rejected", comment: "Leave them out." }, "rob@ph.example")).outcome.check, "rejected");
+  body(await call("upsert_site_question", { id: VS_ID, answer: "Broadsign is worse.", ...BY }));
+  const bad = body(await review(VS_ID, { result: "fail", reason: "Not in the source." }));
   assert.strictEqual(bad.check, "failed");
-  assert.match((await decideQuestion({ id: LIVE_ID, hash: bad.hash, decision: "approved" }, "rob@ph.example")).error, /nothing held/);
+  assert.match((await decideQuestion({ id: VS_ID, hash: bad.hash, decision: "approved" }, "rob@ph.example")).error, /nothing held/);
   assert.ok(!Object.keys(tools).some((t) => /decide|approve/.test(t)), "no MCP tool approves a held question");
 });
 
 await test("a question's history shows before, after, who, why, the review and the decision (test step 6)", async () => {
   await fresh();
-  const was = stored(LIVE_ID).answer;
-  await call("upsert_site_question", { id: LIVE_ID, answer: "Broadsign aside, one experience.", ...SRC, ...BY });
-  const r = body(await review(LIVE_ID));
-  await decideQuestion({ id: LIVE_ID, hash: r.hash, decision: "approved", comment: "OK" }, "rob@ph.example");
-  const h = (await historyOf(LIVE_ID)).filter((x) => x.by !== "seed");
+  const was = stored(VS_ID).answer;
+  await call("upsert_site_question", { id: VS_ID, answer: "Broadsign aside, one experience.", ...SRC, ...BY });
+  const r = body(await review(VS_ID));
+  await decideQuestion({ id: VS_ID, hash: r.hash, decision: "approved", comment: "OK" }, "rob@ph.example");
+  const h = (await historyOf(VS_ID)).filter((x) => x.by !== "seed");
   assert.deepStrictEqual(h.map((x) => x.event), ["published", "decided", "reviewed", "change-proposed"], "newest first");
   const [pub, dec, rev, ask] = h;
   assert.deepStrictEqual([ask.before.answer, ask.after.answer, ask.why, ask.by, ask.agent], [was, "Broadsign aside, one experience.", BY.why, editor.email, { runId: "write-1", model: "claude-sonnet-5-6" }]);
   assert.deepStrictEqual([rev.review.result, rev.review.model, rev.agent.runId], ["pass", "claude-opus-5-6", "check-1"]);
   assert.deepStrictEqual([dec.decision.decision, dec.by], ["approved", "rob@ph.example"]);
   assert.deepStrictEqual([pub.before.answer, pub.after.answer, pub.review.result], [was, "Broadsign aside, one experience.", "pass"]);
-  assert.strictEqual(body(await call("get_site_question", { id: LIVE_ID })).history[0].event, "published");
+  assert.strictEqual(body(await call("get_site_question", { id: VS_ID })).history[0].event, "published");
 });
 
 await test("history keeps the order events were saved in when the clock stands still or steps back, and older events stay in time order", async () => {
@@ -474,6 +475,47 @@ await test("a waiting change cannot publish a question another entry took meanwh
 // ── What stands against a text follows the text (the review findings of 22 Dec 2026) ──
 const ROB = "rob@ph.example";
 const reword = async (answer, over = {}) => body(await call("upsert_site_question", { id: LIVE_ID, answer, ...SRC, ...BY, ...over }));
+
+// ── A competitor's question sits on its comparison page (ticket q7L6Cy5Gm5tngSw6Ri1B) ──
+await test("a question naming a competitor is refused on a feature or industry page and proposed on that competitor's page", async () => {
+  await fresh();
+  const base = { answer: "It depends on the job.", ownerPageId: 1, source: { kind: "visibility", ref: "retail-media-30" }, ...SRC, ...BY };
+  const count = () => Object.keys(stubDb.state.siteQuestions).length, n = count();
+  const refused = async (over) => errText(await call("upsert_site_question", { ...base, ...over }));
+  const q = "Is Fusion Signage enough for a moon shop?";
+  const features = ["/", "/digital-signage/", "/retail-queue-management/", "/retail-appointment-bookings/", "/white-label-retail-media-platform/", "/ai-agents/", "/store-sites/", "/personalisation/", "/localisation-geo-targeting/", "/connected-retail-experiences/", "/industries/grocery/", "/a-new-feature-page/"];
+  for (const ownerPath of features) assert.match(await refused({ question: q, ownerPath }), /never on .*set ownerPath to \/fusion-signage-alternative\/ \(Fusion Signage\)/, ownerPath);
+  for (const [name, page] of [["Broadsign", "/broadsign-alternative/"], ["onQ", "/onq-digital-alternative/"], ["Impress Plus", "/engagis-alternative/"], ["OptiSigns", "/optisigns-alternatives/"], ["Yodeck", "/yodeck-alternatives/"], ["Screen Cloud", "/screencloud-alternatives/"]]) assert.ok((await refused({ question: `Is ${name} enough for a moon shop?`, ownerPath: "/digital-signage/" })).includes(page), name);
+  assert.match(await refused({ question: "Which signage suits a moon shop?", answer: "Not Fusion Signage.", ownerPath: "/digital-signage/" }), /Refused/, "in the answer too");
+  assert.match(await refused({ question: "Is Salesforce enough for a moon shop?", ownerPath: "/personalisation/" }), /salesforce-marketing-cloud-alternatives/);
+  assert.strictEqual(core.rivalPageProblem({ question: "Which systems does it connect to?", answer: "Salesforce and others.", ownerPath: "/personalisation/" }), "", "an integration named in an answer");
+  assert.match(await refused({ question: q, ownerPath: "/engagis-alternative/" }), /asks about Fusion Signage/, "another competitor's page");
+  assert.strictEqual(count(), n, "nothing was written");
+  // No page given: its comparison page is proposed. A guide may compare several.
+  const made = body(await call("upsert_site_question", { ...base, question: q }));
+  assert.deepStrictEqual([made.ownerPath, stored(made.id).status], ["/fusion-signage-alternative/", "proposed"]);
+  assert.ok(body(await call("upsert_site_question", { ...base, question: "Which signage suits a moon shop?", answer: "Broadsign or Yodeck.", ownerPath: "/best-moon-signage/" })).id);
+  // An entry cannot be moved onto a feature page, or be given a competitor's name there.
+  assert.match(errText(await call("upsert_site_question", { id: made.id, ownerPath: "/digital-signage/", ...BY })), /Refused/);
+  assert.match(errText(await call("upsert_site_question", { id: LIVE_ID, answer: "Unlike Broadsign, it is one.", ...SRC, ...BY })), /Refused/);
+  // One stored there before the rule: not published, but it can be moved, reworded or retired.
+  const old = { ...stored(made.id), ownerPath: "/digital-signage/" };
+  stubDb.state.siteQuestions[made.id] = old;
+  assert.match(core.publishBlockers(core.normaliseEntry(made.id, old), []).join(), /comparison page/);
+  assert.match(errText(await call("upsert_site_question", { id: made.id, status: "approved" })), /Refused/);
+  assert.ok(!errText(await call("upsert_site_question", { id: made.id, order: 4 })).includes("Refused"), "a change that does not touch it");
+  assert.strictEqual(body(await call("upsert_site_question", { id: made.id, ownerPath: "/fusion-signage-alternative/", ...BY })).ownerPath, "/fusion-signage-alternative/");
+  stubDb.state.siteQuestions[made.id] = { ...old };
+  body(await call("retire_site_question", { id: made.id, reason: "x", runId: "w" }));
+  assert.strictEqual(stored(made.id).status, "retired");
+});
+
+await test("no question the website was imported with breaks the competitor rule, and every competitor's page is a comparison page", () => {
+  assert.deepStrictEqual(IMPORT.entries.map((e) => core.rivalPageProblem(e)).filter(Boolean), []);
+  for (const v of core.RIVAL_PAGES) assert.ok(core.isComparisonPage(v.page), v.page);
+  for (const p of ["/", "/digital-signage/", "/industries/retail-media/", "/run-your-own-rmn/"]) assert.ok(!core.isComparisonPage(p), p);
+  assert.deepStrictEqual([core.rivalPageFor("OnQ Solutions or Fusion?"), core.rivalPageFor("onQ vs Broadsign?")], ["", ""]);
+});
 
 await test("a second check of the same text never lifts a fail, a needs-rob or a competitor a reviewer flagged (test step 8)", async () => {
   await fresh();
@@ -521,29 +563,29 @@ await test("a mark on live text stays through a later pass", async () => {
 
 await test("text that failed or that Rob sent back stays refused when it comes back: edited to and fro, withdrawn, or added as a new question (test step 9)", async () => {
   await fresh();
-  const was = stored(LIVE_ID).answer;
-  await reword("Unlike Broadsign, it is one.");
-  const held = body(await review(LIVE_ID));
-  await decideQuestion({ id: LIVE_ID, hash: held.hash, decision: "rejected", comment: "Leave them out." }, ROB);
-  await reword("Something else.");
-  assert.strictEqual((await reword("Unlike Broadsign, it is one.")).check, "rejected");
-  assert.strictEqual(body(await review(LIVE_ID, { runId: "check-2" })).published, false);
-  await call("upsert_site_question", { id: LIVE_ID, withdraw: true });
-  const back = await reword("Unlike Broadsign, it is one.");
-  assert.deepStrictEqual([back.check, stored(LIVE_ID).answer], ["rejected", was]);
+  const was = stored(VS_ID).answer;
+  await reword("Unlike Broadsign, it is one.", { id: VS_ID });
+  const held = body(await review(VS_ID));
+  await decideQuestion({ id: VS_ID, hash: held.hash, decision: "rejected", comment: "Leave them out." }, ROB);
+  await reword("Something else.", { id: VS_ID });
+  assert.strictEqual((await reword("Unlike Broadsign, it is one.", { id: VS_ID })).check, "rejected");
+  assert.strictEqual(body(await review(VS_ID, { runId: "check-2" })).published, false);
+  await call("upsert_site_question", { id: VS_ID, withdraw: true });
+  const back = await reword("Unlike Broadsign, it is one.", { id: VS_ID });
+  assert.deepStrictEqual([back.check, stored(VS_ID).answer], ["rejected", was]);
   assert.match(back.next, /Leave them out/);
-  assert.strictEqual(body(await review(LIVE_ID, { runId: "check-3" })).published, false);
+  assert.strictEqual(body(await review(VS_ID, { runId: "check-3" })).published, false);
   // Rob may change his mind on that exact text; later it comes back on his approval.
-  assert.strictEqual((await decideQuestion({ id: LIVE_ID, hash: back.hash, decision: "approved" }, ROB)).published, true);
-  await reword("One plain answer.");
-  assert.strictEqual(body(await review(LIVE_ID)).published, true);
-  assert.deepStrictEqual([(await reword("Unlike Broadsign, it is one.")).waiting, stored(LIVE_ID).approval.kind], [false, "owner"]);
+  assert.strictEqual((await decideQuestion({ id: VS_ID, hash: back.hash, decision: "approved" }, ROB)).published, true);
+  await reword("One plain answer.", { id: VS_ID });
+  assert.strictEqual(body(await review(VS_ID)).published, true);
+  assert.deepStrictEqual([(await reword("Unlike Broadsign, it is one.", { id: VS_ID })).waiting, stored(VS_ID).approval.kind], [false, "owner"]);
   // A fail, the same way; text that only passed is checked again.
-  await reword("It is free.");
-  await review(LIVE_ID, { result: "fail", reason: "It is not." });
-  assert.strictEqual((await reword("One plain answer.")).check, "needs-review");
-  assert.strictEqual((await reword("It is free.")).check, "failed");
-  assert.strictEqual(body(await review(LIVE_ID, { runId: "check-2" })).published, false);
+  await reword("It is free.", { id: VS_ID });
+  await review(VS_ID, { result: "fail", reason: "It is not." });
+  assert.strictEqual((await reword("One plain answer.", { id: VS_ID })).check, "needs-review");
+  assert.strictEqual((await reword("It is free.", { id: VS_ID })).check, "failed");
+  assert.strictEqual(body(await review(VS_ID, { runId: "check-2" })).published, false);
   // The same words as a new question.
   const add = { question: "Can screens show tide times?", answer: "Always.", ownerPath: "/industries/grocery/", source: { kind: "search-query", ref: "x" }, ...SRC, ...BY };
   const a = body(await call("upsert_site_question", add)).id;

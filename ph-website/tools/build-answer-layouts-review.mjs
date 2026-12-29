@@ -21,6 +21,8 @@ export function sections() {
   const sig = (start) => signage.find((s) => s.question.startsWith(start));
   const howto = JSON.parse(execFileSync('php', ['-r', `define('ABSPATH','/');require ${JSON.stringify(path.join(here, '..', 'snippets', 'ph-industry-enhancements', 'industry-answers.php'))};echo json_encode(AngieSnippets\\PhIndustryEnhancements_10063\\ind_answers('retail-media')['howto']);`], { encoding: 'utf8' }));
   const secure = sig('What is the most secure');
+  const faq = JSON.parse(execFileSync('php', ['-r', `define('ABSPATH','/');echo json_encode((require ${JSON.stringify(path.join(here, '..', 'snippets', 'ph-agent-endpoint', 'faq-data.php'))})[7020]['questions'][0]);`], { encoding: 'utf8' }));
+  const what = { q: faq.q, icon: 'compare_arrows', html: p(faq.a) };
   const tile = (start, icon) => ({ q: sig(start).question, icon, html: p(sig(start).answer) + '<ul>' + sig(start).check.map((c) => `<li>${esc(c)}</li>`).join('') + '</ul>' });
   return [
     splitHtml({ id: 'split-right', tone: 'blue', eyebrow: 'Security', heading: secure.question, html: p(secure.answer), img: [UP + '6.-Offline-and-Edge-Resilience.webp', 'A store screen still showing its campaign while the network is offline', 1024, 1024] }),
@@ -32,7 +34,7 @@ export function sections() {
     }),
     tilesHtml({
       id: 'tiles', tone: 'blue', eyebrow: 'Choosing software', heading: 'Digital signage questions, answered',
-      items: [tile('What should retailers look for', 'checklist'), tile('How does personalised in-store', 'person_search'), tile('How does AI digital signage', 'wand_stars'), tile('When is a plain digital signage', 'compare_arrows')],
+      items: [tile('What should retailers look for', 'checklist'), tile('How does personalised in-store', 'person_search'), tile('How does AI digital signage', 'wand_stars'), what],
     }),
     stepsHtml({ id: 'steps', tone: 'pink', paper: true, eyebrow: 'Getting started', heading: howto.q, steps: howto.steps.map(([a, b]) => [a + '.', esc(b)]) }),
   ];
