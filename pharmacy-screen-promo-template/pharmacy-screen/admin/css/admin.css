@@ -100,7 +100,8 @@ button.text{border-color:transparent;background:none;color:var(--primary);paddin
 .infowrap .ms{font-size:16px;cursor:help;color:var(--muted);border-radius:50%}
 .infowrap .ms:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
 .infotip{position:absolute;right:0;bottom:calc(100% + 8px);z-index:15;width:max-content;max-width:min(280px,80vw);background:rgba(0,0,0,.85);color:#fff;border-radius:6px;padding:6px 8px;font:14px/1.5714 Roboto,"Helvetica Neue",Helvetica,Arial,sans-serif;white-space:normal;overflow-wrap:break-word;box-shadow:0 6px 16px rgba(0,0,0,.08),0 3px 6px -4px rgba(0,0,0,.12),0 9px 28px 8px rgba(0,0,0,.05);opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .15s,transform .15s}
-.infowrap:hover .infotip,.infowrap .ms:focus-visible+.infotip{opacity:1;transform:none}
+/* :focus, not only :focus-visible: a tap opens it, and it stays open until a tap elsewhere. */
+.infowrap:hover .infotip,.infowrap .ms:focus+.infotip{opacity:1;transform:none}
 .meta-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:10px 12px;align-items:end}
 @container edcol (max-width:700px){.meta-row{grid-template-columns:minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.7fr)}}
 @container (max-width:480px){.meta-row{grid-template-columns:minmax(0,1fr)}}
@@ -323,6 +324,8 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
    are at least 44 px. Explanations live in the info tooltip. */
 .titlebar{position:relative}
 .titlebar>.infowrap{position:static}
+/* The 44px target reaches past the 16px icon on every side, so the bar is no taller, and stops at the 12px gaps. */
+.titlebar>.infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:-14px -12px}
 .titlebar>.infowrap .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
 .perf-back{min-height:44px;padding:0 8px 0 4px;margin-left:-4px}
 /* On a phone the back link and the save status share the first line and the title has its own, so the status appearing
@@ -443,6 +446,13 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .st>.pf-err{margin-bottom:16px}
 .st>.card{max-width:900px}
 .st-type{max-width:320px}
+/* A field's label with its info tooltip (Business type, Logo). In a location's own Settings the icon is a 44px target,
+   which ends where the field starts. */
+.f-h{position:relative;display:flex;gap:4px;line-height:20px}
+.f-h .infowrap{position:static;height:20px;align-items:center}
+.f-h .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
+.store .f-h .infowrap{height:auto;align-items:flex-start}
+.store .f-h .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:-12px -12px -4px -14px}
 .tl-run{display:contents}
 /* Stills: a sale's cards float and pulse on a screen, not here. */
 #owGrid .tl-stage *,#owGrid .tl-stage *::before,#owGrid .tl-stage *::after{animation:none!important;transition:none!important}
@@ -504,6 +514,8 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .ow-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #ownForm .req{color:var(--err);font-style:normal}
 #ownForm .slot-h .infowrap{position:static}
+/* In a location's editor, the info icons under the preview and beside Image are 44px targets too. */
+.store :is(.pvnote,#ownForm .slot-h) .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:-14px -4px -14px -14px}
 #ownForm .slot{position:relative}
 #ownForm .slot-h .infotip{left:12px;right:auto;top:40px;bottom:auto;max-width:min(360px,calc(100% - 24px));font-weight:400;white-space:normal}
 .ow-block{display:grid;gap:8px;min-width:0}

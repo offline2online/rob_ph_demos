@@ -746,7 +746,7 @@ for (const width of [1210, 954, 768, 512, 390, 320]) test(`layout at ${width}px:
   const check = (what) => page.evaluate((what_) => {
     const seen = (e) => e.offsetParent && !e.closest('[inert]') && e.getBoundingClientRect().width > 0, problems = [];
     if (document.documentElement.scrollWidth > document.documentElement.clientWidth) problems.push(`${what_}: scrolls sideways`);
-    for (const b of document.querySelectorAll('button,select,input:not([type=checkbox]):not([type=file]),[role=menuitem]')) {
+    for (const b of document.querySelectorAll('button,select,input:not([type=checkbox]):not([type=file]),[role=menuitem],.infowrap .ms')) {
       if (!seen(b) || b.closest('.tl')) continue;
       const r = b.getBoundingClientRect();
       if (r.height < 43.5 || r.width < 43.5) problems.push(`${what_}: ${b.id || b.className || b.textContent} is ${Math.round(r.width)}x${Math.round(r.height)}`);
@@ -943,11 +943,42 @@ test('Settings fit a tablet, a phone and a narrow frame, with 44px targets', asy
     await settings(page);
     const m = await page.evaluate(() => {
       const card = document.getElementById('stSettings').getBoundingClientRect();
-      const all = [...document.querySelectorAll('#stSettings :is(input:not([type=file]),select,button), #ovBack')].filter((e) => e.offsetParent);
-      return { out: all.filter((e) => { const r = e.getBoundingClientRect(); return e.id !== 'ovBack' && (r.left < card.left || r.right > card.right); }).map((e) => e.id),
-        small: all.filter((e) => (e.type === 'checkbox' ? e.closest('label') : e).getBoundingClientRect().height < 44).map((e) => e.id || e.getAttribute('aria-label')), overflow: document.documentElement.scrollWidth - innerWidth };
+      const all = [...document.querySelectorAll('#stSettings :is(input:not([type=file]),select,button,.infowrap .ms), #ovBack, #ovInfo .ms')].filter((e) => e.offsetParent);
+      return { out: all.filter((e) => { const r = e.getBoundingClientRect(); return !e.closest('.titlebar') && (r.left < card.left || r.right > card.right); }).map((e) => e.id),
+        small: all.filter((e) => { const r = (e.type === 'checkbox' ? e.closest('label') : e).getBoundingClientRect(); return r.height < 44 || r.width < 44; }).map((e) => e.id || e.getAttribute('aria-label')), overflow: document.documentElement.scrollWidth - innerWidth };
     });
     assert.deepEqual(m, { out: [], small: [], overflow: 0 }, `${width}px`);
+    await close();
+  }
+});
+
+test('the info icons beside the title, Business type and Logo open on a tap and close on a tap elsewhere; nothing moves', async () => {
+  for (const width of [768, 390, 320]) {
+    const { page, close } = await open({ viewport: { width, height: 900 }, touch: true });
+    const tips = () => page.$$eval('.infotip', (l) => l.filter((t) => t.offsetParent && t.matches('.infowrap:hover *, :focus + *')).map((t) => t.id));
+    const places = () => page.$$eval('#titlebar, #titlebar *, #stView :is(button, select, input)', (l) => l.filter((e) => !e.matches('.infotip')).map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top + scrollY, r.width, r.height].map(Math.round).join(); }));
+    const opens = async (icon, tip, words) => {
+      await page.locator(icon).scrollIntoViewIfNeeded();
+      const was = await places();
+      // The edge of the target, not the drawing in the middle of it.
+      const box = await page.locator(icon).boundingBox();
+      await page.locator(icon).tap({ position: { x: box.width / 2, y: box.height - 3 } });
+      assert.deepEqual(await tips(), [tip], `${width}px`);
+      assert.match(await page.textContent(`#${tip}`), words);
+      assert.equal(await page.evaluate(() => document.activeElement.matches('.infowrap .ms')), true, 'the field beside it is not pressed');
+      const m = await page.$eval(`#${tip}`, (t) => { const r = t.getBoundingClientRect(); return { inside: r.left >= 0 && r.right <= innerWidth, overflow: document.documentElement.scrollWidth - innerWidth }; });
+      assert.deepEqual(m, { inside: true, overflow: 0 }, `${tip} at ${width}px`);
+      assert.deepEqual(await places(), was, 'nothing moves');
+      await page.locator('#pageTitle').tap();
+      assert.deepEqual(await tips(), [], 'closed');
+    };
+    assert.equal(await page.$eval('#titlebar', (t) => t.offsetHeight), await page.$eval('#pageTitle', (t) => t.offsetHeight), 'the title bar is no taller for the icon');
+    await opens('#ovInfo .ms', 'ovTip', /filled in automatically/);
+    await settings(page);
+    await opens('#ovInfo .ms', 'ovTip', /come from Personalisation Hub automatically/);
+    await opens('.st-type .infowrap .ms', 'stTypeTip', /which services this pharmacy can add/);
+    await opens('#stDetailsForm .f-h .ms', 'logoTip', /Transparent PNG/);
+    assert.equal(await page.locator('#stSettings .ms[title]').count(), 0, 'no help that only a mouse can read');
     await close();
   }
 });

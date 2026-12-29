@@ -39,7 +39,7 @@ export function createDetailsForm({ root, auto, noun, onEdit, onSave, onLogo }) 
       <label class="f"><span>Primary colour</span><input id="cP" type="color" aria-describedby="df-primary">${saved('primary')}</label>
       <label class="f"><span>Accent colour</span><input id="cA" type="color" aria-describedby="df-accent">${saved('accent')}</label>
     </div>
-    <div class="f"><span>Logo <span class="ms help" title="Transparent PNG, light artwork for the dark header. Shown top centre on every screen.">info</span></span>
+    <div class="f"><div class="f-h"><span>Logo</span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About the logo" aria-describedby="logoTip">info</span><span class="infotip" id="logoTip" role="tooltip">Transparent PNG, light artwork for the dark header. Shown top centre on every screen.</span></span></div>
       <div class="logo-row"><div class="logo-prev" id="logoPrev"></div>
         <input id="logoIn" type="file" accept="image/png" hidden>
         <button type="button" id="logoBtn"><span class="ms">upload</span><span id="logoBtnTx">Upload logo</span></button>

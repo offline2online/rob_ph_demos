@@ -72,7 +72,8 @@ reads or writes the location's content of any other template.
   something unsaved asks first.
 - Coming back into view reads the promos, the location and the masters again (`refreshStore`), dropped when something changed
   meanwhile.
-- `body.store` makes everything pressed at least 44 px.
+- `body.store` makes everything pressed at least 44 px, info icons included (the drawing stays 16 px). Their tooltips open on a
+  tap and close on a tap elsewhere; help here is never a `title`, which touch never shows.
 
 The link grants nothing: the server decides by the session. A store code in the URL that is not a store user's own shows
 "Access denied", and the API holds a store user to the routes marked `store` in `../config-api/src/api.js`, to its own
