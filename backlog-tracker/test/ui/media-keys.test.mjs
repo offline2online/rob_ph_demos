@@ -1,4 +1,4 @@
-// Settings → Integrations & MCP → Media Studio API keys, in Chromium against
+// Settings → Integrations & MCP → API keys, in Chromium against
 // the real public/ files (harness.mjs stubs Firebase and /mediaKeys/**).
 // Checks: admins see it and editors don't; a saved key shows only its last
 // four characters; Save sends the key once, clears the field, then tests it;
@@ -9,10 +9,13 @@ import { startHarness, until, outDir } from "./harness.mjs";
 
 const STATUS = {
   encryptionReady: true,
+  // In the server's order: the page puts Search & AI first.
   providers: [
     { id: "gemini", label: "Google Gemini — Nano Banana Pro and Veo 3.1", env: "GEMINI_API_KEY", set: true, hint: "…WXYZ", updatedBy: "owner@example.com", updatedAt: "2026-11-04T09:00:00Z", lastTest: { ok: true, message: "Key works; Nano Banana Pro and Veo 3.1 are available", at: "2026-11-04T09:00:05Z" }, lastUsedAt: null, readable: true },
     { id: "ltx", label: "LTX 2.5 (Lightricks)", env: "LTX_API_KEY", set: false, hint: null, updatedBy: null, updatedAt: null, lastTest: null, lastUsedAt: null, readable: false },
     { id: "wordpress", label: "WordPress media library (application password)", env: "WP_AUTH", set: false, hint: null, siteUrl: null, updatedBy: null, updatedAt: null, lastTest: null, lastUsedAt: null, readable: false },
+    ...[["builtwith", "BuiltWith — technology lookup for lead enrichment", "other"], ["openai", "OpenAI (ChatGPT, for the visibility check)", "search"], ["perplexity", "Perplexity (for the visibility check)", "search"]]
+      .map(([id, label, group]) => ({ id, label, group, set: false, hint: null, updatedBy: null, updatedAt: null, lastTest: null, lastUsedAt: null, readable: false })),
   ],
 };
 const seed = (role) => ({ user: { email: `${role}@ph.example`, role }, docs: { projects: {} }, mediaKeys: STATUS });
@@ -28,10 +31,20 @@ for (const width of [1280, 390]) {
     const c = await h.open({ seed: seed("admin"), width, hash: "#settings/integrations" });
     try {
       const block = c.page.locator("#media-keys-block");
-      await until(async () => (await block.isVisible()) && (await c.page.locator("[data-media-key]").count()) === 3, "three key rows");
+      await until(async () => (await block.isVisible()) && (await c.page.locator("[data-media-key]").count()) === 6, "six key rows");
+      assert.strictEqual(await block.locator("h3").evaluate((e) => e.firstChild.textContent.trim()), "API keys");
+      assert.deepStrictEqual(await block.locator(".media-keys-group, .media-key-title").allTextContents(), ["Search & AI", "OpenAI (ChatGPT, for the visibility check)", "Perplexity (for the visibility check)",
+        "Media Studio", STATUS.providers[0].label, STATUS.providers[1].label, STATUS.providers[2].label, "Other integrations", STATUS.providers[3].label]);
       const text = await block.innerText();
       assert.match(text, /Saved, ends WXYZ/);
       assert.match(text, /Not set/);
+      // The OpenAI key: saved once, tested, and gone from the page.
+      const openai = c.page.locator('[data-media-key="openai"]');
+      await openai.locator("[data-media-key-value]").fill("sk-proj-secret-0123456789WXYZ");
+      await openai.locator('[data-media-key-act="save-key"]').click();
+      await until(() => c.mediaKeyWrites.some((w) => w.path === "/mediaKeys/v1/keys/openai/test"), "OpenAI: save then test");
+      await until(async () => (await openai.locator("[data-media-key-value]").inputValue()) === "" && !(await openai.locator('[data-media-key-act="save-key"]').isEnabled()), "the field is cleared");
+      assert.ok(!(await c.page.content()).includes("sk-proj-secret"));
       const ltx = c.page.locator('[data-media-key="ltx"]');
       assert.strictEqual(await c.page.locator('[data-media-key-act="save-key"]:not([disabled])').count(), 0, "no key pasted: every Save is disabled");
       await ltx.locator("[data-media-key-value]").fill("ltxv_secret_value_123456");
@@ -51,8 +64,8 @@ for (const width of [1280, 390]) {
   });
 }
 
-await run("an editor neither sees the block nor calls the endpoint", async () => {
-  const c = await h.open({ seed: seed("editor"), hash: "#settings/integrations" });
+for (const role of ["editor", "viewer"]) await run(`a member who is a(n) ${role} neither sees the block nor calls the endpoint`, async () => {
+  const c = await h.open({ seed: seed(role), hash: "#settings/integrations" });
   try {
     await until(() => c.page.locator('[data-settings-pane="integrations"]').isVisible(), "integrations pane");
     assert.strictEqual(await c.page.locator("#media-keys-block").isVisible(), false);

@@ -6940,22 +6940,46 @@ complete, it schedules a new ticket for the following week." Rules in
   a patch on such a ticket is never landed.
 - **Then ChatGPT and Perplexity, through their official APIs** (`AI_ENGINES` in
   `weekly-visibility.js`, `API_ENGINES` in `visibility-core.js`; 27 Dec 2026), each with web search
-  on, one request per question with its exact text. The run's session makes the calls itself with
-  the keys in its environment, `OPENAI_API_KEY` and `PERPLEXITY_API_KEY`; they are never in code,
-  tickets, comments or output, and the session only tests that they are there. Rows carry `route:
+  on, one request per question with its exact text. **The server asks, never the session** (29 Dec 2026,
+  ticket dtRDQrIm0xaHm5CU4dxj): see "Asking the AI engines on the server" below. Rows carry `route:
   "api"` and the `model` the reply names. Never their websites: from the build environment
   chatgpt.com, perplexity.ai and copilot.microsoft.com never answered in six tries on 27 Dec 2026,
   and **a session never tries to get past a robot check**, Google's included: it stops and reports it.
   They are not required: an engine the run cannot
-  reach, or not for every question, has no rows for what it did not answer and one
-  reason in `weeklyCheck.unreachedEngines` (`[{surface, reason}]`), tried once and not question by
-  question, and never makes
+  reach, or not for every question, has no rows for what it did not answer and its
+  reason, from the server's own record (or, for an engine the session could not ask at all, from
+  `weeklyCheck.unreachedEngines`, `[{surface, reason}]`), and never makes
   the run a missed one. Nor do they stand in for Google: a run that reached only
   other engines keeps their rows and is still missed. The result comment has
   a line per engine with its own counts. Nor do they hold the report back: a run with
   a row for every question on both of Google's surfaces is completed, even if it was
   still on the other engines when its time ended or it ended in an error
   (`finalOutcome`); its comment says so. Another source is never recorded under an engine's name.
+- **Asking the AI engines on the server** (29 Dec 2026, ticket dtRDQrIm0xaHm5CU4dxj; `ask_visibility_engine` in
+  `functions/visibility.js`, the calls in `functions/visibility-engines.js`):
+  - **The keys** are saved by an admin in Settings → Integrations & MCP → API keys, under Search & AI
+    (`openai` and `perplexity` in `functions/media-keys.js`), encrypted and `runtime: false`. Only this
+    function decrypts them, per call. No session, ticket, comment, log, audit entry or tool result
+    holds one. **An environment variable is never the route**: one of the old names is read by nothing.
+  - **One call**: `{runDate, surface, questionIds}`, at most 5 questions, `runDate` today or yesterday in
+    Sydney, active focus-group questions only. A question already recorded for that date is not asked
+    again, so a restarted run costs nothing twice. Each answer is stored as it comes.
+  - **ChatGPT**: the Responses API, model `gpt-6.2-sol`, the `web_search` tool required. With no location the
+    request says so, because the API otherwise searches as if from the United States. **Perplexity**: the Agent API,
+    `/v1/agent`, model `perplexity/sonar`, `web_search` required; its earlier API, `/chat/completions`, ended on
+    27 Sep 2026. The models are constants, so a trend is one model's until a release changes it.
+  - **The row**: `named` when the answer's words, links left out, hold the name "Personalisation Hub"; `cited`
+    from the full source list, null when the reply has none; `otherVendors` the vendors already on record that the answer
+    names. The session reads each answer and re-sends a row with `record_visibility_check` only
+    to add a vendor that is new, or an objection tag.
+  - **Bounds**: 90 seconds a request, one retry on a 429 or a 5xx (never on a used-up account), 200
+    requests per engine per run date, retries included, counted in a transaction before anything is asked.
+  - **What was not answered** is in `visibilityEngineAsks/{runDate_surface}` `{runDate, surface, requests,
+    engineReason, failed: {questionId: reason}, updatedAt}` (server-only), and the check's result reads its
+    reasons from there. A missing or refused key, a used-up account or the limit answers `stop: true`: nothing
+    more is asked of that engine in the run. With no key the reason is "Not set up. Add the key in Settings →
+    Integrations & MCP". A reason is a status and the provider's short error code, never its message, which can
+    quote part of a key.
 - **Copilot is not set up: no official route.** It gets no rows from the check, and the page and
   the comment say so. Its website answers only signed in, and a free account stopped after 14
   questions. Microsoft's grounded answers (Azure's Bing grounding, the Microsoft 365 Copilot API) are
@@ -7025,7 +7049,7 @@ complete, it schedules a new ticket for the following week." Rules in
 - **No second weekly run.** The "Monday rankings run" these docs mention has no
   code or schedule in this repo; a Routine at claude.ai can only be switched off
   there, by its owner.
-- **Tests**: `test/weekly-visibility.test.js` (in `test:train-lock`).
+- **Tests**: `test/weekly-visibility.test.js` (in `test:train-lock`), `test/visibility-engines.test.js` (in `test:mcp`).
 
 ## The weekly fixes ticket
 
@@ -7792,7 +7816,7 @@ A full-screen, shareable whiteboard for sketching ideas in meetings. Started fro
   Skills & phase bindings (the skills bound to the Build and Deploy phases, and
   the skills library), Automations (Notify Claude, Groom Backlog, Batch review,
   Run E2E with trigger, skills and binding) and Integrations & MCP (agent
-  connections, Media Studio API keys, dictation). Each page is an AG Grid
+  connections, API keys, dictation). Each page is an AG Grid
   table with a count line; explanations are info tooltips, not text under a
   table. No internal project names appear in UI copy.
 - Reloading `#settings/<page>` or `#user-management` reopens the same page.
@@ -9766,8 +9790,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     or null when not checked), otherVendors[], citedSources[] (domains),
     sourceLabels[] (optional source names, below), notes, route (how it was read, below),
     model? (the model an API reading's reply names),
-    recordedAt, recordedByEmail}`: members read; written only by the MCP tool
-    `record_visibility_check` (rules deny clients). Surfaces are an open list:
+    recordedAt, recordedByEmail}`: members read; written only by the MCP tools
+    `record_visibility_check` and `ask_visibility_engine` (rules deny clients). Surfaces are an open list:
     `google-web`, `google-ai-overview`, `web-search`, `chatgpt`, `perplexity`,
     `copilot`, or any lower-case slug. `gemini` is retired (27 Dec 2026): stored rows are kept
     under their name, no new one is taken, and they are shown and counted nowhere
@@ -9806,8 +9830,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `web-search` or `google-web` row is always Google's, whatever its `named` holds. On the page, **Trend by AI engine** has one small chart per engine and per way it was
     read, on the same dates and scale, so engines compare without sharing a line: its route as a label (the model
     on hover), its latest named and cited shares, a point per run and the 7-day average as the line.
-    An engine with no reading says why: "Not set up: no API reading yet" (ChatGPT, Perplexity, until
-    their key is there), "Not set up: no official route" (Copilot); one that had API answers and has
+    An engine with no reading says why: "Not set up: no API reading yet. An admin can add the key in Settings → Integrations & MCP"
+    (ChatGPT, Perplexity, until their first API reading), "Not set up: no official route" (Copilot); one that had API answers and has
     none in the latest check says since when. Help is in the info tooltip, never under a chart. Buttons above "PH
     vs competitors" choose the engine for that chart, the scorecard and the daily
     trend (Google's first, then each with answers, named with its route). The
@@ -10257,7 +10281,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     way each was read: Google's, ChatGPT, Perplexity, Copilot, then any other engine with an answer (`latestRun` null for one no
     run has reached); a question's `latest` rows carry `sourceLabels` and `route`.
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
-    `record_visibility_check` (editor), `set_visibility_check_schedule` (admin; see
+    `record_visibility_check` and `ask_visibility_engine` (editor), `set_visibility_check_schedule` (admin; see
     "The weekly visibility check"): `MCP.md` → "Search & AI visibility over
     MCP". With no `industry`, `get_visibility_summary` returns the three focus
     groups only, in tab order (any other group when asked for by its slug), and

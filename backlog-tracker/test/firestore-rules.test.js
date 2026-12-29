@@ -688,6 +688,8 @@ async function main() {
   await check("An editor cannot delete a visibility question (deactivate instead)", "deny", () => deleteDoc(doc(as(MEMBER), "visibilityQuestions/vq1")));
   await check("A viewer may read a visibility check", "allow", () => getDoc(doc(as(VIEWER), "visibilityChecks/2026-12-12_web-search_grocery-01")));
   await check("An editor cannot write a visibility check (record_visibility_check only)", "deny", () => setDoc(doc(as(MEMBER), "visibilityChecks/2026-12-12_web-search_grocery-01"), { runDate: "2026-12-12", siteRank: 1 }));
+  await check("A member cannot read the AI engines' request record", "deny", () => getDoc(doc(as(MEMBER), "visibilityEngineAsks/2026-12-29_chatgpt")));
+  await check("A member cannot reset the AI engines' request count", "deny", () => setDoc(doc(as(MEMBER), "visibilityEngineAsks/2026-12-29_chatgpt"), { requests: 0 }));
   // T0b8wsoUHxdQnsJwr4Hm: the Question bank is read by members and written only by its MCP tools.
   await check("A viewer may read a question bank entry", "allow", () => getDoc(doc(as(VIEWER), "siteQuestions/home-01")));
   await check("A stranger cannot read a question bank entry", "deny", () => getDoc(doc(as(STRANGER), "siteQuestions/home-01")));

@@ -1302,6 +1302,11 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow write: if false;
     }
+    // How many requests a run made to each AI engine and why one was not answered (functions/visibility.js
+    // → ask_visibility_engine). Server-only.
+    match /visibilityEngineAsks/{runSurface} {
+      allow read, write: if false;
+    }
     // Support › Question bank (public/js/site-questions-core.js): every question the website answers, one
     // owner page each. Written only by the server (functions/site-questions.js, admin SDK: the MCP tools and
     // the page's own endpoints), which enforces the one-owner-page and variant rules; the page only reads here.
@@ -1616,9 +1621,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // ── Media Studio provider keys (functions/media-keys.js) ───────────────
+    // ── API keys (functions/media-keys.js)  ───────────────
     // mediaProviderKeys/{provider} holds an AES-256-GCM ciphertext of an API
-    // key (Gemini, LTX, a WordPress application password); mediaKeyAudit is
+    // key (Gemini, LTX, OpenAI, a WordPress application password); mediaKeyAudit is
     // the log of every set, test, delete and runtime read. Both are
     // server-only in both directions: the console reads status through the
     // mediaKeys function, which never returns a stored value to a browser.

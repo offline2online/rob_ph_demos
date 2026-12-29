@@ -55,6 +55,17 @@ Settings, User Management) opened in under 0.4 s once the board was up.
 
 ---
 
+# 29 Dec 2026 — the OpenAI and Perplexity keys leave the session
+
+The visibility check's session read both keys from its environment's variables, which are plain text to
+every session there. They are now saved in Settings → Integrations & MCP (AES-256-GCM, `runtime: false`)
+and used only inside `ask_visibility_engine`. What keeps them there: a fixed host per engine and no
+redirects; a failure passed on as a status and a short code, never the provider's message (it can quote
+part of a key); counts, not content, in `mcpAuditLog` and `mediaKeyAudit`; 200 requests per engine
+per run date. `test/visibility-engines.test.js` searches every result, log line and stored document for a key.
+
+---
+
 # PH Agent Console — security and performance review (27 Sep 2026)
 
 Scope: the backlog tracker / PH Agent Console (`backlog-tracker/`: the

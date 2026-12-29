@@ -652,8 +652,9 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     const run = w.fireText({ item: { id, title: "t", weeklyCheck: {} }, projectId: "p", projectName: "P", buildAttemptId: "a", now: NOW });
     assert.match(run, /surfaces "chatgpt" and "perplexity"/);
     assert.doesNotMatch(run, /gemini/i);
-    assert.match(run, /\[ -n "\$OPENAI_API_KEY" \] .*\n.*\[ -n "\$PERPLEXITY_API_KEY" \]/);
-    assert.match(run, /never print, echo, log or write one down/);
+    assert.match(run, /ask_visibility_engine tool only: \{runDate "\d{4}-\d\d-\d\d"/);
+    assert.match(run, /This session holds no key: never look for one/);
+    assert.doesNotMatch(run, /_API_KEY|Bearer|\[ -n/, "the session is told of no variable and no header");
     assert.match(run, /robot check, stop there and report it: never solve it, avoid it/);
     assert.match(run, /Copilot has no official route: do not ask it/);
     assert.match(run, /change nothing on the website, propose no question/);
@@ -776,16 +777,30 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     assert.strictEqual(upcoming().length, 1);
     assert.strictEqual(w.nextStart(w.settingsFrom(series()), MONDAY), MONDAY + 7 * DAY);
   });
+  await test("the server's own record says why an engine did not answer, though the session reported nothing", async () => {
+    const id = await firstRun();
+    googleRows("2026-12-22"); row("2026-12-22", "perplexity", "retail-media-01");
+    const text = (s) => ({ stringValue: s });
+    docs.set("visibilityEngineAsks/2026-12-22_chatgpt", { engineReason: text("Not set up. Add the key in Settings → Integrations & MCP") });
+    docs.set("visibilityEngineAsks/2026-12-22_perplexity", { engineReason: text(""), failed: { mapValue: { fields: { "retail-media-12": text("HTTP 503 from api.perplexity.ai"), "retail-media-01": text("answered since") } } } });
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, asDates(card(id)).weeklyCheck) });
+    await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
+    for (const k of ["chatgpt", "perplexity"]) docs.delete(`visibilityEngineAsks/2026-12-22_${k}`);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed");
+    assert.deepStrictEqual(card(id).weeklyCheck.needsLook, [{ surface: "chatgpt", reason: "Not set up. Add the key in Settings → Integrations & MCP" }]);
+    assert.match(lastNote(id), /- ChatGPT, not checked: Not set up\. Add the key in Settings → Integrations & MCP\./);
+    assert.match(lastNote(id), /- Perplexity, 1 of 3 questions checked.* The others: HTTP 503 from api\.perplexity\.ai \(1 question\)\./);
+  });
   await test("never silently empty: an engine with no rows makes the first such run one to look at, naming it and the exact reason", async () => {
     const id = await firstRun();
     googleRows("2026-12-22"); row("2026-12-22", "perplexity", "retail-media-01");
     // ChatGPT's website read by hand that day is not the run's reading.
     row("2026-12-22", "chatgpt", "retail-media-01", { route: "site-signed-out", model: undefined });
-    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unreachedEngines: [{ surface: "chatgpt", reason: "OPENAI_API_KEY is not set in the check's environment" }] }) });
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unreachedEngines: [{ surface: "chatgpt", reason: "Not set up. Add the key in Settings → Integrations & MCP" }] }) });
     await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
     assert.strictEqual(card(id).weeklyCheck.state, "completed", "a good Google run stays a completed one");
-    assert.deepStrictEqual(card(id).weeklyCheck.needsLook, [{ surface: "chatgpt", reason: "OPENAI_API_KEY is not set in the check's environment" }]);
-    const look = "ChatGPT: no rows. OPENAI_API_KEY is not set in the check's environment";
+    assert.deepStrictEqual(card(id).weeklyCheck.needsLook, [{ surface: "chatgpt", reason: "Not set up. Add the key in Settings → Integrations & MCP" }]);
+    const look = "ChatGPT: no rows. Not set up. Add the key in Settings → Integrations & MCP";
     assert.strictEqual(series().runs[0].look, look);
     const [r] = st.scheduleRows(w.PROJECT_ID, [], [{ id: "weekly-visibility", ...series() }], NOW + 3 * HOUR);
     assert.deepStrictEqual([r.warn, st.runShown(r.lastRun), st.RUN_STATE_TEXT[st.runShown(r.lastRun)]], [true, "look", "Needs a look"]);

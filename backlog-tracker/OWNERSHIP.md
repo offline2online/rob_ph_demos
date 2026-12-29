@@ -20,6 +20,7 @@ Owns:
 - `docs/`
 - `faq/`
 - `firebase.json`
+- `media-studio/`
 
 Owns and shares:
 
@@ -135,11 +136,10 @@ Owns and shares:
 |---|---|
 | `kanban-staff-board/REQUIREMENTS.md` | Backlog Tracker & FAQs |
 
-## Not owned yet (4)
+## Not owned yet (3)
 
 The first project whose release changes one of these becomes its owner.
 
 - `Brands-Suppliers-Assets/`
 - `hello.html`
-- `media-studio/`
 - `space-invaders/`
