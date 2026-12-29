@@ -39,6 +39,7 @@ import { createRequire } from "node:module";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { CHECK_PAGES as MENU_PAGES, menuProblems } from "../tools/features-menu.mjs";
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes(n);
@@ -233,6 +234,16 @@ add("twins", "a page off the allow-list has no twin", async () => {
   const r = await get(`${SITE}/lindt-chocolate/?format=md`);
   ok(!/text\/markdown/i.test(r.headers.get("content-type") || ""), "demo page served a markdown twin");
 });
+
+/* ---- the Features menu in the header (29 Dec 2026, cMypD18FkGaFv2rhqgQB): the eight in one order in the panel, its list and the phone menu ---- */
+for (const path of MENU_PAGES) {
+  add("menu", `${path}: the Features menu lists the eight in order (panel, list and phone menu)`, async () => {
+    const r = await get(SITE + path);
+    ok(r.status === 200, `${path} answered ${r.status}`);
+    const wrong = menuProblems(r.text);
+    ok(!wrong.length, wrong.join("; "));
+  });
+}
 
 /* ---- llms.txt ---- */
 add("llms.txt", "served as text with the agent sections", async () => {
