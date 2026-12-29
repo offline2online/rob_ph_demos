@@ -24,7 +24,7 @@
     "test:fast": "BUILD_SESSION_FAST=1 npm run test:mcp && npm run test:client && npm run test:auth-gate && npm run test:routine-binding && npm run test:ready-for-testing && npm run test:train-lock",
     "test:fast-ui": "BUILD_SESSION_FAST=1 npm run test:app-boots",
     "test:ready-for-testing": "node ready-for-testing-trigger.test.js && node notify-fanout.test.js && node build-heartbeat.test.js && node scheduled-tasks.test.js",
-    "test:build-batches": "node whiteboard-core.test.mjs && node kanban-core.test.mjs && node build-batches.test.mjs && node groom-packages.test.mjs && node promote-plan.test.mjs && node ticket-intake.test.mjs",
+    "test:build-batches": "node whiteboard-core.test.mjs && node kanban-core.test.mjs && node kanban-backlog-age.test.mjs && node build-batches.test.mjs && node groom-packages.test.mjs && node promote-plan.test.mjs && node ticket-intake.test.mjs",
     "test:faq-index": "node faq-index.test.js",
     "test:rules": "firebase emulators:exec --only firestore --project demo-backlog-tracker 'node firestore-rules.test.js && node notes-append-emulator.test.js && node kanban-rules.test.js && node whiteboard-rules.test.js && node leads-rules.test.js'",
     "test:editor": "node ui/run-ui.mjs faq-editor-load.test.mjs",
