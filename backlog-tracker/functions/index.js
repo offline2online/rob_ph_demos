@@ -2362,6 +2362,19 @@ exports.sweepGoLiveOnPipelineRun = onDocumentWritten({ document: "systemStatus/p
   } catch (err) { logger.error("help centre internal content check failed", { error: String((err && err.message) || err) }); }
 });
 
+// The capability register (capability-register.js, E3rvDXWRIill46CFC5X6): what is delivered, in
+// progress and planned per project, for agents and Aidan. A job of its own on the automation's
+// systemStatus/pipeline write, which comes after a deploy has settled: no release step calls it or
+// waits for it, it stands back while a deploy runs, and run() never throws. One at a time.
+const CAPABILITY_ANTHROPIC_KEY = defineSecret("ANTHROPIC_API_KEY");
+const CAPABILITY_ANTHROPIC_WORKSPACE = defineSecret("ANTHROPIC_WORKSPACE_ID");
+exports.updateCapabilityRegister = onDocumentWritten({ document: "systemStatus/pipeline", secrets: [CAPABILITY_ANTHROPIC_KEY, CAPABILITY_ANTHROPIC_WORKSPACE], timeoutSeconds: 300, memory: "1GiB", maxInstances: 1, concurrency: 1 }, async () => {
+  const { createCapabilityRegister, modelSorter } = require("./capability-register");
+  const sort = modelSorter({ apiKey: () => CAPABILITY_ANTHROPIC_KEY.value(), workspaceId: () => CAPABILITY_ANTHROPIC_WORKSPACE.value() });
+  const out = await createCapabilityRegister({ db: getFirestore(), sort, logger }).run();
+  if (!out.skipped) logger.info("capability register", out);
+});
+
 // ── Wake backlog-automation.yml immediately ──────────────────────────────
 // backlog-automation.yml is what turns a Routine's finished work into a
 // commit on its project's integration branch (backlogItems.patchReady),

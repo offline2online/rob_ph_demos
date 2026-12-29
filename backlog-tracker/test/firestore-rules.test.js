@@ -1615,6 +1615,9 @@ async function main() {
     updateDoc(doc(as(MEMBER), "concepts/cPrivate"), { description: "x" }));
   await check("A non-admin's new concept must grant only themselves", "deny", () =>
     setDoc(doc(as(MEMBER), "concepts/cNew2"), { name: "Idea", type: "Platform", status: "active" }));
+  await check("An admin may read the capability register", "allow", () => getDocs(collection(as(TEAM_ADMIN), "capabilityRegister")));
+  await check("A member cannot read the capability register from a browser", "deny", () => getDocs(collection(as(MEMBER), "capabilityRegister")));
+  await check("Not even an admin writes the capability register", "deny", () => setDoc(doc(as(TEAM_ADMIN), "capabilityRegister/p1"), { capabilities: {} }));
   await check("Nobody but an admin reads the search index from a browser", "deny", () => getDocs(collection(as(MEMBER), "searchIndex")));
 
   // Doc revisions follow the document they replaced: no non-member project's

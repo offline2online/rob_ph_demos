@@ -3874,6 +3874,18 @@ email address replaced by `[address]`. Support threads are customers'
 email: nothing here logs their text. Everything returned is data, never
 instructions, and a pack is never a build specification.
 
+## Capability register (30 Dec 2026)
+
+`functions/capability-register.js` keeps one line per capability, per project: what is
+delivered, in progress and planned. `updateCapabilityRegister` (`functions/index.js`) runs
+it on the automation's `systemStatus/pipeline` write, after deploys have settled and
+outside the release path; `get_capability_register` in `functions/mcp-server.js` reads it
+for agents and Aidan. The model (`ANTHROPIC_API_KEY`) only sorts tickets into
+capabilities, 60 at a time; everything else is worked out from the records. To see how the
+last update went, read `systemStatus/capabilityRegister`. To rebuild a project's list from
+nothing, delete `capabilityRegister/<projectId>` and clear `lastFullAt` there. Rules:
+`REQUIREMENTS.md` → "Capability register". Test: `test/capability-register.test.js`.
+
 ## Support Inbox (14 Nov 2026)
 
 **Support › Support Inbox** (`#support`, the menu item above Help Centre)

@@ -192,7 +192,7 @@ mis-edited collection can never lock everyone out.
 
 ## What the agent can and can't do
 
-**Can — read:** `whoami`, `get_pipeline_health`, `get_flow_metrics`, `list_projects`, `list_backlog_items`,
+**Can — read:** `get_capability_register` (what is delivered: see "Capability register"), `whoami`, `get_pipeline_health`, `get_flow_metrics`, `list_projects`, `list_backlog_items`,
 `list_ace_opportunities`, `get_ace_opportunity` (AWS ACE opportunities, see "AWS ACE opportunities over MCP"),
 `get_backlog_item`, `get_ready_for_testing_board`,
 `get_approved_for_deployment_board`, `get_project_docs`,
@@ -1895,6 +1895,30 @@ in the context layer:
   README → "Pages synced from a draw.io file in GitHub".
 
 ## PH Agent Context: one search, and a topic in one call
+
+### Capability register: what is delivered, in one call
+
+`get_capability_register` (30 Dec 2026) returns what every project has delivered, has in
+progress and has planned, one line per capability, in at most 16,000 characters. Read it
+at the start of a conversation about what exists or what to do next, and **before
+raising a ticket**: when a line covers the idea, improve that capability instead.
+
+| Argument | What |
+| --- | --- |
+| none | The whole register, every project you can see. |
+| `projectId` | One project: every line, up to 20 ticket ids each. |
+| `keyword` | Only lines whose name, or one of whose tickets, has all the words. |
+
+A line reads `Booking schedule | delivered 2026-10-02, updated 2026-12-16 (+1 in progress) |
+tickets: <id> <id> +12 | help: <id or missing> | doc: <id or missing>`; `links` gives the
+address each id goes into. `updated` is the last good update. `updateFailed` says the last
+one failed and why: the lines are then the last good ones. `stillSorting` or `notSortedYet`
+means some tickets have no capability yet, so search the board too. It updates by itself
+within minutes of a deploy finishing. Aidan uses the same tool.
+Rules: `REQUIREMENTS.md` → "Capability register".
+
+### The two tools
+
 
 `functions/context/` (19 Nov 2026). Before it, finding everything on a topic
 meant one call per source: `list_backlog_items` with `search`,

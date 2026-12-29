@@ -1871,6 +1871,12 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if false;
     }
+    // The capability register (functions/capability-register.js): only the
+    // server writes it. A member reads it over MCP, cut to their projects.
+    match /capabilityRegister/{projectId} {
+      allow read: if seesAll();
+      allow write: if false;
+    }
     // The key the audit hashes queries with. No client reads or writes it.
     match /contextSecrets/{docId} { allow read, write: if false; }
 

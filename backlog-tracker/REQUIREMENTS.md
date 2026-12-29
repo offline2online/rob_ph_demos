@@ -10926,6 +10926,57 @@ extends Code Mode and the per-source searches; it replaces none of them.
 - **CTX-24** No function log line holds a record's text or a query. A
   trigger failure is logged with the record's path only.
 
+## Capability register (30 Dec 2026, ticket `E3rvDXWRIill46CFC5X6`)
+
+One always-current list of what is really delivered, one line per capability, per
+project, so a conversation with an agent starts from what exists and nothing already
+built is proposed again. `functions/capability-register.js`; agents and Aidan read it with
+`get_capability_register`: [`MCP.md`](./MCP.md) → "Capability register".
+
+- **CAP-1 A line**: the capability; its status (delivered, in progress, planned); the day
+  it went live and the day it was last updated (Sydney time); the tickets behind it,
+  newest first; its help article and its documentation page. A project's release is on
+  the project. A delivered capability with no article or page says `missing`.
+- **CAP-2 Status comes from the board, never from a model.** Delivered: on main with its
+  deploy succeeded, or shipped with no deployment needed. A merge whose own deploy did not
+  succeed is in progress until a later deploy of the project succeeds. In progress: being
+  built, in testing, or approved. Planned: in Backlog. A ticket archived without going
+  live is not on the register. A delivered capability with open tickets stays delivered,
+  with the count of what is under way.
+- **CAP-3 Which capability a ticket belongs to** is the one thing a model decides, once
+  per ticket and kept for good. A bug never makes a capability of its own. Tests and
+  housekeeping belong to none. At most 40 per project; past that a new one joins "Other
+  changes".
+- **CAP-4 Outside the release path.** `updateCapabilityRegister` runs on the
+  automation's `systemStatus/pipeline` write, every few minutes. No deploy, train or
+  workflow step calls it or waits for it, and it stands back while a merged ticket's
+  deploy is running. An update with something new takes a minute or two; the first one,
+  over every ticket ever shipped, takes a few runs and says how many are left
+  (`stillSorting`). Every ticket is read again once a day.
+- **CAP-5 A failed update** is written on the register (`updateFailed`: when and why) with
+  the time of the last good one, and the last good lines stay. The next change retries
+  it, and so does ten minutes. A ticket whose record cannot be read is named and holds up
+  nothing else.
+- **CAP-6 Links are never guessed.** They come only from a record that ties the page to
+  the capability: the go-live documentation page `capability-<slug>` with the
+  capability's own slug, the release audit's list naming the articles for that page, an
+  article filed from one of its tickets (`sourceItemId`), or the project's own page with
+  exactly its name. Unpublished and hidden pages do not count. They are checked at each
+  update, so at least daily.
+- **CAP-7 Size.** The whole register is one call of at most 16,000 characters. When it
+  would be longer, the capabilities with the fewest tickets keep their name and lose
+  their detail; `projectId` or `keyword` returns every matching line in full.
+- **CAP-8 Who sees what.** A member sees the projects they belong to. Someone who does
+  not see every ticket gets no ticket titles. No browser client reads the collection but
+  an admin's, and none writes it.
+- **CAP-9 Check it first.** The server instructions, `create_backlog_item`, the build
+  Routine and the plugin's console skill all say to check it before raising a ticket.
+  Aidan reads it first when asked what is delivered.
+
+Stored in `capabilityRegister/{projectId}` (`capabilities: {<slug>: {name, help, doc}}`,
+`ticketsJson`) and `systemStatus/capabilityRegister` (the update's state). There is no
+console page for it. Tests: `test/capability-register.test.js`.
+
 ## Support Inbox (14 Nov 2026)
 
 Requested by Rob, 14 Nov 2026: connect the console to the support mailbox,

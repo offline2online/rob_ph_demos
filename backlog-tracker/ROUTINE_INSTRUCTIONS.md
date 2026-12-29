@@ -1607,6 +1607,11 @@ are two different item ids, so they become two commits on the train, each
 overwriting the same files with its own idea of the fix. Close it
 yourself, every run, before you set `patchReady` on anything:
 
+0. Before you file any new ticket (a split, a follow-up, a gap you found), check the
+   capability register for one that already covers it: `get_capability_register` with a
+   `keyword` when the session has the board's MCP tools, else the names in
+   `GET $BOARD/capabilityRegister/<projectId>` (`capabilities`). If it exists, improve
+   it: say so on the ticket you have instead of filing a second one.
 1. Before investigating each item from the fire payload's list, pull every
    currently-open item in this project (`status` in `backlog`,
    `ready-for-testing`, `ready-to-publish` — the same query as "List a
@@ -2387,6 +2392,12 @@ is written on its own.
   number, or the name of a client or prospect. The server refuses the whole set for
   the first four and shows the approver any company name.
 - **Security** describes the controls; an open finding or a weakness is not listed.
+
+**Name a capability page after the capability register**: read
+`capabilityRegister/<projectId>` (`capabilities`, a map of slug to name) for each project
+and use that slug in `capability-<slug>` when the page is about that capability. That is
+what links the page, and the release's help articles for it, to its line on the register.
+A page that matches none, or covers several, gets its own slug.
 
 Each page is `docArticles/golive-<runId>-<key>`: `title`, `slug`, `summary` (≤ 400),
 `bodyMd` (the editor's HTML, as in "The Release Audit flow" step 4; 200 to 200,000

@@ -46,6 +46,8 @@ offer a `run_script` tool; read its tool description first.
 
 ## Writing
 
+- Before raising a ticket or suggesting a feature, call
+  `get_capability_register` (with a keyword): if a line covers it, it exists.
 - A new ticket always lands in Backlog (`create_backlog_item`). Describe the
   problem and the outcome wanted, the way you would tell a colleague.
 - A documentation write replaces the whole document. Read it first and send
