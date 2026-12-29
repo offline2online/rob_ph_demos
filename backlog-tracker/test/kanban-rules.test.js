@@ -8,7 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, getDocs, collection, query, where, limit, setDoc, updateDoc, deleteDoc, serverTimestamp, writeBatch, runTransaction, increment } = require("firebase/firestore");
+const { doc, getDoc, getDocs, collection, query, where, limit, setDoc, updateDoc, deleteDoc, serverTimestamp, writeBatch, runTransaction, increment, arrayUnion, arrayRemove, deleteField } = require("firebase/firestore");
 
 const RULES = fs.readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8");
 
@@ -61,7 +61,13 @@ async function reset() {
 async function check(label, expectation, run) {
   try {
     await reset();
-    await (expectation === "allow" ? assertSucceeds(run()) : assertFails(run()));
+    if (expectation === "allow") await assertSucceeds(run());
+    else {
+      const refused = await assertFails(run());
+      // A refusal has to be the rule's answer: past the limit a rule refuses everyone, and the case would prove nothing.
+      // (Only the last answer counts: the emulator first tries each rule without the document, and may say "limit" there.)
+      if (/maximum of 1000 expressions[^,]*$/.test(String(refused && refused.message).trim())) throw new Error("refused by the expression limit, not by the rule");
+    }
     results.push({ label, ok: true, expectation });
   } catch (err) {
     results.push({ label, ok: false, expectation, err: err.message });
@@ -368,6 +374,184 @@ async function main() {
     await seedLock();
     await env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "kanbanTasks/PH-7"), { lockOverride: { by: "ada@ph.example", at: "x", reason: "go", blockers: ["D6vfWEpZiFLuXnqZ5ejK"] } }));
     return move(MEMBER, { status: "in-progress" });
+  });
+
+  // ── Reactions on comments: { like: [address], rocket: [address] } ────────
+  const ADA = "ada@ph.example", ROB = "owner@example.com", ROB2 = "owner.alias@example.com";
+  const comment = (who, id) => doc(as(who), "kanbanTasks/PH-7/comments/" + id);
+  const add = (who, id, kind, email) => updateDoc(comment(who, id), { ["reactions." + kind]: arrayUnion(email) });
+  const take = (who, id, kind, email) => updateDoc(comment(who, id), { ["reactions." + kind]: arrayRemove(email) });
+  const seedReactions = (id, reactions) => env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "kanbanTasks/PH-7/comments/" + id), { reactions }));
+  const stored = async (id) => { let d; await env.withSecurityRulesDisabled(async (ctx) => { d = (await getDoc(doc(ctx.firestore(), "kanbanTasks/PH-7/comments/" + id))).data(); }); return d; };
+  const flat = (v) => JSON.stringify(v, (k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+  const same = (got, want) => { if (flat(got) !== flat(want)) throw new Error(`stored ${JSON.stringify(got)}, expected ${JSON.stringify(want)}`); };
+
+  await check("A member likes someone else's comment, and nothing else on it changes", "allow", async () => {
+    const before = await stored("c6");
+    await add(MEMBER, "c6", "like", SAM);
+    const { reactions, ...rest } = await stored("c6");
+    same(reactions, { like: [SAM] }); same(rest, before);
+  });
+  await check("A member reacts to their own comment", "allow", () => add(MEMBER, "c1", "rocket", SAM));
+  await check("An admin reacts", "allow", () => add(ADMIN, "c1", "like", ADA));
+  await check("One person gives both kinds", "allow", async () => {
+    await add(MEMBER, "c6", "like", SAM); await add(MEMBER, "c6", "rocket", SAM);
+    same((await stored("c6")).reactions, { like: [SAM], rocket: [SAM] });
+  });
+  await check("Reacting twice counts once", "allow", async () => {
+    await add(MEMBER, "c6", "like", SAM); await add(MEMBER, "c6", "like", SAM);
+    same((await stored("c6")).reactions, { like: [SAM] });
+  });
+  await check("The same address can't be written into a list twice", "deny", async () => {
+    await seedReactions("c6", { like: [SAM] });
+    return updateDoc(comment(MEMBER, "c6"), { "reactions.like": [SAM, SAM] });
+  });
+  await check("A member takes back their own reaction; the others' stay", "allow", async () => {
+    await seedReactions("c6", { like: [ADA, SAM, ROB], rocket: [SAM] });
+    await take(MEMBER, "c6", "like", SAM);
+    same((await stored("c6")).reactions, { like: [ADA, ROB], rocket: [SAM] });
+  });
+  await check("Taking back a reaction already gone changes nothing", "allow", async () => {
+    await seedReactions("c6", { like: [ADA] });
+    await take(MEMBER, "c6", "like", SAM);
+    same((await stored("c6")).reactions, { like: [ADA] });
+  });
+  await check("Two members reacting at the same moment are both kept", "allow", async () => {
+    await Promise.all([add(MEMBER, "c6", "like", SAM), add(ADMIN, "c6", "like", ADA)]);
+    same([...(await stored("c6")).reactions.like].sort(), [ADA, SAM]);
+  });
+  await check("A whole list written from an old copy can't drop someone else's reaction", "deny", async () => {
+    await seedReactions("c6", { like: [ADA] });
+    return updateDoc(comment(MEMBER, "c6"), { "reactions.like": [SAM] });
+  });
+  await check("A member can't react in someone else's name", "deny", () => add(MEMBER, "c6", "like", ADA));
+  await check("A member can't add their own and someone else's together", "deny", () =>
+    updateDoc(comment(MEMBER, "c6"), { "reactions.like": arrayUnion(SAM, ADA) }));
+  await check("A member can't take away someone else's reaction", "deny", async () => {
+    await seedReactions("c6", { like: [ADA] });
+    return take(MEMBER, "c6", "like", ADA);
+  });
+  await check("Nor can an admin", "deny", async () => {
+    await seedReactions("c6", { like: [SAM] });
+    return take(ADMIN, "c6", "like", SAM);
+  });
+  await check("Nobody clears a comment's reactions by removing the field", "deny", async () => {
+    await seedReactions("c1", { like: [SAM, ADA] });
+    return updateDoc(comment(MEMBER, "c1"), { reactions: deleteField() });
+  });
+  await check("An unknown kind is refused", "deny", () => add(MEMBER, "c6", "heart", SAM));
+  await check("Reactions of another shape are refused", "deny", () => updateDoc(comment(MEMBER, "c6"), { reactions: [SAM] }));
+  await check("A kind that isn't a list is refused", "deny", () => updateDoc(comment(MEMBER, "c6"), { "reactions.like": SAM }));
+  await check("A viewer can't react", "deny", () => add(VIEWER, "c6", "like", "kit@ph.example"));
+  await check("A viewer reads a comment with its reactions", "allow", async () => {
+    await seedReactions("c6", { like: [SAM] });
+    same((await getDoc(comment(VIEWER, "c6"))).data().reactions, { like: [SAM] });
+  });
+  await check("Someone signed out can't react", "deny", () => add(null, "c6", "like", SAM));
+  for (const [what, patch] of [["text", { text: "changed" }], ["author", { author: SAM }], ["mentions", { mentions: [SAM] }], ["time", { at: serverTimestamp() }], ["edited label", { editedAt: serverTimestamp() }]]) {
+    await check(`A reaction can't change the comment's ${what}`, "deny", () =>
+      updateDoc(comment(MEMBER, "c6"), { "reactions.like": arrayUnion(SAM), ...patch }));
+  }
+  await check("An author's edit can't change the reactions with it", "deny", async () => {
+    await seedReactions("c1", { like: [ADA] });
+    return updateDoc(comment(MEMBER, "c1"), { html: "<p>y</p>", text: "y", mentions: [], editedAt: serverTimestamp(), reactions: {} });
+  });
+  await check("Editing a comment keeps its reactions", "allow", async () => {
+    await seedReactions("c1", { like: [ADA], rocket: [SAM] });
+    await updateDoc(comment(MEMBER, "c1"), { html: "<p>y</p>", text: "y", mentions: [], editedAt: serverTimestamp() });
+    same((await stored("c1")).reactions, { like: [ADA], rocket: [SAM] });
+  });
+  await check("Deleting a comment takes its reactions with it", "allow", async () => {
+    await seedReactions("c1", { like: [ADA] });
+    await deleteDoc(comment(MEMBER, "c1"));
+    same((await stored("c1")) || null, null);
+  });
+  await check("A new comment can't arrive with reactions on it", "deny", () =>
+    setDoc(comment(MEMBER, "c9"), { author: SAM, html: "", text: "x", at: serverTimestamp(), reactions: { like: [ADA] } }));
+  // One person, two addresses (KB-PPL-3): stored under the canonical one, whichever they are signed in with.
+  await check("Signed in with his second address, the owner reacts as himself", "allow", () => add(ALIAS, "c1", "like", ROB));
+  await check("…and can't add a second reaction under that address", "deny", () => add(ALIAS, "c1", "like", ROB2));
+  await check("Signed in with his second address, he takes back a like given with his first", "allow", async () => {
+    await seedReactions("c1", { like: [SAM, ROB] });
+    await take(ALIAS, "c1", "like", ROB);
+    same((await stored("c1")).reactions, { like: [SAM] });
+  });
+  await check("Signed in with his first address, he takes back a like stored under his second", "allow", async () => {
+    await seedReactions("c1", { like: [ROB2] });
+    return take(OWNER, "c1", "like", ROB2);
+  });
+  await check("A second address known only from personAliases (no claim) reacts under the first", "allow", async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "consoleConfig/identity"), { personAliases: { [SAM]: ADA } }));
+    return add(MEMBER, "c1", "like", ADA);
+  });
+  await check("Signed in with his first address, he can't add a second like beside one stored under that address", "deny", async () => {
+    await seedReactions("c1", { like: [ROB] });
+    return updateDoc(comment(OWNER, "c1"), { "reactions.like": [ROB, ROB] });
+  });
+  await check("Signed in with his second address, he can't add a like beside one stored under it", "deny", async () => {
+    await seedReactions("c1", { like: [ROB2] });
+    return add(ALIAS, "c1", "like", ROB);
+  });
+  await check("The claim wins when personAliases names someone else", "allow", async () => {
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "consoleConfig/identity"), { personAliases: { [ROB2]: ADA } }));
+    return add(ALIAS, "c1", "like", ROB);
+  });
+  await check("Both kinds in one write", "allow", () =>
+    updateDoc(comment(MEMBER, "c6"), { "reactions.like": arrayUnion(SAM), "reactions.rocket": arrayUnion(SAM) }));
+  await check("An empty reactions map on a comment with none does no harm", "allow", () => updateDoc(comment(MEMBER, "c6"), { reactions: {} }));
+  await check("Someone else's reaction can't be taken away with no consoleConfig/identity document either", "deny", async () => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), "consoleConfig/identity")));
+    await seedReactions("c6", { like: [ADA] });
+    return take(MEMBER, "c6", "like", ADA);
+  });
+  await check("Reactions work with no consoleConfig/identity document", "allow", async () => {
+    await env.withSecurityRulesDisabled((ctx) => deleteDoc(doc(ctx.firestore(), "consoleConfig/identity")));
+    await add(MEMBER, "c6", "like", SAM);
+    return take(MEMBER, "c6", "like", SAM);
+  });
+  // A long list of other people's reactions is no obstacle (the 1,000-expression limit).
+  await check("A member adds and takes back a reaction beside 200 others", "allow", async () => {
+    const many = Array.from({ length: 200 }, (_, i) => `p${i}@ph.example`);
+    await seedReactions("c6", { like: many, rocket: many });
+    await add(MEMBER, "c6", "like", SAM);
+    return take(MEMBER, "c6", "like", SAM);
+  });
+
+  // Reacting keeps at least 150 of the 1,000 expressions spare (as firestore-rules.test.js holds for tickets).
+  const REACT_RULE = 'allow update: if incoming().diff(resource.data).affectedKeys().hasOnly(["reactions"])';
+  const padded = (n) => {
+    const text = RULES.replace(REACT_RULE, REACT_RULE.replace(" if ", ` if [${Array(n).fill(1).join(",")}].size() == ${n} && `));
+    if (text === RULES) throw new Error("headroom guard: the reaction rule was not padded");
+    return text;
+  };
+  const plainEnv = env;
+  const withPadding = async (n, run) => {
+    env = await initializeTestEnvironment({ projectId: "demo-kanban-padded", firestore: { rules: padded(n), host: "127.0.0.1", port: 8080 } });
+    try { await run(); } finally { await env.cleanup(); env = plainEnv; }
+  };
+  await withPadding(150, async () => {
+    for (const [name, who, email] of [["A member", MEMBER, SAM], ["An admin", ADMIN, ADA], ["The owner on his second address", ALIAS, ROB]]) {
+      await check(`Headroom: ${name} adds both kinds in one write with 150 expressions spent`, "allow", async () => {
+        await seedReactions("c6", { like: ["p1@ph.example"], rocket: ["p2@ph.example"] });
+        return updateDoc(comment(who, "c6"), { "reactions.like": arrayUnion(email), "reactions.rocket": arrayUnion(email) });
+      });
+      await check(`Headroom: ${name} takes both back in one write with 150 expressions spent`, "allow", async () => {
+        await seedReactions("c6", { like: ["p1@ph.example", email], rocket: [email, "p2@ph.example"] });
+        return updateDoc(comment(who, "c6"), { "reactions.like": arrayRemove(email), "reactions.rocket": arrayRemove(email) });
+      });
+    }
+    await check("Headroom: the owner takes back a like stored under his second address with 150 expressions spent", "allow", async () => {
+      await seedReactions("c6", { like: [ROB2], rocket: [ROB2] });
+      return updateDoc(comment(OWNER, "c6"), { "reactions.like": arrayRemove(ROB2), "reactions.rocket": arrayRemove(ROB2) });
+    });
+  });
+  // And the padding does count: with the whole limit spent, a reaction is refused.
+  await withPadding(1000, async () => {
+    let refused = "";
+    await reset();
+    await add(MEMBER, "c6", "like", SAM).catch((err) => { refused = String(err.message); });
+    const ok = /maximum of 1000 expressions/.test(refused);
+    results.push({ label: "Headroom guard: rules padded past the limit refuse a reaction", ok, expectation: "deny", err: refused || "it was allowed" });
   });
 
   // ── Member directory (written by functions only) ────────────────────────
