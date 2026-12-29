@@ -972,6 +972,18 @@ html.kb-touch .kb-sticky .kb-people .kb-person-chip + .kb-person-chip { margin-l
 .kb-staff-ticket-line { color: var(--text); }
 .kb-staff-back { color: var(--warning); }
 .kb-staff-loading { margin: 2px 0 0; }
+/* Backlog age (KB-DASH-1): the Dashboard's Staff Kanban summary, in the staff summary card's style. */
+.kb-age { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 12px; min-width: 0; font-size: 13px; line-height: 1.4; color: var(--text); }
+.kb-age-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
+.kb-age-avg { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 8px; margin: 0; }
+.kb-age-avg b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kb-age-filter { display: flex; align-items: center; gap: 8px; margin: 0; }
+.kb-age-filter select { min-height: 44px; max-width: 220px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--ap-card); font: inherit; font-size: 16px; color: var(--text); }
+.kb-age-filter select:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.kb-age-table { max-width: 560px; }
+.kb-age-table td, .kb-age-table thead th:not(:first-child) { width: 92px; }
+.kb-age-table thead th:first-child { text-align: left; }
+.kb-age a.kb-staff-ticket { box-sizing: border-box; width: auto; min-height: 44px; justify-content: center; text-decoration: none; }
 /* The console's confirm dialog opens over the task modal (Delete ticket). */
 html[data-page="staff-kanban"] #dialog-backdrop { z-index: 60; }
 .kb-team-name { display: inline-flex; align-items: center; gap: 6px; margin-left: 12px; font-size: 12px; }
