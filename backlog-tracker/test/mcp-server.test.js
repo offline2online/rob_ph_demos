@@ -749,6 +749,72 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("scheduleSeries").delete("weekly-visibility");
     await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
   });
+  await test("autoBuild (FpAd4zxDPrnhHclHrkre): on by default, on tickets and recurring tasks; it goes with the schedule; owner and admin rules as for the schedule", async () => {
+    const st = require("../functions/schedule-time.js");
+    const raw = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const call = async (name, args) => { const r = await raw(name, args); assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    const refused = async (p, re) => { const r = await p; assert.strictEqual(r.isError, true, JSON.stringify(r)); assert.match(r.content[0].text, re); };
+    const items = env.store.col("backlogItems"), series = env.store.col("scheduleSeries");
+    const soon = st.toSydneyInputValue(Date.now() + 3 * 864e5), later = st.toSydneyInputValue(Date.now() + 4 * 864e5);
+    const size = items.size;
+    await refused(raw("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that waits.", autoBuild: false }), /needs a scheduled time/);
+    await refused(raw("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that waits.", scheduledBuildAt: soon, autoBuild: "no" }), /./);
+    assert.strictEqual(items.size, size, "nothing was filed");
+    const on = await call("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that starts by itself.", scheduledBuildAt: soon });
+    const off = await call("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that waits for a person.", scheduledBuildAt: soon, autoBuild: false });
+    assert.deepStrictEqual([on.autoBuild, off.autoBuild, items.get(on.itemId).autoBuild, items.get(off.itemId).autoBuild], [true, false, true, false]);
+    const read = async (itemId) => (await call("get_backlog_item", { itemId })).autoBuild;
+    assert.strictEqual(await read(off.itemId), false);
+    delete items.get(on.itemId).autoBuild;
+    assert.strictEqual(await read(on.itemId), true, "no stored value is on");
+    const rows = (await call("list_backlog_items", { projectId: "proj1", limit: 1 })).scheduledTasks;
+    assert.deepStrictEqual([on, off].map((x) => rows.find((r) => r.itemId === x.itemId).autoBuild), [true, false]);
+    // A moved time keeps it; on its own it changes; cleared, it goes, and a new schedule starts on.
+    await call("update_backlog_item", { itemId: off.itemId, scheduledBuildAt: later });
+    assert.strictEqual(items.get(off.itemId).autoBuild, false);
+    await call("update_backlog_item", { itemId: off.itemId, autoBuild: true });
+    assert.deepStrictEqual([items.get(off.itemId).autoBuild, st.toMs(items.get(off.itemId).scheduledBuildAt)], [true, st.sydneyWallToInstant(later).ms]);
+    await call("update_backlog_item", { itemId: off.itemId, autoBuild: false });
+    await refused(raw("update_backlog_item", { itemId: off.itemId, scheduledBuildAt: "", autoBuild: false }), /needs a scheduled time/);
+    await call("update_backlog_item", { itemId: off.itemId, scheduledBuildAt: "" });
+    assert.strictEqual(items.get(off.itemId).autoBuild, null);
+    await refused(raw("update_backlog_item", { itemId: off.itemId, autoBuild: false }), /this ticket has none/);
+    items.get(off.itemId).autoBuild = false; // left over
+    await call("update_backlog_item", { itemId: off.itemId, scheduledBuildAt: soon });
+    assert.strictEqual(items.get(off.itemId).autoBuild, true);
+    // Someone else's agent ticket, and a run of one of the board's own tasks.
+    items.get(off.itemId).ownerEmail = "someone.else@ph.example";
+    await refused(raw("update_backlog_item", { itemId: off.itemId, autoBuild: false }), /someone\.else@ph\.example/);
+    delete items.get(off.itemId).ownerEmail;
+    items.get(off.itemId).scheduleSeriesId = "answer-engine-fixes";
+    await refused(raw("update_backlog_item", { itemId: off.itemId, autoBuild: false }), /always starts by itself/);
+    assert.strictEqual(items.get(off.itemId).autoBuild, true);
+    for (const x of [on, off]) items.delete(x.itemId);
+
+    // Recurring tasks.
+    const admin = { email: TEAMMATE, role: "admin", scopes: ["board.read", "board.write"] };
+    const run = (name, args, as = admin) => mcp.__test.TOOLS.find((x) => x.name === name).run(args, as);
+    const json = (r) => { assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    const task = { projectId: "proj1", title: "Weekly tidy", instructions: "Tidy the release notes of the last week so each entry says what changed for a customer.", recurrence: { unit: "day", time: "07:00" } };
+    await refused(raw("create_scheduled_task", { ...task, autoBuild: false }), /requires the admin role/);
+    await refused(run("create_scheduled_task", { ...task, autoBuild: "no" }), /autoBuild is true/);
+    const def = json(await run("create_scheduled_task", task)).task, made = json(await run("create_scheduled_task", { ...task, autoBuild: false, ownerEmail: TEAMMATE }));
+    assert.deepStrictEqual([def.autoBuild, made.task.autoBuild, series.get(made.task.seriesId).autoBuild], [true, false, false]);
+    assert.match(made.note, /then waits for Ready for Dev/);
+    const id = made.task.seriesId;
+    await refused(run("update_scheduled_task", { seriesId: id, autoBuild: true }, { ...admin, email: "other.admin@ph.example" }), /only they can change it/);
+    await refused(run("update_scheduled_task", { seriesId: id, autoBuild: 1 }), /autoBuild is true/);
+    assert.strictEqual(series.get(id).autoBuild, false);
+    const back = json(await run("update_scheduled_task", { seriesId: id, autoBuild: true }));
+    assert.deepStrictEqual([back.changed, back.task.autoBuild], [["autoBuild"], true]);
+    series.set("weekly-blog", { projectId: "proj1", kind: "blog", name: "Weekly blog post", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, autoBuild: false });
+    delete series.get(def.seriesId).autoBuild;
+    const list = await call("list_scheduled_tasks", { projectId: "proj1" });
+    assert.deepStrictEqual(list.tasks.map((t) => [t.title, t.autoBuild]).sort(), [["Weekly blog post", true], ["Weekly tidy", true], ["Weekly tidy", true]]);
+    for (const k of [...series.keys()]) series.delete(k);
+    const log = env.store.col("mcpAuditLog");
+    for (const [k, r] of [...log]) if (/scheduled_task$/.test(r.tool)) log.delete(k);
+  });
   await test("recurring scheduled tasks over MCP (6BjqQaeN0XKqfcRPYq4w): create, list, update, pause, resume and delete; admin only; Sydney time only; every write audited", async () => {
     const st = require("../functions/schedule-time.js");
     const tasks = require("../functions/scheduled-tasks-core.js");

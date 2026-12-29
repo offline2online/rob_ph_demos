@@ -564,6 +564,13 @@ textarea.dialog-field-input { resize: vertical; min-height: 70px; }
 .dialog-check { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 13.5px; line-height: 1.4; color: var(--text); cursor: pointer; }
 .dialog-check .dialog-field-input { width: 16px; height: 16px; flex: none; margin: 0; padding: 0; }
 .dialog-check span { overflow-wrap: anywhere; }
+/* An on/off setting: its label left, the switch right (the switch itself is apple.css's). */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 13.5px; line-height: 1.4; color: var(--text); }
+.switch-row label { flex: 1; min-width: 0; padding: 10px 0; overflow-wrap: anywhere; cursor: pointer; }
+.switch-row input[type="checkbox"] { padding: 0; margin-right: 0; }
+.switch-row:has(:disabled), .switch-row:has(:disabled) label { color: var(--text-muted); cursor: default; }
+.switch-row input:disabled { opacity: .45; cursor: default; }
+.switch-field .field-hint { margin-top: 0; }
 .field-label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin: 10px 0 4px; }
 #ni-desc-input {
   width: 100%; font-family: inherit; font-size: 14px; color: var(--text); background: var(--surface);
@@ -3546,6 +3553,7 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .sched-menu-btn { min-width: 36px; min-height: 36px; }
 .sched-panel .options-menu-item:disabled { color: var(--text-muted); cursor: default; }
 .sched-state { font-weight: 600; }
+.sched-own { display: block; margin-top: 2px; }
 .sched-state-completed { color: var(--success); }
 .sched-state-failed, .sched-state-missed, .sched-state-look { color: #ad6800; }
 :root[data-theme="dark"] :is(.sched-state-failed, .sched-state-missed, .sched-state-look) { color: #faad14; }
