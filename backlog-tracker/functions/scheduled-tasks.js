@@ -32,6 +32,8 @@ function taskOut(id, d, { full = true } = {}) {
     ...(task && full ? { instructions: d.instructions || "" } : {}),
     runs: st.seriesOften(d), recurrence: core.recurrenceOut(d.frequency),
     ...(task ? { model: d.model || "auto", ownerEmail: d.ownerEmail || null } : {}),
+    // false: at each run's time its ticket goes to the Backlog column and waits for Ready for Dev.
+    autoBuild: st.seriesAutoBuild(d),
     enabled, paused,
     nextRun: sydney(next),
     nextRunLabel: !enabled ? "None, its schedule was removed" : paused ? "Paused" : Number.isFinite(next) ? st.formatSydney(next) : "Being set",
@@ -56,6 +58,7 @@ const RECURRENCE_SCHEMA = {
   },
   additionalProperties: false,
 };
+const AUTO_BUILD_TEXT = "Auto-build when the time comes. true (the default): each run's build starts by itself at the set time. false: at that time the run's ticket appears in the Backlog column and waits for a person to click Ready for Dev; the next run is skipped while one is still waiting.";
 const SERIES_ID = { type: "string", description: "The task's seriesId, from list_scheduled_tasks or list_backlog_items.scheduledTasks." };
 
 // h: { textResult, toolError, audit, categories, suggestCategory, finalisedRefusal }
@@ -132,6 +135,7 @@ function scheduledTaskTools(h) {
           model: { type: "string", enum: core.MODELS, description: "The model every run is built on. Default auto." },
           ownerEmail: { type: "string", description: "Optional, and only your own email: the runs become your agent tickets, on your own Routine." },
           category: { type: "string", enum: h.categories, description: "Area impacted, for the run tickets. Guessed from the instructions when omitted." },
+          autoBuild: { type: "boolean", description: AUTO_BUILD_TEXT },
         },
         required: ["projectId", "title", "instructions", "recurrence"], additionalProperties: false,
       },
@@ -142,7 +146,7 @@ function scheduledTaskTools(h) {
         if (!project.exists) return toolError(`No project with id ${projectId}. Call list_projects first.`);
         const frozen = h.finalisedRefusal(project.data(), "no scheduled task can be added to it");
         if (frozen) return toolError(frozen);
-        const bad = core.nameProblem(a.title) || core.instructionsProblem(a.instructions) || core.modelProblem(a.model);
+        const bad = core.nameProblem(a.title) || core.instructionsProblem(a.instructions) || core.modelProblem(a.model) || core.autoBuildProblem(a.autoBuild);
         if (bad) return toolError(`${bad} Nothing was created.`);
         const r = core.recurrenceFrom(a.recurrence);
         if (r.error) return toolError(`${r.error} Nothing was created.`);
@@ -152,18 +156,18 @@ function scheduledTaskTools(h) {
         if (await activeCount(projectId) >= core.MAX_ACTIVE_PER_PROJECT) return toolError(capText);
         const fields = core.seriesFrom({
           projectId, name: a.title, instructions: a.instructions, frequency: r.frequency, model: a.model, ownerEmail: owner || null,
-          category: a.category || h.suggestCategory(String(a.instructions)), byEmail: session.email, now: Date.now(),
+          category: a.category || h.suggestCategory(String(a.instructions)), autoBuild: a.autoBuild, byEmail: session.email, now: Date.now(),
         });
         const ref = col().doc(`${core.ID_PREFIX}${col().doc().id}`);
         await ref.set(fields);
-        await audit(session, "create_scheduled_task", { seriesId: ref.id, projectId, title: fields.name, runs: st.frequencyText(fields.frequency), model: fields.model || "auto", ownerEmail: fields.ownerEmail });
-        return textResult({ created: true, task: taskOut(ref.id, fields), note: `${WITHIN} Its first run starts ${st.formatSydney(st.toMs(fields.nextRunAt))}.` });
+        await audit(session, "create_scheduled_task", { seriesId: ref.id, projectId, title: fields.name, runs: st.frequencyText(fields.frequency), model: fields.model || "auto", ownerEmail: fields.ownerEmail, autoBuild: fields.autoBuild });
+        return textResult({ created: true, task: taskOut(ref.id, fields), note: `${WITHIN} Its first run ${fields.autoBuild ? "starts" : "is due"} ${st.formatSydney(st.toMs(fields.nextRunAt))}${fields.autoBuild ? "" : ", then waits for Ready for Dev"}.` });
       },
     },
     {
       name: "update_scheduled_task",
       role: "admin",
-      description: "ADMIN ONLY. Change a recurring task made with create_scheduled_task: its title, instructions, recurrence (pass only what changes; a new unit needs its own fields), model or category. The next run moves to the new time within a few minutes (a ticket it already has moves with it, or is withdrawn until 24 hours before the new time), unless that ticket was given another time by hand; new instructions apply from the next ticket the automation makes. enabled true switches a removed task on again (list_scheduled_tasks includeRemoved finds it). A task with an owner is changed only by that owner. Times are Sydney time. Logged to mcpAuditLog under your email.",
+      description: "ADMIN ONLY. Change a recurring task made with create_scheduled_task: its title, instructions, recurrence (pass only what changes; a new unit needs its own fields), model, category or autoBuild (the upcoming run's ticket takes a new autoBuild within a few minutes, unless a person changed that ticket's own). The next run moves to the new time within a few minutes (a ticket it already has moves with it, or is withdrawn until 24 hours before the new time), unless that ticket was given another time by hand; new instructions apply from the next ticket the automation makes. enabled true switches a removed task on again (list_scheduled_tasks includeRemoved finds it). A task with an owner is changed only by that owner. Times are Sydney time. Logged to mcpAuditLog under your email.",
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -174,6 +178,7 @@ function scheduledTaskTools(h) {
           recurrence: RECURRENCE_SCHEMA,
           model: { type: "string", enum: core.MODELS },
           category: { type: "string", enum: h.categories },
+          autoBuild: { type: "boolean", description: AUTO_BUILD_TEXT },
           enabled: { type: "boolean", description: "true switches a removed task on again. To remove one, use delete_scheduled_task." },
         },
         required: ["seriesId"], additionalProperties: false,
@@ -195,6 +200,11 @@ function scheduledTaskTools(h) {
         }
         if (a.model != null) { const bad = core.modelProblem(a.model); if (bad) return toolError(`${bad} Nothing was changed.`); fields.model = core.storedModel(a.model); }
         if (a.category != null) { if (!h.categories.includes(a.category)) return toolError(`category is one of: ${h.categories.join(", ")}. Nothing was changed.`); fields.category = a.category; }
+        if (a.autoBuild != null) {
+          const bad = core.autoBuildProblem(a.autoBuild);
+          if (bad) return toolError(`${bad} Nothing was changed.`);
+          fields.autoBuild = a.autoBuild;
+        }
         if (a.recurrence != null) {
           const r = core.recurrenceFrom(a.recurrence, t.d.frequency);
           if (r.error) return toolError(`${r.error} Nothing was changed.`);
@@ -207,12 +217,12 @@ function scheduledTaskTools(h) {
           if (await activeCount(t.d.projectId, t.id) >= core.MAX_ACTIVE_PER_PROJECT) return toolError(capText);
           Object.assign(fields, { enabled: true, paused: false, resumedAt: new Date(), removedAt: null, removedByEmail: null });
         }
-        if (!Object.keys(fields).length) return toolError("Nothing to change: pass at least one of title, instructions, recurrence, model, category, enabled.");
+        if (!Object.keys(fields).length) return toolError("Nothing to change: pass at least one of title, instructions, recurrence, model, category, autoBuild, enabled.");
         const frequency = fields.frequency || t.d.frequency;
         if ((fields.frequency || off) && t.d.paused !== true) fields.nextRunAt = nextFor(frequency);
         // In the words of the arguments, not of the stored record.
         const ARG = { name: "title", frequency: "recurrence" };
-        const changed = Object.keys(fields).filter((k) => ["name", "instructions", "model", "category", "frequency", "enabled"].includes(k)).map((k) => ARG[k] || k);
+        const changed = Object.keys(fields).filter((k) => ["name", "instructions", "model", "category", "autoBuild", "frequency", "enabled"].includes(k)).map((k) => ARG[k] || k);
         const now = await save(t, fields, session, "update_scheduled_task", { changed });
         return textResult({ updated: true, changed, task: taskOut(t.id, now), note: WITHIN });
       },

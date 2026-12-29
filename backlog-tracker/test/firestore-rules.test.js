@@ -1012,6 +1012,18 @@ async function main() {
     setDoc(doc(as(BOT), "backlogItems/iSched"), { scheduledRun: { state: "missed", at: AT }, scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false }, { merge: true }));
   await check("A person can dismiss it", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledRun: null }, { merge: true }));
+  // Auto-build when the time comes (FpAd4zxDPrnhHclHrkre): changed by whoever may change the schedule.
+  const sched = (who, email, patch) => () => setDoc(doc(as(who), "backlogItems/iSched"), { scheduledBuildBy: email, ...patch }, { merge: true });
+  await check("The owner can schedule their agent ticket with auto-build off", "allow", sched(MEMBER, "sam@ph.example", { scheduledBuildAt: AT, autoBuild: false }));
+  await check("The owner can change auto-build on its own", "allow", sched(MEMBER, "sam@ph.example", { autoBuild: true }));
+  await check("Auto-build CANNOT be anything but a boolean", "deny", sched(MEMBER, "sam@ph.example", { autoBuild: "no" }));
+  await check("An admin CANNOT change auto-build on someone else's agent ticket", "deny", sched(TEAM_ADMIN, "ada@ph.example", { autoBuild: false }));
+  await check("An admin CANNOT change it keeping the owner's name", "deny", () => setDoc(doc(as(TEAM_ADMIN), "backlogItems/iSched"), { autoBuild: false }, { merge: true }));
+  await check("A member who may not edit the ticket CANNOT change its auto-build", "deny", sched(SPARSE, SPARSE.claims.email, { autoBuild: false }));
+  await check("A person CANNOT write the setting a task gave", "deny", () => setDoc(doc(as(MEMBER), "backlogItems/iSched"), { autoBuildFromTask: false }, { merge: true }));
+  await check("Clearing a schedule CANNOT leave auto-build off behind it", "deny", sched(MEMBER, null, { scheduledBuildAt: null, autoBuild: false }));
+  await check("The owner can clear a schedule and its auto-build", "allow", sched(MEMBER, null, { scheduledBuildAt: null, autoBuild: null }));
+  await check("Nobody files a ticket with an auto-build that is not a boolean", "deny", () => setDoc(doc(as(TEAM_ADMIN), "backlogItems/iAutoBad"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: "ada@ph.example", autoBuild: 1 })));
   await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "scheduleSeries/s1"), { projectId: "p1", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null }));
   const byAda = { updatedAt: serverTimestamp(), updatedByEmail: "ada@ph.example" };
   const series = (who, patch) => () => updateDoc(doc(as(who), "scheduleSeries/s1"), patch);
@@ -1051,6 +1063,11 @@ async function main() {
   await check("An admin CANNOT run a task every 2 days", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 2, weekday: "tuesday", time: "07:00", unit: "day" } }));
   await check("An older page CANNOT turn a task weekly by leaving its unit out", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "friday", time: "09:15" } }));
   await check("An admin CANNOT rename a task or change its instructions from a browser", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, name: "Mine", instructions: "Something else" }));
+  await check("An admin can change a task's auto-build", "allow", taskAs("t1", TEAM_ADMIN, { ...byAda, autoBuild: false }));
+  await check("An admin CANNOT set a task's auto-build to anything but a boolean", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, autoBuild: "off" }));
+  await check("An admin CANNOT change another member's own task's auto-build", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, autoBuild: false }));
+  await check("An editor CANNOT change a task's auto-build", "deny", taskAs("t1", MEMBER, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", autoBuild: true }));
+  await check("An admin CANNOT change the auto-build of one of the board's own series", "deny", series(TEAM_ADMIN, { ...byAda, autoBuild: false }));
   await check("An admin CANNOT pause another member's own task", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp() }));
   await check("An admin CANNOT ask for a run now of another member's own task", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, runNowRequestedAt: serverTimestamp() }));
   await check("An admin can remove another member's own task", "allow", taskAs("t2", TEAM_ADMIN, { ...byAda, enabled: false }));
@@ -1615,7 +1632,7 @@ async function main() {
   const FULL = Object.assign({}, ITEM, {
     previewUrl: "https://x.example/a", model: "advanced", modelAuto: true, dependsOnItemIds: ["a", "b"], targetQuestionIds: ["q1"], epicKey: "PH-12",
     boardOwnerEmail: "sam@ph.example", ownerEmail: "sam@ph.example", needsProductOwnerTest: true, routedApproverEmail: "pat@ph.example",
-    notes: [{ text: "x" }], mergeCommit: "abc1234", deployCommit: "abc1234", testVersion: "1.5.1",
+    notes: [{ text: "x" }], autoBuild: true, mergeCommit: "abc1234", deployCommit: "abc1234", testVersion: "1.5.1",
   });
   const PAT = { uid: "pat", claims: { email: "pat@ph.example", email_verified: true } };
   const BOT_UNVERIFIED = { uid: "botunverified", claims: Object.assign({}, BOT.claims, { email_verified: false }) };
@@ -1633,7 +1650,7 @@ async function main() {
     "comment on": ["ready-for-testing", () => ({ notes: aNote(), updatedAt: serverTimestamp() })],
     approve: ["ready-for-testing", (who) => ({ status: "ready-to-publish", approvedByEmail: who.claims.email, approvedAt: serverTimestamp(), updatedAt: serverTimestamp() })],
     fail: ["ready-for-testing", () => ({ status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", cause: "code-wrong", text: "broken", action: "failed-testing" }, notes: aNote(), updatedAt: serverTimestamp() })],
-    schedule: ["backlog", (who) => ({ scheduledBuildAt: new Date(), scheduledBuildBy: who.claims.email, schedulePaused: false, updatedAt: serverTimestamp() })],
+    schedule: ["backlog", (who) => ({ scheduledBuildAt: new Date(), scheduledBuildBy: who.claims.email, schedulePaused: false, autoBuild: false, updatedAt: serverTimestamp() })],
   };
   const writeFull = async (who, write, patch) => {
     const [status, fields] = FULL_WRITES[write];
