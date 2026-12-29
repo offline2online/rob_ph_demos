@@ -3083,7 +3083,9 @@ editing them out of the skill does not switch them off.
 `[docs-impact]` note), `ph-reviewer` (fails a ticket whose docs and code
 disagree or whose note is missing) and the new `ph-spec-sync-check`
 (deploy phase: files a Backlog "Docs drift" ticket per gap, never edits a
-document). The live skills are board docs: apply these files with the Skills
+document; the ticket starts by itself once that release has merged,
+`functions/pipeline-filed.js`, `REQUIREMENTS.md` → "Tickets the pipeline files
+start by themselves"). The live skills are board docs: apply these files with the Skills
 page or `update_skill`/`upload_skill`, and bind the new one with
 `settings/phaseSkillBindings.deploy`. `ROUTINE_INSTRUCTIONS.md` enforces the
 same three checks (Build, Review Batch gate, Deploy step 3c) even when a

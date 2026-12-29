@@ -1605,6 +1605,8 @@ async function rpc(token, method, params, id = 1) {
     const H = 3600 * 1000;
     items.set("ph-stale", { projectId: "proj1", title: "Stale test", status: "ready-for-testing", deployCommit: "c1", statusEnteredAt: new Date(Date.now() - 30 * H).toISOString(), type: "feature" });
     items.set("ph-asked", { projectId: "proj1", title: "Asked", status: "backlog", blocked: { reason: "needs-decision", note: "A or B", setAt: new Date(Date.now() - 2 * H).toISOString() }, type: "feature" });
+    items.set("ph-unsent", { projectId: "proj1", title: "Unsent", status: "backlog", statusEnteredAt: new Date(Date.now() - 25 * H).toISOString(), type: "feature" });
+    items.set("ph-new", { projectId: "proj1", title: "New", status: "backlog", statusEnteredAt: new Date(Date.now() - 23 * H).toISOString(), type: "feature" });
     const VIEWER4 = "healthviewer@ph.example";
     const idToken = signIn(VIEWER4);
     addConsoleUser(VIEWER4, { role: "viewer" });
@@ -1627,6 +1629,9 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(stale.ageHours >= 29.9);
     const asked = out.needsAttention.find((e) => e.id === "ph-asked");
     assert.strictEqual(asked.waitingOn, "decision");
+    const unsent = out.needsAttention.find((e) => e.id === "ph-unsent");
+    assert.deepStrictEqual([unsent.line, unsent.waitingOn, unsent.nextAction, unsent.overdue], ["Not sent to build · 25 h · Next: Ready for Dev", "decision", "build", true]);
+    assert.ok(!out.needsAttention.some((e) => e.id === "ph-new"), "not before a day has passed");
     assert.ok(out.needsAttention.indexOf(stale) < out.needsAttention.indexOf(asked), "oldest first");
     assert.ok(Array.isArray(out.trains));
     assert.strictEqual(out.thresholdsHours["ready-for-testing"], 24);

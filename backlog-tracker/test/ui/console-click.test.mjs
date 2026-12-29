@@ -2876,6 +2876,35 @@ const scenarios = [
     },
   },
   {
+    // wSpsblVYLWNhu3sriEiS: a Backlog ticket nobody sent sat for 11 hours and nothing said so.
+    name: "Needs attention: a ticket not sent to build for a day is listed, and Ready for Dev sends that ticket alone",
+    seed: () => {
+      const s = only("b1"), now = Date.now();
+      Object.assign(s.docs.backlogItems.b1, { statusEnteredAt: t(now - 25 * 3600_000) });
+      s.docs.backlogItems.n1 = { ...s.docs.backlogItems.b1, title: "New today", statusEnteredAt: t(now - 23 * 3600_000) };
+      s.docs.backlogItems.f1 = { ...s.docs.backlogItems.b1, title: "Docs drift: README.md", buildAfterTrain: true, pipelineFiled: { step: "docs-drift", projectId: "p1", itemIds: [] } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const line = (id) => c.text(`.card[data-id="${id}"] .card-state-line`);
+      assert.match(await line("b1"), /Not sent to build · 25 h · Next: Ready for Dev/);
+      assert.match(await line("n1"), /In Backlog · not started/);
+      assert.match(await line("f1"), /Starts by itself when the release it came from has merged/);
+      await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
+      await c.visible('#needs-attention .needs-attention-row[data-id="b1"]', "the unsent ticket is listed");
+      assert.deepStrictEqual(await c.page.$$eval("#needs-attention .needs-attention-row", (els) => els.map((e) => e.dataset.id)), ["b1"]);
+      const btn = '#needs-attention .needs-attention-action[data-id="b1"]';
+      assert.match(await c.text(btn), /Ready for Dev/);
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      if (process.env.SHOTS) await c.page.locator("#needs-attention").screenshot({ path: `${process.env.SHOTS}/not-sent-${c.width}.png` });
+      await c.click(btn, "Ready for Dev");
+      const sent = await until(async () => (await c.writes()).find((x) => /projects\/p1$/.test(x.path) && x.data.notifyItemIds), "the build request");
+      assert.deepStrictEqual(sent.data.notifyItemIds, ["b1"]);
+    },
+  },
+  {
     name: "Needs attention: collapsed to a count when nothing waits on a person",
     hash: "",
     seed: () => only("l1"),

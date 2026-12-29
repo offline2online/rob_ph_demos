@@ -102,6 +102,7 @@ const AGE_THRESHOLDS = {
   "building": 2 * HOUR,           // a build session has been running
   "ready-for-testing": 24 * HOUR, // nobody has tested it
   "ready-to-publish": 12 * HOUR,  // approved, nobody has deployed it
+  "not-sent": 24 * HOUR,          // in Backlog, and nobody has sent it to build
 };
 // How long a train may sit in a stuck state before it is escalated once.
 const TRAIN_STUCK_THRESHOLDS = {
@@ -608,7 +609,19 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
   if (it.buildAfterTrain && passesTrainLock(it, p, ctx.releaseItems || Object.values(ctx.itemsById || {}))) return result("release-fix", it.patchReady ? "Built · lands on this release, which it fixes" : "Fixes this release · its build starts by itself", "automation", entered, now);
   if (it.patchReady && it.buildAfterTrain) return result("held-patch", "Built · joins the next release", "automation", entered, now);
   if (it.patchReady) return result("landing", "Built · landing on the train", "automation", toMillis(it.updatedAt) || entered, now);
-  if (it.buildAfterTrain) return result("rebuild-after-train", "Rebuild waits for this release to merge", "automation", entered, now);
+  const deps = Array.isArray(it.dependsOnItemIds) ? it.dependsOnItemIds : [];
+  const unmet = deps.filter((id) => { const d = ctx.itemsById && ctx.itemsById[id]; return d && (d.status || "backlog") === "backlog"; });
+  // Filed by the Deploy session, and not started yet (functions/pipeline-filed.js). A ticket
+  // it depends on holds it as well, and is what the line below names.
+  const firstStart = it.buildAfterTrain && it.pipelineFiled && !it.lastFire && !it.buildAttemptId;
+  if (firstStart && !unmet.length) return result("rebuild-after-train", "Starts by itself when the release it came from has merged", "automation", entered, now);
+  if (it.buildAfterTrain && !firstStart) return result("rebuild-after-train", "Rebuild waits for this release to merge", "automation", entered, now);
+  // Marked at intake behind another project's ticket, and nobody has sent it: the mark alone
+  // never starts it, so after a day it reads as what it is.
+  const unsent = unsentSince(it, p, entered);
+  const notSent = unsent > 0 && now - unsent >= AGE_THRESHOLDS["not-sent"];
+  const notSentLine = () => result("not-sent", `Not sent to build${age(unsent)} · Next: Ready for Dev`, "decision", unsent, now, { threshold: "not-sent", action: "build" });
+  if (notSent && !it.buildAfterTrain && !unmet.length && it.queuedAfter && it.queuedAfter.crossProject && !it.queuedAfter.requested) return notSentLine();
   if (it.queuedAfter && it.queuedAfter.itemId) return result("queued", `Queued: builds after ${titleOf(ctx, it.queuedAfter.itemId, it.queuedAfter.title)}`, "another ticket", entered, now);
   if (building(it)) {
     const hb = heartbeat(it, now);
@@ -621,13 +634,25 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
     return result("fire-retrying", `Build start retrying · try ${tries + 1}`, "automation", toMillis(fire.at) || entered, now);
   }
   if (fire && fire.status === "failed" && toMillis(fire.at) >= entered) return result("fire-failed", "Build could not start · Ready for Dev to try again", "decision", toMillis(fire.at), now);
-  const deps = Array.isArray(it.dependsOnItemIds) ? it.dependsOnItemIds : [];
-  const unmet = deps.filter((id) => { const d = ctx.itemsById && ctx.itemsById[id]; return d && (d.status || "backlog") === "backlog"; });
   if (unmet.length) return result("after-dependency", `Builds after ${titleOf(ctx, unmet[0])}`, "another ticket", entered, now);
   if (it.buildSession && it.buildSession.status === "error" && toMillis(it.buildSession.reportedAt || it.buildSession.finishedAt) >= entered) {
     return result("build-errored", "Last build stopped · Ready for Dev to try again", "nobody", entered, now);
   }
+  if (notSent) return notSentLine();
   return result("backlog", "In Backlog · not started", "nobody", entered, now);
+}
+
+// Since when this Backlog ticket has waited for a person to send it to build, or 0 when it
+// does not: it has a time, a build was asked for since it entered Backlog, or its project
+// takes no builds. Everything else that holds a ticket has a line of its own above. It is
+// only ever listed, never started: a person may have parked it.
+function unsentSince(it, p, entered) {
+  if (p.finalised || p.archived === true || it.scheduledBuildAt || it.rebuildRequestedAt || it.startRetryAt || it.weeklyCheck) return 0;
+  const fire = it.lastFire || {};
+  if (fire.status !== "refused" && toMillis(fire.at) >= entered && toMillis(fire.at)) return 0;
+  // It came due with auto-build off: it has waited since then.
+  const run = it.scheduledRun;
+  return Math.max(entered, (run && run.state === "ready" && toMillis(run.settledAt)) || 0);
 }
 
 function queuedBehindName(p) {
@@ -941,6 +966,7 @@ function waitingOnMe(entry, viewer) {
   if (viewer.canApprove && (entry.waitingOn === "tester" || entry.waitingOn === "approver")) return true;
   if (viewer.canApprove && entry.kind === "train" && PERSON.has(entry.waitingOn)) return true;
   if (viewer.canApprove && entry.kind === "routine") return true; // an admin can put the Routine right
+  if (viewer.canApprove && entry.state === "not-sent") return true; // one the pipeline filed has nobody else
   return false;
 }
 

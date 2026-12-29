@@ -91,7 +91,7 @@ export const STATE_STAGE = {
   "fire-failed": "answer", "build-errored": "answer",
   "auto-retry": "starting", "start-notice": "starting", "fire-retrying": "starting",
   "fact-check": "landing", landing: "landing", "release-fix": "landing",
-  building: "building", backlog: "backlog",
+  building: "building", backlog: "backlog", "not-sent": "backlog",
 };
 const heartbeatAt = (it) => {
   const bs = it.buildSession || {};

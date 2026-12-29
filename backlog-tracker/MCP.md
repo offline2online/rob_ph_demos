@@ -401,7 +401,7 @@ train's state line (what it waits for, on whom), `stuckReason`,
 `trainStuckSince`, `ageHours`, `overdue` and `escalated`; and `needsAttention`:
 every ticket or train waiting on a person (`waitingOn` tester, approver or
 decision) or past its threshold, and Routines not starting (`kind: "routine"`), oldest first, each with `id`, `line`,
-`waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy); and
+`waitingOn`, `ageHours` and `nextAction` (open, answer, test, deploy, build); and
 `reworkLast7Days` and `flowLast7Days` (the week). Every
 `list_backlog_items` summary also carries `state`, `stateLine`, `waitingOn`
 (`nobody`, `tester`, `approver`, `decision`, `automation`, `another ticket`,

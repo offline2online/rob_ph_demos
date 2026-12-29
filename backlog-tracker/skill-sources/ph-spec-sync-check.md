@@ -10,7 +10,7 @@ Lightweight and read-only. It exists because build and review can miss a doc gap
 1. Read the combined train diff (`git diff main...origin/<deployBranch>`) once.
 2. Read the project's documents: REQUIREMENTS, README, additional project documents (`get_project_docs`), interface contracts touching the project.
 3. A gap is: behaviour the diff changes that a document still describes the old way, or behaviour it adds that no document mentions. Ignore pure refactors, tests and wording.
-4. For each distinct gap, file ONE Backlog ticket: title `Docs drift: <document> — <gap>`, an `## Outcome` naming the document, the diff lines and the ticket ids that caused it. Skip a gap an open ticket already covers.
+4. For each distinct gap, file ONE Backlog ticket: title `Docs drift: <document> — <gap>`, an `## Outcome` naming the document, the diff lines and the ticket ids that caused it. Skip a gap an open ticket already covers. In the same write set `pipelineFiled: {step: "docs-drift", projectId: <this project>, itemIds: [<the ticket ids that caused it>], at: <now, as a timestamp>}` and `buildAfterTrain: true`: its build then starts by itself once this release has merged. Never set either on any other ticket this step sees.
 5. Docs in sync: file nothing.
 
 Never rewrite a document, change a status, or block the merge. Report tickets filed (or "in sync") in the deploy summary.
