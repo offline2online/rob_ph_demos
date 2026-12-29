@@ -62,6 +62,11 @@ Owns and shares:
 | `backlog-tracker/scripts/site-questions-import.mjs` | PH Website |
 | `backlog-tracker/scripts/stats-check-sweep.js` | PH Website |
 | `backlog-tracker/test/package.json` | PH Website, Staff Kanban |
+| `backlog-tracker/test/answer-engine-fixes.test.js` | PH Website |
+| `backlog-tracker/test/mcp-server.test.js` | PH Website |
+| `backlog-tracker/test/site-questions-review.test.js` | PH Website |
+| `backlog-tracker/test/site-questions.test.mjs` | PH Website |
+| `backlog-tracker/test/ui/console-click.test.mjs` | PH Website |
 
 ## Display Types & DSP Integration
 
@@ -128,13 +133,13 @@ Owns:
 - `backlog-tracker/public/js/kanban/`
 - `backlog-tracker/scripts/kanban-e2e-heal.js`
 - `backlog-tracker/test/kanban*`
-- `backlog-tracker/test/ui/staff-kanban.test.mjs`
 
 Owns and shares:
 
 | Path | Shared with |
 |---|---|
 | `kanban-staff-board/REQUIREMENTS.md` | Backlog Tracker & FAQs |
+| `backlog-tracker/test/ui/staff-kanban.test.mjs` | PH Website |
 
 ## Not owned yet (3)
 
