@@ -453,29 +453,6 @@ test("a click sends them all in one go; the one that needs another is held and n
   assert.deepStrictEqual(order.withUnsentSlices(["zz"], all), ["zz"]);
 });
 
-test("a scheduled ticket's slices keep its start time and its auto-build setting; a scheduled start takes no slice that waits for a person", async () => {
-  const at = new Date("2030-01-01T00:00:00Z");
-  for (const autoBuild of [false, true, undefined]) {
-    board({ w1: { projectId: BT, title: "Quicker console", desc: SIX, scheduledBuildAt: at, scheduledBuildBy: "a@ph.example", ...(autoBuild === undefined ? {} : { autoBuild }) } });
-    await cutRun("w1");
-    const all = slicesFrom("w1");
-    assert.strictEqual(all.length, 6);
-    for (const s of all) assert.deepStrictEqual([new Date(s.scheduledBuildAt).getTime(), s.scheduledBuildBy, s.autoBuild], [at.getTime(), "a@ph.example", autoBuild], s.id);
-  }
-  const all = slicesFrom("w1").map((s) => ({ ...s, scheduledBuildAt: null }));
-  const ids = all.map((s) => s.id).sort();
-  const automatic = { automatic: true };
-  const ready = { scheduledRun: { state: "ready", at, settledAt: at } };
-  const first = (more) => all.map((s, k) => (k === 0 ? { ...s, ...more } : s));
-  for (const more of [ready, { autoBuild: false }]) {
-    assert.deepStrictEqual(order.withUnsentSlices([all[1].id], first(more), automatic).sort(), ids.filter((id) => id !== "w1"), JSON.stringify(more));
-    assert.deepStrictEqual(order.withUnsentSlices([all[1].id], first(more)).sort(), ids, "a person's click takes every slice");
-  }
-  assert.deepStrictEqual(order.withUnsentSlices([all[1].id], all, automatic).sort(), ids, "with it on, the group goes together as before");
-  // The build trigger says which of the two asked.
-  assert.match(require("fs").readFileSync(require("path").join(__dirname, "../functions/index.js"), "utf8"), /withUnsentSlices\(after\.notifyItemIds, allBacklog, \{ automatic: ownerFiring\.isAutomaticBuildRequest\(after\) \}\)/);
-});
-
 test("what cannot be cut stays whole, untouched, and the card says why", async () => {
   const cases = {
     fn: ["1. In functions/triage.js make sortOpenItems stable.\n2. sortOpenItems takes a limit.\n3. sortOpenItems skips archived ones.\n4. In triage.js sortOpenItems returns ids.\n5. sortOpenItems logs once.", "every item changes sortOpenItems"],

@@ -388,9 +388,7 @@ so people and agents mean the same moment. The backlog automation's
 there is no Cloud Scheduler) as the pipeline's own build request, so an agent
 ticket fires on its owner's Routine; only the owner can schedule an agent
 ticket. A flagged ticket or a closing release holds it until that clears (up to
-24 hours). **Auto-build when the time comes** (29 Dec 2026) is a switch on every
-schedule, on by default (`autoBuild`): off, the ticket goes back to the Backlog column
-at that time and waits for Ready for Dev. Full rules: `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
+24 hours). Full rules: `REQUIREMENTS.md` → "Scheduled builds in Sydney time".
 
 **Scheduled tasks have their own panel (22 Dec 2026).** The clock icon in each
 project header opens a side panel with that project's scheduled tasks
