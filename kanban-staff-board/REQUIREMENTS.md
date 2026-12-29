@@ -375,6 +375,27 @@ and KB-C41-touch (tablets in full, phones in part) in
 `backlog-tracker/test/ui/staff-kanban.test.mjs` and `staffSummary` in
 `backlog-tracker/test/kanban-core.test.mjs`.
 
+**KB-DASH-1 Backlog age summary (30 Dec 2026, cqp6ZaumvREFVwBe88rf).** The
+summary the console's Dashboard shows for Staff Kanban, in place of the
+estimates one, in the staff summary card's style (KB-LANE-2) but for all staff.
+The rules and the HTML are `backlogAge` and `backlogAgeHTML` in
+`backlog-tracker/public/js/kanban/kanban-backlog-age.js`; the Dashboard's own
+files belong to Backlog Tracker & FAQs, which calls them there.
+- **Scope**: every ticket in the Backlog column, whatever its release. Epics
+  and an archived project's tickets are left out; an unassigned ticket counts
+  under "Unassigned".
+- **Age** is the time since the ticket was created. The average is shown
+  overall and per staff member, to one decimal ("Under 1 day" below one). Staff
+  who hold open tickets but none in Backlog are listed with a dash, never 0
+  days. A ticket with no creation date is counted but has no age.
+- **Older than 7 days**: strictly more than 7 x 24 hours, listed oldest first
+  with the holder, the age, and Flagged or Needs more work (with its reason).
+  Each opens its ticket, where it is kept or withdrawn.
+- **Staff filter**: one person (or Unassigned) narrows the average, the table
+  and the list; All staff brings everyone back.
+- **Empty**: "Nothing in Backlog.", with no table and no list.
+Tested by `backlog-tracker/test/kanban-backlog-age.test.mjs`.
+
 ## 6. Tasks
 
 **KB-TASK-1 Keys.** Every ticket has a key `PH-<n>`, sequential, never reused.
