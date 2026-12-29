@@ -182,6 +182,15 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     const q = core.normaliseQuestion("retail-media-05", { text: "retail-media question 5" });
     assert.deepStrictEqual(fx.ownerPages([bank.normaliseEntry("q-b", auto.fdoc(docs.get("siteQuestions/q-b")))])(q), { path: "/five/", status: "proposed" }, "the same question, by its wording");
   });
+  await test("the brief sends a question naming a competitor to that competitor's comparison page (q7L6Cy5Gm5tngSw6Ri1B)", () => {
+    const text = "Fusion Signage alternatives", q = core.normaliseQuestion("retail-media-30", { industry: "retail-media", text, active: true, order: 1 });
+    const checks = [core.normaliseCheck("c", { runDate: RUN, surface: "google-ai-overview", questionId: q.id, industry: "retail-media", question: text, named: false, cited: false, otherVendors: ["Fusion Signage"], citedSources: [] })];
+    const owned = (ownerPath) => [bank.normaliseEntry("q-f", { question: text, answer: "A.", ownerPath, status: "published", source: { kind: "visibility", ref: q.id }, sources: [] })];
+    const at = (entries) => fx.ticketFor({ runDate: RUN, time: "09:00", questions: [q], checks, entries, work: [], now: EIGHT }).fields.desc;
+    for (const entries of [[], owned("/digital-signage/")]) assert.match(at(entries), /Owner page: \/fusion-signage-alternative\/ \(the comparison page of the competitor it names\)/);
+    assert.match(at(owned("/best-digital-signage-software-for-retail/")), /Owner page: \/best-digital-signage-software-for-retail\/\n/, "a guide that compares several may own it");
+    assert.match(at([]), /never on a feature or industry page/);
+  });
   await test("the brief fits the board's limit with long answers, and keeps every question", () => {
     const questions = SLUGS.flatMap((s) => [1, 2, 3].map((n) => core.normaliseQuestion(qid(s, n), { industry: s, text: "x".repeat(300), active: true, order: n })));
     const checks = questions.map((q) => core.normaliseCheck("c", { runDate: RUN, surface: "google-ai-overview", questionId: q.id, industry: q.industry, named: false, cited: false, otherVendors: Array.from({ length: 30 }, (_, i) => `Vendor ${i} ${"y".repeat(40)}`), citedSources: Array.from({ length: 30 }, (_, i) => `${"z".repeat(30)}${i}.example`) }));

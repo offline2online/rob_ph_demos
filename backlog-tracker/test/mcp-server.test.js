@@ -4156,7 +4156,7 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual((await decide(null, {})).statusCode, 401);
     assert.strictEqual((await decide(teammateIdToken, {})).statusCode, 403, "an editor");
     assert.strictEqual((await decide(adminToken, {})).statusCode, 403, "an admin who is not the owner");
-    env.store.col("siteQuestions").set("held-1", { question: "Is it better than Broadsign?", answer: "Yes.", ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "existing-page", ref: "/" }, slugs: [], pending: { changes: { status: "published" }, retire: false, hash: "" } });
+    env.store.col("siteQuestions").set("held-1", { question: "Is it better than Broadsign?", answer: "Yes.", ownerPath: "/broadsign-alternative/", ownerPageId: 10927, order: 1, status: "proposed", source: { kind: "existing-page", ref: "/broadsign-alternative/" }, slugs: [], pending: { changes: { status: "published" }, retire: false, hash: "" } });
     const core = require("../functions/site-questions-core");
     const doc = env.store.col("siteQuestions").get("held-1");
     const hash = core.gateOf(core.normaliseEntry("held-1", doc)).hash;

@@ -28,7 +28,7 @@ const bad = all.map(questionProblem).filter(Boolean);
 ok(bad.length === 0, "a features page asks or answers about one industry:\n  " + bad.join("\n  "));
 // Fewer questions than there are would pass for the wrong reason: every list is read.
 const n = (page, where) => all.filter((q) => q.page === page && q.where === where).length;
-ok(n("/digital-signage/", "signage-answers.php") === 5 && n("/connected-retail-experiences/", "connected.php") === 10 && n("/run-your-own-rmn/", "operator-content.php") === 18, "the answer sections, the connected questions and the RMN questions are all read");
+ok(n("/digital-signage/", "signage-answers.php") === 4 && n("/connected-retail-experiences/", "connected.php") === 10 && n("/run-your-own-rmn/", "operator-content.php") === 18, "the answer sections, the connected questions and the RMN questions are all read");
 ok(n("/digital-signage/", "faq-data.php") === 11 && ["/", "/personalisation/", "/ai-agents/", "/retail-queue-management/", "/retail-appointment-bookings/", "/store-sites/", "/localisation-geo-targeting/", "/white-label-retail-media-platform/"].every((p) => n(p, "faq-data.php") >= 5), "faq-data.php: every page's questions are read");
 ok(all.every((q) => q.question && q.text && q.page in FEATURES), "every question has its page, its words and its answer: " + JSON.stringify(all.find((q) => !(q.question && q.text && q.page in FEATURES)) || ""));
 ok(all.every((q) => !q.industry || q.industry === "all-industries"), "no question file tags a features page's question with one industry");

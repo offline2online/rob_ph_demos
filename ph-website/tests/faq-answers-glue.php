@@ -22,7 +22,8 @@ function get_post_meta( $id, $k, $one = false ) {
 	return 'ph_order' === $k ? $id - 500 : '';
 }
 function wp_kses_post( $s ) { return $s; }
-function get_queried_object_id() { return 9971; }
+$GLOBALS['page'] = 9971;
+function get_queried_object_id() { return $GLOBALS['page']; }
 function is_admin() { return false; }
 function is_singular( $t = '' ) { return true; }
 function get_post_status( $id ) { return 9971 === $id ? 'publish' : 'draft'; }
@@ -33,10 +34,17 @@ function post_type_exists( $t ) { return true; }
 namespace AngieSnippets\PhIndustryEnhancements_10063 {
 /** The entries' own query, as faq_entries_for_page() makes it: it must never be narrowed. */
 function faq_entries_for_page( $page_id ) {
+	if ( 7020 === $page_id ) {
+		return array( array( 'What is it?', '<p>Yes.</p>', 601 ), array( 'How does &quot;AI&quot; signage work?', '<p>So.</p>', 602 ) );
+	}
 	return 9971 === $page_id ? array(
 		array( 'Plain?', '<p>Yes.</p>', 501 ),
 		array( 'Steps?', "<p>Direct.</p>\n<p>1. One thing. A.</p>\n<p>2. Two things. B.</p>", 502 ),
 	) : array();
+}
+/** signage-answers.php's list of the questions its page shows as sections. */
+function sa_asked( $page_id ) {
+	return 7020 === $page_id ? array( 'How does "AI" signage work?', 'Not an entry yet?' ) : array();
 }
 class Q {
 	public $v;
@@ -74,11 +82,18 @@ $is( '' === $q->get( 'post__not_in' ), 'the entries\' own query keeps every entr
 $q = new Q( array( 'post_type' => 'post' ), true );
 \run_hook( 'pre_get_posts', $q );
 $is( '' === $q->get( 'post__not_in' ), 'any other query is untouched' );
+$GLOBALS['page'] = 7020;
+foreach ( array( 'elementor/query/' . FAQ_QUERY_ID, 'pre_get_posts' ) as $route ) {
+	$q = new Q( array( 'post_type' => FAQ_TYPE ) );
+	\run_hook( $route, $q );
+	$is( array( 602 ) === $q->get( 'post__not_in' ), "/digital-signage/: a question it has as a section leaves the FAQ list, every other one stays ($route)" );
+}
+$GLOBALS['page'] = 9971;
 ob_start();
 \run_hook( 'wp_head', null );
 $is( false !== strpos( (string) ob_get_clean(), '<style id="ph-answers-css">' ), 'the styles are in the head of a page with a section' );
 $t = \run_hook( 'ph_llms_txt', "## Retail media\n\n- One.\n" );
 $is( false !== strpos( $t, '- [Steps?](https://personalisationhub.com/industries/retail-media/#faq-2): Direct.' ), 'llms.txt gets the line' );
-fwrite( STDOUT, $bad ? 'glue FAILED: ' . implode( '; ', $bad ) . "\n" : "glue: 9 checks passed\n" );
+fwrite( STDOUT, $bad ? 'glue FAILED: ' . implode( '; ', $bad ) . "\n" : "glue: 11 checks passed\n" );
 exit( $bad ? 1 : 0 );
 }

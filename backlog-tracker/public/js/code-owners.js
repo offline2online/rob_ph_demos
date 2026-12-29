@@ -66,7 +66,7 @@ export const CODE_OWNERS = {
     {"path":"backlog-tracker/public/js/kanban/","project":"New5VKTF2QBqT3T4YEla","shared":[]},
     {"path":"backlog-tracker/scripts/kanban-e2e-heal.js","project":"New5VKTF2QBqT3T4YEla","shared":[]},
     {"path":"backlog-tracker/test/kanban*","project":"New5VKTF2QBqT3T4YEla","shared":[]},
-    {"path":"backlog-tracker/test/ui/staff-kanban.test.mjs","project":"New5VKTF2QBqT3T4YEla","shared":[]},
+    {"path":"backlog-tracker/test/ui/staff-kanban.test.mjs","project":"New5VKTF2QBqT3T4YEla","shared":["ezm0maxN6hmtogaW5M2P"]},
     {"path":"ph-website/","project":"ezm0maxN6hmtogaW5M2P","shared":[]},
     {"path":"ph-website/README.md","project":"ezm0maxN6hmtogaW5M2P","shared":["oTcLAbnhUUO2S7NkbsuV"]},
     {"path":"ph-website/snippets/ph-agent-endpoint/","project":"ezm0maxN6hmtogaW5M2P","shared":["oTcLAbnhUUO2S7NkbsuV"]},
@@ -84,6 +84,11 @@ export const CODE_OWNERS = {
     {"path":"Brands-Suppliers-Assets/","project":null,"shared":[]},
     {"path":"hello.html","project":null,"shared":[]},
     {"path":"media-studio/","project":"oTcLAbnhUUO2S7NkbsuV","shared":[]},
-    {"path":"space-invaders/","project":null,"shared":[]}
+    {"path":"space-invaders/","project":null,"shared":[]},
+    {"path":"backlog-tracker/test/answer-engine-fixes.test.js","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]},
+    {"path":"backlog-tracker/test/mcp-server.test.js","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]},
+    {"path":"backlog-tracker/test/site-questions-review.test.js","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]},
+    {"path":"backlog-tracker/test/site-questions.test.mjs","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]},
+    {"path":"backlog-tracker/test/ui/console-click.test.mjs","project":"oTcLAbnhUUO2S7NkbsuV","shared":["ezm0maxN6hmtogaW5M2P"]}
   ]
 };

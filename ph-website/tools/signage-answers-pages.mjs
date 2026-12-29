@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Retail digital signage answers on /digital-signage/ (page 7020; ticket T39NSNVCakiai4z6cL8I): the Elementor edit that adds the
-// answer-first sections, one per buyer question, and the comparison table.
+// answer-first sections, one per buyer question. It names no competitor (ticket q7L6Cy5Gm5tngSw6Ri1B).
 //
 // The copy is read from the snippet's own file (signage-answers.php, through tools/signage-content.php), never retyped here. The same edit
 // is applied to a preview draft copy (a build) and to the live page (the Deploy session), over the WordPress REST API as the ph-mcp user
@@ -13,19 +13,18 @@
 //
 //   node ph-website/tools/signage-answers-pages.mjs review [--check]          review/digital-signage.html: the changed bands at 1440 and 390px
 //
-// Six bands of this page are made here, in the shared layouts (tools/answer-layouts.mjs; ticket XB84WtQed68HSlhf2WU6), top to bottom:
+// Four bands of this page are made here, in the shared layouts (tools/answer-layouts.mjs; ticket XB84WtQed68HSlhf2WU6), top to bottom:
 //   ph-ds-security    a split straight after the hero: picture, question, answer; the points as cards, the cited incidents and links below
-//   ph-ds-questions   four answer tiles straight after the features: each question with its opening, linking down to its full answer
-//   ph-ds-industries  the industry band as eight link tiles (same heading, line, links and words)
-//   ph-ds-answers, ph-ds-ai, ph-ds-compare   the four full answers, "What to check" and tables, straight before the FAQ
+//   ph-ds-industries  straight after the features: the industry band as eight link tiles (same heading, line, links and words)
+//   ph-ds-answers, ph-ds-ai   the three full answers, "What to check" and tables, straight before the FAQ
 // Each is found by its CSS id, taken out and put back in its place, so a second run changes nothing; everything else on the page is left
-// byte for byte as it is and in its order, so another ticket's change is kept. SA_BANDS (security and the last three) decide the page's
+// byte for byte as it is and in its order, so another ticket's change is kept. SA_BANDS (security and the last two) decide the page's
 // /llms.txt line. An industry band whose words are not the published ones stops the edit.
 // The security ticket (CxXjJCQ1xd1Wp6LxGYyW) also rewords the hero intro and takes out the two low sections its band replaces
 // (sa_page_edit()); an intro or section that no longer reads as expected stops the edit. Three lower sections keep their heading and picture
 // and have their text shortened to a summary that links to the page that answers it (ticket 3Ik60BYnBoph6BMBAjpJ), so `apply` stops while a
-// page the sections link to is not published. A band the page no longer has (SA_GONE: its two questions are on their industry pages, ticket
-// PxgoOzIQBmniZYthvrew) is taken out while it still holds the headings it had; a band someone has edited stops the edit.
+// page the sections link to is not published. A band the page no longer has (SA_GONE: two industry questions, the competitor comparison, and the
+// tiles that repeated the questions) is taken out while it still holds the headings it had; a band someone has edited stops the edit.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -33,13 +32,12 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { page as reviewPage } from './build-answer-layouts-review.mjs';
-import { band as layoutBand, icons, php, splitHtml, tilesHtml } from './answer-layouts.mjs';
+import { band as layoutBand, icons, php, splitHtml } from './answer-layouts.mjs';
 
 export const PAGE_ID = 7020;
 export const ANCHOR = 'ph-ds-industries';
 export const SECURITY = 'ph-ds-security';
-export const QUESTIONS = 'ph-ds-questions';
-/** The features band (Elementor id) the tiles follow, and the CSS id of the FAQ band the full answers go before. */
+/** The features band (Elementor id) the industry tiles follow, and the CSS id of the FAQ band the full answers go before. */
 export const FEATURES = '1fd8c23';
 export const FAQ = 'questions';
 /** The newer pages the sections link to: each is published before this page is edited. */
@@ -72,22 +70,14 @@ const CSS =
   '.ph-ds-t tbody th{width:auto;background:#F2F4F7;border-top:0}' +
   '.ph-ds-t td:before{content:attr(data-label);display:block;font-weight:600;font-size:14px;color:#5A6479;margin:0 0 4px}}';
 
-/** "Source: a, b" as visible links, for a cell whose sources are shown. */
-const sourceLinks = (urls) =>
-  ` <span class="ph-ds-src">Source: ${urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="nofollow noopener">${esc(u.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>`).join(', ')}</span>`;
-
 /** A lower section's summary: one paragraph that links to the page that now answers its subject. */
 export const summaryHtml = (parts) => `<p>${parts.map((x) => (Array.isArray(x) ? `<a href="${esc(x[1])}" style="color:#0F7A9A;text-decoration:underline;text-transform:none">${esc(x[0])}</a>` : esc(x))).join('')}</p>`;
 
-/** One section's table in this page's first look, which the signage angle pages still use (tools/signage-angle-pages.mjs). A cell about another vendor carries its source pages as an HTML comment, as the comparison pages do. */
+/** One section's table in this page's first look, which the signage angle pages still use (tools/signage-angle-pages.mjs). */
 export function tableHtml(s) {
   const body = s.rows
-    .map((r, i) => {
-      const cells = r.slice(1).map((c, j) => {
-        const src = s.vs_src && j === 1 ? `<!-- Source: ${s.vs_src[i].map((p) => s.vs_site + p).join(' ')} -->` : '';
-        const shown = src && (s.vs_show || []).includes(i) ? sourceLinks(s.vs_src[i].map((p) => s.vs_site + p)) : '';
-        return `<td data-label="${esc(s.cols[j + 1])}">${src}${esc(c)}${shown}</td>`;
-      });
+    .map((r) => {
+      const cells = r.slice(1).map((c, j) => `<td data-label="${esc(s.cols[j + 1])}">${esc(c)}</td>`);
       return `<tr><th scope="row">${esc(r[0])}</th>${cells.join('')}</tr>`;
     })
     .join('');
@@ -100,34 +90,29 @@ export function tableHtml(s) {
 }
 
 const UP = `${SITE}/wp-content/uploads/2026/`;
-/** How each question is shown: its anchor, tile icon, and picture [ src, alt, width, height ] from the media library. The words are sa_content()'s. */
+/** How each question is shown: its anchor and picture [ src, alt, width, height ] from the media library. The words are sa_content()'s. */
 const LOOK = {
   'What is the most secure way to run digital signage?': {
     img: [UP + '11/ph-blog-hero-real-time-personalisation-in-store-v2.jpg', 'A shopper in front of a digital screen at the entrance of a fashion store', 1680, 944],
     points: ['cloud', 'hub', 'lock', 'shield_lock', 'login', 'verified_user', 'visibility_off'],
   },
   'What should retailers look for in digital signage software?': {
-    anchor: 'ph-ds-look-for', icon: 'checklist',
+    anchor: 'ph-ds-look-for',
     img: [UP + '11/ph-blog-hero-in-store-retail-media-explained.jpg', 'Digital screens showing fresh produce along a supermarket aisle', 1680, 944],
   },
   'How does personalised in-store digital signage work?': {
-    anchor: 'ph-ds-personalised', icon: 'person_search',
+    anchor: 'ph-ds-personalised',
     img: [UP + '11/A_modern_retail_store_interior_blending_physical_a-1760911887123.webp', 'A shopper with a phone in a fashion store, where a screen greets them by name with an offer', 1536, 1024],
   },
   'How does AI digital signage work in retail stores?': {
-    anchor: 'ph-ds-ai-stores', icon: 'wand_stars',
+    anchor: 'ph-ds-ai-stores',
     img: [UP + '12/endemic-retail-media-hero.webp', 'A shopper holding a bottle of sunscreen beside a shelf-edge screen that shows a beach', 1920, 1072],
-  },
-  'When is a plain digital signage CMS enough?': {
-    anchor: 'ph-ds-cms', icon: 'compare_arrows',
-    img: [UP + '11/ph-blog-hero-own-or-outsource-in-store-media.jpg', 'Large advertising screens along a shopping centre walkway', 1680, 944],
   },
 };
 const look = (s) => {
-  if (!LOOK[s.question]) throw new Error(`no picture and icon for "${s.question}" (LOOK)`);
+  if (!LOOK[s.question]) throw new Error(`no picture for "${s.question}" (LOOK)`);
   return LOOK[s.question];
 };
-const TILES_HEADING = 'What retailers ask about digital signage';
 const PAGE = { tone: 'blue', width: 1280 }; // this page's accent and content width
 const para = (s) => `<p>${esc(s)}</p>`;
 const linkParas = (links) => Object.entries(links || {}).map(([t, p]) => `<p><a href="${esc(p)}">${esc(t)}</a></p>`).join('');
@@ -144,11 +129,7 @@ export function securityHtml(s) {
 /** A full answer: the answer and "What to check" beside the picture, then the table, its note and the links. */
 export function answerHtml(s, i) {
   const { anchor, img } = look(s);
-  const rows = s.rows.map((r, n) => [r[0], ...r.slice(1).map((c, j) => {
-    if (!s.vs_src || j !== 1) return esc(c);
-    const urls = s.vs_src[n].map((p) => s.vs_site + p);
-    return `<!-- Source: ${urls.join(' ')} -->${esc(c)}${(s.vs_show || []).includes(n) ? sourceLinks(urls).replace('ph-ds-src', 'ph-ans-src') : ''}`;
-  })]);
+  const rows = s.rows.map((r) => [r[0], ...r.slice(1).map(esc)]);
   const table = php('ans_table_html', { label: s.question, cols: s.cols, rows, us: s.cols.findIndex((c) => c.includes('Personalisation Hub')) });
   const after = (s.note ? `<p class="ph-ans-fine">${esc(s.note)}</p>` : '') + linkParas(s.links);
   return splitHtml({
@@ -159,9 +140,6 @@ export function answerHtml(s, i) {
 }
 
 const full = () => content().sections.filter((s) => s.band !== SECURITY);
-
-/** The four questions as tiles: the opening of each answer, whole sentences, and a link down to the full answer. */
-export const questionsHtml = () => tilesHtml({ ...PAGE, hid: 'ph-ds-questions-h', heading: TILES_HEADING, items: full().map((s) => ({ q: s.question, html: para(s.answer), icon: look(s).icon, href: '#' + look(s).anchor })) });
 
 export function industriesHtml() {
   const { heading, intro, items } = content().page.industries;
@@ -174,11 +152,10 @@ export function industriesBefore() {
   return [heading, `${para(intro)}<ul>${items.map(([label, href, text]) => `<li><a href="${esc(href)}" style="color: #169bc2; text-transform: none;">${esc(label)}</a>: ${esc(text)}</li>`).join('')}</ul>`];
 }
 
-const TITLES = { [SECURITY]: 'Answers: secure digital signage', [QUESTIONS]: 'Answers: four questions as tiles', [ANCHOR]: 'Digital Signage by Industry', 'ph-ds-answers': 'Answers: retail digital signage', 'ph-ds-ai': 'Answers: AI digital signage', 'ph-ds-compare': 'Answers: CMS or platform' };
+const TITLES = { [SECURITY]: 'Answers: secure digital signage', [ANCHOR]: 'Digital Signage by Industry', 'ph-ds-answers': 'Answers: retail digital signage', 'ph-ds-ai': 'Answers: AI digital signage' };
 
 /** The sections of one band, as HTML. */
 export function bandHtml(id) {
-  if (id === QUESTIONS) return [questionsHtml()];
   if (id === ANCHOR) return [industriesHtml()];
   return content().sections.filter((s) => s.band === id).map((s) => (s.points ? securityHtml(s) : answerHtml(s, full().indexOf(s))));
 }
@@ -237,10 +214,10 @@ export function applyEdits(input) {
     const i = data.findIndex((e) => cssId(e) === id);
     if (i < 0) continue;
     const had = headingsOf(data[i]);
-    if (JSON.stringify(had) !== JSON.stringify(titles)) problems.push(`band #${id} no longer holds only the questions that moved (${had.join(' ')}): look at the page first`);
+    if (JSON.stringify(had) !== JSON.stringify(titles)) problems.push(`band #${id} no longer holds only the headings it had (${had.join(' ')}): look at the page first`);
     else {
       data.splice(i, 1);
-      changes.push(`#${id} taken out (its questions are on their industry pages)`);
+      changes.push(`#${id} taken out (SA_GONE)`);
     }
   }
   for (const [id, s] of Object.entries(summaries)) {
@@ -269,7 +246,7 @@ export function applyEdits(input) {
   put(rest.findIndex((e) => cssId(e) === FAQ), low);
   const features = rest.findIndex((e) => e.id === FEATURES);
   if (features < 0) return { data, changes, problems: [`the features band ${FEATURES} is not on the page: look at the page first`] };
-  put(features + 1, [QUESTIONS, ANCHOR]);
+  put(features + 1, [ANCHOR]);
   put(rest.findIndex((e) => has(e, hero.id)) + 1, [SECURITY]);
   data.splice(0, data.length, ...rest);
   for (const id of Object.keys(TITLES)) {
@@ -289,8 +266,9 @@ const wordsOf = (e, out = []) => {
   for (const k of e.elements || []) wordsOf(k, out);
   return out;
 };
-/** The headings in an element, in order. */
-const headingsOf = (e) => [...(e.widgetType === 'heading' ? [String(e.settings.title || '')] : []), ...(e.elements || []).flatMap(headingsOf)];
+const unesc = (s) => s.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&').trim();
+/** The headings in an element, in order: heading widgets, and the h2 and h3 of an HTML widget. */
+const headingsOf = (e) => [...(e.widgetType === 'heading' ? [String(e.settings.title || '')] : e.widgetType === 'html' ? [...String(e.settings.html || '').matchAll(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/g)].map((m) => unesc(m[1])) : []), ...(e.elements || []).flatMap(headingsOf)];
 /** True when the data carries every band with the current text, and none the page no longer has. Elementor may add settings when it saves, so the text is compared, not the JSON. */
 export function isApplied(data) {
   const { hero, merged, summaries } = content().page;
@@ -313,10 +291,10 @@ export function withPreviewStyles(data) {
   const b = layoutBand(idFor('preview-styles'), `<style>${css}</style>`);
   return [...data, b];
 }
-export const reviewHtml = () => reviewPage(['ph-ds-security', QUESTIONS, ANCHOR, 'ph-ds-answers', 'ph-ds-ai', 'ph-ds-compare'].flatMap(bandHtml).join('\n'), {
+export const reviewHtml = () => reviewPage(['ph-ds-security', ANCHOR, 'ph-ds-answers', 'ph-ds-ai'].flatMap(bandHtml).join('\n'), {
   by: 'signage-answers-pages.mjs review',
   title: '/digital-signage/: the redesigned question sections',
-  intro: "The changed sections of /digital-signage/ in page order, with the page's own words. On the page, the features band sits between the security question and the four tiles, and the picture sections and pricing sit between the industry tiles and the full answers.",
+  intro: "The changed sections of /digital-signage/ in page order, with the page's own words. On the page, the features band sits between the security question and the industry tiles, and the picture sections and pricing sit between the industry tiles and the full answers.",
 });
 
 /* ------------------------------------------------------------------ WordPress REST (ph-mcp) */

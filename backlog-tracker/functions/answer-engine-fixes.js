@@ -163,6 +163,13 @@ function ownerPages(entries) {
   return (q) => { const e = byRef.get(q.id) || byKey.get(bank.questionKey(q.text)); return e ? { path: e.ownerPath, status: e.status } : null; };
 }
 
+// A question that names one competitor belongs on that competitor's comparison page, whatever page answers it
+// now (ticket q7L6Cy5Gm5tngSw6Ri1B): that page, marked `rival`, when none does or a feature or industry page does.
+function pageFor(page, q) {
+  const path = bank.rivalPageFor(q.text);
+  return path && !(page && bank.isComparisonPage(page.path)) ? { path, status: "", rival: true } : page;
+}
+
 const latestOf = (rows, ok) => rows.filter(ok).sort((a, b) => (a.runDate < b.runDate ? 1 : -1))[0] || null;
 const isWebRow = (r) => core.WEB_SURFACES.includes(r.surface) && r.siteRank != null;
 // A question's AI answers over the checks a brief covers, together: {runDate (the last), from, of (answers), named
@@ -241,7 +248,7 @@ function briefQuestions({ questions, checks, entries, work, results, since = "" 
       if (!x) return;
       if (stuck.has(q.id)) leftOut.push(q.id);
       else if (waiting.has(q.id)) held.push(q.id);
-      else found.push({ ...x, page: pageOf(q), underWay: underWay.get(q.id) || null });
+      else found.push({ ...x, page: pageFor(pageOf(q), q), underWay: underWay.get(q.id) || null });
     });
     return { slug, name: core.industryLabel(slug), gap, questions: found.sort(byGap).slice(0, PER_GROUP) };
   });
@@ -260,7 +267,7 @@ function questionLines(x, n, max) {
     `   - AI answer${many ? "s" : ""}: ${answer}`,
     `   - Sources it used: ${a && a.sources.length ? a.sources.slice(0, max).map((s) => s.name).join(", ") : "none recorded"}`,
     `   - Personalisation Hub's rank on Google: ${core.rankText({ siteRank: x.rank }).replace(/^–?$/, "not checked").replace(/^N/, "n")}`,
-    `   - Owner page: ${x.page ? `${x.page.path}${x.page.status === "published" ? "" : ` (${x.page.status})`}` : "no page answers this"}`,
+    `   - Owner page: ${x.page ? `${x.page.path}${x.page.rival ? " (the comparison page of the competitor it names)" : x.page.status === "published" ? "" : ` (${x.page.status})`}` : "no page answers this"}`,
     ...(x.underWay ? [`   - A fix for it is already on its way: "${x.underWay.title.slice(0, 120)}" (${x.underWay.column}). Read it first and add only what it does not do.`] : []),
   ];
 }
@@ -275,7 +282,7 @@ function briefText({ runDate, brief, max, runs }) {
     ...(brief.leftOut.length ? [`Left out: ${brief.leftOut.length} question${brief.leftOut.length === 1 ? "" : "s"} whose fixes changed nothing in 14 days. The check's comment lists what needs another approach.`, ""] : []),
     ...(brief.held.length ? [`Not asked for yet: ${brief.held.length} question${brief.held.length === 1 ? "" : "s"} whose fix is live and waits for its 14 days of checks.`, ""] : []),
     "Build, for each question:",
-    "1. On its owner page, an answer-first section: the question as the heading, a direct answer of 40 to 60 words, then steps or a short table. Where no page answers it, put the section on the page that fits best, or on a new page in the same pattern.",
+    "1. On its owner page, an answer-first section: the question as the heading, a direct answer of 40 to 60 words, then steps or a short table. Where no page answers it, put the section on the page that fits best, or on a new page in the same pattern. A question, table or section that names a competitor goes on that competitor's comparison page (/<competitor>-alternative/), never on a feature or industry page: the Answer Engine refuses it there.",
     "2. Sourced statements only. Every statement about another vendor has a source and passes the fact check before it is published. No invented prices, customers or features.",
     "3. Each question goes through the Answer Engine with one owner page, proposed for approval, so it has FAQ schema; llms.txt and the page's markdown twin follow.",
     "4. This ticket's target questions are already set. If a question is dropped or added, change them on the ticket, so the next checks report on the right ones.",

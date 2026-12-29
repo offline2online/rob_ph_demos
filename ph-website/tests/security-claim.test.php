@@ -103,7 +103,7 @@ ok( ! preg_match( $vendors, $apr['url'] . $dec['url'] ), 'digital-signage: nor i
 ok( ! preg_match( '/\d|\bfifty\b|cloud platform|of those platforms|hundreds|thousands|percent|every customer|all customers/i', str_replace( 'December 2026', '', $dec['text'] ) ), 'digital-signage: the only count is the platforms invidis reported; none of devices, customers or the companies that joined the defence' );
 ok( ! preg_match( '/self-host|Personalisation Hub|own (AWS|cloud|account)|safer|unhackable|most secure/i', $dec['text'] ), 'digital-signage: December 2026 is not used as proof for self-hosting' );
 $rows = sa_content()[1]['rows'];
-ok( SEC_ROW === $rows[0][0] && SEC_ROW === array_values( array_filter( sa_content(), function ( $s ) { return 'ph-ds-compare' === $s['band']; } ) )[0]['rows'][0][0], 'digital-signage: the row in "What should retailers look for" and in "When is a plain CMS enough"' );
+ok( SEC_ROW === $rows[0][0], 'digital-signage: the row in "What should retailers look for"' );
 
 /* What the Help Centre articles must keep saying for the claims to stand */
 $help = '';
