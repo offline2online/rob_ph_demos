@@ -3714,7 +3714,7 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("projects").set("reworkproj", { name: "Rework Playground" });
     const sb = (cause, minutes) => ({ at: new Date(Date.now() - 86400000).toISOString(), by: "review", line: "x", counted: true, cause, action: "rebuilt", minutes });
     env.store.col("backlogItems").set("rw1", { projectId: "reworkproj", title: "A", desc: "x", status: "backlog", sendBackCount: 1, sendBacks: [sb("docs-wrong", 60)] });
-    env.store.col("backlogItems").set("rw2", { projectId: "reworkproj", title: "B", desc: "x", status: "archived", statusEnteredAt: new Date(Date.now() - 3600000), sendBackCount: 1, sendBacks: [sb("docs-wrong", 30)] });
+    env.store.col("backlogItems").set("rw2", { projectId: "reworkproj", title: "B", desc: "x", status: "archived", sendBackCount: 1, sendBacks: [sb("docs-wrong", 30)] });
     const res = await rpc(tokens.access_token, "tools/call", { name: "get_pipeline_health", arguments: { projectId: "reworkproj" } });
     const week = JSON.parse(res.body.result.content[0].text).reworkLast7Days;
     const docs = week.byCause.find((r) => r.cause === "docs-wrong");
@@ -4111,117 +4111,22 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(second.items.length, 100);
   });
 
-  // Past the read limit (olewoSDZ4uBYe7rJ5YfR): a board of its own, 2,000 tickets, 1,900 of
-  // them archived with ids that sort first, so a limited read by id holds no open one.
-  async function withBigBoard(fn, change = () => {}) {
-    const MEMBER = "bigmember@ph.example", projects = ["bigA", "bigB"], own = [];
-    const kept = env.store.data.get("backlogItems"), board = new Map();
-    const put = (id, d) => board.set(id, { title: id, desc: "about widgets", type: "bug", category: "HQ Admin", boardOwnerEmail: "sam@ph.example", updatedAt: stubTs(1000), ...d });
-    for (let i = 0; i < 1900; i += 1) put(`a${String(i).padStart(4, "0")}`, { projectId: projects[i % 2], status: "archived", ...(i % 100 === 0 ? { boardOwnerEmail: MEMBER } : {}) });
-    const STATUS = ["backlog", "ready-for-testing", "ready-to-publish", "published-live"];
-    // Each status 25 times; the member's by each of the four fields that make a ticket theirs, one by two of them.
-    for (let i = 0; i < 100; i += 1) put(`z${String(i).padStart(4, "0")}`, { projectId: projects[i % 3 ? 0 : 1], status: STATUS[i % 4], ...(i % 4 && i % 4 < 3 ? { deployCommit: "abc" } : {}) });
-    Object.assign(board.get("z0001"), { ownerEmail: MEMBER });
-    Object.assign(board.get("z0002"), { routedApproverEmail: MEMBER });
-    Object.assign(board.get("z0003"), { routedDeployOwnerEmail: MEMBER });
-    Object.assign(board.get("z0004"), { boardOwnerEmail: MEMBER, ownerEmail: MEMBER });
-    change(board, put);
-    for (const [id, d] of board) if ([d.boardOwnerEmail, d.ownerEmail, d.routedApproverEmail, d.routedDeployOwnerEmail].includes(MEMBER)) own.push(id);
-    const countsOf = (ids) => {
-      const out = Object.fromEntries([...projects, "bigEmpty"].map((p) => [p, {}]));
-      for (const id of ids) { const d = board.get(id), c = out[d.projectId], s = d.status || "backlog"; c[s] = (c[s] || 0) + 1; }
-      return out;
-    };
-    for (const p of [...projects, "bigEmpty"]) env.store.col("projects").set(p, { name: p, deployBranch: `deploy/${p}`, memberEmails: p === "bigB" ? ["nobody@ph.example"] : [MEMBER] });
-    env.store.data.set("backlogItems", board);
-    try {
-      const admin = await accessTokenFor("bigadmin@ph.example", "admin"), member = await accessTokenFor(MEMBER, "editor");
-      const call = async (token, name, args = {}) => JSON.parse((await rpc(token, "tools/call", { name, arguments: args })).body.result.content.find((c) => c.text.startsWith("{")).text); // past a board's summary, before a first call's introduction
-      const counts = async (token) => Object.fromEntries((await call(token, "list_projects")).projects.filter((p) => p.id.startsWith("big")).map((p) => [p.id, p.counts]));
-      await fn({ board, own, admin, member, call, counts, countsOf });
-    } finally {
-      env.store.data.set("backlogItems", kept);
-      for (const p of [...projects, "bigEmpty"]) env.store.col("projects").delete(p);
+  await test("reading 1,500 tickets without projectId reports truncated", async () => {
+    const token = await accessTokenFor("pager6@ph.example", "editor");
+    const ids = [];
+    for (let i = 0; i < 1501; i += 1) {
+      const id = `trunc${i}`;
+      ids.push(id);
+      env.store.col("backlogItems").set(id, { projectId: "truncproj", title: "t", desc: "", type: "bug", category: "HQ Admin", status: "backlog", updatedAt: stubTs(i) });
     }
-  }
-
-  await test("2,000 tickets, 1,900 archived with ids first: get_pipeline_health has every open ticket and train, and is not truncated", async () => {
-    await withBigBoard(async ({ board, admin, call }) => {
-      const health = await call(admin, "get_pipeline_health");
-      assert.strictEqual(health.truncated, undefined);
-      const onTrain = (p) => [...board.values()].filter((d) => d.projectId === p && ["ready-for-testing", "ready-to-publish"].includes(d.status)).length;
-      assert.deepStrictEqual(Object.fromEntries(health.trains.map((t) => [t.projectId, t.onTrain])), { bigA: onTrain("bigA"), bigB: onTrain("bigB") });
-      for (const p of ["bigA", "bigB"]) {
-        const alone = await call(admin, "get_pipeline_health", { projectId: p }), of = (h) => h.needsAttention.filter((e) => e.projectId === p).map((e) => e.id).sort();
-        assert.deepStrictEqual([of(health), health.trains.find((t) => t.projectId === p).line], [of(alone), alone.trains[0].line], "the same as asked for alone");
-      }
-      const waiting = [...board].filter(([, d]) => d.status === "ready-for-testing").map(([id]) => id).sort();
-      assert.deepStrictEqual(health.needsAttention.map((e) => e.id).filter((id) => waiting.includes(id)).sort(), waiting, "every ticket waiting for a test");
-      assert.strictEqual((await call(admin, "get_ready_for_testing_board")).count, 25);
-      assert.strictEqual((await call(admin, "get_approved_for_deployment_board")).count, 25);
-    });
-  });
-
-  await test("list_projects past the read limit: exact counts for an admin and for a member, without reading the archive", async () => {
-    await withBigBoard(async ({ board, own, admin, member, counts, countsOf }) => {
-      const before = env.store.reads.get("backlogItems") || 0;
-      assert.deepStrictEqual(await counts(admin), countsOf([...board.keys()]));
-      assert.ok(env.store.reads.get("backlogItems") - before <= 100, "only the open tickets are read");
-      const { bigB, ...theirs } = countsOf(own);
-      assert.ok(bigB.archived === undefined && theirs.bigA.archived === 19, "the fixture holds the member's archived tickets");
-      assert.deepStrictEqual(await counts(member), theirs, "their projects, and their own or routed tickets once each");
-    });
-  });
-
-  await test("list_backlog_items of every project: open tickets complete, an archived search cut short says so first", async () => {
-    await withBigBoard(async ({ own, board, admin, member, call }) => {
-      const open = await call(admin, "list_backlog_items");
-      assert.deepStrictEqual([open.matched, open.truncated, open.archivedHidden], [100, undefined, 1900]);
-      assert.strictEqual((await call(admin, "list_backlog_items", { status: "ready-to-publish" })).matched, 25);
-      assert.strictEqual((await call(admin, "list_backlog_items", { category: "Uncategorised" })).archivedHidden, undefined);
-      const found = await call(admin, "list_backlog_items", { search: "widgets" });
-      assert.deepStrictEqual([Object.keys(found).slice(0, 2), found.truncated, found.matched], [["truncated", "note"], true, 1600], "every open one, and 1,500 archived");
-      assert.match(found.note, /archived results may be incomplete.*Pass projectId.*Open tickets are all here/);
-      const one = await call(admin, "list_backlog_items", { projectId: "bigA", search: "widgets" });
-      assert.deepStrictEqual([one.truncated, one.matched], [undefined, [...board.values()].filter((d) => d.projectId === "bigA").length], "one project is complete");
-      const mine = await call(member, "list_backlog_items", { search: "widgets", limit: 100 });
-      assert.deepStrictEqual([mine.items.map((i) => i.id).sort(), mine.truncated], [own.slice().sort(), undefined], "a member's own are all there");
-      assert.strictEqual((await call(member, "list_backlog_items")).archivedHidden, 19);
-    });
-  });
-
-  await test("past the read limit: a project with no tickets, and tickets with no status, which count as Backlog", async () => {
-    await withBigBoard(async ({ admin, member, call, counts, countsOf, board }) => {
-      assert.deepStrictEqual((await counts(admin)).bigEmpty, {});
-      assert.deepStrictEqual(await counts(admin), countsOf([...board.keys()]), "no status is Backlog");
-      assert.strictEqual((await counts(member)).bigA.backlog, countsOf(["zNone", "z0004"]).bigA.backlog);
-      for (const args of [{}, { projectId: "bigA" }]) {
-        const ids = (await call(admin, "list_backlog_items", { ...args, status: "backlog", limit: 100 })).items.map((i) => i.id);
-        assert.ok(ids.includes("zNone") && ids.includes("zNull"), "listed in Backlog");
-      }
-      assert.ok((await call(admin, "get_pipeline_health")).needsAttention.some((e) => e.id === "zNone"), "blocked, so it needs attention");
-      const empty = await call(admin, "get_pipeline_health", { projectId: "bigEmpty" });
-      assert.deepStrictEqual([empty.trains, empty.needsAttention.filter((e) => e.projectId === "bigEmpty")], [[], []]);
-      const none = await call(admin, "list_backlog_items", { projectId: "bigEmpty" });
-      assert.deepStrictEqual([none.matched, none.truncated, none.archivedHidden], [0, undefined, undefined]);
-    }, (board, put) => {
-      put("zNone", { projectId: "bigA", boardOwnerEmail: "bigmember@ph.example", blocked: { reason: "needs-decision", note: "Which logo", setAt: new Date(Date.now() - 9 * 86400000) } });
-      put("zNull", { projectId: "bigA", status: null });
-    });
-  });
-
-  await test("open tickets past the read limit: every answer says so before anything else", async () => {
-    await withBigBoard(async ({ admin, call }) => {
-      for (const [name, args] of [["get_pipeline_health", {}], ["get_flow_metrics", {}], ["list_backlog_items", {}], ["get_ready_for_testing_board", {}]]) {
-        const out = await call(admin, name, args);
-        assert.deepStrictEqual([Object.keys(out).slice(0, 2), out.truncated], [["truncated", "note"], true], name);
-        assert.match(out.note, /^INCOMPLETE: .*open tickets.*Pass projectId/, name);
-      }
-      const alone = await call(admin, "get_pipeline_health", { projectId: "bigA" });
-      assert.match(alone.note, /in this project/);
-      assert.ok(!/Pass projectId/.test(alone.note));
-      assert.strictEqual((await call(admin, "get_approved_for_deployment_board")).truncated, undefined, "that column is all there");
-    }, (board, put) => { for (let i = 0; i < 1500; i += 1) put(`m${i}`, { projectId: "bigA", status: "ready-for-testing" }); });
+    try {
+      const r = await listItems(token, {});
+      assert.strictEqual(r.truncated, true);
+      const scoped = await listItems(token, { projectId: "pgproj" });
+      assert.strictEqual(scoped.truncated, undefined);
+    } finally {
+      ids.forEach((id) => env.store.col("backlogItems").delete(id));
+    }
   });
 
   await test("rotates the refresh token and kills the old one", async () => {

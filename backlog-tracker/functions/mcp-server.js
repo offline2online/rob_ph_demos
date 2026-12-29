@@ -1111,90 +1111,25 @@ const STATUS_LABELS = {
 };
 const TITLE_MAX = 70;
 const MAX_READ_DOCS = 1500;
-const OFF_ARCHIVE_STATUSES = STATUSES.filter((s) => s !== "archived");
-
-// ── Reading tickets (olewoSDZ4uBYe7rJ5YfR) ───────────────────────────────
-// Most tickets are archived, so a limited read of the whole collection returns
-// mostly those and drops open ones at random. Read the open and the archived
-// tickets apart, through these; never `backlogItems` as a whole with a limit.
-// Equality and `in` filters only: they need no composite index.
-const inProject = (q, projectId) => (projectId ? q.where("projectId", "==", projectId) : q);
-const countOf = async (q) => (await q.count().get()).data().count;
-const rowsOf = (snaps) => {
-  const rows = new Map();
-  for (const snap of snaps) snap.forEach((doc) => rows.set(doc.id, { id: doc.id, d: doc.data() || {} }));
-  return [...rows.values()];
-};
-
-// Tickets whose status is missing or not one we know: no status filter finds
-// them, and they count as open. Two counts say whether there are any; only then
-// are the statuses (nothing else) of the scope read to find them.
-async function ticketsWithoutStatus(projectId) {
-  const all = inProject(db().collection("backlogItems"), projectId);
-  const [total, known] = await Promise.all([countOf(all), countOf(all.where("status", "in", STATUSES))]);
-  if (total === known) return [];
-  const ids = rowsOf([await all.select("status").get()]).filter((r) => !STATUSES.includes(r.d.status)).map((r) => r.id);
-  return (await getAllData("backlogItems", ids)).map((d, n) => ({ id: ids[n], d })).filter((r) => r.d);
-}
-
-// Every ticket off the archive, whoever asks: the caller filters by who may see
-// it. `fields` masks the read; `limit: null` reads them all (masked reads only).
-async function readOpenTickets(projectId, { fields = null, limit = MAX_READ_DOCS } = {}) {
-  let q = inProject(db().collection("backlogItems"), projectId).where("status", "in", OFF_ARCHIVE_STATUSES);
-  if (fields) q = q.select(...fields);
-  if (limit) q = q.limit(limit);
-  const [snap, strays] = await Promise.all([q.get(), ticketsWithoutStatus(projectId)]);
-  const rows = new Map(rowsOf([snap]).concat(strays).map((r) => [r.id, r]));
-  return { rows: [...rows.values()], truncated: !!limit && snap.size >= limit };
-}
-
-// The queries that together hold every ticket this caller may see: one for who
-// sees them all, else one per field that makes a ticket theirs (canSeeTicket).
-function visibleTicketQueries(session) {
-  const tickets = db().collection("backlogItems");
-  if (membership.seesAll(session)) return [tickets];
-  const email = membership.normEmail(session && session.email);
-  return email ? ["boardOwnerEmail", "ownerEmail", "routedApproverEmail", "routedDeployOwnerEmail"].map((f) => tickets.where(f, "==", email)) : [];
-}
-
-// The archived tickets this caller may see, up to the limit for each query.
-async function readArchivedTickets(session, projectId) {
-  const snaps = await Promise.all(visibleTicketQueries(session).map((q) => inProject(q, projectId).where("status", "==", "archived").limit(MAX_READ_DOCS).get()));
-  return { rows: rowsOf(snaps), truncated: snaps.some((snap) => snap.size >= MAX_READ_DOCS) };
-}
-
-// How many archived tickets an unsearched list left out, counted without reading
-// them whole: a list's own type and category filters apply.
-async function countArchived(session, { projectId, type, category }) {
-  const matching = (q) => { const x = inProject(q, projectId).where("status", "==", "archived"); return type ? x.where("type", "==", type) : x; };
-  const queries = visibleTicketQueries(session).map(matching);
-  if (membership.seesAll(session) && category !== "Uncategorised") return countOf(category ? queries[0].where("category", "==", category) : queries[0]);
-  // A ticket can be in two of a member's queries, and Uncategorised can be a missing field: two fields, then count.
-  const rows = rowsOf(await Promise.all(queries.map((q) => q.select("category").get())));
-  return rows.filter((r) => !category || (r.d.category || "Uncategorised") === category).length;
-}
-
-// What an answer says, before anything else, when its open tickets are not all there.
-const openCutNote = (projectId) => `INCOMPLETE: the board has more than ${MAX_READ_DOCS} open tickets${projectId ? " in this project" : ""} and only ${MAX_READ_DOCS} were read, so some are missing here.${projectId ? "" : " Pass projectId to narrow the read."}`;
-
 const FLOW_WEEKS_MAX = 12;
 // The tickets this caller may see that count in the last `weeks` of flow, as on the
 // board's Flow page: those that changed column in that time, archived ones included (every
 // send-back, arrival and deploy is one), and those still in the pipeline, which can be
 // held, queued or building for days in the same column.
-// `open`: readOpenTickets' answer, when the caller has it already.
-async function flowTickets(session, { projectId, weeks, open = null }) {
-  const [moved, live] = await Promise.all([
-    db().collection("backlogItems").where("statusEnteredAt", ">", new Date(Date.now() - weeks * flowMetrics.WEEK_MS)).orderBy("statusEnteredAt", "desc").limit(MAX_READ_DOCS).get(),
-    open || readOpenTickets(projectId),
-  ]);
-  const inPipeline = live.rows.filter((r) => flowMetrics.OPEN_STATUSES.includes(r.d.status || "backlog"));
+async function flowTickets(session, { projectId, weeks }) {
+  const tickets = db().collection("backlogItems");
+  const reads = await Promise.all([
+    tickets.where("statusEnteredAt", ">", new Date(Date.now() - weeks * flowMetrics.WEEK_MS)).orderBy("statusEnteredAt", "desc"),
+    tickets.where("status", "in", flowMetrics.OPEN_STATUSES),
+  ].map((q) => q.limit(MAX_READ_DOCS).get()));
+  const email = session && session.email, seeAll = membership.seesAll(session);
   const items = new Map();
-  for (const { id, d } of [...rowsOf([moved]), ...inPipeline]) {
-    if (projectId && d.projectId !== projectId) continue;
-    if (membership.canSeeTicket(d, session)) items.set(id, { id, ...d });
-  }
-  return { items: [...items.values()], truncated: moved.size >= MAX_READ_DOCS, openTruncated: live.truncated };
+  for (const snap of reads) snap.forEach((doc) => {
+    const d = doc.data() || {};
+    if (projectId && d.projectId !== projectId) return;
+    if (seeAll || membership.ownsTicket(d, email) || membership.routedTo(d, email)) items.set(doc.id, { id: doc.id, ...d });
+  });
+  return { items: [...items.values()], truncated: reads.some((snap) => snap.size >= MAX_READ_DOCS) };
 }
 
 // ── FAQ / Help Center write limits ───────────────────────────────────────
@@ -1353,7 +1288,7 @@ function skillReviewStatus(skillData, mergeDates) {
 // read every time skills are listed, so an N-skill list must stay one
 // query, not N.
 async function loadPublishedMergeDates() {
-  const snap = await db().collection("backlogItems").where("status", "==", "published-live").select("mergedAt").get(); // one field each, so no limit
+  const snap = await db().collection("backlogItems").where("status", "==", "published-live").select("mergedAt").limit(MAX_READ_DOCS).get();
   const dates = [];
   snap.forEach((doc) => {
     const mergedAt = doc.data().mergedAt;
@@ -2951,25 +2886,16 @@ const TOOLS = [
       if (!seeAll) for (const [id, p] of [...projects]) if (!membership.isProjectMember(p, session && session.email)) projects.delete(id);
       const programs = new Map();
       (await db().collection("programs").get()).forEach((d) => programs.set(d.id, (d.data() || {}).name || ""));
-      // Exact, and cheap: a full read here was ~100 MB (2 Nov 2026), and one cut at a
-      // limit counted only some. Who sees every ticket: two fields of the open ones, and
-      // the archived ones counted, not read. Anyone else: two fields of their own.
       const counts = new Map();
-      const add = (projectId, status, n = 1) => {
-        if (!n) return;
-        const byStatus = counts.get(projectId) || {};
-        byStatus[status] = (byStatus[status] || 0) + n;
-        counts.set(projectId, byStatus);
-      };
-      const rows = seeAll
-        ? (await readOpenTickets(null, { fields: ["projectId", "status"], limit: null })).rows
-        : rowsOf(await Promise.all(visibleTicketQueries(session).map((q) => q.select("projectId", "status").get())));
-      for (const { d } of rows) add(d.projectId, d.status || "backlog");
-      if (seeAll) {
-        const listed = [...projects].filter(([, p]) => p.archived !== true || (args && args.includeArchived)).map(([id]) => id);
-        const archived = await Promise.all(listed.map((id) => countOf(inProject(db().collection("backlogItems"), id).where("status", "==", "archived"))));
-        listed.forEach((id, n) => add(id, "archived", archived[n]));
-      }
+      // Two fields, not whole tickets: a full read here was ~100 MB (2 Nov 2026).
+      const itemsSnap = await db().collection("backlogItems").select("projectId", "status", "boardOwnerEmail", "ownerEmail").limit(MAX_READ_DOCS).get();
+      itemsSnap.forEach((doc) => {
+        const d = doc.data() || {};
+        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
+        const byStatus = counts.get(d.projectId) || {};
+        byStatus[d.status || "backlog"] = (byStatus[d.status || "backlog"] || 0) + 1;
+        counts.set(d.projectId, byStatus);
+      });
       // Release groups (functions/release-groups.js): projects that ship in one
       // deployable share one train. deployBranch is the train's (the group's).
       const groups = [];
@@ -3019,7 +2945,7 @@ const TOOLS = [
   },
   {
     name: "list_backlog_items",
-    description: "List tickets, newest-updated first (then by id), " + LIST_PAGE_MAX + " per page at most. Page through every match by passing the response's nextCursor back as cursor until it is null; a ticket updated during the walk can move. Filter by project, pipeline column, type, area or free text. A search also covers archived tickets (includeArchived) and, with searchIn [\"notes\"], comments — each hit then carries matchedIn and snippet. Returns summaries — call get_backlog_item for the full description, comments and lastFailureReason. Open tickets are always all read; truncated is true, with a note, when an archived search was cut short: pass projectId. With projectId and no search, scheduledTasks lists that project's Scheduled panel: what starts by itself, when next (Sydney time) and how the last run went.",
+    description: "List tickets, newest-updated first (then by id), " + LIST_PAGE_MAX + " per page at most. Page through every match by passing the response's nextCursor back as cursor until it is null; a ticket updated during the walk can move. Filter by project, pipeline column, type, area or free text. A search also covers archived tickets (includeArchived) and, with searchIn [\"notes\"], comments — each hit then carries matchedIn and snippet. Returns summaries — call get_backlog_item for the full description, comments and lastFailureReason. If truncated is true, pass projectId. With projectId and no search, scheduledTasks lists that project's Scheduled panel: what starts by itself, when next (Sydney time) and how the last run went.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -3056,22 +2982,20 @@ const TOOLS = [
       const needle = String(a.search || "").trim().toLowerCase();
       const includeArchived = a.status ? true : (typeof a.includeArchived === "boolean" ? a.includeArchived : !!needle);
       const projects = await loadProjectsById();
-      // The open tickets are always all read. The archived ones only when asked for, or
-      // for one project; of every project's, only as many as the limit.
-      const wantsArchived = a.status ? a.status === "archived" : includeArchived;
-      const [open, archive] = await Promise.all([
-        readOpenTickets(a.projectId),
-        wantsArchived || a.projectId ? readArchivedTickets(session, a.projectId) : { rows: null, truncated: false },
-      ]);
+      let q = db().collection("backlogItems");
+      if (a.projectId) q = q.where("projectId", "==", a.projectId);
+      const snap = await q.limit(MAX_READ_DOCS).get();
+      let read = 0;
       let archivedHidden = 0;
       const rows = [];
       const readById = new Map();
       // A non-admin's list is their own tickets only (project membership).
       const seeAll = membership.seesAll(session);
-      // By id: a ticket archived between the two reads is in both.
-      new Map(open.rows.concat(archive.rows || []).map((r) => [r.id, r])).forEach(({ d }, id) => {
-        if (!membership.canSeeTicket(d, session)) return;
-        readById.set(id, d);
+      snap.forEach((doc) => {
+        read += 1;
+        const d = doc.data() || {};
+        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
+        readById.set(doc.id, d);
         const status = d.status || "backlog";
         if (a.status && status !== a.status) return;
         if (a.type && d.type !== a.type) return;
@@ -3084,7 +3008,7 @@ const TOOLS = [
         // Archived tickets are off the board; an unfiltered list leaves them
         // out, a search reaches them.
         if (!a.status && status === "archived" && !includeArchived) { archivedHidden += 1; return; }
-        rows.push({ id, d, hit, key: tsToMillis(d.updatedAt) || tsToMillis(d.createdAt) });
+        rows.push({ id: doc.id, d, hit, key: tsToMillis(d.updatedAt) || tsToMillis(d.createdAt) });
       });
       rows.sort((x, y) => (y.key - x.key) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
       const limit = Math.min(Math.max(parseInt(a.limit, 10) || 25, 1), LIST_PAGE_MAX);
@@ -3095,20 +3019,13 @@ const TOOLS = [
       }
       const page = rows.slice(from, from + limit);
       const last = page[page.length - 1];
+      const stateItems = new Map([...readById].map(([id, d]) => [id, { id, ...d }]));
       const depRefs = new Map();
       for (const r of page) {
         const depIds = Array.isArray(r.d.dependsOnItemIds) ? r.d.dependsOnItemIds : [];
         if (depIds.length) depRefs.set(r.id, await dependencyRefsFor(depIds, readById));
       }
-      // After the dependencies: an archived one, read just now, is not one still to land.
-      const stateItems = new Map([...readById].filter(([, d]) => d).map(([id, d]) => [id, { id, ...d }]));
-      if ((!archive.rows || archive.truncated) && !a.status && !includeArchived && !needle) archivedHidden = await countArchived(session, a);
-      const notes = [
-        open.truncated ? openCutNote(a.projectId) : "",
-        wantsArchived && archive.truncated ? `Only ${MAX_READ_DOCS} archived tickets were read, so archived results may be incomplete.${a.projectId ? "" : " Pass projectId to narrow the read."}${open.truncated ? "" : " Open tickets are all here."}` : "",
-      ].filter(Boolean);
       const out = {
-        ...(notes.length ? { truncated: true, note: notes.join(" ") } : {}),
         matched: rows.length,
         returned: page.length,
         nextCursor: from + limit < rows.length && last ? encodeListCursor(last.key, last.id) : null,
@@ -3123,6 +3040,10 @@ const TOOLS = [
       if (archivedHidden) out.archivedHidden = archivedHidden;
       if (a.projectId && !a.cursor && !needle && (seeAll || membership.isProjectMember(projects.get(a.projectId), session && session.email))) {
         out.scheduledTasks = await scheduledTasksOut(a.projectId, [...stateItems.values()]);
+      }
+      if (read >= MAX_READ_DOCS) {
+        out.truncated = true;
+        out.note = `Only the first ${MAX_READ_DOCS} tickets were read, so results may be incomplete. Pass projectId to narrow the read.`;
       }
       return textResult(out);
     },
@@ -3141,13 +3062,24 @@ const TOOLS = [
       if (a.projectId !== undefined && typeof a.projectId !== "string") return toolError("projectId must be a string.");
       const now = Date.now();
       const projects = await loadProjectsById();
+      let q = db().collection("backlogItems");
+      if (a.projectId) q = q.where("projectId", "==", a.projectId);
+      const snap = await q.limit(MAX_READ_DOCS).get();
+      const items = [];
+      // The week's flow and rework are of the tickets that changed column this week or are
+      // still in the pipeline, read apart: past the read limit above, they were counted from only some of them.
+      const week = new Map((await flowTickets(session, { projectId: a.projectId, weeks: 1 })).items.map((i) => [i.id, i]));
+      let read = 0;
       const seeAll = membership.seesAll(session);
-      // The week's flow and rework are of the tickets that changed column this week, archived
-      // ones included, or are still in the pipeline: their own read.
-      const open = await readOpenTickets(a.projectId);
-      const flow = await flowTickets(session, { projectId: a.projectId, weeks: 1, open });
-      const items = open.rows.filter((r) => membership.canSeeTicket(r.d, session)).map((r) => ({ id: r.id, ...r.d, status: r.d.status || "backlog" })); // no status is Backlog
-      const week = new Map([...flow.items, ...items].map((i) => [i.id, i]));
+      snap.forEach((doc) => {
+        read += 1;
+        const d = doc.data() || {};
+        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
+        // Before the archived ones are left out: a ticket reworked this week may have shipped since.
+        week.set(doc.id, { id: doc.id, ...d });
+        if ((d.status || "backlog") === "archived") return;
+        items.push({ id: doc.id, ...d });
+      });
       const projectList = [...projects.values()].filter((p) => (!a.projectId || p.id === a.projectId) && (seeAll || membership.isProjectMember(p, session && session.email)));
       const itemsById = Object.fromEntries(items.map((i) => [i.id, i]));
       const hours = (ms) => Math.round((ms / 3600000) * 10) / 10;
@@ -3175,7 +3107,8 @@ const TOOLS = [
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,
         waitingOn: e.waitingOn, since: e.since, ageHours: hours(e.ageMs), overdue: e.warn, nextAction: e.action,
       }));
-      const out = { ...(open.truncated ? { truncated: true, note: openCutNote(a.projectId) } : {}), generatedAt: new Date(now).toISOString(), trains, needsAttention, reworkLast7Days: rework.weeklyRework([...week.values()].map((d) => testRounds.loopState(d).sendBacks), now), flowLast7Days: flowMetrics.flowSummary(flowMetrics.flowReport([...week.values()], { now, weeks: 1 })), thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
+      const out = { generatedAt: new Date(now).toISOString(), trains, needsAttention, reworkLast7Days: rework.weeklyRework([...week.values()].map((d) => testRounds.loopState(d).sendBacks), now), flowLast7Days: flowMetrics.flowSummary(flowMetrics.flowReport([...week.values()], { now, weeks: 1 })), thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
+      if (read >= MAX_READ_DOCS) { out.truncated = true; out.note = `Only the first ${MAX_READ_DOCS} tickets were read. Pass projectId to narrow the read.`; }
       return textResult(out);
     },
   },
@@ -3220,10 +3153,10 @@ const TOOLS = [
         const project = (await loadProjectsById()).get(a.projectId);
         if (!project || !membership.canSeeProject(project, session)) return toolError(`No project with id ${a.projectId}. Call list_projects first.`);
       }
-      const { items, truncated, openTruncated } = await flowTickets(session, { projectId: a.projectId, weeks });
-      const notes = [openTruncated ? openCutNote(a.projectId) : "", truncated ? `Only ${MAX_READ_DOCS} tickets were read, those that moved last first, so the oldest weeks may be incomplete.` : ""].filter(Boolean);
-      const cut = notes.length ? { truncated: true, note: notes.join(" ") } : {};
-      return textResult({ ...cut, ...flowMetrics.reportOut(flowMetrics.flowReport(items, { weeks })) });
+      const { items, truncated } = await flowTickets(session, { projectId: a.projectId, weeks });
+      const out = flowMetrics.reportOut(flowMetrics.flowReport(items, { weeks }));
+      if (truncated) { out.truncated = true; out.note = `Only ${MAX_READ_DOCS} tickets were read, those that moved last first, so the oldest weeks may be incomplete.`; }
+      return textResult(out);
     },
   },
   {
@@ -3916,10 +3849,9 @@ const TOOLS = [
       const running = cards.filter((c) => c.trainTest && (c.trainTest.state === "running" || c.trainTest.state === "starting")).length;
       const looping = cards.filter((c) => c.inTestingLoop).length;
       const counts = [looping ? `${looping} in a testing loop (round ${testRounds.LOOP_ROUND} or later, listed first)` : "", rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
-      const cut = snap.size >= MAX_READ_DOCS ? openCutNote(a.projectId) : "";
-      const payload = { ...(cut ? { truncated: true, note: cut } : {}), kind: "ready-for-testing", projectId: a.projectId || null, projectLabel, count: cards.length, items: cards };
+      const payload = { kind: "ready-for-testing", projectId: a.projectId || null, projectLabel, count: cards.length, items: cards };
       return boardToolResult(
-        `${cut ? `${cut} ` : ""}${headline}: ${cards.length} ticket(s) waiting on review${counts ? `; ${counts}` : ""}. Read-only — this view can't change status.`,
+        `${headline}: ${cards.length} ticket(s) waiting on review${counts ? `; ${counts}` : ""}. Read-only — this view can't change status.`,
         payload,
       );
     },
@@ -3945,12 +3877,10 @@ const TOOLS = [
       const guard = a.projectId ? await deployGuardForProject(String(a.projectId)) : null;
       const scopeIds = a.projectId ? (guard && guard.releaseGroup ? guard.releaseGroup.projectIds : [String(a.projectId)]) : [null];
       const rows = [];
-      let cut = "";
       for (const pid of scopeIds) {
         let q = db().collection("backlogItems").where("status", "==", "ready-to-publish");
         if (pid) q = q.where("projectId", "==", pid);
         const snap = await q.limit(MAX_READ_DOCS).get();
-        if (snap.size >= MAX_READ_DOCS) cut = openCutNote(pid);
         snap.forEach((doc) => {
           const d = doc.data() || {};
           if ((d.status || "backlog") !== "ready-to-publish") return;
@@ -3995,14 +3925,13 @@ const TOOLS = [
       const running = cards.filter((c) => c.trainTest && (c.trainTest.state === "running" || c.trainTest.state === "starting")).length;
       const counts = [rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
       const payload = {
-        ...(cut ? { truncated: true, note: cut } : {}),
         kind: "approved-for-deployment", projectId: a.projectId || null, projectLabel, count: cards.length,
         readyToDeploy: guard ? guard.ok || guard.inFlight === true : null, readyLine, items: cards,
         releaseGroup: guard ? (guard.releaseGroup || null) : null,
         blockedBy: guard ? (guard.blockedBy || []) : [],
       };
       return boardToolResult(
-        `${cut ? `${cut} ` : ""}${headline}: ${cards.length} ticket(s) waiting to ship${counts ? `; ${counts}` : ""}.${readyLine ? ` ${readyLine}` : ""}`,
+        `${headline}: ${cards.length} ticket(s) waiting to ship${counts ? `; ${counts}` : ""}.${readyLine ? ` ${readyLine}` : ""}`,
         payload,
       );
     },
