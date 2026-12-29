@@ -646,9 +646,7 @@ What the train changes:
   parent that already passed it and already contains main. **Each card shows its own run** (19 Oct
   2026): `trainTest` on the card (starting / running / passed / failed /
   not-run) renders as a chip, `recordCardTrainTests` keeps it current each
-  sweep (from the one run that speaks for the commit, `decidingRun`: a pass
-  counts even when a later run of the same commit was cancelled, 30 Dec 2026;
-  REQUIREMENTS.md → "One run speaks for a commit"), and approving a ticket that isn't green opens an "Approve before
+  sweep, and approving a ticket that isn't green opens an "Approve before
   tests pass?" dialog first; the approving batch also records
   `approvedByEmail` / `approvedAt`, shown as "Approved by <email>". An
   approved ticket that goes red is still not sent back automatically.

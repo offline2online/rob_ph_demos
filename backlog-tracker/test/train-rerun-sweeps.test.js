@@ -101,9 +101,6 @@ function runs(...rs) {
   setState({ list: { [WF]: rs.map((r) => ({ ...r, databaseId: r.id })) }, bySha: { [WF]: bySha } });
 }
 
-// A failure whose automatic re-run was cancelled (withEarlierAttempts' shape).
-const unconfirmed = (id, headSha, cancelledAttempt) => ({ ...mkRun(id, headSha, 1, "completed", "failure"), cancelledAttempt });
-
 let failed = 0;
 async function test(name, fn) {
   try { await fn(); console.log(`ok - ${name}`); } catch (err) { failed++; console.error(`not ok - ${name}\n${err.stack}`); }
@@ -215,23 +212,6 @@ const flakyNotes = (id) => noteTexts(id).filter((t) => t.startsWith("Passed on r
     await sweep();
     assert.deepStrictEqual(reruns(), ["700"]);
     assert.strictEqual(rerunNotes("c1").length, 0);
-  });
-
-  await test("a failure whose automatic re-run was cancelled is re-run again, not waited on for ever, and stands at the limit", async () => {
-    const c = (keys) => reset([{ id: "c1", status: "ready-for-testing", deployCommit: A, deployCommits: [A], trainTestReruns: keys }],
-      { head: A, commits: [{ sha: A, message: "Backlog item: c1" }] });
-    c([`${WF}@${A}:rerun:801`]);
-    runs(unconfirmed(801, A, 2));
-    await sweep();
-    assert.deepStrictEqual(reruns(), ["801"]);
-    assert.ok(card("c1").trainTestReruns.includes(`${WF}@${A}:rerun:801:2`), JSON.stringify(card("c1").trainTestReruns));
-    await sweep();
-    assert.deepStrictEqual(reruns(), ["801"], "GitHub still shows attempt 2: wait");
-    assert.strictEqual(card("c1").status, "ready-for-testing");
-    c([`${WF}@${A}:rerun:802`, `${WF}@${A}:rerun:802:2`, `${WF}@${A}:rerun:802:3`]);
-    runs(unconfirmed(802, A, 4));
-    await sweep();
-    assert.deepStrictEqual(reruns(), [], "three re-runs were cancelled: the failure stands");
   });
 
   fs.rmSync(dir, { recursive: true, force: true });
