@@ -46,7 +46,7 @@ import { initNavShell } from "./nav-shell.js";
 import { laterPagesOf, docReaderInfo, isSyncedDoc, syncedSourceLine } from "./documentation-core.js";
 import { initAidanChat } from "./aidan-chat.js";
 import { ROUTINE_SETUP_HASH, ticketOwner, ownerFireBlock, deployOwnerBlock, groomOwnerBlock } from "./owner-fire.js";
-import { SCHEDULE_TZ_LABEL, toMs as scheduleMs, toSydneyInputValue, validateNewSchedule, formatSydney, scheduleOwnerOk, scheduleChipText, scheduleWaiting } from "./schedule-time.js";
+import { SCHEDULE_TZ_LABEL, toMs as scheduleMs, toSydneyInputValue, validateNewSchedule, formatSydney, scheduleOwnerOk, scheduleChipText, scheduleWaiting, autoBuildOn, builtInRun, awaitsReadyForDev, heldAnswer, heldAnswerText, seriesOf } from "./schedule-time.js";
 import { createSchedulePanel, scheduledButtonHTML, scheduledHash, scheduledRoute } from "./schedule-panel.js";
 import { renderMarkdown } from "./docs-markdown.js";
 import { previewLinksHTML } from "./preview-links.js";
@@ -318,6 +318,7 @@ function closeDialogWith(result) {
 // Low-level opener all four wrappers below funnel through.
 // fields: [{ id, label, value, multiline, rows, placeholder, type, options }]
 // type: "checkbox" is a tick with its label beside it; it resolves to true or false.
+// type: "switch" is the same as an on/off switch, with an optional `hint` line under it.
 // type: "select" renders a <select> from `options` (array of plain strings,
 // or {value,label} pairs) instead of an input/textarea — added for the
 // structured Failed testing / Eject from train reason (see failTesting).
@@ -332,7 +333,9 @@ function openDialog({ title, message, fields, okLabel, cancelLabel, danger, show
     dialogMessageEl.textContent = message || "";
     dialogMessageEl.hidden = !message;
     dialogFieldsEl.innerHTML = (fields || []).map((f, i) => f.type === "checkbox" ? `
-      <label class="dialog-check"><input id="dialog-field-${i}" class="dialog-field-input" type="checkbox"><span>${escapeHTML(f.label || "")}</span></label>` : `
+      <label class="dialog-check"><input id="dialog-field-${i}" class="dialog-field-input" type="checkbox"><span>${escapeHTML(f.label || "")}</span></label>` : f.type === "switch" ? `
+      <div class="switch-field"><div class="switch-row"><label for="dialog-field-${i}">${escapeHTML(f.label || "")}</label><input id="dialog-field-${i}" class="dialog-field-input" type="checkbox" role="switch"${f.hint ? ` aria-describedby="dialog-hint-${i}"` : ""}></div>
+        ${f.hint ? `<p class="field-hint" id="dialog-hint-${i}">${escapeHTML(f.hint)}</p>` : ""}</div>` : `
       <div>
         ${f.label ? `<label class="dialog-field-label" for="dialog-field-${i}">${escapeHTML(f.label)}</label>` : ""}
         ${f.type === "select"
@@ -347,7 +350,7 @@ function openDialog({ title, message, fields, okLabel, cancelLabel, danger, show
       </div>`).join("");
     (fields || []).forEach((f, i) => {
       const el = document.getElementById(`dialog-field-${i}`);
-      if (f.type === "checkbox") el.checked = f.value === true;
+      if (el.type === "checkbox") el.checked = f.value === true;
       else el.value = f.value || (f.type === "select" && f.options && f.options.length ? (typeof f.options[0] === "string" ? f.options[0] : f.options[0].value) : "");
       el.dataset.fieldId = f.id;
     });
@@ -1361,7 +1364,7 @@ function cardHTML(item) {
   // Scheduled build (k7mrKaRaW5T22u1jhZoG): "Starts Tue 22 Dec 2026, 9:00 am AEDT".
   const scheduleText = isBacklog ? scheduleChipText(item) : "";
   const scheduleBadge = scheduleText
-    ? `<span class="review-flag schedule-badge" title="${escapeHTML(`The build starts by itself at or shortly after this time (${SCHEDULE_TZ_LABEL}), as if Ready for Dev were clicked then${item.scheduledBuildBy ? `. Scheduled by ${item.scheduledBuildBy}` : ""}. Change or clear it in Edit item.`)}"><span class="material-symbols-outlined">schedule</span>${escapeHTML(scheduleText)}</span>`
+    ? `<span class="review-flag schedule-badge" title="${escapeHTML(`${autoBuildOn(item) ? `The build starts by itself at or shortly after this time (${SCHEDULE_TZ_LABEL}), as if Ready for Dev were clicked then` : `At this time (${SCHEDULE_TZ_LABEL}) it waits in Backlog for Ready for Dev`}${item.scheduledBuildBy ? `. Scheduled by ${item.scheduledBuildBy}` : ""}. Change or clear it in Edit item.`)}"><span class="material-symbols-outlined">schedule</span>${escapeHTML(scheduleText)}</span>`
     : "";
   // Started by its schedule, or a run of a recurring task: the clock opens it.
   const startedOnSchedule = (item.scheduledRun && item.scheduledRun.state === "started") || item.scheduleSeriesId
@@ -1657,6 +1660,24 @@ function testingLoopChipHTML(pid) {
   return `<button type="button" class="loop-filter-btn${on ? " loop-filter-on" : ""}" data-project-id="${escapeHTML(pid)}" aria-pressed="${on}" title="${on ? "Show every ticket in Ready for Testing" : `Show only the tickets in round ${LOOP_ROUND} or later`}"><span class="material-symbols-outlined" aria-hidden="true">replay</span>${n} in a testing loop${on ? " · show all" : ""}</button>`;
 }
 
+// Saves a ticket's cleared flag (`fields`), with what holds the build a person has just asked for when the
+// release is closing: the automation starts it as soon as that train has merged (sweepDeferredBuilds).
+// → why it is held ("held", "timed" or "owner": schedule-time.js → heldAnswer), or null when it is not.
+async function saveAnswered(item, fields, locked) {
+  const ref = (id) => doc(db, "backlogItems", id);
+  const stamp = { updatedAt: serverTimestamp() };
+  if (!locked) { await updateDoc(ref(item.id), { ...fields, ...stamp }); return null; }
+  // Whether they have a Routine of their own decides if they can start their agent ticket: ask before reading it.
+  if (awaitsReadyForDev(item) && ticketOwner(item) && myRoutineBinding === null) await loadMyRoutineBindingState();
+  const held = heldAnswer(item, allItems, (i) => !!ownerFireBlock(i, viewerFireState()));
+  const marks = new Map(held.writes.map((w) => [w.id, w.fields]));
+  const batch = writeBatch(db);
+  batch.update(ref(item.id), { ...fields, ...(marks.get(item.id) || {}), ...stamp });
+  for (const [id, mark] of marks) if (id !== item.id) batch.update(ref(id), { ...mark, ...stamp });
+  await batch.commit();
+  return held.why;
+}
+
 async function clearBlocked(id) {
   // blockedClearedAt: the automation's unbuilt-report sweep must not raise
   // the flag again on a card a person has just cleared.
@@ -1668,7 +1689,9 @@ async function clearBlocked(id) {
   const pid = item ? item.projectId || GENERAL_PROJECT_ID : null;
   const project = loopCap ? projects.find((p) => p.id === pid) : null;
   const locked = loopCap && isTrainLocked(project);
-  await updateDoc(doc(db, "backlogItems", id), { blocked: null, blockedClearedAt: serverTimestamp(), ...(locked ? { buildAfterTrain: true } : {}), updatedAt: serverTimestamp() });
+  const cleared = { blocked: null, blockedClearedAt: serverTimestamp() };
+  if (locked) await saveAnswered(item, cleared, true);
+  else await updateDoc(doc(db, "backlogItems", id), { ...cleared, updatedAt: serverTimestamp() });
   if (loopCap && project && !locked) {
     notifyOptimisticClicks[pid] = Date.now();
     render();
@@ -5177,6 +5200,12 @@ async function updateItemDetails(id, changed) {
     patch.schedulePaused = false;
     patch.scheduledBuildBy = changed.scheduledBuildAt ? ((auth.currentUser && auth.currentUser.email) || "").toLowerCase() || null : null;
   }
+  // Auto-build when the time comes: part of the schedule, so it goes when that does (null),
+  // and changing it alone is a change of the schedule by this person too.
+  if ("autoBuild" in changed) {
+    patch.autoBuild = changed.autoBuild;
+    if (!("scheduledBuildAt" in changed)) patch.scheduledBuildBy = ((auth.currentUser && auth.currentUser.email) || "").toLowerCase() || null;
+  }
   if (!Object.keys(patch).length) return;
   patch.updatedAt = serverTimestamp();
   await updateDoc(doc(db, "backlogItems", id), patch);
@@ -6694,6 +6723,10 @@ async function targetIdsProblem(ids, had) {
 const eiScheduleInput = document.getElementById("ei-schedule-input");
 const eiScheduleClear = document.getElementById("ei-schedule-clear");
 const eiScheduleHint = document.getElementById("ei-schedule-hint");
+const eiAutoBuildRow = document.getElementById("ei-auto-build-row");
+const eiAutoBuild = document.getElementById("ei-auto-build");
+// The switch belongs to a start time: off until there is one, and hidden on a run of the board's own tasks.
+function syncEiAutoBuild() { eiAutoBuild.disabled = eiScheduleInput.disabled || !eiScheduleInput.value; }
 function setEiSchedule(item) {
   const ms = scheduleMs(item.scheduledBuildAt);
   const value = Number.isFinite(ms) ? toSydneyInputValue(ms) : "";
@@ -6703,19 +6736,25 @@ function setEiSchedule(item) {
   const can = (item.status || "backlog") === "backlog" && scheduleOwnerOk(item, me);
   eiScheduleInput.disabled = !can;
   eiScheduleClear.disabled = !can || !value;
+  // On for a ticket with no schedule yet, whatever an earlier one was.
+  eiAutoBuild.checked = !value || autoBuildOn(item);
+  eiLoadedSnapshot.autoBuild = eiAutoBuild.checked;
+  eiAutoBuildRow.hidden = builtInRun(item);
+  syncEiAutoBuild();
   eiScheduleHint.textContent = (item.status || "backlog") !== "backlog"
     ? "Only a Backlog ticket can be scheduled."
     : !can
       ? `Only ${ticketOwner(item)} can schedule this agent ticket, as only they can start it.`
       : Number.isFinite(ms)
-        ? `${item.schedulePaused === true ? "Paused: saving a new time resumes it. It was set for" : "Starts at or shortly after"} ${formatSydney(ms)}${item.scheduledBuildBy ? ` (set by ${item.scheduledBuildBy})` : ""}.`
+        ? `${item.schedulePaused === true ? "Paused: saving a new time resumes it. It was set for" : autoBuildOn(item) ? "Starts at or shortly after" : "Goes to Backlog for Ready for Dev at or shortly after"} ${formatSydney(ms)}${item.scheduledBuildBy ? ` (set by ${item.scheduledBuildBy})` : ""}.`
         : `Leave empty to start it with Ready for Dev as usual. The time is ${SCHEDULE_TZ_LABEL} (AEST/AEDT) for everyone.`;
 }
 eiScheduleClear.addEventListener("click", () => {
   eiScheduleInput.value = "";
   eiScheduleClear.disabled = true;
+  syncEiAutoBuild();
 });
-eiScheduleInput.addEventListener("input", () => { eiScheduleClear.disabled = !eiScheduleInput.value; });
+eiScheduleInput.addEventListener("input", () => { eiScheduleClear.disabled = !eiScheduleInput.value; syncEiAutoBuild(); });
 function closeEditItemModal() {
   eiDictation.halt();
   // Closing mid-recording doesn't lose the recording — createAttachmentController
@@ -6770,6 +6809,11 @@ document.getElementById("ei-save").addEventListener("click", async () => {
       if (r.error) { await showAlert(r.error); return; }
       changed.scheduledBuildAt = new Date(r.ms);
     }
+  }
+  if (!eiScheduleInput.disabled && eiLoadedSnapshot) {
+    // A new time always says which it is; a cleared one drops it. The board's own runs have no setting.
+    if (changed.scheduledBuildAt === null) changed.autoBuild = null;
+    else if (!eiAutoBuildRow.hidden && eiScheduleInput.value && (changed.scheduledBuildAt || eiLoadedSnapshot.autoBuild !== eiAutoBuild.checked)) changed.autoBuild = eiAutoBuild.checked;
   }
   const targets = targetIdsFrom(eiTargetsInput.value);
   if (eiLoadedSnapshot && eiLoadedSnapshot.targetQuestionIds !== targets.join(",")) {
@@ -7180,15 +7224,11 @@ async function submitResolveAnswer() {
       const pid = item.projectId || GENERAL_PROJECT_ID;
       const project = projects.find((p) => p.id === pid);
       const locked = isTrainLocked(project);
-      await updateDoc(doc(db, "backlogItems", resolveItemId), {
+      const held = await saveAnswered(item, {
         notes: arrayUnion({ author: me, text: `Answer to the build's question: ${text}`, at: new Date() }),
         blocked: null,
         blockedClearedAt: serverTimestamp(),
-        // A closing release holds the build; the automation starts it as soon
-        // as that train has merged (sweepDeferredBuilds), not on a later click.
-        ...(locked ? { buildAfterTrain: true } : {}),
-        updatedAt: serverTimestamp(),
-      });
+      }, locked);
       if (project && !locked) {
         notifyOptimisticClicks[pid] = Date.now();
         render();
@@ -7198,7 +7238,7 @@ async function submitResolveAnswer() {
       rsInput.value = "";
       rsInput.dispatchEvent(new Event("input"));
       resolveQueue = resolveQueue.slice(1);
-      rsSay("agent", locked ? "Saved and unblocked. This release is already closing, so the ticket is built automatically as soon as the train merges." : "Saved — the build for this ticket is starting again.");
+      rsSay("agent", held ? heldAnswerText(item, held, { paused: item.schedulePaused === true || (seriesOf(item, scheduleSeries) || {}).paused === true, ownerWhy: (ownerFireBlock(item, viewerFireState()) || {}).message }) : "Saved — the build for this ticket is starting again.");
       if (resolveQueue.length) {
         rsSay("agent", `This ticket is also missing: ${resolveQueue.map((s) => s.heading).join(", ")}.`);
         rsAsk();
