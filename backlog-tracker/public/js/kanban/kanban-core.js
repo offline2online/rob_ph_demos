@@ -275,6 +275,25 @@ export function canonicalEmail(e) {
   const v = String(e == null ? "" : e).trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(PERSON_ALIASES, v) ? PERSON_ALIASES[v] : v;
 }
+// ── Reactions on a comment (KB-MOD-3b) ───────────────────────────────────
+// Stored on the comment as { like: [address], rocket: [address] }; firestore.rules (kanbanReactionsOk) lets a
+// person add or take away only their own. Counted per person, whichever of their addresses is stored (KB-PPL-3).
+export const REACTIONS = [
+  { key: "like", label: "Like", icon: "thumb_up" },
+  { key: "rocket", label: "Rocket", icon: "rocket_launch" },
+];
+const reactionStored = (reactions, kind) => {
+  const l = reactions && typeof reactions === "object" ? reactions[kind] : null;
+  return Array.isArray(l) ? l.filter((e) => typeof e === "string" && e) : [];
+};
+// Who gave one kind, each person once, in the order they gave it.
+export const reactionPeople = (reactions, kind) => [...new Set(reactionStored(reactions, kind).map(canonicalEmail))];
+// What pressing the button writes: { add: address }, or { remove: [addresses] } as they are stored.
+export function reactionToggle(reactions, kind, me) {
+  const who = canonicalEmail(me);
+  const mine = [...new Set(reactionStored(reactions, kind).filter((e) => canonicalEmail(e) === who))];
+  return mine.length ? { remove: mine } : { add: who };
+}
 export const isAliasEmail = (e) => Object.prototype.hasOwnProperty.call(PERSON_ALIASES, String(e == null ? "" : e).trim().toLowerCase());
 
 // ── Status changes: the one place the testing hand-off happens ───────────

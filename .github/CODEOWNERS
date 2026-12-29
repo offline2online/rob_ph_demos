@@ -115,3 +115,4 @@
 /backlog-tracker/test/site-questions.test.mjs @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
 /backlog-tracker/test/ui/console-click.test.mjs @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
 /backlog-tracker/test/kanban-rules.test.js @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban; shared: oTcLAbnhUUO2S7NkbsuV
+/backlog-tracker/test/ui/firebase-stub.mjs @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla

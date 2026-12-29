@@ -110,9 +110,12 @@ async function commentCreated(event) {
 }
 
 // A comment's edit: only the people newly @mentioned in it are told, never again those it already named.
+// A write that leaves the mentions as they were has nobody new to tell, so it stops before reading anything:
+// a reaction (KB-MOD-3b) is always one.
 async function commentEdited(event) {
-  await identity.refresh(db);
   const before = event.data.before.data(), after = event.data.after.data();
+  if (JSON.stringify(list(before.mentions)) === JSON.stringify(list(after.mentions))) return null;
+  await identity.refresh(db);
   const had = new Set(list(before.mentions).map(clean));
   const fresh = list(after.mentions).filter((m) => !had.has(clean(m)));
   if (!fresh.length) return null;

@@ -31,7 +31,7 @@ import { ref as storageRef, uploadBytes, getDownloadURL } from "https://www.gsta
 import {
   searchTokens, htmlToText, mentionsIn, keyOf, keyNumber, normaliseSettings, queryToken,
   cardOf, cardPatchOf, externaliseInlineImages, dataUriParts, decodeCriteria, encodeCriteria, acCounts, linkChanges, inverseOf,
-  setPersonAliases, normNeedsWork,
+  setPersonAliases, normNeedsWork, reactionToggle,
 } from "./kanban-core.js";
 
 export const CLOSED_LIMIT = 300;
@@ -341,7 +341,7 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
   }
   function watchComments(key, cb) {
     return onSnapshot(collection(db, "kanbanTasks", key, "comments"), (snap) => {
-      cb(snap.docs.map((d) => { const x = d.data({ serverTimestamps: "estimate" }); return { id: d.id, author: x.author, html: x.html || "", text: x.text || "", at: isoOf(x.at), edited: !!x.editedAt, voice: x.via === "voice" }; }));
+      cb(snap.docs.map((d) => { const x = d.data({ serverTimestamps: "estimate" }); return { id: d.id, author: x.author, html: x.html || "", text: x.text || "", at: isoOf(x.at), edited: !!x.editedAt, voice: x.via === "voice", reactions: x.reactions || {} }; }));
     }, onError);
   }
   // A ticket's activity log read once, newest first: the newest `max` lines, or all of them
@@ -614,6 +614,13 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     activityOps(b, key, ["edited a comment"]);
     await b.commit();
   }
+  // React to a comment, or take your own reaction back (KB-MOD-3b). Only the comment's `reactions` is written, one
+  // address at a time, so it is no edit of the comment or the ticket and two people reacting at once are both kept.
+  async function toggleReaction(key, id, kind, reactions) {
+    const ref = doc(db, "kanbanTasks", key, "comments", id), change = reactionToggle(reactions, kind, me);
+    if (change.add) await updateDoc(ref, { [`reactions.${kind}`]: arrayUnion(change.add) });
+    else await Promise.all(change.remove.map((e) => updateDoc(ref, { [`reactions.${kind}`]: arrayRemove(e) })));
+  }
   // Delete a comment: its author, or an admin for anyone's (the rules check which).
   async function deleteComment(key, id) {
     const b = collectWrites();
@@ -715,6 +722,6 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
 
   return {
     state, get, getFull, current, warmThread, start, stop, watchRelease, fetchTask, fetchChildren, searchServer, watchComments, watchActivity, readActivity,
-    createTask, updateTask, changeCriteria, deleteTask, removeFromParent, addComment, editComment, deleteComment, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, watchLocks, unlockTask, backfill: () => (backfill ? backfill() : Promise.resolve()),
+    createTask, updateTask, changeCriteria, deleteTask, removeFromParent, addComment, editComment, deleteComment, toggleReaction, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, watchLocks, unlockTask, backfill: () => (backfill ? backfill() : Promise.resolve()),
   };
 }
