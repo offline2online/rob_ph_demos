@@ -386,8 +386,8 @@ is `null`. A ticket updated during the walk can move. A `search` also covers
 archived tickets (`includeArchived`, default true when searching, false
 otherwise; `status` still decides when given, and `archivedHidden` says how
 many were left out) and, with `searchIn: ["notes"]`, comments; each hit then
-carries `matchedIn` and a `snippet`. `truncated: true` means the 1,500-ticket
-read limit was hit, so pass `projectId`. `get_backlog_item` includes
+carries `matchedIn` and a `snippet`. `truncated: true` means an archived
+search was cut at 1,500, so pass `projectId`. `get_backlog_item` includes
 `lastFailureReason` (why it last came back), `reworkLog`,
 `testSteps`, and a
 `blocked` flag carries `question` and `options` when a person is being asked
