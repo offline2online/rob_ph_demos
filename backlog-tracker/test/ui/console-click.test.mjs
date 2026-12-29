@@ -2043,7 +2043,12 @@ const scenarios = [
       assert.strictEqual(await c.page.inputValue("#ei-schedule-input"), st.toSydneyInputValue(at), "the field holds the Sydney wall time");
       const next = Date.now() + 3 * 24 * 60 * 60 * 1000;
       const wall = st.toSydneyInputValue(next);
+      assert.deepStrictEqual([await c.page.isChecked("#ei-auto-build"), await c.page.isDisabled("#ei-auto-build")], [true, false], "auto-build is on for a schedule with no stored value");
+      if (process.env.SHOTS) { await c.page.locator("#ei-auto-build").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/edit-item-${c.width}.png` }); }
+      await c.page.fill("#ei-schedule-input", "");
+      assert.strictEqual(await c.page.isDisabled("#ei-auto-build"), true, "no time, nothing to auto-build");
       await c.page.fill("#ei-schedule-input", wall);
+      await c.page.click("#ei-auto-build");
       await c.click("#ei-save", "Save changes");
       const writes = await c.waitWrites(1);
       const w = writes.find((x) => x.path === "backlogItems/b1");
@@ -2051,12 +2056,25 @@ const scenarios = [
       const ms = await c.page.evaluate(() => { const v = globalThis.__fbStub.col("backlogItems").get("b1").scheduledBuildAt; return v instanceof Date ? v.getTime() : (v && typeof v.toMillis === "function" ? v.toMillis() : null); });
       assert.strictEqual(ms, st.sydneyWallToInstant(wall).ms, "written as the Sydney instant, not the browser's own zone");
       assert.strictEqual(w.data.scheduledBuildBy, "editor@ph.example");
+      assert.strictEqual(w.data.autoBuild, false);
       assert.ok(!("title" in w.data), "only the changed fields are written");
       await c.hidden("#ei-backdrop");
+      c.at("the option on its own");
+      await c.waitText('.sched-row[data-row-id="b1"]', "Waits for Ready for Dev");
+      await c.click('.sched-row[data-row-id="b1"] .sched-name', "open it again");
+      await c.visible("#ei-backdrop");
+      await c.waitText("#ei-schedule-hint", "Goes to Backlog for Ready for Dev");
+      assert.strictEqual(await c.page.isChecked("#ei-auto-build"), false);
+      await c.page.click("#ei-auto-build");
+      await c.click("#ei-save", "Save changes");
+      const again = (await c.waitWrites(2))[1].data;
+      assert.deepStrictEqual([again.autoBuild, again.scheduledBuildBy, "scheduledBuildAt" in again], [true, "editor@ph.example", false]);
+      await c.waitText('.sched-row[data-row-id="b1"]', "Builds automatically");
       await c.click("#sched-close", "close the panel");
       await c.click('.card[data-id="theirs"] .edit-item-btn', "Edit someone else's agent ticket");
       await c.visible("#ei-backdrop");
       assert.strictEqual(await c.page.isDisabled("#ei-schedule-input"), true, "someone else's agent ticket can't be scheduled");
+      assert.strictEqual(await c.page.isDisabled("#ei-auto-build"), true, "nor its auto-build changed");
       await c.waitText("#ei-schedule-hint", "Only ada@ph.example can schedule", "it says who can");
     },
   },
@@ -2225,6 +2243,95 @@ const scenarios = [
     },
   },
   {
+    // FpAd4zxDPrnhHclHrkre: on by default, off says so in the row, no switch on the board's own series.
+    name: "scheduled panel: auto-build when the time comes, on a one-off, a recurring task and none on the board's own; Run now always builds",
+    seed: () => {
+      const s = only("b1");
+      Object.assign(s.docs.backlogItems.b1, { scheduledBuildAt: t(SCHEDULE_AT), scheduledBuildBy: "editor@ph.example" });
+      const more = (id, title, x) => { s.docs.backlogItems[id] = { projectId: PID, title, desc: "x", type: "feature", category: "HQ Admin", status: "backlog", createdAt: t(T0 + 7), updatedAt: t(T0 + 7), ...x }; };
+      more("free", "Free ticket", { autoBuild: false });
+      more("due", "Due ticket", { scheduledRun: { state: "ready", at: t(T0), by: null, settledAt: t(T0), reason: null } });
+      more("next", "Daily tidy: next", { scheduleSeriesId: "task-day", scheduledBuildAt: t(SCHEDULE_AT + 60000), autoBuild: false, autoBuildFromTask: true });
+      const series = (kind, name, x) => ({ projectId: PID, kind, name, description: "What it does.", frequency: { every: 1, weekday: "monday", time: "09:00", unit: "week" }, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT + 120000), runs: [], updatedAt: t(T0), syncedAt: t(T0), ...x });
+      s.docs.scheduleSeries = {
+        "task-day": series("task", "Daily tidy", { frequency: { every: 1, weekday: "monday", time: "06:30", unit: "day" } }),
+        "task-week": series("task", "Weekly tidy", { autoBuild: false }),
+        "weekly-blog": series("blog", "Weekly blog post"),
+      };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const st = await import("../../public/js/schedule-time.js");
+      const row = (id) => `.sched-row[data-row-id="${id}"]`;
+      const menu = async (id, act) => { await c.click(`${row(id)} .sched-menu-btn`, `⋮ of ${id}`); await c.click(`${row(id)} [data-act="${act}"]`, act); };
+      let n = 0;
+      const saved = async (path) => { const w = (await c.waitWrites(++n))[n - 1]; assert.strictEqual(w.path, path); return w.data; };
+      const sw = '#dialog-fields input[role="switch"]';
+      await c.boardReady();
+      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
+      assert.strictEqual(await c.page.locator(`${btn} .sched-badge-warn`).count(), 0, "a ticket waiting for a person is not a problem");
+      assert.ok(await c.page.locator('.card[data-id="due"]').count(), "it is in the Backlog column");
+      await c.click(btn, "the Scheduled icon");
+      for (const [id, text] of [["b1", "Builds automatically"], ["task-day", "Builds automatically"], ["task-week", "Waits for Ready for Dev"], ["weekly-blog", "Builds automatically"]]) {
+        await c.waitText(row(id), text);
+        const box = await c.page.locator(row(id)).evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+        assert.ok(box, `${id} fits its row`);
+      }
+      await c.waitText(row("task-day"), "Next run: Waits for Ready for Dev, as set on its ticket");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/auto-panel-${c.width}.png` });
+      c.at("one-off: the switch alone, then with a time");
+      await menu("b1", "edit");
+      assert.strictEqual(await c.page.isChecked(sw), true, "on by default");
+      const box = await c.page.locator("#dialog-fields .switch-row").boundingBox();
+      assert.ok(box.height >= 44, "a full-size touch target");
+      await c.click("#dialog-fields .switch-row label", "Auto-build when the time comes");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/auto-edit-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      let w = await saved("backlogItems/b1");
+      assert.deepStrictEqual([w.autoBuild, w.scheduledBuildBy, "scheduledBuildAt" in w], [false, "editor@ph.example", false]);
+      await c.waitText(row("b1"), "Waits for Ready for Dev");
+      await menu("b1", "hold-on"); await saved("backlogItems/b1");
+      await menu("b1", "hold-off");
+      assert.strictEqual((await saved("backlogItems/b1")).autoBuild, false, "pause and resume keep it");
+      await menu("b1", "run-now");
+      await c.click("#dialog-ok", "confirm Run now");
+      w = await saved("backlogItems/b1");
+      assert.strictEqual(w.autoBuild, true, "Run now starts the build whatever the option said");
+      assert.ok(Math.abs(w.scheduledBuildAt.$ts - Date.now()) < 60000);
+      c.at("schedule a ticket: on by default, whatever an earlier schedule was");
+      await c.click('#sched-body [data-act="add"]', "Schedule a ticket");
+      await c.page.selectOption("#dialog-field-0", "free");
+      await c.page.fill("#dialog-field-1", st.toSydneyInputValue(SCHEDULE_AT));
+      assert.strictEqual(await c.page.isChecked(sw), true);
+      await c.click("#dialog-ok", "Schedule");
+      assert.strictEqual((await saved("backlogItems/free")).autoBuild, true);
+      c.at("recurring tasks");
+      await menu("task-week", "edit");
+      assert.strictEqual(await c.page.isChecked(sw), false);
+      await c.click("#dialog-fields .switch-row label", "Auto-build when the time comes");
+      await c.click("#dialog-ok", "Save");
+      assert.strictEqual((await saved("scheduleSeries/task-week")).autoBuild, true);
+      await c.waitText(row("task-week"), "Builds automatically");
+      await menu("task-day", "edit");
+      await c.click("#dialog-fields .switch-row label", "Auto-build when the time comes");
+      await c.click("#dialog-ok", "Save");
+      assert.strictEqual((await saved("scheduleSeries/task-day")).autoBuild, false);
+      await menu("weekly-blog", "edit");
+      assert.strictEqual(await c.page.locator(sw).count(), 0, "no switch on the board's own series");
+      await c.click("#dialog-ok", "Save");
+      assert.ok(!("autoBuild" in await saved("scheduleSeries/weekly-blog")));
+      await c.page.evaluate((h) => { location.hash = h; }, `#scheduled/${PID}?ticket=due`);
+      await c.waitText("#sched-body .sched-started", "is now in Backlog. Click Ready for Dev to start the build.");
+      await c.click("#sched-close", "close the panel");
+      c.at("a person starts the ticket that came due");
+      await c.page.click('.card[data-id="due"] .card-select-cb');
+      await c.click(`.project[data-project-id="${PID}"] .notify-claude-btn`, "Ready for Dev");
+      const sent = await until(async () => { const ok = c.page.locator("#dialog-ok"); if (await ok.isVisible()) await ok.click(); return (await c.writes()).find((x) => x.path === `projects/${PID}` && x.data.notifyItemIds); }, "the build request");
+      assert.deepStrictEqual(sent.data.notifyItemIds, ["due"]);
+    },
+  },
+  {
     name: "scheduled panel: a task made over MCP runs daily or monthly and keeps its unit when edited; an owner's task offers another admin only Remove",
     seed: () => {
       const s = only("b1");
@@ -2262,7 +2369,7 @@ const scenarios = [
       c.at("daily: only its time");
       await menu("task-day", "edit");
       await c.page.fill("#dialog-field-0", "07:45");
-      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "a daily task has no day to pick");
+      assert.strictEqual(await c.page.locator('#dialog-fields select').count(), 0, "a daily task has no day to pick");
       await c.click("#dialog-ok", "Save");
       w = await lastWrite("scheduleSeries/task-day", ++n);
       assert.deepStrictEqual(w.frequency, { every: 1, weekday: "monday", time: "07:45", unit: "day" });

@@ -86,6 +86,13 @@ function scan(root) {
 function init() {
   scan(document.body);
   new MutationObserver((muts) => muts.forEach((m) => m.addedNodes.forEach(scan))).observe(document.body, { childList: true, subtree: true });
+  // Ticking a box is an edit from its click on: the page's own click handlers hide menus in the
+  // same click, before the box's input event, and that would take the ticked form as the opening one.
+  window.addEventListener("click", (e) => {
+    const box = e.target.closest && e.target.closest('.modal-panel input[type="checkbox"], .modal-panel input[type="radio"]');
+    const st = box && states.get(box.closest(".modal-panel"));
+    if (st) st.touched = true;
+  }, true);
   // A × must always close its dialog. The page's own handler runs first; if the
   // backdrop is still open afterwards, close it here.
   document.addEventListener("click", (e) => {

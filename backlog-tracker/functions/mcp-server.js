@@ -1896,6 +1896,7 @@ function scheduleOut(d) {
     ...run,
     scheduled: scheduleTime.scheduleWaiting(d),
     schedulePaused: d.schedulePaused === true,
+    autoBuild: scheduleTime.autoBuildOn(d),
     scheduledBuildAt: new Date(ms).toISOString(),
     scheduledBuildAtSydney: scheduleTime.sydneyIso(ms),
     scheduledBuildLabel: scheduleTime.formatSydney(ms),
@@ -1912,6 +1913,8 @@ async function scheduledTasksOut(projectId, items, now = Date.now()) {
   const runOut = (r) => r && { itemId: r.itemId || null, state: r.state, ...sydneyTimes(r.at), reason: r.reason || null, ...(r.summary ? { summary: r.summary } : {}) };
   return scheduleTime.scheduleRows(projectId, items, series, now).map((r) => ({
     kind: r.kind, title: r.title, whatItDoes: r.what, runs: r.often, itemId: r.itemId, seriesId: r.seriesId, paused: r.paused,
+    // null: nothing is scheduled any more (a run that failed or was missed). nextRunAutoBuild: that run's own ticket was set differently.
+    autoBuild: r.autoBuild, ...(r.nextAutoBuild !== r.autoBuild ? { nextRunAutoBuild: r.nextAutoBuild } : {}),
     nextRun: r.nextAt == null ? null : sydneyTimes(r.nextAt), nextRunLabel: scheduleTime.nextRunText(r, now), running: r.running,
     lastRun: runOut(r.lastRun), needsLook: r.warn, ...(r.kind === "recurring" ? { frequency: r.frequency, pastRuns: r.runs.slice(0, 10).map(runOut) } : {}),
   }));
@@ -1919,14 +1922,30 @@ async function scheduledTasksOut(projectId, items, now = Date.now()) {
 
 // The scheduledBuildAt argument of create/update_backlog_item → fields, or {error}.
 // "" or null clears it (update only). Only a Backlog ticket, only in the
-// future, and only its owner for an agent ticket.
-function scheduleFields(value, item, session, now = Date.now()) {
-  if (value === "" || value === null) return { fields: { scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false } };
+// future, and only its owner for an agent ticket. autoBuild belongs to the schedule:
+// a new one starts with it on, a moved one keeps it, a cleared one drops it.
+function scheduleFields(value, item, session, autoBuild = null, now = Date.now()) {
+  if (value === "" || value === null) {
+    if (autoBuild === false) return { error: "autoBuild false needs a scheduled time: pass scheduledBuildAt as well." };
+    return { fields: { scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false, autoBuild: null } };
+  }
   if ((item.status || "backlog") !== "backlog") return { error: "Only a Backlog ticket can be scheduled." };
   if (!scheduleTime.scheduleOwnerOk(item, session.email)) return { error: `This is ${ownerFiring.ticketOwner(item)}'s agent ticket: only they can schedule its build, as only they can start it.` };
   const r = scheduleTime.validateNewSchedule(value, now);
   if (r.error) return { error: `scheduledBuildAt: ${r.error}` };
-  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email, schedulePaused: false }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
+  if (autoBuild === false && scheduleTime.builtInRun(item)) return { error: ALWAYS_AUTO };
+  const on = autoBuild != null ? autoBuild : scheduleTime.scheduleWaiting(item) ? scheduleTime.autoBuildOn(item) : true;
+  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email, schedulePaused: false, autoBuild: on }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
+}
+
+const ALWAYS_AUTO = "This is a run of one of the board's own tasks: its build always starts by itself.";
+const autoBuildProblem = (v) => (v != null && typeof v !== "boolean" ? "autoBuild must be true or false." : "");
+// autoBuild on its own, on a ticket that is already scheduled → fields, or {error}.
+function autoBuildFields(on, item, session) {
+  if (!scheduleTime.scheduleWaiting(item)) return { error: "autoBuild goes with a schedule, and this ticket has none: pass scheduledBuildAt as well." };
+  if (!scheduleTime.scheduleOwnerOk(item, session.email)) return { error: `This is ${ownerFiring.ticketOwner(item)}'s agent ticket: only they can change its schedule, as only they can start it.` };
+  if (!on && scheduleTime.builtInRun(item)) return { error: ALWAYS_AUTO };
+  return { fields: { autoBuild: on, scheduledBuildBy: session.email } };
 }
 
 function itemSummary(id, d, projects) {
@@ -3164,6 +3183,7 @@ const TOOLS = [
         epicKey: { type: "string", description: "Optional Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12). The Agent Board's Group by Epic shows it in that epic's lane. A key that is not an epic is refused." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
         scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note)." },
+        autoBuild: { type: "boolean", description: "Auto-build when the time comes, for a scheduled ticket. true (the default): the build starts by itself at scheduledBuildAt. false: at that time nothing starts; the ticket appears in the Backlog column and waits for a person to click Ready for Dev. Needs scheduledBuildAt." },
       },
       required: ["projectId", "desc"], additionalProperties: false,
     },
@@ -3192,8 +3212,11 @@ const TOOLS = [
       if (targets.error) return toolError(targets.error);
       const owned = ownsNewTicket(args, session);
       let sched = null;
+      const badAuto = autoBuildProblem(args.autoBuild);
+      if (badAuto) return toolError(badAuto);
+      if (args.autoBuild === false && (args.scheduledBuildAt == null || args.scheduledBuildAt === "")) return toolError("autoBuild false needs a scheduled time: pass scheduledBuildAt as well. Nothing was filed.");
       if (args.scheduledBuildAt != null && args.scheduledBuildAt !== "") {
-        sched = scheduleFields(args.scheduledBuildAt, { status: "backlog", ownerEmail: owned ? session.email : null }, session);
+        sched = scheduleFields(args.scheduledBuildAt, { status: "backlog", ownerEmail: owned ? session.email : null }, session, args.autoBuild);
         if (sched.error) return toolError(sched.error);
       }
       // Build order: hand-set dependencies, plus whatever the Dependencies
@@ -3268,7 +3291,7 @@ const TOOLS = [
         targetQuestionIds: targets.ids || [],
         needsProductOwnerTest: args.needsProductOwnerTest === true,
         scheduledBuildAt: sched ? sched.fields.scheduledBuildAt.toISOString() : null,
-        ...(sched ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label } : {}),
+        ...(sched ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label, autoBuild: sched.fields.autoBuild } : {}),
         dependsOn: await dependencyRefsFor([...new Set([...deps.ids, ...split.map((s) => s.itemId), ...(slices.length ? slices[0].needs : [])])]),
         // Another project owns some of the files: that part was filed there and this ticket builds after it.
         ...(split.length ? { splitInto: split.map((s) => ({ itemId: s.itemId, title: s.title, projectId: s.projectId, project: s.projectName, paths: s.paths })) } : {}),
@@ -3301,6 +3324,7 @@ const TOOLS = [
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
         scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note). \"\" clears the schedule." },
+        autoBuild: { type: "boolean", description: "Auto-build when the time comes, for a scheduled ticket. true (the default): the build starts by itself at scheduledBuildAt. false: at that time nothing starts; the ticket appears in the Backlog column and waits for a person to click Ready for Dev. Can be changed on its own while the ticket is scheduled; a moved time keeps it, and it goes when the schedule does." },
         releaseFix: { type: "array", items: { type: "string" }, maxItems: 20, description: "ADMIN ONLY. Mark this Backlog ticket as a fix for the release that is closing: the ids of the tickets on that release it corrects ([] clears the mark). Refused unless every one is on this project's deployment train now (for a release group, the group's). It can then be sent to build while the release is locked, and lands on that release." },
       },
       required: ["itemId"], additionalProperties: false,
@@ -3312,7 +3336,7 @@ const TOOLS = [
       // Owner scoping: another member's agent ticket is read-only to this
       // agent. The one exception is an admin releasing it (ownedByMe false
       // alone), which the ownedByMe block below already governs.
-      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt", "releaseFix"].every((k) => args[k] == null);
+      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt", "autoBuild", "releaseFix"].every((k) => args[k] == null);
       const ownerRefusal = onlyRelease ? null : ownerFiring.ownerEditRefusal(snap.data() || {}, session.email, "edit");
       if (ownerRefusal) {
         await audit(session, "update_backlog_item_refused", { itemId: ref.id, owner: ownerFiring.ticketOwner(snap.data() || {}) });
@@ -3400,10 +3424,12 @@ const TOOLS = [
         fields.releaseFix = named.length ? { itemIds: named, setBy: session.email, setAt: new Date() } : null;
       }
       let sched = null;
+      const badAuto = autoBuildProblem(args.autoBuild);
+      if (badAuto) return toolError(badAuto);
       if (args.scheduledBuildAt !== undefined) {
         const cur = snap.data() || {};
         const owner = "ownerEmail" in fields ? fields.ownerEmail : cur.ownerEmail;
-        sched = scheduleFields(args.scheduledBuildAt, { ...cur, ownerEmail: owner }, session);
+        sched = scheduleFields(args.scheduledBuildAt, { ...cur, ownerEmail: owner }, session, args.autoBuild);
         if (sched.error) return toolError(sched.error);
         Object.assign(fields, sched.fields);
       } else if ("ownerEmail" in fields) {
@@ -3413,9 +3439,15 @@ const TOOLS = [
         if (scheduleTime.toMs(cur.scheduledBuildAt) && !scheduleTime.scheduleOwnerOk({ ownerEmail: fields.ownerEmail }, cur.scheduledBuildBy)) {
           fields.scheduledBuildAt = null;
           fields.scheduledBuildBy = null;
+          fields.autoBuild = null;
         }
       }
-      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt, releaseFix.");
+      if (args.autoBuild != null && args.scheduledBuildAt === undefined) {
+        const auto = autoBuildFields(args.autoBuild, { ...(snap.data() || {}), ...fields }, session);
+        if (auto.error) return toolError(`${auto.error} Nothing was changed.`);
+        Object.assign(fields, auto.fields);
+      }
+      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt, autoBuild, releaseFix.");
       fields.updatedAt = FieldValue.serverTimestamp();
       fields.updatedByEmail = session.email;
       await ref.update(fields);

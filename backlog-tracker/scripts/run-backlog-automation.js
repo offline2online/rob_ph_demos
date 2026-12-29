@@ -2124,6 +2124,19 @@ async function sweepModelWaits(now = Date.now()) {
 // or a run of a paused series (scheduleSeries/{id}), keeps its time and waits.
 // What became of the schedule is kept on the card (scheduledRun): the clock icon
 // and the Scheduled panel read it after scheduledBuildAt is cleared.
+// With "Auto-build when the time comes" off (autoBuild false, FpAd4zxDPrnhHclHrkre) a due
+// ticket is not started: its schedule is cleared, so it is back in the Backlog column, and a
+// person clicks Ready for Dev. The setting goes with the schedule it belonged to.
+// What an earlier click or fire may have left on such a ticket that another sweep would start it
+// from: taken off, so only a person's click starts it. Ready for Dev puts back a hold it still needs.
+function waitsForPersonPatch(item) {
+  return {
+    ...(item.blocked && item.blocked.reason === DEPENDENCY_REASON ? { blocked: null, blockedClearedAt: new Date().toISOString() } : {}),
+    ...(item.queuedAfter ? { queuedAfter: null } : {}), ...(item.buildAfterTrain ? { buildAfterTrain: false } : {}),
+    ...(item.rebuildRequestedAt ? { rebuildRequestedAt: null } : {}), ...(item.usageLimit ? { usageLimit: null } : {}), ...(item.startHold ? { startHold: null } : {}),
+    ...(item.lastFire && item.lastFire.status === "retrying" ? { "lastFire.status": "failed" } : {}),
+  };
+}
 async function sweepScheduledBuilds(now = Date.now()) {
   const scheduled = await runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -2153,16 +2166,18 @@ async function sweepScheduledBuilds(now = Date.now()) {
       const notes = await appendNote(item, plan.reason);
       // A weekly check run keeps the time it was really due: its 24 hours count from it.
       const due = weekly.isWeekly(item) || weeklyBlog.isBlog(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
-      const run = plan.action === "fire" ? "started" : plan.missed ? "missed" : null;
+      const run = plan.action === "fire" ? "started" : plan.action === "ready" ? "ready" : plan.missed ? "missed" : null;
       const scheduledRun = run && !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
       // rebuildRequestedAt in the same write: if this job stops before it asks for
       // the build, sweepRebuildRequests sees the request and asks again.
-      await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
+      await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, autoBuild: null, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...(plan.action === "ready" ? waitsForPersonPatch(item) : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
+      // A build another step of this same run asked for is not sent either.
+      if (plan.action === "ready" && pendingBuildRequests.has(item.projectId)) { const entry = pendingBuildRequests.get(item.projectId); entry.ids.delete(item.id); entry.fresh.delete(item.id); }
       if (plan.action === "fire" && project) {
         queueBuildRequest(project, item.id);
         console.log(`[schedule] ${item.id}: started on schedule`);
       } else {
-        console.log(`[schedule] ${item.id}: schedule cleared — ${plan.reason}`);
+        console.log(`[schedule] ${item.id}: ${plan.action === "ready" ? "due, waiting for Ready for Dev" : `schedule cleared — ${plan.reason}`}`);
       }
     } catch (err) {
       console.error(`[schedule] ${item.id}: ${err.message}`);
@@ -2355,14 +2370,21 @@ async function sweepScheduledTask(series, now) {
     await patchItem(t.id, { scheduledBuildAt: null, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
     Object.assign(t, { scheduledBuildAt: null, status: "archived" });
   }
+  // The task's auto-build setting changed: its upcoming ticket follows, unless a person set the ticket's own.
+  if (plan.autoBuild != null) {
+    const t = plan.upcoming;
+    const set = { autoBuild: plan.autoBuild, autoBuildFromTask: plan.autoBuild };
+    await patchItem(t.id, { ...set, updatedAt: stamp.toISOString() });
+    Object.assign(t, set);
+  }
   if (plan.skip) {
     const t = plan.skip;
     const at = new Date(scheduleTime.toMs(t.scheduledBuildAt));
-    const notes = await appendNote(t, scheduledTasks.SKIP_REASON);
-    const scheduledRun = { state: "missed", at, by: t.scheduledBuildBy || null, settledAt: stamp, reason: scheduledTasks.SKIP_REASON };
+    const notes = await appendNote(t, plan.skipReason);
+    const scheduledRun = { state: "missed", at, by: t.scheduledBuildBy || null, settledAt: stamp, reason: plan.skipReason };
     await patchItem(t.id, { scheduledBuildAt: null, scheduledRun, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
     Object.assign(t, { scheduledBuildAt: null, scheduledRun, status: "archived" });
-    console.log(`[scheduled-task] ${series.id}: ${t.id} skipped, the run before it is still being built`);
+    console.log(`[scheduled-task] ${series.id}: ${t.id} skipped: ${plan.skipReason}`);
   }
   if (plan.move) {
     const t = plan.upcoming;
