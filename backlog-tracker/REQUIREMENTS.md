@@ -7102,9 +7102,15 @@ complete, it schedules a new ticket for the following week." Rules in
     Sydney, active focus-group questions only. A question already recorded for that date is not asked
     again, so a restarted run costs nothing twice. Each answer is stored as it comes.
   - **ChatGPT**: the Responses API, model `gpt-6.2-sol`, the `web_search` tool required. With no location the
-    request says so, because the API otherwise searches as if from the United States. **Perplexity**: the Agent API,
-    `/v1/agent`, model `perplexity/sonar`, `web_search` required; its earlier API, `/chat/completions`, ended on
-    27 Sep 2026. The models are constants, so a trend is one model's until a release changes it.
+    request says so, because the API otherwise searches as if from the United States. **Perplexity** (30 Dec 2026,
+    ticket rb7L2NKLVMzUPmTqxMYT): the Sonar API, `POST https://api.perplexity.ai/chat/completions`, model `sonar`,
+    which always searches the web; the question is the one user message, its country goes in
+    `web_search_options.user_location`, the answer is `choices[0].message.content` and the sources are
+    `citations` and `search_results`. Never the Agent API (`/v1/agent`, `/v1/responses`) or the Orchestrator API:
+    sign-up credit does not open them. **Known risk**: Perplexity's documents say support for this API ended on
+    27 Sep 2026 and that requests still sent to it are converted to Agent API ones, so it may refuse sign-up
+    credit or stop answering; no live call was made in the build. The models are constants, so a trend is one
+    model's until a release changes it (the row keeps the `model` the reply names).
   - **The row**: `named` when the answer's words, links left out, hold the name "Personalisation Hub"; `cited`
     from the full source list, null when the reply has none; `otherVendors` the vendors already on record that the answer
     names. The session reads each answer and re-sends a row with `record_visibility_check` only
@@ -7116,7 +7122,11 @@ complete, it schedules a new ticket for the following week." Rules in
     reasons from there. A missing or refused key, a used-up account or the limit answers `stop: true`: nothing
     more is asked of that engine in the run. With no key the reason is "Not set up. Add the key in Settings →
     Integrations & MCP". A reason is a status and the provider's short error code, never its message, which can
-    quote part of a key.
+    quote part of a key. A refusal by Perplexity is one of five fixed sentences, chosen from the status and the
+    message (`sonarRefusal`), never the message itself: "out of API credits", "this account's credit does not cover
+    this API", "the key was refused: check it in Settings → Integrations & MCP", "this key or account has no access
+    to this API" and "Perplexity no longer offers this API or model", each with its status. All stop the engine
+    for the run; rows already saved stay and the other engines carry on.
 - **Copilot is not set up: no official route.** It gets no rows from the check, and the page and
   the comment say so. Its website answers only signed in, and a free account stopped after 14
   questions. Microsoft's grounded answers (Azure's Bing grounding, the Microsoft 365 Copilot API) are

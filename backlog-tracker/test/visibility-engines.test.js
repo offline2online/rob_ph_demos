@@ -41,7 +41,7 @@ const reply = (status, body, headers = {}) => new Response(typeof body === "stri
 const gpt = (text, { sources = ["https://www.yodeck.com/a"], links = [], ...more } = {}) => ({ model: "gpt-6.2-sol-2026-11-10", status: "completed", output: [
   { type: "web_search_call", action: { type: "search", ...(sources ? { sources: sources.map((url) => ({ type: "url", url })) } : {}) } },
   { type: "message", content: [{ type: "output_text", text, annotations: links.map((url) => ({ type: "url_citation", url })) }] }], ...more });
-const pplx = (text, urls = ["https://personalisationhub.com/x", "https://yodeck.com"]) => ({ model: "perplexity/sonar", status: "completed", output: [{ type: "search_results", results: urls.map((url) => ({ url })) }, { type: "message", content: [{ type: "output_text", text }] }] });
+const pplx = (text, urls = ["https://personalisationhub.com/x", "https://yodeck.com"], more = {}) => ({ id: "c1", model: "sonar", object: "chat.completion", citations: urls, search_results: urls.map((url) => ({ title: "t", url })), choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: text } }], ...more });
 
 let calls, audits, waits, logged;
 const printed = (...a) => logged.push(a.map(String).join(" "));
@@ -92,13 +92,79 @@ test("a returned row can be sent again as it is with record_visibility_check, wi
   assert.deepStrictEqual([r.created, r.replaced, rowsOf().length, rowsOf()[0][1].otherVendors], [0, 1, 1, ["Newcomer Screens"]]);
 });
 
-test("Perplexity: the Agent API with its Sonar model and web search, cited from its search results", async () => {
+test("Perplexity: the Sonar API with the model sonar, never the Agent API, the question as its one message and its country", async () => {
   const ask = setup(() => reply(200, pplx("Broadsign is one.")));
-  await ask("perplexity", ["q2"]);
-  assert.strictEqual(calls[0].url, "https://api.perplexity.ai/v1/agent");
-  assert.deepStrictEqual([calls[0].body.model, calls[0].body.tools, calls[0].body.tool_choice, calls[0].headers.Authorization], ["perplexity/sonar", [{ type: "web_search", user_location: { country: "AU" } }], "required", `Bearer ${KEYS.perplexity}`]);
+  const r = await ask("perplexity", ["q1", "q2"]);
+  assert.deepStrictEqual(calls.map((c) => [c.method, c.url, c.redirect, c.headers.Authorization]), Array(2).fill(["POST", "https://api.perplexity.ai/chat/completions", "error", `Bearer ${KEYS.perplexity}`]));
+  assert.deepStrictEqual(calls.map((c) => c.body), [
+    { model: "sonar", messages: [{ role: "user", content: "Question q1?" }] },
+    { model: "sonar", messages: [{ role: "user", content: "Question q2?" }], web_search_options: { user_location: { country: "AU" } } }]);
   const row = db.state.visibilityChecks[`${DAY}_perplexity_q2_api`];
-  assert.deepStrictEqual([row.named, row.cited, row.otherVendors, row.route, row.model], [false, true, ["Broadsign"], "api", "perplexity/sonar"]);
+  assert.deepStrictEqual([row.named, row.cited, row.otherVendors, row.citedSources, row.route, row.model], [false, true, ["Broadsign"], ["personalisationhub.com", "yodeck.com"], "api", "sonar"]);
+  assert.strictEqual(r.recorded[0].answer, "Broadsign is one.");
+});
+
+test("Perplexity: sources from citations, search_results or the message's annotations; none listed is not checked; a cut-short or empty answer is no row", async () => {
+  const cited = async (more) => { await setup(() => reply(200, pplx("Personalisation Hub[1] is one.", [], more)))("perplexity", ["q1"]); const row = db.state.visibilityChecks[`${DAY}_perplexity_q1_api`]; return row && [row.named, row.cited, row.citedSources, row.model]; };
+  const site = "https://personalisationhub.com/a", none = { citations: undefined, search_results: undefined };
+  const message = (m, finish = "stop") => ({ choices: [{ finish_reason: finish, message: { content: "Personalisation Hub", ...m } }] });
+  assert.deepStrictEqual(await cited({ ...none, citations: [site] }), [true, true, ["personalisationhub.com"], "sonar"]);
+  assert.deepStrictEqual(await cited({ ...none, search_results: [{ url: site }], model: "perplexity/sonar" }), [true, true, ["personalisationhub.com"], "perplexity/sonar"], "the model the reply names");
+  for (const a of [{ type: "url_citation", url: site }, { type: "url_citation", url_citation: { url: site } }]) assert.deepStrictEqual(await cited({ ...none, ...message({ annotations: [a] }) }), [true, true, ["personalisationhub.com"], "sonar"]);
+  assert.deepStrictEqual(await cited({ citations: ["https://yodeck.com"], search_results: [] }), [true, false, ["yodeck.com"], "sonar"]);
+  assert.deepStrictEqual(await cited(none), [true, null, [], "sonar"]);
+  for (const more of [message({}, "length"), message({ content: "" }), message({ content: null }), { choices: [] }]) assert.strictEqual(await cited(more), undefined);
+});
+
+test("Perplexity refuses: a plain reason, one try, nothing the provider said passed on, and ChatGPT carries on", async () => {
+  const quoted = `key ${KEYS.perplexity} Authorization: Bearer ${KEYS.perplexity}`, at = (s) => ` (HTTP ${s} from api.perplexity.ai)`;
+  const KEY = "the key was refused: check it in Settings → Integrations & MCP", OUT = "out of API credits", COVER = "this account's credit does not cover this API", GONE = "Perplexity no longer offers this API or model";
+  const cases = [
+    [401, { error: { message: `Invalid API key. ${quoted}`, type: "invalid_api_key", code: 401 } }, KEY],
+    [401, "<html><title>401 Authorization Required</title></html>", KEY],
+    [401, { error: { message: `You exceeded your current quota. ${quoted}`, type: "insufficient_quota", code: 401 } }, OUT],
+    [402, { error: { message: quoted } }, OUT],
+    [403, { detail: `Add API credits to continue. ${quoted}` }, OUT],
+    [403, { error: { message: `Sign-up credits alone do not unlock the Agent API. ${quoted}` } }, COVER],
+    [403, { error: { message: quoted } }, "this key or account has no access to this API"],
+    [429, { error: { message: `Insufficient credits. ${quoted}` } }, OUT],
+    [400, { error: { message: `Invalid model 'sonar'. ${quoted}`, type: "invalid_model" } }, GONE],
+    [404, "not found", GONE], [410, { error: { message: "gone" } }, GONE],
+  ];
+  for (const [status, body, reason] of cases) {
+    const r = await setup(() => reply(status, body))("perplexity", ["q1"]);
+    assert.deepStrictEqual([calls.length, waits, r.stop, r.reason, r.notAnswered, asks("perplexity").engineReason, rowsOf().length], [1, [], true, reason + at(status), [{ questionId: "q1", reason: reason + at(status) }], reason + at(status), 0], `${status} ${JSON.stringify(body)}`);
+  }
+  // Any other failure reads as before: a plain rate limit is tried once more, a bad request is not a refusal.
+  let r = await setup(() => reply(429, { error: { message: "Rate limit exceeded. Purchase more credits for a higher limit" } }))("perplexity", ["q1"]);
+  assert.deepStrictEqual([calls.length, r.stop, r.reason, r.notAnswered[0].reason], [2, false, "", "HTTP 429 from api.perplexity.ai"]);
+  r = await setup(() => reply(400, { error: { type: "bad_request" } }))("perplexity", ["q1"]);
+  assert.deepStrictEqual([calls.length, r.stop, r.reason], [1, true, "HTTP 400 from api.perplexity.ai (bad_request)"]);
+  // The credit runs out part-way: what was answered stays, and the other engine records.
+  const ask = setup((c) => (c.url.includes("openai") ? reply(200, gpt("x")) : c.body.messages[0].content === "Question q2?" ? reply(402, {}) : reply(200, pplx("x"))));
+  r = await ask("perplexity", ["q1", "q2"]);
+  assert.deepStrictEqual([r.recorded.length, r.stop, r.notAnswered], [1, true, [{ questionId: "q2", reason: OUT + at(402) }]]);
+  assert.strictEqual((await ask("chatgpt", ["q1", "q2"])).recorded.length, 2);
+  const google = weekly.SURFACES.flatMap((surface) => ["q1", "q2"].map((questionId) => ({ runDate: DAY, surface, questionId })));
+  const engine = weekly.runResult({ card: { weeklyCheck: { startedAt: NOW } }, questions: ["q1", "q2"].map((id) => ({ id, industry: "retail-media", active: true })), checks: [...google, { runDate: DAY, surface: "perplexity", questionId: "q1", route: "api" }], asks: { perplexity: asks("perplexity") } }).engines.find((e) => e.surface === "perplexity");
+  assert.deepStrictEqual([engine.checked, engine.reason], [1, OUT + at(402)]);
+});
+
+test("a whole run: every active question gets a Perplexity row beside ChatGPT's, five a call, within the limit", async () => {
+  const ask = setup((c) => reply(200, c.url.includes("openai") ? gpt("x") : pplx("x")));
+  const ids = Array.from({ length: 66 }, (_, n) => `run-${n}`);
+  db.state.visibilityQuestions = Object.fromEntries(ids.map((id) => [id, Q(id)]));
+  for (const surface of ["chatgpt", "perplexity"]) for (let n = 0; n < ids.length; n += ASK_MAX) assert.strictEqual((await ask(surface, ids.slice(n, n + ASK_MAX))).stop, false);
+  const checks = [...rowsOf().map(([, d]) => d), ...weekly.SURFACES.flatMap((surface) => ids.map((questionId) => ({ runDate: DAY, surface, questionId })))];
+  const result = weekly.runResult({ card: { weeklyCheck: { startedAt: NOW } }, questions: ids.map((id) => ({ id, industry: "retail-media", active: true })), checks, asks: { chatgpt: asks("chatgpt"), perplexity: asks("perplexity") } });
+  assert.deepStrictEqual([result.engines.map((e) => [e.surface, e.checked, e.of]), result.needsLook], [[["chatgpt", 66, 66], ["perplexity", 66, 66]], []]);
+});
+
+test("Perplexity: the same question twice on one day is asked once and has one row", async () => {
+  const ask = setup(() => reply(200, pplx("x")));
+  await ask("perplexity", ["q1"]);
+  const r = await ask("perplexity", ["q1"]);
+  assert.deepStrictEqual([calls.length, r.alreadyRecorded, r.recorded, rowsOf().length], [1, ["q1"], [], 1]);
 });
 
 test("what an answer says: the name with its capitals, never a link; no source list is not checked; whole vendor names", () => {

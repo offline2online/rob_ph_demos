@@ -67,8 +67,8 @@ Settings, User Management) opened in under 0.4 s once the board was up.
 The visibility check's session read both keys from its environment's variables, which are plain text to
 every session there. They are now saved in Settings → Integrations & MCP (AES-256-GCM, `runtime: false`)
 and used only inside `ask_visibility_engine`. What keeps them there: a fixed host per engine and no
-redirects; a failure passed on as a status and a short code, never the provider's message (it can quote
-part of a key); counts, not content, in `mcpAuditLog` and `mediaKeyAudit`; 200 requests per engine
+redirects; a failure passed on as a status and a short code or, for Perplexity's refusals, one of five fixed
+sentences, never the provider's message (it can quote part of a key); counts, not content, in `mcpAuditLog` and `mediaKeyAudit`; 200 requests per engine
 per run date. `test/visibility-engines.test.js` searches every result, log line and stored document for a key.
 
 ---

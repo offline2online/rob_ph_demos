@@ -436,6 +436,11 @@ environment refused that address on 22 Dec 2026 and has read all 66 questions si
 an admin adds the two keys in Settings → Integrations & MCP → API keys → Search & AI, where they are
 stored encrypted. The run's session calls the MCP tool `ask_visibility_engine`; the server decrypts the
 key, asks and records the rows (`functions/visibility-engines.js`), so no session ever holds a key.
+ChatGPT is asked at `https://api.openai.com/v1/responses` (model `gpt-6.2-sol`), Perplexity at
+`https://api.perplexity.ai/chat/completions` (model `sonar`, the Sonar API), not its Agent API, which sign-up
+credit does not open. Perplexity's documents say support for the Sonar API ended on 27 Sep 2026 and that it
+still answers by converting requests, so it may refuse: the run then says why in plain words, such as
+"out of API credits", and the other engines carry on.
 **Never put one in an environment variable**, code, a ticket or a comment: nothing reads it there. Without its key an engine stays "Not set up", and the run
 reads **Needs a look** in the Scheduled panel with the reason, the first time: that goes for any
 surface with no rows. Copilot has no official route, so it is not asked; Gemini is no longer checked. Its Routine also needs the PH Agent Console
