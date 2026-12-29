@@ -3688,7 +3688,6 @@ let needsAttentionMineOnly = false;
 let needsAttentionOpen = true;
 const NEEDS_ATTENTION_ACTIONS = {
   open: ["Open", "open_in_new"], answer: ["Answer", "forum"], test: ["Test", "fact_check"], approve: ["Approve", "how_to_reg"], deploy: ["Deploy", "rocket_launch"],
-  build: ["Ready for Dev", "auto_awesome"],
 };
 function needsAttentionViewer() {
   const role = currentConsoleRole();
@@ -3790,20 +3789,6 @@ async function runNeedsAttentionAction(btn) {
   }
   if (kind !== "ticket") { gotoProject(projectId || id); return; }
   gotoCard(id);
-  // Not sent to build: sends this ticket alone, through the project's own button and only
-  // when that is offered and this person may start it. What was ticked there stays ticked.
-  if (action === "build") {
-    const item = allItems.find((i) => i.id === id);
-    const pid = item ? item.projectId || GENERAL_PROJECT_ID : projectId;
-    const offered = document.querySelector(`.project-notify-btn[data-project-id="${CSS.escape(pid)}"]:not([disabled])`);
-    if (!item || !offered || !isBuildableBacklogItem(item)) return;
-    const ticked = getSelectedSet(pid), before = [...ticked].filter((x) => x !== id);
-    ticked.clear();
-    ticked.add(id);
-    await requestNotify(pid);
-    before.forEach((x) => ticked.add(x));
-    render();
-  }
 }
 document.getElementById("needs-attention")?.addEventListener("click", (e) => {
   const toggle = e.target.closest(".needs-attention-toggle");
@@ -4244,9 +4229,6 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // waits for, and each ticket's own build-session report — the Ready for
   // Dev spinner reads the last one (perItemRoutineFinished).
   "blocked", "dependsOnItemIds", "buildSession", "usageLimit",
-  // What sends, holds or times a Backlog ticket: without them one that is on its way
-  // reads "Not sent to build" on the first paint (card-state.js → unsentSince).
-  "statusEnteredAt", "lastFire", "queuedAfter", "buildAfterTrain", "pipelineFiled", "scheduledBuildAt", "scheduledRun", "rebuildRequestedAt", "startRetryAt", "weeklyCheck",
   // The slices of one complex ticket: the bracket around them and its time.
   "sliceGroup",
   // Cross-board dependencies: the Staff Kanban tickets waiting on this one.

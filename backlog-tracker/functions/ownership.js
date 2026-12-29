@@ -25,7 +25,6 @@ const { applyIntake, isIntakeFlag, parseSections, DESC_MAX, PLACEHOLDER, TO_COMP
 const buildOrder = require("./build-order");
 const { explicitModel, suggestModel } = require("./model-suggest");
 const cut = require("./ticket-slices");
-const pipelineFiled = require("./pipeline-filed");
 
 const VERSION_JS = "backlog-tracker/public/js/version.js";
 // The record and what is generated from it. The automation keeps them in step
@@ -437,8 +436,7 @@ function carriedFields(item, more = []) {
   const copy = { type: "feature", category: "Uncategorised" };
   for (const k of ["type", "category", "priority", "ownerEmail", "boardOwnerEmail", "createdByEmail", "epicKey", ...more]) if (item[k] != null) copy[k] = item[k];
   if (explicitModel(item)) Object.assign(copy, { model: item.model, modelAuto: false });
-  // One the pipeline filed for itself starts by itself, and so does every ticket cut from it.
-  return { ...copy, ...pipelineFiled.carried(item) };
+  return copy;
 }
 function partFields(item, project, entry, { now = new Date(), built = null, stamp = now } = {}) {
   return {
@@ -449,7 +447,7 @@ function partFields(item, project, entry, { now = new Date(), built = null, stam
     // Read by the board only: the wait itself is the original's dependsOnItemIds.
     requiredByItemIds: [item.id],
     createdAt: stamp, updatedAt: stamp,
-    notes: [{ author: "backlog-automation", text: `Split off a ${clip(project ? project.name : "different project", 30)} ticket: this project owns the files.\nNext: ${pipelineFiled.startsByItself(item) ? "it starts by itself" : "send it to build"}; that ticket waits for it.`, at: now }],
+    notes: [{ author: "backlog-automation", text: `Split off a ${clip(project ? project.name : "different project", 30)} ticket: this project owns the files.\nNext: send it to build; that ticket waits for it.`, at: now }],
   };
 }
 
@@ -548,15 +546,15 @@ function planSlices(item, { project, projects, files, backlog = [], byOwner = fa
         projectId: item.projectId, title: titles[n], desc: descs[n], status: "backlog", createdVia: SLICE_VIA,
         sliceGroup: group(n), ...waits(n), ...(queue ? { queuedAfter: queue } : {}), ownershipCheck: check,
         createdAt: stamp, updatedAt: stamp,
-        notes: [{ author: "backlog-automation", text: `Slice ${n + 1} of ${of} of a larger ticket.\nNext: ${pipelineFiled.startsByItself(item) ? "they start by themselves" : "send any one of them to build; the others go with it"}.`, at: now }],
+        notes: [{ author: "backlog-automation", text: `Slice ${n + 1} of ${of} of a larger ticket.\nNext: send any one of them to build; the others go with it.`, at: now }],
       },
     };
   });
   return { head: { desc: descs[0], sliceGroup: group(0), ...waits(0), ...place(0) }, rest, slices: ids.map((itemId, n) => ({ itemId, title: titles[n], paths: slices[n].paths, needs: slices[n].needs.map((k) => ids[k]) })) };
 }
 
-const sliceNote = (n, auto = false) => `Cut into ${n} slices that build at the same time, or in order where one needs another.\nNext: ${auto ? "they start by themselves" : "send any one to build; the others go with it"}.`;
-const wholeNote = (why, auto = false) => `Kept as one ticket: ${why}.\nNext: ${auto ? "it starts by itself" : "send it to build"}.`;
+const sliceNote = (n) => `Cut into ${n} slices that build at the same time, or in order where one needs another.\nNext: send any one to build; the others go with it.`;
+const wholeNote = (why) => `Kept as one ticket: ${why}.\nNext: send it to build.`;
 
 // ── 5. At intake ────────────────────────────────────────────────────────────
 
@@ -607,9 +605,9 @@ function planIntake(item, { projects = [], files = [], backlog = [], now = new D
   return { paths: own, state: paths.length ? "predicted" : "not-predicted", parts, refused: fresh.filter((e) => !takes(e)), queue, slicing };
 }
 
-function splitNote(parts, auto = false) {
+function splitNote(parts) {
   const names = clip(parts.map((p) => p.projectName).join(", "), 60);
-  return `Split: ${names} own${parts.length === 1 ? "s" : ""} some of these files.\nNext: ${auto ? (parts.length === 1 ? "that part starts by itself" : "those parts start by themselves") : `send ${parts.length === 1 ? "that part" : "those parts"} to build`}; this ticket waits for ${parts.length === 1 ? "it" : "them"}.`;
+  return `Split: ${names} own${parts.length === 1 ? "s" : ""} some of these files.\nNext: send ${parts.length === 1 ? "that part" : "those parts"} to build; this ticket waits for ${parts.length === 1 ? "it" : "them"}.`;
 }
 
 // The file list the automation keeps for bare file names, read at most every ten minutes.
@@ -669,8 +667,7 @@ async function runOwnershipIntake({ db, FieldValue, itemId, now = () => new Date
       upd.desc = withDependencyLines(item.desc, plan.parts);
       upd.updatedAt = FieldValue.serverTimestamp();
     }
-    const auto = pipelineFiled.startsByItself(item);
-    const notes = [plan.parts.length ? splitNote(plan.parts, auto) : "", whole && whole !== wasWhole && !plan.parts.length ? wholeNote(whole, auto) : ""].filter(Boolean);
+    const notes = [plan.parts.length ? splitNote(plan.parts) : "", whole && whole !== wasWhole && !plan.parts.length ? wholeNote(whole) : ""].filter(Boolean);
     if (notes.length) upd.notes = FieldValue.arrayUnion(...notes.map((text) => ({ author: "backlog-automation", text, at })));
     tx.update(ref, upd);
     return { state: plan.state, paths: plan.paths, split, queuedAfter: "queuedAfter" in upd ? upd.queuedAfter : q || null, slices: [], keptWhole: whole || null };
@@ -686,7 +683,7 @@ function writeSlices(tx, { db, FieldValue, ref, item, cutUp, backlog, at }) {
   tx.set(ref.collection("contextHistory").doc("original-request"), { at, author: "backlog-automation", kind: "note", text: `The request as it was filed, before it was cut into ${sliceGroup.of} slices:\n\n${item.title || ""}\n\n${item.desc}` });
   tx.update(ref, {
     desc, sliceGroup, ownershipCheck: check, queuedAfter, ...(dependsOnItemIds ? { dependsOnItemIds, dependsOnSource } : {}),
-    notes: FieldValue.arrayUnion({ author: "backlog-automation", text: sliceNote(sliceGroup.of, pipelineFiled.startsByItself(item)), at }), updatedAt: FieldValue.serverTimestamp(),
+    notes: FieldValue.arrayUnion({ author: "backlog-automation", text: sliceNote(sliceGroup.of), at }), updatedAt: FieldValue.serverTimestamp(),
   });
   for (const w of backlog) {
     if (!(w.dependsOnItemIds || []).includes(item.id) || sliceGroup.itemIds.includes(w.id)) continue;
@@ -705,9 +702,9 @@ function strayTicket(item, project, entry, { round = 1, baseSha = null, now = ne
   return { ...entry, itemId, title: fields.title, fields: { ...fields, ownershipCheck: { key: checkKey(fields), state: "built", paths: entry.paths, split: [], at: now } } };
 }
 
-function strayNote(parts, auto = false) {
+function strayNote(parts) {
   const one = parts.length === 1;
-  return `Not built: it changes files ${clip(parts.map((p) => p.projectName).join(", "), 42)} own${one ? "s" : ""}, now on a ticket there.\nNext: ${auto ? `${one ? "that part starts" : "those parts start"} by ${one ? "itself" : "themselves"}.` : `${one ? "that part waits in Backlog there; send it" : "those parts wait in Backlog there; send them"} to build.`}`;
+  return `Not built: it changes files ${clip(parts.map((p) => p.projectName).join(", "), 42)} own${one ? "s" : ""}, now on a ticket there.\nNext: ${one ? "that part waits in Backlog there; send it" : "those parts wait in Backlog there; send them"} to build.`;
 }
 
 // The third time (or when the owner cannot take a ticket) a person decides.

@@ -88,7 +88,6 @@ const deployQueue = require("../functions/deploy-queue");
 // Who owns which path (2WFBsUXFivYcDuOvTRXA): the build backstop, the record a
 // release updates, and the other trains synced when one lands.
 const ownership = require("../functions/ownership");
-const pipelineFiled = require("../functions/pipeline-filed");
 const ownershipSteps = require("./ownership-automation").createOwnershipSteps({
   allProjects: () => allProjectsForOverlap(), appendNote, patchItem, createItem, runQuery, getProject, patchProject, patchTrainProjects, trainProjectsById,
   getDocOrNull, patchDocFields, getDeployQueue, deploySessionWorking, syncTrainWithMain, trainFilesVsMain, trainConflictKey, remoteBranchExists,
@@ -595,13 +594,6 @@ async function getProject(projectId) {
   if (!res.ok) throw new Error(`GET projects/${projectId} failed: ${res.status} ${await res.text()}`);
   const json = await res.json();
   return withGroup({ id: projectId, ...fdoc(json.fields) });
-}
-// null: there is no such project. Any other failure throws.
-async function getProjectOrNull(projectId) {
-  try { return await getProject(projectId); } catch (err) {
-    if (/ failed: 404\b/.test(err.message)) return null;
-    throw err;
-  }
 }
 
 // ── Release groups ─────────────────────────────────────────────────────────
@@ -1247,20 +1239,9 @@ async function fixesRelease(item, project) {
   return cardState.passesTrainLock(item, project, await trainForFix(item, project));
 }
 // Does the closing release hold this ticket's build? Not one that fixes that release.
-// A docs drift ticket nobody has sent is also held by the release it was filed from.
 async function heldByRelease(item, project) {
-  if (!!(project && project.trainLocked) && !(await fixesRelease(item, project))) return true;
-  return !!(item && item.buildAfterTrain) && filingReleaseCloses(await filingProject(item, project));
+  return !!(project && project.trainLocked) && !(await fixesRelease(item, project));
 }
-// The project whose Deploy session filed this docs drift ticket: its own, or for a part
-// intake moved to another project, the one it was split from. null: not such a ticket,
-// or that project is gone. Throws when it cannot be read.
-async function filingProject(item, project) {
-  const id = pipelineFiled.awaitsFirstStart(item) ? item.pipelineFiled.projectId : null;
-  return !id ? null : project && project.id === id ? project : getProjectOrNull(id);
-}
-// Its Deploy to Main has not ended: neither merged, nor refused and unlocked.
-const filingReleaseCloses = (p, now = Date.now()) => !!p && (!!p.trainLocked || cardState.deployInFlight(p, now));
 
 // ── A question never strands a ticket (30 Oct 2026) ───────────────────────
 // A build that stops on a question flags the card waiting-on-input and waits
@@ -1809,77 +1790,31 @@ async function sweepRebuildRequests() {
 // longer needs one: it left Backlog, has a patch, or its project is gone).
 // A ticket that fixes a ticket on the closing train (`trainItems`) builds now: that
 // is how a correction the Deploy session files starts with no click.
-// A docs drift ticket the Deploy session filed (functions/pipeline-filed.js) waits here
-// too, until the release it came from (`filing`, its project) is no longer closing: merged,
-// or refused and unlocked. It keeps its hold while a ticket it depends on is in Backlog
-// (`depsLanded`), and loses it when another rule decides when it starts.
-function deferredBuildOutcome(item, project, trainItems = [], { filing = null, depsLanded = true, now = Date.now() } = {}) {
+function deferredBuildOutcome(item, project, trainItems = []) {
   // A built patch held for the next release (deployQueue.lateArrivalAction):
   // processApplyPatch lands it once the train has merged and clears the flag
   // itself, so the sweep leaves it alone rather than clearing the hold.
   if (item && item.status === "backlog" && item.patchReady && project) return "wait";
   if (!item || item.status !== "backlog" || item.patchReady || !project) return "clear";
   if (scheduleTime.notForAutomation(item)) return "clear"; // given a time: its schedule starts it, or a person does
-  const filed = pipelineFiled.awaitsFirstStart(item);
-  if (filed && pipelineFiled.hasOwnRule(item)) return "clear";
   if (item.blocked && item.blocked.reason) return "wait";
-  if (filed && (!depsLanded || filingReleaseCloses(filing, now))) return "wait";
   return project.trainLocked && !cardState.passesTrainLock(item, project, trainItems) ? "wait" : "build";
 }
-// What deferredBuildOutcome needs to know about a docs drift ticket. Throws when something
-// cannot be read, so the ticket keeps its hold and is looked at again on the next run.
-async function driftContext(item, project) {
-  if (!pipelineFiled.awaitsFirstStart(item)) return {};
-  const deps = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds : [];
-  const statusById = {};
-  for (const id of deps) statusById[id] = ((await getDependency(id)) || {}).status;
-  return { filing: await filingProject(item, project), depsLanded: dependenciesLanded(deps, statusById) };
-}
-// Docs drift tickets nobody marked (filed before 30 Dec 2026, or by a session that forgot)
-// get the mark and the hold, so the step below starts them like the others.
-async function adoptDriftTickets(now = new Date()) {
-  const backlog = await runQuery({
-    from: [{ collectionId: "backlogItems" }],
-    where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
-  });
-  for (const item of backlog) {
-    const fields = pipelineFiled.adoptFields(item, now);
-    if (!fields) continue;
-    try {
-      await patchItem(item.id, fields);
-      console.log(`[deferred-build] ${item.id}: a docs drift ticket nobody has sent — it starts by itself`);
-    } catch (err) {
-      console.error(`[deferred-build] ${item.id}: ${err.message}`);
-    }
-  }
-}
 async function sweepDeferredBuilds() {
-  try { await adoptDriftTickets(); } catch (err) { console.error(`[deferred-build] unmarked docs drift tickets not read: ${err.message}`); }
   const held = await runQuery({
     from: [{ collectionId: "backlogItems" }],
     where: { fieldFilter: { field: { fieldPath: "buildAfterTrain" }, op: "EQUAL", value: { booleanValue: true } } },
   });
   const projects = new Map();
   for (const item of held) {
+    if (!projects.has(item.projectId)) projects.set(item.projectId, await getProject(item.projectId).catch(() => null));
+    const project = projects.get(item.projectId);
     try {
-      // One that could not be read is tried again next run: only a project that is gone drops the hold.
-      if (!projects.has(item.projectId)) projects.set(item.projectId, await getProjectOrNull(item.projectId));
-      const project = projects.get(item.projectId);
-      const filed = pipelineFiled.awaitsFirstStart(item);
-      const outcome = deferredBuildOutcome(item, project, project && project.trainLocked ? await trainForFix(item, project) : [], await driftContext(item, project));
+      const outcome = deferredBuildOutcome(item, project, project && project.trainLocked ? await trainForFix(item, project) : []);
       if (outcome === "wait") continue;
       if (outcome === "build") {
-        if (filed && pipelineFiled.causedByDriftOnly(await Promise.all(pipelineFiled.causeIds(item).map(getItem)))) {
-          const notes = await appendNote(item, pipelineFiled.LOOP_NOTE);
-          await patchItem(item.id, { buildAfterTrain: false, notes, updatedAt: new Date().toISOString() });
-          console.log(`[deferred-build] ${item.id}: filed from a release of docs corrections only — left for a person`);
-          continue;
-        }
-        const notes = await appendNote(item, project.trainLocked ? "This ticket fixes the release that is closing, so it is not held.\nNext: its build starts now, and it lands on that release." :
-          filed ? pipelineFiled.STARTED_NOTE : `The release this ticket was waiting on has merged, so its build was started automatically; this card will say when it starts.`);
-        // rebuildRequestedAt in the same write: if this job stops before it asks for
-        // the build, sweepRebuildRequests sees the request and asks again.
-        await patchItem(item.id, { buildAfterTrain: false, rebuildRequestedAt: new Date(), notes, updatedAt: new Date().toISOString() });
+        const notes = await appendNote(item, project.trainLocked ? "This ticket fixes the release that is closing, so it is not held.\nNext: its build starts now, and it lands on that release." : `The release this ticket was waiting on has merged, so its build was started automatically; this card will say when it starts.`);
+        await patchItem(item.id, { buildAfterTrain: false, notes, updatedAt: new Date().toISOString() });
         queueBuildRequest(project, item.id);
         console.log(`[deferred-build] ${item.id}: ${project.trainLocked ? "fixes the closing release" : "train merged"} — build requested`);
       } else {
@@ -2990,7 +2925,7 @@ async function sweepDependencyWaits() {
       }
       const held = await heldByRelease(w, project);
       const notes = await appendNote(w, plan.note || `Released: everything this ticket was waiting for has landed (${ids.map(titleOf).join("; ")}), so it is no longer blocked.`);
-      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(place ? { queuedAfter: null } : {}), ...(held ? { buildAfterTrain: true } : w.buildAfterTrain ? { buildAfterTrain: false } : {}) });
+      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(place ? { queuedAfter: null } : {}), ...(held ? { buildAfterTrain: true } : {}) });
       if (!held) queueBuildRequest(project, w.id);
       console.log(`[dependency] ${w.id}: released by sweep`);
     } catch (err) {
@@ -3121,7 +3056,7 @@ async function releaseDependents(landed) {
           (locked
             ? `This project's train is closing (an approval locked it), so the build starts by itself as soon as that train has merged.`
             : `A build was requested for it automatically; this card will say when it starts.`));
-        await patchItem(w.id, { blocked: null, blockedClearedAt: new Date().toISOString(), notes, updatedAt: new Date().toISOString(), ...(place ? { queuedAfter: null } : {}), ...(locked ? { buildAfterTrain: true } : w.buildAfterTrain ? { buildAfterTrain: false } : {}) });
+        await patchItem(w.id, { blocked: null, blockedClearedAt: new Date().toISOString(), notes, updatedAt: new Date().toISOString(), ...(place ? { queuedAfter: null } : {}), ...(locked ? { buildAfterTrain: true } : {}) });
         if (!locked) queueBuildRequest(wProject, w.id);
         console.log(`[parallel] ${w.id}: released (waited on ${deps.join(", ")})${locked ? " — train locked, not rebuilt" : ""}`);
       }
@@ -11917,7 +11852,7 @@ module.exports = {
   // test/triage-flow.test.js — the advisor takes every send-back first
   handleSendBack, landPatch, sweepHeldLandings,
   // test/fact-check-flow.test.js — statements checked before testing; one refused ticket never holds the release
-  readSource, flushFactChecks, sweepDeployRefusals, fixesRelease, waitsForTrain, rebuildSentBack, sweepDeferredBuilds, adoptDriftTickets, noTicketRefused, builtOnRefused,
+  readSource, flushFactChecks, sweepDeployRefusals, fixesRelease, waitsForTrain, rebuildSentBack, sweepDeferredBuilds, noTicketRefused, builtOnRefused,
   flushTriageRequests, requestAutoReviews,
   patchRefProblem,
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,

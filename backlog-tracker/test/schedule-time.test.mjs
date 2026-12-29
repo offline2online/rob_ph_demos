@@ -482,8 +482,8 @@ await test("wiring: the board, the MCP server and the rules", () => {
   assert.ok((mcp.match(/scheduledBuildAt: \{ type: "string"/g) || []).length === 2, "create and update both take scheduledBuildAt");
   assert.match(mcp, /timeZone: scheduleTime\.SCHEDULE_TZ/);
   const rules = read("firestore.rules");
-  assert.match(rules, /function scheduleByOk\(changed, me\)/);
-  assert.match(rules, /approvalFieldsOk\(changed, me\) && scheduleByOk\(changed, me\)/);
+  assert.match(rules, /function scheduleByOk\(changed\)/);
+  assert.match(rules, /approvalFieldsOk\(changed, me\) && scheduleByOk\(changed\)/);
 });
 
 console.log(failures.length ? `\n${failures.length} failed` : `\n${passed} passed`);

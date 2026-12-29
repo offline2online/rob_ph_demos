@@ -1286,14 +1286,13 @@ async function main() {
     ownershipCheck: { key: "k", state: "predicted", paths: ["x.js"], split: [] }, splitFrom: { itemId: "x", title: "y" },
     requiredByItemIds: ["x"], ownershipStray: { round: 0, parts: [] }, landedPaths: ["x.js"],
     sliceGroup: { id: "x", slice: 1, of: 2, itemIds: ["x", "y"] },
-    pipelineFiled: { step: "docs-drift", projectId: "p1", itemIds: ["x"] },
   })) {
     await check(`A human editor CANNOT write ${field}`, "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
     await check(`An admin CANNOT write ${field}`, "deny", () => setDoc(doc(as(HUMAN), "backlogItems/i1"), { [field]: value }, { merge: true }));
     await check(`Nobody can file a ticket that already carries ${field}`, "deny", () => setDoc(doc(as(HUMAN), `backlogItems/iOwn-${field}`), Object.assign({}, ITEM, { status: "backlog", [field]: value })));
     await check(`The automation user can write ${field}`, "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { [field]: value }, { merge: true }));
   }
-  await check("A human editor can still comment on a ticket that carries all six", "allow", () => updateDoc(doc(as(MEMBER), "backlogItems/i1"), { notes: arrayUnion({ author: "sam@ph.example", text: "ok", at: new Date() }) }));
+  await check("A human editor can still comment on a ticket that carries all five", "allow", () => updateDoc(doc(as(MEMBER), "backlogItems/i1"), { notes: arrayUnion({ author: "sam@ph.example", text: "ok", at: new Date() }) }));
   // Who approved (19 Oct 2026).
   await check("An editor's own-email approval with request.time is allowed", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iApp1"), { status: "ready-to-publish", approvedByEmail: "sam@ph.example", approvedAt: serverTimestamp() }, { merge: true }));

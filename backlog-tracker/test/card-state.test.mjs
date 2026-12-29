@@ -197,7 +197,7 @@ test("waitingOn names who the card waits for", () => {
 
 test("the thresholds table drives the warning state", () => {
   const T = esm.AGE_THRESHOLDS;
-  assert.deepStrictEqual(Object.keys(T).sort(), ["backlog-blocked", "building", "not-sent", "ready-for-testing", "ready-to-publish"]);
+  assert.deepStrictEqual(Object.keys(T).sort(), ["backlog-blocked", "building", "ready-for-testing", "ready-to-publish"]);
   const warn = (status, ms, flags = {}) => esm.cardState({ status, statusEnteredAt: iso(ms), ...flags }, PROJECTS.idle, NOW, { itemsById: {} }).warn;
   assert.strictEqual(warn("ready-for-testing", T["ready-for-testing"] - 60000), false);
   assert.strictEqual(warn("ready-for-testing", T["ready-for-testing"]), true);
@@ -207,8 +207,7 @@ test("the thresholds table drives the warning state", () => {
   assert.strictEqual(warn("backlog", 0, { blocked: { reason: "needs-decision", setAt: iso(H) } }), false);
   assert.strictEqual(warn("backlog", 0, FLAGS.buildingLong), true, "a build running past 2 h");
   assert.strictEqual(warn("backlog", 0, FLAGS.buildingBeat), false);
-  assert.strictEqual(warn("backlog", T["not-sent"] - 60000), false);
-  assert.strictEqual(warn("backlog", T["not-sent"]), true, "nobody has sent it for a day (test/pipeline-filed.test.js)");
+  assert.strictEqual(warn("backlog", 100 * H), false, "an unstarted Backlog card never warns");
 });
 
 test("ageLabel: quiet ages", () => {
@@ -371,7 +370,7 @@ test("needsAttention lists a stale Ready for Testing card, a blocked card and a 
   const items = [
     { id: "stale", projectId: "p1", title: "Stale", status: "ready-for-testing", deployCommit: "c1", statusEnteredAt: iso(30 * H), createdByEmail: "owner@example.com" },
     { id: "blocked", projectId: "p1", title: "Blocked", status: "backlog", blocked: { reason: "needs-decision", setAt: iso(10 * H) }, createdByEmail: "someone@ph.example" },
-    { id: "quiet", projectId: "p1", title: "Quiet", status: "backlog", statusEnteredAt: iso(20 * H) },
+    { id: "quiet", projectId: "p1", title: "Quiet", status: "backlog", statusEnteredAt: iso(100 * H) },
     { id: "live", projectId: "p1", title: "Live", status: "published-live", deployConclusion: "success" },
   ];
   const list = esm.needsAttention(items, projects, NOW);
