@@ -116,6 +116,13 @@ for (const id of [9971, 3266, 3566]) {
       }
     };
     w([band]);
+    // a band of split sections holds the words in its HTML widgets: eyebrow, h2, answer, per question
+    for (const e of page.lead.split ? band.elements : []) {
+      for (const m of e.settings.html.matchAll(/<p class="ph-ans-eyebrow">([^<]*)<\/p>|<h2[^>]*>([^<]*)<\/h2>|<div class="ph-ans-body"><p>([^<]*)<\/p><\/div>/g)) {
+        texts.push((m[1] ?? m[2] ?? m[3]).replace(/&#0?39;/g, "'"));
+        tags.push(m[2] !== undefined ? "h2" : "p");
+      }
+    }
     page.lead.qa.forEach(([q, a]) => {
       const i = texts.indexOf(QUESTIONS[q].phrase);
       ok(i >= 0 && tags[i] === "h2" && texts[i + 1] === a && tags[i + 1] === "p", `${id}: ${q} is an h2 with its answer straight under it`);
@@ -124,7 +131,7 @@ for (const id of [9971, 3266, 3566]) {
       ok(words >= 40 && words <= 80, `${id}: ${q} answer is 40 to 80 words (${words})`);
       ok(/Personalisation Hub/.test(a), `${id}: ${q} answer names Personalisation Hub`);
     });
-    ok(texts.filter((t, i) => tags[i] === "h2").length === 2 && texts.length <= 5, `${id}: the band holds the two questions and answers (and at most an eyebrow), nothing else`);
+    ok(texts.filter((t, i) => tags[i] === "h2").length === 2 && texts.length <= (page.lead.split ? 6 : 5), `${id}: the band holds the two questions and answers (and at most an eyebrow), nothing else`);
     ok(!texts.includes("Best for") && !texts.includes("Side") && !texts.includes("A third line."), `${id}: nothing else of the style source band is copied`);
   }
   for (const link of page.links) {
@@ -166,15 +173,35 @@ ok(linked.size === 4, "every one of the four questions is linked from a page tha
   ok(!heroOf(applyEdits(3266, whiteLabel()).data).h1.styles, "White Label: the H1 widget is not restyled");
 }
 
+// Retail Media: two split sections on alternating sides (ticket zvi4dCctlnSlANtLBaCm), and a text-only band already there is replaced
+{
+  const want = applyEdits(9971, retailMedia()).data[1];
+  const [a, b] = want.elements.map((e) => e.settings.html);
+  ok(want.elements.length === 2 && want.settings.css_classes === "ph-ans-band" && [a, b].every((h) => /^<section class="ph-ans ph-ans-split ph-ans-t-pink/.test(h)), "Retail Media: one ph-ans-band container with two split sections");
+  ok(!/ph-ans-flip/.test(a) && /ph-ans-flip/.test(b) && !/ph-ans-paper/.test(a) && /ph-ans-paper/.test(b), "Retail Media: the first image is on the right, the second on the left, on the light band");
+  ok(/<p class="ph-ans-eyebrow">The short answer<\/p>/.test(a) && /<p class="ph-ans-eyebrow">Your data, your cloud<\/p>/.test(b), "Retail Media: each section has its own eyebrow");
+  ok(/<img src="https:\/\/personalisationhub\.com\/[^"]+" alt="[^"]{20,}" width="1680" height="944" loading="lazy"/.test(a) && /<svg [^>]*role="img" aria-labelledby="ph-rm-own-t ph-rm-own-d"/.test(b) && /<title id="ph-rm-own-t">/.test(b) && /<desc id="ph-rm-own-d">/.test(b), "Retail Media: the photo has alt text and its size, the diagram a title and a description");
+  const old = retailMedia();
+  old.splice(1, 0, box("0ldband1", [H("0ldh2001", "h2", QUESTIONS["retail-media-01"].phrase), P("0ldp0001", PAGES[9971].lead.qa[0][1])], { _cssid: { $$type: "string", value: LEAD_ID } }));
+  const r = applyEdits(9971, old);
+  const text = (e) => e.elements.map((k) => k.settings.html).join("");
+  ok(r.problems.length === 0 && r.data.length === old.length && text(r.data[1]) === a + b && missing(9971, old, {}).includes("short answers as split sections") && !missing(9971, r.data, {}).length, "Retail Media: the live text-only band is replaced where it stands");
+  ok(r.data.every((e, i) => i <= 1 || JSON.stringify(e) === JSON.stringify(old[i])), "Retail Media: every element after the band is unchanged by the replacement");
+  const howto = JSON.parse(JSON.stringify(r.data));
+  howto.splice(2, 1, box("5teps001", [P("5teps002", "Steps")]));
+  ok(applyEdits(9971, howto).data[2].id === "5teps001" && !missing(9971, howto, {}).length, "Retail Media: another ticket's change to the section below is kept");
+  ok(!/ph-ans-/.test(JSON.stringify(applyEdits(3266, whiteLabel()).data)), "White Label: its band is not changed by this");
+}
+
 // refusals: a page whose hero is not first, a missing style source, a missing paragraph, a misplaced band
 {
   const d = retailMedia();
   d.unshift(box("notice01", [P("notice02", "A notice")]));
   const r = applyEdits(9971, d);
   ok(r.problems.some((p) => /hero/.test(p)) && !find(r.data, (e) => cssId(e) === LEAD_ID), "a page whose hero is not the first element gets no band, and says so");
-  const d2 = retailMedia();
-  d2[2].elements[0].elements.splice(2, 1);
-  ok(applyEdits(9971, d2).problems.some((p) => /style source/.test(p)), "a missing style source is a problem, not a guess");
+  const d2 = whiteLabel();
+  d2[4].elements[0].elements.splice(1, 1);
+  ok(applyEdits(3266, d2).problems.some((p) => /style source/.test(p)), "a missing style source is a problem, not a guess");
   const d3 = personalisation();
   d3[2].elements.splice(1, 1);
   ok(applyEdits(3566, d3).problems.some((p) => /82de3151/.test(p)), "a missing paragraph is a problem");

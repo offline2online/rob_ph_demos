@@ -3,7 +3,8 @@
  * Retail digital signage answers on /digital-signage/ (page 7020): one answer-first section per buyer question, with the source of
  * every statement (ticket T39NSNVCakiai4z6cL8I; ph-website/README.md -> "Retail digital signage answers").
  *
- * The visible sections live in Elementor: tools/signage-answers-pages.mjs builds them from sa_content() and inserts them into the
+ * The visible sections live in Elementor: tools/signage-answers-pages.mjs builds them from sa_content(), in the layouts of answer-layouts.php
+ * (ticket XB84WtQed68HSlhf2WU6: the security question straight after the hero, the others low on the page), and inserts them into the
  * page's own data. Nothing here prints into the page. The only thing this file does on the site is add what the page now answers to
  * its own line in /llms.txt, once the page carries the sections. The ?format=md twin is made from the rendered page.
  *
@@ -211,6 +212,22 @@ function sa_page_edit() {
 			'new' => $def . 'Hacked screens are a real risk for retailers, so Personalisation Hub runs in your own AWS account, inside your own security perimeter, on the screens you already have, with AI agents that create the campaigns.',
 		),
 		'merged' => array( '91d1387' => 'Your Data Never Leaves Your Building', '5e33615' => 'Fully Contained in Your Own VPC' ),
+		// "Digital Signage by Industry" (legacy-copy-v5.php wrote it on 15 Dec 2026): the same heading, line, links and words as link tiles since
+		// ticket XB84WtQed68HSlhf2WU6. Each: label, address, text, icon (ANS_ICONS).
+		'industries' => array(
+			'heading' => 'Digital Signage by Industry',
+			'intro'   => 'The same platform runs the screens in every kind of store. Pick your industry to see how it works there.',
+			'items'   => array(
+				array( 'Grocery and supermarket digital signage', 'https://personalisationhub.com/industries/grocery/', 'offers in the aisle and at the deli counter, driven by your loyalty data.', 'shopping_cart' ),
+				array( 'Fuel and convenience digital signage', 'https://personalisationhub.com/industries/convenience/', 'pump, forecourt and counter screens that turn a fuel stop into a basket.', 'local_gas_station' ),
+				array( 'Pharmacy digital signage', 'https://personalisationhub.com/industries/pharmacy/', 'health and wellness campaigns at the counter and while customers wait.', 'local_pharmacy' ),
+				array( 'Telco retail digital signage', 'https://personalisationhub.com/industries/telco/', 'device and plan offers that match why each customer came in.', 'mobile' ),
+				array( 'Pub and hospitality digital signage', 'https://personalisationhub.com/industries/hospitality/', 'menus, specials and events on the screens in every venue.', 'sports_bar' ),
+				array( 'Fashion and department store digital signage', 'https://personalisationhub.com/industries/fashion/', 'collections and offers by store, season and shopper.', 'checkroom' ),
+				array( 'Quick service restaurant digital signage', 'https://personalisationhub.com/industries/qsr/', 'menu boards and order-ready screens tied to the order queue.', 'restaurant' ),
+				array( 'Bank branch digital signage', 'https://personalisationhub.com/industries/banking/', 'product messages in the branch, matched to the reason for the visit.', 'account_balance' ),
+			),
+		),
 		// With the first of them gone, the two sections above it swap sides so text and picture still alternate down the page (desktop only).
 		'sides'  => array( '5b2e9ef' => 'row-reverse', '3c70cfd' => 'row' ),
 		'summaries' => array(

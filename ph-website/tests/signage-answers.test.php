@@ -135,12 +135,19 @@ ok( sa_has_bands( "[$bands]" ) && ! sa_has_bands( '[{"settings":{"_element_id":"
 $old = str_replace( '{"settings":{"_element_id":"ph-ds-compare"}}', '{"settings":{"_element_id":"ph-ds-formats"}},{"settings":{"_element_id":"ph-ds-compare"}}', "[$bands]" );
 ok( sa_has_bands( $old ), 'a page still holding the band that goes keeps its /llms.txt questions between the snippet publish and the page edit' );
 
-/* The markdown twin is made from the rendered page: the tool's own table markup keeps its rows, without the style or source comments */
-$html = (string) shell_exec( 'node --input-type=module -e ' . escapeshellarg( 'import(' . json_encode( 'file://' . dirname( __DIR__ ) . '/tools/signage-answers-pages.mjs' ) . ').then((m)=>process.stdout.write(m.content().sections.map((s)=>s.points?m.pointsHtml(s):m.tableHtml(s)).join("")))' ) );
+/* The markdown twin is made from the rendered page: the tool's own sections (the shared layouts) keep every word */
+$html = (string) shell_exec( 'node --input-type=module -e ' . escapeshellarg( 'import(' . json_encode( 'file://' . dirname( __DIR__ ) . '/tools/signage-answers-pages.mjs' ) . ').then((m)=>process.stdout.write(m.content().bands.flatMap(m.bandHtml).join("")))' ) );
 $md   = \AngieSnippets\PhAgentEndpoint___ID__\html_to_markdown( $html );
 foreach ( $all as $s ) {
+	ok( 1 === substr_count( $md, '## ' . $s['question'] . "\n\n" . $s['answer'] . "\n" ), 'twin has the question and its whole answer, once: ' . $s['question'] );
 	foreach ( $s['points'] ?? array() as $pt ) {
-		ok( false !== strpos( $md, $pt[0] ) && false !== strpos( $md, $pt[1] ), 'twin has the point: ' . $pt[0] );
+		ok( false !== strpos( $md, '- **' . $pt[0] . '** ' . $pt[1] . "\n" ), 'twin has the point: ' . $pt[0] );
+	}
+	foreach ( $s['check'] ?? array() as $c ) {
+		ok( false !== strpos( $md, "\n- $c\n" ), "twin has the check: $c" );
+	}
+	foreach ( $s['links'] as $label => $path ) {
+		ok( false !== strpos( $md, "\n[$label]($path)\n" ), "twin has the link: $label" );
 	}
 	foreach ( $s['rows'] ?? array() as $i => $r ) {
 		$end = in_array( $i, $s['vs_show'] ?? array(), true ) ? ' Source: [' : ' |';
