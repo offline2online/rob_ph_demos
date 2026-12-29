@@ -2362,6 +2362,17 @@ exports.sweepGoLiveOnPipelineRun = onDocumentWritten({ document: "systemStatus/p
   } catch (err) { logger.error("help centre internal content check failed", { error: String((err && err.message) || err) }); }
 });
 
+// The daily company brief (company-brief.js, vBrNRAbbORadifxK5f79): the first of these writes at or
+// after 5:00am Sydney writes the day's brief; every other call costs one read or two. The hourly
+// aceToGa4 call below asks as well. It never throws. The page and the MCP tool read it in mcp-server.js.
+function companyBriefJob() {
+  return require("./company-brief").createCompanyBrief({ db: getFirestore(), logger, ownerEmail: () => require("./site-questions-review").ownerEmail(), refreshAliases: () => require("./identity").refresh(getFirestore()) });
+}
+exports.writeCompanyBrief = onDocumentWritten({ document: "systemStatus/pipeline", timeoutSeconds: 300, memory: "1GiB", maxInstances: 1, concurrency: 1 }, async () => {
+  const out = await companyBriefJob().runIfDue();
+  if (!out.skipped) logger.info("company brief", out);
+});
+
 // The capability register (capability-register.js, E3rvDXWRIill46CFC5X6): what is delivered, in
 // progress and planned per project, for agents and Aidan. A job of its own on the automation's
 // systemStatus/pipeline write, which comes after a deploy has settled: no release step calls it or
@@ -3545,6 +3556,8 @@ exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_A
     // (account-mapping.js). It counts the records due a re-sync onto
     // consoleConfig/accountMapping; it never calls AWS and never fails the ACE job.
     try { await getAccountMappingCheck().runIfDue(); } catch (err) { logger.error("accountMapping check failed", { error: String((err && err.message) || err) }); }
+    // The daily company brief, in case the pipeline trigger has been quiet since 5:00am.
+    await companyBriefJob().runIfDue();
     // The architecture page's draw.io sync (drawio-doc.js), in case the
     // pipeline trigger above has been quiet.
     try { await getDocMirrorSync().runIfDue(); } catch (err) { logger.error("doc mirror sync failed", { error: String((err && err.message) || err) }); }

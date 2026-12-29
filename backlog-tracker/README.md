@@ -4616,6 +4616,18 @@ spec in `REQUIREMENTS.md` → "Dashboard — the console's landing page". Tests:
 `node test/dashboard.test.mjs` and the Dashboard scenario in
 `test/ui/console-click.test.mjs`.
 
+### Company brief (30 Dec 2026)
+
+At the top of the Dashboard: one short summary of the whole company, written at 5:00am
+Sydney time every day and kept. `functions/company-brief.js` reads the board, stores rows in
+`companyBriefs/{day}` and composes them per reader, with no model; `functions/index.js` →
+`writeCompanyBrief` runs it, and `systemStatus/companyBrief` holds its last failure.
+`public/js/company-brief.js` draws it from `GET /mcp/company-brief` (an admin's `POST` retries
+a failed day), and agents get the same with `get_company_brief` or the `company_brief`
+insight. `functions/company-brief-doc.js` is its Support › Documentation page. Rules:
+`REQUIREMENTS.md` → "Company brief". Tests: `node test/company-brief.test.js` and the
+Dashboard's company brief scenario in `test/ui/console-click.test.mjs`.
+
 ## Documentation — the internal docs library (19 Nov 2026)
 
 **Engineering Process › Code ownership: which project owns which path**

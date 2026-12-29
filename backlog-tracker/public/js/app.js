@@ -13698,6 +13698,7 @@ function ensureDashboardUi() {
         items: () => items, projects: () => projects, releases: () => releases,
         canView: (key) => sectionAllowed(key),
         me: () => normEmail(auth.currentUser && auth.currentUser.email),
+        apiHeaders: consoleApiHeaders, isAdmin: () => currentConsoleRole() === "admin",
         go: (hash) => { setRouteHash(hash); applyRouteFromHash(); },
         // A list row opens its Agent board ticket over the Dashboard.
         openItem: (id) => openEditItemModal(id),

@@ -6673,6 +6673,13 @@ TOOLS.push(...siteQuestions.siteQuestionTools({ textResult, toolError, audit, ge
 // read tools. Read-only; each caller gets the sources their role may read.
 const context = contextLib.create({ db, FieldValue, FieldPath, logger, origin: PUBLIC_ORIGIN, atLeast, getTool: (name) => TOOLS_BY_NAME.get(name), scopeFor: (session) => membership.scopeFor(db, session) });
 TOOLS.push(...contextTools({ ctx: context, db, textResult, toolError }));
+// The daily company brief (functions/company-brief.js): the same read as the Dashboard's, below.
+let companyBriefInstance = null;
+function companyBrief() {
+  if (!companyBriefInstance) companyBriefInstance = require("./company-brief").createCompanyBrief({ db: db(), logger, ownerEmail: () => require("./site-questions-review").ownerEmail(), refreshAliases: () => identity.refresh(db) });
+  return companyBriefInstance;
+}
+TOOLS.push(...require("./company-brief").companyBriefTools({ textResult, toolError, brief: companyBrief }));
 // Code Mode (functions/code-mode): run_script / describe_script_tools /
 // get_insight / list_insights. A script calls the read tools above through
 // getTool, each with the caller's own session; nothing above is changed.
@@ -7013,6 +7020,18 @@ async function handleClaimsSync(req, res) {
   res.status(200).json({ email: who.user.email, role: who.user.role, claimUpdated: changed });
 }
 
+// The Dashboard's company brief (public/js/company-brief.js): any signed-in member, cut to what they may
+// see. GET ?date=YYYY-MM-DD reads one; POST, an admin's, writes today's now if it is owed.
+async function handleCompanyBrief(req, res) {
+  if (req.method !== "GET" && req.method !== "POST") return oauthError(res, 405, "invalid_request", "GET or POST only");
+  if (rateLimited(req, "company-brief", 120)) return tooMany(res);
+  const who = await requireConsoleUser(req, req.method === "POST" ? "admin" : undefined);
+  if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
+  if (req.method === "POST") await companyBrief().runIfDue({ force: true });
+  res.set("Cache-Control", "no-store");
+  res.status(200).json(await companyBrief().read(who.user, { date: req.method === "GET" && req.query ? String(req.query.date || "") : "" }));
+}
+
 // The owner's decision on a held question bank change (site-questions.js, decideQuestion): the
 // account owner signed in to the console, never an agent. {id, hash, decision, comment}, or {items: [those]}.
 async function handleSiteQuestionDecision(req, res) {
@@ -7220,7 +7239,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
   const path = routePath(req);
   // The console-only endpoints are called from the console's own origin
   // with a Firebase ID token; nothing cross-origin has any business here.
-  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/site-questions/") || path.startsWith("/go-live/") || path.startsWith("/kanban/") || path === "/aidan/chat") {
+  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/site-questions/") || path.startsWith("/go-live/") || path.startsWith("/kanban/") || path === "/aidan/chat" || path === "/company-brief") {
     res.set("Access-Control-Allow-Origin", PUBLIC_ORIGIN);
   }
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
@@ -7260,6 +7279,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
       case "/kanban/send-to-agent": return await kanbanAgent.handleSendToAgent(req, res, kanbanHelpers);
       // Aidan in the console's chat panel (functions/aidan-chat.js): any signed-in member, read-only, as themselves.
       case "/aidan/chat": return await aidanChat().handle(req, res);
+      case "/company-brief": return await handleCompanyBrief(req, res);
       default:
         res.status(404).json({ error: "not_found", error_description: `no endpoint at ${path}` });
     }

@@ -12919,6 +12919,10 @@ Ticket yYzYdxqAdI5KTdqZXs3C. Opening the console with no address
 address, `#board`, so a reload on the board stays on the board; Agent Board in
 the sidebar and the Dashboard's Agent board tile both go there.
 
+First on the page, above the tiles, is the **Company brief** (its own section below). It is
+in Sydney time, unlike the tiles, because it is one brief for everyone; its panel says so. It
+loads by itself, so a slow or failed read never holds the tiles back.
+
 Last on the page, below the tiles, is **Needs attention** (see "Needs
 attention" above): it is shown here and on no other page. It sits in normal
 flow after the tile sections, so it never covers or holds back the tiles
@@ -13059,6 +13063,47 @@ Rules:
   Tab keeps its keyboard focus and its pinned summary panel when tickets change (the
   automation writes cards every few minutes), and only the figures that moved
   change. The tiles are rebuilt only when the set the viewer may see changes.
+
+### Company brief: the daily 5:00am summary (30 Dec 2026)
+
+Ticket vBrNRAbbORadifxK5f79. `functions/company-brief.js`; tests `test/company-brief.test.js`.
+
+- **BRIEF-1 When.** Once per Sydney day, by the first call at or after 5:00am. The calls are
+  the automation's `systemStatus/pipeline` write (`writeCompanyBrief`) and the hourly
+  `aceToGa4` one: there is no Cloud Scheduler, so it can be some minutes late, and the time
+  shown is the time it was written. A day's brief is never rewritten.
+- **BRIEF-2 Window.** From the previous good brief to this one, so a failed day is covered by
+  the next. The first ever looks back 24 hours. Every ticket in the window is read; there is
+  no cap.
+- **BRIEF-3 Composed, not written.** No model is called. Each line comes from a record.
+- **BRIEF-4 One outcome per ticket.** Shipped, merged with its deploy not finished, ready to
+  test, approved, in build, sent back, new, closed, or discussed (a person commented).
+  Comments by the automation and by build or review sessions count for nothing, so a ticket
+  with only those is not in the brief. Shipped is the capability register's rule: merged and
+  its deploy succeeded, or nothing to deploy. A merge whose deploy is not settled is looked at
+  again for 7 days. Flaky-test repairs and weekly runs are counted, not named.
+- **BRIEF-5 Sections.** Shipped (by project, plus completed staff tasks); Working on now
+  (each enabled member's In Progress tasks and their agents' builds, and who has neither);
+  Waiting on the account owner (Needs attention's entries for them, and staff tasks they are
+  to test), with what is blocked; Staff backlog over 7 days; the current release (Staff
+  Kanban's own); Leads (new, moved, and open with no activity for 14 days, as
+  `leads_summary`); Concepts with new activity.
+- **BRIEF-6 Backlog age.** Strictly more than 7 x 24 hours since it was created, epics and
+  archived projects left out: KB-DASH-1's rule. That module is browser code, so the server
+  has its own copy of the comparison; change both together.
+- **BRIEF-7 Short.** At most 230 words. Counts always stand; names are added in turn while
+  they fit, and `+n` says how many are not named.
+- **BRIEF-8 Who sees what.** `companyBriefs/{day}` holds rows, and no browser can read it. The
+  server counts and words them per reader: sections by their assigned role's permissions (a
+  role that cannot be found shows none), then projects, tickets and concepts by membership.
+  An earlier brief is cut by what the reader may open now. The Dashboard
+  (`/mcp/company-brief`) and MCP (`get_company_brief`, `company_brief`) give the same answer.
+- **BRIEF-9 Failure.** The last good brief stays, with a notice naming its day and when
+  today's failed; the reason is in the function's log. It is retried every 10 minutes for the
+  rest of the day, and an admin has **Try again now** in the notice. With no brief and no
+  recorded failure an hour after 5:00am, the notice says it is late.
+- **BRIEF-10 Documentation.** The first brief that succeeds writes the page "The daily company
+  brief" in Support › Documentation (Engineering Process) once; after that the team edits it.
 
 ### Dashboard v2: responsive grid, pinned summary panels (19 Nov 2026)
 

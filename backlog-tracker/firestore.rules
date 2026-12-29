@@ -1877,6 +1877,9 @@ service cloud.firestore {
       allow read: if seesAll();
       allow write: if false;
     }
+    // The daily company brief (functions/company-brief.js): rows across every project, so no
+    // browser reads it. The server cuts it to each reader (/mcp/company-brief, get_company_brief).
+    match /companyBriefs/{day} { allow read, write: if false; }
     // The key the audit hashes queries with. No client reads or writes it.
     match /contextSecrets/{docId} { allow read, write: if false; }
 

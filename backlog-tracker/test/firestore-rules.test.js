@@ -1617,6 +1617,9 @@ async function main() {
     setDoc(doc(as(MEMBER), "concepts/cNew2"), { name: "Idea", type: "Platform", status: "active" }));
   await check("An admin may read the capability register", "allow", () => getDocs(collection(as(TEAM_ADMIN), "capabilityRegister")));
   await check("A member cannot read the capability register from a browser", "deny", () => getDocs(collection(as(MEMBER), "capabilityRegister")));
+  // The daily company brief's rows span every project: read only through the server, which cuts them.
+  await check("Not even an admin reads a stored company brief from a browser", "deny", () => getDoc(doc(as(TEAM_ADMIN), "companyBriefs/2026-12-30")));
+  await check("Nobody writes a company brief from a browser", "deny", () => setDoc(doc(as(TEAM_ADMIN), "companyBriefs/2026-12-30"), { rows: [] }));
   await check("Not even an admin writes the capability register", "deny", () => setDoc(doc(as(TEAM_ADMIN), "capabilityRegister/p1"), { capabilities: {} }));
   await check("Nobody but an admin reads the search index from a browser", "deny", () => getDocs(collection(as(MEMBER), "searchIndex")));
 

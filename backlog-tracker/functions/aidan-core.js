@@ -1051,7 +1051,7 @@ function composeHelpCentreAnswer({ firstName, replyText, fromName, signatureLine
 // archive, approve or deploy something on the console gets a polite reply
 // saying Aidan can only read it, and nothing is changed.
 const CONSOLE_READ_TOOLS = Object.freeze([
-  "get_capability_register",
+  "get_capability_register", "get_company_brief",
   "list_projects", "list_backlog_items", "get_backlog_item", "get_pipeline_health",
   "get_project_docs", "list_project_documents", "get_project_document",
   "list_concepts", "get_concept", "list_concept_critiques",

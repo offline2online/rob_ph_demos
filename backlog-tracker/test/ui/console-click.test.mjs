@@ -7442,6 +7442,63 @@ const scenarios = [
     },
   },
   {
+    // vBrNRAbbORadifxK5f79: the daily company brief above the tiles. The server composes it
+    // (test/company-brief.test.js); here: it is drawn with its Sydney time, links open, an earlier
+    // day is picked, a failure keeps the last one with a notice, and a failed read holds nothing up.
+    name: "Dashboard: the company brief, an earlier day, a failed morning, and a read that fails",
+    hash: "",
+    seed: () => only("b1"),
+    async run(c) {
+      const { page } = c;
+      const reads = [];
+      let mode = "ok";
+      const brief = (day, headline) => ({ found: true, day, dayLabel: "Wed 30 Dec 2026", latest: true, generatedAtSydney: "Wed 30 Dec 2026, 5:03 am AEDT", days: ["2026-12-30", "2026-12-29"], text: "", sections: [
+        { key: "shipped", title: "Shipped", headline, lines: [{ label: "Alpha <b>", text: "3 shipped", items: [{ id: "b1", title: "Fix the thing", url: "#item-b1" }], more: 2 }] },
+        { key: "working", title: "Working on now", headline: "0 staff tasks, 0 agent builds", lines: [{ label: "Nothing in progress", text: "Ana Lopes", items: [], more: 0 }] },
+      ] });
+      await page.route("**/mcp/company-brief**", async (route) => {
+        const req = route.request(), date = new URL(req.url()).searchParams.get("date") || "";
+        reads.push(`${req.method()} ${date}`.trim());
+        if (mode === "down") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html>" });
+        const failed = mode === "failed" && req.method() === "GET";
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...brief(date || "2026-12-30", date ? "1 ticket shipped" : "3 tickets shipped"), ...(failed ? { notice: { kind: "failed", text: "Today's brief failed at Thu 31 Dec 2026, 5:03 am AEDT. This is the brief of Wed 30 Dec 2026." } } : {}) }) });
+      });
+      await c.click("#dash-refresh", "read again, now that the brief is answered");
+      await c.visible('.brief-section[data-brief="shipped"]', "the brief is drawn");
+      assert.match(await c.text(".brief-time"), /Wed 30 Dec 2026, 5:03 am AEDT, Sydney time/);
+      assert.ok(await page.evaluate(() => !!(document.getElementById("company-brief").compareDocumentPosition(document.getElementById("dash-groups")) & Node.DOCUMENT_POSITION_FOLLOWING)), "above the tiles");
+      assert.match(await c.text('.brief-section[data-brief="shipped"]'), /Alpha <b> 3 shipped[\s\S]*Fix the thing[\s\S]*\+2/, "names are escaped and what is left out is counted");
+      assert.match(await c.text('.brief-section[data-brief="working"]'), /Nothing in progress Ana Lopes/);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brief-${c.width}.png` });
+      await c.click(".brief-info", "what the brief is");
+      await c.visible("#brief-info-tip");
+      await page.selectOption("#brief-day", "2026-12-29");
+      await page.waitForFunction(() => document.querySelector(".brief-headline").textContent === "1 ticket shipped");
+      assert.strictEqual(reads.at(-1), "GET 2026-12-29");
+      await page.selectOption("#brief-day", "");
+      await page.waitForFunction(() => document.querySelector(".brief-headline").textContent === "3 tickets shipped");
+      mode = "failed";
+      await c.click("#dash-refresh", "a morning whose run failed");
+      await c.visible(".brief-notice", "the failure is said");
+      assert.ok(await page.locator('.brief-section[data-brief="shipped"]').isVisible(), "and the last brief is still there");
+      if (await page.locator("#brief-retry").count()) {
+        await c.click("#brief-retry", "an admin tries again");
+        await page.waitForFunction(() => !document.querySelector(".brief-notice"));
+        assert.strictEqual(reads.at(-1), "POST");
+      }
+      mode = "down";
+      await c.click("#dash-refresh", "the read itself fails");
+      await c.visible(".brief-error");
+      assert.ok(await page.locator('.brief-section[data-brief="shipped"]').isVisible(), "what was loaded stays");
+      assert.ok(await page.locator(".dash-tile").first().isVisible(), "the tiles are not held up");
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      mode = "ok";
+      await c.click('[data-open-item="b1"]', "a named ticket opens");
+      await c.visible("#ei-backdrop", "its modal opens over the Dashboard");
+    },
+  },
+  {
     // The console opens on the Dashboard (yYzYdxqAdI5KTdqZXs3C). Dashboard v2
     // (GUI9xPe3CJY3LyMws88m): a responsive grid (4 / 3 / 2 / 1 across), a tile
     // pins its summary panel under its row and never navigates, Needs attention
@@ -7714,9 +7771,11 @@ const scenarios = [
       await c.page.mouse.move(2, 2);
       await c.page.evaluate(() => document.getElementById("dash-refresh").focus());
       await c.page.keyboard.press("Tab");
+      assert.ok(await c.page.evaluate(() => document.activeElement.matches(".brief-info")), "Tab from Refresh reaches the company brief first (vBrNRAbbORadifxK5f79)");
+      await c.page.keyboard.press("Tab");
       const onDelivery = () => c.page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('.dash-tile-wrap[data-tile="delivery"] .dash-tile') && a.__sameTile === true; });
       await c.page.evaluate(() => { const a = document.activeElement; if (a) a.__sameTile = true; });
-      assert.ok(await onDelivery(), "Tab from Refresh reaches the Delivery tile");
+      assert.ok(await onDelivery(), "and then the Delivery tile");
       await c.page.keyboard.press("Enter");
       await c.visible(panel, "Enter pins the delivery panel");
       await c.page.evaluate(() => {

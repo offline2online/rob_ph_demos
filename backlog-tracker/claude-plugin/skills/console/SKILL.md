@@ -23,6 +23,8 @@ console under Settings, Team & agent access.
 
 ## Reading
 
+- For where things stand, next steps or focus across the company, start with
+  `get_company_brief`: the daily 5:00am brief.
 - Find the project first with `list_projects`; other tools need its id.
 - Start a sweep of the board with `get_pipeline_health`: each project's
   train in one line, and everything waiting on a person.
