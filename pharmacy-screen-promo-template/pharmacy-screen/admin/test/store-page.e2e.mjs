@@ -45,7 +45,8 @@ async function promos(...list) {
     if (active) assert.equal((await api('PUT', `${at}/templates/${t.body.id}/state`, { body: { active } })).status, 200);
   }
 }
-async function open({ token = 'dev-store', viewport = { width: 1024, height: 1000 }, path = '/admin/', touch = false } = {}) {
+// date: pin the browser's date.
+async function open({ token = 'dev-store', viewport = { width: 1024, height: 1000 }, path = '/admin/', touch = false, date } = {}) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch });
   let down = false;
   await ctx.route('**/api/admin/**', async (route) => {
@@ -57,6 +58,7 @@ async function open({ token = 'dev-store', viewport = { width: 1024, height: 100
     } catch (e) { /* the page was reloaded or closed meanwhile */ }
   });
   const page = await ctx.newPage();
+  if (date) await page.clock.setFixedTime(new Date(date));
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -849,7 +851,8 @@ test('nothing filled in: every preview shows, with the tokens as written, the lo
 test('Settings: any part of it can be saved; what is filled in shows in the previews, and what is cleared is a token again', async () => {
   const back = await emptied();
   await promos();
-  const { page, close } = await open();
+  // Noon in Melbourne: the card names the closing time only while the store is open, and it closes at 11.45 pm below.
+  const { page, close } = await open({ date: '2027-01-09T01:00:00Z' });
   await settings(page);
   assert.equal(await page.textContent('#pageTitle'), 'Settings');
   assert.match(await page.textContent('#ovTip'), /^On your screens these details come from Personalisation Hub automatically\. Fill them in only to see them in the previews here\./);
