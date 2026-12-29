@@ -211,13 +211,18 @@ CI runs the console tests as five parallel jobs (`rules`, `offline`,
 `ci-coverage.test.js` fails when a test file is run by two jobs or a job has
 no `timeout-minutes`.
 
-`ui-touch` runs as three parts and `ui-kanban` as four, side by side, so the
-run takes about as long as its slowest part instead of 28 minutes.
-`UI_SHARD=i/n` makes `ui/run-ui.mjs` run every n-th file of its list;
+`ui-console` and `ui-touch` run as three parts and `ui-kanban` as four, side
+by side, so the run takes about as long as its slowest part instead of 28
+minutes. A `ui-console` part should end in 12 minutes or less; when one does
+not, add a part (the matrix and both `/3`) instead of raising the limit.
+`UI_SHARD=i/n` makes `ui/run-ui.mjs` run every n-th file of its list, except
+`console-click.test.mjs` (`CASE_SHARDED`), which every part runs and which
+takes every n-th scenario-and-width itself
+(`UI_SHARD=0/3 node ui/console-click.test.mjs --list` prints them);
 `KB_SHARD=i/n` makes the Staff Kanban suite run every n-th profile of the
 viewport matrix. Unset (locally) both run everything. The minified build is
 tested by one part only (the one whose profiles are all Firefox and WebKit, which this workflow does not install). `ui-shards.test.js` checks the parts cover every
-file and profile exactly once and that the workflow's matrix matches its
+file, console scenario and profile exactly once and that the workflow's matrix matches its
 `i/n`. To reproduce one part locally:
 `KB_SHARD=2/4 npm run test:ui:kanban:matrix`.
 
@@ -255,9 +260,9 @@ one of the scripts below, or list it in `EXCLUDED` with a reason.
 | --- | --- | --- |
 | Run MCP server tests | `test:mcp` | mcp-server, intake |
 | Run MCP client integration test | `test:client` | mcp-client |
-| Run MCP App view test (job `ui-console`) | `test:mcp-app` | mcp-app-view, faq-editor-load |
+| Run MCP App view test (job `ui-console`, three parts) | `test:mcp-app` | mcp-app-view, faq-editor-load |
 | Run console start-up smoke test (job `offline`) | `test:app-boots:unit` | app-boots, header-phase, build-batches, ticket-intake (`test:build-batches`), follow-up (Failed testing's two outcomes), ui-retry. Locally `test:app-boots` runs these and then `test:ui` |
-| Run console click-through suites (job `ui-console`) | `test:ui:console` | mobile-shell, mobile-theme, console-click, delete-icons, ticket-detail-overflow, apple-redesign, leads-apple, support-inbox |
+| Run console click-through suites (job `ui-console`, three parts) | `test:ui:console` | mobile-shell, mobile-theme, console-click, delete-icons, ticket-detail-overflow, apple-redesign, leads-apple, support-inbox |
 | Run touch and small UI suites (job `ui-touch`) | `test:ui:touch` | support-touch, webkit-ipad, nav-rotation, nav-touch, stale-page, page-load-error, new-item-voice, avatars, whiteboard, whiteboard-tablet, media-keys |
 | Run Staff Kanban console suite (job `ui-kanban`, four parts) | `test:ui:kanban:matrix`, then `test:ui:kanban:minified` in one part (`test:ui:kanban` runs both) | staff-kanban, minified |
 | Run sign-in wall tests | `test:auth-gate` | auth-gate |

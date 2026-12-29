@@ -453,14 +453,23 @@ async function test(name, fn) {
     try { assert.deepStrictEqual(auto.tryAutoResolveRevertConflict(["app.js"], three), { resolved: false }); } finally { process.chdir(cwd); }
   });
 
-  await test("retestPlan: a workflow that never reached a result is started again once, and its branch cleaned up after", async () => {
+  await test("retestPlan: a workflow that never reached a result is started again up to three times, and its branch cleaned up after", async () => {
     const tt = (state) => ({ sha: A, workflows: [{ workflow: WF, label: "console tests", state }] });
     assert.deepStrictEqual(auto.retestPlan({ deployCommit: A }, tt("not-run")).start.map((w) => w.workflow), [WF]);
-    assert.deepStrictEqual(auto.retestPlan({ deployCommit: A, trainTestReruns: [`${WF}@${A}:retest`] }, tt("not-run")).start, [], "once");
-    assert.deepStrictEqual(auto.retestPlan({ deployCommit: A, trainTestReruns: [`${WF}@${A}:retested`] }, tt("not-run")).start, [], "never twice");
+    const NOW = Date.parse("2026-12-30T00:00:00Z"), MIN = 60000;
+    const plan = (key, state = "not-run") => { const p = auto.retestPlan({ deployCommit: A, trainTestReruns: [`${WF}@${A}:${key}`] }, tt(state), NOW); return Object.keys(p).filter((k) => p[k].length).join(); };
+    assert.strictEqual(plan("retest"), "start", "one restart, from before restarts were counted");
+    assert.strictEqual(plan(`retest:1:${NOW - 2 * MIN}`), "", "just started: GitHub may not list it yet");
+    assert.strictEqual(plan(`retest:1:${NOW - 11 * MIN}`), "start");
+    assert.strictEqual(plan(`retest:2:${NOW - 11 * MIN}`), "start");
+    assert.strictEqual(plan(`retest:3:${NOW - 11 * MIN}`), "giveUp", "at most twice more");
+    assert.strictEqual(plan("retest-spent"), "", "told once");
+    assert.strictEqual(plan("retested"), "giveUp", "had a result and lost it: never silent");
+    assert.strictEqual(plan(`retest:2:${NOW - 11 * MIN}`, "running"), "");
+    assert.strictEqual(plan(`retest:2:${NOW - MIN}`, "failed"), "cleanup");
     assert.deepStrictEqual(auto.retestPlan({ deployCommit: A, trainTestReruns: [`${WF}@${A}:retest`] }, tt("passed")).cleanup.map((w) => w.workflow), [WF]);
-    assert.deepStrictEqual(auto.retestPlan({ deployCommit: A }, tt("running")), { start: [], cleanup: [] });
-    assert.deepStrictEqual(auto.retestPlan({ deployCommit: B }, tt("not-run")), { start: [], cleanup: [] }, "a record for another commit");
+    assert.deepStrictEqual(auto.retestPlan({ deployCommit: A }, tt("running")), { start: [], cleanup: [], giveUp: [] });
+    assert.deepStrictEqual(auto.retestPlan({ deployCommit: B }, tt("not-run")), { start: [], cleanup: [], giveUp: [] }, "a record for another commit");
   });
 
   await test("retestUnrunWorkflows: starts the run on the card's own commit, notes it, then deletes the branch", async () => {
@@ -471,13 +480,68 @@ async function test(name, fn) {
     await auto.retestUnrunWorkflows(c, { sha: A, workflows: [{ workflow: WF, label: "console tests", state: "not-run" }] }, gh);
     assert.ok(calls.some((x) => x.includes(`ref=refs/heads/train-retest/${A.slice(0, 12)}`) && x.includes(`sha=${A}`)), calls.join("\n"));
     assert.ok(calls.some((x) => x === `workflow run ${WF} --repo offline2online/rob_ph_demos --ref train-retest/${A.slice(0, 12)}`), calls.join("\n"));
-    assert.deepStrictEqual(card("c1").trainTestReruns, [`${WF}@${A}:retest`]);
+    assert.match(card("c1").trainTestReruns.join(), new RegExp(`^${WF}@${A}:retest:1:\\d+$`));
+    assert.strictEqual(card("c1").trainTest.state, "starting", "the card says so at once");
     assert.match(notes("c1").pop(), /never reached a result .* started again\. Nothing to do\./);
     calls.length = 0;
     const again = card("c1"); again.id = "c1";
     await auto.retestUnrunWorkflows(again, { sha: A, workflows: [{ workflow: WF, label: "console tests", state: "passed" }] }, gh);
     assert.deepStrictEqual(calls, [`api -X DELETE repos/offline2online/rob_ph_demos/git/refs/heads/train-retest/${A.slice(0, 12)}`]);
     assert.deepStrictEqual(card("c1").trainTestReruns, [`${WF}@${A}:retested`]);
+  });
+
+  await test("recordCardTrainTests: cancelled runs are restarted up to the limit, never beside a live run, then the card says once what to do", async () => {
+    const NOW = Date.now(), MIN = 60000;
+    let id = 1, dispatched = 0, clock = NOW;
+    const realNow = Date.now;
+    const runs = [{ id: 1, attempt: 1, headSha: A, status: "completed", conclusion: "cancelled", url: "https://gh/run/1", startedAt: new Date(NOW - 60 * MIN).toISOString() }];
+    const gh = (a) => { if (a[0] === "workflow") { dispatched += 1; id += 1; runs.unshift({ id, attempt: 1, headSha: A, status: "in_progress", conclusion: null, url: `https://gh/run/${id}`, startedAt: new Date(clock).toISOString() }); } return ""; };
+    reset([{ id: "c1", status: "ready-for-testing", deployCommit: A, deployCommits: [A], title: "cancelled run",
+      trainTest: { sha: A, state: "running", since: new Date(NOW - 60 * MIN), workflows: [{ workflow: WF, label: "console tests", state: "running", runUrl: "https://gh/run/1", since: "x" }] } }], { commits: [{ sha: A, message: "t" }] });
+    const sweep = async (min) => { clock = NOW + min * MIN; Date.now = () => clock; try { await auto.recordCardTrainTests(async () => runs.map((r) => ({ ...r })), async () => ["backlog-tracker/x.js"], gh); } finally { Date.now = realNow; } };
+    await sweep(0);
+    assert.strictEqual(dispatched, 1);
+    assert.strictEqual(card("c1").trainTest.state, "starting");
+    await sweep(2);
+    assert.strictEqual(card("c1").trainTest.state, "running");
+    // The restart is cancelled while the first run is going again: wait for it.
+    runs[0] = { ...runs[0], status: "completed", conclusion: "cancelled" };
+    runs[1] = { ...runs[1], status: "in_progress", conclusion: null, attempt: 2 };
+    await sweep(20);
+    assert.deepStrictEqual([dispatched, card("c1").trainTest.state], [1, "running"], "no further run beside a live one");
+    // That one is cancelled too, and so is every restart after it.
+    runs[1] = { ...runs[1], status: "completed", conclusion: "cancelled" };
+    for (let min = 40; min <= 200; min += 20) { await sweep(min); runs[0] = { ...runs[0], status: "completed", conclusion: "cancelled" }; }
+    assert.strictEqual(dispatched, 3, "the first restart and at most two more");
+    assert.strictEqual(card("c1").trainTest.state, "not-run");
+    const told = notes("c1").filter((n) => n.startsWith("Tests never finished"));
+    assert.strictEqual(told.length, 1, "said once, however many sweeps follow");
+    assert.ok(told[0].length <= 160 && told[0].split("\n").length === 2, "short enough to stay on the card as written");
+    // Someone re-runs the first run and it passes: it counts, by itself.
+    runs[runs.length - 1] = { ...runs[runs.length - 1], attempt: 3, conclusion: "success" };
+    await sweep(260);
+    assert.strictEqual(card("c1").trainTest.state, "passed");
+    assert.strictEqual(card("c1").trainTest.workflows[0].runUrl, "https://gh/run/1");
+  });
+
+  await test("retestUnrunWorkflows starts nothing while a run is going on the commit", async () => {
+    reset([{ id: "c1", status: "ready-for-testing", deployCommit: A, title: "t" }], {});
+    const calls = [];
+    const c = card("c1"); c.id = "c1";
+    for (const status of ["queued", "in_progress", "pending"]) {
+      await auto.retestUnrunWorkflows(c, { sha: A, workflows: [{ workflow: WF, label: "console tests", state: "not-run" }] }, (a) => { calls.push(a); return ""; }, { runsFor: async () => [{ headSha: A, status, conclusion: null }] });
+    }
+    assert.deepStrictEqual(calls, []);
+    assert.strictEqual(card("c1").trainTestReruns, undefined);
+  });
+
+  await test("readHeadRun: a pass on the restart's own branch counts for the train's head; a pass on another commit does not", async () => {
+    const mk = (id, headSha, conclusion) => ({ id, databaseId: id, attempt: 1, headSha, status: "completed", conclusion, url: `u/${id}` });
+    const gh = (list, onSha) => (a) => { if (a[0] === "run") return JSON.stringify(list); const m = /head_sha=(\w+)/.exec(a[1]); return JSON.stringify((onSha[m && m[1]]) || []); };
+    assert.strictEqual(auto.readHeadRun(WF, "deploy/x", A, gh([mk(1, A, "cancelled")], { [A]: [mk(2, A, "success"), mk(1, A, "cancelled")] })).id, 2);
+    assert.strictEqual(auto.readHeadRun(WF, "deploy/x", A, gh([mk(1, A, "cancelled"), mk(3, B, "success")], { [A]: [mk(1, A, "cancelled")], [B]: [mk(3, B, "success")] })).id, 1);
+    const flakyGh = (a) => { if (a[0] === "run") return JSON.stringify([mk(1, A, "failure")]); throw new Error("HTTP 502"); };
+    assert.strictEqual(auto.readHeadRun(WF, "deploy/x", A, flakyGh).id, 1, "unreadable: the branch's own list");
   });
 
   // Failed testing on a train where another ticket is already approved: the
