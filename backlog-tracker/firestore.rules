@@ -649,6 +649,9 @@ service cloud.firestore {
         // A complex ticket cut into slices (Xu0eXkY1Sp4JhyoUiIsl): the group and which
         // slice this is. Sending one slice sends the group, so the server's only.
         "sliceGroup",
+        // A ticket the Deploy session filed for itself (wSpsblVYLWNhu3sriEiS): with it
+        // the automation starts the build with nobody clicking, so a browser never writes it.
+        "pipelineFiled",
         // Contract-change review (16 Nov 2026, ZmEWDC40NYOiojehfPjk): set on a
         // dependent when its upstream ticket's build changed an interface
         // contract, cleared when the dependent's own patch lands. The
@@ -816,22 +819,23 @@ service cloud.firestore {
     // off by sending it ("ready" to "started"), which for an agent ticket is its owner's alone.
     // autoBuild (FpAd4zxDPrnhHclHrkre): whether the build starts by itself at that time. It goes
     // with the schedule, so it is changed by whoever may change that, and cleared (null) with it.
-    function sentByPersonOk(d) {
+    // `me`: the caller's address, already in hand (itemHumanUpdateOk).
+    function sentByPersonOk(d, me) {
       let was = resource.data.get("scheduledRun", null);
       return was is map && d.scheduledRun is map && was.get("state", "") == "ready" && d.scheduledRun.get("state", "") == "started"
         && d.scheduledRun.diff(was).affectedKeys().hasOnly(["state"])
-        && (d.get("ownerEmail", null) == null || d.ownerEmail == callerEmail());
+        && (d.get("ownerEmail", null) == null || d.ownerEmail == me);
     }
-    function scheduleByOk(changed) {
+    function scheduleByOk(changed, me) {
       let d = request.resource.data;
-      return (!changed.hasAny(["scheduledRun"]) || d.get("scheduledRun", null) == null || sentByPersonOk(d))
+      return (!changed.hasAny(["scheduledRun"]) || d.get("scheduledRun", null) == null || sentByPersonOk(d, me))
         && (!changed.hasAny(["scheduledBuildAt", "scheduledBuildBy", "schedulePaused", "autoBuild"])
           || (d.get("scheduledBuildAt", null) == null && d.get("scheduledBuildBy", null) == null
             && (!changed.hasAny(["autoBuild"]) || d.get("autoBuild", null) == null))
-          || (d.get("scheduledBuildBy", null) == callerEmail()
+          || (d.get("scheduledBuildBy", null) == me
             && d.get("schedulePaused", false) is bool
             && (d.get("autoBuild", null) == null || d.autoBuild is bool)
-            && (d.get("ownerEmail", null) == null || d.ownerEmail == callerEmail())));
+            && (d.get("ownerEmail", null) == null || d.ownerEmail == me)));
     }
     // A send-back always says why, whoever writes it: a person's Failed testing or
     // Eject, a review kick-back, any session (23 and 27 Dec 2026). And a ticket goes
@@ -868,7 +872,7 @@ service cloud.firestore {
       let changed = request.resource.data.diff(resource.data).affectedKeys();
       let me = callerEmail();
       let standing = itemWriterStanding();
-      return standing != "" && itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed, me) && scheduleByOk(changed) && sendBackCauseOk(changed)
+      return standing != "" && itemPipelineFieldsUnchanged(changed) && approvalFieldsOk(changed, me) && scheduleByOk(changed, me) && sendBackCauseOk(changed)
         && (standing == "all" || (approvalRoutingOk(me) && productOwnerFlagOk() && itemScopeUpdateOk(changed, me)));
     }
     // What a person may file: no pipeline or approval field, and unless they are an
@@ -1871,6 +1875,15 @@ service cloud.firestore {
       allow read: if isMember();
       allow write: if false;
     }
+    // The capability register (functions/capability-register.js): only the
+    // server writes it. A member reads it over MCP, cut to their projects.
+    match /capabilityRegister/{projectId} {
+      allow read: if seesAll();
+      allow write: if false;
+    }
+    // The daily company brief (functions/company-brief.js): rows across every project, so no
+    // browser reads it. The server cuts it to each reader (/mcp/company-brief, get_company_brief).
+    match /companyBriefs/{day} { allow read, write: if false; }
     // The key the audit hashes queries with. No client reads or writes it.
     match /contextSecrets/{docId} { allow read, write: if false; }
 

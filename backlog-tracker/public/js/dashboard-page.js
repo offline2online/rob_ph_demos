@@ -29,6 +29,7 @@
 // nothing. A tile the viewer's role cannot open is not shown; a section with
 // no tile left is not shown either.
 
+import { mountCompanyBrief } from "./company-brief.js";
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { deliveryKpi, DELIVERY_RANGES, deliveryRange, flowKpi, kanbanKpi, leadsKpi, funnelKpi, needsPersonKpi, draftsKpi, resolvedKpi, dashboardRelease, localDayRange, lastDays, sparklinePoints, trendShort, tileStatus, rowEnd, SERIES_DAYS, fmtCount, fmtEffort, fmtWait, fmtSpan, fmtDayLabel, drillHash, parseDrill, drillRows, kanbanDrillHash } from "./dashboard-core.js";
 import { ingestStatusView, ingestFailureText, fmtUpdated } from "./funnel-core.js";
@@ -104,9 +105,12 @@ export function mountDashboard(ctx) {
       <span class="dash-day" id="dash-day"></span>
       <button type="button" class="btn-outline dash-refresh" id="dash-refresh"><span class="material-symbols-outlined" aria-hidden="true">refresh</span>Refresh</button>
     </div>
+    <section id="company-brief"></section>
     <div class="dash-groups" id="dash-groups"></div>
     <section class="dash-list" id="dash-list" aria-labelledby="dash-list-title" hidden></section>`;
   if (attention) root.querySelector("#dash-groups").after(attention);
+  // The daily company brief, above the tiles, loaded by itself (company-brief.js).
+  const brief = mountCompanyBrief({ root: root.querySelector("#company-brief"), apiHeaders: ctx.apiHeaders, isAdmin: ctx.isAdmin });
   // One summary panel, moved to sit under the pinned tile's row (placePanel).
   const panel = document.createElement("div");
   panel.className = "dash-panel";
@@ -243,6 +247,7 @@ export function mountDashboard(ctx) {
   function refresh(force = false) {
     if (!force && loadedAt && now() - loadedAt < STALE_MS) { render(); return; }
     loadedAt = now();
+    brief.load();
     const visible = new Set(TILES.filter(allowed).map((t) => t.src));
     const jobs = [];
     if (visible.has("leads") || visible.has("funnel")) jobs.push(load("leads", readers.leads));

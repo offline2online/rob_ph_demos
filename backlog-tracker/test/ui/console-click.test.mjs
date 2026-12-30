@@ -18,6 +18,7 @@ import { startHarness, until, outDir, SDK_MODULES } from "./harness.mjs";
 import * as stub from "./firebase-stub.mjs";
 import { publicDir } from "./harness.mjs";
 import { retryCase } from "./flaky.mjs";
+import { shardOf } from "../../../kanban-staff-board/test/lib/profiles.mjs";
 
 // 1440 and 1280 desktop, 1180 tablet landscape, 820 tablet portrait, 390 phone.
 const WIDTHS = [1440, 1280, 1180, 820, 390];
@@ -2872,6 +2873,42 @@ const scenarios = [
       assert.ok(await c.page.locator("#dashboard-page").isVisible(), "Answer opens over the Dashboard");
       const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+    },
+  },
+  {
+    // wSpsblVYLWNhu3sriEiS: a Backlog ticket nobody sent sat for 11 hours and nothing said so.
+    name: "Needs attention: a ticket not sent to build for a day is listed, and Ready for Dev sends that ticket alone",
+    seed: () => {
+      const s = only("b1"), now = Date.now();
+      s.user = { email: "editor@ph.example", role: "admin" }; // an admin's board holds every open ticket, so one it lacks has shipped
+      Object.assign(s.docs.backlogItems.b1, { statusEnteredAt: t(now - 25 * 3600_000) });
+      s.docs.backlogItems.n1 = { ...s.docs.backlogItems.b1, title: "New today", statusEnteredAt: t(now - 23 * 3600_000) };
+      s.docs.backlogItems.f1 = { ...s.docs.backlogItems.b1, title: "Docs drift: README.md", buildAfterTrain: true, pipelineFiled: { step: "docs-drift", projectId: "p1", itemIds: [] } };
+      // Waiting for a Staff Kanban ticket that is open, and for a ticket that has shipped and is archived.
+      s.docs.backlogItems.k1 = { ...s.docs.backlogItems.b1, title: "After a setup step", dependsOnItemIds: ["PH-12"] };
+      s.docs.backlogItems.k2 = { ...s.docs.backlogItems.b1, title: "After one that shipped", dependsOnItemIds: ["shipped1"], statusEnteredAt: t(now - 26 * 3600_000) };
+      s.docs.kanbanCards = Object.assign(s.docs.kanbanCards || {}, { "PH-12": { key: "PH-12", type: "task", title: "Setup step", status: "in-progress", resolution: null, open: true, rank: 1, labels: [], commentCount: 0, attachmentCount: 0 } });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const line = (id) => c.text(`.card[data-id="${id}"] .card-state-line`);
+      assert.match(await line("b1"), /Not sent to build · 25 h · Next: Ready for Dev/);
+      assert.match(await line("n1"), /In Backlog · not started/);
+      assert.match(await line("f1"), /Starts by itself when the release it came from has merged/);
+      await c.waitText('.card[data-id="k1"] .card-state-line', "Builds after PH-12 Setup step", "it waits for the Staff Kanban ticket");
+      assert.match(await line("k2"), /Not sent to build · 26 h/);
+      await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
+      await c.visible('#needs-attention .needs-attention-row[data-id="b1"]', "the unsent ticket is listed");
+      assert.deepStrictEqual(await c.page.$$eval("#needs-attention .needs-attention-row", (els) => els.map((e) => e.dataset.id)), ["k2", "b1"]);
+      const btn = '#needs-attention .needs-attention-action[data-id="b1"]';
+      assert.match(await c.text(btn), /Ready for Dev/);
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      if (process.env.SHOTS) await c.page.locator("#needs-attention").screenshot({ path: `${process.env.SHOTS}/not-sent-${c.width}.png` });
+      await c.click(btn, "Ready for Dev");
+      const sent = await until(async () => (await c.writes()).find((x) => /projects\/p1$/.test(x.path) && x.data.notifyItemIds), "the build request");
+      assert.deepStrictEqual(sent.data.notifyItemIds, ["b1"]);
     },
   },
   {
@@ -7441,6 +7478,63 @@ const scenarios = [
     },
   },
   {
+    // vBrNRAbbORadifxK5f79: the daily company brief above the tiles. The server composes it
+    // (test/company-brief.test.js); here: it is drawn with its Sydney time, links open, an earlier
+    // day is picked, a failure keeps the last one with a notice, and a failed read holds nothing up.
+    name: "Dashboard: the company brief, an earlier day, a failed morning, and a read that fails",
+    hash: "",
+    seed: () => only("b1"),
+    async run(c) {
+      const { page } = c;
+      const reads = [];
+      let mode = "ok";
+      const brief = (day, headline) => ({ found: true, day, dayLabel: "Wed 30 Dec 2026", latest: true, generatedAtSydney: "Wed 30 Dec 2026, 5:03 am AEDT", days: ["2026-12-30", "2026-12-29"], text: "", sections: [
+        { key: "shipped", title: "Shipped", headline, lines: [{ label: "Alpha <b>", text: "3 shipped", items: [{ id: "b1", title: "Fix the thing", url: "#item-b1" }], more: 2 }] },
+        { key: "working", title: "Working on now", headline: "0 staff tasks, 0 agent builds", lines: [{ label: "Nothing in progress", text: "Ana Lopes", items: [], more: 0 }] },
+      ] });
+      await page.route("**/mcp/company-brief**", async (route) => {
+        const req = route.request(), date = new URL(req.url()).searchParams.get("date") || "";
+        reads.push(`${req.method()} ${date}`.trim());
+        if (mode === "down") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html>" });
+        const failed = mode === "failed" && req.method() === "GET";
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...brief(date || "2026-12-30", date ? "1 ticket shipped" : "3 tickets shipped"), ...(failed ? { notice: { kind: "failed", text: "Today's brief failed at Thu 31 Dec 2026, 5:03 am AEDT. This is the brief of Wed 30 Dec 2026." } } : {}) }) });
+      });
+      await c.click("#dash-refresh", "read again, now that the brief is answered");
+      await c.visible('.brief-section[data-brief="shipped"]', "the brief is drawn");
+      assert.match(await c.text(".brief-time"), /Wed 30 Dec 2026, 5:03 am AEDT, Sydney time/);
+      assert.ok(await page.evaluate(() => !!(document.getElementById("company-brief").compareDocumentPosition(document.getElementById("dash-groups")) & Node.DOCUMENT_POSITION_FOLLOWING)), "above the tiles");
+      assert.match(await c.text('.brief-section[data-brief="shipped"]'), /Alpha <b> 3 shipped[\s\S]*Fix the thing[\s\S]*\+2/, "names are escaped and what is left out is counted");
+      assert.match(await c.text('.brief-section[data-brief="working"]'), /Nothing in progress Ana Lopes/);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brief-${c.width}.png` });
+      await c.click(".brief-info", "what the brief is");
+      await c.visible("#brief-info-tip");
+      await page.selectOption("#brief-day", "2026-12-29");
+      await page.waitForFunction(() => document.querySelector(".brief-headline").textContent === "1 ticket shipped");
+      assert.strictEqual(reads.at(-1), "GET 2026-12-29");
+      await page.selectOption("#brief-day", "");
+      await page.waitForFunction(() => document.querySelector(".brief-headline").textContent === "3 tickets shipped");
+      mode = "failed";
+      await c.click("#dash-refresh", "a morning whose run failed");
+      await c.visible(".brief-notice", "the failure is said");
+      assert.ok(await page.locator('.brief-section[data-brief="shipped"]').isVisible(), "and the last brief is still there");
+      if (await page.locator("#brief-retry").count()) {
+        await c.click("#brief-retry", "an admin tries again");
+        await page.waitForFunction(() => !document.querySelector(".brief-notice"));
+        assert.strictEqual(reads.at(-1), "POST");
+      }
+      mode = "down";
+      await c.click("#dash-refresh", "the read itself fails");
+      await c.visible(".brief-error");
+      assert.ok(await page.locator('.brief-section[data-brief="shipped"]').isVisible(), "what was loaded stays");
+      assert.ok(await page.locator(".dash-tile").first().isVisible(), "the tiles are not held up");
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      mode = "ok";
+      await c.click('[data-open-item="b1"]', "a named ticket opens");
+      await c.visible("#ei-backdrop", "its modal opens over the Dashboard");
+    },
+  },
+  {
     // The console opens on the Dashboard (yYzYdxqAdI5KTdqZXs3C). Dashboard v2
     // (GUI9xPe3CJY3LyMws88m): a responsive grid (4 / 3 / 2 / 1 across), a tile
     // pins its summary panel under its row and never navigates, Needs attention
@@ -7713,9 +7807,11 @@ const scenarios = [
       await c.page.mouse.move(2, 2);
       await c.page.evaluate(() => document.getElementById("dash-refresh").focus());
       await c.page.keyboard.press("Tab");
+      assert.ok(await c.page.evaluate(() => document.activeElement.matches(".brief-info")), "Tab from Refresh reaches the company brief first (vBrNRAbbORadifxK5f79)");
+      await c.page.keyboard.press("Tab");
       const onDelivery = () => c.page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('.dash-tile-wrap[data-tile="delivery"] .dash-tile') && a.__sameTile === true; });
       await c.page.evaluate(() => { const a = document.activeElement; if (a) a.__sameTile = true; });
-      assert.ok(await onDelivery(), "Tab from Refresh reaches the Delivery tile");
+      assert.ok(await onDelivery(), "and then the Delivery tile");
       await c.page.keyboard.press("Enter");
       await c.visible(panel, "Enter pins the delivery panel");
       await c.page.evaluate(() => {
@@ -8982,7 +9078,15 @@ function selfChecks() {
 }
 
 // ── Run ────────────────────────────────────────────────────────────────────
+// The cases this process runs. SCENARIO=<part of a name> runs just those;
+// UI_SHARD=i/n runs every n-th scenario-and-width, so CI's parts together run
+// each case once (test/ui-shards.test.js reads them with --list).
+const caseLabel = (s, width) => `${s.name} @${width}px`;
+const wantedCases = () => shardOf(WIDTHS.flatMap((width) => scenarios.map((s) => caseLabel(s, width))), process.env.UI_SHARD)
+  .filter((label) => !process.env.SCENARIO || label.includes(process.env.SCENARIO));
+
 async function main() {
+  if (process.argv.includes("--list")) { console.log(JSON.stringify(wantedCases())); return; }
   let failed = 0;
   for (const [name, err] of selfChecks()) {
     if (err) { failed += 1; console.log(`FAIL  self-check: ${name}\n      ${err.message}`); } else console.log(`PASS  self-check: ${name}`);
@@ -9003,10 +9107,11 @@ async function main() {
     }
 
     fs.mkdirSync(outDir, { recursive: true });
+    const wanted = new Set(wantedCases());
     for (const width of WIDTHS) {
       for (const s of scenarios) {
-        if (process.env.SCENARIO && !s.name.includes(process.env.SCENARIO)) continue; // SCENARIO=<part of a name> runs just those
-        const label = `${s.name} @${width}px`;
+        if (!wanted.has(caseLabel(s, width))) continue;
+        const label = caseLabel(s, width);
         // One attempt: a fresh page, the scenario, and what the page reported.
         const attempt = async () => {
           const o = await harness.open({ seed: s.seed(), width, height: width < 640 ? 800 : 900, ...(s.hash !== undefined ? { hash: s.hash } : {}) });

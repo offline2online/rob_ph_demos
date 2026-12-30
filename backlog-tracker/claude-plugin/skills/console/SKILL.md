@@ -23,6 +23,8 @@ console under Settings, Team & agent access.
 
 ## Reading
 
+- For where things stand, next steps or focus across the company, start with
+  `get_company_brief`: the daily 5:00am brief.
 - Find the project first with `list_projects`; other tools need its id.
 - Start a sweep of the board with `get_pipeline_health`: each project's
   train in one line, and everything waiting on a person.
@@ -46,6 +48,8 @@ offer a `run_script` tool; read its tool description first.
 
 ## Writing
 
+- Before raising a ticket or suggesting a feature, call
+  `get_capability_register` (with a keyword): if a line covers it, it exists.
 - A new ticket always lands in Backlog (`create_backlog_item`). Describe the
   problem and the outcome wanted, the way you would tell a colleague.
 - A documentation write replaces the whole document. Read it first and send

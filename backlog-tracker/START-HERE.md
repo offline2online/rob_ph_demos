@@ -68,6 +68,7 @@ Every copy, by the exact name the console lists it under:
 
 Where to begin, by role:
 
+- **Before raising a ticket**: `get_capability_register` (what exists).
 - **Anyone new**: this file, then the Requirements block for what the
   console is for, then the README's "Deployment" section.
 - **Connecting an agent over MCP**: "2 — Console MCP guide (01/11)" to connect,
@@ -126,7 +127,7 @@ Functions) unless a file is named.
    release group, every member project's tickets on the shared train; one
    PR and one version bump for the group).
    `notifyOnProjectReadyToDeploy()` fires the Deploy Routine, which verifies
-   the train. (The help centre is no longer reviewed per deploy: a release's help articles are written once it is live and its documentation is approved.)
+   the train. (Help articles are written per release, once it is live and its documentation is approved.)
 10. **Merge**: `processDeployTrain()` merges the train PR once its checks
     pass and `finishTrain()` flips the cards to Merged to Main, resets the
     branch to main and dispatches the deploy when the train touched

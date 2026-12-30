@@ -1286,13 +1286,14 @@ async function main() {
     ownershipCheck: { key: "k", state: "predicted", paths: ["x.js"], split: [] }, splitFrom: { itemId: "x", title: "y" },
     requiredByItemIds: ["x"], ownershipStray: { round: 0, parts: [] }, landedPaths: ["x.js"],
     sliceGroup: { id: "x", slice: 1, of: 2, itemIds: ["x", "y"] },
+    pipelineFiled: { step: "docs-drift", projectId: "p1", itemIds: ["x"] },
   })) {
     await check(`A human editor CANNOT write ${field}`, "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
     await check(`An admin CANNOT write ${field}`, "deny", () => setDoc(doc(as(HUMAN), "backlogItems/i1"), { [field]: value }, { merge: true }));
     await check(`Nobody can file a ticket that already carries ${field}`, "deny", () => setDoc(doc(as(HUMAN), `backlogItems/iOwn-${field}`), Object.assign({}, ITEM, { status: "backlog", [field]: value })));
     await check(`The automation user can write ${field}`, "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { [field]: value }, { merge: true }));
   }
-  await check("A human editor can still comment on a ticket that carries all five", "allow", () => updateDoc(doc(as(MEMBER), "backlogItems/i1"), { notes: arrayUnion({ author: "sam@ph.example", text: "ok", at: new Date() }) }));
+  await check("A human editor can still comment on a ticket that carries all six", "allow", () => updateDoc(doc(as(MEMBER), "backlogItems/i1"), { notes: arrayUnion({ author: "sam@ph.example", text: "ok", at: new Date() }) }));
   // Who approved (19 Oct 2026).
   await check("An editor's own-email approval with request.time is allowed", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iApp1"), { status: "ready-to-publish", approvedByEmail: "sam@ph.example", approvedAt: serverTimestamp() }, { merge: true }));
@@ -1615,6 +1616,12 @@ async function main() {
     updateDoc(doc(as(MEMBER), "concepts/cPrivate"), { description: "x" }));
   await check("A non-admin's new concept must grant only themselves", "deny", () =>
     setDoc(doc(as(MEMBER), "concepts/cNew2"), { name: "Idea", type: "Platform", status: "active" }));
+  await check("An admin may read the capability register", "allow", () => getDocs(collection(as(TEAM_ADMIN), "capabilityRegister")));
+  await check("A member cannot read the capability register from a browser", "deny", () => getDocs(collection(as(MEMBER), "capabilityRegister")));
+  // The daily company brief's rows span every project: read only through the server, which cuts them.
+  await check("Not even an admin reads a stored company brief from a browser", "deny", () => getDoc(doc(as(TEAM_ADMIN), "companyBriefs/2026-12-30")));
+  await check("Nobody writes a company brief from a browser", "deny", () => setDoc(doc(as(TEAM_ADMIN), "companyBriefs/2026-12-30"), { rows: [] }));
+  await check("Not even an admin writes the capability register", "deny", () => setDoc(doc(as(TEAM_ADMIN), "capabilityRegister/p1"), { capabilities: {} }));
   await check("Nobody but an admin reads the search index from a browser", "deny", () => getDocs(collection(as(MEMBER), "searchIndex")));
 
   // Doc revisions follow the document they replaced: no non-member project's

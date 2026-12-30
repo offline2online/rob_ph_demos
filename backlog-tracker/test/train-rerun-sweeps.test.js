@@ -24,7 +24,10 @@ const a = process.argv.slice(2);
 const j = a.join(" ");
 const out = (v) => process.stdout.write(typeof v === "string" ? v : JSON.stringify(v));
 let m;
-if (a[0] === "run" && a[1] === "rerun") { fs.appendFileSync(${JSON.stringify(logFile)}, a[2] + "\\n"); out(""); }
+if (a[0] === "run" && a[1] === "rerun" && (st.refuse || []).includes(a[2])) { process.stderr.write("cannot be rerun"); process.exit(1); }
+else if (a[0] === "run" && a[1] === "rerun") { fs.appendFileSync(${JSON.stringify(logFile)}, a[2] + "\\n"); out(""); }
+else if (a[0] === "workflow") fs.appendFileSync(${JSON.stringify(logFile)}, "dispatched\\n");
+else if ((m = j.match(/actions\\/runs\\/(\\d+)\\/attempts\\/(\\d+)/))) out((st.attempts || {})[m[1] + "/" + m[2]] || null);
 else if (a[0] === "run" && a[1] === "list") { out(st.list[a[a.indexOf("--workflow") + 1]] || []); }
 else if ((m = j.match(/branches\\/[^ ]+ /))) out(st.head);
 else if ((m = j.match(/compare\\/main\\.\\.\\.[^ ]+/))) out(st.commits);
@@ -42,6 +45,7 @@ process.env.GOOGLE_APPLICATION_CREDENTIALS = keyFile;
 
 // In-memory Firestore: backlogItems as encoded field maps.
 const docs = new Map();
+let project = {}; // the train's project, as encoded fields
 global.fetch = async (url, o = {}) => {
   const reply = (status, body = {}) => ({ ok: status < 300, status, json: async () => body, text: async () => JSON.stringify(body) });
   if (url.includes("oauth2")) return reply(200, { access_token: "t", expires_in: 3600 });
@@ -61,7 +65,10 @@ global.fetch = async (url, o = {}) => {
     }
     return reply(200, { writeResults: [{}] });
   }
-  if (url.includes("/projects/") && !url.includes("/backlogItems/")) return reply(200, { fields: {} });
+  if (url.includes("/projects/") && !url.includes("/backlogItems/")) {
+    if (o.method === "PATCH") Object.assign(project, JSON.parse(o.body).fields);
+    return reply(200, { fields: project });
+  }
   if ((o.method || "GET") === "PATCH") {
     const name = `projects/backlog-tracker-e4ed2/databases/(default)/documents/backlogItems/${url.split("/backlogItems/")[1].split("?")[0]}`;
     const doc = docs.get(name);
@@ -79,6 +86,7 @@ const A = sha("a"), B = sha("b"), G = sha("9");
 const enc = (v) => auto.tv(v);
 function reset(cards, st) {
   docs.clear();
+  project = {};
   for (const c of cards) {
     const { id, ...rest } = c;
     docs.set(`projects/backlog-tracker-e4ed2/databases/(default)/documents/backlogItems/${id}`,
@@ -100,6 +108,9 @@ function runs(...rs) {
   for (const r of rs) (bySha[r.headSha] = bySha[r.headSha] || []).push(r);
   setState({ list: { [WF]: rs.map((r) => ({ ...r, databaseId: r.id })) }, bySha: { [WF]: bySha } });
 }
+
+// A failure whose automatic re-run was cancelled (withEarlierAttempts' shape).
+const unconfirmed = (id, headSha, cancelledAttempt) => ({ ...mkRun(id, headSha, 1, "completed", "failure"), cancelledAttempt });
 
 let failed = 0;
 async function test(name, fn) {
@@ -212,6 +223,231 @@ const flakyNotes = (id) => noteTexts(id).filter((t) => t.startsWith("Passed on r
     await sweep();
     assert.deepStrictEqual(reruns(), ["700"]);
     assert.strictEqual(rerunNotes("c1").length, 0);
+  });
+
+  await test("a failure whose automatic re-run was cancelled is re-run again, not waited on for ever, and stands at the limit", async () => {
+    const c = (keys) => reset([{ id: "c1", status: "ready-for-testing", deployCommit: A, deployCommits: [A], trainTestReruns: keys }],
+      { head: A, commits: [{ sha: A, message: "Backlog item: c1" }] });
+    c([`${WF}@${A}:rerun:801`]);
+    runs(unconfirmed(801, A, 2));
+    await sweep();
+    assert.deepStrictEqual(reruns(), ["801"]);
+    assert.ok(card("c1").trainTestReruns.includes(`${WF}@${A}:rerun:801:2`), JSON.stringify(card("c1").trainTestReruns));
+    await sweep();
+    assert.deepStrictEqual(reruns(), ["801"], "GitHub still shows attempt 2: wait");
+    assert.strictEqual(card("c1").status, "ready-for-testing");
+    c([`${WF}@${A}:rerun:802`, `${WF}@${A}:rerun:802:2`, `${WF}@${A}:rerun:802:3`]);
+    runs(unconfirmed(802, A, 4));
+    await sweep();
+    assert.deepStrictEqual(reruns(), [], "three re-runs were cancelled: the failure stands");
+  });
+
+  await test("one run passed, a later one failed: its re-run reads running, cancelled it reads failed, and the gate's run agrees", async () => {
+    reset([{ id: "c1", status: "ready-for-testing", deployCommit: A, deployCommits: [A],
+      trainTest: { sha: A, state: "passed", since: "2026-12-29T20:00:00Z", workflows: [{ workflow: WF, label: LABEL, state: "passed", runUrl: "https://gh/run/900", since: "2026-12-29T20:00:00Z" }] } }],
+      { head: A, commits: [{ sha: A, message: "Backlog item: c1" }], files: { [A]: ["backlog-tracker/x.js"] } });
+    const at = (min) => new Date(Date.parse("2026-12-29T20:00:00Z") + min * 60000).toISOString();
+    const pass = { ...mkRun(900, A, 1, "completed", "success"), startedAt: at(0) };
+    const red = { ...mkRun(901, A, 1, "completed", "failure"), startedAt: at(30) };
+    setState({ attempts: { "901/1": red } });
+    const seen = async (second) => {
+      runs(second, pass);
+      await auto.recordCardTrainTests(); // a sweep's order: the chip, then the culprit scan and the branch readers
+      await sweep();
+      return [card("c1").trainTest.state, auto.trainRunVerdict(auto.readHeadRun(WF, "deploy/x", A)), reruns()];
+    };
+    assert.deepStrictEqual(await seen(red), ["failed", "rerun", ["901"]]);
+    assert.deepStrictEqual(await seen({ ...red, attempt: 2, status: "in_progress", conclusion: null, startedAt: at(60) }), ["running", "running", ["901"]], "waited for, nothing started");
+    assert.deepStrictEqual(await seen({ ...red, attempt: 2, conclusion: "cancelled", startedAt: at(60) }), ["failed", "rerun", ["901"]], "never passed");
+    assert.ok(card("c1").trainTestReruns.includes(`${WF}@${A}:rerun:901:2`), "re-run again, within the limit");
+    assert.deepStrictEqual((await seen({ ...red, attempt: 3, conclusion: "success", startedAt: at(90) })).slice(0, 2), ["passed", "passed"]);
+  });
+
+  // ── Every reader over one run list (sent back twice for readers that disagreed) ──
+  const at = (min) => new Date(Date.parse("2026-12-29T20:00:00Z") + min * 60000).toISOString();
+  const rec = (state, id, attempt = 1) => ({ sha: A, state, since: at(0), workflows: [{ workflow: WF, label: LABEL, state, runUrl: `https://gh/run/${id}`, since: at(0), attempt }] });
+  // A run as GitHub shows it: only its newest attempt is listed, the ones before it are read one by one.
+  const attemptsOf = (id, headSha, outcomes, from = 0) => {
+    const all = outcomes.map((c, i) => ({ ...mkRun(id, headSha, i + 1, c ? "completed" : "in_progress", c), startedAt: at(from + i * 30) }));
+    setState({ attempts: { ...JSON.parse(fs.readFileSync(stateFile, "utf8")).attempts, ...Object.fromEntries(all.map((r) => [`${id}/${r.attempt}`, r])) } });
+    return all[all.length - 1];
+  };
+  // One whole run of the automation (a new process each time), then what each reader says.
+  async function fullSweep(head = A) {
+    if (auto.trainRunsRerunThisSweep) auto.trainRunsRerunThisSweep.clear();
+    await auto.recordCardTrainTests();
+    await sweep();
+    const run = auto.readHeadRun(WF, "deploy/x", head);
+    const gate = auto.trainTestGate([{ workflow: WF, label: LABEL, run, speaksForHead: run.headSha === head }]).state;
+    const red = (auto.fdoc(project).trainTestsRed || {})["firestore-rules-test"];
+    return { chip: card("c1").trainTest.state, gate, red: !!red };
+  }
+  const F = "failure", X = "cancelled";
+  const KEPT = [`${WF}@${A}:rerun:801`, `${WF}@${A}:flaky:801`, `${WF}@${A}:triage:801:2`];
+  const oneCard = (keys, trainTest = rec("failed", 801, 2)) => reset([{ id: "c1", status: "ready-for-testing", deployCommit: A, deployCommits: [A], trainTestReruns: keys, trainTest }],
+    { head: A, commits: [{ sha: A, message: "Backlog item: c1" }], files: { [A]: ["backlog-tracker/x.js"] } });
+  const toldWhatToDo = () => noteTexts("c1").filter((t) => /re-run was cancelled\.\nNext: /.test(t));
+  const stays = () => { assert.strictEqual(card("c1").status, "ready-for-testing"); assert.ok(!card("c1").revertRequested, "not sent back"); };
+
+  await test("a failure kept as an unrelated test: its cancelled re-run is re-run up to the limit, then one note, and it is never sent back", async () => {
+    oneCard(KEPT);
+    runs(attemptsOf(801, A, [F, F, null]));
+    assert.deepStrictEqual(await fullSweep(), { chip: "running", gate: "pending", red: false });
+    assert.deepStrictEqual([reruns(), card("c1").trainTestReruns], [[], KEPT], "waited for, nothing started");
+
+    runs(attemptsOf(801, A, [F, F, X]));
+    const seen = await fullSweep();
+    assert.deepStrictEqual([seen.chip, seen.gate], ["failed", "red"]);
+    assert.deepStrictEqual(reruns(), ["801"], "re-run in place, once");
+    assert.ok(card("c1").trainTestReruns.includes(`${WF}@${A}:rerun:801:3`), JSON.stringify(card("c1").trainTestReruns));
+    assert.ok(auto.rerunPending(card("c1")), "not a result to hand to a tester yet");
+    await fullSweep();
+    assert.deepStrictEqual(reruns(), ["801"], "GitHub still shows attempt 3: wait");
+
+    runs(attemptsOf(801, A, [F, F, X, null]));
+    assert.strictEqual((await fullSweep()).chip, "running");
+    assert.deepStrictEqual(reruns(), ["801"]);
+
+    runs(attemptsOf(801, A, [F, F, X, X]));
+    for (let i = 0; i < 5; i++) {
+      assert.deepStrictEqual(await fullSweep(), { chip: "failed", gate: "red", red: true });
+      assert.strictEqual(toldWhatToDo().length, 1, noteTexts("c1").join("\n"));
+    }
+    assert.deepStrictEqual(reruns(), ["801"], "three re-runs in all");
+    assert.deepStrictEqual(noteTexts("c1").filter((t) => /by itself/.test(t)), [], "nothing promises what will not happen");
+    assert.ok(toldWhatToDo()[0].length <= 160, "stays on the card as written");
+    assert.ok(!auto.rerunPending(card("c1")), "nothing more is coming");
+    stays();
+
+    const before = noteTexts("c1").length;
+    runs(attemptsOf(801, A, [F, F, X, X, "success"])); // a person re-ran it
+    assert.deepStrictEqual(await fullSweep(), { chip: "passed", gate: "green", red: false });
+    await fullSweep();
+    assert.strictEqual(noteTexts("c1").length, before, "no second note");
+    stays();
+  });
+
+  await test("at the limit, a failure no finished re-run confirmed is held; one that failed twice and was not kept is sent back", async () => {
+    oneCard([]);
+    runs(attemptsOf(801, A, [F, X, X, X]));
+    for (let i = 0; i < 3; i++) await fullSweep();
+    assert.deepStrictEqual([reruns(), toldWhatToDo().length], [[], 1], noteTexts("c1").join("\n"));
+    stays();
+    oneCard([]);
+    runs(attemptsOf(801, A, [F, F, X, X]));
+    await fullSweep();
+    assert.deepStrictEqual([card("c1").status, card("c1").revertRequested], ["backlog", true]);
+  });
+
+  await test("GitHub refuses the re-run of a kept failure: held and said once, and tried again", async () => {
+    oneCard(KEPT);
+    runs(attemptsOf(801, A, [F, F, X]));
+    setState({ refuse: ["801"] });
+    for (let i = 0; i < 3; i++) await fullSweep();
+    assert.strictEqual(toldWhatToDo().length, 1, noteTexts("c1").join("\n"));
+    stays();
+    setState({ refuse: [] });
+    await fullSweep();
+    assert.deepStrictEqual(reruns(), ["801"]);
+    runs(attemptsOf(801, A, [F, F, X, X]));
+    for (let i = 0; i < 3; i++) await fullSweep();
+    assert.deepStrictEqual([reruns(), toldWhatToDo().length], [["801"], 1], noteTexts("c1").join("\n"));
+    stays();
+  });
+
+  await test("a cancelled re-run is not started again while another run is going on the commit", async () => {
+    oneCard(KEPT);
+    for (const status of ["in_progress", "queued", "pending"]) {
+      runs({ ...mkRun(802, A, 1, status, null), startedAt: at(200) }, attemptsOf(801, A, [F, F, X]));
+      assert.strictEqual((await fullSweep()).chip, "running");
+    }
+    assert.deepStrictEqual([reruns(), card("c1").trainTestReruns], [[], KEPT]);
+  });
+
+  const S = sha("5"), R = sha("7");
+  const revertTrain = (above = []) => reset([
+    { id: "c1", status: "ready-for-testing", deployCommit: A, deployCommits: [A], trainTest: rec("passed", 1) },
+    ...above.map((sha_, i) => ({ id: `c${i + 2}`, status: "ready-for-testing", deployCommit: sha_, deployCommits: [sha_] })),
+  ], { head: above.length ? above[above.length - 1] : R, files: Object.fromEntries([A, ...above].map((x) => [x, ["backlog-tracker/x.js"]])),
+    commits: [{ sha: S, message: "Backlog item: s" }, { sha: A, message: "Backlog item: c1" }, { sha: R, message: `Revert "s"\n\nThis reverts commit ${S}.` },
+      ...above.map((x, i) => ({ sha: x, message: `Backlog item: c${i + 2}` }))] });
+
+  await test("a card that passed, then failed on the revert after it, reads failed for every reader", async () => {
+    revertTrain();
+    const pass = attemptsOf(1, A, ["success"]);
+    runs(attemptsOf(2, R, [null], 60), pass);
+    assert.deepStrictEqual(await fullSweep(R), { chip: "passed", gate: "pending", red: false });
+    runs(attemptsOf(2, R, [F], 60), pass);
+    const first = await fullSweep(R);
+    assert.deepStrictEqual([first.chip, first.gate, reruns()], ["failed", "red", ["2"]], "the scan re-runs it, the card says why");
+    assert.strictEqual(card("c1").trainTest.workflows[0].runUrl, "https://gh/run/2");
+    runs(attemptsOf(2, R, [F, null], 60), pass);
+    assert.deepStrictEqual([(await fullSweep(R)).chip, reruns()], ["running", ["2"]]);
+    runs(attemptsOf(2, R, [F, F], 60), pass);
+    assert.deepStrictEqual(await fullSweep(R), { chip: "failed", gate: "red", red: true });
+    assert.strictEqual(card("c1").status, "backlog", "and the scan sends the same card back");
+  });
+
+  await test("a later pass further up the train keeps the card passed, for the scan too; once that change is reverted it does not", async () => {
+    revertTrain([B]);
+    runs(attemptsOf(3, B, ["success"], 90), attemptsOf(2, R, [F, F], 60), attemptsOf(1, A, ["success"]));
+    assert.deepStrictEqual(await fullSweep(B), { chip: "passed", gate: "green", red: false });
+    stays();
+    // B's change, which had fixed it, is taken off: the red run speaks again.
+    const st = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+    const R2 = sha("8");
+    docs.delete([...docs.keys()].find((k) => k.endsWith("/c2")));
+    setState({ head: R2, commits: [...st.commits, { sha: R2, message: `Revert "c2"\n\nThis reverts commit ${B}.` }] });
+    runs(attemptsOf(4, R2, [null], 120), attemptsOf(3, B, ["success"], 90), attemptsOf(2, R, [F, F], 60), attemptsOf(1, A, ["success"]));
+    await fullSweep(R2);
+    assert.deepStrictEqual([card("c1").trainTest.state, card("c1").status], ["failed", "backlog"]);
+  });
+
+  await test("a pass on a commit that is not the card's does not count", async () => {
+    oneCard([], rec("running", 1));
+    runs(attemptsOf(1, A, [X]), attemptsOf(2, sha("e"), ["success"], 60));
+    assert.strictEqual((await fullSweep()).chip, "starting", "cancelled, so it is started again");
+    assert.deepStrictEqual(reruns(), ["dispatched"]);
+  });
+
+  await test("only the revert's run was cancelled: the restart is on the revert's commit, not the card's stale one", async () => {
+    revertTrain();
+    docs.get([...docs.keys()][0]).trainTest = enc(rec("running", 2));
+    runs(attemptsOf(2, R, [X], 60), attemptsOf(1, A, ["success"]));
+    const calls = [];
+    const gh = (a) => { calls.push(a.join(" ")); return ""; };
+    const read = async (w, s_) => (JSON.parse(fs.readFileSync(stateFile, "utf8")).bySha[w] || {})[s_] || [];
+    await auto.recordCardTrainTests(read, undefined, gh);
+    assert.ok(calls.some((c) => c.includes(`ref=refs/heads/train-retest/${R.slice(0, 12)}`) && c.includes(`sha=${R}`)), calls.join("\n"));
+    assert.ok(!calls.some((c) => c.includes(A)), "nothing started on a commit that cannot speak for the card");
+    calls.length = 0;
+    runs(attemptsOf(3, R, ["success"], 90), attemptsOf(2, R, [X], 60), attemptsOf(1, A, ["success"]));
+    await auto.recordCardTrainTests(read, undefined, gh);
+    assert.strictEqual(card("c1").trainTest.state, "passed");
+    assert.ok(calls.some((c) => c.includes("DELETE") && c.includes(`train-retest/${R.slice(0, 12)}`)), "its branch is deleted");
+  });
+
+  await test("the other readers of a cancelled re-run: Staff Kanban loop, main's own check, flaky note", async () => {
+    const r_ = (attempt, cancelledAttempt) => ({ ...mkRun(801, A, attempt, "completed", F), ...(cancelledAttempt ? { cancelledAttempt } : {}) });
+    assert.deepStrictEqual([r_(2, 3), r_(1, 4), r_(2, 4), r_(2)].map(auto.healVerdict), ["running", "running", "failed", "failed"]);
+    const onMain = (r) => auto.baseCheckAction({ workflow: WF, baseSha: A, baseRun: r, keys: [], nowMs: 0 }).act;
+    assert.deepStrictEqual([r_(2, 3), r_(2, 4), r_(2)].map(onMain), ["rerun-base", "hold", "hold"]);
+    const c = (...keys) => ({ deployCommit: A, trainTestReruns: keys.map((k) => `${WF}@${A}:${k}`) });
+    const ok = mkRun(801, A, 4, "completed", "success");
+    assert.strictEqual(auto.flakyPassKey(c("rerun:801:3"), WF, ok), `${WF}@${A}:flaky:801`);
+    assert.strictEqual(auto.flakyPassKey(c("rerun:8011:3"), WF, ok), null, "another run");
+    assert.deepStrictEqual([c("triage:801:2"), c("triage:8011:2"), c()].map((x) => auto.rerunsSpent(x, WF, r_(2, 4))), [true, false, false]);
+    for (const t of auto.TRAIN_TEST_WORKFLOWS) {
+      const [n] = auto.trainFailureNotes({ workflow: t.workflow, label: t.label, sha: A, url: "u", cards: [{ id: "c", deployCommit: A }], spent: true });
+      assert.ok(n.text.length <= 160 && n.text.split("\n").length === 2, `${t.label}: ${n.text.length}`);
+    }
+  });
+
+  await test("readHeadRun: under a generated-only head, a pass on the tested commit whose runs can't be read is still going", async () => {
+    const row = { ...mkRun(1, A, 1, "completed", "success"), databaseId: 1 };
+    const gh = (broken) => (a) => { if (a[0] === "run") return JSON.stringify([row]); if (a[1].includes(broken)) throw new Error("HTTP 502"); return JSON.stringify(a[1].includes(A) ? [row] : []); };
+    assert.strictEqual(auto.trainRunVerdict(auto.readHeadRun(WF, "deploy/x", G, gh("none"))), "passed");
+    assert.strictEqual(auto.trainRunVerdict(auto.readHeadRun(WF, "deploy/x", G, gh(A))), "running");
   });
 
   fs.rmSync(dir, { recursive: true, force: true });
