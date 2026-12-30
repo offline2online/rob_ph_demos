@@ -15,10 +15,7 @@ const { videoFileName, ffmpegArgs, frameCount, MAX_SECONDS } = require("../src/v
 
 const USERS = { a: { uid: "a", email: "admin@example.com", admin: true }, v: { uid: "v", email: "viewer@example.com", admin: false } };
 
-const DETAILS = { suburb: "Brighton", phone: "03 9000 0006" };
-
-// With the Open today bar hidden: a design that shows opening hours has no video.
-const SCENES = { greeting: "Hello", slots: [{ label: "A", icon: "pill", title: "A" }], close: { title: "Bye" } };
+const DETAILS = { address: "12 Bay Street", suburb: "Brighton", state: "Victoria", phone: "03 9000 0006", hours: { mon: { open: "08:30", close: "19:00" } } };
 
 async function setup({ video } = {}) {
   const store = createMemoryStore();
@@ -29,17 +26,17 @@ async function setup({ video } = {}) {
     store, blobs: createMemoryBlobs({ baseUrl: "/media/" }), auth: createStaticAuth(USERS),
     video: video === null ? {} : { screenPageUrl: "https://screens.example.com/pharmacy-screen.html", dispatch: async (id) => { dispatched.push(id); }, now: clock.now, ...(video || {}) },
   });
-  const call = async (method, path, body, token = "a", query = {}) => {
-    const out = await api.handle({ method, path, query, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? Buffer.from(JSON.stringify(body)) : undefined });
+  const call = async (method, path, body, token = "a") => {
+    const out = await api.handle({ method, path, headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? Buffer.from(JSON.stringify(body)) : undefined });
     return { status: out.status, body: out.body };
   };
-  const promo = (await call("POST", "/api/admin/promotions", { name: "Sales Promos copy", promoId: "summer", templateId: "builtin-promotion-scenes", master: { ...SCENES, footer: { show: false } } })).body;
+  const promo = (await call("POST", "/api/admin/promotions", { name: "Sales Promos copy", promoId: "summer", templateId: "builtin-promotion-scenes" })).body;
   const ph = (await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-009", name: "Brighton Pharmacy", colours: { primary: "#000000", accent: "#ffffff" }, details: DETAILS })).body;
   await store.transaction(async (tx) => { const { id, ...rec } = ph; tx.set("pharmacies", id, { ...rec, logo: { path: "l.png", url: "https://media.example/l.png", contentType: "image/png" } }); });
   return { store, clock, dispatched, call, promo, ph };
 }
 
-test("start: the job names the real screen page and carries head office's details, and dispatches once", async () => {
+test("start: the job names the real screen page and carries the pharmacy's own settings, and dispatches once", async () => {
   const { call, ph, promo, dispatched, store } = await setup();
   const r = await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" });
   assert.equal(r.status, 201, JSON.stringify(r.body));
@@ -48,13 +45,13 @@ test("start: the job names the real screen page and carries head office's detail
   assert.deepEqual(dispatched, [r.body.id]);
   const job = await store.get("videoJobs", r.body.id);
   assert.equal(job.pageUrl, "https://screens.example.com/pharmacy-screen.html?promo=summer&orientation=portrait&capture=1");
-  assert.deepEqual(job.campaign.store_location, { store_code: "VIC-MP-009", store_name: "Brighton Pharmacy", store_timezone: "" });
+  assert.deepEqual(job.campaign.store_location, { store_code: "VIC-MP-009", store_name: "Brighton Pharmacy", store_timezone: "Victoria" });
   assert.equal(job.campaign.store_info.address_info.suburb, "Brighton");
-  assert.deepEqual(job.campaign.store_info.opening_hours, []);
+  assert.equal(job.campaign.store_info.opening_hours[0].open_time, "08:30:00");
   assert.equal(job.createdBy, "admin@example.com");
   // What the editor reads back never shows who asked or the page it loads.
   const got = await call("GET", `/api/admin/videos/${r.body.id}`);
-  assert.ok(!JSON.stringify(got.body).includes("9000 0006") && !JSON.stringify(got.body).includes("admin@example.com"));
+  assert.ok(!JSON.stringify(got.body).includes("Bay Street") && !JSON.stringify(got.body).includes("admin@example.com"));
 });
 
 test("one at a time: a second start is 429 until the first ends, or its lease runs out", async () => {
@@ -96,13 +93,13 @@ test("failures: a plain message from the renderer is shown as it is; anything el
 test("refused: a required field missing, bad input, non-admin, not set up, dispatch failing", async () => {
   const { call, ph, promo } = await setup();
   const details = (body) => call("PUT", `/api/admin/pharmacies/${ph.id}/details`, body);
-  await details({ suburb: "", phone: "" });
+  await details({ suburb: "", hours: {} });
   const none = await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" });
   assert.equal(none.status, 409);
   assert.equal(none.body.error.code, "details-missing");
-  assert.equal(none.body.error.message, "Add this pharmacy's suburb and phone in Settings first.");
-  assert.deepEqual(none.body.error.details, { missing: ["suburb", "phone"] });
-  await details(DETAILS);
+  assert.equal(none.body.error.message, "Add this pharmacy's suburb and opening hours in Settings first.");
+  assert.deepEqual(none.body.error.details, { missing: ["suburb", "hours"] });
+  await details({ suburb: "Brighton", hours: DETAILS.hours });
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "square" })).status, 400);
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: "nope", promotionId: promo.id, orientation: "portrait" })).status, 404);
   assert.equal((await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" }, "v")).status, 403);
@@ -117,30 +114,6 @@ test("refused: a required field missing, bad input, non-admin, not set up, dispa
   // The failed start released the lease.
   const again = await broken.call("POST", "/api/admin/videos", { pharmacyId: broken.ph.id, promotionId: broken.promo.id, orientation: "portrait" });
   assert.equal(again.status, 503);
-});
-
-test("a design that shows opening hours is refused, whatever is filled in; the location's own details fill no gap", async () => {
-  const { call, ph, promo, dispatched } = await setup();
-  const start = (body) => call("POST", "/api/admin/videos", { pharmacyId: ph.id, orientation: "portrait", ...body });
-  const add = async (promoId, templateId, master) => (await call("POST", "/api/admin/promotions", { name: promoId, promoId, templateId, master })).body.id;
-  const closed = await add("closed", "builtin-opening-hours", { headlines: ["Closed", "", ""] });
-  const bar = await add("morning", "builtin-promotion-scenes", SCENES);
-  for (const promotionId of [closed, bar]) {
-    const r = await start({ promotionId });
-    assert.equal(r.status, 409);
-    assert.equal(r.body.error.code, "hours-from-ph");
-    assert.match(r.body.error.message, /come from Personalisation Hub/);
-  }
-  const service = (await call("POST", "/api/admin/services", { label: "Scripts", icon: "pill" })).body.id;
-  const own = async (text) => (await call("POST", `/api/admin/pharmacies/${ph.id}/templates`, { name: text, design: { layout: "service-spotlight", service: { id: service }, text: { headline: { text } } } })).body.id;
-  assert.equal((await start({ templateId: await own("Open until ${CloseTime}") })).body.error.code, "hours-from-ph");
-  assert.deepEqual(dispatched, []);
-  // What the location filled in for its previews is not head office's record.
-  await call("PUT", `/api/admin/pharmacies/${ph.id}/details`, { suburb: "" });
-  await call("PUT", `/api/admin/pharmacies/${ph.id}/details`, { suburb: "Preview only" }, "a", { for: "previews" });
-  assert.deepEqual((await start({ promotionId: promo.id })).body.error.details, { missing: ["suburb"] });
-  await call("PUT", `/api/admin/pharmacies/${ph.id}/details`, DETAILS);
-  assert.equal((await start({ promotionId: promo.id })).status, 201);
 });
 
 test("file name: <pharmacy>-<promotion>-<orientation>-<seconds>s_android.mp4, lower case and hyphenated", () => {

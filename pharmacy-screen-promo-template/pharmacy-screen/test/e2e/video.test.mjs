@@ -1,8 +1,8 @@
 // Download MP4, end to end on the local stack (admin/tools/dev-server.mjs): POST /api/admin/videos renders the real
-// screen page (capture=1) with head office's details of a seeded pharmacy in headless Chromium, stepped at 25 fps, through
+// screen page (capture=1) with a seeded pharmacy's own settings in headless Chromium, stepped at 25 fps, through
 // ffmpeg; the test downloads the file and checks it with ffprobe against the Android 12 signage format
 // (config-api/src/video/format.js, README.md → "Download MP4"). Also: the file name, one render at a time, admin
-// only, a pharmacy with a detail missing, a design that shows opening hours, and that the frames are the pharmacy's own (its store name, not the master's).
+// only, a pharmacy with a required field missing, and that the frames are the pharmacy's own (its store name, not the master's).
 //
 // Needs Playwright's Chromium, and ffmpeg and ffprobe: FFMPEG_PATH / FFPROBE_PATH, else on the PATH, else the npm
 // builds `npm run test:e2e` installs into tools/.ffmpeg/ (tools/ffmpeg-bin.mjs). With neither, before() fails at once
@@ -138,12 +138,10 @@ test('portrait: Beaumaris Pharmacy, Sales Promos, 1080x1920 in the signage forma
   assert.equal(job.fileName, `beaumaris-pharmacy-sales-promos-portrait-${Math.round(job.seconds)}s_android.mp4`);
 });
 
-test('landscape: Edithvale, Morning with its Open today bar hidden, 1920x1080', async () => {
+test('landscape: Edithvale, Morning, 1920x1080', async () => {
   const rows = (await api('GET', '/api/admin/pharmacies')).body;
   const ph = rows.find((p) => /edithvale/i.test(p.name)) || rows[1];
   const pr = await promotion('morning');
-  assert.equal((await api('PUT', `/api/admin/pharmacies/${ph.id}/content/${pr.id}`, { body: { ...ph.content?.[pr.id], footer: { show: false } } })).status, 200);
-  assert.equal((await api('PATCH', `/api/admin/pharmacies/${ph.id}`, { body: { detached: { [pr.id]: ['footer'] } } })).status, 200);
   const { job, file } = await makeVideo({ pharmacyId: ph.id, promotionId: pr.id, orientation: 'landscape' });
   assert.match(job.fileName, /-morning-landscape-\d+s_android\.mp4$/);
   const p = probe(file);
@@ -220,13 +218,9 @@ test('text effects are in the video as the screen plays them, all copy on by 3 s
   } finally { await browser.close(); }
 });
 
-test('refused: opening hours in the design, a detail missing, a second render at once, a non-admin, a bad body', async () => {
+test('refused: a required field missing, a second render at once, a non-admin, a bad body', async () => {
   const ph = await pharmacy('VIC-MP-002');
-  for (const promoId of ['closed', 'morning']) {
-    const r = await api('POST', '/api/admin/videos', { body: { pharmacyId: ph.id, promotionId: (await promotion(promoId)).id, orientation: 'portrait' } });
-    assert.deepEqual([r.status, r.body.error.code], [409, 'hours-from-ph'], promoId);
-  }
-  const pr = await promotion('christmas');
+  const pr = await promotion('morning');
   const suburb = (value) => api('PUT', `/api/admin/pharmacies/${ph.id}/details`, { body: { suburb: value } });
   assert.equal((await suburb('')).status, 200);
   const none = await api('POST', '/api/admin/videos', { body: { pharmacyId: ph.id, promotionId: pr.id, orientation: 'portrait' } });

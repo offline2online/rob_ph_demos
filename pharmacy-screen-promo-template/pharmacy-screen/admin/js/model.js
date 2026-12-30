@@ -93,7 +93,7 @@ const NEW_CONTENT = {
     S('Vaccinations', 'vaccines', 'Vaccinations', 'No appointment needed', 'Flu and other vaccines', 'Given by our trained pharmacists'),
     S('Scripts', 'prescriptions', 'Script on File', 'Reorder without the paper', 'We keep your scripts safe', 'Ask us how'),
     L(S('Advice', 'medical_services', 'Ask a pharmacist', 'Free health advice', 'No appointment needed', 'Talk to us on your way home'), { line2: 'Talk to us today' })], close: CLOSE() }),
-  closed: () => ({ headlines: ["Sorry, we're closed", 'Serving ${Suburb}', 'Public Holidays:<br><span class="reg">Please call to confirm</span>'] }),
+  closed: () => ({ headlines: ["Sorry, we're closed", 'Serving ${Suburb}', 'Public Holidays:<br><span class="reg">Please call to confirm</span>'], showAddress: false }),
 };
 
 /** Starting content for one promotion of a new pharmacy (`rec`: its business type): the master template when there is one. */
@@ -108,7 +108,7 @@ export function newContentFor(promotion, base, rec) {
 
 /**
  * Content holding the fields its template needs. A promotion's content keeps the fields of both template
- * kinds once it has had both (scenes: greeting, slots, close, footer; opening hours: headlines),
+ * kinds once it has had both (scenes: greeting, slots, close, footer; opening hours: headlines, showAddress),
  * so switching a promotion's template and back loses nothing. `occasion`: which day template, for its default lines.
  * Returns a new object.
  */
@@ -123,6 +123,7 @@ export function ensureContent(content, base, occasion) {
   } else if (base === 'hours') {
     if (!Array.isArray(c.headlines) || !c.headlines.length) c.headlines = def.headlines;
     while (c.headlines.length < 3) c.headlines.push('');
+    if (typeof c.showAddress !== 'boolean') c.showAddress = false;
   } else {
     if (!Array.isArray(c.slots)) { c.slots = def.slots; if (c.greeting === undefined) c.greeting = def.greeting; }
     for (const k of ['greeting', 'introTitle', 'introSub']) if (typeof c[k] !== 'string') c[k] = def[k];
@@ -149,6 +150,7 @@ export const MASTER_SECTIONS = {
   slots: ['slots'],
   close: ['close'],
   headlines: ['headlines', 'headlineDurs'],
+  address: ['showAddress'],
   beats: ['beats'], // a day template's copy and seconds on screen
   footer: ['footer'],
 };
@@ -156,12 +158,12 @@ const SECTION_OF_KEY = Object.fromEntries(Object.entries(MASTER_SECTIONS).flatMa
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** The editor's name for each section, as its card reads. */
-export const SECTION_NAMES = { greeting: 'Greeting', slots: 'Promotion slots', close: 'Walk-in close', headlines: 'Headlines', beats: 'Copy', footer: 'Open today bar' };
+export const SECTION_NAMES = { greeting: 'Greeting', slots: 'Promotion slots', close: 'Walk-in close', headlines: 'Headlines', address: 'Address', beats: 'Copy', footer: 'Open today bar' };
 
 /** The master sections a template kind shows, in the order the editor draws them. */
 // The sale's copy (content.sale) is in no section: a pharmacy's own copy, once saved, always wins, and the master only
 // supplies the copy of pharmacies that have none (so there is no Inherited / Managed separately bar on it).
-export const sectionsForBase = (base) => (base === 'hours' ? ['headlines'] : base === 'occasion' ? ['beats'] : base === 'sale' ? [] : ['greeting', 'slots', 'close', 'footer']);
+export const sectionsForBase = (base) => (base === 'hours' ? ['headlines', 'address'] : base === 'occasion' ? ['beats'] : base === 'sale' ? [] : ['greeting', 'slots', 'close', 'footer']);
 
 /** What a pharmacy plays for one promotion: the master's sections, with its own copy of each detached section. */
 export function effectiveContent(master, own, detached) {
@@ -183,7 +185,7 @@ export const localToday = (now = new Date()) => ({ y: now.getFullYear(), m: now.
  */
 export const storeToday = (tz, now = new Date()) => storeDate(tz, now);
 /** The sections pharmacy `ph` manages itself for promotion `promotionId`. */
-export const detachedOf = (ph, promotionId) => ((ph && ph.detached && ph.detached[promotionId]) || []).filter((s) => s in MASTER_SECTIONS);
+export const detachedOf = (ph, promotionId) => ((ph && ph.detached && ph.detached[promotionId]) || []).slice();
 
 /** `ph.detached` with section `sec` of `promotionId` detached (on) or inherited again (off). Returns a new object. */
 export function setDetached(ph, promotionId, sec, on) {
@@ -241,42 +243,38 @@ export function renderConfig({ pharmacies = [], promotions = [], templates = [] 
   };
 }
 
-// ── what a preview draws (REQUIREMENTS.md items 23, 54 and 56) ──
-// A detail that is filled in shows. One that is not shows its token exactly as written (${Suburb}, ${Phone},
-// ${StoreName}), as every one does on a master template, which has no store of its own. ${State} is no detail: it does
-// unless it is set by hand. The opening hours are always a sample week, and ${CloseTime} / ${OpenTime} take its times.
-// Previews only: a screen has the store's own data from the Location API.
-const PREVIEW_TOKENS = { Suburb: 'suburb', Phone: 'phone' };
+// ── what a preview draws (REQUIREMENTS.md items 23 and 54) ──
+// A detail that is filled in shows. One that is not shows its token exactly as written (${Suburb}, ${Phone}, ${State},
+// ${StoreName}), as every one does on a master template, which has no store of its own. With no opening hours a sample
+// week shows, and ${CloseTime} / ${OpenTime} take its times. Previews only: a screen has the store's own data from the
+// Location API.
+const PREVIEW_TOKENS = { Suburb: 'suburb', Phone: 'phone', State: 'state' };
 const SAMPLE_HOURS = { ...Object.fromEntries(['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, { open: '09:00', close: '17:30' }])), sat: { open: '09:00', close: '13:00' } };
 const ownName = (ph) => (ph.isMaster ? '' : valueOf(ph, 'name'));
+const hasHours = (ph) => !ph.isMaster && !!valueOf(ph, 'hours');
 
 /** The tokens the preview of `ph` shows as written: ['Suburb', …]. A value set by hand in Settings → Tokens counts as filled in. */
 export function tokensAsWritten(ph) {
   const set = cleanTokens(ph.tokens);
-  return [...(ownName(ph) ? [] : ['StoreName']), ...Object.keys(PREVIEW_TOKENS).filter((t) => !set[t] && !valueOf(ph, PREVIEW_TOKENS[t])), ...(set.State ? [] : ['State'])];
+  return [...(ownName(ph) ? [] : ['StoreName']), ...Object.keys(PREVIEW_TOKENS).filter((t) => !set[t] && !valueOf(ph, PREVIEW_TOKENS[t]))];
 }
 
-/** `ph` (a location's record, saved or not, or a master template) as the render engine reads it: {cfg, store}. */
-export function previewStore(ph, { promotions, templates, label }) {
+/** `ph` (a location's record, saved or not, or a master template) as the render engine reads it: {cfg, store}.
+ *  sampleHours: with the sample opening hours, also when it has its own. */
+export function previewStore(ph, { promotions, templates, label, sampleHours = false }) {
   const written = tokensAsWritten(ph), storeCode = ph.storeCode || 'NEW';
   const tokens = { ...ph.tokens, ...Object.fromEntries(written.map((t) => [t, `\${${t}}`])) };
-  const rec = { ...ph, storeCode, tokens, name: ownName(ph) || '${StoreName}', businessLabel: label };
+  const rec = { ...ph, storeCode, tokens, name: ownName(ph) || '${StoreName}', businessLabel: label, details: { ...ph.details, hours: hasHours(ph) && !sampleHours ? ph.details.hours : SAMPLE_HOURS } };
   const cfg = renderConfig({ pharmacies: [rec], promotions, templates });
-  return { cfg, store: { ...storeModel(campaignOf(rec, SAMPLE_HOURS), cfg), asWritten: written } };
+  return { cfg, store: { ...storeModel(campaignOf(rec), cfg), asWritten: written } };
 }
 
-/** The tooltip of the "Sample opening hours" pill under every preview: the hours it shows, and what happens to the tokens. */
-export const PREVIEW_TIP = 'The preview uses sample opening hours: Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm. On a screen, opening hours and words such as ${Suburb} are filled in automatically with the store\'s own details from Personalisation Hub.';
-
-/** Whether what `play` (js/render.js) draws shows the store's opening hours: the opening hours card, the Open today bar
- *  unless it is hidden, or a local promo with today's times in its copy. It then has no video (item 29). The config API
- *  refuses the same ones (config-api/src/video/jobs.js showsHours; test/admin-model.test.mjs checks that they agree). */
-export function showsHours(play) {
-  const { base, content, template } = play, has = (text, ...names) => tokensIn(text).some((t) => names.includes(t));
-  if (base === 'own') return Object.values(content.text || {}).some((b) => has((b && b.text) || '', 'CloseTime', 'OpenTime'));
-  const html = (template && template.html) || DEFAULT_HTML[base];
-  if (base === 'hours') return has(html, 'HoursCard');
-  return base === 'scenes' && (has(html, 'OpenToday') || (has(html, 'Footer') && footerConfig(content).show !== false));
+/** The pill under the preview of `ph` and its tooltip: whose opening hours show (sampleHours: as in previewStore), and
+ *  what happens to the tokens. */
+export function previewDataLabel(ph, sampleHours = false) {
+  const screens = 'On a screen, opening hours and words such as ${Suburb} are filled in automatically with the store\'s own details from Personalisation Hub.';
+  return hasHours(ph) && !sampleHours ? { label: 'Own opening hours', tip: `The preview uses this pharmacy's details from Settings. ${screens}` }
+    : { label: 'Sample opening hours', tip: `The preview uses sample opening hours: Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm. ${screens}` };
 }
 
 /** A code suggested from a name: "Mother's Day" -> mothers-day. */

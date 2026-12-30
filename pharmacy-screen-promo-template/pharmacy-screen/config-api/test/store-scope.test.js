@@ -15,9 +15,8 @@ const COLOURS = { primary: "#0A7D5A", accent: "#f2a900" };
 
 async function setup() {
   let tick = 0;
-  const store = process.env.PS_TEST_STORE ? require(process.env.PS_TEST_STORE).createTestStore() : createMemoryStore();
   const api = createConfigApi({
-    store,
+    store: process.env.PS_TEST_STORE ? require(process.env.PS_TEST_STORE).createTestStore() : createMemoryStore(),
     blobs: createMemoryBlobs(),
     auth: createStaticAuth({
       hq: { uid: "ph-hq-1", admin: true },
@@ -26,7 +25,7 @@ async function setup() {
     }),
     now: () => new Date(Date.UTC(2026, 10, 21, 0, 0, tick++)).toISOString(),
   });
-  const call = (method, path, { as = "hq", body, headers = {}, query = {} } = {}) => {
+  const call = (method, path, { as = "hq", body, headers = {} } = {}) => {
     const h = { ...headers, authorization: `Bearer ${as}` };
     let buf;
     if (Buffer.isBuffer(body)) buf = body;
@@ -34,12 +33,12 @@ async function setup() {
       buf = Buffer.from(JSON.stringify(body));
       h["content-type"] = h["content-type"] || "application/json";
     }
-    return api.handle({ method, path, headers: h, query, body: buf });
+    return api.handle({ method, path, headers: h, query: {}, body: buf });
   };
   const ocean = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
   const other = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: COLOURS } })).body;
   const promo = (await call("POST", "/api/admin/promotions", { body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes" } })).body;
-  return { call, store, ocean, other, promo };
+  return { call, ocean, other, promo };
 }
 
 test("a store user sees only their own pharmacy", async () => {
@@ -100,129 +99,55 @@ test("a store user cannot change pharmacy details, the master, or anything an ad
   assert.equal((await call("GET", `/api/admin/pharmacies/${ocean.id}`)).body.name, "Ocean Grove Terrace Pharmacy");
 });
 
-const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
-const RETIRED = { address: "The Terrace", state: "Victoria", hours: { mon: { open: "08:30", close: "19:00" } } };
-
-test("what a location saves is its own, for its previews: head office's record and the screens stay as they are", async () => {
+test("a store user fills in its own settings; head office and the store edit the same fields, and the last save wins", async () => {
   const { call, ocean, other } = await setup();
-  const at = (ph, more = "") => `/api/admin/pharmacies/${ph.id}/${more}`, get = async () => (await call("GET", `/api/admin/pharmacies/${ocean.id}`)).body;
-  const screen = async () => (await call("GET", "/api/screens/VIC-MP-004")).body;
-  await call("PUT", at(ocean, "details"), { body: { suburb: "Ocean Grove", phone: "03 5255 1331" } });
-  const live = await screen(), hq = await get();
-  const filled = await call("PUT", at(ocean, "details"), { as: "ocean", body: { name: "Our Pharmacy", suburb: " Barwon Heads ", primary: "#1A2C76" } });
+  const path = (ph) => `/api/admin/pharmacies/${ph.id}/details`, get = async () => (await call("GET", `/api/admin/pharmacies/${ocean.id}`)).body;
+  const hours = { mon: { open: "08:30", close: "19:00" }, sat: { open: "09:00", close: "13:00" } };
+  const filled = await call("PUT", path(ocean), { as: "ocean", body: { suburb: " Ocean Grove ", state: "Victoria", address: "The Terrace", phone: "03 5255 1331", hours, primary: "#1A2C76" } });
   assert.equal(filled.status, 200, JSON.stringify(filled.body));
-  const logo = await call("PUT", at(ocean, "logo"), { as: "ocean", body: PNG, headers: { "content-type": "image/png" } });
-  assert.equal(logo.status, 200, JSON.stringify(logo.body));
-  const now = await get(), { saved, logo: own, ...preview } = now.preview;
-  assert.deepEqual(preview, { name: "Our Pharmacy", colours: { primary: "#1a2c76" }, details: { suburb: "Barwon Heads" } }, "only what it filled in");
-  assert.match(own.path, /logos\/.*\/preview-/);
-  assert.deepEqual([...new Set(Object.values(saved).map((x) => x.by))], ["store"]);
-  for (const k of ["name", "colours", "logo", "details", "saved"]) assert.deepEqual(now[k], hq[k], `head office's ${k}`);
-  assert.deepEqual(await screen(), live, "not even published again");
-  // Head office changes its own: the screens change, the location's stay.
-  await call("PUT", at(ocean, "details"), { body: { primary: "#222222", suburb: "Ocean Grove West" }, headers: { "if-match": '"1"' } });
-  assert.equal((await screen()).colours.primary, "#222222");
-  assert.deepEqual((await get()).preview, now.preview);
-  assert.ok(!/Our Pharmacy|Barwon|1a2c76|preview/.test(JSON.stringify(await screen())));
-  // Head office's logo is another file, also when it is the same picture; each goes when it is removed or replaced.
-  const hqLogo = (await call("PUT", at(ocean, "logo"), { body: PNG, headers: { "content-type": "image/png" } })).body.logo;
-  assert.notEqual(hqLogo.path, own.path);
-  // Cleared: head office's show again. A colour too. Clearing twice, or saving what is there, writes nothing.
-  const cleared = (await call("PUT", at(ocean, "details"), { as: "ocean", body: { name: "", suburb: "", primary: "" } })).body;
-  assert.deepEqual(Object.keys(cleared.preview).sort(), ["logo", "saved"]);
-  assert.equal((await call("PUT", at(ocean, "details"), { as: "ocean", body: { name: "", primary: "" } })).body.version, cleared.version);
-  const none = (await call("DELETE", at(ocean, "logo"), { as: "ocean" })).body;
-  assert.deepEqual([Object.keys(none.preview), none.logo], [["saved"], hqLogo]);
-  assert.equal((await call("DELETE", at(ocean, "logo"), { as: "ocean" })).body.version, none.version);
-  assert.equal((await screen()).logo, hqLogo.url);
-  // An administrator who saves on the location's page saves the location's own too.
-  const admin = await call("PUT", at(ocean, "details"), { body: { suburb: "Seen here" }, query: { for: "previews" } });
-  assert.deepEqual([admin.body.preview.details, admin.body.details.suburb], [{ suburb: "Seen here" }, "Ocean Grove West"]);
-  // It cannot be written any other way.
-  assert.deepEqual((await call("PATCH", at(ocean), { body: { preview: { name: "x" } } })).body.preview, admin.body.preview);
-  assert.equal((await call("PATCH", at(ocean), { as: "ocean", body: { preview: { name: "x" } } })).status, 403);
-
-  // Another location's: refused, and untouched.
-  for (const [method, what, body] of [["PUT", "details", { suburb: "Mine" }], ["PUT", "logo", PNG], ["DELETE", "logo"]]) {
-    assert.equal((await call(method, at(other, what), { as: "ocean", body, headers: what === "logo" ? { "content-type": "image/png" } : {} })).status, 403, `${method} ${what}`);
-  }
-  assert.equal((await call("PUT", at({ id: "nope" }, "details"), { as: "ocean", body: { suburb: "x" } })).status, 403);
-  assert.equal((await call("PUT", at(ocean, "details"), { as: "nobody", body: { suburb: "x" } })).status, 403);
-  assert.equal((await call("GET", at(other))).body.version, other.version);
-});
-
-test("the business type a location sets still takes effect on its screens", async () => {
-  const { call, ocean } = await setup();
-  await call("PUT", `/api/admin/pharmacies/${ocean.id}/details`, { body: { name: "" } });
-  assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { as: "ocean", body: { businessType: "dentist" } })).status, 200, "a record with no name too");
-  assert.equal((await call("GET", "/api/screens/VIC-MP-004")).body.businessLabel, "Practice");
+  assert.deepEqual((await get()).details, { address: "The Terrace", suburb: "Ocean Grove", state: "Victoria", phone: "03 5255 1331", hours });
+  assert.deepEqual((await get()).colours, { primary: "#1a2c76", accent: COLOURS.accent }, "only what was sent changes");
+  // Head office saves one field from a page opened before that: no version to be refused on, and the rest stays.
+  const hq = await call("PUT", path(ocean), { body: { phone: "03 5255 0000", suburb: "Ocean Grove" }, headers: { "if-match": '"1"' } });
+  assert.equal(hq.status, 200);
+  const { saved, details } = await get();
+  assert.equal(details.phone, "03 5255 0000");
+  assert.deepEqual(Object.fromEntries(Object.entries(saved).map(([k, v]) => [k, v.by])), { name: "hq", accent: "hq", primary: "store", suburb: "store", state: "store", address: "store", phone: "hq", hours: "store" }, "a field sent with the value it had is not a new save");
+  assert.ok(saved.phone.at > saved.suburb.at);
+  // Either side can clear a field, the name too; saving what is there already writes nothing.
+  assert.equal((await call("PUT", path(ocean), { body: { name: "", address: "" } })).status, 200);
+  const cleared = await get();
+  assert.equal(cleared.name, "");
+  assert.ok(!("address" in cleared.details));
+  assert.equal((await call("PUT", path(ocean), { as: "ocean", body: { name: "", suburb: "Ocean Grove" } })).body.version, cleared.version);
+  // A record with no name can still be edited everywhere else.
+  assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { as: "ocean", body: { businessType: "dentist" } })).status, 200);
   assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { name: "" } })).status, 400);
+
+  // Another store's: refused, and untouched. Its logo too.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const logo = (ph) => ["PUT", `/api/admin/pharmacies/${ph.id}/logo`, { as: "ocean", body: png, headers: { "content-type": "image/png" } }];
+  assert.equal((await call("PUT", path(other), { as: "ocean", body: { suburb: "Mine" } })).status, 403);
+  assert.equal((await call(...logo(other))).status, 403);
+  assert.equal((await call("DELETE", `/api/admin/pharmacies/${other.id}/logo`, { as: "ocean" })).status, 403);
+  assert.equal((await call("PUT", path({ id: "nope" }), { as: "ocean", body: { suburb: "x" } })).status, 403);
+  assert.equal((await call("PUT", path(ocean), { as: "nobody", body: { suburb: "x" } })).status, 403);
+  assert.equal((await call("GET", `/api/admin/pharmacies/${other.id}`)).body.version, other.version);
+  const own = await call(...logo(ocean));
+  assert.equal(own.status, 200, JSON.stringify(own.body));
+  assert.equal(own.body.saved.logo.by, "store");
+  assert.equal((await call("DELETE", `/api/admin/pharmacies/${ocean.id}/logo`)).body.saved.logo.by, "hq");
 });
 
-test("address, state and opening hours are no details: ignored when sent; what is stored stays stored and is never shown", async () => {
-  const { call, ocean, store } = await setup();
-  const path = `/api/admin/pharmacies/${ocean.id}`, raw = () => store.get("pharmacies", ocean.id);
-  // Stored before 30 Dec 2026, by the location itself.
-  await store.transaction(async (tx) => {
-    const { id, ...rec } = await tx.get("pharmacies", ocean.id);
-    tx.set("pharmacies", ocean.id, { ...rec, details: { ...RETIRED, suburb: "Ocean Grove" }, saved: { ...rec.saved, suburb: { at: "x", by: "store" }, hours: { at: "x", by: "store" } } });
-  });
-  // A page left open from before sends them, valid or not: its other fields are saved.
-  for (const as of ["hq", "ocean"]) {
-    const r = await call("PUT", `${path}/details`, { as, body: { address: "1 New Street", state: "Nowhere", hours: "9-5", suburb: `Suburb of ${as}` } });
-    assert.equal(r.status, 200, JSON.stringify(r.body));
-  }
-  const rec = await raw();
-  assert.deepEqual(rec.details, { ...RETIRED, suburb: "Suburb of hq" }, "kept as they were");
-  assert.deepEqual(rec.preview.details, { suburb: "Suburb of ocean" });
-  // Only they are sent: nothing is written.
-  assert.equal((await call("PUT", `${path}/details`, { body: RETIRED })).body.version, rec.version);
-  assert.equal((await call("PATCH", path, { body: { details: { ...RETIRED, address: "1 New Street", suburb: "Patched" } } })).body.details.suburb, "Patched");
-  assert.deepEqual((await raw()).details, { ...RETIRED, suburb: "Patched" });
-  const made = await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-077", name: "New", colours: COLOURS, details: { ...RETIRED, phone: "1" } } });
-  assert.deepEqual([made.status, made.body.details], [201, { phone: "1" }]);
-  assert.deepEqual((await store.get("pharmacies", made.body.id)).details, { phone: "1" });
-  for (const p of [path, "/api/admin/pharmacies", "/api/admin/audit", "/api/screens/VIC-MP-004"]) {
-    const text = JSON.stringify((await call("GET", p)).body);
-    assert.ok(!/Terrace"|New Street|"Victoria"|08:30|"hours"/.test(text), p);
-  }
-});
-
-test("an audit row written when address, state and opening hours were details is answered without them, and stays as stored", async () => {
-  const { call, ocean, store } = await setup();
-  const saved = { suburb: { at: "x", by: "store" }, hours: { at: "x", by: "store" } };
-  const row = (at, before, after) => ({ at, actor: "ocean", action: "update", entity: "pharmacy", entityId: ocean.id, changedFields: ["details", "saved"], before, after });
-  const stored = {
-    changed: row("2026-12-28T00:00:01.000Z", { name: "Ocean", details: { ...RETIRED } }, { name: "Ocean", details: { ...RETIRED, address: "1 New Street", suburb: "Ocean Grove" }, saved }),
-    created: row("2026-12-28T00:00:00.000Z", null, { name: "Ocean", details: { ...RETIRED } }),
-    deleted: row("2026-12-28T00:00:02.000Z", { name: "Ocean", details: { ...RETIRED } }, null),
-  };
-  await store.transaction(async (tx) => { for (const [id, r] of Object.entries(stored)) tx.set("audit", id, r); });
-  for (const query of ["", `?entity=pharmacy&entityId=${ocean.id}`]) {
-    const r = await call("GET", `/api/admin/audit${query}`);
-    assert.equal(r.status, 200);
-    assert.ok(!/Terrace"|New Street|"Victoria"|08:30|"hours"|"address"|"state"/.test(JSON.stringify(r.body)), query);
-    const answered = (id) => { const { before, after } = r.body.find((x) => x.id === id); return [before, after]; };
-    assert.deepEqual(answered("changed"), [{ name: "Ocean" }, { name: "Ocean", details: { suburb: "Ocean Grove" }, saved: { suburb: saved.suburb } }]);
-    assert.deepEqual(answered("created"), [null, { name: "Ocean" }]);
-    assert.deepEqual(answered("deleted"), [{ name: "Ocean" }, null]);
-  }
-  for (const [id, r] of Object.entries(stored)) {
-    const { id: _id, ...kept } = await store.get("audit", id);
-    assert.deepEqual(kept, r, "the stored row is not changed");
-  }
-});
-
-test("details: checked, and never sent to a screen", async () => {
+test("settings: checked, and never sent to a screen", async () => {
   const { call, ocean } = await setup();
-  const put = (body, more) => call("PUT", `/api/admin/pharmacies/${ocean.id}/details`, { body, ...more });
-  for (const as of ["hq", "ocean"]) for (const body of [{ storeCode: "VIC-MP-001" }, { logo: null }, { saved: {} }, { primary: "red" }, { suburb: 3 }, { phone: "1".repeat(41) }, { suburb: "1".repeat(81) }, []]) {
-    assert.equal((await put(body, { as })).status, 400, `${as} ${JSON.stringify(body)}`);
+  const put = (body) => call("PUT", `/api/admin/pharmacies/${ocean.id}/details`, { body });
+  for (const body of [{ storeCode: "VIC-MP-001" }, { logo: null }, { saved: {} }, { state: "Vic" }, { primary: "" }, { suburb: 3 }, { phone: "1".repeat(41) }, { hours: "9-5" }, { hours: { monday: {} } }, { hours: { mon: { open: "9:00", close: "17:00" } } }, { hours: { mon: { open: "09:00" } } }, []]) {
+    assert.equal((await put(body)).status, 400, JSON.stringify(body));
   }
-  assert.equal((await put({ primary: "" })).status, 400, "head office's colours always have a value");
   const screen = async () => (await call("GET", "/api/screens/VIC-MP-004")).body;
   const before = await screen();
-  assert.equal((await put({ suburb: "Testville", phone: "03 1111 1111" })).status, 200);
+  assert.equal((await put({ suburb: "Testville", phone: "03 1111 1111", hours: { sun: { open: "10:00", close: "16:00" } } })).status, 200);
   assert.deepEqual(await screen(), before, "a screen reads its store's own details from Personalisation Hub");
   await put({ name: "Ocean Grove Chemist" });
   assert.equal((await screen()).name, "Ocean Grove Chemist");
@@ -233,12 +158,6 @@ test("details: checked, and never sent to a screen", async () => {
   const old = await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { device: "DEVICE-1", phFields: ["name"], name: "Renamed" } });
   assert.equal(old.body.name, "Renamed");
   assert.ok(!("device" in old.body) && !("phFields" in old.body));
-});
-
-test("a section that is gone (the address on Closed) can still be sent, and is dropped", async () => {
-  const { call, ocean, promo } = await setup();
-  const r = await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { as: "ocean", body: { detached: { [promo.id]: ["greeting", "address"] } } });
-  assert.deepEqual([r.status, r.body.detached], [200, { [promo.id]: ["greeting"] }]);
 });
 
 test("a signed-in user with no admin role and no store gets nothing", async () => {
@@ -268,7 +187,7 @@ const SALE = { headline1: "BIG BRAND", headline2: "SALE", brands: ["TOSHI"], lea
 
 test("a store user makes its own version of any head office template, for its own location only", async () => {
   const { call, ocean, other, promo } = await setup();
-  const closed = await add(call, "Closed", "closed", "builtin-opening-hours", { headlines: ["Closed", "", ""] });
+  const closed = await add(call, "Closed", "closed", "builtin-opening-hours", { headlines: ["Closed", "", ""], showAddress: false });
   const christmas = await add(call, "Christmas", "christmas", "builtin-occasion-christmas", { beats: [{ text: "Merry Christmas" }, { text: "From us" }] });
   const sale = await add(call, "Sales Promos", "sale", "builtin-sale", { sale: SALE });
   const added = await add(call, "Mother's Day", "mothers-day", "builtin-promotion-scenes", { greeting: "Mum", slots: [] });
