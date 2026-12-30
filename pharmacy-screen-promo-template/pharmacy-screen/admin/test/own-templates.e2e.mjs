@@ -115,7 +115,7 @@ test('a store user makes a Full-screen image template from one photo; nothing is
   assert.equal(await page.locator('#screen .ow-logo').count(), 1);
   await page.uncheck('#owfLogo');
   await page.waitForFunction(() => !document.querySelector('#screen .ow-logo'));
-  assert.match(await page.textContent('#tlTime'), /\/ 10\.0s · 1 scene$/);
+  assert.match(await page.textContent('#tlTime'), /\/ 8\.0s · 1 scene$/);
   await save(page);
   await page.click('#owfBack');
   assert.deepEqual(await names(page), ['Poster']);
@@ -495,4 +495,42 @@ test('nothing runs past the frame, from a phone to a wide screen', async () => {
     for (const sel of ['#ownForm', '.controls', 'body']) assert.ok(await page.$eval(sel, (e) => e.scrollWidth <= e.clientWidth + 1), `${sel} at ${width}`);
     await ctx.close();
   }
+});
+
+test('a free design is not offered in the picker yet; one made through the API shows on its card, plays in the preview and is saved whole', async () => {
+  const design = { layout: 'free', background: { type: 'colour', colours: ['#ffffff'] }, lines: [{ id: 'h', kind: 'heading', text: 'Winter is here', highlight: '#ffcc00', animation: 'typewriter' }] };
+  const made = await api('POST', at(STORE), { body: { name: 'Free one', design } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const { ctx, page, errors } = await open();
+  await page.click('#owNew');
+  assert.deepEqual(await page.$$eval('#owLayouts [data-l]', (e) => e.map((x) => x.dataset.l)), ['full-image', 'image-headline', 'service-spotlight', 'sales-promo']);
+  await page.click('#owPick [data-close]');
+  await page.waitForFunction(() => [...document.querySelectorAll('.ow-card')].some((c) => /Winter/.test(c.querySelector('.tl-stage').textContent)));
+  await menu(page, 'Free one', 'edit');
+  await page.waitForFunction(() => /Winter/.test(document.querySelector('#screen').textContent));
+  await page.fill('#owfName', 'Free two');
+  await save(page);
+  const saved = (await api('GET', `${at(STORE)}/${made.body.id}`)).body;
+  assert.deepEqual([saved.name, saved.design], ['Free two', made.body.design]);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  await api('DELETE', `${at(STORE)}/${made.body.id}`);
+});
+
+test('a large picture made ready to send keeps what is transparent when that is asked for', async () => {
+  const { ctx, page } = await open();
+  const r = await page.evaluate(async () => {
+    const { prepareImage } = await import('./js/image-prep.js');
+    const c = Object.assign(document.createElement('canvas'), { width: 4200, height: 2400 }), x = c.getContext('2d');
+    // Noise, so that it is large in every format; its left half is clear.
+    const d = x.createImageData(2100, 2400);
+    for (let i = 0; i < d.data.length; i += 4) { d.data[i] = Math.random() * 256; d.data[i + 1] = Math.random() * 256; d.data[i + 2] = Math.random() * 256; d.data[i + 3] = 255; }
+    x.putImageData(d, 2100, 0);
+    const file = new File([await new Promise((ok) => c.toBlob(ok))], 'cut-out.png'), out = await prepareImage(file, { clear: true });
+    const im = await createImageBitmap(out), k = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }).getContext('2d');
+    k.drawImage(im, 0, 0);
+    return { type: out.type, small: out.size <= 4 * 1024 * 1024 && file.size > 4 * 1024 * 1024, alpha: [k.getImageData(10, 10, 1, 1).data[3], k.getImageData(im.width - 10, 10, 1, 1).data[3]] };
+  });
+  assert.deepEqual([r.type !== 'image/jpeg', r.small, r.alpha], [true, true, [0, 255]]);
+  await ctx.close();
 });

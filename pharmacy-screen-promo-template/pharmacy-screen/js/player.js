@@ -41,7 +41,7 @@
 import { storeModel, resolvePromotion, fallbackPlay, sequence, sceneName, renderScene, renderMessage, renderNotSetUp, ScreenError, storeStateFor } from './render.js';
 import { parseTestTime, parseTestDate, storeNow, storeDate, weekdayOf, ymdOf } from './hours.js';
 import { auditScene } from './fit-text.js';
-import { ownPlay, ownImageUrl, loadOwnImages, LOCAL_PROMO_ID } from './own-templates.js';
+import { ownPlay, ownImageUrls, loadOwnImages, LOCAL_PROMO_ID } from './own-templates.js';
 import { parseServers, createLiveClient, createMockClient, createScreenData, screenView, CONFIG_POLL_MS, LOCAL_PROMO_POLL_MS } from './live-data.js';
 
 const q = new URLSearchParams(location.search);
@@ -261,13 +261,14 @@ async function fontsReady() {
 /** Which local promo a play is ('' for anything else): another one starts from its beginning. */
 const localId = (p) => (p && p.promoId === LOCAL_PROMO_ID && p.base !== 'occasion' ? p.template.id : '');
 
-/** A local promo about to replace what is on screen: its image first, for up to 3 s, so the screen shows no gap. The
+/** A local promo about to replace what is on screen: its images first, for up to 3 s, so the screen shows no gap. The
  *  loaded elements themselves are drawn (show): a new one would have to load it again in some browsers. */
 function nextLocalImage(cfg) {
   if (params.promo !== LOCAL_PROMO_ID || shown !== 'scene') return null;
   const next = ((cfg.pharmacies || [])[0] || {}).localPromo;
-  const side = el.classList.contains('land') ? 'landscape' : 'portrait', url = next ? ownImageUrl(next.design, side) : '';
-  if (!url || [...el.querySelectorAll('img')].some((x) => x.getAttribute('src') === url)) return null;
+  const side = el.classList.contains('land') ? 'landscape' : 'portrait', urls = next ? ownImageUrls(next.design, side) : [];
+  const here = new Set([...el.querySelectorAll('img')].map((x) => x.getAttribute('src')));
+  if (urls.every((url) => here.has(url))) return null;
   const images = loadOwnImages(next.design, side);
   return Promise.race([Promise.all(images.map((x) => x.decode().catch(() => {}))), new Promise((r) => setTimeout(r, 3000))]).then(() => images);
 }

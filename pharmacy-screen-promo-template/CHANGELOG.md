@@ -10,6 +10,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **The free design of a local promo (REQUIREMENTS.md item 58).** A background (one or two colours, still or moving, or an image), up
+  to six lines of text, the logo and a foreground image, each with its own place, order, animation and speed. Drawn by the screen
+  (`js/free-design.js`), checked by the config API: new layout `free` ([docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "The free
+  design"). Made through the API until its editor is in. No new setting, dependency, permission or migration; same on Firebase and AWS.
 - **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a portrait preview, its code
   and **Copy URL** for its campaign URL, the playback duration to enter beside it. A card opens its master in the editor.
   **New template** starts from a copy of any template or from a layout, under a code of its own, and works for every location
@@ -64,6 +68,8 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **A local promo plays for 8 seconds, not 10**, saved ones included; a Sales promo keeps its two scenes in 10. The Local promo card's
+  playback duration is 9 seconds. A campaign already set to 11 keeps working (the promo stays on the screen); set it to 9 to match.
 - **What a location fills in under Settings only changes its previews (REQUIREMENTS.md item 56).** Its name, suburb, phone, colours
   and logo are stored apart from head office's (`preview` on the record), drawn only on its own page, and never published. The page
   says so and names the administrator as the one to contact. Head office's details are what screens use where Personalisation Hub
