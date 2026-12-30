@@ -746,33 +746,8 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     // anything can hold or queue it, so what later lets it go knows a person has sent it.
     for (const i of items.filter(scheduleTime.awaitsReadyForDev)) {
       i.scheduledRun = { ...i.scheduledRun, state: "started" };
-      try {
-        await db.collection("backlogItems").doc(i.id).set({ scheduledRun: { state: "started" } }, { merge: true });
-      } catch (err) { // one card's record never stops the rest of the click
-        logger.error("Couldn't record that a person started a scheduled ticket", { projectId: event.params.projectId, itemId: i.id, error: err instanceof Error ? err.message : String(err) });
-      }
+      await db.collection("backlogItems").doc(i.id).set({ scheduledRun: { state: "started" } }, { merge: true });
     }
-
-    // A ticket that asks for a video and says not to use Fable has no right model:
-    // flagged with one comment and not fired, until an edit settles it
-    // (build-preflight.js → modelHoldPlan). Before the build order, so nothing
-    // queues behind it.
-    for (const i of items) {
-      const hold = buildPreflight.modelHoldPlan(i);
-      if (!hold) continue;
-      i.blocked = hold.fields.blocked; // allBacklog holds this same ticket: the reads below see it blocked
-      try {
-        await db.collection("backlogItems").doc(i.id).set({
-          ...hold.fields, usageLimit: null, startHold: null, startRetryAt: null, rebuildRequestedAt: null, rebuildStartRetries: 0,
-          ...(hold.note ? { notes: FieldValue.arrayUnion({ author: "backlog-automation", text: hold.note, at: new Date() }) } : {}),
-          updatedAt: FieldValue.serverTimestamp(),
-        }, { merge: true });
-      } catch (err) { // still not fired: the next click flags it
-        logger.error("Couldn't flag a ticket at odds with itself about Fable", { projectId: event.params.projectId, itemId: i.id, error: err instanceof Error ? err.message : String(err) });
-      }
-      logger.info("Not fired: the ticket asks for Fable work and says not to use Fable", { projectId: event.params.projectId, itemId: i.id });
-    }
-    items = items.filter((i) => !isBlocked(i));
 
     // Build order (ZE8h8cfaezOb0eTsRjSH, 14 Nov 2026): a click used to fire
     // every ticket at once from the same base. Now a ticket whose dependency
@@ -882,13 +857,10 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
       const wanted = askedIds.length > 0 ? new Set(askedIds) : null;
       const blockedInScope = allBacklog.filter((i) => isBlocked(i) && (!wanted || wanted.has(i.id)));
       if (blockedInScope.length > 0) {
-        const toEdit = blockedInScope.filter((i) => buildPreflight.isModelHold(i.blocked)).length;
         await db.collection("projects").doc(event.params.projectId).set({
           notifyRoutine: {
             status: "error",
-            errorMessage: !toEdit ? "Every selected ticket is waiting on your answer — answer it on the card"
-              : toEdit === blockedInScope.length ? "Every selected ticket needs an edit before it can build — its card says what to change"
-                : "Every selected ticket is waiting on you — its card says whether to answer it or edit it",
+            errorMessage: "Every selected ticket is waiting on your answer — answer it on the card",
             firedAt: new Date(),
           },
         }, { merge: true });
@@ -2486,7 +2458,7 @@ async function runTicketIntake(event) {
   if (!after || after.status !== "backlog") return;
   const before = event.data?.before?.data();
   if (before && before.desc === after.desc) return; // create, or a description edit — not a card sent back to Backlog
-  if (after.blocked && after.blocked.reason && !isIntakeFlag(after.blocked) && !buildPreflight.isModelHold(after.blocked)) return;
+  if (after.blocked && after.blocked.reason && !isIntakeFlag(after.blocked)) return;
   const intake = applyIntake(after.desc);
   const upd = {};
   if (intake.desc !== after.desc) upd.desc = intake.desc;
@@ -2639,24 +2611,7 @@ async function runModelSuggest(event, db = getFirestore()) {
   await event.data.after.ref.update(upd);
   return upd;
 }
-// The flag of a ticket that asked for a video and said not to use Fable goes when
-// an edit ends that (build-preflight.js → modelHoldPlan). It is not sent to build
-// by itself: the person who edited it does that.
-async function liftModelHold(event, db = getFirestore()) {
-  if (!buildPreflight.modelHoldCleared(event.data?.after?.data())) return null;
-  // Read again: intake runs on the same edit and may have put its own flag there.
-  const { ref } = event.data.after;
-  return db.runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    const upd = snap.exists ? buildPreflight.modelHoldCleared(snap.data()) : null;
-    if (upd) tx.update(ref, { ...upd, blockedClearedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
-    return upd;
-  });
-}
-exports.onBacklogItemModelSuggest = onDocumentWritten("backlogItems/{itemId}", async (event) => {
-  await runModelSuggest(event);
-  await liftModelHold(event);
-});
+exports.onBacklogItemModelSuggest = onDocumentWritten("backlogItems/{itemId}", (event) => runModelSuggest(event));
 
 // A build session's own buildSession.finishedAt is its guess at "now" and has
 // been hours wrong (19 Oct 2026), so the moment it reports done/error the
@@ -3926,4 +3881,4 @@ exports.contextPrewarmTopic = contextTrigger("contextPrewarmTopic", { memory: "1
 // test/routine-binding-trigger.test.js exercise resolveRoutineCredentials
 // directly instead of standing up a full onDocumentUpdated + fetch-mocking
 // harness for something that's pure db-read-then-fallback logic.
-exports.__test = { runModelSuggest, liftModelHold, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, runOwnershipCheck, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, stampFlowStage, postTrainStuck, trainStuckMessage, postRoutineNotStarting };
+exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, runOwnershipCheck, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, stampFlowStage, postTrainStuck, trainStuckMessage, postRoutineNotStarting };
