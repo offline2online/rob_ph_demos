@@ -82,7 +82,7 @@ export function drawStill(stage, what) {
   const el = stage.firstElementChild;
   let ready = null;
   try { ({ ready } = renderScene(el, { play: play(), store: store(), orientation: 'portrait', scene: 0, enter: false, ...clock })); } catch (e) { stage.innerHTML = none; }
-  const pictures = [...stage.querySelectorAll('.ow-img img')];
+  const pictures = [...stage.querySelectorAll('.ow-img img,.fr-im')];
   if (pictures.length) {
     stage.insertAdjacentHTML('beforeend', none);
     el.style.visibility = 'hidden';
