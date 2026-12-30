@@ -411,7 +411,7 @@ To make one:
 6. **Save**. A new one is Inactive, the first in the list; saving the active one changes the screen. **Cancel** puts back what was
    last saved; leaving with unsaved changes asks first.
 
-A location can have 20 local promos. Each plays for 10 seconds, in the location's own logo and colours, and only on its own
+A location can have 20 local promos. Each plays for 8 seconds (a Sales promo 10), in the location's own logo and colours, and only on its own
 screens. The kind can't be changed afterwards: make a new one instead. An administrator can open any location's (a
 template, then the location in Promo preview) and use **Download MP4** on a saved one.
 

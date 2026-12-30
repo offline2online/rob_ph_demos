@@ -159,7 +159,7 @@ test('a day template downloads as its own video', async () => {
   assertSignageFormat(probe(file), { w: 1080, h: 1920 });
 });
 
-test('a template a location made itself: its saved draft, exactly 10 seconds, both ways up', async () => {
+test('a template a location made itself: its saved draft, exactly 8 seconds, both ways up', async () => {
   const ph = await pharmacy('VIC-MP-001');
   const up = await fetch(`${dev.base}/api/admin/pharmacies/${ph.id}/template-images`, { method: 'POST', headers: { Authorization: 'Bearer dev-admin' }, body: png(300, 200, { rgb: [230, 30, 30] }) });
   const im = await up.json();
@@ -167,12 +167,12 @@ test('a template a location made itself: its saved draft, exactly 10 seconds, bo
   assert.equal(made.status, 201, JSON.stringify(made.body));
   for (const [orientation, w, h] of [['portrait', 1080, 1920], ['landscape', 1920, 1080]]) {
     const { job, file } = await makeVideo({ pharmacyId: ph.id, templateId: made.body.id, orientation });
-    assert.equal(job.fileName, `beaumaris-pharmacy-red-poster-${orientation}-10s_android.mp4`);
+    assert.equal(job.fileName, `beaumaris-pharmacy-red-poster-${orientation}-8s_android.mp4`);
     const p = probe(file);
     assertSignageFormat(p, { w, h });
-    assert.equal(p.keys.length, 250);
+    assert.equal(p.keys.length, 200);
     // The image itself is in the middle of the first and the last frame.
-    for (const t of ['0', '9.96']) {
+    for (const t of ['0', '7.96']) {
       const [r, g, b] = execFileSync(FFMPEG, ['-v', 'error', '-ss', t, '-i', file, '-frames:v', '1', '-vf', `crop=2:2:${w / 2}:${h / 2},scale=1:1`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']);
       assert.ok(r > 200 && g < 70 && b < 70, `${orientation} at ${t}s: ${r},${g},${b}`);
     }
@@ -204,7 +204,7 @@ test('text effects are in the video as the screen plays them, all copy on by 3 s
     await page.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready);
     await page.evaluate(() => { window.pharmacyScreen.capture(); window.held = document.getElementById('screen').getAnimations({ subtree: true }); window.held.forEach((a) => a.pause()); });
     const frames = {};
-    for (const t of [0, 0.4, 1.2, 1.8, 3, 9.6]) {
+    for (const t of [0, 0.4, 1.2, 1.8, 3, 7.6]) {
       await page.evaluate((ms) => window.held.forEach((a) => { a.currentTime = ms; }), t * 1000);
       const shot = path.join(TMP, 'held.png');
       await page.screenshot({ path: shot });
@@ -214,8 +214,8 @@ test('text effects are in the video as the screen plays them, all copy on by 3 s
       const near = [t - 0.12, t + 0.12].filter((x) => x >= 0).map((x) => apart(frame(x.toFixed(2)), held));
       assert.ok(d <= 40 && near.every((n) => d <= n), `at ${t}s the video and the screen differ in ${d} of ${held.length} points; the frames around it: ${near}`);
     }
-    assert.ok(apart(frames[3], frames[9.6]) <= 5, 'nothing changes after 3 seconds');
-    const gone = [0, 0.4, 1.2, 1.8].map((t) => apart(frames[t], frames[9.6]));
+    assert.ok(apart(frames[3], frames[7.6]) <= 5, 'nothing changes after 3 seconds');
+    const gone = [0, 0.4, 1.2, 1.8].map((t) => apart(frames[t], frames[7.6]));
     assert.ok(gone.every((d, i) => i === 0 || d < gone[i - 1]) && gone[0] > 300, `the copy builds up: ${gone}`);
   } finally { await browser.close(); }
 });
@@ -252,4 +252,17 @@ test('refused: opening hours in the design, a detail missing, a second render at
   job = third.body;
   job = await waitForJob(job);
   assert.equal(job.status, 'done');
+});
+
+test('a free design is filmed as it plays: 8 seconds, its typed highlight growing, all copy on by 4.5 seconds', async () => {
+  const ph = await pharmacy('VIC-MP-001');
+  const line = { id: 'a', kind: 'offer', text: 'Save 20% today', highlight: '#ffffff', animation: 'typewriter', speed: -100 };
+  const made = await api('POST', `/api/admin/pharmacies/${ph.id}/templates`, { body: { name: 'Free', design: { layout: 'free', background: { type: 'colour', colours: ['#000000'] }, logo: { show: false }, lines: [line] } } });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  const { job, file } = await makeVideo({ pharmacyId: ph.id, templateId: made.body.id, orientation: 'landscape' });
+  assert.equal(job.fileName, 'beaumaris-pharmacy-free-landscape-8s_android.mp4');
+  assert.equal(probe(file).keys.length, 200);
+  const white = (t) => [...execFileSync(FFMPEG, ['-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-vf', 'scale=192:108,format=gray', '-f', 'rawvideo', '-'])].filter((v) => v > 200).length;
+  const [none, some, more, all, last] = [0, 0.9, 1.5, 4.5, 7.9].map(white);
+  assert.ok(none === 0 && some > 0 && some < more && more < all && Math.abs(all - last) <= 5, `${[none, some, more, all, last]}`);
 });

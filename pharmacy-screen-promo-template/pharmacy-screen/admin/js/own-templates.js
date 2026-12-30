@@ -237,7 +237,7 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
 
   $('owNew').onclick = pickLayout;
   function pickLayout() {
-    $('owLayouts').innerHTML = L.data.layouts.map((l) => `<button type="button" class="ow-layout" data-l="${esc(l.id)}"><span class="ms" aria-hidden="true">${LAYOUT_ICON[l.id] || 'dashboard'}</span><span class="svct"><b>${esc(l.name)}</b><span>${esc(l.about)}</span></span></button>`).join('');
+    $('owLayouts').innerHTML = L.data.layouts.filter((l) => l.offered !== false).map((l) => `<button type="button" class="ow-layout" data-l="${esc(l.id)}"><span class="ms" aria-hidden="true">${LAYOUT_ICON[l.id] || 'dashboard'}</span><span class="svct"><b>${esc(l.name)}</b><span>${esc(l.about)}</span></span></button>`).join('');
     $('owPick').showModal();
   }
   $('owLayouts').onclick = (e) => {

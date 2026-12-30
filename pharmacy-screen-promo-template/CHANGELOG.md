@@ -10,6 +10,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **The free design of a local promo (REQUIREMENTS.md item 58).** A background (one or two colours, still or moving, or an image), up
+  to six lines of text, the logo and a foreground image, each with its own place, order, animation and speed. Drawn by the screen
+  (`js/free-design.js`), checked by the config API: new layout `free` ([docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "The free
+  design"). Made through the API until its editor is in. No new setting, dependency, permission or migration; same on Firebase and AWS.
 - **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a portrait preview, its code
   and **Copy URL** for its campaign URL, the playback duration to enter beside it. A card opens its master in the editor.
   **New template** starts from a copy of any template or from a layout, under a code of its own, and works for every location
@@ -64,6 +68,8 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **A local promo plays for 8 seconds, not 10**, saved ones included; a Sales promo keeps its two scenes in 10. The Local promo card's
+  playback duration is 9 seconds. A campaign already set to 11 keeps working (the promo stays on the screen); set it to 9 to match.
 - **A location is told how to turn its local promos on (REQUIREMENTS.md item 57).** The info tooltips beside Display Promotions and
   Local promos say it: in Retail Admin, open Store Info, then Store Segments, add **Show local promos** and save. That is now the
   segment's name everywhere; rename one set up as Local promo ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "Set up the Local promo campaign").

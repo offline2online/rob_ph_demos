@@ -41,7 +41,7 @@ Saving, replacing and removing the token need the admin role and are audit-logge
 | Store data poll (Location API through the proxy) | Every 20 s, one request in flight; at once when the page is shown again or the network returns | `pharmacy-screen/js/live-data.js` `STORE_POLL_MS` |
 | Config poll (published screen config) | Every 15 s, one request in flight, answered `304` with no body while nothing changed | `live-data.js` `CONFIG_POLL_MS` |
 | Config poll on `promo=local-promo` | Every 10 s, so that with the 5 s public config cache a change to a local promo shows within 15 s | `live-data.js` `LOCAL_PROMO_POLL_MS` |
-| Local promos | At most 20 a location, 10 s each; one is active at a time, and it plays | `config-api/src/own-templates.js`, `js/render.js` `localPromoPlay` |
+| Local promos | At most 20 a location, 8 s each (a Sales promo 10 s); one is active at a time, and it plays | `config-api/src/own-templates.js`, `js/render.js` `localPromoPlay` |
 | Request timeout per server (screen) | 8 s | `live-data.js` |
 | "Last 30 minutes" bar state | 30 minutes before close | `pharmacy-screen/js/hours.js` `LAST_MINUTES` |
 | Screen update check (service worker) | Every 30 minutes, and on every page load | `pharmacy-screen/js/player.js` |
@@ -213,7 +213,7 @@ https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>
 A flag is on when present with any value except `0`, `false`, `no` or `off`.
 
 **`promo=local-promo`** is the reserved code of the Local promo campaign: it plays the location's active local
-promo, or its branded Fallback when none is active. One URL for every location, playback duration 11 seconds
+promo, or its branded Fallback when none is active. One URL for every location, playback duration 9 seconds
 ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign").
 
 ### Admin page (`admin/`)
