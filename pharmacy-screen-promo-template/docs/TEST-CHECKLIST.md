@@ -184,7 +184,7 @@ With `debug=1`, use the panel's test time (or `now=<day>-<HH:MM>`), on a store o
 | H70 | As a store user, call `PUT <site>/api/admin/pharmacies/<another pharmacy's id>/templates/<id>/state` and `…/content/<promotion id>`, `PATCH <site>/api/admin/promotions/<id>` with a `master`, then `PUT` your own sale's content with `s1: 60` | 403 for the first three; the last is saved with the scene's seconds unchanged | ☐ | ☐ |
 | H71 | Unplug the network and reload the local promo screen | The same promo plays, with its image | ☐ | ☐ |
 | H72 | Open `promo=own`; then, as an administrator, add a promotion with the code `local-promo` | "Promotion not found"; the code is refused as reserved | ☐ | ☐ |
-| H73 | After the one-off set-up ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign"), turn the **Local promo** segment on for one store, then off | The campaign plays that store's active promo for its full 10 seconds, then stops coming round; other stores are not affected | ☐ | ☐ |
+| H73 | After the one-off set-up ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign"), add the **Show local promos** segment for one store (Retail Admin → Store Info → Store Segments, then save), then remove it | The campaign plays that store's active promo for its full 10 seconds, then stops coming round; other stores are not affected | ☐ | ☐ |
 
 ## I. On the PH player (Android 12)
 
