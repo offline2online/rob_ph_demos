@@ -29,7 +29,7 @@ const {
   ORIENTATIONS,
 } = require("./validate");
 const { BUILTIN_TEMPLATES, BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, BUILTIN_PROMOTIONS, PERMANENT_CODES, builtInFor, isBuiltInId, builtInView } = require("./builtins");
-const { SECTIONS, effectiveContent } = require("./inherit");
+const { SECTIONS, effectiveContent, secondsSource, keepSeconds } = require("./inherit");
 const { DEFAULT_TYPE, typeIdOf, typeOf, masterFor, withTypeMasters } = require("./business-types");
 const { buildScreenConfig } = require("./publish");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
@@ -225,8 +225,8 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   // A store user (actor.admin false, actor.stores = their store codes, from a
   // Personalisation Hub Retail Admin session) sees and edits only the
   // pharmacies with one of those codes, and changes only its business type
-  // (item 45) and their own version of Morning and Afternoon: its content, and
-  // which of its sections are detached from the master. (Its own details:
+  // (item 45) and their own version of head office's templates: its content, but
+  // no scene's seconds, and which of its sections are detached from the master. (Its own details:
   // setPharmacyDetails and the logo. Their local promos: src/own-templates.js.)
   // No actor (the seed, internal calls) and admins are not narrowed.
   const narrowed = (actor) => !!actor && actor.admin !== true;
@@ -237,15 +237,13 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   /** Who a field was saved by, as the settings show it: head office, or the location itself. */
   const sideOf = (actor) => (narrowed(actor) ? "store" : "hq");
   const STORE_USER_FIELDS = new Set(["detached", "businessType"]);
-  const STORE_USER_PROMO_IDS = new Set(["morning", "afternoon"]);
-  const storeMayEdit = (promotion) => Boolean(promotion) && STORE_USER_PROMO_IDS.has(promotion.promoId);
-  const notYours = () => new ApiError(403, "forbidden", "Only Morning and Afternoon can be changed for your location. Head office manages the other templates.");
-  // The sections a store user asks to manage: Morning's and Afternoon's as sent, every other promotion's as they are.
+  // The sections a store user asks to manage, of any template there is. What is stored for one that has gone stays.
   function storeDetached(cfg, stored, asked) {
     if (!isPlainObject(asked)) throw bad("detached must be an object keyed by promotion id");
-    const was = stored.detached || {}, mine = (id) => storeMayEdit(cfg.promotions.get(id));
-    if (Object.keys(asked).some((id) => !mine(id) && !isDeepStrictEqual(asked[id], was[id]))) throw notYours();
-    return Object.fromEntries([...Object.entries(was).filter(([id]) => !mine(id)), ...Object.entries(asked).filter(([id]) => mine(id))]);
+    const was = stored.detached || {}, gone = (id) => !cfg.promotions.has(id);
+    const unknown = Object.keys(asked).find((id) => gone(id) && !isDeepStrictEqual(asked[id], was[id]));
+    if (unknown !== undefined) throw notFound("Promotion", unknown);
+    return { ...Object.fromEntries(Object.entries(was).filter(([id]) => gone(id))), ...asked };
   }
 
   async function listPharmacies(actor) {
@@ -415,10 +413,13 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       assertOwnPharmacy(actor, stored);
       if (!stored) throw notFound("Pharmacy", id);
       if (!cfg.promotions.has(promotionId)) throw notFound("Promotion", promotionId);
-      if (narrowed(actor) && !storeMayEdit(cfg.promotions.get(promotionId))) throw notYours();
       checkVersion(stored, expectedVersion);
       const data = normalisePharmacy({ content: { ...(stored.content || {}), [promotionId]: body } }, stripMeta(stored));
       const typeId = typeIdOf(stored);
+      if (narrowed(actor)) {
+        const plays = secondsSource(masterFor(cfg.promotions.get(promotionId), typeId), (stored.content || {})[promotionId], (stored.detached || {})[promotionId]);
+        data.content[promotionId] = keepSeconds(data.content[promotionId], plays);
+      }
       assertServicesOfType(cfg, typeId, [data.content[promotionId]], [...Object.values(stored.content || {}), ...mastersOf(cfg, typeId)]);
       const rec = stamp(data, actor, cfg.at, stored);
       return {

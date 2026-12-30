@@ -14,7 +14,7 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span><span>Templates</span></button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip"></span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span><span>Templates</span></button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip"></span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span><button type="button" id="stSet" hidden title="Settings"><span class="ms">settings</span><span class="tlb">Settings</span></button></div>
 
 <!-- Templates (js/library.js): where an administrator lands. A card, or Edit under its three dots, opens the editor below
      (#app) on that template's master; ← Templates comes back. -->
@@ -38,8 +38,8 @@
 </section>
 
 <!-- A location's own page, where a store user and an administrator's ?store= link land: its local promos
-     (js/own-templates.js), then Morning and Afternoon (js/store-page.js), as cards like Templates'. Opening one shows the
-     editor below (#app); Settings has the business type and the location's details (js/details-form.js). -->
+     (js/own-templates.js), then head office's templates (js/store-page.js), as cards like Templates'. Opening one shows the
+     editor below (#app); Settings (#stSet, in the title bar) has the business type and the location's details (js/details-form.js). -->
 <div id="stView" class="st" hidden>
   <div class="pf-err" id="stErr" role="alert" hidden></div>
   <div id="stPage"><section class="perf" id="stOwn" aria-labelledby="pageTitle"></section></div>
@@ -128,7 +128,7 @@
     <section class="card sc" id="ownForm" aria-label="Local promo" hidden></section>
     <div class="card promo-mod">
       <div class="sect"><span id="promoSect">Promotions</span> <span class="tag" id="promoShared" title="Templates are shared by all locations. Personalisation Hub decides which one plays, using its code.">shared by all locations</span>
-        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" data-say title="Puts every section of Morning and Afternoon back to the HQ default. This pharmacy's own changes are discarded.">info</span></span></div>
+        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" data-say title="Puts all of this one back to the HQ default. This pharmacy's own changes are discarded.">info</span></span></div>
       <div class="promo-bar">
         <div class="tabscroll" id="dpScroll">
           <button type="button" class="tsarrow" id="dpPrev" tabindex="-1" aria-label="Scroll promotions left" hidden><span class="ms">chevron_left</span></button>

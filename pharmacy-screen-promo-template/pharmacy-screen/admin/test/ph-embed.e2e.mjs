@@ -203,9 +203,9 @@ test('Retail Admin: a store user edits its own location\'s Morning, and only its
   const call = (method, path, body) => fetch(dev.base + path, { method, headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const mine = await (await call('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-003')).json();
   assert.equal(mine.content['seed-promotion-morning'].introTitle, 'Only at Ocean Grove');
-  // Another location's, another head office template, and the promotion itself stay out of reach.
+  // Its own version of any head office template; another location's, and the promotion itself, stay out of reach.
   assert.equal((await call('PUT', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001/content/seed-promotion-morning', { introTitle: 'x' })).status, 403);
-  for (const id of ['sale', 'closed', 'christmas']) assert.equal((await call('PUT', `/api/admin/pharmacies/seed-pharmacy-vic-mp-003/content/seed-promotion-${id}`, {})).status, 403, id);
+  for (const id of ['sale', 'closed', 'christmas']) assert.equal((await call('PUT', `/api/admin/pharmacies/seed-pharmacy-vic-mp-003/content/seed-promotion-${id}`, {})).status, 200, id);
   assert.equal((await call('DELETE', '/api/admin/promotions/seed-promotion-morning')).status, 403);
   await ctx.close();
 });

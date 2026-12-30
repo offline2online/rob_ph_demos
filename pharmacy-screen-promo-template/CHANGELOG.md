@@ -64,6 +64,17 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **One local promo is active at a time, and a location lands on every promo it has (REQUIREMENTS.md item 55).** Replaces priorities,
+  the order, Move up and Move down, **Plays first** and the Morning and Afternoon only page described below. Display Promotions
+  has **Local promos** (New local promo, a dashed card, then the location's own, newest first), **Default promos** (Good morning,
+  Good afternoon, Sorry, we're closed, Big Brand Sale) and **Seasonal promos**. Switching a local promo on switches the other off,
+  in one write, with a message naming both; with none active the Fallback plays.
+- **A store user makes its own version of any head office template**, Closed, Sales Promos and the seasonal ones included, for its own
+  location; content stored before shows as Your version. The server ignores the scenes' seconds it sends and keeps the stored or
+  master's ones; another location, the master and a template's design, code or existence stay 403.
+- **Existing data**: no migration. Where several local promos were active, the one that played stays the only active one and no
+  screen changes. `priority` is gone from the API's answers; `PUT …/template-order` changes nothing any more. `PUT …/state` also
+  answers `switchedOff` and `activeName`. A new location no longer gets a copy of the sale, so it follows head office's.
 - **A location lands on promo cards, like Templates, and its details are optional (REQUIREMENTS.md item 54).** Display Promotions
   has the page header, grid and portrait cards of Templates: local promos in priority order, then Morning and Afternoon, with
   **Settings** (the business type and the details) and **New local promo** at the top. Nothing has to be filled in, for head

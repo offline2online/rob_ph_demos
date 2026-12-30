@@ -15,7 +15,7 @@ Spec: the project's requirements 7, 9-19, 51 (Templates), 52 and 54 (the store's
 | Master template | First entry of Promo preview: each promotion's default content, edited like a pharmacy's (no details or branding; preview in the default colours, with `${Suburb}`, `${StoreName}` and `${Phone}` shown as written: `previewPharmacy()` in `js/model.js`, preview only). A promotion with no master yet starts from a pharmacy's content (picked in the notice) until edited or **Save as master** | `PATCH /api/admin/promotions/{id}` (`master`) |
 | Inheritance (on a pharmacy) | For a promotion with a master, each section (greeting, promotion slots, walk-in close, Open today bar; headlines, address; a day template's copy) shows **Inherited from master** (read-only, `inert`) or **Managed separately**. **Edit for this pharmacy** makes it the pharmacy's own and shows a message that the master no longer reaches it; **Revert to master** inherits it again. A new pharmacy starts with the masters and inherits all of these. | `PUT …/content/{promotionId}`, then `PATCH /api/admin/pharmacies/{id}` (`detached`) |
 | Templates (shared by all locations) | Tabs; Template name, Code (fixed) and Design. Sales Promos and the six day templates have no settings (`model.js` `isBuiltInPromotion`); a copy of one keeps its design. Making, duplicating and deleting them is on the Templates page (below) | `/api/admin/promotions` |
-| Local promos | A location's own (`js/own-templates.js`): on the store's page, and at the top of the full editor for a saved location. The list in priority order with previews, the switch, dragging and Move up / Move down, New local promo with four kinds, Rename, Duplicate and Delete, and the form with crop frames or the sale's fields, each text's Effect and Order, live preview with Replay, and Save (`docs/USER-GUIDE.md` → "Local promos") | `/api/admin/pharmacies/{id}/templates…`, `…/template-order` |
+| Local promos | A location's own (`js/own-templates.js`): on the store's page, and at the top of the full editor for a saved location. The list, newest first, with previews and the switch (one is active at a time), New local promo with four kinds, Rename, Duplicate and Delete, and the form with crop frames or the sale's fields, each text's Effect and Order, live preview with Replay, and Save (`docs/USER-GUIDE.md` → "Local promos") | `/api/admin/pharmacies/{id}/templates…` |
 | Design | Drop-down and the Edit HTML modal: built-ins read-only, Clone template, rename, delete (its promotions fall back to the built-in), portrait/landscape backgrounds, HTML with `${…}` token chips, scoped CSS, Reset to default | `/api/admin/templates` |
 | Scenes (scenes templates) | Top: Greeting, one scene per service (rich-text headline, accent line, chip label, searchable Material Symbols icon, line 1, line 2), per-scene duration, drag-and-drop and up/down reorder, delete, Add promotion from the location's business type's services (searchable, grouped; Close adds nothing) or blank, a just-added promotion deleted with one click, Tail: Walk-in close, Footer: Open today bar (show toggle and four messages with `${CloseTime}` / `${OpenTime}`; "Open today bar in the preview" tabs show each message in the preview, preview only) | `PUT /api/admin/pharmacies/{id}/content/{promotionId}` |
 | Sales Promos (sale template) | The first tab (`model.js` → `orderPromotions`), with no promotion settings section and no Delete. Scene 1: headline lines 1 and 2, the brands (1–6: add, remove, reorder), caption line 1, caption line 2 worked out from the end date; scene 2: offer lead-in, value (1–99, with %), suffix, **End date** (a date picker, with its wording "Wednesday 2nd December" shown beside it), panel label; seconds per scene (hidden in the pharmacy view); Footer band (derived lines, or **Write my own**). Nothing reads as a schedule (Personalisation Hub schedules the sale): an end date already over at the store gets only a small hint under the field (`#slEndPast`, `model.js` → `saleDatePassed`). The copy is the pharmacy's own (no Inherited / Managed separately bar) | `PUT /api/admin/pharmacies/{id}/content/{promotionId}` |
@@ -47,27 +47,31 @@ still wait to be sent (`pending` in `api.getTransactionApi`): the address (`#txB
 sale was settled meanwhile) hides the section. The dev server answers with a mock Transaction API (`transactionApi` on
 its handle; any token except `refused-token`).
 
-**The store's page** (REQUIREMENTS.md items 52 and 54; `openStore` in `editor.js`): where a store user (a Retail Admin session,
+**The store's page** (REQUIREMENTS.md items 52, 54 and 55; `openStore` in `editor.js`): where a store user (a Retail Admin session,
 `me.admin !== true`) lands, and an administrator's `admin/?store=<store code>` or `?storeCode=` link (`model.js`
 `storeFromQuery`; the site root `<site>?store=<code>` redirects here with its query, and a value that is not a store code's
 shape, such as an unresolved `${StoreCode}`, shows "Location not found", `isStoreCode`). The app is locked to that location
-(`S.lock`, `applyLock`) and `S.promotions` holds Morning and Afternoon only (`model.js` `storePromotions`), so nothing here
-reads or writes the location's content of any other template.
+(`S.lock`, `applyLock`) and `S.promotions` holds copies of head office's templates in the page's order, the four default promos
+under the page's own names (`model.js` `storePromotions`; `hqName` is head office's). They are never saved from here.
 
-- **The cards** are Templates' (`js/cards.js`), in one grid (`#owGrid`): the local promos (`#owList`), then Morning and Afternoon
-  (`#stCards`). The page is drawn once the local promos are read, so nothing moves along after it shows.
-- **Local promos** (`js/own-templates.js`, mounted in `#stOwn` with the page header; in the full editor in `#ownCard`). A switch or a new order is
+- **The cards** are Templates' (`js/cards.js`), in one grid (`#owGrid`): New local promo (`#owNew`), the local promos (`#owList`), then the default and
+  seasonal ones (`#stCards`). A heading spans the grid, so its group starts a new row; with no local promo (`.none`) the first two
+  headings are hidden and New local promo is in one row with the default promos. The page is drawn once the local promos are read, so nothing moves along after it shows.
+- **Local promos** (`js/own-templates.js`, mounted in `#stOwn`; in the full editor in `#ownCard`). A switch, and the other one going off, is
   drawn at once and saved one write after another (`change`); `L.data.templates` holds only what is known to be saved and
   `L.data.pending` the changes on their way, so one that is refused, or cannot reach the server, goes back at once with the
   reason in `#owErr` and is not part of a later save. The list is then read again, with no network once it is back. Redraws keep the previews (`drawStill`), the focus and, when nothing changed, an open menu.
-- **Morning and Afternoon** (`js/store-page.js`). One the location
+- **Head office's templates** (`js/store-page.js`). A template with sections is the location's own once a section is
+  (`detached`). A sale, or one with no master, has none (`wholeCopy` in `editor.js`): it is once the location has copy stored. What
+  the editor fills in to show it is marked in `S.cur.follows` and never saved until something is changed. Closed is drawn closed, with the
+  sample hours (`closedHours`). One the location
   changed has **Use the HQ default** under its dots (`storeDefault`, asks first), and beside the names of any services it still
   shows from the old business type (`model.js` `otherTypeServices`). **Edit** opens the editor (`showStoreEditor`) without the
   administrator's parts: Promo preview and Settings (`#toolbar`), promotion settings, scene timings
   (`hideTimings`), the `${Suburb}` hint (`#dpHint`), the remote config (`#cfgBox`), Copy experience URL and Download MP4. A
   section reads "HQ default" or "Your version", with **Edit** and **Use HQ default**; Add promotion is hidden at 3 slots
-  (`PHARMACY_MAX_SLOTS`; an administrator's limit is 6); **Restore to default** (`restoreDefaults`, two clicks) gives back both
-  templates and leaves what is stored for others alone.
+  (`PHARMACY_MAX_SLOTS`; an administrator's limit is 6); **Restore to default** (`restoreDefaults`, two clicks) gives back all
+  of the template that is open and leaves the others alone.
 - **Settings** (`#stSettings`, `showStoreSettings`): the **Business type** (`#stType`), then the details form. Going back with
   something unsaved asks first.
 - Coming back into view reads the promos, the location and the masters again (`refreshStore`), dropped when something changed
@@ -77,7 +81,8 @@ reads or writes the location's content of any other template.
 
 The link grants nothing: the server decides by the session. A store code in the URL that is not a store user's own shows
 "Access denied", and the API holds a store user to the routes marked `store` in `../config-api/src/api.js`, to its own
-location, and there to Morning, Afternoon and its local promos (`../config-api/src/service.js`)
+location. There it may change the content of every head office template and which sections are its own (never the scenes'
+seconds), its local promos, its business type and its settings (`../config-api/src/service.js`)
 ([docs/PH-EMBED.md](../../docs/PH-EMBED.md)). It never writes the remembered pharmacy. The OIDC sign-in keeps the page's query
 across the round trip (`auth.js`, `pending.back`).
 
@@ -178,11 +183,11 @@ a poll the server refuses such as a 401 once the sign-in has ended, 8 failed pol
 | `css/admin.css` | The prototype's editor styles plus the sign-in gate and save status, laid out with container queries (see Layout above). The screen itself uses `../css/screen.css`. |
 | `js/editor.js` | The editor: state, rendering, what each save sends, preview loop. |
 | `js/library.js` | Templates, the page an administrator lands on: a card per template with Copy URL and its playback duration, Edit, New template, Duplicate, Delete and the search. |
-| `js/cards.js` | The cards Templates and the store's page share: the markup, what a click on one does, and its preview, drawn by the screen's render engine (its icon and name when it can't be) |
-| `js/store-page.js` | Morning and Afternoon on the store's page: the two cards |
+| `js/cards.js` | The cards Templates and the store's page share: the markup, a group's heading, what a click on one does, and its preview, drawn by the screen's render engine (its icon and name when it can't be, and until a card with `near` comes near the view) |
+| `js/store-page.js` | Head office's templates on the store's page: Default promos and Seasonal promos |
 | `js/menus.js` | The three-dots menus of a list: one open at a time, keyboard, Escape |
 | `js/details.js`, `js/details-form.js` | A location's details: the list of fields, which are empty and the store data they make (the first); the form for them, in Settings and on the store's page (the second) |
-| `js/own-templates.js` | Local promos: the list, the switch and the order, the picker of kinds and the form. The drawing and the image geometry are the screen's own (`../js/own-templates.js`) |
+| `js/own-templates.js` | Local promos: the list, the switch, the picker of kinds and the form. The drawing and the image geometry are the screen's own (`../js/own-templates.js`) |
 | `js/image-prep.js` | A picked image checked (type by content, 20 MB) and made small enough to send |
 | `js/save-queue.js` | The write queue: one chain of writes per record, debounced edits, the save-status pill's state, and `flush()` (waits for every write, including follow-ups, before the editor switches or deletes a pharmacy). |
 | `js/rich-text.js` | Copy fields: rich text (headlines, bar messages: bold, regular, italic, accent, line break; `rt()`) and plain lines (`pt()`), each with + Add token and the tokens it uses. |
