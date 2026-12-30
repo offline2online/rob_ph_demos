@@ -45,6 +45,13 @@ async function promos(...list) {
     if (active) assert.equal((await api('PUT', `${at}/templates/${t.body.id}/state`, { body: { active } })).status, 200);
   }
 }
+/** One made before the promo editor, in one of the four older layouts: only the API makes them now. */
+async function older(layout, name, design = {}) {
+  const imageId = (await api('POST', `${at}/template-images`, { body: png(90, 160) })).body.imageId;
+  const t = await api('POST', `${at}/templates`, { body: { name, design: { layout, images: { portrait: { imageId } }, ...design } } });
+  assert.equal(t.status, 201, JSON.stringify(t.body));
+}
+const SALE_DESIGN = { sale: { headline1: 'BIG BRAND', headline2: 'SALE', brands: ['ORAL-B'], lead: 'UP TO', value: 30, suffix: 'OFF', caption: '', endDate: '2037-01-31', panelLabel: 'SALE FINISHES' } };
 // date: pin the browser's date.
 async function open({ token = 'dev-store', viewport = { width: 1024, height: 1000 }, path = '/admin/', touch = false, date } = {}) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch });
@@ -126,7 +133,8 @@ test('no local promo yet: New local promo and the four default promos in one row
     assert.match(await page.textContent('#ovTip'), /Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments.*\$\{Suburb\} are filled in automatically on the screen/);
     for (const id of ['#tlView', '#app', '#ovBack', '#toolbar', '#stSettings']) assert.equal(await page.isHidden(id), true, id);
     await drawn(page);
-    await page.click('#owNew'); await page.click('#owPick [data-close]');
+    await page.click('#owNew'); await page.click('#peBack');
+    assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'store', 'nothing typed: nothing to ask');
     // Anywhere on a card opens the editor on that template, and nothing else.
     for (const name of [DEFAULTS[0], 'Anzac Day']) {
       await stCard(page, name).locator('.tl-stage').click();
@@ -227,29 +235,21 @@ test('the site root with ?store= (the PH Experience URL) keeps its query through
   }
 });
 
-test('one of each kind: each starts Inactive, the first in the list; a Sales promo shows the location\'s own brands and offer', async () => {
+test('one of each older kind keeps its card and its form; a Sales promo shows the location\'s own brands and offer', async () => {
   await promos();
+  const service = (await api('GET', '/api/admin/services')).body.find((x) => !x.businessType || x.businessType === 'pharmacy');
+  await older('full-image', 'Poster');
+  await older('image-headline', 'Offer', { text: { headline: { text: 'Hello' }, offer: { text: '10% off' } } });
+  await older('service-spotlight', 'Service', { images: {}, service: { id: service.id }, text: { headline: { text: service.label } } });
+  await older('sales-promo', 'Sale', SALE_DESIGN);
   const { page, close } = await open();
-  await page.click('#owNew');
-  assert.deepEqual(await page.$$eval('#owLayouts b', (b) => b.map((x) => x.textContent)), ['Full-screen image', 'Image with headline and offer', 'Service spotlight', 'Sales promo']);
-  await page.click('#owPick [data-close]');
-  const make = async (layout, name, fill) => {
-    await page.click('#owNew');
-    await page.click(`[data-l=${layout}]`);
-    await page.fill('#owfName', name);
-    await fill();
-    await page.click('#owfSave');
-    await page.waitForFunction(() => document.getElementById('owfState').textContent === 'No changes to save.');
-    await page.click('#owfBack');
-    await row(page, name).waitFor();
-  };
-  const image = async () => { await page.setInputFiles('#owfF-portrait', { name: 'a.png', mimeType: 'image/png', buffer: png(90, 160) }); await page.waitForSelector('#owfS-portrait img'); };
-  await make('full-image', 'Poster', image);
-  await make('image-headline', 'Offer', async () => { await image(); await page.fill('#owf-headline', 'Hello'); await page.fill('#owf-offer', '10% off'); });
-  await make('service-spotlight', 'Service', async () => { await page.selectOption('#owfSvc', { index: 1 }); });
-  await make('sales-promo', 'Sale', async () => {
+  await menu(page, 'Sale', 'edit');
+  {
     assert.equal(await page.locator('#owfS-portrait').count(), 0, 'no image to add');
     const refused = async (text) => { await page.click('#owfSave'); await page.waitForFunction((t) => document.getElementById('owfErr').textContent === t && !document.getElementById('owfSave').disabled, text); };
+    await page.fill('#owsB0', '');
+    await page.fill('#owsValue', '');
+    await page.fill('#owsEnd', '');
     await refused('Add at least one brand');
     await page.fill('#owsB0', 'ORAL-B');
     await page.click('#owsAdd');
@@ -269,7 +269,11 @@ test('one of each kind: each starts Inactive, the first in the list; a Sales pro
     await page.click('#tl button:nth-child(2)');
     await page.waitForFunction(() => /COLGATE · ORAL-B/.test(document.getElementById('screen').textContent));
     assert.match(await page.textContent('#screen'), /Saturday 31st January/);
-  });
+    await page.click('#owfSave');
+    await page.waitForFunction(() => document.getElementById('owfState').textContent === 'No changes to save.');
+    await page.click('#owfBack');
+    await row(page, 'Sale').waitFor();
+  }
   assert.deepEqual(await rows(page), ['Sale Inactive', 'Service Inactive', 'Offer Inactive', 'Poster Inactive']);
   await drawn(page);
   assert.match(await row(page, 'Sale').locator('.tl-stage').textContent(), /COLGATE.*ORAL-B/);
@@ -594,8 +598,9 @@ test('a store user changes its business type: the HQ default, the services, the 
 
     // Only its services: in Service spotlight, and in Morning, where two of them are saved.
     const mine = library.filter((s) => s.businessType === type).map((s) => s.id).sort();
-    await page.click('#owNew');
-    await page.click('[data-l=service-spotlight]');
+    await older('service-spotlight', `Spotlight ${type}`, { images: {}, service: { id: mine[0] }, text: { headline: { text: 'Hello' } } });
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); // the page is read again
+    await menu(page, `Spotlight ${type}`, 'edit');
     assert.deepEqual((await page.$$eval('#owfSvc option:not([disabled])', (o) => o.map((x) => x.value))).sort(), mine);
     await page.click('#owfBack');
     await editCard(page, 'Good morning');
@@ -734,9 +739,9 @@ test('a change of business type that is refused is put back; an edit that could 
 
 test('a half-finished promo asks before it is left', async () => {
   await promos(['A']);
+  await older('sales-promo', 'Sale', SALE_DESIGN);
   const { page, close } = await open();
-  await page.click('#owNew');
-  await page.click('[data-l=sales-promo]');
+  await menu(page, 'Sale', 'edit');
   assert.equal(await page.isHidden('#ovBack'), true, 'one way back');
   await page.click('#owsAdd');
   await page.click('#owfBack');
@@ -745,7 +750,7 @@ test('a half-finished promo asks before it is left', async () => {
   await page.click('#owfBack');
   await page.click('#owLeaveOk');
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'store');
-  assert.deepEqual(await rows(page), ['A Inactive']);
+  assert.deepEqual(await rows(page), ['Sale Inactive', 'A Inactive']);
   await close();
 });
 
@@ -891,6 +896,7 @@ test('the server: another location, the master and head office\'s own things are
 // The Retail Admin content frame: a laptop with its menu open, a tablet both ways up, and phones.
 for (const width of [1210, 954, 768, 512, 390, 320]) test(`layout at ${width}px: nothing runs past the frame or overlaps; everything pressed is at least 44 px`, async () => {
   await promos(['A name long enough to run past the end of its row on every screen there is', true], ['B']);
+  await older('sales-promo', 'Sale', SALE_DESIGN);
   const { page, close } = await open({ viewport: { width, height: 900 } });
   await drawn(page);
   const check = (what) => page.evaluate((what_) => {
@@ -920,9 +926,7 @@ for (const width of [1210, 954, 768, 512, 390, 320]) test(`layout at ${width}px:
   for (const sec of ['greeting', 'slots']) { await page.click(`.inh[data-sec=${sec}] .inh-act`); await flush(page); }
   await page.click('#ovBack');
   for (const name of ["Sorry, we're closed", 'Big Brand Sale', 'Christmas']) { await editor(page, name); assert.deepEqual(await check(name), []); await toCards(page); }
-  await page.click('#owNew');
-  assert.deepEqual(await check('layouts'), []);
-  await page.click('[data-l=sales-promo]');
+  await menu(page, 'Sale', 'edit');
   assert.deepEqual(await check('Sales promo'), []);
   await close();
 });

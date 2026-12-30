@@ -506,9 +506,6 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 #ownForm .slbrand button{min-width:44px;min-height:44px;justify-content:center}
 #ownForm .slbrand .del{color:var(--err)}
 #owsPast{color:var(--warn)}
-.ow-layout{justify-content:flex-start;text-align:left;gap:12px;min-height:60px;padding:8px 12px;border-radius:8px}
-.ow-layout>.ms{font-size:24px;color:var(--primary);flex:none}
-.ow-layout .svct span{white-space:normal}
 .ow-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #ownForm .req{color:var(--err);font-style:normal}
 #ownForm .slot-h .infowrap{position:static}
@@ -541,3 +538,100 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 /* the save bar never covers the field being typed in */
 #ownForm input,#ownForm select{scroll-margin-bottom:80px}
 #ownForm,#ownCard[hidden]+#ownForm[hidden]+.card{margin-top:0}
+
+/* ---- The local promo editor (index.html #promoEd, js/promo-editor.js) ----
+   Its bar and its preview stay in view; the controls scroll beside the preview, or under it in a frame too narrow for
+   both. Everything pressed is at least 44px. Its icons keep their box while the icon font is on its way. */
+.pe{--pe-bar:60px;font-size:16px}
+.pe .ms{flex:none;width:1em;overflow:hidden}
+.pe :is(button,input){min-height:44px}
+.pe button{justify-content:center;white-space:nowrap;padding:0 14px;font-size:16px}
+.pe input:not([type=range],[type=color]){font-size:16px}
+.pe .hint{font-size:14px}#peLen{white-space:nowrap}
+.pe button[aria-pressed=true],.pe [aria-expanded=true]{background:var(--primary-tint);border-color:var(--primary);color:var(--pe-on)}
+.pe{--pe-on:#0f7a99}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pe{--pe-on:#5cc3df}}
+:root[data-theme="dark"] .pe{--pe-on:#5cc3df}
+.pe .pe-ic{flex:none;width:44px;padding:0}
+.pe-ic{position:relative}
+.pe button[aria-disabled=true]{opacity:.5;cursor:default}
+.pe-head{position:sticky;top:0;z-index:12;display:flex;align-items:center;gap:8px;height:var(--pe-bar);background:var(--bg);border-bottom:1px solid var(--divider)}
+#peName{flex:1 1 0;background:transparent;padding:0 8px;border-color:transparent;font-size:18px;font-weight:700;text-overflow:ellipsis}
+#peName:is(:hover,:focus){border-color:var(--border)}
+.pe>.pf-err{position:sticky;top:var(--pe-bar);z-index:12;margin-top:8px;background:var(--bg)}
+.pe-cols{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,min(460px,56cqi));gap:28px;align-items:start;padding-top:16px}
+.pe-pv{position:sticky;top:calc(var(--pe-bar) + 16px);z-index:11;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:12px;padding:16px;border-radius:8px;background:var(--panel)}
+.pe-box{position:relative;display:grid;justify-items:center;width:100%}
+.pe-stage{position:relative;width:min(100%,calc(min(68vh,660px)*.5625));aspect-ratio:9/16;overflow:hidden;border-radius:8px;user-select:none;-webkit-user-select:none}
+.pe-stage.land{width:100%;aspect-ratio:16/9}
+.pe-stage>.screen{position:absolute;left:0;top:0;transform-origin:0 0}
+/* Dragging one must not scroll the page; the rest of the preview still does. */
+.pe-stage [data-el]{touch-action:none;cursor:move}
+.pe-ask{opacity:.5}
+.pe-sel{position:absolute;border:2px dashed #38b0cf;box-shadow:0 0 0 1px rgba(255,255,255,.6),inset 0 0 0 1px rgba(255,255,255,.6);border-radius:4px;pointer-events:none}
+.pe-hand{position:absolute;display:grid;gap:4px}
+.pe-hand button{box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.pe-hand button:disabled{opacity:1;color:var(--muted)}
+.pe-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.pe-pv .pe-row{justify-content:center}
+.pe-seg{display:inline-flex;max-width:100%;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:var(--field)}
+.pe-seg button{border:0;border-radius:0;padding:0 12px;min-width:44px}
+.pe-seg button:focus-visible{outline-offset:-2px}
+.pe-ctl{display:grid;grid-template-columns:minmax(0,1fr)}
+.pe-ctl section{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:12px;padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--divider)}
+.pe-ctl section:last-child{border:0;margin:0}
+.pe-ctl .pr-h{min-height:44px;width:100%}
+.pe-ctl .pr-h .infotip{z-index:16}
+.pe-h{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;width:100%}
+.pe-h .pr-h{flex:1 1 auto;width:auto;position:static}
+/* A control that gets the focus is scrolled clear of the bar (and, on a phone, of the preview). */
+.pe-ctl :is(button,input,.infowrap .ms){scroll-margin:calc(var(--pe-bar) + 16px) 0 24px}
+.pe-el{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:100%;padding:10px;border:1px solid var(--border);border-radius:8px}
+.pe-el:focus-within{border-color:var(--primary)}
+.pe-el>label{font-size:14px;color:var(--muted)}
+.pe-icons{display:flex;flex-wrap:wrap;gap:4px}
+.pe-icons .pe-ic:not([aria-expanded=true],[aria-pressed=true],:hover){border-color:transparent;background:none}
+.pe-icons .pe-ic>i{position:absolute;left:11px;right:11px;bottom:5px;height:4px;border:1px solid rgba(0,0,0,.25);border-radius:2px}
+.pe-icons .pf-more,.pe-end{margin-left:auto}
+.pe-icons .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
+.pe-icons .pf-menu button{white-space:nowrap}
+.pe-panel{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:10px;padding-top:10px;border-top:1px solid var(--divider)}
+.pe-panel>b{font-size:14px;font-weight:500}
+.pe-panel .pe-row>.hint:first-child{width:72px}
+.pe-fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:6px;width:100%}
+.pe-fx button{flex-direction:column;gap:2px;height:66px;padding:0;font-size:13px}
+.pe-fx b{font:800 20px/1.2 var(--screen)}
+@media (prefers-reduced-motion:no-preference){
+  .pe-fx button:is(:hover,:focus-visible) .fade{animation:fIn .9s both}
+  .pe-fx button:is(:hover,:focus-visible) .slide{animation:peUp .6s both}
+  .pe-fx button:is(:hover,:focus-visible) .pop{animation:frPop .5s cubic-bezier(.3,1.5,.5,1) both}
+  .pe-fx button:is(:hover,:focus-visible) .typewriter{animation:peType .6s steps(2) both}}
+@keyframes peUp{from{opacity:0;transform:translateY(14px)}}
+@keyframes peType{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.pe-slide{display:flex;align-items:center;gap:8px;width:100%;font-size:14px}
+.pe-slide output{flex:none;min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.pe input[type=range]{flex:1;width:0;padding:0;border:0;background:none;accent-color:var(--primary);cursor:pointer}
+.pe input[type=color]{flex:none;width:52px;height:44px;padding:4px;cursor:pointer}
+.pe input[type=color].on,.pe .pe-sw[aria-pressed=true],.pe .pe-looks [aria-pressed=true]{outline:3px solid var(--primary);outline-offset:2px}
+.pe-nine{display:grid;grid-template-columns:repeat(3,56px);gap:4px}
+.pe-nine button{padding:7px}
+.pe-nine i{width:16px;height:5px;border-radius:2px;background:currentColor}
+.pe .pe-nine .top{align-items:flex-start}.pe .pe-nine .bottom{align-items:flex-end}
+.pe .pe-nine .left{justify-content:flex-start}.pe .pe-nine .right{justify-content:flex-end}
+.pe .pe-sw{width:44px;padding:0;border-color:rgba(0,0,0,.25)}
+.pe-looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:8px;width:100%}
+.pe-looks button{height:48px;padding:0;border-color:rgba(0,0,0,.2);border-radius:8px}
+.pe .dlmsg{text-align:center}
+@container frame (max-width:640px){
+  .pe-cols{grid-template-columns:minmax(0,1fr);gap:16px;padding-top:8px}
+  .pe-pv{top:var(--pe-bar);gap:8px;padding:8px;border-radius:0 0 8px 8px;box-shadow:0 1px 0 var(--border)}
+  .pe-stage{width:min(100%,calc(38vh*.5625))}
+  .pe-stage.land{width:min(100%,60vh)}
+  .pe-head{gap:4px}
+  .pe-ctl :is(button,input,.infowrap .ms){scroll-margin-top:calc(var(--pe-bar) + var(--pe-pv,300px) + 16px)}}
+@container frame (max-width:360px){
+  .pe-pv{padding:8px 4px}
+  .pe-pv .pe-row{gap:6px;flex-wrap:nowrap}
+  .pe-pv .pe-row button{padding:0 9px;font-size:14px;gap:4px}
+  .pe-panel .pe-row>.hint:first-child{width:100%}
+  #peSave{padding:0 12px}#peName{padding:0 4px}}

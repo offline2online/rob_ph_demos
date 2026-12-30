@@ -1,7 +1,7 @@
 "use strict";
 
 // The templates a location makes itself, its local promos (REQUIREMENTS.md items 48 and 50, docs/DATA-CONTRACT.md → "A
-// location's own templates"): pick a layout, fill it in, save it and switch one on. One is active at a time: it is in the
+// location's own templates"): design one in the editor, save it and switch one on. One is active at a time: it is in the
 // location's published screen config (localPromoOf), which promo=local-promo plays, written in the same transaction as the
 // change, so there is no separate publish step. There are no schedules: Personalisation Hub
 // Core decides when the campaign plays.
@@ -63,11 +63,12 @@ const FREE = Object.freeze({
   imageSize: [15, 400], fillSize: [50, 400], darken: [0, 80], speed: [-100, 100], offset: [-1920, 1920],
 });
 
-// The layouts, in the order offered. `offered: false`: the editor's picker leaves it out. The editor reads this list from the API (names, blocks, limits).
+// The layouts. `offered: false`: no new one is made from it in the editor, which makes a free design (js/promo-editor.js); saved ones
+// keep playing and keep their form. The editor reads this list from the API (names, blocks, limits).
 const LAYOUTS = Object.freeze([
-  { id: "full-image", version: 1, name: "Full-screen image", about: "One image that fills the screen.", image: "required", logoOptional: true, blocks: [] },
+  { id: "full-image", version: 1, name: "Full-screen image", about: "One image that fills the screen.", image: "required", logoOptional: true, offered: false, blocks: [] },
   {
-    id: "image-headline", version: 1, name: "Image with headline and offer", about: "An image with your headline and offer beside it.", image: "required",
+    id: "image-headline", version: 1, name: "Image with headline and offer", about: "An image with your headline and offer beside it.", image: "required", offered: false,
     blocks: [
       { id: "headline", label: "Headline", max: 120, required: true },
       { id: "offer", label: "Offer line", max: 100, required: true },
@@ -75,7 +76,7 @@ const LAYOUTS = Object.freeze([
     ],
   },
   {
-    id: "service-spotlight", version: 1, name: "Service spotlight", about: "One of your services, with its icon and wording filled in.", image: "optional", service: true,
+    id: "service-spotlight", version: 1, name: "Service spotlight", about: "One of your services, with its icon and wording filled in.", image: "optional", service: true, offered: false,
     blocks: [
       { id: "headline", label: "Headline", max: 120, required: true },
       { id: "accent", label: "Accent line", max: 120 },
@@ -84,8 +85,8 @@ const LAYOUTS = Object.freeze([
     ],
   },
   // The Sales Promos design (js/render.js renderSale) with the location's own sale: two scenes, no image, no text blocks.
-  { id: "sales-promo", version: 1, name: "Sales promo", about: "Your brands, your offer and when it ends.", image: "none", sale: SALE_MAX, blocks: [] },
-  { id: "free", version: 1, name: "Free design", about: "Your own mix of text, logo, image and background.", image: "none", free: FREE, offered: false, blocks: [] },
+  { id: "sales-promo", version: 1, name: "Sales promo", about: "Your brands, your offer and when it ends.", image: "none", sale: SALE_MAX, offered: false, blocks: [] },
+  { id: "free", version: 1, name: "Free design", about: "Your own mix of text, logo, image and background.", image: "none", free: FREE, blocks: [] },
 ]);
 const LAYOUT_BY_ID = new Map(LAYOUTS.map((l) => [l.id, l]));
 

@@ -406,7 +406,7 @@ active one, as `localPromo`, written in the same transaction as the change.
 
 | Method | Path | |
 |---|---|---|
-| GET, POST | `/api/admin/pharmacies/{id}/templates` | `{limit, seconds, layouts, templates}` (a layout with `offered: false` is not for the picker) / create `{name, design}` |
+| GET, POST | `/api/admin/pharmacies/{id}/templates` | `{limit, seconds, layouts, templates}` (a layout with `offered: false` is not for new ones: the editor makes a `free` one) / create `{name, design}` |
 | GET, PATCH, DELETE | `…/templates/{templateId}` | read / `{name}`, `{design}` or both / delete; `If-Match` with its version |
 | POST | `…/templates/{templateId}/duplicate` | a copy named "… (copy)" |
 | PUT | `…/templates/{templateId}/state` | `{active: true \| false}` → the template, with `switchedOff` (the name of the one this switched off, or `null`) and `activeName` (the one active now, or `null`). 409 `template-incomplete` when something its layout needs is missing. The same state again changes nothing |
@@ -417,7 +417,7 @@ Store users (their own location; 403 for another) and administrators. The answer
 
 #### The free design (`layout: "free"`)
 
-REQUIREMENTS.md item 58. Checked by `config-api/src/own-templates.js` (`freeOf`, `FREE`), drawn by `js/free-design.js`.
+REQUIREMENTS.md item 58; made in the editor of item 59 (`admin/js/promo-editor.js`). Checked by `config-api/src/own-templates.js` (`freeOf`, `FREE`), drawn by `js/free-design.js`.
 
 ```json
 {

@@ -1,9 +1,10 @@
 // A location's local promos, the templates it makes itself (REQUIREMENTS.md items 48, 50, 52, 54 and 55, docs/USER-GUIDE.md →
 // "Local promos"): a card each (js/cards.js), newest first, with the Active / Inactive switch (one is active at a time) and
-// Edit, Duplicate, Rename and Delete under three dots; New local promo; and the form that fills one in. The page's own
-// preview shows the one being filled in as it is, saved or not (editor.js asks for play()).
+// Edit, Duplicate, Rename and Delete under three dots; and New local promo, which opens the promo editor
+// (js/promo-editor.js, a page of its own in `editor`). One made before that editor, in one of the four older layouts, has the
+// form here instead: the page's own preview shows it as it is, saved or not (editor.js asks for play()).
 //
-//   createOwnTemplates({ card, form, page, api, info, services, store, onChange }) -> { refresh, redraw, reset, leave, open, play, saved }
+//   createOwnTemplates({ card, form, editor, page, api, info, services, store, onChange }) -> { refresh, redraw, reset, leave, open, free, play, saved }
 //
 // page: {after} when `card` is the location's Display Promotions page: New local promo is a card, the first, and the cards
 //   in `after` (head office's templates, js/store-page.js) follow in the same grid; null for a section of head office's editor.
@@ -11,7 +12,7 @@
 // services(): the service library of the location's business type, grouped: [{category, services}].
 // store(): the location as the render engine reads it (js/model.js previewStore), for the cards' previews.
 // onChange(what): 'draft' when the one on the preview changed, 'effect' when a text effect or its order did (the preview
-// plays again from the start), 'open' when the form opened or closed.
+// plays again from the start), 'open' when the form or the promo editor opened or closed.
 // The layouts, their text blocks and limits come from the server with the list, which decides what may be saved.
 //
 // A switch shows at once and is saved in turn, one write after another. When one is not saved (the server
@@ -25,13 +26,12 @@ import { pt, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import { prepareImage } from './image-prep.js';
 import { createMenus } from './menus.js';
+import { createPromoEditor } from './promo-editor.js';
 import { cardHtml, groupHtml, replaceCards, actOf, drawStill } from './cards.js';
 
 const SIDES = [['portrait', 'Portrait', 'stay_current_portrait'], ['landscape', 'Landscape', 'stay_current_landscape']];
 const LAYOUT_ICON = { 'full-image': 'image', 'image-headline': 'art_track', 'service-spotlight': 'medical_services', 'sales-promo': 'sell' };
 const iconOf = (t) => LAYOUT_ICON[t.design.layout] || 'dashboard';
-/** What a new Sales promo starts with: the design's own words, and nothing about whose sale it is, how much or until when. */
-const newSale = () => ({ headline1: 'BIG BRAND', headline2: 'SALE', brands: [''], lead: 'UP TO', value: null, suffix: 'OFF', caption: '', endDate: '', panelLabel: 'SALE FINISHES' });
 const MAX_ZOOM = 4;
 const clone = (v) => JSON.parse(JSON.stringify(v));
 /** A copy of a design with every text block's effect and order written out (a template saved before effects has neither). */
@@ -41,7 +41,7 @@ function withEffects(design) {
   return d;
 }
 
-export function createOwnTemplates({ card, form, page, api, info, services, store, onChange }) {
+export function createOwnTemplates({ card, form, editor, page, api, info, services, store, onChange }) {
   const L = { key: '', data: null, error: '', first: null }; // data: the server's list as last known to be saved, and `pending`, the changes on their way to it; first: its first read
   let seq = 0;
   let E = null; // the form: {pharmacyId, id, version, active, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
@@ -53,9 +53,6 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
   card.innerHTML = `${page ? '' : `<div class="sc-head">${head}${add}</div><span class="hint" id="owCount" role="status"></span>`}
     <div class="pf-err" id="owErr" role="alert" hidden></div>
     <div class="tl-list none" id="owGrid">${page ? head + add : ''}<div class="tl-run" id="owList"></div></div>
-    <dialog id="owPick" class="sc-dlg" aria-labelledby="owPickT"><div class="dlg-h"><h2 id="owPickT">New local promo</h2></div>
-      <div class="dlg-b" id="owLayouts" role="group" aria-label="Pick a layout"></div>
-      <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button></div></dialog>
     <dialog id="owName" class="sc-dlg" aria-labelledby="owNameT"><form id="owNameForm" novalidate><div class="dlg-h"><h2 id="owNameT">Rename local promo</h2></div>
       <div class="dlg-b"><label class="f"><span><i class="req">*</i> Name</span><input id="owNameIn" maxlength="80" autocomplete="off"></label><span class="hint err" id="owNameErr" role="alert" hidden></span></div>
       <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="owNameOk">Rename</button></div></form></dialog>
@@ -90,13 +87,13 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
   }
   function draw() {
     const i = info(), d = L.data;
-    card.hidden = !i || !!E;
+    card.hidden = !i || !!E || free.active;
     form.hidden = !i || !E;
     if (!i) return;
     const list = shown(), n = list.length, full = !!d && n >= d.limit;
     $('owNew').disabled = !d || full;
     const count = d ? `<b>${n}</b> of ${d.limit} local promos${full ? '. Delete one to make room for another.' : ''}` : L.error ? '' : 'Loading…';
-    $('owCount').innerHTML = !page || !d || full ? count : 'Make one from a photo, a service or a sale.';
+    $('owCount').innerHTML = !page || !d || full ? count : 'Your own words, colours and images.';
     say($('owErr'), L.error);
     $('owGrid').classList.toggle('none', !n); // on the page: no headings but Seasonal promos
     $('owGrid').hidden = !page && !n; // in the editor the count says it: the templates below stay where they are
@@ -234,27 +231,35 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
     return () => { L.data.templates = L.data.templates.filter((x) => x.id !== id); };
   });
 
-  $('owNew').onclick = pickLayout;
-  function pickLayout() {
-    $('owLayouts').innerHTML = L.data.layouts.filter((l) => l.offered !== false).map((l) => `<button type="button" class="ow-layout" data-l="${esc(l.id)}"><span class="ms" aria-hidden="true">${LAYOUT_ICON[l.id] || 'dashboard'}</span><span class="svct"><b>${esc(l.name)}</b><span>${esc(l.about)}</span></span></button>`).join('');
-    $('owPick').showModal();
-  }
-  $('owLayouts').onclick = (e) => {
-    const b = e.target.closest('[data-l]');
-    if (!b) return;
-    $('owPick').close();
-    const l = layoutOf(b.dataset.l);
-    start({ id: null, name: '', design: { layout: l.id, showLogo: true, images: { portrait: null, landscape: null }, ...(l.service ? { service: null } : {}), ...(l.sale ? { sale: newSale() } : {}), text: Object.fromEntries(l.blocks.map((x) => [x.id, { text: '' }])) } });
-  };
+  $('owNew').onclick = () => openFree(null);
 
-  // ── the form ─────────────────────────────────────────────────────────
+  // ── the promo editor (the free design, every new one's) ──────────────
+  let opened = null; // the id of the one in it; null for a new one until it is saved
+  const free = createPromoEditor({
+    root: editor,
+    api: { ...api, createOwnTemplate: async (...a) => { await chain; return api.createOwnTemplate(...a); }, updateOwnTemplate: async (...a) => { await chain; return api.updateOwnTemplate(...a); } }, // after the switches before it
+    onChange: () => onChange('draft'),
+    onBack: async () => { if (await leave()) close(); },
+    onSaved: (t, isNew, name) => {
+      if (t) { take(t); opened = t.id; }
+      close();
+      announce(`${name} is saved.${isNew ? ' Switch it on when you are ready.' : ''}`);
+    },
+  });
+  function openFree(t) {
+    opened = t && t.id;
+    free.open({ pharmacyId: L.key, template: t, seconds: L.data.seconds, store: store(), show: () => { draw(); onChange('open'); scrollTo(0, 0); } });
+  }
+
+  // ── the form (the four older layouts) ─────────────────────────────────────────────────────────
   const stateOf = () => JSON.stringify([E.name, E.design]);
   const dirty = () => !!E && stateOf() !== E.base;
   /** Something would be lost by leaving: changes not saved, or an image still on its way. */
-  const unsaved = () => dirty() || (!!E && E.busy.size > 0);
+  const unsaved = () => dirty() || (!!E && E.busy.size > 0) || free.unsaved;
   addEventListener('beforeunload', (e) => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
   function start(t) {
+    if (t.design.layout === 'free') { openFree(t); return; }
     E = { pharmacyId: L.key, id: t.id, version: t.version, active: !!t.active, name: t.name, design: withEffects(t.design), busy: new Set(), saving: false, errors: {} };
     E.base = stateOf();
     drawForm(); draw();
@@ -263,11 +268,9 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
     $('owfName').focus();
   }
   function close(focus = true) {
-    if (!E) return;
-    const id = E.id;
-    E = null;
-    closePicker();
-    form.innerHTML = '';
+    if (!E && !free.active) return;
+    const id = E ? E.id : opened;
+    if (E) { E = null; closePicker(); form.innerHTML = ''; } else free.close();
     onChange('open'); // before the list is drawn: the page it is on may have been hidden
     draw();
     if (!focus) return;
@@ -343,7 +346,7 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
       if (!(await leave())) return;
       const [name, design] = JSON.parse(E.base);
       Object.assign(E, { name, design, errors: {}, busy: new Set() }); // a new set: an upload under way is dropped (upload())
-      if (E.id) { drawForm(); changed(); } else close();
+      drawForm(); changed();
     };
     $('owfSave').onclick = save;
   }
@@ -374,7 +377,7 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
     at.saving = true; say($('owfErr'), ''); drawBar();
     try {
       await chain; // a switch just before: the answer below has it
-      const t = at.id ? await api.updateOwnTemplate(at.pharmacyId, at.id, body, at.version) : await api.createOwnTemplate(at.pharmacyId, body);
+      const t = await api.updateOwnTemplate(at.pharmacyId, at.id, body, at.version);
       if (L.key === at.pharmacyId) take(t);
       Object.assign(at, { id: t.id, version: t.version, active: t.active, saving: false });
       if (E !== at) return;
@@ -527,12 +530,14 @@ export function createOwnTemplates({ card, form, page, api, info, services, stor
     refresh, reset, leave,
     /** Draw the list again: its page is shown, or what the previews show about the location changed. */
     redraw: draw,
-    get open() { return !!E; },
+    get open() { return !!E || free.active; },
+    /** The promo editor while it is open, else null: {orientation, more} (js/promo-editor.js). */
+    get free() { return free.active ? free : null; },
     /** Whether the open template has copy whose effects can be played again. */
     get effects() { return !!E && blockSequence(E.design).length > 0; },
     /** What the preview plays while the form is open. */
-    play: () => ownPlay({ id: E.id, name: E.name, design: E.design.sale ? { ...E.design, sale: shownSale(E.design.sale) } : E.design }),
+    play: () => (free.active ? free.play() : ownPlay({ id: E.id, name: E.name, design: E.design.sale ? { ...E.design, sale: shownSale(E.design.sale) } : E.design })),
     /** The template as saved, for Download MP4; null while there is something to save. */
-    get saved() { return E && E.id && !dirty() && !E.busy.size ? { id: E.id, name: E.name } : null; },
+    get saved() { return free.active ? free.saved : E && !dirty() && !E.busy.size ? { id: E.id, name: E.name } : null; },
   };
 }
