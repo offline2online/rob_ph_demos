@@ -348,6 +348,7 @@ copy `public/js/release-groups.js`).
   modelAuto?: boolean,          // CCPnRjXOH4YMsfy3C49r — true while `model` follows modelSuggested (set by the intake trigger, or by a person picking Auto); false when a person chose Standard/Advanced or an escalation raised it. A `model` with no modelAuto (set before this existed) counts as chosen
   modelSuggested?: { model: "standard" | "advanced", reasons: [{ key: "security" | "pipeline" | "migration" | "contract" | "multiProject" | "large" | "long", text: string }], version: number }, // the deterministic classifier's verdict (model-suggest.js), on create, every description save and once over the open Backlog. Pipeline field
   preflight?: { model: "standard" | "advanced" | "fable", source: "video-rule" | "fallback" | "person" | "pre-flight", reason: string, video: boolean, fallbackFrom: "standard" | "advanced" | null, buildAttemptId: string | null, at: timestamp }, // 21 Dec 2026 (n32FIBVwZb5OyPXxHDdp) — the model the latest build was fired on, and why (may differ from `model`). Written by notifyOnProjectReadyForReview (functions/index.js; preflightRecord in functions/build-preflight.js) with each fire that starts a session, replacing the last one. See "Advisor pre-flight at the build trigger"
+  modelHold?: { key: string, at: timestamp }, // 30 Dec 2026 (YD2gilWYDJ3PZyUeayA6) — the title, Outcome and model this ticket was last held for because it asks for a video and says not to use Fable; the same key again adds no second comment. Written by notifyOnProjectReadyForReview (modelHoldPlan, functions/build-preflight.js). Not cleared
   modelFallback?: { from: "standard" | "advanced", to: "standard" | "advanced", at: timestamp, reason: string, tried: string[] }, // 21 Dec 2026 — the next best model this build was re-routed to when a session did not start or went quiet; `tried` = the models tried this round ([] once both were, when `to` is the ticket's own pick again). Built by silenceReroute (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests). In force for 6 hours from `at`, then ignored, not cleared; never set for Fable work
   usageLimit?: { since: timestamp, models: string[], accounts: { [model]: string }, resetsAt: timestamp | null, text: string } | null, // 22 Dec 2026 (Faw9GxbibepaXQxZoidk) — a Claude usage limit has stopped this ticket: the big tag, not a flag. See "Claude usage limits". Pipeline only
   usageRestartAt?: timestamp,          // 22 Dec 2026 — when sweepUsageLimits last asked for it again after a limit (three such tickets build at once). Pipeline only
@@ -6308,15 +6309,40 @@ board code that fires the Routines, before a session starts
 
 - **Model pick, before the fire** (`preflightPlan`, called for every ticket
   in `notifyOnProjectReadyForReview` — a Ready for Dev click, `send_to_build`
-  and every automatic start): video and animation work → Fable 5.2, whatever
-  `model` says (`isVideoWork` reads the title and Outcome: animation,
-  LinkedIn, website and promotional campaign videos, or "video"/"animation"
-  next to a verb of making one); else a live fallback (`modelFallback`, for 6
-  hours) → its model; else a person's choice (`explicitModel`) → kept; else
+  and every automatic start): a ticket that is Fable's → Fable 5.2
+  (`fableDecision`, "Which tickets are Fable's" below); else a live fallback
+  (`modelFallback`, for 6 hours) → its model; else a person's choice (`explicitModel`) → kept; else
   cost versus quality from the classifier (`suggestModel`): Advanced for
   complex or multi-file code, Standard for copy, content and small fixes. The
   Routine follows the pick (the Advanced (Opus) Routine for Advanced), and the
   fire text's model block is the picked model's.
+- **Which tickets are Fable's** (`fableDecision`, 30 Dec 2026,
+  YD2gilWYDJ3PZyUeayA6). One function, read by the pick, `silenceReroute`,
+  `fableWaitPlan`, the held starts (`routine-starts.js` → `modelsFor`),
+  `modelGuardRefusal`, `modelEscalation` and the senior model's raise. It reads the
+  title and the Outcome, never the Test steps:
+  1. It says not to use Fable ("Do not use Fable", "never build this on Fable",
+     "Opus, not Fable") → never Fable. When it also names a video
+     (`VIDEO_PHRASE_RE`) or is set to Fable, it is held: see "A ticket at odds with
+     itself" below.
+  2. It names a video (`VIDEO_PHRASE_RE`: an animation, LinkedIn, website or
+     promotional campaign video, motion graphics…) or is set to Fable → Fable,
+     whatever `model` says, no fallback.
+  3. A person set Standard or Advanced → that model.
+  4. On Auto, "video" or "animation" in one sentence with a verb of making one →
+     Fable. A guess from two words, so a person's choice wins over it: ticket
+     tfgCJ8FMdc9ijLicSsAi (app code, set to Advanced, saying not to use Fable) was
+     fired on Fable four times on 30 Dec 2026 and stopped each time.
+
+  A video ticket on Auto is not raised to Advanced after failed rounds: raised, it
+  would read as set by a person and leave Fable.
+- **A ticket at odds with itself is held once** (`modelHoldPlan`): the click flags
+  it `blocked {reason: "needs-decision", setBy: "model-pick"}` with one comment
+  asking which is right, before the build order, and starts nothing. The card reads
+  "Needs an edit" and has no Answer button: a comment does not release it. Editing the title, Outcome or model so that they agree takes the
+  flag off (`modelHoldCleared`, in `onBacklogItemModelSuggest`), and a person sends
+  it to build. `modelHold {key, at}` is the text and model it was held for: a flag
+  cleared with nothing changed comes back at the next click with no second comment.
 - **On the card**: `backlogItems.preflight` `{model, source, reason, video,
   fallbackFrom, buildAttemptId, at}` (`source`: `video-rule`, `fallback`,
   `person`, `pre-flight`) and one note per fire, "[pre-flight] Model for this
@@ -6344,14 +6370,17 @@ board code that fires the Routines, before a session starts
   on that session's model; `builtByModel` stays truthful and the patch lands
   with "Built on …, not Claude Opus" (`advancedFallbackNote`).
   `modelGuardRefusal` no longer refuses an Advanced patch.
-- **Fable rule (Rob)**: video and animation work is built on Fable 5.2 only
+- **Fable rule (Rob)**: a ticket that is Fable's is built on Fable 5.2 only
   and never falls back. A session with no Fable does not build and does not
   flag; it reports `buildSession.status: "error"` with `errorMessage`
   starting `fable-unavailable`, and `sweepModelWaits` queues it for Fable
   again 3 minutes later (`fableWaitPlan`). A silent Fable session is queued
   for Fable again too. Rob gets one `startNotice {kind: "fable-wait"}` per
   waiting spell. A non-Fable patch for it is not landed and is queued for
-  Fable again (`modelGuardRefusal` → `requeue`). Other tickets, including a
+  Fable again (`modelGuardRefusal` → `requeue`). A build fired on Fable whose
+  ticket has since been set to Standard or Advanced, or says not to use Fable, is
+  not Fable's any more: a silent one starts again on the ticket's own model, and a
+  patch from another model lands. Other tickets, including a
   post the video belongs to, never wait on it (a dependency on a video ticket
   is the only way to make them wait, and the pre-flight never adds one).
 - **The notice** shows as the card's line ("Waiting for a Fable 5.2 run ·
@@ -6473,7 +6502,7 @@ restart by itself once the limit lifts. Rules: `functions/usage-limits.js`
   account. Another member's account is not affected.
 - **Another model first.** `gatePlan` runs before every fire: a capped model is
   not fired, and the build moves to the other one (Standard ↔ Advanced) in the
-  same click, on that model's own Routine when one is registered. Video and animation work waits for Fable 5.2.
+  same click, on that model's own Routine when one is registered. A ticket that is Fable's waits for Fable 5.2.
 - **No model free: the ticket stops.** Nothing is fired, `usageLimit` goes on
   the card with one note, and no retry of any kind is used. The card shows a
   large tag, "Usage limit reached · Restarts Mon 21 Dec, 8:00 pm Sydney time"
@@ -6524,9 +6553,10 @@ trigger" above).
   `update_backlog_item` (`model: "fable"`). Only a person sets the field: the
   classifier never suggests it, never replaces it (`explicitModel`), and Auto
   hands the card back to the suggestion. The build does not depend on it:
-  `preflightPlan` (`functions/build-preflight.js`) detects video and animation
-  work from the title and Outcome (`isVideoWork`) and fires it on Fable
-  whatever `model` says, even unset, Standard or Advanced. That pick is
+  `preflightPlan` (`functions/build-preflight.js`) reads the title and Outcome
+  (`fableDecision`) and fires a ticket that names a video on Fable whatever
+  `model` says, and one that only mentions video or animation on Fable while
+  `model` is on Auto. That pick is
   recorded in `preflight` and `lastFire.model`; `model` itself is not changed.
 - **Card**: a "Fable 5.2" chip (Material Symbols `movie`) whose hover names
   the model that built and reviewed it.
@@ -6543,14 +6573,14 @@ trigger" above).
 - **Backstop**: `modelGuardRefusal` refuses a Fable ticket's patch whose
   `builtByModel` is not a Fable (`isFableModelId`). A patch counts as a Fable
   ticket's when its build was fired on Fable (`firedModelForAttempt`), whatever
-  the card's `model` says, or when `requiredModelForBuild` says so. Nothing
-  lands and nothing is flagged: the refusal returns `requeue: true`,
+  the card's `model` says, or when `requiredModelForBuild` says so, unless the
+  ticket is no longer Fable's (`fableDecision` → `barred`). Nothing lands and nothing is flagged: the refusal returns `requeue: true`,
   `patchReady` is cleared with a note, and the ticket is queued for Fable again.
 - **Review**: tagged `[Model: Fable …]` in the Review Batch fire and reviewed
   on Fable only; a review on another model does not count (`reviewNeedsFable`
   in `model-suggest.js`, "Review blocked: needs Fable").
-- **No escalation**: two failed rounds never raise a Fable ticket to Advanced
-  (`modelEscalation`); Fable is the model chosen for the work, not a weaker one.
+- **No escalation**: two failed rounds never raise a Fable ticket, or a video
+  ticket on Auto, to Advanced (`modelEscalation`); Fable is the model chosen for the work, not a weaker one.
 - Fable tickets fire on the shared Routine; the Advanced (Opus) Routine is
   only for Advanced tickets.
 - Tests: `test/model-flow.test.js` ("fable"), `test/mcp-server.test.js`
