@@ -24,7 +24,6 @@ const SECTIONS = Object.freeze({
   slots: ["slots"],
   close: ["close"],
   headlines: ["headlines", "headlineDurs"],
-  address: ["showAddress"],
   beats: ["beats"], // a day template's copy and seconds on screen (Christmas, New Year's, …)
   footer: ["footer"],
 });

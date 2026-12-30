@@ -44,10 +44,14 @@
   <div class="pf-err" id="stErr" role="alert" hidden></div>
   <div id="stPage"><section class="perf" id="stOwn" aria-labelledby="pageTitle"></section></div>
   <section class="card sc" id="stSettings" aria-labelledby="pageTitle" hidden>
-    <div class="f st-type"><div class="f-h"><label for="stType">Business type</label><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Business type" aria-describedby="stTypeTip">info</span><span class="infotip" id="stTypeTip" role="tooltip" data-say>Decides which services this pharmacy can add, and the HQ default for the sections it has not changed. What it changed itself is kept.</span></span></div><select id="stType"></select></div>
+    <div class="f st-type"><div class="f-h"><label for="stType">Business type</label><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Business type" aria-describedby="stTypeTip">info</span><span class="infotip" id="stTypeTip" role="tooltip" >Sets which services you can pick for Good morning and Good afternoon.</span></span></div><select id="stType"></select></div>
+    <div class="inh-alert st-note" role="note" id="stNote"><span class="ms" aria-hidden="true">info</span><span><b>The details below only change the previews here</b><br>Your screens use the details held in Personalisation Hub, including your opening hours. If something on a screen is wrong, contact your administrator.</span></div>
     <div id="stDetailsForm"></div>
   </section>
 </div>
+
+<!-- The local promo editor (js/promo-editor.js), a page of its own with its own bar: a location's, and head office's at a location. -->
+<section id="promoEd" class="pe" aria-label="Local promo" hidden></section>
 
 <section id="gate" class="gate">
   <div class="card gate-card">
@@ -161,7 +165,7 @@
       </div>
     </div>
     <div class="card" id="detailsCard" style="margin-top:16px">
-      <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Optional: they show in the previews here. On this pharmacy's screens they come from Personalisation Hub automatically, except its colours, and its logo when Personalisation Hub has none. Download MP4 needs all of them. This pharmacy can fill them in too, in its own Settings: you both change the same details.">info</span></div>
+      <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Optional. This pharmacy's screens take its name, suburb, phone, logo and opening hours from Personalisation Hub first. The name and logo here show on them when Personalisation Hub has none, and the colours always do. Download MP4 needs all of them. What this pharmacy fills in itself, in its own Settings, only changes the previews on its own page.">info</span></div>
       <div class="grid2">
         <label class="f"><span>Store code *</span><input id="sCode" placeholder="e.g. VIC-MP-006" autocapitalize="characters"></label>
         <label class="f"><span>Business type <span class="ms help" title="Decides which master template and which services this location gets. Its own content is kept when it changes.">info</span></span><select id="sType"></select></label>

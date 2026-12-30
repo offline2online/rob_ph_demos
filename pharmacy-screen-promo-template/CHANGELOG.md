@@ -10,6 +10,15 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **One simple editor for local promos (REQUIREMENTS.md item 59).** New local promo opens it at once, in the store's colours with its
+  logo, in place of the layout picker and its forms. The preview is the screen's own engine; press or drag anything on it, or use the
+  controls: text, logo, foreground image, background, each with its position, size and animation; undo, redo, by touch or keyboard
+  (`admin/js/promo-editor.js`, `promo-design.js`). Promos in the four older layouts keep playing and keep their form; the API lists
+  those layouts with `offered: false`. No new setting, dependency, permission or migration; same on Firebase and AWS.
+- **The free design of a local promo (REQUIREMENTS.md item 58).** A background (one or two colours, still or moving, or an image), up
+  to six lines of text, the logo and a foreground image, each with its own place, order, animation and speed. Drawn by the screen
+  (`js/free-design.js`), checked by the config API: new layout `free` ([docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "The free
+  design"). No new setting, dependency, permission or migration; same on Firebase and AWS.
 - **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a portrait preview, its code
   and **Copy URL** for its campaign URL, the playback duration to enter beside it. A card opens its master in the editor.
   **New template** starts from a copy of any template or from a layout, under a code of its own, and works for every location
@@ -64,6 +73,18 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **A local promo plays for 8 seconds, not 10**, saved ones included; a Sales promo keeps its two scenes in 10. The Local promo card's
+  playback duration is 9 seconds. A campaign already set to 11 keeps working (the promo stays on the screen); set it to 9 to match.
+- **What a location fills in under Settings only changes its previews (REQUIREMENTS.md item 56).** Its name, suburb, phone, colours
+  and logo are stored apart from head office's (`preview` on the record), drawn only on its own page, and never published. The page
+  says so and names the administrator as the one to contact. On screens, head office's colours always show; its suburb and phone are for previews and Download MP4; its name and logo show only where Personalisation Hub
+  has nothing. **Existing data**: no migration; values stored before stay head office's, so no screen changes colour or logo.
+  `PUT …/details` and `PUT` / `DELETE …/logo` take `?for=previews`; a store user always saves its own.
+- **Address, State and Opening hours are no longer details**, for either side. One that is sent is ignored without an error; stored
+  ones stay unread. Previews always show the sample opening hours. Closed has no "Show address under phone", and `${State}` is no
+  longer offered as a token (copy that has it still works).
+- **Download MP4 is refused for a design that shows opening hours** (409 `hours-from-ph`): Closed, and Morning, Afternoon and other
+  scenes while the Open today bar shows. It needs only the remaining details.
 - **One local promo is active at a time, and a location lands on every promo it has (REQUIREMENTS.md item 55).** Replaces priorities,
   the order, Move up and Move down, **Plays first** and the Morning and Afternoon only page described below. Display Promotions
   has **Local promos** (New local promo, a dashed card, then the location's own, newest first), **Default promos** (Good morning,

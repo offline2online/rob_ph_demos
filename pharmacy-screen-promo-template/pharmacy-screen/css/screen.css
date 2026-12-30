@@ -226,7 +226,7 @@
    media (css/occasion-media.css). The screen element only frames it; its beats keep playing under reduced motion
    (the designs stop their decorations themselves), so the rule below leaves them alone. */
 .screen.occasion{background:#000}
-@media (prefers-reduced-motion:reduce){.screen:not(.occasion) *{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){.screen:not(.occasion):not(.asked) *{animation:none!important;transition:none!important}}
 
 /* messages in place of a screen: invalid URL, not set up, data could not load */
 .screen.msg{background:#1d2125;color:#fff;display:grid;place-items:center}
@@ -287,3 +287,35 @@
 .enter [data-fx=slide]{animation:owSlide var(--dur) var(--at) cubic-bezier(.2,.7,.2,1) backwards}
 .enter [data-fx=pop]{animation:owPop var(--dur) var(--at) ease-out backwards}
 .enter [data-fx=typewriter]>span{animation:owType 1ms backwards}
+/* the free design (js/free-design.js, which gives every element its box in pixels and its time): transform and opacity
+   only, so an Android WebView can leave the movement to its compositor. No container units and no separate translate or
+   scale property: WebViews before Chromium 104 have neither. */
+.fr,.fr-bg,.fr-bg>i{position:absolute;inset:0}
+.fr,.fr-bg{overflow:hidden}
+.fr{text-rendering:geometricPrecision}
+.fr-el,.fr-bg>img{position:absolute;max-width:none}
+.fr-el>.fr-im{display:block;width:100%;height:100%}
+.fr-text{text-align:center}.fr-text.left{text-align:left}.fr-text.right{text-align:right}
+.fr-line{white-space:pre}
+.fr-row{display:inline-block;vertical-align:top;white-space:pre;text-align:left}
+.fr-win{display:inline-block;vertical-align:top;overflow:hidden;padding:.25em .1em;margin:-.25em -.1em}
+.fr-logo{display:flex;justify-content:center}.fr-logo.left{justify-content:flex-start}.fr-logo.right{justify-content:flex-end}
+.fr-in{flex:none}
+.fr-in>img{display:block;width:auto;object-fit:contain}
+.fr-panel{border-radius:22px}
+.fr-mark{display:grid;place-items:center;border:5px dashed;border-radius:22px;font-size:43px;font-weight:600;opacity:.6}
+.fr-bg>.fr-drift{inset:-60%;animation:frDrift 9s ease-in-out infinite alternate}
+.fr-blend{animation:fIn 5s ease-in-out infinite alternate}
+.fr-bg>.fr-g1,.fr-bg>.fr-g2{inset:auto;width:1404px;height:1404px;animation:frGlow 10s ease-in-out infinite alternate}
+.fr-bg>.fr-g1{left:-486px;top:-378px}
+.fr-bg>.fr-g2{right:-540px;bottom:-432px;animation-duration:12s;animation-direction:alternate-reverse}
+@keyframes frDrift{from{transform:translate(-22%,-16%)}to{transform:translate(22%,16%)}}
+@keyframes frGlow{from{transform:none}to{transform:translate(432px,378px) scale(1.25)}}
+.enter [data-free=fade]{animation:fIn var(--dur) var(--at) ease-out backwards}
+.enter [data-free=slide]{animation:frSlide var(--dur) var(--at) cubic-bezier(.2,.7,.2,1) backwards}
+.enter [data-free=pop]{animation:frPop var(--dur) var(--at) cubic-bezier(.3,1.5,.5,1) backwards}
+@keyframes frSlide{from{opacity:0;transform:translateY(130px)}to{opacity:1;transform:none}}
+@keyframes frPop{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+.enter .fr-win{animation:var(--a) var(--dur) var(--at) step-end backwards}
+.enter .fr-win>.fr-row{animation:var(--b) var(--dur) var(--at) step-end backwards}
+.fr-off *{animation:none!important}

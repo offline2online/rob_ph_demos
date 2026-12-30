@@ -46,8 +46,10 @@ function draw(im, scale, type, quality) {
   return new Promise((resolve) => c.toBlob(resolve, type, quality));
 }
 
-/** The blob to send for `file`: the file itself when it is small enough, else a smaller copy. Rejects with a message. */
-export async function prepareImage(file) {
+/** The blob to send for `file`: the file itself when it is small enough, else a smaller copy. Rejects with a message.
+ *  clear: what is transparent in it stays so whatever its size (a free design's image and logo), so it is never sent as a
+ *  JPEG; a browser that can't write WebP sends a PNG. */
+export async function prepareImage(file, { clear = false } = {}) {
   const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const problem = fileProblem(file.size, head);
   if (problem) throw new Error(problem);
@@ -55,9 +57,11 @@ export async function prepareImage(file) {
   try {
     const side = Math.max(im.naturalWidth, im.naturalHeight);
     if (file.size <= SEND_BYTES && side <= MAX_SIDE) return file;
-    const keepsClear = sniffImage(head) !== 'image/jpeg';
+    const hasClear = sniffImage(head) !== 'image/jpeg';
+    const jpeg = [['image/jpeg', 0.9], ['image/jpeg', 0.8]], webp = [['image/webp', 0.9]];
+    const types = !hasClear ? jpeg : clear ? [...webp, ['image/webp', 0.75], ['image/png']] : [...webp, ...jpeg];
     for (let scale = Math.min(1, MAX_SIDE / side); scale > 0.05; scale *= 0.75) {
-      for (const [type, quality] of [...(keepsClear ? [['image/webp', 0.9]] : []), ['image/jpeg', 0.9], ['image/jpeg', 0.8]]) {
+      for (const [type, quality] of types) {
         const blob = await draw(im, scale, type, quality);
         if (blob && blob.size && blob.size <= SEND_BYTES && blob.type === type) return blob;
       }

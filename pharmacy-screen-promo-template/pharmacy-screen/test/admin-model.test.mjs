@@ -109,9 +109,9 @@ test('editsSince finds the edits made while a new pharmacy was being created', (
   const sent = M.clone(draft);
   assert.deepEqual(M.editsSince(sent, draft), { details: false, fields: [], content: [] });
   draft.name = 'Renamed';
-  draft.details = { suburb: 'Brighton', hours: { mon: { open: '09:00', close: '17:00' } } };
+  draft.details = { suburb: 'Brighton', phone: '03 9000 0006' };
   draft.content['p-m'].introTitle = 'Changed line 1';
-  assert.deepEqual(M.editsSince(sent, draft), { details: false, fields: ['name', 'suburb', 'hours'], content: ['p-m'] });
+  assert.deepEqual(M.editsSince(sent, draft), { details: false, fields: ['name', 'suburb', 'phone'], content: ['p-m'] });
   assert.equal(M.editsSince(sent, { ...draft, storeCode: 'NEW-2' }).details, true);
   // the posted copy is independent of the draft
   assert.equal(sent.content['p-m'].introTitle === 'Changed line 1', false);
@@ -233,7 +233,7 @@ test('tokens set by hand: every token the pharmacy uses, master template include
 
 test('timings: every scene of every template has its own seconds, the Closed headlines and occasion beats included', () => {
   // Opening hours (Closed): each headline's own seconds, blank ones at the defaults (2.7 + 2.7 + 2.6).
-  const hours = { headlines: ['A', 'B', 'C'], showAddress: false };
+  const hours = { headlines: ['A', 'B', 'C'] };
   assert.deepEqual(M.headlineSeconds(hours), [2.7, 2.7, 2.6]);
   assert.equal(M.loopSeconds(hours, 'hours'), 8);
   hours.headlineDurs = [5, null, 90];
@@ -306,8 +306,10 @@ test('a preview shows a detail that is filled in, and the token as written for o
   // One at a time: the rest stay tokens. A value set by hand in Settings → Tokens counts as filled in, and wins.
   const one = of({ ...bare, details: { suburb: 'Aspendale' }, tokens: { Phone: '1300 000 000', Custom: 'hi' } });
   assert.deepEqual([one.name, one.suburb, one.phone, one.state, one.tokens.Custom], ['${StoreName}', 'Aspendale', '1300 000 000', '${State}', 'hi']);
-  const hours = of({ ...bare, details: { hours: { sun: { open: '10:00', close: '16:00' } } } });
-  assert.deepEqual(hours.sessions.map((x) => x.day), ['sun'], 'its own hours, and none of the sample ones');
+  // What is still stored of the address, state and opening hours shows nowhere.
+  const old = of({ ...bare, details: { address: '12 Bay Street', state: 'Queensland', hours: { sun: { open: '10:00', close: '16:00' } } } });
+  assert.deepEqual([old.sessions, old.state, old.tz], [one.sessions, '${State}', one.tz]);
+  assert.ok(!JSON.stringify(old).includes('Bay Street'));
 });
 
 test('the editor goes by the store\'s date', () => {
@@ -322,59 +324,89 @@ test('the editor goes by the store\'s date', () => {
   assert.equal(M.loopSeconds({ beats: [{}, {}, {}] }, undefined, 'easter'), 12);
 });
 
-// ── a location's details, and what a preview draws from them (js/details.js, REQUIREMENTS.md items 53 and 54) ──
+// ── a location's details, and what a preview draws from them (js/details.js, REQUIREMENTS.md items 53, 54 and 56) ──
 
 import { createRequire } from 'node:module';
 import * as D from '../admin/js/details.js';
-import { tzOf } from '../js/hours.js';
-const server = createRequire(import.meta.url)('../config-api/src/details.js');
+const require = createRequire(import.meta.url);
+const server = require('../config-api/src/details.js');
 const FULL = {
   storeCode: 'VIC-MP-006', name: 'Brighton Pharmacy', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: { url: 'https://media.example/logo.png' },
-  details: { address: '12 Bay Street', suburb: 'Brighton', state: 'Western Australia', phone: '03 9000 0006', hours: { mon: { open: '08:30', close: '19:00' }, sat: { open: '20:00', close: '02:00' } } },
+  details: { suburb: 'Brighton', phone: '03 9000 0006' },
 };
 
 test('the fields: the browser and the config API have the same list, the same gaps and the same store data', () => {
   assert.deepEqual(D.FIELDS, server.FIELDS.map((f) => ({ ...f })));
-  assert.deepEqual(D.STATES, createRequire(import.meta.url)('../config-api/src/validate.js').STATES);
   const bare = { storeCode: 'X-1', name: '', colours: {}, logo: null };
-  for (const ph of [FULL, bare, { ...FULL, logo: null }, { ...FULL, details: { ...FULL.details, hours: {} } }, { ...FULL, details: undefined }]) {
+  for (const ph of [FULL, bare, { ...FULL, logo: null }, { ...FULL, details: { ...FULL.details, state: 'Victoria', address: 'x', hours: { mon: { open: '08:30', close: '19:00' } } } }, { ...FULL, details: undefined }]) {
     const gaps = D.missingFields(ph);
     assert.deepEqual(gaps.map((f) => f.id), server.missingFields(ph).map((f) => f.id));
     assert.equal(D.listOf(gaps), server.listOf(gaps));
     assert.deepEqual(D.campaignOf(ph), server.campaignOf(ph));
+    assert.deepEqual(server.campaignOf(ph).store_info.opening_hours, [], 'a video has no hours to show');
   }
   assert.deepEqual(D.missingFields(FULL), []);
   assert.equal(D.missingFields(bare).length, D.FIELDS.length);
   assert.deepEqual(D.missingFields({ isMaster: true }), [], 'a master template is no location');
-  assert.equal(D.listOf(D.missingFields({ ...FULL, logo: null, details: { ...FULL.details, suburb: ' ', phone: '' } })), 'suburb, phone and logo');
+  assert.equal(D.listOf(D.missingFields({ ...FULL, logo: null, details: { suburb: ' ', phone: '' } })), 'suburb, phone and logo');
 });
 
-test('a location\'s preview draws its own fields: every data token filled, its hours in its state\'s time', () => {
+test('a preview draws the details that are filled in, and always the sample opening hours', () => {
   const s = M.previewStore(FULL, { promotions, templates, label: 'Pharmacy' }).store;
-  assert.deepEqual(s.asWritten, []);
-  assert.deepEqual([s.name, s.suburb, s.state, s.phone, s.address, s.storeCode], ['Brighton Pharmacy', 'Brighton', 'Western Australia', '03 9000 0006', '12 Bay Street', 'VIC-MP-006']);
+  assert.deepEqual(s.asWritten, ['State']);
+  assert.deepEqual([s.name, s.suburb, s.phone, s.storeCode], ['Brighton Pharmacy', 'Brighton', '03 9000 0006', 'VIC-MP-006']);
   assert.deepEqual([s.brand, s.logo], [{ p: '#0f1050', a: '#5ee6b0' }, 'https://media.example/logo.png']);
-  assert.deepEqual(s.sessions.map((x) => [x.day, x.open, x.close, x.end - x.start]), [['mon', '08:30', '19:00', 630], ['sat', '20:00', '02:00', 360]]);
-  const now = new Date('2026-12-28T04:00:00Z');
-  const hour = (tz) => new Intl.DateTimeFormat('en-AU', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(now);
-  for (const [state, tz] of Object.entries({ 'Australian Capital Territory': 'Australia/Sydney', 'New South Wales': 'Australia/Sydney', 'Northern Territory': 'Australia/Darwin', Queensland: 'Australia/Brisbane', 'South Australia': 'Australia/Adelaide', Tasmania: 'Australia/Hobart', Victoria: 'Australia/Melbourne', 'Western Australia': 'Australia/Perth' })) {
-    assert.equal(hour(tzOf(state)), hour(tz), state);
-  }
+  assert.deepEqual(s.sessions.map((x) => [x.day, x.open, x.close]), [...['mon', 'tue', 'wed', 'thu', 'fri'].map((d) => [d, '09:00', '17:30']), ['sat', '09:00', '13:00']]);
+  assert.match(M.PREVIEW_TIP, /sample opening hours.*words such as \$\{Suburb\} are filled in automatically/);
 });
 
-test('who saved a field last and when; the pill says whose opening hours show', () => {
+test('on the location\'s own page its own details go over head office\'s; without one, head office\'s shows', () => {
+  const of = (ph) => M.previewStore(D.withOwnDetails(ph), { promotions, templates, label: 'Pharmacy' }).store;
+  const hq = { ...FULL, tokens: { Phone: '1300 000 000', Website: 'example.com' } };
+  assert.deepEqual([of(hq).suburb, of(hq).phone, of(hq).brand], ['Brighton', '1300 000 000', { p: '#0f1050', a: '#5ee6b0' }], 'none of its own');
+  const ph = { ...hq, preview: { name: 'Bay Pharmacy', colours: { primary: '#aa0000' }, logo: { url: 'https://media.example/own.png' }, details: { phone: '03 1' } } };
+  const was = JSON.stringify(ph), s = of(ph);
+  assert.deepEqual([s.name, s.suburb, s.phone, s.brand, s.logo, s.tokens.Website], ['Bay Pharmacy', 'Brighton', '03 1', { p: '#aa0000', a: '#5ee6b0' }, 'https://media.example/own.png', 'example.com'], 'its phone also over the one head office set by hand');
+  assert.equal(JSON.stringify(ph), was, 'the record is not changed');
+  assert.equal(M.previewStore(ph, { promotions, templates, label: '' }).store.name, 'Brighton Pharmacy', 'head office\'s previews never show them');
+  assert.equal(of({ ...hq, details: {}, preview: { name: 'Bay Pharmacy' } }).suburb, '${Suburb}', 'none on either side');
+});
+
+test('who saved a field last and when', () => {
   const now = new Date('2026-12-28T18:30:00'), at = new Date('2026-12-28T18:20:00').toISOString();
   const ph = { ...FULL, saved: { suburb: { at, by: 'store' }, phone: { at: new Date('2026-11-02T09:05:00').toISOString(), by: 'hq' }, name: { at: new Date('2025-11-02T09:05:00').toISOString(), by: 'hq' } } };
   assert.equal(D.savedText(ph, 'suburb', 'practice', now), 'This practice · 6:20 pm');
   assert.equal(D.savedText(ph, 'phone', 'pharmacy', now), 'Head office · 2 Nov, 9:05 am');
   assert.equal(D.savedText(ph, 'name', 'pharmacy', now), 'Head office · 2 Nov 2025, 9:05 am');
-  assert.equal(D.savedText(ph, 'state', 'pharmacy', now), '', 'saved before this was recorded');
-  assert.equal(M.previewDataLabel(FULL).label, 'Own opening hours');
-  for (const none of [{ isMaster: true }, { ...FULL, details: { suburb: 'Brighton' } }, { ...FULL, details: undefined }]) assert.equal(M.previewDataLabel(none).label, 'Sample opening hours');
-  // Closed on a location's own page: the sample hours, whatever it has.
-  assert.equal(M.previewDataLabel(FULL, true).label, 'Sample opening hours');
-  assert.notDeepEqual(M.previewStore(FULL, { promotions, templates, label: '', sampleHours: true }).store.sessions, M.previewStore(FULL, { promotions, templates, label: '' }).store.sessions);
-  for (const x of [FULL, { isMaster: true }]) assert.match(M.previewDataLabel(x).tip, /words such as \$\{Suburb\} are filled in automatically/);
+  assert.equal(D.savedText(ph, 'accent', 'pharmacy', now), '', 'saved before this was recorded');
+  // In the location's own settings: when it saved its own, else whose shows.
+  const own = { ...ph, preview: { details: { phone: '03 1' }, saved: { phone: { at, by: 'store' }, suburb: { at, by: 'store' } } } };
+  assert.equal(D.ownSavedText(own, 'phone', 'pharmacy', now), 'This pharmacy · 6:20 pm');
+  assert.equal(D.ownSavedText(own, 'suburb', 'pharmacy', now), 'From head office', 'cleared again');
+  assert.equal(D.ownSavedText({ ...own, details: {} }, 'suburb', 'pharmacy', now), '');
+});
+
+test('which designs show opening hours, and so have no video: the browser and the config API agree', () => {
+  const { showsHours } = require('../config-api/src/video/jobs.js');
+  const kinds = { scenes: 'promotion-scenes', hours: 'opening-hours', occasion: 'occasion', sale: 'sale' };
+  const slots = R.defaultContent('scenes').slots;
+  const cases = [
+    ['hours', '', {}, true], ['hours', '<p>${Headline}</p>', {}, false], ['hours', '<p>${HoursCard}</p>', {}, true],
+    ['scenes', '', { slots }, true], ['scenes', '', { slots, footer: { show: false } }, false], ['scenes', '', { slots, footer: { open: 'Come in' } }, true],
+    ['scenes', '<p>${Headline}</p>', { slots }, false], ['scenes', '<p>${OpenToday}</p>', { slots, footer: { show: false } }, true], ['scenes', '<p>${Footer}</p>', { slots }, true],
+    ['occasion', '', { beats: [{ text: 'Until ${CloseTime}' }] }, false], ['sale', '', { sale: {} }, false],
+  ];
+  for (const [base, html, content, want] of cases) {
+    assert.equal(M.showsHours({ base, content, template: { html } }), want, `${base} ${html} ${JSON.stringify(content.footer)}`);
+    assert.equal(showsHours({ template: { kind: kinds[base], html }, content }), want, `server: ${base} ${html}`);
+  }
+  for (const [text, want] of [['Open until ${CloseTime}', true], ['From ${OpenTime}', true], ['At ${StoreName}', false], ['', false]]) {
+    const design = { layout: 'image-headline', text: { headline: { text } } };
+    assert.equal(M.showsHours({ base: 'own', content: design }), want, text);
+    assert.equal(showsHours({ design }), want, text);
+    const free = { layout: 'free', lines: [{ id: 'a', text: 'Hi' }, { id: 'b', text }] };
+    assert.deepEqual([M.showsHours({ base: 'own', content: free }), showsHours({ design: free })], [want, want], `free: ${text}`);
+  }
 });
 
 // ── stored SKU, RRP and category (REQUIREMENTS.md item 42) ──────────────

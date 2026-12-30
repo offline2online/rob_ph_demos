@@ -98,10 +98,10 @@ test('${StoreName} is the Location API store name for the device; the pharmacy n
   assert.equal(applyStoreName('from the whole ${StoreName} team', storeModel(campaign('Beaumaris Pharmacy'), cfg('Template Name')).name), 'from the whole Beaumaris Pharmacy team');
 });
 
-test('"+ Add token" lists the ticketed tokens; ${State} and ${StoreCode} come from the store unless set by hand', async () => {
+test('"+ Add token" lists the ticketed tokens, without ${State}; ${State} and ${StoreCode} come from the store unless set by hand', async () => {
   const { ADD_TOKENS, isSettableToken, TEMPLATE_TOKENS } = await import('../js/tokens.js');
-  assert.deepEqual(ADD_TOKENS.map((t) => t.label), ['Store name', 'Suburb', 'Store code', 'State', 'Phone number']);
-  assert.deepEqual(ADD_TOKENS.map((t) => t.name), ['StoreName', 'Suburb', 'StoreCode', 'State', 'Phone']);
+  assert.deepEqual(ADD_TOKENS.map((t) => t.label), ['Store name', 'Suburb', 'Store code', 'Phone number']);
+  assert.deepEqual(ADD_TOKENS.map((t) => t.name), ['StoreName', 'Suburb', 'StoreCode', 'Phone']);
   // Languages spoken and Localised copy are not offered, but a value set for them in Settings → Tokens still fills copy
   assert.ok(!ADD_TOKENS.some((t) => /Languages|Localised/.test(t.label) || ['LanguagesSpoken', 'LocalisedCopy'].includes(t.name)), 'no Languages spoken / Localised copy');
   for (const t of ['LanguagesSpoken', 'LocalisedCopy']) assert.ok(isSettableToken(t), `${t} can still be set by hand`);
@@ -110,7 +110,9 @@ test('"+ Add token" lists the ticketed tokens; ${State} and ${StoreCode} come fr
   assert.deepEqual(ADD_TOKENS.filter((t) => t.source).map((t) => t.name), ['StoreName']);
   // every one but the pharmacy name can be given a value in Settings → Tokens
   for (const t of ADD_TOKENS) assert.equal(isSettableToken(t.name), t.name !== 'StoreName', t.name);
-  for (const k of Object.keys(TEMPLATE_TOKENS)) for (const t of ['State', 'StoreCode']) assert.ok(TEMPLATE_TOKENS[k].includes(t), `${k} offers ${t}`);
+  for (const k of Object.keys(TEMPLATE_TOKENS)) assert.ok(TEMPLATE_TOKENS[k].includes('StoreCode') && !TEMPLATE_TOKENS[k].includes('State'), k);
+  // Copy that has ${State} already still gets it, and it can still be set by hand.
+  assert.ok(isSettableToken('State'));
   const { storeModel } = await import('../js/render.js');
   const campaign = { data: { store_location: { store_code: 'VIC-MP-001' }, store_info: { address_info: { suburb: 'Beaumaris', state: ' Victoria ' } } } };
   const cfg = (tokens) => ({ pharmacies: [{ storeCode: 'VIC-MP-001', name: 'Beaumaris Pharmacy', content: {}, tokens }] });

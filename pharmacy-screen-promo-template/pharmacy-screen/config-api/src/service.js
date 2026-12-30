@@ -34,7 +34,7 @@ const { DEFAULT_TYPE, typeIdOf, typeOf, masterFor, withTypeMasters } = require("
 const { buildScreenConfig } = require("./publish");
 const { MEDIA_PREFIX } = require("./adapters/blobs");
 const { serviceSkuFromLabel } = require("./sku");
-const { applyFields, stampSaved } = require("./details");
+const { applyFields, applyOwnFields, tidy, stampSaved, withoutRetired } = require("./details");
 const { COLLECTION: OWN_TEMPLATES, mediaPathsOf } = require("./own-templates");
 
 const notFound = (what, id) => new ApiError(404, "not-found", `${what} ${id} does not exist`);
@@ -85,7 +85,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   // promotion's content instead) and without its bookkeeping fields.
   function auditView(rec) {
     if (!rec) return null;
-    const out = stripMeta(rec);
+    const out = withoutRetired(stripMeta(rec));
     if (out.content && typeof out.content === "object") {
       out.content = Object.fromEntries(
         Object.entries(out.content).map(([k, v]) => [k, "sha256:" + crypto.createHash("sha256").update(JSON.stringify(v)).digest("hex").slice(0, 16)])
@@ -107,6 +107,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   function mediaPaths(rec) {
     const out = [];
     if (rec && rec.logo && rec.logo.path) out.push(rec.logo.path);
+    if (rec && rec.preview && rec.preview.logo) out.push(rec.preview.logo.path);
     if (rec && rec.backgrounds) for (const o of ORIENTATIONS) if (rec.backgrounds[o] && rec.backgrounds[o].path) out.push(rec.backgrounds[o].path);
     return out;
   }
@@ -198,6 +199,8 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   }
 
   const withId = (id, rec) => ({ id, ...rec });
+  /** A location as it is answered (src/details.js withoutRetired). */
+  const view = (id, rec) => withId(id, withoutRetired(rec));
 
   function assertStoreCodeFree(cfg, storeCode, exceptId) {
     for (const p of cfg.pharmacies.values()) {
@@ -226,16 +229,17 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
   // Personalisation Hub Retail Admin session) sees and edits only the
   // pharmacies with one of those codes, and changes only its business type
   // (item 45) and their own version of head office's templates: its content, but
-  // no scene's seconds, and which of its sections are detached from the master. (Its own details:
-  // setPharmacyDetails and the logo. Their local promos: src/own-templates.js.)
+  // no scene's seconds, and which of its sections are detached from the master. (Its own details, for the previews on
+  // its page only: setPharmacyDetails and the logo. Their local promos: src/own-templates.js.)
   // No actor (the seed, internal calls) and admins are not narrowed.
   const narrowed = (actor) => !!actor && actor.admin !== true;
   function assertOwnPharmacy(actor, rec) {
     if (!narrowed(actor)) return;
     if (!rec || !(actor.stores || []).includes(rec.storeCode)) throw new ApiError(403, "forbidden", "This pharmacy is not one of yours");
   }
-  /** Who a field was saved by, as the settings show it: head office, or the location itself. */
-  const sideOf = (actor) => (narrowed(actor) ? "store" : "hq");
+  // Whose details a save changes (src/details.js): the location's own, always for a store user and for anyone who saves on
+  // the location's page (`previews`), else head office's.
+  const savesOwn = (actor, { previews } = {}) => narrowed(actor) || previews === true;
   const STORE_USER_FIELDS = new Set(["detached", "businessType"]);
   // The sections a store user asks to manage, of any template there is. What is stored for one that has gone stays.
   function storeDetached(cfg, stored, asked) {
@@ -250,7 +254,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     const all = await store.list("pharmacies");
     const rows = narrowed(actor) ? all.filter((r) => (actor.stores || []).includes(r.storeCode)) : all;
     return rows
-      .map(({ content, ...rest }) => ({ ...rest, promotionsWithContent: Object.keys(content || {}).sort() }))
+      .map(({ content, ...rest }) => ({ ...withoutRetired(rest), promotionsWithContent: Object.keys(content || {}).sort() }))
       .sort((a, b) => a.storeCode.localeCompare(b.storeCode));
   }
 
@@ -260,7 +264,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     // one that does not exist, so ids cannot be probed.
     if (narrowed(actor)) assertOwnPharmacy(actor, rec);
     if (!rec) throw notFound("Pharmacy", id);
-    return withId(id, rec);
+    return view(id, rec);
   }
 
   // `opts.id` lets the seed (../seed/) create records under fixed ids so a
@@ -338,12 +342,12 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       const typeId = typeIdOf(data);
       assertServicesOfType(cfg, typeId, Object.values(data.content), mastersOf(cfg, typeId));
       const id = newRecordId(cfg, "pharmacies", opts);
-      const rec = stamp(stampSaved(null, data, sideOf(actor), cfg.at), actor, cfg.at);
+      const rec = stamp(stampSaved(null, data, "hq", cfg.at), actor, cfg.at);
       return {
         set: [["pharmacies", id, rec]],
         republish: [id],
         audit: { action: "create", entity: "pharmacy", entityId: id, before: null, after: rec },
-        result: withId(id, rec),
+        result: view(id, rec),
       };
     }, { services: hasServices(Object.values((body && body.content) || {})) });
   }
@@ -373,36 +377,52 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         }
         data = keepOwnContent(cfg, stored, data);
       }
-      const rec = stamp(stampSaved(stored, data, sideOf(actor), cfg.at), actor, cfg.at, stored);
+      const rec = stamp(stampSaved(stored, data, "hq", cfg.at), actor, cfg.at, stored);
       return {
         set: [["pharmacies", id, rec]],
         republish: [id],
         unpublish: stored.storeCode !== data.storeCode ? [stored.storeCode] : [],
         audit: { action: "update", entity: "pharmacy", entityId: id, before: stored, after: rec },
-        result: withId(id, rec),
+        result: view(id, rec),
       };
     }, { services: Boolean(body && (body.businessType !== undefined || hasServices(Object.values(body.content || {})))) });
   }
 
-  // Its details, for its previews (src/details.js), from head office or the location itself: only the ones sent change,
-  // and the last save of each wins, so there is no version check. Screens are sent a new config only for what they are
-  // published (the name and colours).
-  async function setPharmacyDetails(actor, id, body) {
+  // A location's details (src/details.js): head office's, or the location's own (savesOwn). Only the ones sent change, and
+  // the last save of each wins, so there is no version check. Screens are sent a new config only when what they are
+  // published changes: head office's name or colours, never the location's own.
+  async function setPharmacyDetails(actor, id, body, opts) {
+    const mine = savesOwn(actor, opts);
     return write(actor, (cfg) => {
       const stored = cfg.pharmacies.get(id);
       assertOwnPharmacy(actor, stored);
       if (!stored) throw notFound("Pharmacy", id);
       const was = stripMeta(stored);
+      if (mine) {
+        const preview = applyOwnFields(stored.preview, body);
+        return isDeepStrictEqual(preview, stored.preview || {}) ? { result: view(id, stored) } : ownDetails(cfg, actor, id, stored, preview);
+      }
       const data = normalisePharmacy({}, { ...was, ...applyFields(stored, body) });
-      if (["name", "colours", "details"].every((k) => isDeepStrictEqual(data[k], stored[k]))) return { result: withId(id, stored) };
-      const rec = stamp(stampSaved(stored, data, sideOf(actor), cfg.at), actor, cfg.at, stored);
+      if (["name", "colours"].every((k) => isDeepStrictEqual(data[k], stored[k])) && isDeepStrictEqual(data.details || {}, stored.details || {})) return { result: view(id, stored) };
+      const rec = stamp(stampSaved(stored, data, "hq", cfg.at), actor, cfg.at, stored);
       return {
         set: [["pharmacies", id, rec]],
         republish: data.name !== stored.name || !isDeepStrictEqual(data.colours, stored.colours) ? [id] : [],
         audit: { action: "update", entity: "pharmacy", entityId: id, before: stored, after: rec },
-        result: withId(id, rec),
+        result: view(id, rec),
       };
     });
+  }
+
+  // The write that stores a location's own details as `preview`. Nothing is published.
+  function ownDetails(cfg, actor, id, stored, preview, audit = { action: "update" }) {
+    const rec = stamp({ ...stripMeta(stored), preview: stampSaved(stored.preview, preview, "store", cfg.at) }, actor, cfg.at, stored);
+    return {
+      set: [["pharmacies", id, rec]],
+      dropMedia: stored.preview && stored.preview.logo ? [stored.preview.logo.path] : [],
+      audit: { entity: "pharmacy", entityId: id, before: stored, after: rec, ...audit },
+      result: view(id, rec),
+    };
   }
 
   // One promotion's content for one pharmacy, so two admins editing
@@ -426,7 +446,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
         set: [["pharmacies", id, rec]],
         republish: [id],
         audit: { action: "update", entity: "pharmacy", entityId: id, before: stored, after: rec, extra: { promotionId } },
-        result: withId(id, rec),
+        result: view(id, rec),
       };
     }, { services: hasServices([body]) });
   }
@@ -446,7 +466,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
       if (!promotion) throw notFound("Promotion", promotionId);
       const states = stored.promotionStates || {};
       const was = states[promotionId] ? states[promotionId].active : promotion.startsInactive !== true;
-      if (was === active) return { result: withId(id, stored) };
+      if (was === active) return { result: view(id, stored) };
       const next = { ...states, [promotionId]: { active, since: cfg.at, by: actor.uid } };
       const data = normalisePharmacy({}, { ...stripMeta(stored), promotionStates: next });
       const rec = stamp(data, actor, cfg.at, stored);
@@ -460,7 +480,7 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
           after: rec,
           extra: { promotionId, promotionState: { before: was ? "active" : "inactive", after: active ? "active" : "inactive" } },
         },
-        result: withId(id, rec),
+        result: view(id, rec),
       };
     });
   }
@@ -820,39 +840,46 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     }
   }
 
-  async function setLogo(actor, id, contentType, buffer) {
-    const img = checkImage("logo", contentType, buffer);
+  // The logo, as the other details: head office's, or the location's own (savesOwn), which is a file of its own.
+  async function setLogo(actor, id, contentType, buffer, opts) {
+    const img = checkImage("logo", contentType, buffer), mine = savesOwn(actor, opts);
     await getPharmacy(id, actor);
-    const path = `${MEDIA_PREFIX}logos/${id}/${img.hash}.${img.ext}`;
+    const path = `${MEDIA_PREFIX}logos/${id}/${mine ? "preview-" : ""}${img.hash}.${img.ext}`;
     return withUpload(path, buffer, img.type, (media) =>
       write(actor, (cfg) => {
         const stored = cfg.pharmacies.get(id);
         assertOwnPharmacy(actor, stored);
         if (!stored) throw notFound("Pharmacy", id);
-        const rec = stamp(stampSaved(stored, { ...stripMeta(stored), logo: media }, sideOf(actor), cfg.at), actor, cfg.at, stored);
+        if (mine) return ownDetails(cfg, actor, id, stored, { ...stored.preview, logo: media }, { action: "upload", extra: { media: "preview.logo" } });
+        const rec = stamp(stampSaved(stored, { ...stripMeta(stored), logo: media }, "hq", cfg.at), actor, cfg.at, stored);
         return {
           set: [["pharmacies", id, rec]],
           republish: [id],
           dropMedia: stored.logo && stored.logo.path !== path ? [stored.logo.path] : [],
           audit: { action: "upload", entity: "pharmacy", entityId: id, before: stored, after: rec, extra: { media: "logo" } },
-          result: withId(id, rec),
+          result: view(id, rec),
         };
       })
     );
   }
 
-  async function removeLogo(actor, id) {
+  async function removeLogo(actor, id, opts) {
+    const mine = savesOwn(actor, opts);
     return write(actor, (cfg) => {
       const stored = cfg.pharmacies.get(id);
       assertOwnPharmacy(actor, stored);
       if (!stored) throw notFound("Pharmacy", id);
-      const rec = stamp(stampSaved(stored, { ...stripMeta(stored), logo: null }, sideOf(actor), cfg.at), actor, cfg.at, stored);
+      if (mine) {
+        if (!stored.preview || !stored.preview.logo) return { result: view(id, stored) };
+        return ownDetails(cfg, actor, id, stored, tidy({ ...stored.preview, logo: null }), { action: "remove-media", extra: { media: "preview.logo" } });
+      }
+      const rec = stamp(stampSaved(stored, { ...stripMeta(stored), logo: null }, "hq", cfg.at), actor, cfg.at, stored);
       return {
         set: [["pharmacies", id, rec]],
         republish: [id],
         dropMedia: stored.logo ? [stored.logo.path] : [],
         audit: { action: "remove-media", entity: "pharmacy", entityId: id, before: stored, after: rec, extra: { media: "logo" } },
-        result: withId(id, rec),
+        result: view(id, rec),
       };
     });
   }
@@ -923,11 +950,16 @@ function createConfigService({ store, blobs, now = () => new Date().toISOString(
     return { ...rest, promotions: { [key]: promo } };
   }
 
+  /** An audit row as it is answered: one written before 30 Dec 2026 can hold an address, state and hours. The stored row is
+   *  left as it is; a location's creation has no `before` and its deletion no `after`. */
+  const auditRow = (r) => (r.entity !== "pharmacy" ? r
+    : { ...r, before: r.before && withoutRetired(r.before), after: r.after && withoutRetired(r.after) });
+
   async function listAudit({ limit = 100, entity, entityId } = {}) {
     const n = Math.min(Math.max(parseInt(limit, 10) || 100, 1), 500);
     const filtered = Boolean(entity || entityId);
     const rows = await store.list("audit", { orderBy: "at", desc: true, limit: filtered ? 500 : n });
-    return rows.filter((r) => (!entity || r.entity === entity) && (!entityId || r.entityId === entityId)).slice(0, n);
+    return rows.filter((r) => (!entity || r.entity === entity) && (!entityId || r.entityId === entityId)).slice(0, n).map(auditRow);
   }
 
   return {
