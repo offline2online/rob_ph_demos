@@ -75,6 +75,9 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 - **A local promo plays for 8 seconds, not 10**, saved ones included; a Sales promo keeps its two scenes in 10. The Local promo card's
   playback duration is 9 seconds. A campaign already set to 11 keeps working (the promo stays on the screen); set it to 9 to match.
+- **A location is told how to turn its local promos on (REQUIREMENTS.md item 57).** The info tooltips beside Display Promotions and
+  Local promos say it: in Retail Admin, open Store Info, then Store Segments, add **Show local promos** and save. That is now the
+  segment's name everywhere; rename one set up as Local promo ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "Set up the Local promo campaign").
 - **What a location fills in under Settings only changes its previews (REQUIREMENTS.md item 56).** Its name, suburb, phone, colours
   and logo are stored apart from head office's (`preview` on the record), drawn only on its own page, and never published. The page
   says so and names the administrator as the one to contact. Head office's details are what screens use where Personalisation Hub

@@ -1812,7 +1812,7 @@ $('ovBack').onclick = async () => {
 // editor in its place; Settings is a view of its own (#stSettings). The way back returns here.
 
 const STORE_TITLE = 'Display Promotions';
-const STORE_PAGE = () => ({ title: STORE_TITLE, settings: true, tip: say('What this pharmacy can show on its screens. Personalisation Hub decides when each one plays. A local promo shows only while your Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments. Words such as ${Suburb} are filled in automatically on the screen.') });
+const STORE_PAGE = () => ({ title: STORE_TITLE, settings: true, tip: say('What this pharmacy can show on its screens. Personalisation Hub decides when each one plays. A local promo plays only while the ' + M.LOCAL_SEGMENT + ' segment is on for this location. To turn it on: in Retail Admin, open Store Info, then Store Segments, add ' + M.LOCAL_SEGMENT + ' and save. Words such as ${Suburb} are filled in automatically on the screen.') });
 const STORE_SETTINGS = () => ({ title: 'Settings', back: true, tip: "Everything here is optional. The previews use head office's details where yours are empty. With none there either, a word such as ${Suburb} shows as written." });
 const stCards = Object.assign(document.createElement('div'), { id: 'stCards', className: 'tl-run' });
 let storePage = null;
