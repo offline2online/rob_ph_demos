@@ -556,6 +556,9 @@ export function cardState(item, project, now = Date.now(), ctx = {}) {
       if (stuck) return result("dependency-stuck", `Waiting for ${name}, which is blocked${age(since)}`, "another ticket", since, now, { threshold: "backlog-blocked" });
       return result("waiting-dependency", `Waiting for ${name} to land`, "another ticket", since, now);
     }
+    // At odds with itself about Fable (build-preflight.js → modelHoldPlan): only an
+    // edit settles it, so there is no Answer.
+    if (blocked.setBy === "model-pick") return result("needs-decision", `Needs an edit before it can build${age(since)}`, "decision", since, now, { threshold: "backlog-blocked" });
     if (blocked.reason === "needs-decision") return result("needs-decision", `Needs your decision${age(since)}`, "decision", since, now, { threshold: "backlog-blocked", action: "answer" });
     // A Fable ticket (YLtR6cSO9U9fwLHf3uXY) needs Claude Fable 5.2, not Opus.
     if (blocked.reason === "model-unavailable") return result("model-unavailable", `Not built: needs ${it.model === "fable" ? "Fable" : "Opus"}${age(since)}`, "decision", since, now, { threshold: "backlog-blocked" });

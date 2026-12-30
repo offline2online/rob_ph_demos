@@ -65,7 +65,7 @@ const { stepResultsRefusal } = require("../functions/step-results");
 const { previewLinkRefusal } = require("../functions/preview-links");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependency waits, deadlocks and lanes.
 const buildOrder = require("../functions/build-order");
-const { modelGuardRefusal, modelEscalation, requiresFableModel, advancedFallbackNote } = require("../functions/model-requirement");
+const { modelGuardRefusal, modelEscalation, advancedFallbackNote } = require("../functions/model-requirement");
 // Advisor pre-flight (n32FIBVwZb5OyPXxHDdp): a session that does not start is
 // re-routed to the next best model, never parked; Fable work waits for Fable.
 const buildPreflight = require("../functions/build-preflight");
@@ -1336,10 +1336,12 @@ function autoAnswerPlan(item, now = Date.now()) {
     const tries = Number(item.autoRetries) || 0;
     if (tries > 0 && now - setAt < Math.min(SENIOR_MAX_GAP_MS, SENIOR_GAP_MS * 2 ** Math.min(tries - 1, 10))) return null;
     // A Fable ticket (YLtR6cSO9U9fwLHf3uXY) stays on Fable: its senior tries
-    // run on Claude Fable 5.2, the model the person chose for the work, and its
+    // run on Claude Fable 5.2, the model for that work, and its
     // model is never rewritten to Advanced (that would lose the choice and
     // build the video on Opus).
-    const fable = requiresFableModel(item);
+    // A video ticket on Auto stays there too: raised, it would read as set by a
+    // person and be built on Opus (build-preflight.js → fableDecision).
+    const fable = buildPreflight.fableDecision(item).fable;
     const raise = fable || item.model === "advanced" ? {} : { model: "advanced", modelAuto: false, modelEscalatedAt: new Date(now).toISOString() };
     const brief = `${SENIOR_MODEL_BRIEF}${tries > 0 ? " The last senior build ended without a build and without a question: decide it now, or write the question." : ""}${recommendation ? ` The earlier build recommended: ${recommendation}` : ""}`;
     const seniorModel = fable ? "kept on Fable 5.2, the ticket's required model" : "Advanced, Claude Opus";
@@ -1594,7 +1596,7 @@ function oldFlagPlan(item, now = Date.now()) {
     fields: {
       oldFlagClearedAt: new Date(now), blocked: null, blockedClearedAt: new Date(now).toISOString(),
       neverRanRetries: 0, autoAnswers: 0, autoRetries: 0, buildSessionRetries: 0, rebuildStartRetries: 0, modelFallback: null,
-      ...(capped && !requiresFableModel(item) && item.model !== "advanced" ? { model: "advanced", modelAuto: false, modelEscalatedAt: new Date(now).toISOString() } : {}),
+      ...(capped && !buildPreflight.fableDecision(item).fable && item.model !== "advanced" ? { model: "advanced", modelAuto: false, modelEscalatedAt: new Date(now).toISOString() } : {}),
     },
   };
 }
@@ -2077,7 +2079,7 @@ async function sweepRoutineStarts(now = Date.now()) {
     where: { fieldFilter: { field: { fieldPath }, op: "GREATER_THAN", value: { timestampValue: new Date(now - routineStarts.LOOK_BACK_MS).toISOString() } } },
   });
   const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt",
-    "startHold", "buildAfterTrain", "revertRequested", "rebuildRequestedAt", "title", "desc", "model", "scheduledRun"]);
+    "startHold", "buildAfterTrain", "revertRequested", "rebuildRequestedAt", "title", "desc", "model", "modelAuto", "scheduledRun"]);
   const projects = await firedSince("projects", "deployRoutine.firedAt", ["name", "deployRoutine", "deploySilence", "deployNotifyRequestedByEmail"]);
   const events = [
     ...cards.filter((i) => !i.scheduledBuildAt).map((i) => routineStarts.buildStartEvent(i, now)),
