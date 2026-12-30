@@ -135,7 +135,7 @@ test('Local promo: the last card copies its campaign URL, which plays the locati
   const local = page.locator('.tl-local');
   assert.equal(await page.$eval('#tlList', (l) => l.lastElementChild.classList.contains('tl-local')), true);
   assert.deepEqual([await local.locator('h2').textContent(), await local.locator('.tl-code').textContent(), await local.locator('.pbdur b').textContent()], ['Local promo', 'local-promo', '9s']);
-  assert.match(await local.locator('.infotip').textContent(), /^Each location's own active promo plays\. Locations make and switch on their promos themselves\..*Experience URL.*9 seconds.*Local promo store segment/);
+  assert.match(await local.locator('.infotip').textContent(), /^Each location's own active promo plays\. Locations make and switch on their promos themselves\..*Experience URL.*9 seconds.*target the Show local promos store segment/);
   const stage = await local.locator('.tl-stage').evaluate((s) => ({ text: s.innerText, w: s.clientWidth, drawn: Math.round(s.firstElementChild.getBoundingClientRect().width) }));
   assert.match(stage.text, /Each location's own promo/);
   assert.ok(Math.abs(stage.w - stage.drawn) <= 1, JSON.stringify(stage));
