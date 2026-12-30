@@ -47,8 +47,8 @@ Only these are kept; the proxy drops everything else before answering the screen
 | `…special_hours[].open` | boolean | `false`: closed all that date, whatever the weekly hours say. `true`: the times below replace that weekday's weekly hours for that date, even when they are the same. Anything but a boolean drops the entry |
 | `…special_hours[].open_time` / `close_time` | `HH:MM` (PH's `openTime` / `closeTime`; `open_time` / `close_time` and `HH:MM:SS` accepted), or `null` when closed | An open entry without both drops. A close not after the open runs past midnight, as a weekly session does; two entries on one date are two sessions. PH's `appointmentSlots`, `storeId` and `schoolHolidays` are not kept |
 | `store_info.address_info.suburb` | string | `${Suburb}`; blank removes the token with its leading comma or line break |
-| `store_info.address_info.address` | string | Opening hours template ("show address") |
-| `store_info.address_info.postcode`, `state` | string | Passed through; not drawn today |
+| `store_info.address_info.address`, `postcode` | string | Passed through; not drawn |
+| `store_info.address_info.state` | string | `${State}`, in copy that has it |
 | `store_info.address_info.phone_number` | string | `${Phone}`, the opening hours contact line |
 | store logo | https or `data:image/…` URL | Returned as `store_info.logo_url` once the Location API provides one (PH-181): the first of `store_info.logo_url \| logo \| store_logo`, `store_location.logo_url \| logo \| store_logo`, `data.logo_url \| logo`. Until then the logo uploaded in the editor is used |
 
@@ -184,7 +184,7 @@ Every copy field in the editor has **+ Add token** on its label row, in the admi
 (`pharmacy-screen/admin/js/rich-text.js`): the rich-text fields (each scene's headline, the hours headlines, the
 day templates' Main lines and the bar messages) and the plain ones (accent lines, Line 1 / Line 2, service chip
 labels and the day templates' Small line above / Line below). It opens a menu of Store name (`${StoreName}`), Suburb, Store
-code, State and Phone number that inserts the token at the caret, else at the end (`ADD_TOKENS` in
+code and Phone number that inserts the token at the caret, else at the end (`ADD_TOKENS` in
 `pharmacy-screen/js/tokens.js`). The store-data entries have no "From Personalisation Hub" sub-line. Under each copy
 field, the `${…}` tokens its copy uses are shown as chips, in order of first use and updated as you type (any token
 name; the row is hidden when there are none). Brand name, Website, Languages spoken by store staff and Localised copy
@@ -211,14 +211,14 @@ is set).
 | `${OpenToday}` | scenes | The bar's message text only |
 | `${HoursCard}` | hours | The weekly opening hours card, plus its "Special hours" list (the nearest 6) when the store has special hours in the next 90 days |
 | `${HolidayNote}` | hours | "Public Holidays: Please call to confirm", or empty while `${HoursCard}` shows the "Special hours" list |
-| `${ContactLine}` | hours | Phone (and address when "show address" is on) |
+| `${ContactLine}` | hours | Phone |
 | `${Chevron}` | all | The brand chevron graphic |
 | `${ViewBox}` | all | SVG view box of the screen (`0 0 1080 1920` or `0 0 1920 1080`) |
 | `${EdgePath}` | all | SVG path of the brand panel's edge (triangle or arrow) |
 | `${Suburb}` | all | As above |
 | `${StoreName}` | all | As above |
 | `${Phone}` | all | `store_info.address_info.phone_number` |
-| `${State}` | all | `store_info.address_info.state` |
+| `${State}` | all | `store_info.address_info.state`. Not offered as a chip; HTML that has it still shows the store's state |
 | `${StoreCode}` | all | `store_location.store_code` |
 
 **Set by hand.** A pharmacy can give any token a value of its own (Admin → Settings → **Tokens**, stored as
@@ -247,12 +247,11 @@ record also has `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. F
 {
   "storeCode": "VIC-MP-001",              // 2-32 letters, digits, hyphens; stored upper-case; unique; must equal PH's store_code
   "name": "Beaumaris Pharmacy",           // admin label; ${StoreName} only when the Location API has no store_name
-  "details": {                            // what its previews and Download MP4 show besides the name, colours and logo; only
+  "details": { "suburb": "Beaumaris", "phone": "03 9589 2676" },   // head office's, for its previews and Download MP4; only
                                           // the ones filled in; never published ("A location's details" below)
-    "address": "1A East Concourse", "suburb": "Beaumaris", "state": "Victoria", "phone": "03 9589 2676",
-    "hours": { "mon": { "open": "08:30", "close": "19:00" } }   // mon … sun; a day left out is closed
-  },
-  "saved": { "suburb": { "at": "2026-12-28T07:20:00.000Z", "by": "store" } },   // per field: when, and "hq" or "store";
+  "preview": { "name": "Beaumaris", "colours": { "primary": "#123456" } },   // the location's own details, for the previews on
+                                          // its own page; in the shape of this record; never published
+  "saved": { "suburb": { "at": "2026-12-28T07:20:00.000Z", "by": "hq" } },   // per field: when, and "hq" or "store";
                                           // written by the API only, never published
   "colours": { "primary": "#0f1050", "accent": "#5ee6b0" },
   "logo": { "path": "…", "url": "https://…", "contentType": "image/webp" },   // or null; set by the upload endpoint
@@ -274,8 +273,7 @@ record also has `version`, `createdAt`, `createdBy`, `updatedAt`, `updatedBy`. F
     },
     "<promotion id, opening hours template>": {
       "headlines": ["Sorry, we're closed", "Serving ${Suburb}", "Public Holidays:<br><span class=\"reg\">Please call to confirm</span>"],
-      "headlineDurs": [2.7, 2.7, 2.6],
-      "showAddress": false
+      "headlineDurs": [2.7, 2.7, 2.6]
     },
     "<promotion id, day template>": {      // Christmas 2 beats, the others 3
       "beats": [ { "text": "Merry Christmas, ${Suburb}", "dur": 3 }, { "label": "With warm wishes", "text": "from the whole ${StoreName} team", "dur": 4 } ]
@@ -324,7 +322,7 @@ the logo placeholder. All dentist and medical centre copy needs advertising revi
 
 Master template: a promotion's optional `master` holds the default content (the same shape as one entry of
 `content` above) that every pharmacy inherits section by section; a pharmacy's optional
-`"detached": { "<promotion id>": ["greeting", "slots", "close", "footer", "headlines", "address", "beats"] }`
+`"detached": { "<promotion id>": ["greeting", "slots", "close", "footer", "headlines", "beats"] }`
 lists the sections it manages itself (its own `content` is used for those). Branding is never inherited. The published screen config below carries the resolved
 content only.
 
@@ -416,22 +414,30 @@ active one, as `localPromo`, written in the same transaction as the change.
 
 Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
 
-### A location's details, for its previews (`details`)
+### A location's details (`details`, `preview`)
 
-`PUT /api/admin/pharmacies/{id}/details` with any of `name`, `address`, `suburb`, `state`, `phone`, `hours`, `primary`,
-`accent`: only the ones sent change, `""` (or `{}` for `hours`) clears one (a colour always has a value), and the answer is
-the whole record. Administrators for any location, a store user for its own (403 otherwise). There is no version check: the
-last save of each field wins. The logo is `PUT` / `DELETE …/logo`, for the same people.
+Name, suburb, phone, primary and accent colours, and logo, all optional, kept twice and apart (REQUIREMENTS.md item 56):
 
-| Field | Stored as | Values |
+| | Head office's | The location's own |
 |---|---|---|
-| `name`, `primary`, `accent`, logo | `name`, `colours`, `logo` | as before; published to screens |
-| `address`, `suburb`, `phone` | `details` | text, at most 200, 80 and 40 characters |
-| `state` | `details.state` | the state's or territory's full name, e.g. `Victoria`; it also gives the preview's time zone |
-| `hours` | `details.hours` | `{mon: {open, close}, …}`, 24-hour `HH:MM`; a close at or before the open is the next day |
+| Stored as | `name`, `colours`, `logo`; `details {suburb, phone}`; `saved` | `preview {name, colours, logo, details, saved}`: only what is filled in |
+| Shown in | head office's previews, Download MP4, and the location's previews where it has none of its own | the previews on the location's own page |
+| On screens | `name` and `logo` when the Location API has none, `colours` always | never: not in the published config, and a save publishes nothing |
+| Saved by | an administrator | a store user at its own location (403 for another), always; an administrator with `?for=previews`, which the location's page sends |
 
-Every one is optional: a preview shows the token as written, and sample hours, for one that is empty (`previewStore()` in
-`admin/js/model.js`). Only Download MP4 needs them all (`409 details-missing`, `error.details.missing` lists the ids).
+`PUT /api/admin/pharmacies/{id}/details` with any of `name`, `suburb` (at most 80 characters), `phone` (40), `primary`,
+`accent`: only the ones sent change, `""` clears one (head office's colours always have a value; the location's own may be
+cleared), and the answer is the whole record. There is no version check: the last save of each field wins. The logo is `PUT` /
+`DELETE …/logo`, for the same people and with the same `?for=previews`. `saved {<field>: {at, by}}` is written by the server.
+
+`address`, `state` and `hours` were details until 30 Dec 2026. One that is sent is ignored, whatever its value, and the other
+fields are saved. What is stored of them is left where it is, never answered, shown, logged or published.
+`showAddress` in a promotion's content is ignored too: it stays part of that content, but nothing reads it and no address is
+drawn. `address` in a `detached` list is dropped the next time that is saved.
+
+A preview shows the token as written for a detail that is empty, and always a sample week of opening hours (`previewStore()` in
+`admin/js/model.js`). Download MP4 needs all of head office's (`409 details-missing`, `error.details.missing` lists the ids) and
+refuses a design that shows opening hours (`409 hours-from-ph`: `showsHours()` in `config-api/src/video/jobs.js`).
 `config-api/src/details.js` and `admin/js/details.js` hold the same list, and turn the fields into the Location API's shape
 (section 1) for the screen's own `storeModel()`. Screens never read `details`: their store's data is the Location API's.
 `device` and `phFields`, stored before 28 Dec 2026, are ignored and dropped on the next save.
@@ -767,6 +773,6 @@ ones the location plays now stay, and head office's for a section in `detached` 
 400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` (built-in templates), 404
 `not-found` / `unknown-promo`, 405, 410 `retired` (logging and brand campaign
 writes, section 4; Transaction API settings once nothing waits, section 5a), 409 `duplicate-store-code` / `duplicate-promo-id` / `version-conflict` / `too-many-templates`,
-413 `too-large`, 415 `unsupported-media-type`; 409 `details-missing` for a video of
-a pharmacy with one of its details empty (section 4). On AWS, a promotion or template edit that would republish more
+413 `too-large`, 415 `unsupported-media-type`; for a video, 409 `details-missing` when
+one of head office's details of the pharmacy is empty and 409 `hours-from-ph` when the design shows opening hours (section 4). On AWS, a promotion or template edit that would republish more
 than about 90 pharmacies in one transaction is refused with `too-many-writes` before anything is written.

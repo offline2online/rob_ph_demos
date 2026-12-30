@@ -19,7 +19,7 @@ found"), and the screen picks portrait or landscape from its own shape, followin
    (`store_code`, `store_name`, `store_timezone`), `store_info.opening_hours[]` (sessions may cross midnight),
    `store_info.special_hours[]` (dated exceptions such as Christmas Day closed: the bar on those dates and the list on
    the opening hours template),
-   `store_info.address_info` (`suburb` for `${Suburb}`, `address`, `phone_number` for `${Phone}`, `state` for `${State}`) and `store_info.logo_url`
+   `store_info.address_info` (`suburb` for `${Suburb}`, `phone_number` for `${Phone}`, `state` for `${State}`) and `store_info.logo_url`
    (the store logo once the Location API returns it, PH-181; until then the config logo).
 2. **Config by store code**, from the public config read (`config-api/`): `GET /api/screens/{store_code}`, using the
    store code the proxy returned, never anything in the URL. `js/live-data.js` maps the published config onto the
