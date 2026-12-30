@@ -76,8 +76,6 @@
 // scripts/run-backlog-automation.js. public/js/app.js keeps its own copy of
 // the two values and labels (a browser module can't require this file).
 
-const { fableDecision } = require("./build-preflight");
-
 const MODEL_REQUIREMENTS = ["standard", "advanced", "fable"];
 const DEFAULT_MODEL_REQUIREMENT = "standard";
 const MODEL_UNAVAILABLE_REASON = "model-unavailable";
@@ -212,17 +210,14 @@ function firedModelForAttempt(item) {
 }
 
 // Why the automation must not land this patch, or null. Pure. Only a Fable
-// build is ever refused (video and animation work stays on Fable), and not when
-// the ticket is no longer Fable's: a person set it to Standard or Advanced, or
-// it says not to use Fable (build-preflight.js → fableDecision). It is judged by
-// what it was fired on, so wording added at hand-over never refuses an Opus build; the card
+// build is ever refused (video and animation work stays on Fable); the card
 // is not flagged for it: `requeue` asks the automation to queue it for Fable
 // again. An Advanced ticket built on another model lands
 // (advancedFallbackNote says so on the card).
 function modelGuardRefusal(item) {
   if (!item) return null;
   const required = firedModelForAttempt(item) === "fable" ? "fable" : requiredModelForBuild(item);
-  if (required === "fable" && !fableDecision(item).barred) {
+  if (required === "fable") {
     if (isFableModelId(item.builtByModel)) return null;
     const by = typeof item.builtByModel === "string" && item.builtByModel.trim() ? item.builtByModel.trim() : "an unrecorded model";
     return {
@@ -257,10 +252,9 @@ function advancedFallbackNote(item) {
 const ESCALATE_AFTER = 2;
 const ESCALATION_NOTE = "Raised to Advanced after 2 failed rounds";
 // A Fable ticket is never escalated: Fable is a chosen model for the kind of
-// work, not a weaker one, and Opus would make the video worse. Nor is a video
-// ticket on Auto: raised, it would read as set by a person and leave Fable.
+// work, not a weaker one, and Opus would make the video worse.
 function modelEscalation(item, { countedSendBacks, autoRebuilds, now = new Date() } = {}) {
-  if (!item || requiresAdvancedModel(item) || requiresFableModel(item) || fableDecision(item).fable || item.modelEscalatedAt) return null;
+  if (!item || requiresAdvancedModel(item) || requiresFableModel(item) || item.modelEscalatedAt) return null;
   const sent = Number(countedSendBacks ?? item.countedSendBacks) || 0;
   const refused = Number(autoRebuilds ?? item.autoRebuilds) || 0;
   if (sent < ESCALATE_AFTER && refused < ESCALATE_AFTER) return null;

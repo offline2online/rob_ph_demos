@@ -933,36 +933,6 @@ async function click(db, mod, extra = {}) {
     assert.ok(!("stepResults" in lastFireRecord({ result: { error: "x", status: 500 }, prior: {} })), "a fire that did not start leaves the current attempt's");
   });
 
-  await test("a video ticket that says not to use Fable is held with one comment and not fired until it is edited", async () => {
-    const s = seed(), OWN = "## Outcome\nThe week 2 post. Do not use Fable.\n\n## Test steps\n1. Watch it.";
-    s.backlogItems.b = { ...s.backlogItems.b, title: "Week 2 LinkedIn video", desc: OWN, notes: [], dependsOnItemIds: [] };
-    s.backlogItems.c = { ...s.backlogItems.c, desc: "## Outcome\nMake the menu animations quicker. Do not use Fable.", model: "advanced", modelAuto: false };
-    const db = makeFakeDb(s), mod = loadIndex(db, secrets), realFetch = global.fetch, stub = fireStub();
-    global.fetch = stub;
-    try {
-      await click(db, mod, { notifyItemIds: ["a", "b", "c"] });
-      const card = () => db.__state.backlogItems.b;
-      const said = () => db.__writes.filter((w) => JSON.stringify(w).includes("says not to use Fable. Which is right")).length;
-      assert.strictEqual(stub.calls.length, 2, "the other two start");
-      assert.ok(!card().lastFire && card().blocked.setBy === "model-pick");
-      assert.strictEqual(db.__state.backlogItems.c.lastFire.model, "advanced");
-      assert.strictEqual(said(), 1);
-      await click(db, mod, { notifyItemIds: ["b"] });
-      card().blocked = null; // cleared, with nothing changed
-      await click(db, mod, { notifyItemIds: ["b"] });
-      assert.deepStrictEqual([stub.calls.length, said(), !!card().blocked], [2, 1, true], "held again, no second comment");
-      // An edit that ends it takes the flag off; the next click starts it on Fable.
-      const ref = { update: async (u) => Object.assign(card(), u) };
-      const edited = () => ({ data: { before: { data: () => ({}) }, after: { data: () => card(), ref } } });
-      assert.strictEqual(await mod.__test.liftModelHold(edited()), null);
-      card().desc = OWN.replace(" Do not use Fable.", "");
-      await mod.__test.liftModelHold(edited());
-      assert.strictEqual(card().blocked, null);
-      await click(db, mod, { notifyItemIds: ["b"] });
-      assert.deepStrictEqual([stub.calls.length, card().lastFire.model], [3, "fable"]);
-    } finally { global.fetch = realFetch; }
-  });
-
   await test("modelGuardRefusal: an Advanced patch is never refused (21 Dec 2026); a note says which model built it", async () => {
     const m = require("../functions/model-requirement.js");
     assert.strictEqual(m.modelGuardRefusal({ title: "plain" }), null, "Standard (unset) is never refused");

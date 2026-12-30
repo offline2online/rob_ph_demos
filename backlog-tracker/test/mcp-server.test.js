@@ -578,11 +578,6 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual((await send("rep-flag", short)).added, true);
     assert.strictEqual(notesOf("rep-flag").length, 2);
     assert.strictEqual(env.store.col("backlogItems").get("rep-flag").blocked, null);
-    // A ticket at odds with itself about Fable is settled by an edit, never by a comment.
-    env.store.col("backlogItems").get("rep-flag").blocked = { reason: "needs-decision", note: "Edit it", setBy: "model-pick" };
-    await send("rep-flag", "Use Opus for this one.");
-    assert.ok(env.store.col("backlogItems").get("rep-flag").blocked, "still held");
-    seed("rep-flag");
 
     // Two at the same moment. The stub does not isolate transactions, so they
     // are run one after the other here, as Firestore's locks do.

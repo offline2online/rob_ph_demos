@@ -1072,7 +1072,6 @@ function unauthorized(res, detail) {
 // ══════════════════════════════════════════════════════════════════════════
 
 const { applyIntake, isIntakeFlag, INTAKE_SETTER, DESC_MAX } = require("./intake");
-const { isModelHold } = require("./build-preflight");
 const { MODEL_REQUIREMENTS, normaliseModelRequirement } = require("./model-requirement");
 const skillBindings = require("./skill-bindings");
 // Guided agent console set-up over MCP (Iy12WbNxNIyVT1wsXfrg).
@@ -3280,7 +3279,7 @@ const TOOLS = [
         title: { type: "string", description: "Optional short title; derived from desc when omitted." },
         type: { type: "string", enum: ["feature", "bug"], description: "Default feature." },
         category: { type: "string", enum: CATEGORIES, description: "Area impacted; best-guessed from desc when omitted." },
-        model: { type: "string", enum: MODEL_CHOICES, description: "Which Claude model builds it: auto (the default: at build time the advisor pre-flight picks on cost versus quality and records the choice and why on the card: standard for copy, content and small fixes, advanced for complex or multi-file code), standard, advanced (Claude Opus first) or fable (Claude Fable 5.2, claude-fable-5-2). A model never blocks a ticket: if the chosen one does not start within a few minutes the build is re-routed to the next best model and the card says so. A ticket for a video (a LinkedIn, website, campaign or animation video, named in the title or Outcome) is always built on Fable, whatever model is set, and never falls back: it stays queued for Fable, is retried every few minutes, and one notice goes on the card and in Needs attention. A ticket that only mentions motion or video in passing builds on the standard/advanced you set; on auto it goes to Fable when a sentence speaks of making one. Write \"Do not use Fable\" in the Outcome to keep a ticket off Fable; one that also asks for a video is held until it is edited. standard/advanced are kept unless they cannot start." },
+        model: { type: "string", enum: MODEL_CHOICES, description: "Which Claude model builds it: auto (the default: at build time the advisor pre-flight picks on cost versus quality and records the choice and why on the card: standard for copy, content and small fixes, advanced for complex or multi-file code), standard, advanced (Claude Opus first) or fable (Claude Fable 5.2, claude-fable-5-2). A model never blocks a ticket: if the chosen one does not start within a few minutes the build is re-routed to the next best model and the card says so. Video and animation work (animation, LinkedIn, website and promotional campaign videos) is always built on Fable, detected from the description even when model is not set, and never falls back: it stays queued for Fable, is retried every few minutes, and one notice goes on the card and in Needs attention. standard/advanced are kept unless they cannot start." },
         dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Ids of tickets (any project) this one must build after, or Staff Kanban keys (PH-12): a Staff Kanban ticket holds the build until it is Completed. Ticket ids and exact open-ticket titles named in the description's Dependencies section are added automatically." },
         ownedByMe: { type: "boolean", description: "Agent ticket owned by you: it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding). Default false for an admin; a non-admin's tickets are always their own, whatever this says." },
         targetQuestionIds: { type: "array", items: { type: "string" }, maxItems: 60, description: "The Search & AI visibility questions this website change targets (ids from list_visibility_questions). The weekly check then reports each one before and after the ticket goes live, and get_visibility_summary's work list returns them." },
@@ -3421,7 +3420,7 @@ const TOOLS = [
         desc: { type: "string" },
         type: { type: "string", enum: ["feature", "bug"] },
         category: { type: "string", enum: CATEGORIES },
-        model: { type: "string", enum: MODEL_CHOICES, description: "auto (the advisor pre-flight picks at build time on cost versus quality), standard, advanced (Claude Opus first) or fable (Claude Fable 5.2, video and animation work only). standard/advanced are kept unless they cannot start, when the build moves to the next best model; a model never blocks a ticket. A ticket for a video always builds on Fable and waits for it rather than falling back; one that only mentions motion or video builds on the standard/advanced you set. \"Do not use Fable\" in the Outcome keeps a ticket off Fable; one that also asks for a video is held until it is edited." },
+        model: { type: "string", enum: MODEL_CHOICES, description: "auto (the advisor pre-flight picks at build time on cost versus quality), standard, advanced (Claude Opus first) or fable (Claude Fable 5.2, video and animation work only). standard/advanced are kept unless they cannot start, when the build moves to the next best model; a model never blocks a ticket. Video and animation work always builds on Fable and waits for it rather than falling back." },
         dependsOnItemIds: { type: "array", items: { type: "string" }, maxItems: 20, description: "Replace the tickets this one builds after (ticket ids of any project, or Staff Kanban keys such as PH-12, held until Completed; [] clears). A loop is refused." },
         targetQuestionIds: { type: "array", items: { type: "string" }, maxItems: 60, description: "Replace the Search & AI visibility questions this website change targets (ids from list_visibility_questions; [] clears). The weekly check then reports each one before and after the ticket goes live, and get_visibility_summary's work list returns them." },
         epicKey: { type: "string", description: "The Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12); \"\" clears it. A key that is not an epic is refused." },
@@ -3832,9 +3831,8 @@ const TOOLS = [
         if (!snap.exists) return { missing: true };
         const cur = snap.data() || {};
         // A newer comment from anyone other than whoever set the blocked flag
-        // answers it and puts the ticket back in the build queue. Not a flag only
-        // an edit settles: intake's, or a ticket at odds with itself about Fable.
-        const clearedBlocked = !!(cur.blocked && cur.blocked.reason && cur.blocked.setBy !== session.email && !isIntakeFlag(cur.blocked) && !isModelHold(cur.blocked));
+        // answers it and puts the ticket back in the build queue.
+        const clearedBlocked = !!(cur.blocked && cur.blocked.reason && cur.blocked.setBy !== session.email && !isIntakeFlag(cur.blocked));
         // The first call cleared any flag it answered. One standing now was set
         // since, so the same words are a new answer, not a repeat.
         const existing = !clearedBlocked && (Array.isArray(cur.notes) ? cur.notes : []).find((n) => ticketContext.isNoteOf(n, text)

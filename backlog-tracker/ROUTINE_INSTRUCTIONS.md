@@ -682,25 +682,7 @@ your first heartbeat, and before you build:
    refined (or "no changes"), and the model and reason from the fire block.
 
 Then build as below. A missing model is never a reason to stop, except that
-a ticket for a video waits for Fable (next section).
-
-**Which tickets are Fable's (30 Dec 2026).** One function decides
-(`fableDecision` in `functions/build-preflight.js`), for the pick before the
-fire, the re-route of a silent session and the guard on your patch alike:
-
-- A ticket that names a video ("LinkedIn video", "motion graphics") or is set to
-  Fable is built on Fable, whatever else is set, with no fallback.
-- A ticket that only mentions motion or video beside a word for making it ("the
-  animation is made quicker") builds on the Standard or Advanced a person set. On
-  Auto it goes to Fable.
-- A ticket whose title or Outcome says not to use Fable is never fired on Fable.
-  When it also names a video, or is set to Fable, the board holds it with one
-  comment until its title, Outcome or model is edited. You are never sent one.
-
-So build on the model in your fire block. Never stop because the ticket's words
-seem to ask for another one, and never reword a ticket to move it. The advisor is
-consulted as below unless the ticket says not to use Fable for advice: then do the
-review yourself, on the ticket's model, and say so in the note.
+video and animation work waits for Fable (next section).
 
 ## Per-ticket model requirement (13 Nov 2026)
 
@@ -712,10 +694,10 @@ automation lands it with a note. (2) A Fable ticket with no Fable available is
 not flagged either: append a note naming the model you had, then report
 `buildSession.status: "error"` with `errorMessage` starting
 `fable-unavailable`; the automation queues it for Fable again within minutes
-and tells Rob once. Never build a Fable ticket on another model. (3)
+and tells Rob once. Never build video or animation work on another model. (3)
 The requirement block in your fire text is the pre-flight's pick, which may
-differ from the card's `model` (a ticket for a video goes to Fable, see "Which
-tickets are Fable's" above; a fallback moves Advanced to Standard): follow the block. Where the text below says otherwise,
+differ from the card's `model` (a video ticket goes to Fable; a fallback moves
+Advanced to Standard): follow the block. Where the text below says otherwise,
 these three win.
 
 Every ticket carries a **Model** (`backlogItems.model`): `"standard"` (the
@@ -757,9 +739,7 @@ model is set at claude.ai/code/routines and the fire endpoint takes only
   {reason: "model-unavailable", note: "Not built: this ticket needs Claude Fable 5.2 and none was available to this build session. Clear the flag to try again.", setBy: "claude", setAt: <now>}`,
   append a note naming the model that was available, and report
   `buildSession.status: "error"`. `builtByModel` is `claude-fable-5-2`;
-  the automation refuses a Fable patch whose `builtByModel` is not a Fable,
-  unless the ticket has since been set to Standard or Advanced, or says not to
-  use Fable: then a patch from another model lands.
+  the automation refuses a Fable patch whose `builtByModel` is not a Fable.
   A Review Batch reviews it on Fable only (its tag says how), with
   `reviewReason` `model-unavailable: needs Claude Fable 5.2` when none is
   available. A Fable ticket is never raised to Advanced after failed rounds.
@@ -852,8 +832,8 @@ tickets alike):
    supply (a file, a credential, access): flag `waiting-on-input` as below,
    with the advisor's recommendation in `blocked.recommendation`, so the
    automatic answer (`sweepAutoAnswers`) takes it.
-6. **Advisor unavailable** (no `Agent` tool, it fails to start, it reports
-   another model, or the ticket says not to use Fable for advice): decide as the Outcome, the spec and the code best fit, and
+6. **Advisor unavailable** (no `Agent` tool, it fails to start, or it reports
+   another model): decide as the Outcome, the spec and the code best fit, and
    say in the note that the advisor was unavailable. Never block for it.
 
 A Review Batch may consult the advisor the same way for a judgement call; the

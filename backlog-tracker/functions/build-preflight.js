@@ -16,12 +16,9 @@
 // its own model. The choice and the fallback therefore live here, in the board
 // code that fires the Routines, before a session starts:
 //
-//   fableDecision(item)      is this ticket Fable's work? The one answer that
-//                            the plan, the re-route, the held starts and the
-//                            guard on a finished patch all read
 //   preflightPlan(item)      which model this build fires on, and why
-//                            (Fable for video and animation work; a person's
-//                            choice kept; else cost versus quality:
+//                            (Fable for video and animation work, always; a
+//                            person's choice kept; else cost versus quality:
 //                            Standard for copy, content and small fixes,
 //                            Advanced (Opus) for complex or multi-file code;
 //                            a live fallback overrides the last two)
@@ -40,7 +37,6 @@
 // Pure: no Firebase, no network. Shared by functions/index.js (the fire) and
 // scripts/run-backlog-automation.js (the sweeps). test/build-preflight.test.js.
 
-const { createHash } = require("crypto");
 const { suggestModel, explicitModel } = require("./model-suggest");
 
 const MODEL_IDS = { standard: "the standard build model", advanced: "Claude Opus", fable: "Claude Fable 5.2 (claude-fable-5-2)" };
@@ -53,10 +49,6 @@ const MODEL_NAMES = { standard: "Standard", advanced: "Advanced (Opus)", fable: 
 // Strong phrases count on their own; the bare words count only next to a
 // verb of making one, so "the video upload field" or "a CSS transition" in a
 // console ticket is not video work.
-//
-// The bare words are a guess, so they decide only while the model is on Auto
-// (YD2gilWYDJ3PZyUeayA6, 30 Dec 2026): app code that mentions motion effects was
-// fired on Fable four times although a person had set it to Advanced.
 const VIDEO_PHRASE_RE = /\b(?:animation|animated|explainer|linkedin|website|promo(?:tional)?|campaign|product|marketing|social|launch|demo|brand|teaser|short-form|hero)\s+(?:videos?|clips?|reels?)\b|\banimation\s+(?:videos?|clips?)\b|\bvideo\s+(?:ads?|campaigns?|storyboards?|scripts?|edits?)\b|\bmotion\s+graphics\b|\banimated\s+(?:explainer|sequence|short|logo|intro)s?\b/i;
 const VIDEO_WORD_RE = /\b(?:videos?|animations?|reels?)\b/i;
 const MAKING_RE = /\b(?:make|makes|making|create|creates|creating|produce|produces|producing|render|renders|rendering|generate|generates|generating|edit|editing|cut|storyboard|storyboarding|animate|animating|film|filming|shoot|shooting|script|scripting|record|recording)\b/i;
@@ -66,81 +58,16 @@ function outcomeText(desc) {
   const m = text.match(/^\s{0,3}#{1,6}\s*test steps?\b/im);
   return m ? text.slice(0, m.index) : text;
 }
-const ownText = (item) => `${(item && item.title) || ""}\n${outcomeText(item && item.desc)}`;
-// A bare "video"/"animation" within a sentence that also makes one.
-const makesVideo = (text) => text.split(/(?<=[.!?\n])\s+/).some((s) => VIDEO_WORD_RE.test(s) && MAKING_RE.test(s));
-
-// "Do not use Fable" in the title or Outcome. An order counts wherever it stands
-// ("never build this on Fable"). The short forms ("no Fable", "Opus, not Fable")
-// also turn up in sentences about Fable work itself ("if no Fable is free, wait",
-// "cannot be made without Fable"), so they count only in a plain sentence. Quoted
-// words, "says not to use Fable" and "do not use Fable for the review" are not
-// about this ticket's build.
-const NO_FABLE_ORDER_RE = /(?:\b(?:do not|don['’]?t|never|must not|mustn['’]?t|should not|shouldn['’]?t|may not|cannot|can['’]?t)|(?<!\bsay(?:s|ing)? )\bnot to)\s+(?:be\s+)?(?:use|used|using|build|built|run|fire|fired|send|sent|start|started|put|pick|choose)\s+(?:(?:it|this|them|this ticket|the ticket|the build|this build)\s+)?(?:(?:on|with|by|to|in)\s+)?(?:claude[\s-]+)?fable\b/i;
-const NO_FABLE_SHORT_RE = /\b(?:no|not|avoid|without)\s+(?:(?:on|with|using|for)\s+)?(?:claude[\s-]+)?fable\b(?!\s+(?:5\.\d\s+)?(?:runs?|sessions?|models?|is|was|are|left|free|available)\b)/i;
-const NOT_PLAIN_RE = /\b(?:if|when|whenever|while|unless|until|where|because|cannot|never|there (?:is|was|are))\b|\b(?:do|can|must|should) not\b|n['’]t\b/i;
-const ADVICE_ONLY_RE = /\bfable\b[^.]*?\b(?:for|as)\b[^.]*\b(?:reviews?|advice|advis[eo]rs?)\b/i;
-function saysNoFable(item) {
-  const text = ownText(item).replace(/[*_`]/g, "").replace(/"[^"\n]{0,200}"|“[^”\n]{0,200}”/g, " ");
-  return text.split(/(?<=[.!?;])\s+|\n{2,}|\n(?=\s*(?:[-#]|\d+[.)]))/).some((s) =>
-    (NO_FABLE_ORDER_RE.test(s) && !(ADVICE_ONLY_RE.test(s) && !/\bbuil[dt]/i.test(s)))
-    || (NO_FABLE_SHORT_RE.test(s) && !NOT_PLAIN_RE.test(s)));
+function isVideoWork(item) {
+  if (!item) return false;
+  const text = `${item.title || ""}\n${outcomeText(item.desc)}`;
+  if (VIDEO_PHRASE_RE.test(text)) return true;
+  // A bare "video"/"animation" within a sentence that also makes one.
+  for (const sentence of text.split(/(?<=[.!?\n])\s+/)) {
+    if (VIDEO_WORD_RE.test(sentence) && MAKING_RE.test(sentence)) return true;
+  }
+  return false;
 }
-
-// Is this ticket Fable's work? The one decision every caller follows. Pure.
-//   fable   it is built on Fable and never on another model
-//   barred  it is not Fable's, whatever an earlier build was fired on: the
-//           ticket says not to use it, or a person set Standard or Advanced
-//   hold    the ticket contradicts itself (it asks for a video, or is set to
-//           Fable, and says not to use Fable): not fired until it changes
-//   why     "phrase" | "word" | "set" | null: what makes it Fable's
-function fableDecision(item) {
-  const it = item || {};
-  const text = ownText(it);
-  const set = it.model === "fable";
-  const phrase = VIDEO_PHRASE_RE.test(text);
-  if (saysNoFable(it)) return { fable: false, barred: true, hold: phrase || set, why: phrase ? "phrase" : set ? "set" : null };
-  if (phrase || set) return { fable: true, barred: false, hold: false, why: phrase ? "phrase" : "set" };
-  if (explicitModel(it)) return { fable: false, barred: true, hold: false, why: null };
-  const word = makesVideo(text);
-  return { fable: word, barred: false, hold: false, why: word ? "word" : null };
-}
-// Video or animation work, by that decision (a ticket only set to Fable is not
-// video work by its words, but is built on Fable all the same).
-const isVideoWork = (item) => { const d = fableDecision(item); return d.fable && d.why !== "set"; };
-// Does a build of this ticket stay on Fable? Its work is Fable's, or this build
-// was fired on Fable and nothing since says it should not have been.
-function staysOnFable(item, fired = item && item.lastFire && item.lastFire.model) {
-  const d = fableDecision(item);
-  return d.fable || (fired === "fable" && !d.barred);
-}
-
-// ── A ticket that contradicts itself ───────────────────────────────────────
-// It asks for a video and says not to use Fable, so no model is right. It is
-// flagged for a person with one comment and not fired. The flag goes when an
-// edit ends the contradiction (index.js → onBacklogItemModelSuggest). `modelHold.key`
-// is the text and model it was held for: a flag cleared with nothing changed
-// comes back at the next click without a second comment.
-const MODEL_HOLD_SETTER = "model-pick";
-const isModelHold = (blocked) => !!(blocked && blocked.reason && blocked.setBy === MODEL_HOLD_SETTER);
-function modelHoldPlan(item, now = Date.now()) {
-  const d = fableDecision(item);
-  if (!d.hold) return null;
-  const key = createHash("sha1").update(JSON.stringify([ownText(item), explicitModel(item) ? item.model : "auto"])).digest("hex").slice(0, 16);
-  const said = !!(item.modelHold && item.modelHold.key === key);
-  const other = d.why === "phrase" ? "the video wording" : "the Fable setting";
-  const at = new Date(now);
-  return {
-    fields: {
-      blocked: { reason: "needs-decision", setBy: MODEL_HOLD_SETTER, setAt: at,
-        note: `This ticket ${d.why === "phrase" ? "asks for a video" : "is set to Fable"}, which is built on Fable only, and says not to use Fable. Edit it: take out the line about Fable, or ${other}. Then send it to build.` },
-      modelHold: { key, at },
-    },
-    note: said ? null : `Not started: this ${d.why === "phrase" ? "is video work" : "is set to Fable"}, but it says not to use Fable. Which is right?\nNext: take out that line or ${other}, then send it to build.`,
-  };
-}
-// The flag to take off a ticket whose contradiction is gone, or null. Pure.
-const modelHoldCleared = (item) => (item && (item.status || "backlog") === "backlog" && isModelHold(item.blocked) && !fableDecision(item).hold ? { blocked: null } : null);
 
 // A fallback the silent-session sweep set stays in force for this long, so the
 // rebuild it requested (and that rebuild's restart) fires on the new model, and
@@ -176,9 +103,8 @@ function reasonsText(suggestion) {
 // fallbackFrom}. source: "video-rule" | "fallback" | "person" | "pre-flight".
 function preflightPlan(item, { suggestion = null, projects = [], now = Date.now() } = {}) {
   const it = item || {};
-  const decision = fableDecision(it);
-  if (decision.fable) {
-    const named = decision.why === "set";
+  if (isVideoWork(it) || it.model === "fable") {
+    const named = it.model === "fable" && !isVideoWork(it);
     return {
       model: "fable", source: named ? "person" : "video-rule", video: true, fallbackFrom: null,
       reason: named
@@ -191,7 +117,7 @@ function preflightPlan(item, { suggestion = null, projects = [], now = Date.now(
     return { model: fb.to, source: "fallback", video: false, fallbackFrom: fb.from || null,
       reason: `${MODEL_NAMES[fb.from] || "the chosen model"} did not start, so this build was re-routed to ${MODEL_NAMES[fb.to]}${fb.reason ? ` (${fb.reason})` : ""}` };
   }
-  if (explicitModel(it) && it.model !== "fable") {
+  if (explicitModel(it)) {
     const m = it.model === "advanced" ? "advanced" : "standard";
     return { model: m, source: "person", video: false, fallbackFrom: null,
       reason: it.modelEscalatedAt && m === "advanced" ? "raised to Advanced after 2 failed rounds; kept unless it cannot start" : `set to ${MODEL_NAMES[m]} on the ticket; kept unless it cannot start` };
@@ -242,7 +168,7 @@ function silenceReroute(item, next, now = Date.now()) {
   const it = item || {};
   const fired = (it.lastFire && it.lastFire.model) || (it.preflight && it.preflight.model) || (it.model === "advanced" ? "advanced" : it.model === "fable" ? "fable" : "standard");
   const why = next && next.kind === "quiet" ? "went quiet" : next && next.kind === "legacy" ? "never reported back" : "sent no heartbeat";
-  if (staysOnFable(it, fired)) {
+  if (fired === "fable" || isVideoWork(it)) {
     const notice = fableNotice(it, now);
     const wait = noStartWait(it, next, now);
     return {
@@ -250,16 +176,6 @@ function silenceReroute(item, next, now = Date.now()) {
       fields: { ...wait.fields, ...(notice ? { startNotice: notice } : {}) },
       note: `The ${MODEL_NAMES.fable} build session ${why}. Video and animation work stays on Fable. ${wait.text} No other ticket waits on this one.`,
       notice, retryAt: wait.retryAt,
-    };
-  }
-  if (fired === "fable") {
-    // Fired on Fable before the ticket was set to another model, or said not to
-    // use Fable: it goes to its own pick, which has not been tried yet.
-    const own = preflightPlan({ ...it, modelFallback: null }, { now }).model;
-    return {
-      action: "reroute", model: own, fields: { modelFallback: null },
-      note: `Re-routed to ${MODEL_NAMES[own]}: the ${MODEL_NAMES.fable} build session ${why}, and this ticket is not built on Fable any more. Starting it now.`,
-      notice: null,
     };
   }
   const prior = activeFallback(it, now);
@@ -333,9 +249,6 @@ function fableWaitPlan(item, now = Date.now()) {
   const fired = millis(it.lastFire && it.lastFire.at);
   if (!reported || reported < fired) return null;
   if (now - reported < FABLE_RETRY_MS) return { due: false };
-  if (!staysOnFable(it)) {
-    return { due: true, fields: {}, notice: null, note: "No Fable run was free, and this ticket is not built on Fable any more.\nNext: it starts again now, on its own model." };
-  }
   const notice = fableNotice(it, now);
   return {
     due: true, fields: notice ? { startNotice: notice } : {}, notice,
@@ -345,6 +258,6 @@ function fableWaitPlan(item, now = Date.now()) {
 
 module.exports = {
   MODEL_NAMES, MODEL_IDS, FALLBACK_TTL_MS, NEXT_MODEL, NO_START_GAPS_MS, FABLE_UNAVAILABLE, FABLE_RETRY_MS,
-  fableDecision, staysOnFable, saysNoFable, isVideoWork, MODEL_HOLD_SETTER, isModelHold, modelHoldPlan, modelHoldCleared, activeFallback, preflightPlan, preflightRecord, preflightNote, preflightBlock,
+  isVideoWork, activeFallback, preflightPlan, preflightRecord, preflightNote, preflightBlock,
   silenceReroute, noticeActive, fableNotice, noStartNotice, fableWaitPlan,
 };

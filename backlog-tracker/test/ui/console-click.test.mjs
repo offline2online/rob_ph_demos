@@ -1936,23 +1936,6 @@ const scenarios = [
       assert.strictEqual(adds[0].data.modelAuto, false);
     },
   },
-  // It asks for a video and says not to use Fable (YD2gilWYDJ3PZyUeayA6).
-  {
-    name: "A ticket at odds with itself about Fable says it needs an edit, with nothing to answer",
-    seed: () => {
-      const s = only("b1");
-      s.docs.backlogItems.b1.blocked = { reason: "needs-decision", setBy: "model-pick", note: "This ticket asks for a video and says not to use Fable. Edit it.", setAt: new Date().toISOString() };
-      return s;
-    },
-    async run(c) {
-      await c.boardReady();
-      await c.waitText('.card[data-id="b1"] .blocked-flag-status', "Needs an edit", "the flag");
-      await c.waitText('.card[data-id="b1"] .card-state-line', "Needs an edit before it can build", "the status line");
-      assert.strictEqual(await c.page.locator('.card[data-id="b1"] .blocked-answer-btn').count(), 0, "no Answer: only an edit settles it");
-      assert.strictEqual(await c.page.locator('.card[data-id="b1"] .blocked-clear-btn').count(), 1);
-      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/fable-hold-${c.width}.png` });
-    },
-  },
   {
     name: "Send to Agent: an agent ticket made from a Staff Kanban ticket links back to it",
     seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { kanbanKey: "PH-12", ownerEmail: "editor@ph.example" }); return s; },
