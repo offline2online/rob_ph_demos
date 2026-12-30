@@ -585,11 +585,11 @@ the ticket with the Fable advisor and may tighten Test steps, Dependencies
 and Spec reference, never the Outcome. **No ticket is skipped or flagged for
 a model any more**: a session that sends no heartbeat within 6 minutes is
 re-routed to the next best model (Advanced ↔ Standard) and the card says so,
-and an Advanced ticket built without Opus lands with a note. **Video and
-animation work always builds on Fable 5.2** — animation, LinkedIn, website
-and promotional campaign videos, detected from the description even when
-`model` is not set — and never falls back: with no Fable run it stays queued
-for Fable, is retried by itself, and one notice goes on the card. Other tickets never wait on it. `list_backlog_items` and
+and an Advanced ticket built without Opus lands with a note. **A ticket for a
+video always builds on Fable 5.2** (named in the title or Outcome), whatever
+`model` says, and never falls back. A bare mention of motion or video
+builds on the `standard` or `advanced` you set; on `auto`, on Fable. "Do not use Fable" in the Outcome keeps a ticket off it; with a video
+asked for as well, it is held until edited. `list_backlog_items` and
 `get_backlog_item` return `model`, `modelAuto`, `modelSuggested`
 (`{model, reasons}`, the reasons in words) and `modelEscalatedAt` (set when
 two failed rounds raised a Standard ticket to Advanced). See
