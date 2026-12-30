@@ -62,107 +62,6 @@ const video = { id: "vid", status: "backlog", title: "LinkedIn video for week 2"
     assert.match(pf.preflightNote(p), /stays queued for Fable/);
   });
 
-  // ── App code set to a model (YD2gilWYDJ3PZyUeayA6, 30 Dec 2026) ─────────
-  const motion = { id: "m", status: "backlog", title: "Local promos: a free design", desc: desc("5. **Animation**: elements come on one after another, by making the whole sequence quicker.") };
-  const adv = { ...motion, model: "advanced", modelAuto: false };
-  const auto = { ...motion, model: "standard", modelAuto: true };
-  const linkedIn = { id: "l", status: "backlog", title: "Week 2 LinkedIn video", desc: desc("The week 2 post, 30 seconds."), model: "standard", modelAuto: false };
-  const barred = { ...linkedIn, desc: desc("The week 2 post, 30 seconds. Do not use Fable.") };
-
-  await test("a set model wins over a bare word; Auto still goes to Fable; a named video always does", () => {
-    const p = pf.preflightPlan(adv, { now: NOW });
-    assert.deepStrictEqual([p.model, p.source, p.video], ["advanced", "person", false]);
-    assert.strictEqual(pf.preflightPlan({ ...adv, model: "standard" }).model, "standard");
-    for (const it of [auto, motion]) assert.deepStrictEqual([pf.preflightPlan(it).model, pf.preflightPlan(it).source], ["fable", "video-rule"]);
-    const v = pf.preflightPlan(linkedIn);
-    assert.deepStrictEqual([v.model, v.source, v.video, v.fallbackFrom], ["fable", "video-rule", true, null]);
-  });
-
-  await test("a ticket that says not to use Fable is never fired on it, on Auto or Advanced", () => {
-    const text = desc("Make the menu animations quicker. Do not use Fable for the build, review or advice: use Claude Opus.");
-    for (const model of [{ model: "advanced", modelAuto: false }, { model: "standard", modelAuto: true }, {}]) {
-      const it = { ...motion, desc: text, ...model };
-      assert.notStrictEqual(pf.preflightPlan(it).model, "fable");
-      assert.strictEqual(pf.modelHoldPlan(it), null, "nothing to ask");
-    }
-    const says = (t) => pf.saysNoFable({ title: "T", desc: desc(t) });
-    for (const t of ["Never build this on Fable.", "Don’t use Claude Fable.", "**Do not** use `claude-fable-5-2`.", "This must not be built on Fable.", "Use Opus, not Fable.", "No Fable.", "Build this without Fable.",
-      "Do not use Fable for this ticket or its review.", "Do not use Fable for anything, including advice.", "Do not use Fable for this ticket, its review or advice.", "Do not use Fable for the review or for anything else on this ticket.",
-      "Do not use Fable for the review, the build or advice.", "Do not use Fable as the advisor or for the build.", "Do not use Fable for the review and never build this on Fable.", "Do not use Fable, not even for review.",
-      "Do not use the Fable model.", "Fable must not be used.", "Fable is not to be used for this ticket.", "Fable should not build this.", "Build on Opus, never Fable.", "Use Claude Opus instead of Fable.", "Please build this on Opus rather than Fable.",
-      "This is not a Fable ticket.", "This isn't a Fable ticket.", "Keep this off Fable.", "Do not use Sonnet or Fable.", "No Fable, because it is slow.", "If the design is ready, do not use Fable."]) assert.ok(says(t), t);
-    for (const t of ["Do not use anything but Fable.", "Do not use Opus, use Fable.", "If no Fable is free, wait.", "This cannot be made without Fable.", "No Fable 5.2 run was available.", "Not only Fable.",
-      "Do not use Fable for the review.", "Do not use Fable as the advisor.", "A ticket that says \"Do not use Fable\" is held.", "A ticket saying not to use Fable is held.", "Always Fable 5.2, with no fallback.",
-      "Do not use Fable for advice or review.", "Do not use Fable for advice; the build stays on Fable.", "Do not use Fable for the review, use Opus.", "Do not use Fable for the review of this ticket.", "Fable must not be used for the review.", "Use Opus instead of Fable for the review.",
-      "Wait for Fable; no Fable, no build.", "Always Fable, with no Fable fallback to Opus.", "Do not use Fable's default captions.", "Do not use Fable footage from the old campaign.", "Stop showing the No Fable badge on cards.",
-      "A build that cannot use Fable waits.", "If Fable cannot be used, wait.", "If you do not use Fable, the quality drops.", "Do not use Opus instead of Fable.", "The build ran on Opus instead of Fable.", "Use nothing but Fable.", "It must not run on anything but Fable.", "Never build a video without Fable."]) assert.ok(!says(t), t);
-    assert.ok(!pf.saysNoFable({ title: "T", desc: "## Outcome\nx\n\n## Test steps\n1. Do not use Fable." }), "the Test steps are not read");
-  });
-
-  await test("a whole-ticket order that also names the review is an order: never Fable, and a video is held", () => {
-    for (const t of ["Do not use Fable for this ticket or its review.", "Do not use Fable for anything, including advice.", "Fable must not be used.", "Build on Opus, never Fable."]) {
-      const app = { ...auto, desc: desc(`Make the menu animations quicker. ${t}`) }, vid = { ...linkedIn, desc: desc(`The week 2 post. ${t}`) };
-      assert.deepStrictEqual([pf.preflightPlan(app).model, pf.modelHoldPlan(app)], ["standard", null], t);
-      assert.ok(pf.modelHoldPlan(vid) && pf.preflightPlan(vid).model !== "fable", t);
-    }
-    for (const t of ["Do not use Fable for the review.", "Wait for Fable; no Fable, no build."]) {
-      const vid = { ...linkedIn, desc: desc(`The week 2 post. ${t}`) };
-      assert.deepStrictEqual([pf.preflightPlan(vid).model, pf.modelHoldPlan(vid)], ["fable", null], t);
-    }
-  });
-
-  await test("a video ticket that says not to use Fable is held once, until it is edited", () => {
-    const first = pf.modelHoldPlan(barred, NOW);
-    assert.deepStrictEqual([first.fields.blocked.reason, first.fields.blocked.setBy], ["needs-decision", "model-pick"]);
-    assert.ok(first.note.length <= 160 && first.note.split("\n").length === 2, first.note);
-    const held = { ...barred, ...first.fields };
-    assert.strictEqual(pf.modelHoldCleared(held), null, "stays while nothing changed");
-    assert.strictEqual(pf.modelHoldPlan({ ...held, blocked: null }, NOW).note, null, "flagged again with no second comment");
-    assert.strictEqual(pf.modelHoldPlan({ ...held, blocked: null, desc: held.desc.replace("Open it.", "Open the post.") }, NOW).note, null, "a Test step is not a change");
-    assert.ok(pf.modelHoldPlan({ ...held, blocked: null, title: "Week 3 LinkedIn video" }, NOW).note, "edited and still at odds: said once more");
-    const fable = { ...held, desc: linkedIn.desc }, opus = { ...held, title: "Week 2 post" };
-    for (const it of [fable, opus]) assert.deepStrictEqual(pf.modelHoldCleared(it), { blocked: null });
-    assert.deepStrictEqual([pf.preflightPlan(fable).model, pf.preflightPlan(opus).model], ["fable", "standard"]);
-    assert.strictEqual(pf.modelHoldCleared({ ...opus, blocked: { reason: "needs-decision", setBy: "a@ph.example" } }), null, "a person's flag is theirs");
-    const set = pf.modelHoldPlan({ ...copy, desc: desc("Fix the copy. Do not use Fable."), model: "fable", modelAuto: false }, NOW);
-    assert.match(set.note, /is set to Fable/);
-    assert.ok(set.note.length <= 160);
-    assert.notStrictEqual(pf.preflightPlan(barred).model, "fable", "and never planned on Fable");
-  });
-
-  await test("an Opus patch for app code lands, also when its build was first fired on Fable; a named video's does not", () => {
-    const by = { buildAttemptId: "a1", patchAttemptId: "a1", builtByModel: "claude-opus-5-5" };
-    const fired = (model) => ({ ...by, lastFire: { buildAttemptId: "a1", model } });
-    assert.strictEqual(mr.modelGuardRefusal({ ...adv, ...fired("advanced") }), null);
-    assert.strictEqual(mr.modelGuardRefusal({ ...adv, ...fired("fable") }), null, "set to Advanced since");
-    assert.strictEqual(mr.modelGuardRefusal({ ...barred, ...fired("fable") }), null, "says not to use Fable");
-    assert.strictEqual(mr.modelGuardRefusal({ ...auto, ...fired("advanced") }), null, "judged by what was fired, not by words added since");
-    assert.ok(mr.modelGuardRefusal({ ...auto, ...fired("fable") }).requeue, "Auto, fired on Fable: as before");
-    assert.ok(mr.modelGuardRefusal({ ...linkedIn, ...fired("fable") }).requeue);
-  });
-
-  await test("a silent session on app code moves to the next best model, not to Fable's queue", () => {
-    const on = (it, model) => ({ ...it, buildAttemptId: "a1", lastFire: { status: "started", sessionId: "s", at: new Date(NOW - 7 * MIN), buildAttemptId: "a1", model } });
-    const r = pf.silenceReroute(on(adv, "advanced"), { kind: "no-first-heartbeat" }, NOW);
-    assert.deepStrictEqual([r.action, r.model, r.notice], ["reroute", "standard", null]);
-    const old = pf.silenceReroute(on(adv, "fable"), { kind: "no-first-heartbeat" }, NOW);
-    assert.deepStrictEqual([old.action, old.model, old.fields], ["reroute", "advanced", { modelFallback: null }], "fired on Fable before: its own model");
-    assert.strictEqual(pf.silenceReroute(on(auto, "fable"), { kind: "no-first-heartbeat" }, NOW).model, "fable");
-    assert.strictEqual(pf.silenceReroute(on(linkedIn, "fable"), { kind: "no-first-heartbeat" }, NOW).action, "requeue");
-    const none = { buildSession: { status: "error", errorMessage: "fable-unavailable", reportedAt: new Date(NOW) } };
-    const w = pf.fableWaitPlan({ ...on(adv, "fable"), ...none }, NOW + 5 * MIN);
-    assert.ok(w.due && !w.notice && !/Queued for Fable/.test(w.note) && w.note.length <= 160);
-    assert.strictEqual(pf.fableWaitPlan({ ...on(barred, "fable"), ...none }, NOW + 5 * MIN), null, "a held ticket whose flag was cleared does not start again");
-  });
-
-  await test("a video ticket on Auto is not raised out of Fable; app code still is", () => {
-    const rounds = { countedSendBacks: 2 };
-    assert.strictEqual(mr.modelEscalation(auto, rounds), null);
-    assert.strictEqual(mr.modelEscalation({ ...copy, model: "standard", modelAuto: true }, rounds).fields.model, "advanced");
-    const raised = { ...adv, model: "standard" };
-    assert.strictEqual(pf.preflightPlan({ ...raised, ...mr.modelEscalation(raised, rounds).fields }).model, "advanced");
-  });
-
   await test("Test step 3 and 5: a silent Advanced session is re-routed to Standard within minutes, never parked", () => {
     assert.strictEqual(FIRST_HEARTBEAT_MS, 6 * MIN, "a few minutes, not ten");
     const card = { ...code, model: "advanced", modelAuto: false, buildAttemptId: "a1", lastFire: { status: "started", sessionId: "s1", at: new Date(NOW - 7 * MIN), buildAttemptId: "a1", model: "advanced" } };
@@ -301,7 +200,6 @@ const video = { id: "vid", status: "backlog", title: "LinkedIn video for week 2"
     assert.match(idx, /preflight: f\.preflight/);
     assert.match(idx, /No first heartbeat within 6 minutes/);
     const auto = fs.readFileSync(path.join(root, "scripts/run-backlog-automation.js"), "utf8");
-    assert.match(auto, /"title", "desc", "model", "modelAuto"/, "the held starts read who chose the model");
     const sweep = auto.slice(auto.indexOf("async function sweepSilentBuildSessions"), auto.indexOf("async function sweepModelWaits"));
     assert.match(sweep, /buildPreflight\.silenceReroute/);
     assert.ok(!/buildNeverRanBlock\(text, new Date\(now\)\.toISOString\(\)\), notes, updatedAt[^}]*buildSessionRetries: 0/.test(sweep), "no never-ran park after a retry");

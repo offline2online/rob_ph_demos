@@ -54,13 +54,6 @@ function personQuestion(it) {
   const first = recommended || labels[0];
   return { question, options: [first, ...labels.filter((l) => l !== first)].slice(0, 3).map((label, i) => ({ label, recommended: i === 0 })) };
 }
-// The flag of a ticket that asks for a video and says not to use Fable
-// (functions/build-preflight.js → modelHoldPlan). Only an edit settles it: a
-// comment does not lift it, and it has no Answer.
-const MODEL_HOLD_SETTER = "model-pick";
-function isModelHold(blocked) {
-  return !!(blocked && blocked.reason && blocked.setBy === MODEL_HOLD_SETTER);
-}
 // An old-style dependency wait, kept in waiting-on-input: not a question, and
 // it clears when the ticket it waits for lands. A flag the pipeline raised, or
 // one that asks something, is not one even when the ticket has dependencies.
@@ -565,9 +558,6 @@ function cardState(item, project, now = Date.now(), ctx = {}) {
       if (stuck) return result("dependency-stuck", `Waiting for ${name}, which is blocked${age(since)}`, "another ticket", since, now, { threshold: "backlog-blocked" });
       return result("waiting-dependency", `Waiting for ${name} to land`, "another ticket", since, now);
     }
-    // At odds with itself about Fable (build-preflight.js → modelHoldPlan): only an
-    // edit settles it, so there is no Answer.
-    if (isModelHold(blocked)) return result("needs-decision", `Needs an edit before it can build${age(since)}`, "decision", since, now, { threshold: "backlog-blocked" });
     if (blocked.reason === "needs-decision") return result("needs-decision", `Needs your decision${age(since)}`, "decision", since, now, { threshold: "backlog-blocked", action: "answer" });
     // A Fable ticket (YLtR6cSO9U9fwLHf3uXY) needs Claude Fable 5.2, not Opus.
     if (blocked.reason === "model-unavailable") return result("model-unavailable", `Not built: needs ${it.model === "fable" ? "Fable" : "Opus"}${age(since)}`, "decision", since, now, { threshold: "backlog-blocked" });
@@ -1000,4 +990,4 @@ function statusEnteredPatch(before, after, nowIso) {
   return { statusEnteredAt: nowIso };
 }
 
-module.exports = { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, MODEL_HOLD_SETTER, isModelHold, isDependencyFlag, personQuestion, usageLimitTag, sydneyTime, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine, deployTrainKey, deployWithheld, deployRefusedAction, DEPLOY_ROUTINE_ABANDONED_MS, DEPLOY_FIRE_GRACE_MS, DEPLOY_ROUTINE_HARD_CAP_MS, ALREADY_DEPLOYING, deployClickPending, deployClickWillHandOver, trainInFlight, deployInFlight, FIX_ROUTE, releaseFixTargets, isReleaseFix, outstandingReleaseFixes, landedAction, passesTrainLock, releaseItemsOf, releaseContext };
+module.exports = { AUTO_ANSWER_LIMITS, SENIOR_FIRST_KINDS, selfAnswering, isDependencyFlag, personQuestion, usageLimitTag, sydneyTime, WAITING_ON, AGE_THRESHOLDS, TRAIN_STUCK_THRESHOLDS, TRAIN_STUCK_LABELS, toMillis, ageLabel, statusEnteredMs, onTrain, cardState, deployGate, trainStuckReason, trainStuckPatch, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredPatch, deployRefusal, deployRunning, refusalLine, deployTrainKey, deployWithheld, deployRefusedAction, DEPLOY_ROUTINE_ABANDONED_MS, DEPLOY_FIRE_GRACE_MS, DEPLOY_ROUTINE_HARD_CAP_MS, ALREADY_DEPLOYING, deployClickPending, deployClickWillHandOver, trainInFlight, deployInFlight, FIX_ROUTE, releaseFixTargets, isReleaseFix, outstandingReleaseFixes, landedAction, passesTrainLock, releaseItemsOf, releaseContext };

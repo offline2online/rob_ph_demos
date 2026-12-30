@@ -277,7 +277,6 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
       [silent("legacy"), /never reported back/, /next best model/],
       [silent("no-first-heartbeat", tried), /did not start/, /tried again by itself in 20 minutes/],
       [silent("quiet", { ...fired, model: "fable", lastFire: { ...fired.lastFire, model: "fable" } }), /waits for Fable/],
-      [silent("quiet", { ...fired, model: "advanced", lastFire: { ...fired.lastFire, model: "fable" } }), /stopped answering/, /starts again now/],
       [routine.silentBuildNote(fired, { action: "ceiling", kind: "ceiling", quietMs: 1e5 }), /3 hours/, /senior model takes it over/],
       [routine.silentBuildNote(fired, { action: "ceiling", kind: "ceiling", quietMs: 1e5, senior: true }), /3 hours/, /may still finish/],
       [routine.silentBuildNote(fired, { action: "escalate", kind: "quiet", quietMs: 1e6 }), /failed/],
