@@ -3706,6 +3706,41 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .dash-day { font-size: 13px; color: var(--text-muted); }
 .dash-refresh { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .dash-refresh .material-symbols-outlined { font-size: 18px; }
+/* The daily company brief, above the tiles (company-brief.js). */
+.brief { position: relative; margin: 0 0 20px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.brief-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding-right: 32px; }
+.brief-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
+.brief-time { color: var(--text-muted); }
+.brief-day { margin-left: auto; }
+.brief-day select { min-height: 44px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 0 8px; }
+.brief-info { position: absolute; top: 12px; right: 8px; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-muted); cursor: help; }
+.brief-info .material-symbols-outlined { font-size: 15px; }
+.brief-info:hover, .brief-info:focus-visible { color: var(--primary); }
+.brief-info:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.brief-info-tip {
+  position: absolute; z-index: 30; top: 42px; right: 8px; width: max-content; max-width: min(320px, calc(100% - 16px)); padding: 8px 10px;
+  font-size: 12px; background: var(--tip-bg); border: 1px solid var(--border); border-radius: 6px; box-shadow: 0 6px 16px rgba(0, 0, 0, .12);
+  visibility: hidden; opacity: 0; transition: opacity .12s, visibility .12s; pointer-events: none;
+}
+.brief-info:hover + .brief-info-tip, .brief-info:focus-visible + .brief-info-tip, .brief.info-open .brief-info-tip { visibility: visible; opacity: 1; }
+.brief-notice { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 10px; padding: 8px 10px; border: 1px solid var(--warning); border-radius: 6px; }
+.brief-notice > span:nth-child(2) { flex: 1 1 240px; }
+.brief-notice .material-symbols-outlined { font-size: 18px; color: var(--warning); }
+.brief-error { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: var(--danger); }
+.brief-error .material-symbols-outlined { font-size: 18px; }
+.brief > .dash-tip-empty { margin: 10px 0 0; }
+.brief-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px 24px; margin-top: 12px; }
+.brief-section { min-width: 0; overflow-wrap: anywhere; }
+.brief-section h4 { margin: 0; font-size: 12px; font-weight: 700; }
+.brief-headline { margin: 0; }
+.brief-lines, .brief-items { margin: 0; padding: 0; list-style: none; }
+.brief-lines > li { margin-top: 4px; }
+.brief-lines > li > span, .brief-note, .brief-more { color: var(--text-muted); }
+.brief-items, .brief-items > li { display: inline; }
+.brief-items::before { content: " "; }
+.brief-items > li + li::before { content: "; "; color: var(--text-muted); }
+.brief-items .dash-item { display: inline; min-height: 0; }
+.dash-listing .brief { display: none; }
 .dash-groups {
   --cols: 4; --gap: 16px; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
   gap: var(--gap); align-items: stretch; margin: 0 0 24px;

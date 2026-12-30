@@ -1607,6 +1607,11 @@ are two different item ids, so they become two commits on the train, each
 overwriting the same files with its own idea of the fix. Close it
 yourself, every run, before you set `patchReady` on anything:
 
+0. Before you file any new ticket (a split, a follow-up, a gap you found), check the
+   capability register for one that already covers it: `get_capability_register` with a
+   `keyword` when the session has the board's MCP tools, else the names in
+   `GET $BOARD/capabilityRegister/<projectId>` (`capabilities`). If it exists, improve
+   it: say so on the ticket you have instead of filing a second one.
 1. Before investigating each item from the fire payload's list, pull every
    currently-open item in this project (`status` in `backlog`,
    `ready-for-testing`, `ready-to-publish` — the same query as "List a
@@ -1899,7 +1904,20 @@ own `readyToDeploy` is information, not permission.
    title `Docs drift: <document> — <gap>`, `desc` with a filled
    `## Outcome` naming the document, the diff lines and the ticket ids that
    caused it). First list the project's open tickets and skip a gap one
-   already covers. **Never edit a document, `status` or any train field**:
+   already covers. **In the same write set** (30 Dec 2026)
+   `pipelineFiled: {step: "docs-drift", projectId: <this projectId>, itemIds:
+   [<the ids of the tickets that caused it>], at: <now, as a timestamp>}` and
+   `buildAfterTrain: true`. Its build then starts by itself, with no click, once
+   this release has merged, or when a refused one unlocks; so does every slice or
+   part intake cuts from it. Leave `releaseFix` off (that is step 2e's).
+   **A gap that needs a person's decision** (which of two documents is right) is
+   flagged in the same write instead: `blocked: {reason: "needs-decision", note:
+   <what has to be decided, as a statement>, setBy: "claude", setAt: <now, as a
+   timestamp>}`, with neither `pipelineFiled` nor `buildAfterTrain`. The flag is
+   what keeps it from starting: an unflagged docs drift ticket without the marks
+   is taken for one a session forgot to mark, and is started. A release of nothing but
+   docs drift corrections normally matches its documents: do not file a ticket to
+   record that deploy. **Never edit a document, `status` or any train field**:
    this step only files tickets. A train whose docs match files nothing.
    Append one `[spec-sync-check]` note to the DEPLOY REQUEST's first item
    listing the tickets filed or `in sync`, and report the same in the final
@@ -2387,6 +2405,12 @@ is written on its own.
   number, or the name of a client or prospect. The server refuses the whole set for
   the first four and shows the approver any company name.
 - **Security** describes the controls; an open finding or a weakness is not listed.
+
+**Name a capability page after the capability register**: read
+`capabilityRegister/<projectId>` (`capabilities`, a map of slug to name) for each project
+and use that slug in `capability-<slug>` when the page is about that capability. That is
+what links the page, and the release's help articles for it, to its line on the register.
+A page that matches none, or covers several, gets its own slug.
 
 Each page is `docArticles/golive-<runId>-<key>`: `title`, `slug`, `summary` (≤ 400),
 `bodyMd` (the editor's HTML, as in "The Release Audit flow" step 4; 200 to 200,000

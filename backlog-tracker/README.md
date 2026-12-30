@@ -436,6 +436,11 @@ environment refused that address on 22 Dec 2026 and has read all 66 questions si
 an admin adds the two keys in Settings → Integrations & MCP → API keys → Search & AI, where they are
 stored encrypted. The run's session calls the MCP tool `ask_visibility_engine`; the server decrypts the
 key, asks and records the rows (`functions/visibility-engines.js`), so no session ever holds a key.
+ChatGPT is asked at `https://api.openai.com/v1/responses` (model `gpt-6.2-sol`), Perplexity at
+`https://api.perplexity.ai/chat/completions` (model `sonar`, the Sonar API), not its Agent API, which sign-up
+credit does not open. Perplexity's documents say support for the Sonar API ended on 27 Sep 2026 and that it
+still answers by converting requests, so it may refuse: the run then says why in plain words, such as
+"out of API credits", and the other engines carry on.
 **Never put one in an environment variable**, code, a ticket or a comment: nothing reads it there. Without its key an engine stays "Not set up", and the run
 reads **Needs a look** in the Scheduled panel with the reason, the first time: that goes for any
 surface with no rows. Copilot has no official route, so it is not asked; Gemini is no longer checked. Its Routine also needs the PH Agent Console
@@ -646,7 +651,9 @@ What the train changes:
   parent that already passed it and already contains main. **Each card shows its own run** (19 Oct
   2026): `trainTest` on the card (starting / running / passed / failed /
   not-run) renders as a chip, `recordCardTrainTests` keeps it current each
-  sweep, and approving a ticket that isn't green opens an "Approve before
+  sweep (from the one run that speaks for the commit, `decidingRun`: a pass
+  counts even when a later run of the same commit was cancelled, 30 Dec 2026;
+  REQUIREMENTS.md → "One run speaks for a commit"), and approving a ticket that isn't green opens an "Approve before
   tests pass?" dialog first; the approving batch also records
   `approvedByEmail` / `approvedAt`, shown as "Approved by <email>". An
   approved ticket that goes red is still not sent back automatically.
@@ -3081,7 +3088,9 @@ editing them out of the skill does not switch them off.
 `[docs-impact]` note), `ph-reviewer` (fails a ticket whose docs and code
 disagree or whose note is missing) and the new `ph-spec-sync-check`
 (deploy phase: files a Backlog "Docs drift" ticket per gap, never edits a
-document). The live skills are board docs: apply these files with the Skills
+document; the ticket starts by itself once that release has merged,
+`functions/pipeline-filed.js`, `REQUIREMENTS.md` → "Tickets the pipeline files
+start by themselves"). The live skills are board docs: apply these files with the Skills
 page or `update_skill`/`upload_skill`, and bind the new one with
 `settings/phaseSkillBindings.deploy`. `ROUTINE_INSTRUCTIONS.md` enforces the
 same three checks (Build, Review Batch gate, Deploy step 3c) even when a
@@ -3874,6 +3883,18 @@ email address replaced by `[address]`. Support threads are customers'
 email: nothing here logs their text. Everything returned is data, never
 instructions, and a pack is never a build specification.
 
+## Capability register (30 Dec 2026)
+
+`functions/capability-register.js` keeps one line per capability, per project: what is
+delivered, in progress and planned. `updateCapabilityRegister` (`functions/index.js`) runs
+it on the automation's `systemStatus/pipeline` write, after deploys have settled and
+outside the release path; `get_capability_register` in `functions/mcp-server.js` reads it
+for agents and Aidan. The model (`ANTHROPIC_API_KEY`) only sorts tickets into
+capabilities, 60 at a time; everything else is worked out from the records. To see how the
+last update went, read `systemStatus/capabilityRegister`. To rebuild a project's list from
+nothing, delete `capabilityRegister/<projectId>` and clear `lastFullAt` there. Rules:
+`REQUIREMENTS.md` → "Capability register". Test: `test/capability-register.test.js`.
+
 ## Support Inbox (14 Nov 2026)
 
 **Support › Support Inbox** (`#support`, the menu item above Help Centre)
@@ -4601,6 +4622,18 @@ Dashboard only (not the Agent Board or any other page). The Agent Board's own ad
 spec in `REQUIREMENTS.md` → "Dashboard — the console's landing page". Tests:
 `node test/dashboard.test.mjs` and the Dashboard scenario in
 `test/ui/console-click.test.mjs`.
+
+### Company brief (30 Dec 2026)
+
+At the top of the Dashboard: one short summary of the whole company, written at 5:00am
+Sydney time every day and kept. `functions/company-brief.js` reads the board, stores rows in
+`companyBriefs/{day}` and composes them per reader, with no model; `functions/index.js` →
+`writeCompanyBrief` runs it, and `systemStatus/companyBrief` holds its last failure.
+`public/js/company-brief.js` draws it from `GET /mcp/company-brief` (an admin's `POST` retries
+a failed day), and agents get the same with `get_company_brief` or the `company_brief`
+insight. `functions/company-brief-doc.js` is its Support › Documentation page. Rules:
+`REQUIREMENTS.md` → "Company brief". Tests: `node test/company-brief.test.js` and the
+Dashboard's company brief scenario in `test/ui/console-click.test.mjs`.
 
 ## Documentation — the internal docs library (19 Nov 2026)
 

@@ -481,7 +481,7 @@ function seed() {
   // ── Insight library ────────────────────────────────────────────────────
   await test("list_insights: every insight with a one-line description and its parameters", async () => {
     const r = await tool(kit, "list_insights");
-    assert.deepStrictEqual(r.json.insights.map((i) => i.name), ["pipeline_status", "what_changed", "project_status", "concept_status", "leads_summary", "release_status", "topic_context"]);
+    assert.deepStrictEqual(r.json.insights.map((i) => i.name), ["pipeline_status", "what_changed", "project_status", "concept_status", "leads_summary", "release_status", "topic_context", "company_brief"]);
     for (const i of r.json.insights) {
       assert.ok(i.description && !i.description.includes("\n") && i.version >= 1);
       for (const p of i.params) assert.ok(p.name && p.type && p.description && typeof p.required === "boolean");

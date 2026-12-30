@@ -745,7 +745,7 @@ schedulePanel = createSchedulePanel({
   me: myEmail, isAdmin: () => currentConsoleRole() === "admin", canEdit: () => currentConsoleRole() !== "viewer" && canEditSection("agent-board"),
   fireBlock: (item) => ownerFireBlock(item, viewerFireState()),
   flagLine: (item) => {
-    const st = cardState(item, projects.find((p) => p.id === item.projectId), Date.now(), { itemsById: Object.fromEntries(allItems.map((i) => [i.id, i])) });
+    const st = cardState(item, projects.find((p) => p.id === item.projectId), Date.now(), { itemsById: Object.fromEntries(allItems.map((i) => [i.id, i])), dependencies: awayDependencies() });
     return { line: st.line, canAnswer: st.action === "answer" };
   },
   columnLabel: (item) => (COLUMNS.find((c) => c.key === (item.status || "backlog")) || { label: "Archived" }).label,
@@ -1006,7 +1006,7 @@ const CARD_STATE_ICONS = {
 function cardStateContext(projectId) {
   const itemsById = Object.fromEntries(allItems.map((i) => [i.id, i]));
   const release = new Set(trainProjectIdsFor(projectId));
-  return { itemsById, projectItems: items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === projectId), trainItems: trainItemsForProject(projectId), releaseItems: items.filter((i) => release.has(i.projectId || GENERAL_PROJECT_ID)) };
+  return { itemsById, dependencies: awayDependencies(), projectItems: items.filter((i) => (i.projectId || GENERAL_PROJECT_ID) === projectId), trainItems: trainItemsForProject(projectId), releaseItems: items.filter((i) => release.has(i.projectId || GENERAL_PROJECT_ID)) };
 }
 function cardStateFor(item, now = Date.now()) {
   const pid = item.projectId || GENERAL_PROJECT_ID;
@@ -1529,14 +1529,29 @@ function archivedCountForProject(pid) {
 const KANBAN_DEP_RE = /^PH-\d+$/i;
 const isKanbanDep = (id) => typeof id === "string" && KANBAN_DEP_RE.test(id.trim());
 const kanbanDepCards = new Map(); // key -> card | null
+const kanbanDepUnread = new Set(); // keys this member may not read: null above, but not known to be gone
 const KANBAN_DEP_COLUMN = { "backlog": "Backlog", "ready-for-dev": "Ready for Dev", "in-progress": "In Progress", "ready-for-testing": "Ready for Testing", "approved": "Approved for Deployment" };
 function kanbanDepCard(key) {
   const k = String(key).trim().toUpperCase();
   if (!kanbanDepCards.has(k) && kanbanDepCards.size < 50) {
     kanbanDepCards.set(k, undefined);
-    onSnapshot(doc(db, "kanbanCards", k), (snap) => { kanbanDepCards.set(k, snap.exists() ? { ...snap.data(), key: k } : null); render(); }, () => kanbanDepCards.set(k, null));
+    onSnapshot(doc(db, "kanbanCards", k), (snap) => { kanbanDepUnread.delete(k); kanbanDepCards.set(k, snap.exists() ? { ...snap.data(), key: k } : null); render(); }, () => { kanbanDepUnread.add(k); kanbanDepCards.set(k, null); });
   }
   return kanbanDepCards.get(k);
+}
+// What Backlog tickets wait for that this tab holds no ticket for (card-state.js,
+// ctx.dependencies). An admin's board holds every ticket that is not archived, so one it lacks
+// has shipped or is gone; a member's holds only their own, so there it stays unknown.
+function awayDependencies() {
+  const held = new Set(allItems.map((i) => i.id)), out = {};
+  for (const id of items.filter((i) => (i.status || "backlog") === "backlog").flatMap((i) => (Array.isArray(i.dependsOnItemIds) ? i.dependsOnItemIds : []))) {
+    if (held.has(id) || id in out) continue;
+    if (!isKanbanDep(id)) { if (!SCOPED_BOARD) out[id] = null; continue; }
+    const c = kanbanDepCard(id), k = String(id).trim().toUpperCase();
+    if (c === undefined || kanbanDepUnread.has(k)) continue;
+    out[id] = c && { status: c.status === "done" ? "published-live" : "backlog", title: `${k} ${c.title || ""}`.trim() };
+  }
+  return out;
 }
 function kanbanDepColumn(c) {
   if (!c) return "Removed";
@@ -3688,6 +3703,7 @@ let needsAttentionMineOnly = false;
 let needsAttentionOpen = true;
 const NEEDS_ATTENTION_ACTIONS = {
   open: ["Open", "open_in_new"], answer: ["Answer", "forum"], test: ["Test", "fact_check"], approve: ["Approve", "how_to_reg"], deploy: ["Deploy", "rocket_launch"],
+  build: ["Ready for Dev", "auto_awesome"],
 };
 function needsAttentionViewer() {
   const role = currentConsoleRole();
@@ -3702,7 +3718,8 @@ function needsAttentionEntries(now = Date.now()) {
   const more = gaps.concat(sectionAllowed("question-bank") ? ownerAttention(questionsReviewMarker, now) : [])
     // Sessions that cannot start, one row per Routine: an admin sees every Routine's, a member their own.
     .concat(startAttention(routineStartsStatus, now, { seeAll: currentConsoleRole() === "admin", email: (auth.currentUser && auth.currentUser.email) || "" }));
-  return more.length ? needsAttention(items, projects, now).concat(more).sort((a, b) => b.ageMs - a.ageMs) : needsAttention(items, projects, now);
+  const waiting = needsAttention(items, projects, now, { dependencies: awayDependencies() });
+  return more.length ? waiting.concat(more).sort((a, b) => b.ageMs - a.ageMs) : waiting;
 }
 function renderNeedsAttention() {
   const el = document.getElementById("needs-attention");
@@ -3789,6 +3806,20 @@ async function runNeedsAttentionAction(btn) {
   }
   if (kind !== "ticket") { gotoProject(projectId || id); return; }
   gotoCard(id);
+  // Not sent to build: sends this ticket alone, through the project's own button and only
+  // when that is offered and this person may start it. What was ticked there stays ticked.
+  if (action === "build") {
+    const item = allItems.find((i) => i.id === id);
+    const pid = item ? item.projectId || GENERAL_PROJECT_ID : projectId;
+    const offered = document.querySelector(`.project-notify-btn[data-project-id="${CSS.escape(pid)}"]:not([disabled])`);
+    if (!item || !offered || !isBuildableBacklogItem(item)) return;
+    const ticked = getSelectedSet(pid), before = [...ticked].filter((x) => x !== id);
+    ticked.clear();
+    ticked.add(id);
+    await requestNotify(pid);
+    before.forEach((x) => ticked.add(x));
+    render();
+  }
 }
 document.getElementById("needs-attention")?.addEventListener("click", (e) => {
   const toggle = e.target.closest(".needs-attention-toggle");
@@ -4229,6 +4260,9 @@ const BACKLOG_ITEM_RENDER_FIELDS = [
   // waits for, and each ticket's own build-session report — the Ready for
   // Dev spinner reads the last one (perItemRoutineFinished).
   "blocked", "dependsOnItemIds", "buildSession", "usageLimit",
+  // What sends, holds or times a Backlog ticket: without them one that is on its way
+  // reads "Not sent to build" on the first paint (card-state.js → unsentSince).
+  "statusEnteredAt", "lastFire", "queuedAfter", "buildAfterTrain", "pipelineFiled", "scheduledBuildAt", "scheduledRun", "rebuildRequestedAt", "startRetryAt", "weeklyCheck",
   // The slices of one complex ticket: the bracket around them and its time.
   "sliceGroup",
   // Cross-board dependencies: the Staff Kanban tickets waiting on this one.
@@ -6567,7 +6601,7 @@ function renderTicketFlow(boxId, item) {
 // Where the ticket stands, first thing above its comments (9Gxdfdteegh4JzjnJ1La).
 function ticketStandingHTML(item) {
   if (!item) return "";
-  return standingHTML(cardState(item, projects.find((p) => p.id === item.projectId), Date.now(), { itemsById: Object.fromEntries(allItems.map((i) => [i.id, i])) }));
+  return standingHTML(cardState(item, projects.find((p) => p.id === item.projectId), Date.now(), { itemsById: Object.fromEntries(allItems.map((i) => [i.id, i])), dependencies: awayDependencies() }));
 }
 // "View agent context" in a ticket's ⋮ menu: the agents' working file, read-only.
 // A Staff Kanban ticket's file is kept the same way under its PH key.
@@ -13698,6 +13732,7 @@ function ensureDashboardUi() {
         items: () => items, projects: () => projects, releases: () => releases,
         canView: (key) => sectionAllowed(key),
         me: () => normEmail(auth.currentUser && auth.currentUser.email),
+        apiHeaders: consoleApiHeaders, isAdmin: () => currentConsoleRole() === "admin",
         go: (hash) => { setRouteHash(hash); applyRouteFromHash(); },
         // A list row opens its Agent board ticket over the Dashboard.
         openItem: (id) => openEditItemModal(id),
