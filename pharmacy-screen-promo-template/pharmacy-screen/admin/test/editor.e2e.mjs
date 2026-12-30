@@ -39,7 +39,7 @@ after(async () => {
 async function toEditor(page) {
   await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready, null, { timeout: 20000 });
   if (await page.evaluate(() => window.pharmacyAdmin.view) === 'store') {
-    const card = page.locator('.st-card', { has: page.locator('.tl-name span:text-is("Morning")') });
+    const card = page.locator('.st-card', { has: page.locator('.tl-name span:text-is("Good morning")') });
     await card.locator('.pf-dots').click();
     await card.locator('[role=menuitem][data-act=edit]').click();
   } else {
@@ -612,7 +612,8 @@ test('pharmacies: add (unique store code), logo upload and remove, delete', asyn
   const list = (await api('GET', '/api/admin/pharmacies')).body;
   const created = list.find((p) => p.storeCode === 'VIC-MP-006');
   assert.ok(created);
-  assert.deepEqual(created.promotionsWithContent.sort(), ['sale', 'morning', 'afternoon', 'closed', 'christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day'].map((c) => 'seed-promotion-' + c).sort());
+  // No sale of its own: it follows head office's.
+  assert.deepEqual(created.promotionsWithContent.sort(), ['morning', 'afternoon', 'closed', 'christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day'].map((c) => 'seed-promotion-' + c).sort());
   // a 1x1 transparent PNG
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
   await page.setInputFiles('#logoIn', { name: 'logo.png', mimeType: 'image/png', buffer: png });
@@ -949,7 +950,7 @@ test('with the PH left menu expanded on a tablet or small laptop, the preview st
   }
 });
 
-test('the store\'s page, Edit: Morning and Afternoon of that location only; its own content is editable, shared things and timings are not', async () => {
+test('the store\'s page, Edit: one template of that location only; its own content is editable, shared things and timings are not', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
   const page = await ctx.newPage();
   const errors = [];
@@ -961,10 +962,10 @@ test('the store\'s page, Edit: Morning and Afternoon of that location only; its 
   await signInAt('/admin/?store=vic-mp-005');
   await toEditor(page);
   await page.click('#playBtn'); // pause
-  // Locked to that pharmacy; only Morning and Afternoon show: no Promo preview drop-down, no Settings, no switch.
-  assert.equal(await page.textContent('#pageTitle'), 'Morning and Afternoon');
-  assert.equal(await page.title(), 'Morning and Afternoon');
-  assert.deepEqual(await page.$$eval('#dpTabs button', (b) => b.map((x) => x.lastChild.textContent)), ['Morning', 'Afternoon']);
+  // Locked to that pharmacy, on the template of the card: no other one, no Promo preview drop-down, no Settings, no switch.
+  assert.equal(await page.textContent('#pageTitle'), 'Good morning');
+  assert.equal(await page.title(), 'Good morning');
+  assert.equal(await page.isHidden('#dpTabs'), true);
   assert.equal(await page.locator('#contentView [role=switch]:visible').count(), 0);
   assert.equal(await page.isHidden('#toolbar'), true);
   for (const id of ['#pvSel', '#setBtn', '#settingsView']) assert.equal(await page.isHidden(id), true, id);
@@ -976,10 +977,7 @@ test('the store\'s page, Edit: Morning and Afternoon of that location only; its 
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.id), 'seed-pharmacy-vic-mp-005');
   // The grey promotion section (name, promo ID, template, promo= line) is not shown;
   // the fields stay read-only underneath. Creating or deleting a promotion is not offered.
-  for (const tab of ['Afternoon', 'Morning']) {
-    await page.click(`#dpTabs button:has-text("${tab}")`);
-    for (const id of ['#promoMeta', '#pmName', '#pmToken', '#pmTpl', '#pmUrl', '#pmHtml']) assert.equal(await page.isHidden(id), true, `${tab} ${id}`);
-  }
+  for (const id of ['#promoMeta', '#pmName', '#pmToken', '#pmTpl', '#pmUrl', '#pmHtml']) assert.equal(await page.isHidden(id), true, id);
   assert.equal(await page.$eval('#pmName', (e) => e.readOnly), true);
   assert.equal(await page.$eval('#pmToken', (e) => e.readOnly), true);
   assert.equal(await page.isDisabled('#pmTpl'), true);
@@ -1025,7 +1023,6 @@ test('the store\'s page, Edit: Morning and Afternoon of that location only; its 
   await toEditor(page);
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.lock), 'VIC-MP-005');
   assert.equal(await page.evaluate(() => localStorage.getItem('ps-admin-pharmacy')), null);
-  assert.equal(await page.getAttribute('#dpTabs button[data-dp="seed-promotion-morning"]', 'aria-selected'), 'true');
   // Restore to default (second click confirms): every section inherits the master template again, on the screen too.
   await page.click('#playBtn');
   const master = (await api('GET', '/api/admin/promotions/seed-promotion-morning')).body.master;

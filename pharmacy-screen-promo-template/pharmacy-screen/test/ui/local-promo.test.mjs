@@ -33,8 +33,8 @@ before(async () => {
 });
 after(async () => { await browser.close(); server.close(); });
 
-/** A location with promos A, B, C… (all active unless told otherwise), and a screen of it. */
-async function location({ names = 'ABC', active = names, serviceWorker = false } = {}) {
+/** A location with promos A, B, C…, `active` switched on (A unless told otherwise), and a screen of it. */
+async function location({ names = 'ABC', active = names.slice(0, 1), serviceWorker = false } = {}) {
   const blobs = createMemoryBlobs({ baseUrl: 'https://media.example/' });
   const api = createConfigApi({ store: createMemoryStore(), blobs, auth: createStaticAuth({ hq: { uid: 'hq', admin: true } }) });
   const call = async (method, url, body) => {
@@ -52,7 +52,6 @@ async function location({ names = 'ABC', active = names, serviceWorker = false }
     ids, design, net: { down: false }, errors: [], configReads: 0,
     add: async (name) => { ids[name] = (await call('POST', `${root}/templates`, { name, design: await design(`Promo ${name}`) })).id; },
     state: (name, on) => call('PUT', `${root}/templates/${ids[name]}/state`, { active: on }),
-    order: (list) => call('PUT', `${root}/template-order`, { order: [...list].map((n) => ids[n]) }),
     save: (name, d) => call('PATCH', `${root}/templates/${ids[name]}`, { design: d }),
     remove: (name) => call('DELETE', `${root}/templates/${ids[name]}`),
   };
@@ -107,7 +106,7 @@ async function location({ names = 'ABC', active = names, serviceWorker = false }
   return L;
 }
 
-test('all active: priority 1 plays every time the page loads or is shown again; it never takes turns', async () => {
+test('the active one plays every time the page loads or is shown again; it never takes turns', async () => {
   const s = await location();
   for (let i = 0; i < 3; i++) assert.equal(await s.load(), s.ids.A);
   assert.match(await s.page.textContent('#screen'), /Promo A/);
@@ -118,14 +117,14 @@ test('all active: priority 1 plays every time the page loads or is shown again; 
   await s.close();
 });
 
-test('switched, reordered, added, edited and deleted while the screen runs: it follows by itself; with none, the Fallback', async () => {
+test('switched, edited and deleted while the screen runs: it follows by itself; with none, the Fallback', async () => {
   const s = await location();
   await s.load();
-  await s.state('A', false); await s.until('B');
-  await s.state('B', false); await s.until('C');
+  await s.state('B', true); await s.until('B');
+  await s.state('C', true); await s.until('C');
   await s.state('C', false); await s.until('fallback');
   assert.match(await s.page.textContent('#screen'), /Thank you/);
-  await s.order('CAB'); await s.state('A', true); await s.until('A');
+  await s.state('A', true); await s.until('A');
   await s.state('C', true); await s.until('C');
   const edited = await s.design('Edited copy');
   await s.save('C', edited);
@@ -139,7 +138,7 @@ test('switched, reordered, added, edited and deleted while the screen runs: it f
   await s.read();
   await s.page.waitForFunction(() => /New words/.test(document.querySelector('#screen').textContent), null, { timeout: 20000 });
   assert.equal(await s.page.evaluate(() => document.querySelector('#screen .ow-fit') === window.before), true, 'the image stays while its words change');
-  await s.remove('C'); await s.until('A');
+  await s.remove('C'); await s.until('fallback');
   assert.deepEqual(await s.page.evaluate(() => window.gaps), [], 'every promo came on with its image in');
   await s.close();
 });
@@ -152,7 +151,7 @@ test('a change reaches the screen within 15 seconds: read every 10, and the CDN 
   // The read after the first has been set: from here only the clock moves it.
   await s.page.waitForFunction(() => window.pharmacyScreen.data.lastConfig);
   const reads = s.configReads;
-  await s.state('A', false);
+  await s.state('B', true);
   await s.page.clock.runFor(10000);
   await s.page.waitForFunction((id) => window.pharmacyScreen.localPromo === id, s.ids.B, { timeout: 20000 });
   assert.equal(s.configReads, reads + 1);
@@ -183,7 +182,7 @@ test('with no network it plays the same promo after a reload, image included, an
   s.net.down = true;
   assert.equal(await s.load('promo=local-promo&sw=1'), s.ids.A);
   await s.page.waitForFunction(() => { const im = document.querySelector('#screen .ow-fit'); return im && im.complete && im.naturalWidth > 0; });
-  await s.state('A', false);
+  await s.state('B', true);
   s.net.down = false;
   await s.until('B');
   await s.close();

@@ -327,6 +327,10 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 /* The 44px target reaches past the 16px icon on every side, so the bar is no taller, and stops at the 12px gaps. */
 .titlebar>.infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:-14px -12px}
 .titlebar>.infowrap .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
+/* Settings, at the end of a location's title bar: its 44px reach past the line, so the bar is no taller. */
+#stSet{margin:-8px 0 -8px auto;min-height:44px;padding:0 16px;font-weight:500}
+@container frame (max-width:600px){#stSet:not([hidden]){order:1}#stSet:not([hidden])~*,.titlebar:has(#stSet:not([hidden]))>.savest{order:2}}
+@container frame (max-width:360px){#stSet{padding:0 11px}#stSet .tlb{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
 .perf-back{min-height:44px;padding:0 8px 0 4px;margin-left:-4px}
 /* On a phone the back link and the save status share the first line and the title has its own, so the status appearing
    never adds a line and moves the page under the finger. */
@@ -371,7 +375,7 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-none .ms{font-size:240px}
 .tl-body{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0;padding:4px 4px 8px 12px;border-top:1px solid var(--divider)}
 .tl-top{display:flex;align-items:center;gap:4px;min-width:0}
-.tl-top h2{flex:1;min-width:0;margin:0;font:inherit}
+.tl-top :is(h2,h3){flex:1;min-width:0;margin:0;font:inherit}
 .tl-name{width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-weight:500}
 .tl-name>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-width:0;overflow:hidden;overflow-wrap:anywhere;line-height:20px}
 .tl-card .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
@@ -380,9 +384,9 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-url{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 4px;margin-top:8px;padding-right:8px;cursor:default}
 .tl-copy{min-height:44px;padding:4px 10px;white-space:nowrap}
 .tl-url .pbdur .ms{font-size:16px}
-:is(.tl-url,.tl-note,.ow-count) .infowrap{position:static}
-:is(.tl-url,.tl-note,.ow-count) .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
-:is(.tl-url,.tl-note) .infotip{left:-4px;right:0;width:auto;max-width:none;bottom:calc(100% + 4px)}
+:is(.tl-url,.pr-h) .infowrap{position:static}
+:is(.tl-url,.pr-h) .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
+.tl-url .infotip{left:-4px;right:0;width:auto;max-width:none;bottom:calc(100% + 4px)}
 .tl-local{cursor:default}
 .tl-local:hover{border-color:var(--border)}
 .tl-local h2{display:flex;align-items:center;min-height:44px;font-weight:500}
@@ -430,9 +434,6 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .sc{position:relative;min-width:0;grid-template-columns:minmax(0,1fr)}
 .sc[hidden]{display:none}
 .sc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.sc-head h2{margin:0;justify-content:flex-start}
-.sc-head .infowrap{position:static}
-.sc-head .infotip{left:12px;right:auto;top:48px;bottom:auto;max-width:min(360px,calc(100% - 24px));letter-spacing:0;text-transform:none;font-weight:400;white-space:normal}
 .sc-dlg{container-type:inline-size;border:none;border-radius:8px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 48px);background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
 .sc-dlg::backdrop{background:rgba(0,0,0,.45)}
 .sc-dlg .dlg-f>.hint{margin-right:auto}
@@ -440,8 +441,8 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .sc-dlg .bad{border-color:var(--err)}
 .sc-dlg .grid2[hidden]{display:none}
 @container (min-width:320px){.sc-dlg .grid2:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}
-/* A location's Display Promotions (index.html #stView): the cards of its local promos (own-templates.js), then Morning and
-   Afternoon (store-page.js), in one grid; and its Settings. */
+/* A location's Display Promotions (index.html #stView): the cards of its local promos (own-templates.js), then head
+   office's templates (store-page.js), in one grid whose headings start a new row; and its Settings. */
 .st[hidden]{display:none}
 .st>.pf-err{margin-bottom:16px}
 .st>.card{max-width:900px}
@@ -453,40 +454,40 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .f-h .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
 .store .f-h .infowrap{height:auto;align-items:flex-start}
 .store .f-h .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:-12px -12px -4px -14px}
-.tl-run{display:contents}
+.tl-run,#stCards{display:contents}
+#stOwn #owGrid{margin-top:8px}
+.pr-h{position:relative;grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0;min-height:24px}
+.pr-h h2{margin:0;font-size:16px;font-weight:500;line-height:24px}
+#owGrid .pr-h:not(.pr-local){margin-top:16px}
+/* No local promo yet: New local promo and the default promos are one row, with no heading. */
+#owGrid.none :is(.pr-local,.pr-default){display:none}
+.pr-h .infowrap .ms{margin-block:-10px}
+.pr-h .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
 /* Stills: a sale's cards float and pulse on a screen, not here. */
 #owGrid .tl-stage *,#owGrid .tl-stage *::before,#owGrid .tl-stage *::after{animation:none!important;transition:none!important}
 .tl-note{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0;min-height:24px;padding-right:8px;cursor:default}
-.ow-card .tl-note .hint{flex:1 0 100%}
 .tl-note .pill{white-space:nowrap}
-/* As tall as the pill beside it: the 44px target reaches past the line. */
-.tl-note .infowrap .ms{margin-block:-10px}
+.st-on::before{content:"";width:8px;height:8px;border-radius:9999px;background:var(--ok)}
+.st-own{border-color:var(--primary)}
 .tl-body>.inh-alert{margin:8px 8px 0 0;font-size:12px;padding:8px;cursor:default}
 .tl-body>.inh-alert>span{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
 .tl-body>.inh-alert button{min-height:44px;padding:4px 8px;font-size:13px;text-align:left}
-/* Local promos: the count and its tooltip, the layout picker, the switch and the drag handle, the first card. */
-#owNew{min-height:44px;padding:0 16px;font-weight:500}
-.ow-count{position:relative;display:flex;align-items:center;gap:8px}
-.ow-count .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;width:min(320px,80vw);max-width:none}
-.ow-no{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:9999px;background:var(--text);color:var(--bg);font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
-.ow-first{border-color:var(--primary);color:var(--primary);background:var(--primary-tint)}
-.ow-foot{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:auto;min-width:0;cursor:default}
-.ow-card .tl-body{grid-template-rows:auto auto 1fr;align-content:stretch}
-.ow-foot{align-self:end}
+/* Local promos: the active one's card, its switch, New local promo (a card on the page, a button in head office's editor),
+   and what a switch did, at the foot of the frame while it is news. */
+#owNew{min-height:44px;font-weight:500}
+#owNew.primary{padding:0 16px}
+.ow-card.on{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.ow-card .tl-body{grid-template-rows:auto 1fr;align-content:stretch}
+.ow-foot{align-self:end;min-width:0;cursor:default}
 .ow-foot .pr-switch{padding:0}
-.ow-drag{display:grid;place-items:center;width:44px;height:44px;margin-left:auto;color:var(--muted);cursor:grab;touch-action:none;user-select:none}
-.ow-drag:hover{color:var(--primary)}
-.ow-card.dragging{z-index:30;border-color:var(--primary);box-shadow:0 6px 16px rgba(0,0,0,.16);opacity:.9}
-.ow-card.dragging .ow-drag{cursor:grabbing}
-/* Where a dragged card would go: a bar in the gap beside the card. */
-.ow-card:is(.before,.after)::after{content:"";position:absolute;top:0;bottom:0;width:4px;border-radius:2px;background:var(--primary)}
-.ow-card.before::after{left:-11px}
-.ow-card.after::after{right:-11px}
-.ow-none{align-content:center;border-style:dashed;padding:0;font:inherit;text-align:center}
-.ow-none .tl-stage{display:grid;align-content:center;justify-items:center;gap:8px;padding:0 12px;border-radius:7px;background:none}
-.ow-none .tl-stage>*{position:static;width:auto;height:auto}
+.ow-none{grid-template-rows:none;align-content:center;justify-items:center;gap:8px;min-height:240px;padding:12px;border:1px dashed var(--primary);font:inherit;text-align:center;white-space:normal}
 .ow-none .ms{font-size:32px;color:var(--primary)}
 .ow-none b{font-weight:500}
+.ow-none .hint{font-weight:400}
+.ow-none:disabled{border-color:var(--border);cursor:not-allowed}
+.ow-toast{position:sticky;bottom:16px;z-index:25;display:grid;justify-items:center;align-content:end;height:0;pointer-events:none}
+.ow-toast>span{max-width:100%;padding:8px 16px;border-radius:8px;background:rgba(0,0,0,.85);color:#fff;overflow-wrap:anywhere;opacity:0;transition:opacity .2s}
+.ow-toast.on>span{opacity:1}
 /* Where the logo goes, in a preview of a local promo (../js/own-templates.js). */
 .ow-logo .s-mark{width:360px;height:120px;font-size:30px}
 .full .ow-logo .s-mark{width:480px;height:180px;font-size:36px}

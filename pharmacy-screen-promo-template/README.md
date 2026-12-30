@@ -9,7 +9,7 @@ The default promotions, in the editor's tab order: **Sales Promos** (`promo=sale
 wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and the six day templates, each its own promotion with its own code: Christmas (`christmas`), New
 Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`), Easter (`easter`) and Anzac Day
 (`anzac-day`). The campaign URL names exactly which one plays; Personalisation Hub's campaign schedules decide when.
-A location also makes its own **local promos** (`promo=local-promo`) and its own version of Morning and Afternoon.
+A location also makes its own **local promos** (`promo=local-promo`) and its own version of head office's templates.
 See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [pharmacy-screen/README.md](pharmacy-screen/README.md).
 
 ## Handover package

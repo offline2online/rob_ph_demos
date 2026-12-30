@@ -407,7 +407,7 @@ export function sequence(play) {
   return [{ k: 'intro', t: +d.introDur || 3 }, ...d.slots.map((x, i) => ({ k: i, t: +x.dur || 2 })), { k: 'close', t: +(d.close && d.close.dur) || 2 }];
 }
 
-/** promo=local-promo: the location's highest-priority active local promo, the one published for it; with none, its Fallback. */
+/** promo=local-promo: the location's active local promo, the one published for it; with none, its Fallback. */
 export function localPromoPlay(store) {
   const t = store.localPromo;
   return t ? { ...ownPlay(t), promoId: LOCAL_PROMO_ID } : fallbackPlay(store, LOCAL_PROMO_ID);

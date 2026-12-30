@@ -53,4 +53,34 @@ function effectiveContent(master, own, detached) {
   return out;
 }
 
-module.exports = { SECTIONS, SECTION_IDS, effectiveContent };
+const setOrDrop = (obj, key, value) => { if (value === undefined) delete obj[key]; else obj[key] = copy(value); };
+
+/**
+ * `content` with every scene's seconds as they are in `plays` (what the
+ * location plays now), whatever was sent: only head office sets them. A
+ * promotion slot keeps its own when it is moved: it is found again by its
+ * service, else its label, else (its label was changed) its place. A new one
+ * has none, so it takes the design's default.
+ */
+function keepSeconds(content, plays) {
+  const out = copy(content), was = isObj(plays) ? plays : {};
+  if (!Object.keys(out).length) return out; // nothing of its own any more
+  for (const k of ["introDur", "headlineDurs"]) setOrDrop(out, k, was[k]);
+  if (isObj(out.close)) setOrDrop(out.close, "dur", isObj(was.close) ? was.close.dur : undefined);
+  if (isObj(out.sale)) for (const k of ["s1", "s2"]) setOrDrop(out.sale, k, isObj(was.sale) ? was.sale[k] : undefined);
+  const list = (v) => (Array.isArray(v) ? v : []);
+  list(out.beats).forEach((b, i) => { if (isObj(b)) setOrDrop(b, "dur", (list(was.beats)[i] || {}).dur); });
+  const slots = list(out.slots), old = list(was.slots), from = new Map(), left = new Set(old.filter(isObj));
+  const pair = (same) => slots.forEach((x, i) => {
+    if (!isObj(x) || from.has(x)) return;
+    const o = [...left].find((y) => same(x, y, i));
+    if (o) { from.set(x, o); left.delete(o); }
+  });
+  pair((x, y) => Boolean(x.svc) && x.svc === y.svc);
+  pair((x, y) => x.label === y.label);
+  if (slots.length === old.length) pair((x, y, i) => old[i] === y);
+  for (const x of slots) if (isObj(x)) setOrDrop(x, "dur", (from.get(x) || {}).dur);
+  return out;
+}
+
+module.exports = { SECTIONS, SECTION_IDS, effectiveContent, keepSeconds };

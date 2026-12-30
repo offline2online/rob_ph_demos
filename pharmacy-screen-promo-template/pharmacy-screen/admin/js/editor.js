@@ -89,7 +89,9 @@ function content(id = S.dpTab) {
   const p = promo(id);
   const all = S.cur.content || (S.cur.content = {});
   if (S.cur.isMaster && !all[p.id]) all[p.id] = masterOf(p) || M.clone((S.masterSrc && S.masterSrc.content && S.masterSrc.content[p.id]) || M.newContentFor({ promoId: p.promoId, templateId: p.templateId }, baseOf(id)));
-  const b = baseOf(id), c = all[p.id];
+  const b = baseOf(id);
+  if (!S.cur.isMaster && wholeCopy(p)) followWhole(p, b);
+  const c = all[p.id];
   const fits = b === 'sale' ? c && c.sale && Array.isArray(c.sale.brands) && c.sale.brands.length > 0 && !!cleanYmd(c.sale.endDate)
     : b === 'occasion' ? c && Array.isArray(c.beats) && c.beats.length === occasionOf(occId(id)).beats.length
     : b === 'hours' ? c && Array.isArray(c.headlines) && c.headlines.length >= 3 : c && Array.isArray(c.slots) && c.close && typeof c.greeting === 'string';
@@ -103,13 +105,31 @@ function content(id = S.dpTab) {
   return all[p.id];
 }
 
+// A sale, or a template with no master, has no sections: a location's saved copy of it is all its own, and with none it
+// follows head office. The editor needs copy to show either way, so S.cur.follows has the ids of those whose content here
+// is only head office's (or the design's own): it is not the location's, and is not saved until something is changed.
+const wholeCopy = (p) => baseOf(p.id) === 'sale' || !masterOf(p);
+const hasCopy = (p, c) => (baseOf(p.id) === 'sale' ? !!(c && c.sale) : !!c && Object.keys(c).length > 0);
+const follows = () => S.cur.follows || (S.cur.follows = new Set());
+function followWhole(p, b) {
+  const all = S.cur.content, syn = S.cur._syn || (S.cur._syn = {}), at = `hq:${p.id}`;
+  if (!follows().has(p.id)) { if (hasCopy(p, all[p.id])) return; follows().add(p.id); delete syn[at]; }
+  if (syn[at] === p.version && all[p.id]) return;
+  syn[at] = p.version;
+  all[p.id] = Object.assign(all[p.id] || {}, M.newContentFor(p, b, S.cur));
+}
+/** The content of `ph` that is its own, or a copy of the sections it inherits: what is saved. */
+const savedContent = (ph) => Object.fromEntries(Object.entries(ph.content || {}).filter(([id]) => !(ph.follows && ph.follows.has(id))));
+
+/** On a location's own page, Closed is shown as it plays: after closing, with the sample hours, whenever it is looked at. */
+const closedHours = (p) => !!S.lock && !!p && baseOf(p.id) === 'hours';
 /** A record as the render engine reads it (js/model.js previewStore): {cfg, store}. */
-const storeOf = (ph, type) => M.previewStore(ph, { promotions: S.promotions, templates: S.templates, label: type.label });
-/** The location on screen, or the master template. */
-const previewStore = () => storeOf(S.cur, kind());
+const storeOf = (ph, type, sampleHours) => M.previewStore(ph, { promotions: S.promotions, templates: S.templates, label: type.label, sampleHours });
+/** The location on screen, or the master template; `p`: for its preview of this one. */
+const previewStore = (p) => storeOf(S.cur, kind(), closedHours(p));
 function previewModel() {
   if (!ownOpen()) content();
-  const { cfg, store } = previewStore();
+  const { cfg, store } = previewStore(ownOpen() ? null : promo());
   // The location's own template being filled in, as it is in the form; else the selected promotion.
   const play = ownOpen() ? own.play() : resolvePromotion(cfg, store, promo().promoId);
   return { cfg, store, play };
@@ -131,9 +151,9 @@ const BAR_STATES = [
   { k: 'closed', label: 'After closing', box: 'ftClosed' },
 ];
 let barState = null, barFor = '';
-function previewClock(store) {
-  if (!barState || !store) return {};
-  const at = nowInStateOn(store.sessions, store.special, barState, storeDate(store.tz));
+function previewClock(store, state = barState) {
+  if (!state || !store) return {};
+  const at = nowInStateOn(store.sessions, store.special, state, storeDate(store.tz));
   if (!at) return {};
   const [y, m, d] = at.ymd.split('-').map(Number);
   return { now: { day: at.day, min: at.min }, today: { y, m, d } };
@@ -170,7 +190,7 @@ function renderScreen(force) {
   try {
     model = previewModel();
     if (scene >= sequence(model.play).length) scene = 0;
-    const pc = previewClock(model.store);
+    const pc = previewClock(model.store, !ownOpen() && closedHours(promo()) ? 'closed' : barState);
     renderScene(el, { store: model.store, play: model.play, orientation: orient, scene, now: pc.now, today: pc.today, enter: sceneChanged, loop: occLoop });
   } catch (e) {
     model = null;
@@ -184,7 +204,7 @@ function renderScreen(force) {
 /** The pill under the preview, whose opening hours it shows, and the tooltip that says a screen fills in the tokens. */
 let pillKey = '';
 function renderPill() {
-  const d = M.previewDataLabel(S.cur);
+  const d = M.previewDataLabel(S.cur, !ownOpen() && closedHours(promo()));
   if (say(d.tip) === pillKey) return;
   pillKey = say(d.tip);
   $('pvData').textContent = d.label;
@@ -310,7 +330,7 @@ function saveMaster(p) {
 /** Something in the selected promotion's content changed. */
 function changed() {
   ver++;
-  if (S.cur.isMaster) saveMaster(promo()); else saveContent(S.cur, promo().id);
+  if (S.cur.isMaster) saveMaster(promo()); else { if (S.cur.follows) S.cur.follows.delete(promo().id); saveContent(S.cur, promo().id); renderRestore(); }
   renderJson();
 }
 
@@ -559,39 +579,40 @@ async function setSection(sec, on) {
   }));
 }
 
-/** The store's page: "Restore to default" at the top of the editor, in place of "shared by all pharmacies". It puts every
- *  section of Morning and Afternoon back to the HQ default; available while any section is the location's own, and asks for
- *  a second click before it discards its changes. Its content of any other template is never touched. */
+/** The store's page: "Restore to default" at the top of the editor, in place of "shared by all pharmacies". It puts all
+ *  of the template that is open back to the HQ default; available while any of it is the location's own, and asks for
+ *  a second click before it discards its changes. No other template is touched. */
 let rsArm = false;
-const isOwn = (p) => ((S.cur && S.cur.detached && S.cur.detached[p.id]) || []).length > 0;
-const ownSections = () => S.promotions.some(isOwn);
+/** Whether the location has its own version of any part of `p`. */
+const isOwn = (p) => (wholeCopy(p) ? !(S.cur.follows && S.cur.follows.has(p.id)) && hasCopy(p, (S.cur.content || {})[p.id]) : M.detachedOf(S.cur, p.id).length > 0);
 function renderRestore() {
   $('restoreWrap').hidden = !S.lock; $('promoShared').hidden = !!S.lock;
   if (!S.lock || !S.cur) return;
-  const any = ownSections();
+  const any = !!promo() && isOwn(promo());
   if (!any) rsArm = false;
   $('restoreBtn').disabled = !any || !S.cur.id;
-  $('restoreBtn').title = any ? '' : 'Every section already follows the HQ default';
+  $('restoreBtn').title = any ? '' : 'It already follows the HQ default';
   $('restoreTx').textContent = rsArm ? 'Click again to restore' : 'Restore to default';
 }
 async function restoreDefaults() {
   const ph = S.cur;
-  if (!S.lock || !ph.id || !ownSections()) return;
+  if (!S.lock || !ph.id || !isOwn(promo())) return;
   if (!rsArm) { rsArm = true; renderRestore(); setTimeout(() => { rsArm = false; renderRestore(); }, 4000); return; }
   rsArm = false;
-  await useDefault(S.promotions.filter(isOwn).map((p) => p.id));
+  await useDefault(promo().id);
 }
-/** Every section of the promotions `ids` follows the HQ default again. */
-async function useDefault(ids) {
+/** All of promotion `pid` follows the HQ default again. */
+async function useDefault(pid) {
   await Save.flush();
-  const ph = S.cur;
-  ph.detached = Object.fromEntries(Object.entries(ph.detached || {}).filter(([id]) => !ids.includes(id)));
+  const ph = S.cur, whole = wholeCopy(promo(pid));
+  ph.detached = Object.fromEntries(Object.entries(ph.detached || {}).filter(([id]) => id !== pid));
   S.note = null;
-  for (const id of ids) content(id); // each inherited section takes the master's copy again
+  if (whole) ph.content[pid] = {};
+  content(pid); // each inherited section, or all of it, takes the master's copy again
   ver++; lastKey = ''; scene = 0; elapsed = 0; renderDp(); renderJson(); renderRestore();
   const id = ph.id;
-  await Save.queue(`ph:${id}`, () => tracked(ph, ids, async () => {
-    for (const pid of ids) { const a = await api.setContent(id, pid, ph.content[pid], ph.version); ph.version = a.version; }
+  await Save.queue(`ph:${id}`, () => tracked(ph, [pid], async () => {
+    const a = await api.setContent(id, pid, whole ? {} : ph.content[pid], ph.version); ph.version = a.version;
     const b = await api.updatePharmacy(id, { detached: ph.detached }, ph.version); ph.version = b.version;
     if (S.cur === ph) syncListRow();
   }));
@@ -768,7 +789,7 @@ function renderSale(B, d) {
 // ───────────────────────── promotions (shared) ─────────────────────────
 
 function selectPromo(id) {
-  S.dpTab = id; S.note = null; renderDp();
+  S.dpTab = id; S.note = null; rsArm = false; renderDp(); renderRestore();
   scene = 0; elapsed = 0; renderUrl(); renderJson(); lastKey = '';
 }
 $('dpTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) selectPromo(b.dataset.dp); };
@@ -838,7 +859,7 @@ const ownOpen = () => !!(own && own.open);
 function renderOwnTemplates() {
   if (!own) {
     own = createOwnTemplates({
-      card: $(S.lock ? 'stOwn' : 'ownCard'), form: $('ownForm'), page: S.lock ? { onSettings: showStoreSettings, after: stCards } : null, api,
+      card: $(S.lock ? 'stOwn' : 'ownCard'), form: $('ownForm'), page: S.lock ? { after: stCards } : null, api,
       info: () => (S.cur && S.cur.id && !S.cur.isMaster ? { pharmacyId: S.cur.id } : null),
       services: () => M.filterServices(S.services, { mine: false, type: M.typeIdOf(S.cur) }),
       store: () => previewStore().store,
@@ -1246,7 +1267,7 @@ $('dlBtn').onclick = downloadMp4;
 async function createPharmacy() {
   const draft = S.cur;
   if (draft.id || detailsError()) return;
-  const sent = M.clone({ businessType: M.typeIdOf(draft), storeCode: draft.storeCode, name: draft.name, colours: draft.colours, content: draft.content || {}, ...(draft.details ? { details: draft.details } : {}), ...(draft.tokens ? { tokens: draft.tokens } : {}) });
+  const sent = M.clone({ businessType: M.typeIdOf(draft), storeCode: draft.storeCode, name: draft.name, colours: draft.colours, content: savedContent(draft), ...(draft.details ? { details: draft.details } : {}), ...(draft.tokens ? { tokens: draft.tokens } : {}) });
   try {
     const rec = await api.createPharmacy(sent);
     draft.id = rec.id; draft.version = rec.version; draft.saved = rec.saved;
@@ -1261,7 +1282,7 @@ async function createPharmacy() {
 
 /** Save what changed on `ph` since `sent` was posted (see createPharmacy). */
 function saveEditsMadeDuring(ph, sent) {
-  const edits = M.editsSince(sent, ph);
+  const edits = M.editsSince(sent, { ...ph, content: savedContent(ph) });
   if (M.typeIdOf(ph) !== M.typeIdOf(sent)) saveType(ph, M.typeIdOf(ph), { confirmServices: true }).catch(Save.fail);
   if (edits.details) saveDetails(ph);
   if (edits.fields.length) saveFields(ph, Object.fromEntries(edits.fields.map((id) => [id, D.valueOf(ph, id) || (id === 'hours' ? {} : '')])));
@@ -1361,7 +1382,7 @@ function ask(title, lines, ok) {
 }
 /** Services of the old type stay on, or leave, the location's screens. */
 const confirmType = (ph, from, to, used) => ask(`Change ${ph.name} to ${to.name}?`, [
-  `${from.name} services are in use in ${used.promotions.join(', ')}: ${used.services.join(', ')}.`,
+  `${from.name} services are in use in ${used.promotions.map((n) => (S.promotions.find((p) => p.hqName === n) || { name: n }).name).join(', ')}: ${used.services.join(', ')}.`,
   S.lock ? `What you changed yourself is kept, so check it afterwards. The rest switches to the ${to.name} HQ default.`
     : `Content managed separately here is kept, so check it afterwards. Sections inherited from master switch to the ${to.name} master template.`,
 ], 'Change type');
@@ -1378,7 +1399,7 @@ async function changeType(sel) {
     if (!ph.id) {
       // Not saved yet: start again from the new type's master template, keeping the details already typed.
       const start = newDraft(next);
-      Object.assign(ph, { businessType: next, content: start.content, detached: start.detached, _syn: {} });
+      Object.assign(ph, { businessType: next, content: start.content, detached: start.detached, _syn: {}, follows: new Set() });
       ver++; renderStoreSel(); loadStore(); detailsChanged();
       return;
     }
@@ -1445,7 +1466,7 @@ $('resetBtn').onclick = async () => {
   const s = S.cur, o = sampleFor(s.storeCode); if (!o || !s.id || S.lock) return;
   if (!(await ownLeave())) return;
   await Save.flush();
-  const contentNext = { ...(s.content || {}) };
+  const contentNext = savedContent(s);
   for (const p of S.promotions) if (o.content && o.content[p.promoId]) contentNext[p.id] = JSON.parse(JSON.stringify(o.content[p.promoId]));
   try {
     await Save.queue(`ph:${s.id}`, async () => {
@@ -1675,7 +1696,7 @@ async function leaveEditor() {
 function titleBar(page) {
   document.title = $('pageTitle').textContent = page ? page.title : 'Pharmacy Screen Template';
   if (page) { $('ovTip').textContent = page.tip; $('ovInfo').firstElementChild.setAttribute('aria-label', `About ${page.title}`); }
-  $('ovInfo').hidden = !page; $('ovBack').hidden = !!page && !page.back; $('app').hidden = !!page;
+  $('ovInfo').hidden = !page; $('ovBack').hidden = !!page && !page.back; $('app').hidden = !!page; $('stSet').hidden = !page || !page.settings;
 }
 
 // ───────────────────────── Templates ─────────────────────────
@@ -1772,24 +1793,24 @@ $('ovBack').onclick = async () => {
 
 // ───────────────────────── The store's page ─────────────────────────
 // Where a store user, and an administrator's ?store= link, land (REQUIREMENTS.md item 54): the location's local promos
-// (js/own-templates.js), then Morning and Afternoon (js/store-page.js), as cards like Templates. Opening one shows the
+// (js/own-templates.js), then head office's templates (js/store-page.js), as cards like Templates. Opening one shows the
 // editor in its place; Settings is a view of its own (#stSettings). The way back returns here.
 
 const STORE_TITLE = 'Display Promotions';
-const STORE_PAGE = () => ({ title: STORE_TITLE, tip: say('What this pharmacy can show on its screens: its local promos, then Morning and Afternoon. Personalisation Hub decides when each one plays. Words such as ${Suburb} are filled in automatically on the screen.') });
+const STORE_PAGE = () => ({ title: STORE_TITLE, settings: true, tip: say('What this pharmacy can show on its screens. Personalisation Hub decides when each one plays. A local promo shows only while your Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments. Words such as ${Suburb} are filled in automatically on the screen.') });
 const STORE_SETTINGS = () => ({ title: 'Settings', back: true, tip: say("On your screens these details come from Personalisation Hub automatically. Fill them in only to see them in the previews here. Your colours, and your logo when Personalisation Hub has none, show on your screens too.") });
 const stCards = Object.assign(document.createElement('div'), { id: 'stCards', className: 'tl-run' });
 let storePage = null;
 
-/** Morning and Afternoon only: every other head office template is out of this page, and its content is never touched. */
 async function openStore(id) {
   S.promotions = M.storePromotions(S.promotions);
   S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
   await selectPharmacy(id);
-  await renderOwnTemplates(); // its local promos are in: Morning and Afternoon never move along after them
-  storePage = createStorePage({ root: stCards, promotions: () => S.promotions, isOwn, still: storeStill, say,
-    oldServices: (p) => M.otherTypeServices(content(p.id), S.services, S.cur),
-    onEdit: (promotionId) => { selectPromo(promotionId); showStoreEditor('Morning and Afternoon'); },
+  $('stSet').onclick = showStoreSettings;
+  await renderOwnTemplates(); // its local promos are in: the other cards never move along after them
+  storePage = createStorePage({ root: stCards, promotions: () => S.promotions, isDefault: M.isDefaultPromo, isOwn, still: storeStill,
+    oldServices: (p) => (baseOf(p.id) === 'scenes' ? M.otherTypeServices(content(p.id), S.services, S.cur) : []),
+    onEdit: (promotionId) => { selectPromo(promotionId); showStoreEditor(promo().name); },
     onDefault: (promotionId) => storeDefault(promotionId).catch(Save.fail) });
   document.fonts.addEventListener('loadingdone', () => { fontsIn++; drawStorePage(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshStore(); });
@@ -1799,14 +1820,14 @@ async function openStore(id) {
 async function storeDefault(promotionId) {
   const p = promo(promotionId);
   if (await ask(`Use the HQ default for ${p.name}?`, [`Everything you changed in ${p.name} is discarded, and it follows head office again.`], 'Use the HQ default')) {
-    try { await useDefault([promotionId]); } finally { drawStorePage(); }
+    try { await useDefault(promotionId); } finally { drawStorePage(); }
   }
   storePage.focus(promotionId);
 }
 let fontsIn = 0; // copy is fitted in the screen's own fonts: the stills are drawn again once they are in
 function storeStill(p) {
-  const c = content(p.id), { cfg, store } = previewStore(), T = tmpl(p.templateId);
-  return { icon: tabIcon(p), name: p.name, store: () => store, play: () => resolvePromotion(cfg, store, p.promoId),
+  const c = content(p.id), { cfg, store } = previewStore(p), T = tmpl(p.templateId);
+  return { clock: previewClock(store, closedHours(p) ? 'closed' : null), icon: tabIcon(p), name: p.name, store: () => store, play: () => resolvePromotion(cfg, store, p.promoId),
     key: JSON.stringify([c, T && [T.id, T.version], { ...store, content: 0, localPromo: 0 }, fontsIn]) };
 }
 function drawStorePage() {
@@ -1839,7 +1860,7 @@ async function leaveStoreSettings() {
   $('stSet').focus();
   refreshStore();
 }
-/** The editor in place of the page: a local promo's form, which has its own way back, or Morning and Afternoon. */
+/** The editor in place of the page: a local promo's form, which has its own way back, or one of head office's templates. */
 function showStoreEditor(title) {
   $('stView').hidden = true;
   titleBar(null);
@@ -1857,9 +1878,9 @@ async function refreshStore() {
   const ph = S.cur, was = ph.version;
   own.refresh(true);
   try {
-    const [rec, promotions] = await Promise.all([api.getPharmacy(ph.id), api.listPromotions()]);
+    const [rec, promotions, templates] = await Promise.all([api.getPharmacy(ph.id), api.listPromotions(), api.listTemplates()]);
     if (n !== refreshes || $('stView').hidden || typeBusy || S.cur !== ph || Save.pending() || ph.version !== was) return;
-    S.promotions = M.storePromotions(promotions);
+    S.promotions = M.storePromotions(promotions); S.templates = templates;
     if (!S.promotions.some((p) => p.id === S.dpTab)) S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
     S.cur = { ...rec, content: rec.content || {} };
     loadStore();
@@ -1880,9 +1901,10 @@ async function refreshStore() {
 function applyLock() {
   document.body.classList.add('store');
   $('toolbar').hidden = true; // Promo preview, the lock pill and Settings
-  $('promoSect').textContent = 'Templates';
+  $('promoSect').textContent = 'Content';
   $('ovBack').lastElementChild.textContent = STORE_TITLE;
   $('ownCard').remove();
+  $('dpScroll').parentElement.hidden = true; // one template at a time: the page's cards pick it
   $('settingsView').hidden = true;
   // Administrator-only page furniture: the ${Suburb} hint, the remote config, and Copy experience URL with the
   // playback duration and its tooltip (the campaign is set up by an administrator in the full editor).
