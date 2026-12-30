@@ -87,8 +87,8 @@ async function readBody(req) {
 
 // Download MP4 runs here too, in this process, with this machine's Chromium (Playwright's, or CHROMIUM_PATH) and
 // ffmpeg (devFfmpeg() below); the file is served from memory at /__exports/<job>/<file name>.
-// The seeded pharmacies get head office's details filled in from the mock Location API data (detailsOf() below), so they
-// have videos. A real deployment's seed leaves them empty for head office to fill in.
+// The seeded pharmacies get their settings filled in from the mock Location API data (detailsOf() below), so they have
+// previews and videos. A real deployment's seed leaves them empty for head office or the pharmacy to fill in.
 // FFMPEG_PATH, else ffmpeg on the PATH, else the npm build in tools/.ffmpeg/ (tools/ffmpeg-bin.mjs). With none, 'ffmpeg'
 // is passed as it is and the job fails at once with "ffmpeg could not start" (config-api/src/video/render.js).
 function devFfmpeg() {
@@ -101,8 +101,7 @@ async function devLaunch() {
   return pw.chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
 }
 
-/** A mock Location API answer as a pharmacy's stored details (config-api/src/details.js). With an address, a state and
- *  opening hours, as records from before 30 Dec 2026 have: nothing may ever show those. */
+/** A mock Location API answer as the fields a pharmacy's settings hold (config-api/src/details.js). */
 export function detailsOf({ store_info: info }) {
   const a = info.address_info || {}, hours = {};
   for (const h of info.opening_hours || []) hours[h.open_day.slice(0, 3).toLowerCase()] = { open: h.open_time.slice(0, 5), close: h.close_time.slice(0, 5) };

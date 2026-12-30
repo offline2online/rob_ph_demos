@@ -111,11 +111,11 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
 - **What it shows**: exactly what `pharmacy-screen.html` shows for that pharmacy, promotion and orientation: one
   full loop from the first scene (as `loop=1`), with all animation and the template's background, logo, colours and
   copy as saved.
-- **Head office's details of the pharmacy**: the video is made from the real screen page with Settings → Pharmacy details as
-  its store data: name, suburb, phone, colours and logo. The button is disabled, with a tooltip saying what to do, for the
-  master template (pick a pharmacy) and for a pharmacy with one of them empty, as a video can't fill it in later (it names them).
-- **Never opening hours**: they come from Personalisation Hub on the screen. A design that shows them (Closed, one with the
-  "Open today" bar, a local promo with `${CloseTime}` or `${OpenTime}`) has no video; the button is disabled and says why.
+- **The pharmacy's own details, not the sample hours**: the video is made from the real screen page with the
+  pharmacy's own settings (Settings → Pharmacy details, or Settings on the store's page) as its store data:
+  name, opening hours, suburb, colours and logo. The button is disabled, with a tooltip saying what to do, for the
+  master template (pick a pharmacy) and for a pharmacy with one of its details empty, as a video can't fill it in later (it names them). The "Open
+  today" bar shows the store's state at the time the video is made. Special opening hours are not in it.
 - **Saved version**: the editor saves as it goes; Download MP4 first sends any edit still waiting, and makes
   nothing if a save failed. Its tooltip says it uses the saved version.
 - **File name**: `<pharmacy-name>-<promotion>-<portrait|landscape>-<seconds>s_android.mp4`, lower case and

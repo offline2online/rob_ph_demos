@@ -121,17 +121,15 @@ function followWhole(p, b) {
 /** The content of `ph` that is its own, or a copy of the sections it inherits: what is saved. */
 const savedContent = (ph) => Object.fromEntries(Object.entries(ph.content || {}).filter(([id]) => !(ph.follows && ph.follows.has(id))));
 
-/** On a location's own page, Closed is shown as it plays: after closing, whenever it is looked at. */
+/** On a location's own page, Closed is shown as it plays: after closing, with the sample hours, whenever it is looked at. */
 const closedHours = (p) => !!S.lock && !!p && baseOf(p.id) === 'hours';
 /** A record as the render engine reads it (js/model.js previewStore): {cfg, store}. */
-const storeOf = (ph, type) => M.previewStore(ph, { promotions: S.promotions, templates: S.templates, label: type.label });
-/** The location on screen as its previews show it: on its own page with its own details (js/details.js), which no screen
- *  shows, else with head office's. Or the master template. */
-const shownStore = () => (S.lock ? D.withOwnDetails(S.cur) : S.cur);
-const previewStore = () => storeOf(shownStore(), kind());
+const storeOf = (ph, type, sampleHours) => M.previewStore(ph, { promotions: S.promotions, templates: S.templates, label: type.label, sampleHours });
+/** The location on screen, or the master template; `p`: for its preview of this one. */
+const previewStore = (p) => storeOf(S.cur, kind(), closedHours(p));
 function previewModel() {
   if (!ownOpen()) content();
-  const { cfg, store } = previewStore();
+  const { cfg, store } = previewStore(ownOpen() ? null : promo());
   // The location's own template being filled in, as it is in the form; else the selected promotion.
   const play = ownOpen() ? own.play() : resolvePromotion(cfg, store, promo().promoId);
   return { cfg, store, play };
@@ -187,6 +185,7 @@ function renderScreen(force) {
   if (occLoop) { scene = 0; elapsed = 0; }
   const sceneChanged = !lastKey.startsWith([S.cur.id, tab, scene].join('|') + '|');
   lastKey = key;
+  renderPill();
   const el = $('screen');
   try {
     model = previewModel();
@@ -202,7 +201,15 @@ function renderScreen(force) {
   if (sceneChanged) markEditor(false);
 }
 
-$('pvTip').textContent = M.PREVIEW_TIP;
+/** The pill under the preview, whose opening hours it shows, and the tooltip that says a screen fills in the tokens. */
+let pillKey = '';
+function renderPill() {
+  const d = M.previewDataLabel(S.cur, !ownOpen() && closedHours(promo()));
+  if (say(d.tip) === pillKey) return;
+  pillKey = say(d.tip);
+  $('pvData').textContent = d.label;
+  $('pvTip').textContent = say(d.tip);
+}
 
 function sceneLabel(i) { return model ? sceneName(model.play, i) : ''; }
 function renderSceneBtns() {
@@ -378,7 +385,8 @@ function renderDp() {
   if (isHours()) {
     // Each headline is a scene with its own seconds on screen (headlineDurs[i]; blank: the default).
     const hs = M.headlineSeconds(d);
-    B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start"></span><div id="hlSec" style="display:grid;gap:12px">${d.headlines.map((h, i) => `<div class="slot" data-h="${i}"><div class="slot-h">Headline ${i + 1}${durInput(`h${i}dur`, hs[i])}</div>${rt('ch' + i, 'Text', h, 'Headline ' + (i + 1))}</div>`).join('')}</div>`;
+    B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start"></span><div id="hlSec" style="display:grid;gap:12px">${d.headlines.map((h, i) => `<div class="slot" data-h="${i}"><div class="slot-h">Headline ${i + 1}${durInput(`h${i}dur`, hs[i])}</div>${rt('ch' + i, 'Text', h, 'Headline ' + (i + 1))}</div>`).join('')}</div>
+     <label class="chk"><input type="checkbox" id="cAddr" ${d.showAddress ? 'checked' : ''}>Show address under phone</label>`;
     const total = () => { $('loopLen').textContent = loopText(M.loopSeconds(d, 'hours')); };
     d.headlines.forEach((h, i) => {
       bindRt('ch' + i, (v) => { d.headlines[i] = v; });
@@ -390,6 +398,7 @@ function renderDp() {
       };
     });
     total();
+    $('cAddr').onchange = (e) => { d.showAddress = e.target.checked; changed(); };
     hideTimings(B); decorateSections(B);
     return;
   }
@@ -408,7 +417,7 @@ function renderDp() {
   const lr = (id, label, obj, k) => rt(id, label, cv(obj, k), label, cph(obj, k));
   const landNote = land ? `<div class="inh-bar land-note" id="landNote" role="status"><span class="pill inh-pill"><span class="ms">stay_current_landscape</span>Editing landscape wording</span><span class="ms help" title="Landscape screens are inside the ${kind().noun}, so these lines can say it differently from portrait. Leave a field empty to use the portrait wording, shown greyed. The greeting, chip labels, icons and timings are shared.">info</span></div>` : '';
   B.innerHTML = `<span class="pill" id="loopLen" style="justify-self:start"></span>${landNote}<div><div class="slot"><div class="slot-h">Top: Greeting<label class="dur" style="margin-left:auto" title="How long this shows on screen"><span class="ms">timer</span><input type="number" id="ddur" min="1" max="60" step="0.5" value="${+d.introDur || 3}" aria-label="Seconds on screen">s</label></div><div class="stack">${rt('dg', 'Headline', d.greeting)}${lf('dit', 'Line 1', d, 'introTitle')}${lf('dis', 'Line 2', d, 'introSub')}</div></div></div>
-   <div id="slotsSec" style="display:grid;gap:12px"><div id="slotList" style="display:grid;gap:12px">${d.slots.map((x, i) => `<div class="slot" data-i="${i}"><div class="slot-h"><span class="ms drag" title="Drag to reorder" aria-label="Drag to reorder">drag_indicator</span><span class="ic" style="background:${esc(shownStore().colours.primary)}"><span class="ms">${esc(x.icon)}</span></span>Promotion ${i + 1}<span class="hint" style="font-weight:400">· ${esc(x.label)}</span>
+   <div id="slotsSec" style="display:grid;gap:12px"><div id="slotList" style="display:grid;gap:12px">${d.slots.map((x, i) => `<div class="slot" data-i="${i}"><div class="slot-h"><span class="ms drag" title="Drag to reorder" aria-label="Drag to reorder">drag_indicator</span><span class="ic" style="background:${esc(s.colours.primary)}"><span class="ms">${esc(x.icon)}</span></span>Promotion ${i + 1}<span class="hint" style="font-weight:400">· ${esc(x.label)}</span>
       <span style="margin-left:auto;display:flex;gap:2px;align-items:center"><label class="dur" title="How long this shows on screen"><span class="ms">timer</span><input type="number" id="s${i}dur" min="1" max="60" step="0.5" value="${+x.dur || 2}" aria-label="Seconds on screen">s</label><button type="button" class="text mv" data-mv="-1" ${i ? '' : 'disabled'} title="Move up" aria-label="Move up"><span class="ms">arrow_upward</span></button><button type="button" class="text mv" data-mv="1" ${i < d.slots.length - 1 ? '' : 'disabled'} title="Move down" aria-label="Move down"><span class="ms">arrow_downward</span></button>
       <button type="button" class="text del" ${d.slots.length > 1 ? '' : 'disabled'} style="color:var(--err)" title="Delete promotion" aria-label="Delete promotion ${i + 1}"><span class="ms">delete</span><span class="delt"></span></button></span></div>
      <div class="stack">${lr(`s${i}title`, 'Headline', x, 'title')}
@@ -439,7 +448,7 @@ function renderDp() {
     // Every library service of the location's business type, whatever the store: its own service list may be out of date.
     const groups = M.filterServices(S.services, { q: $('svcQ').value, mine: false, type: M.typeIdOf(S.cur) });
     $('svcList').innerHTML = groups.length ? groups.map((g) => `<div class="svccat">${esc(g.category)}</div>` + g.services.map((v) => `<button type="button" class="svc" data-id="${esc(v.id)}" ${used.has(v.id) ? 'aria-pressed="true"' : ''}>
-      <span class="ic" style="background:linear-gradient(145deg,${tileTop(shownStore().colours.primary)},${esc(shownStore().colours.primary)})"><span class="ms">${esc(v.icon)}</span></span>
+      <span class="ic" style="background:linear-gradient(145deg,${tileTop(s.colours.primary)},${esc(s.colours.primary)})"><span class="ms">${esc(v.icon)}</span></span>
       <span class="svct"><b>${esc(v.headline || v.label)}</b><span>${esc(v.accent)}</span></span>
       ${used.has(v.id) ? '<span class="hint">Added</span>' : ''}</button>`).join('')).join('')
       : '<div class="hint">No services match. Clear the search.</div>';
@@ -507,7 +516,7 @@ function sectionEls(B) {
   const by = (id) => B.querySelector('#' + id);
   const up = (id, sel) => { const e = by(id); return e && e.closest(sel); };
   return { greeting: up('dg', '.slot'), slots: by('slotsSec'), close: up('cdur', '.slot'), footer: by('footSlot'),
-    headlines: by('hlSec'), beats: by('occList') };
+    headlines: by('hlSec'), address: up('cAddr', 'label'), beats: by('occList') };
 }
 
 function decorateSections(B) {
@@ -1106,18 +1115,18 @@ function saveDetails(ph) {
 }
 
 // ───────────────────────── A location's details ─────────────────────────
-// Name, suburb, phone, colours and logo (js/details.js): head office's here in Settings, and on the location's own page
-// (S.lock) its own, kept apart from head office's and shown only in the previews there. Each save sends only the fields that
-// changed and the last one wins; the answer carries what the other side saved meanwhile.
+// Name, address, suburb, state, phone, opening hours, colours and logo (js/details.js), for the previews and Download
+// MP4: head office fills them in here in Settings, or the location in its own, the same record either way. Each save sends only the
+// fields that changed and the last one wins; the answer carries what the other side saved meanwhile.
 
 let details = null;
 function loadDetails() {
   if (!details) {
-    details = createDetailsForm({ root: $(S.lock ? 'stDetailsForm' : 'detailsForm'), own: !!S.lock, noun: () => kind().noun, onEdit: editField,
+    details = createDetailsForm({ root: $(S.lock ? 'stDetailsForm' : 'detailsForm'), auto: !S.lock, noun: () => kind().noun, onEdit: editField,
       onSave: async (fields) => { const ph = S.cur; await Save.queue(`ph:${ph.id}`, () => sendFields(ph, fields)); },
       onLogo: async (file) => {
         const ph = S.cur, id = ph.id;
-        const res = await Save.queue(`ph:${id}`, () => (file ? api.setLogo(id, file, !!S.lock) : api.removeLogo(id, !!S.lock)));
+        const res = await Save.queue(`ph:${id}`, () => (file ? api.setLogo(id, file) : api.removeLogo(id)));
         takeRecord(ph, res);
       } });
   }
@@ -1140,7 +1149,7 @@ function saveFields(ph, fields) {
     try { await sendFields(ph, sent); } catch (e) { ph.unsent = { ...sent, ...ph.unsent }; throw e; }
   });
 }
-const sendFields = async (ph, fields) => takeRecord(ph, await api.saveDetails(ph.id, fields, !!S.lock));
+const sendFields = async (ph, fields) => takeRecord(ph, await api.saveDetails(ph.id, fields));
 /** The fields as the server has them now, with what was typed since. */
 function takeRecord(ph, res) {
   D.takeFields(ph, res);
@@ -1170,15 +1179,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // ───────────────────────── Download MP4 ─────────────────────────
 // Under the preview, at the end of the Play/Pause row: an MP4 of the promotion on the preview, for the selected
 // pharmacy and orientation, in the Android 12 signage format (config-api/src/video/). Made on the server from the
-// real screen page with head office's details of the pharmacy. A design that shows opening hours has none: they come from
-// Personalisation Hub on the screen, and a video must never carry the sample ones. It uses what is saved: waiting edits are
-// saved first, and nothing is made if a save failed.
+// real screen page with the pharmacy's own settings, so it shows its name and opening hours, not the sample hours. It uses what is saved: waiting edits are saved first, and nothing is made if a save failed.
 
 let dlBusy = false, dlKey = '';
 function dlBlocked() {
   if (!S.cur || S.cur.isMaster || !S.cur.id) return say('Pick a pharmacy to download its video.');
   if (ownOpen() && !own.saved) return 'Save this local promo first to download its video.';
-  if (model && M.showsHours(model.play)) return `This ${ownOpen() ? 'local promo' : 'design'} shows opening hours. On the screen they come from Personalisation Hub, so it has no video.`;
   const missing = D.missingFields(S.cur); // a video can't fill in a token later
   if (missing.length) return say(`Add this pharmacy's ${D.listOf(missing)} in Settings to download its video.`);
   return '';
@@ -1279,7 +1285,7 @@ function saveEditsMadeDuring(ph, sent) {
   const edits = M.editsSince(sent, { ...ph, content: savedContent(ph) });
   if (M.typeIdOf(ph) !== M.typeIdOf(sent)) saveType(ph, M.typeIdOf(ph), { confirmServices: true }).catch(Save.fail);
   if (edits.details) saveDetails(ph);
-  if (edits.fields.length) saveFields(ph, Object.fromEntries(edits.fields.map((id) => [id, D.valueOf(ph, id)])));
+  if (edits.fields.length) saveFields(ph, Object.fromEntries(edits.fields.map((id) => [id, D.valueOf(ph, id) || (id === 'hours' ? {} : '')])));
   for (const promotionId of edits.content) saveContent(ph, promotionId);
 }
 
@@ -1375,7 +1381,7 @@ function ask(title, lines, ok) {
   });
 }
 /** Services of the old type stay on, or leave, the location's screens. */
-const confirmType = (from, to, used) => ask(`Change ${shownStore().name || say('this pharmacy')} to ${to.name}?`, [
+const confirmType = (ph, from, to, used) => ask(`Change ${ph.name} to ${to.name}?`, [
   `${from.name} services are in use in ${used.promotions.map((n) => (S.promotions.find((p) => p.hqName === n) || { name: n }).name).join(', ')}: ${used.services.join(', ')}.`,
   S.lock ? `What you changed yourself is kept, so check it afterwards. The rest switches to the ${to.name} HQ default.`
     : `Content managed separately here is kept, so check it afterwards. Sections inherited from master switch to the ${to.name} master template.`,
@@ -1408,7 +1414,7 @@ async function changeType(sel) {
     if (S.lock) Save.clear(); // nothing is unsaved here now: an error from before is over
     try { await saveType(ph, next); } catch (err) {
       if (err.code !== 'services-in-use') throw err;
-      if (await confirmType(kind(), to, err.details)) await saveType(ph, next, { confirmServices: true });
+      if (await confirmType(ph, kind(), to, err.details)) await saveType(ph, next, { confirmServices: true });
     }
   } catch (err) { Save.fail(err); } finally {
     typeBusy = false;
@@ -1792,7 +1798,7 @@ $('ovBack').onclick = async () => {
 
 const STORE_TITLE = 'Display Promotions';
 const STORE_PAGE = () => ({ title: STORE_TITLE, settings: true, tip: say('What this pharmacy can show on its screens. Personalisation Hub decides when each one plays. A local promo shows only while your Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments. Words such as ${Suburb} are filled in automatically on the screen.') });
-const STORE_SETTINGS = () => ({ title: 'Settings', back: true, tip: "Everything here is optional. The previews use head office's details where yours are empty. With none there either, a word such as ${Suburb} shows as written." });
+const STORE_SETTINGS = () => ({ title: 'Settings', back: true, tip: say("On your screens these details come from Personalisation Hub automatically. Fill them in only to see them in the previews here. Your colours, and your logo when Personalisation Hub has none, show on your screens too.") });
 const stCards = Object.assign(document.createElement('div'), { id: 'stCards', className: 'tl-run' });
 let storePage = null;
 
@@ -1820,7 +1826,7 @@ async function storeDefault(promotionId) {
 }
 let fontsIn = 0; // copy is fitted in the screen's own fonts: the stills are drawn again once they are in
 function storeStill(p) {
-  const c = content(p.id), { cfg, store } = previewStore(), T = tmpl(p.templateId);
+  const c = content(p.id), { cfg, store } = previewStore(p), T = tmpl(p.templateId);
   return { clock: previewClock(store, closedHours(p) ? 'closed' : null), icon: tabIcon(p), name: p.name, store: () => store, play: () => resolvePromotion(cfg, store, p.promoId),
     key: JSON.stringify([c, T && [T.id, T.version], { ...store, content: 0, localPromo: 0 }, fontsIn]) };
 }

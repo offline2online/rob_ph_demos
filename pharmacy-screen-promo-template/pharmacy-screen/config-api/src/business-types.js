@@ -46,6 +46,7 @@ const masters = ({ morning, afternoon, close }) => {
     slots,
     close,
     headlines: ["Sorry, we're closed", "Serving ${Suburb}", 'Public Holidays:<br><span class="reg">Please call to confirm</span>'],
+    showAddress: false,
   });
   return { morning: content("Good morning", morning), afternoon: content("Good afternoon", afternoon), other: content("Hello", morning) };
 };
