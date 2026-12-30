@@ -84,7 +84,7 @@ Firestore (`PS_FIRESTORE_ROOT`, default `pharmacyScreen`):
 
 | Path | What | Client access (rules) |
 | --- | --- | --- |
-| `pharmacyScreen/config/pharmacies/{id}` | `storeCode`, `name`, `businessType` (`dentist` \| `medical-centre`; none: a pharmacy; `src/business-types.js`), `details {address, suburb, state, phone, hours}` (what its previews and Download MP4 show besides the name, colours and logo; only the ones filled in; never published; `src/details.js`), `saved {<field>: {at, by: "hq" \| "store"}}` (when each of those fields was last changed and by which side; written by the service only, never published), `colours {primary, accent}`, `logo {path, url, contentType} \| null`, `content {<promotion id>: {...}}`, `detached {<promotion id>: [section ids]}` (only when a section is managed separately), `tokens {<token name>: text}` (only when a token is set by hand; names as `js/tokens.js` `isSettableToken`, never a template slot or `StoreName` / `CloseTime` / `OpenTime`, which are dropped; text up to 200 characters, 50 per pharmacy; blank values dropped) | none |
+| `pharmacyScreen/config/pharmacies/{id}` | `storeCode`, `name`, `businessType` (`dentist` \| `medical-centre`; none: a pharmacy; `src/business-types.js`), `details {suburb, phone}` (head office's, for its previews and Download MP4; only the ones filled in; never published; `src/details.js`), `preview {name, colours, logo, details, saved}` (the location's own details, for the previews on its own page; only what it filled in; never published), `saved {<field>: {at, by: "hq" \| "store"}}` (when each of those fields was last changed and by which side; written by the service only, never published), `colours {primary, accent}`, `logo {path, url, contentType} \| null`, `content {<promotion id>: {...}}`, `detached {<promotion id>: [section ids]}` (only when a section is managed separately), `tokens {<token name>: text}` (only when a token is set by hand; names as `js/tokens.js` `isSettableToken`, never a template slot or `StoreName` / `CloseTime` / `OpenTime`, which are dropped; text up to 200 characters, 50 per pharmacy; blank values dropped) | none |
 | `pharmacyScreen/config/promotions/{id}` | `name`, `promoId`, `templateId`, `master {...}` (the master template's content; only once saved), `typeMasters {<business type>: {...}}` (the other business types' masters; only once saved) | none |
 | `pharmacyScreen/config/ownTemplates/{pharmacy id}` | the templates that location made itself: `templates [...]`, at most one `active`, `media {…}`; only the active one is published (`localPromo`) | none |
 | `pharmacyScreen/config/templates/{id}` | custom templates: `name`, `kind`, `basedOn`, `html`, `css`, `backgrounds {portrait, landscape}` | none |
@@ -106,7 +106,7 @@ in any string, but does not fix its shape.
 **Master template** (`src/inherit.js`) — a promotion's `master` is the
 content every pharmacy uses for it by default. Its sections are `greeting`
 (`greeting`, `introTitle`, `introSub`, `introDur`), `slots`, `close`,
-`headlines`, `address` (`showAddress`), `beats` (a day template's copy and
+`headlines`, `beats` (a day template's copy and
 seconds) and `footer`. A pharmacy
 inherits each section unless `detached[<promotion id>]` lists it; then its own
 `content` for that section is used and later master changes no longer reach
@@ -226,8 +226,8 @@ code.
 | --- | --- | --- |
 | GET | `/api/admin/me` | who you are |
 | GET, POST | `/api/admin/pharmacies` | list (without `content`) / create |
-| GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete. A store user, at their own location (403 otherwise): read, and `PATCH` with `businessType` (with `confirmServices: true` after a 409 `services-in-use`) and `detached` only; its own settings and logo are the two rows below |
-| PUT | `/api/admin/pharmacies/{id}/details` | its details, for its previews: any of `name`, `address`, `suburb`, `state`, `phone`, `hours`, `primary`, `accent`; only the ones sent change, blank clears one, no version check (the last save wins) → the record. A store user: its own location only (403 otherwise) |
+| GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete. A store user, at their own location (403 otherwise): read, and `PATCH` with `businessType` (with `confirmServices: true` after a 409 `services-in-use`) and `detached` only; its own details and logo are in the rows below |
+| PUT | `/api/admin/pharmacies/{id}/details` | its details: any of `name`, `suburb`, `phone`, `primary`, `accent`; only the ones sent change, blank clears one, no version check (the last save wins) → the record. Head office's; for a store user (its own location only, 403 otherwise), and with `?for=previews`, the location's own (`preview`), which publishes nothing. `address`, `state` and `hours` from an older page are ignored |
 | PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content. A store user: at their own location only (403 otherwise), and the scenes' seconds they send are replaced by the ones it plays now (`src/inherit.js` `keepSeconds`); with `PATCH …/{id}` `{detached}` they choose which sections are their own |
 | PUT | `/api/admin/pharmacies/{id}/promotions/{promotionId}/state` | administrators only: `{active: true\|false}` marks one of the pharmacy's promotions Active or Inactive → the pharmacy record with `promotionStates[<promotionId>] = {active, since, by}` and its new `version`. No `If-Match`; the same state again is a no-op (no audit entry). Audit-logged with `promotionState: {before, after}`; not published to screens. A promotion created over the API carries `startsInactive: true` (Inactive until a pharmacy switches it on) |
 | GET, POST | `/api/admin/pharmacies/{id}/templates` | store users (their own pharmacy; 403 for another) and HQ: the templates that location made itself, with the layouts and limits / create `{name, design}` ([DATA-CONTRACT.md](../../docs/DATA-CONTRACT.md) → "A location's own templates") |
@@ -235,7 +235,7 @@ code.
 | PUT | `…/templates/{templateId}/state` | store users (own pharmacy) and HQ: `{active: true\|false}`; switching one on switches the other off, and the answer has its name (`switchedOff`); 409 `template-incomplete` |
 | PUT | `/api/admin/pharmacies/{id}/template-order` | store users (own pharmacy) and HQ: changes nothing, and answers the list; for a page still open from when promos had an order |
 | POST | `/api/admin/pharmacies/{id}/template-images` | store users (own pharmacy) and HQ: an image for such a template (raw PNG, JPEG or WebP body, at most 4 MB) → `201 {imageId, url, width, height}` |
-| PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove. A store user: its own location only |
+| PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove, head office's or the location's own as in `/details`. A store user: its own location only |
 | GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId, master?}`, or `{name, promoId, from}` to start as a copy of promotion `from`: its design (one with HTML of its own is copied too), `master` and every business type's master (`service.js` → `copyOf`) |
 | GET, PATCH, PUT, DELETE | `/api/admin/promotions/{id}` | read / update / delete |
 | GET, POST | `/api/admin/templates` | list (built-ins first) / create a custom `{name, kind, html?, css?}` |
@@ -258,7 +258,7 @@ code.
 | DELETE | `/api/admin/settings/transaction-api/token` | Remove the token (audit-logged) |
 | POST | `/api/admin/settings/transaction-api/test` | Test connection: the API's ping, then an empty batch with the token → `{ok, step, message}` |
 | POST | `/api/admin/settings/transaction-api/send-pending` | Send every sale still waiting now → `{sent, failed, pending, settings}` |
-| POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation}`, or `{pharmacyId, templateId, orientation}` for one of the location's own templates → `201 {id, status: "queued", …}`. `409 details-missing` when one of its details is empty (`details.missing` lists them), `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
+| POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation}`, or `{pharmacyId, templateId, orientation}` for one of the location's own templates → `201 {id, status: "queued", …}`. `409 hours-from-ph` when the design shows opening hours, `409 details-missing` when one of head office's details is empty (`details.missing` lists them), `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
 | GET | `/api/admin/videos/{id}` | `{id, status, progress, orientation, seconds, fileName, url, error}`: `url` (a download link that expires after an hour) once `done`, `error` (a plain message) once `failed` |
 
 Rules the API enforces:
