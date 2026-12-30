@@ -273,7 +273,7 @@ export const PREVIEW_TIP = 'The preview uses sample opening hours: Monday to Fri
  *  refuses the same ones (config-api/src/video/jobs.js showsHours; test/admin-model.test.mjs checks that they agree). */
 export function showsHours(play) {
   const { base, content, template } = play, has = (text, ...names) => tokensIn(text).some((t) => names.includes(t));
-  if (base === 'own') return [...Object.values(content.text || {}), ...(content.lines || [])].some((b) => has((b && b.text) || '', 'CloseTime', 'OpenTime'));
+  if (base === 'own') return Object.values(content.text || {}).some((b) => has((b && b.text) || '', 'CloseTime', 'OpenTime'));
   const html = (template && template.html) || DEFAULT_HTML[base];
   if (base === 'hours') return has(html, 'HoursCard');
   return base === 'scenes' && (has(html, 'OpenToday') || (has(html, 'Footer') && footerConfig(content).show !== false));

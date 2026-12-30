@@ -197,8 +197,7 @@ campaign on for itself.
    ```
    Keep `${UniqueDeviceID}` as written. The URL is the same for every location and for portrait and landscape
    screens: the screen follows its own shape.
-3. **Playback duration**: 9 seconds (a local promo plays for 8; it was 11 before 30 Dec 2026, which still works: the promo
-   stays on the screen). A Sales promo runs 10 seconds, with everything on the screen well before 9; set 11 to play it in full.
+3. **Playback duration**: 11 seconds (a local promo plays for 10).
 4. **Targeting**: the **Show local promos** store segment. Save and activate. Local promos have no other schedule than this campaign's.
 5. **Each location** adds it in Retail Admin → Store Info → Store Segments and saves, and removes it there to stop.
 

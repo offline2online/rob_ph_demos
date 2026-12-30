@@ -404,8 +404,6 @@ test('which designs show opening hours, and so have no video: the browser and th
     const design = { layout: 'image-headline', text: { headline: { text } } };
     assert.equal(M.showsHours({ base: 'own', content: design }), want, text);
     assert.equal(showsHours({ design }), want, text);
-    const free = { layout: 'free', lines: [{ id: 'a', text: 'Hi' }, { id: 'b', text }] };
-    assert.deepEqual([M.showsHours({ base: 'own', content: free }), showsHours({ design: free })], [want, want], `free: ${text}`);
   }
 });
 

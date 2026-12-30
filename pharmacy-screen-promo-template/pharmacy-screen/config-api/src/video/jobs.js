@@ -39,7 +39,7 @@ const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
  *  `content`, or a local promo's design. admin/js/model.js showsHours() is the editor's. */
 function showsHours({ template, content, design }) {
   const has = (html, ...slots) => slots.some((x) => html.includes(`\${${x}}`));
-  if (design) return [...Object.values(design.text || {}), ...(design.lines || [])].some((b) => has(String((b && b.text) || ""), "CloseTime", "OpenTime"));
+  if (design) return Object.values(design.text || {}).some((b) => has(String((b && b.text) || ""), "CloseTime", "OpenTime"));
   const html = template.html || "";
   if (template.kind === "opening-hours") return !html || has(html, "HoursCard");
   if (template.kind !== "promotion-scenes") return false;

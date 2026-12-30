@@ -39,14 +39,14 @@ test('the crop frame: what is stored is what the frame showed, inside the image,
   }
 });
 
-test('a template plays as one scene of 8 seconds, the length the config API states', () => {
+test('a template plays as one scene of 10 seconds, the length the config API states', () => {
   assert.equal(OWN_SECONDS, SECONDS);
   const play = ownPlay({ id: 't', name: 'Poster', design: { layout: 'full-image' } });
-  assert.deepEqual(sequence(play), [{ k: 'own', t: 8 }]);
+  assert.deepEqual(sequence(play), [{ k: 'own', t: 10 }]);
   assert.equal(sceneName(play, 0), 'Template');
-  // A Sales promo is the Sales Promos design: two scenes, 10 seconds of its own, whatever its data says.
+  // A Sales promo is the Sales Promos design: two scenes, the same 10 seconds, whatever its data says.
   const sale = ownPlay({ id: 's', name: 'Sale', design: { layout: 'sales-promo', sale: { brands: ['A'], s1: 60 } } });
-  assert.deepEqual([sale.base, sale.template.id, sequence(sale).reduce((n, s) => n + s.t, 0)], ['sale', 's', 10]);
+  assert.deepEqual([sale.base, sale.template.id, sequence(sale).reduce((n, s) => n + s.t, 0)], ['sale', 's', SECONDS]);
 });
 
 test('a picked file is judged by its first bytes and its size, never its name', () => {

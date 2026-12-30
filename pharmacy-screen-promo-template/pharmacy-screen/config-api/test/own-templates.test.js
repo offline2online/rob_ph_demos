@@ -96,9 +96,8 @@ test("a store user makes, changes, duplicates and deletes a template; an Inactiv
   const s = await setup();
   const before = (await s.call("GET", "/api/screens/VIC-DN-001", { as: null })).body;
   const empty = (await s.call("GET", s.at())).body;
-  assert.deepEqual([empty.limit, empty.seconds, empty.templates], [20, 8, []]);
-  assert.deepEqual(empty.layouts.map((l) => l.id), ["full-image", "image-headline", "service-spotlight", "sales-promo", "free"]);
-  assert.deepEqual([empty.seconds, empty.layouts.filter((l) => l.offered === false).map((l) => l.id)], [8, ["free"]], "the free design has no form yet");
+  assert.deepEqual([empty.limit, empty.seconds, empty.templates], [20, 10, []]);
+  assert.deepEqual(empty.layouts.map((l) => l.id), ["full-image", "image-headline", "service-spotlight", "sales-promo"]);
 
   const im = (await s.upload(images.jpeg)).body;
   assert.deepEqual(Object.keys(im).sort(), ["height", "imageId", "url", "width"]);
@@ -155,7 +154,7 @@ test("what a layout needs is asked for in plain words", async () => {
   assert.deepEqual(await post("x", headline), [400, "Enter a headline"]);
   assert.deepEqual(await post("x", { ...headline, text: { headline: { text: "Hi" } } }), [400, "Enter an offer line"]);
   assert.deepEqual(await post("x", { ...headline, text: { headline: { text: "H".repeat(121) } } }), [400, "Headline is longer than 120 characters"]);
-  assert.deepEqual(await post("x", { ...design, layout: "video" }), [400, "layout must be one of full-image, image-headline, service-spotlight, sales-promo, free"]);
+  assert.deepEqual(await post("x", { ...design, layout: "video" }), [400, "layout must be one of full-image, image-headline, service-spotlight, sales-promo"]);
   for (const crop of [{ x: 0.6, y: 0, w: 0.5, h: 1 }, { x: 0, y: 0, w: 0, h: 1 }, { x: "0", y: 0, w: 1, h: 1 }]) assert.equal((await post("x", { ...design, images: { portrait: { ...design.images.portrait, crop } } }))[0], 400);
   const t = await s.made(s.at(), { name: "x", design: { ...design, showLogo: false } }, "dentist");
   assert.equal(t.design.showLogo, false);
@@ -404,79 +403,4 @@ test("a template saved before local promos is Inactive until it is switched on",
   assert.deepEqual([(await s.list())[0].active, await s.plays()], [false, null]);
   await s.state(s.ids[0], true);
   assert.equal(await s.plays(), s.ids[0]);
-});
-
-// ── the free design (REQUIREMENTS.md item 58) ───────────────────────────
-const freeLine = (id, over = {}) => ({ id, kind: "heading", text: "Winter vaccinations", ...over });
-const free = (over = {}) => ({ layout: "free", background: { type: "colour", colours: ["#0F1050", "#2426c0"] }, lines: [freeLine("h")], ...over });
-
-test("a free design is stored with every choice filled in, in one order, and plays on the location's screens", async () => {
-  const s = await setup();
-  const up = async (w, h) => (await s.upload(images.png(w, h))).body;
-  const [back, front, logo] = [await up(9, 16), await up(8, 6), await up(20, 5)];
-  const design = free({
-    lines: [freeLine("h", { text: " Hi,\n${Suburb} ", animation: "typewriter", speed: -100 }), freeLine("o", { kind: "offer", text: "<b>20%</b> <script>x</script>", highlight: "#FFCC00", size: "L", colour: "#112233", zone: "bottom", side: "right", dx: 12.4, dy: -7 }), freeLine("blank", { text: "  " })],
-    logo: { image: { imageId: logo.imageId }, panel: "on" }, image: { imageId: front.imageId, url: "https://elsewhere.example/x.png", size: 250, front: true }, order: ["image", "h", "blank", "logo", "o"],
-  });
-  const t = await s.made(s.at(), { name: "Free", design }, "dentist"), at = { zone: "middle", side: "centre", dx: 0, dy: 0, animation: "fade", speed: 0 };
-  assert.deepEqual(t.design, {
-    schemaVersion: 1, layout: "free", layoutVersion: 1,
-    background: { type: "colour", colours: ["#0f1050", "#2426c0"], movement: "drift" },
-    lines: [
-      { id: "h", kind: "heading", text: "Hi, ${Suburb}", size: "M", colour: "auto", highlight: "none", ...at, animation: "typewriter", speed: -100 },
-      { id: "o", kind: "offer", text: "<b>20%</b> <script>x</script>", size: "L", colour: "#112233", highlight: "#ffcc00", ...at, zone: "bottom", side: "right", dx: 12, dy: -7 },
-    ],
-    logo: { show: true, size: "M", panel: "on", image: { imageId: logo.imageId, url: logo.url, width: 20, height: 5 }, ...at, zone: "top" },
-    image: { imageId: front.imageId, url: front.url, width: 8, height: 6, fill: false, size: 250, front: true, ...at, zone: "bottom", animation: "slide" },
-    order: ["image", "h", "logo", "o"],
-  });
-  // What the API returned saves again as it is (the form sends it back whole).
-  const again = await s.call("PATCH", `${s.at()}/${t.id}`, { body: { design: t.design } });
-  assert.deepEqual([again.status, again.body.design], [200, t.design]);
-  await s.call("PUT", `${s.at()}/${t.id}/state`, { body: { active: true } });
-  const plays = async () => (await s.call("GET", "/api/screens/VIC-DN-001", { as: null })).body.localPromo.design;
-  assert.deepEqual(await plays(), t.design);
-  // Saved while it plays: on the screens in the same write.
-  const photo = await s.call("PATCH", `${s.at()}/${t.id}`, { body: { design: { ...t.design, background: { type: "image", image: { imageId: back.imageId }, darken: 0 }, lines: [], image: null, order: undefined } } });
-  assert.deepEqual([photo.status, (await plays()).background, (await plays()).order], [200, { type: "image", image: { imageId: back.imageId, url: back.url, width: 9, height: 16 }, darken: 0 }, ["logo"]]);
-  // The image it no longer has is gone; the others stay, also for a copy once the original is deleted.
-  assert.equal(s.blobs.objects.size, 2);
-  const copy = await s.call("POST", `${s.at()}/${t.id}/duplicate`);
-  assert.deepEqual([copy.status, copy.body.active, copy.body.design], [201, false, photo.body.design]);
-  await s.call("DELETE", `${s.at()}/${t.id}`);
-  assert.equal(s.blobs.objects.size, 2);
-  await s.call("DELETE", `${s.at()}/${copy.body.id}`);
-  assert.equal(s.blobs.objects.size, 0);
-  const log = (await s.call("GET", "/api/admin/audit", { as: "hq" })).body;
-  assert.deepEqual((Array.isArray(log) ? log : log.entries).filter((x) => x.entity === "own-template").map((x) => x.action).sort(), ["activate", "create", "delete", "delete", "duplicate", "update", "update"]);
-});
-
-test("a free design: anything it cannot be is refused in plain words, and nothing is stored", async () => {
-  const s = await setup();
-  const mine = (await s.upload(images.png(8, 8))).body, theirs = (await s.upload(images.png(7, 7), "other", s.pharmacy)).body;
-  const h = (over) => free({ lines: [freeLine("h", over)] }), im = (over) => free({ image: { imageId: mine.imageId, ...over } }), bg = (background) => free({ background });
-  for (const [what, design, message] of [
-    ["7 lines", free({ lines: Array.from({ length: 7 }, (_, i) => freeLine(`l${i}`)) }), /up to 6 lines/],
-    ["nothing to show", free({ lines: [freeLine("h", { text: " " })] }), /^Enter a heading, or add an image\.$/],
-    ["animation", h({ animation: "spin" }), /^Heading animation must be one of none, fade, slide, pop, typewriter$/],
-    ["built-in name", h({ animation: "constructor" }), /animation/], ["kind", h({ kind: "toString" }), /kind must be one of/],
-    ["too long", h({ text: "H".repeat(61) }), /^Heading is longer than 60 characters$/], ["offer too long", h({ kind: "offer", text: "H".repeat(31) }), /^Offer is longer than 30/],
-    ["text", h({ text: { html: "<b>" } }), /must be text/], ["size", h({ size: "XL" }), /size/], ["zone", h({ zone: "left" }), /zone/], ["side", h({ side: ["left"] }), /side/],
-    ["colour", h({ colour: "red;background:url(x)" }), /colour/], ["highlight", h({ highlight: "yellow" }), /colour|characters/], ["speed", h({ speed: 101 }), /from -100 to 100/], ["speed text", h({ speed: "0" }), /speed/], ["offset", h({ dx: 5000 }), /dx/],
-    ["same id", free({ lines: [freeLine("h"), freeLine("h")] }), /id of its own/], ["reserved id", free({ lines: [freeLine("logo")] }), /id of its own/], ["markup id", free({ lines: [freeLine("a\"><script>")] }), /id of its own/],
-    ["no background", free({ background: undefined }), /background/], ["background kind", bg({ type: "video" }), /a colour or an image/], ["three colours", bg({ type: "colour", colours: ["#000000", "#111111", "#222222"] }), /one or two/],
-    ["movement", bg({ type: "colour", colours: ["#000000"], movement: "spin" }), /movement must be one of/], ["darken", bg({ type: "image", image: { imageId: mine.imageId }, darken: 81 }), /from 0 to 80/],
-    ["lost background", bg({ type: "image", image: { imageId: "gone" } }), /background image is no longer here/], ["another location's image", im({ imageId: theirs.imageId }), /image is no longer here/],
-    ["another location's logo", free({ logo: { image: { imageId: theirs.imageId } } }), /logo is no longer here/], ["built-in id", im({ imageId: "constructor" }), /no longer here/],
-    ["logo typewriter", free({ logo: { animation: "typewriter" } }), /Logo animation/], ["panel", free({ logo: { panel: true } }), /panel/], ["show", free({ logo: { show: "no" } }), /true or false/],
-    ["image size", im({ size: 401 }), /from 15 to 400/], ["fill size", im({ fill: true, size: 40 }), /from 50 to 400/], ["order", free({ order: ["h", "h"] }), /order/], ["order unknown", free({ order: ["x"] }), /order/], ["lines", free({ lines: "x" }), /list/],
-  ]) {
-    const r = await s.call("POST", s.at(), { body: { name: "x", design } });
-    assert.deepEqual([what, r.status, message.test(r.message)], [what, 400, true], r.message);
-  }
-  assert.equal((await s.call("GET", s.at())).body.templates.length, 0);
-  assert.equal((await s.call("POST", s.at(), { as: "other", body: { name: "x", design: free() } })).status, 403);
-  const t = await s.made(s.at(), { name: "x", design: free() }, "dentist");
-  assert.match((await s.call("PATCH", `${s.at()}/${t.id}`, { body: { design: (await s.full()).design } })).message, /layout can't be changed/);
-  assert.match((await s.call("POST", "/api/admin/videos", { as: "hq", body: { pharmacyId: s.dentist.id, templateId: (await s.made(s.at(), { name: "Hours", design: free({ lines: [freeLine("h", { text: "Until ${CloseTime}" })] }) }, "dentist")).id, orientation: "portrait" } })).message, /opening hours/);
 });

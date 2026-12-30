@@ -381,7 +381,6 @@ active one, as `localPromo`, written in the same transaction as the change.
 | `image-headline` | required | `headline` (120) and `offer` (100) required, `smallPrint` (240) |
 | `service-spotlight` | optional | `headline` (120) required, `accent` (120), `line1`, `line2` (160); and `service: {id, icon, label}`, a library service of the location's business type (one already there stays if it leaves the library or the type changes) |
 | `sales-promo` | none | none; `sale: {headline1, headline2, brands [1-6], lead, value 1-99, suffix, caption, endDate "YYYY-MM-DD", panelLabel, footer? {custom: true, line1, line2}}`, as a pharmacy's `content.sale` above but with no scene seconds and no `brandDetails`. `headline1`, a brand, `value` and `endDate` are required; longest: headlines 24, `lead` and `suffix` 16, `caption` 80, `panelLabel` 30, a brand 30, a footer line 60. It is drawn by the Sales Promos design; the end date is wording only |
-| `free` | up to three | none; see "The free design" below |
 
 - **`active`** is `true` on at most one. Switching one on switches the other off in the same write. It is `false` on a new one or a
   copy; missing (saved before local promos) is `false`. A record from before 30 Dec 2026 can hold several: the first of them,
@@ -400,13 +399,13 @@ active one, as `localPromo`, written in the same transaction as the change.
   **`order`** is its place, stored as 1, 2, 3… over the layout's blocks; missing, not a number or repeated, the layout's order
   decides. There are no timings in the data: the screen works them out (`js/own-templates.js` `effectTiming`), all copy on
   within 3 seconds. Designs saved before effects have neither and read as Fade in the layout's order.
-- **Every template plays 8 seconds** (`seconds`), a `sales-promo` its own 10. At most 20 per location (409 `too-many-templates`).
+- **Every template plays 10 seconds.** At most 20 per location (409 `too-many-templates`).
 - **Images** in `media` that no saved template uses are removed: at once when replaced or when the last template using them is
   deleted, after a day (or beyond 40) when they were uploaded and never saved. Deleting the pharmacy deletes them all.
 
 | Method | Path | |
 |---|---|---|
-| GET, POST | `/api/admin/pharmacies/{id}/templates` | `{limit, seconds, layouts, templates}` (a layout with `offered: false` is not for the picker) / create `{name, design}` |
+| GET, POST | `/api/admin/pharmacies/{id}/templates` | `{limit, seconds, layouts, templates}` / create `{name, design}` |
 | GET, PATCH, DELETE | `…/templates/{templateId}` | read / `{name}`, `{design}` or both / delete; `If-Match` with its version |
 | POST | `…/templates/{templateId}/duplicate` | a copy named "… (copy)" |
 | PUT | `…/templates/{templateId}/state` | `{active: true \| false}` → the template, with `switchedOff` (the name of the one this switched off, or `null`) and `activeName` (the one active now, or `null`). 409 `template-incomplete` when something its layout needs is missing. The same state again changes nothing |
@@ -414,37 +413,6 @@ active one, as `localPromo`, written in the same transaction as the change.
 | POST | `/api/admin/pharmacies/{id}/template-images` | the image's bytes, at most 4 MB → `201 {imageId, url, width, height}` |
 
 Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
-
-#### The free design (`layout: "free"`)
-
-REQUIREMENTS.md item 58. Checked by `config-api/src/own-templates.js` (`freeOf`, `FREE`), drawn by `js/free-design.js`.
-
-```json
-{
-  "schemaVersion": 1, "layout": "free", "layoutVersion": 1,
-  "background": { "type": "colour", "colours": ["#0f1050", "#2426c0"], "movement": "drift" },
-  "lines": [{ "id": "l1", "kind": "heading", "text": "Winter vaccinations, ${Suburb}", "size": "M", "colour": "auto", "highlight": "none",
-              "zone": "middle", "side": "centre", "dx": 0, "dy": 0, "animation": "typewriter", "speed": 0 }],
-  "logo": { "show": true, "size": "M", "panel": "auto", "image": null,
-            "zone": "top", "side": "centre", "dx": 0, "dy": 0, "animation": "fade", "speed": 0 },
-  "image": { "imageId": "4c…", "fill": false, "size": 65, "front": false,
-             "zone": "bottom", "side": "centre", "dx": 0, "dy": 0, "animation": "slide", "speed": 0 },
-  "order": ["logo", "l1", "image"]
-}
-```
-
-| Field | Values (default) |
-|---|---|
-| `background` | required: `{type: "colour", colours: [one or two "#rrggbb"], movement}`, `movement` `still`, `drift`, `blend` or `glow` (`drift`; only with two), or `{type: "image", image: {imageId}, darken}`, `darken` 0-80 per cent (40) |
-| `lines` | 0 to 6. `id`: letters and digits, one each, not `logo` or `image`. `kind` (longest): `heading` (60), `subheading` (100), `offer` (30), `smallPrint` (160). `size` `S`, `M`, `L` (`M`); `colour` `auto` or a colour (`auto`); `highlight` `none` or a colour (`none`). A line with no text is left out when saved |
-| `logo` | `show` (`true`), `size` (`M`), `panel` `auto`, `on`, `off` (`auto`), `image` its own `{imageId}` or `null` for the store's |
-| `image` | the foreground image, or `null`: `imageId`, `fill` (`false`), `size` in per cent 15-400 (65), with `fill` 50-400 (100), `front` of the copy (`false`) |
-| on a line, the logo and the image | `zone` `top`, `middle`, `bottom` (line `middle`, logo `top`, image `bottom`); `side` `left`, `centre`, `right` (`centre`); `dx`, `dy` pixels on the 1080x1920 / 1920x1080 screen, -1920 to 1920 (0); `animation` `none`, `fade`, `slide`, `pop`, a line also `typewriter` (`fade`, image `slide`); `speed` -100 to 100 (0) |
-| `order` | the ids of the lines, `logo` and `image`, each once, top to bottom within a zone. One left out comes last |
-
-Anything else is 400 with a plain message, an image that is not this location's included; so is a design with no text and no
-image (a background image counts). Numbers are rounded to whole ones. Images are uploaded and removed as above; in answers and
-in `localPromo` they carry `url`, `width` and `height`, which are ignored when sent back.
 
 ### A location's details (`details`, `preview`)
 
