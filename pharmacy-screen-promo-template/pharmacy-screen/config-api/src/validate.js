@@ -141,38 +141,22 @@ function safeJson(value, field, depth = 0) {
   throw bad(`${field} must be JSON`);
 }
 
-// What a location's previews show besides its name, colours and logo (src/details.js): {suburb, state, address, phone,
-// hours}. Blank values are dropped. Never published to a screen, which reads its store's own from Personalisation Hub.
-const STATES = Object.freeze(["Australian Capital Territory", "New South Wales", "Northern Territory", "Queensland", "South Australia", "Tasmania", "Victoria", "Western Australia"]);
-const DAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
-
-// {mon: {open: "08:30", close: "19:00"}, …}: a day left out is closed; one that closes at or before it opens runs past midnight.
-function normaliseHours(value) {
-  if (value === undefined || value === null || value === "") return {};
-  if (!isPlainObject(value)) throw bad("hours must be an object keyed by day (mon to sun)");
-  for (const k of Object.keys(value)) if (!DAY_KEYS.includes(k)) throw bad(`hours has an unknown day "${k.slice(0, 20)}"`);
-  const out = {};
-  for (const k of DAY_KEYS) {
-    const h = value[k];
-    if (h === undefined || h === null) continue;
-    if (!isPlainObject(h) || !TIME_RE.test(h.open) || !TIME_RE.test(h.close)) throw bad(`hours.${k} must be {open, close} as HH:MM`);
-    out[k] = { open: h.open, close: h.close };
-  }
-  return out;
+// Head office's details of a location besides its name, colours and logo (src/details.js): {suburb, phone}. Blank values
+// are dropped. Never published to a screen, which reads its store's own from Personalisation Hub. RETIRED_DETAILS were
+// ones until 30 Dec 2026: ignored when sent, and what is stored (`stored`) is kept as it is.
+const RETIRED_DETAILS = Object.freeze(["address", "state", "hours"]);
+function normaliseDetails(value, stored) {
+  const input = value === undefined || value === null ? {} : value;
+  if (!isPlainObject(input)) throw bad("details must be an object");
+  const text = (k, max) => str(input[k], k, { max, required: false, allowEmpty: true });
+  const out = { suburb: text("suburb", 80), phone: text("phone", 40) };
+  const kept = isPlainObject(stored) ? RETIRED_DETAILS.filter((k) => stored[k] !== undefined).map((k) => [k, stored[k]]) : [];
+  return { ...Object.fromEntries(Object.entries(out).filter(([, v]) => v)), ...Object.fromEntries(kept) };
 }
 
-function normaliseDetails(value) {
-  if (value === undefined || value === null) return {};
-  if (!isPlainObject(value)) throw bad("details must be an object");
-  const text = (k, max) => str(value[k], k, { max, required: false, allowEmpty: true });
-  const out = { address: text("address", 200), suburb: text("suburb", 80), state: text("state", 40), phone: text("phone", 40), hours: normaliseHours(value.hours) };
-  if (out.state && !STATES.includes(out.state)) throw bad(`state must be one of ${STATES.join(", ")}`);
-  return Object.fromEntries(Object.entries(out).filter(([, v]) => (typeof v === "string" ? v : Object.keys(v).length)));
-}
-
-// {<field>: {at, by}}: kept as the service wrote it (src/details.js stampSaved), never from a request.
-const keepSaved = (value) => (isPlainObject(value) && Object.keys(value).length ? value : null);
+// `saved` {<field>: {at, by}} and `preview` (the location's own details): kept as the service wrote them (src/details.js),
+// never from a request.
+const keepWritten = (value) => (isPlainObject(value) && Object.keys(value).length ? value : null);
 
 function normaliseStoreCode(value) {
   const v = str(value, "storeCode", { max: 32 }).toUpperCase();
@@ -218,15 +202,16 @@ function normalisePharmacy(input, stored = {}) {
   for (const [promotionId, value] of Object.entries(content)) cleanContent[promotionId] = contentValue(value, `content.${promotionId}`);
   const detached = normaliseDetached(merged.detached);
   const tokens = normaliseTokens(merged.tokens);
-  const details = normaliseDetails(merged.details);
-  const saved = keepSaved(stored.saved);
+  const details = normaliseDetails(merged.details, stored.details);
+  const saved = keepWritten(stored.saved);
+  const preview = keepWritten(stored.preview);
   const businessType = normaliseBusinessType(merged.businessType);
   // Never from a request body: only the service's setPromotionState writes it (it passes it as `stored`).
   const promotionStates = normalisePromotionStates(stored.promotionStates);
   const fallback = keepFallback(stored.fallback);
   return {
     storeCode: normaliseStoreCode(merged.storeCode),
-    // Blank only where the location or head office cleared it (src/details.js); never sent blank here.
+    // Blank only where it was cleared (src/details.js); never sent blank here.
     name: str(merged.name, "name", input.name === undefined && stored.storeCode ? { required: false, allowEmpty: true } : {}),
     // Only when it is not a Pharmacy, so every record from before business types keeps its shape.
     ...(businessType === DEFAULT_TYPE ? {} : { businessType }),
@@ -238,9 +223,10 @@ function normalisePharmacy(input, stored = {}) {
     ...(Object.keys(detached).length ? { detached } : {}),
     // Only when the pharmacy sets a token by hand.
     ...(Object.keys(tokens).length ? { tokens } : {}),
-    // Only once one is filled in: what its previews and Download MP4 show (src/details.js).
+    // Only once one is filled in: head office's, and the location's own for its previews (src/details.js).
     ...(Object.keys(details).length ? { details } : {}),
     ...(saved ? { saved } : {}),
+    ...(preview ? { preview } : {}),
     // Only once the pharmacy has marked a promotion Active or Inactive (Promo Performance, the editor's switch).
     ...(Object.keys(promotionStates).length ? { promotionStates } : {}),
     // Its own Fallback copy, {beats: [{text}] x 3}, carried over from before the day templates; never from a request.
@@ -352,7 +338,7 @@ function contentValue(value, field) {
 // {<promotion record id>: [section id, …]}: the master template sections a
 // pharmacy manages itself (src/inherit.js). Empty lists are dropped.
 // "occasions" was the Seasonal promotion's section (until 28 Dec 2026): a record the seed has not moved yet may hold it.
-const RETIRED_SECTIONS = ["occasions"];
+const RETIRED_SECTIONS = ["occasions", "address"];
 function normaliseDetached(value) {
   if (value === undefined || value === null) return {};
   if (!isPlainObject(value)) throw bad("detached must be an object keyed by promotion id");
@@ -471,7 +457,8 @@ module.exports = {
   isPlainObject,
   str,
   colour,
-  STATES,
+  RETIRED_DETAILS,
+  normaliseDetails,
   SALE_LIMITS,
   saleValue,
   normaliseStoreCode,

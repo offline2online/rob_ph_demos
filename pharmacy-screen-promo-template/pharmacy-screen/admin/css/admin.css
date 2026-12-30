@@ -303,17 +303,12 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .slpct input{flex:1;min-width:0}
 .slot input[readonly],.meta-row input[readonly]{background:var(--panel);color:var(--muted)}
 /* A location's details (js/details-form.js): head office's Settings, and the location's own. */
-.df,.df div.f,.df-hours{grid-template-columns:minmax(0,1fr)}
+.df,.df div.f{grid-template-columns:minmax(0,1fr)}
 .df{display:grid;gap:12px;min-width:0;container-type:inline-size}
 .df .grid2{align-items:start}
 .df .hint.warn,.ow-bar .hint.warn{color:var(--warn)}
-.df-hours{display:grid;gap:4px;color:var(--text)}
-.df-day{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;min-height:32px}
-.df-day .chk{flex:0 0 104px}
-.df-times{display:none;max-width:100%;min-width:0;align-items:center;gap:8px;font-size:13px}
-.df-times input{flex:0 1 120px;min-width:0;width:120px}
-.df-day.open .df-times{display:flex}
-.df-day.open .df-closed{display:none}
+.df-hq{justify-self:start}
+.store .df-hq{min-height:44px}
 .df .ow-bar .hint:first-child{flex:1 1 auto}
 .df .ow-bar .err{flex:1 1 100%;order:-1}
 /* A phone-width editor column: the Pharmacies picker takes its own line and Add pharmacy / Reset / Delete go under it,
@@ -447,6 +442,8 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .st>.pf-err{margin-bottom:16px}
 .st>.card{max-width:900px}
 .st-type{max-width:320px}
+.st-note{align-items:flex-start;flex-wrap:nowrap;padding:12px}
+.st-note>span:not(.ms){min-width:0}
 /* A field's label with its info tooltip (Business type, Logo). In a location's own Settings the icon is a 44px target,
    which ends where the field starts. */
 .f-h{position:relative;display:flex;gap:4px;line-height:20px}

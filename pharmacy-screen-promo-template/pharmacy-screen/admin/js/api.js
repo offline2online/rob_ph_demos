@@ -32,7 +32,7 @@ export function createClient({ apiBase = '', getToken }) {
     return data;
   }
 
-  const enc = encodeURIComponent;
+  const enc = encodeURIComponent, forOwn = (own) => (own ? '?for=previews' : '');
   return {
     me: () => req('GET', '/api/admin/me'),
     // pharmacies
@@ -41,12 +41,13 @@ export function createClient({ apiBase = '', getToken }) {
     createPharmacy: (body) => req('POST', '/api/admin/pharmacies', { json: body }),
     updatePharmacy: (id, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}`, { json: fields, version }),
     setContent: (id, promotionId, content, version) => req('PUT', `/api/admin/pharmacies/${enc(id)}/content/${enc(promotionId)}`, { json: content, version }),
-    // A location's details (js/details.js): only the fields sent change, and the last save wins (no version)
-    saveDetails: (id, fields) => req('PUT', `/api/admin/pharmacies/${enc(id)}/details`, { json: fields }),
+    // A location's details (js/details.js): only the fields sent change, and the last save wins (no version). own: the
+    // location's own, for the previews on its page only; else head office's. The logo is one of them.
+    saveDetails: (id, fields, own) => req('PUT', `/api/admin/pharmacies/${enc(id)}/details${forOwn(own)}`, { json: fields }),
     // Active / Inactive for one of the pharmacy's promotions (no version: the answer is the record with its new one)
     deletePharmacy: (id, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}`, { version }),
-    setLogo: (id, blob) => req('PUT', `/api/admin/pharmacies/${enc(id)}/logo`, { body: blob, contentType: blob.type }),
-    removeLogo: (id) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/logo`),
+    setLogo: (id, blob, own) => req('PUT', `/api/admin/pharmacies/${enc(id)}/logo${forOwn(own)}`, { body: blob, contentType: blob.type }),
+    removeLogo: (id, own) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/logo${forOwn(own)}`),
     // the templates a location makes itself (config-api/src/own-templates.js)
     listOwnTemplates: (id) => req('GET', `/api/admin/pharmacies/${enc(id)}/templates`),
     createOwnTemplate: (id, body) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates`, { json: body }),

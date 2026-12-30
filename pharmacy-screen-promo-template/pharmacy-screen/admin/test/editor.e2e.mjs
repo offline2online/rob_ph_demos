@@ -197,12 +197,11 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
   await pickPh(page, 'seed-pharmacy-vic-mp-003');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-004');
   assert.equal(await page.inputValue('#storeSel'), 'seed-pharmacy-vic-mp-003');
-  // The pill says whose opening hours the preview uses. It sits under the preview, directly to the right of Pause on the
+  // The pill says that the preview uses sample opening hours, also for a pharmacy with hours still stored. It sits under the preview, directly to the right of Pause on the
   // controls row (nothing about it above the preview any more), and always shows in full; the scene time is on its
   // own line under the scene bar. Its info tooltip says each screen uses its store's actual hours for the day and
   // time the promotion plays, opens above the row on hover and keyboard focus, and is not clipped.
-  // Its opening hours are filled in, so the preview shows its own hours (js/details.js).
-  await page.waitForFunction(() => document.getElementById('pvData').textContent === 'Own opening hours');
+  assert.equal(await page.textContent('#pvData'), 'Sample opening hours');
   const pvRow = await page.evaluate(() => {
     const r = (s) => document.querySelector(s).getBoundingClientRect();
     const p = document.getElementById('pvData'), row = p.parentElement, b = p.getBoundingClientRect(), play = r('#playBtn');
@@ -239,9 +238,9 @@ test('Settings holds the pharmacies, their details and branding, and the API; pr
   assert.equal(pvNarrow.dlSameLine, true, JSON.stringify(pvNarrow));
   assert.equal(pvNarrow.sameLine, true, JSON.stringify(pvNarrow));
   assert.equal(pvNarrow.overlap, false, JSON.stringify(pvNarrow));
-  assert.equal(pvNarrow.text, 'Own opening hours');
+  assert.equal(pvNarrow.text, 'Sample opening hours');
   assert.ok(['Pause', 'Play'].includes(pvNarrow.playName) && pvNarrow.playW < 60, `Pause as its icon, named for screen readers: ${JSON.stringify(pvNarrow)}`);
-  assert.match(await page.textContent('#pvTip'), /^The preview uses this pharmacy's details from Settings\. On a screen, opening hours and words such as \$\{Suburb\} are filled in automatically/);
+  assert.match(await page.textContent('#pvTip'), /^The preview uses sample opening hours: .* On a screen, opening hours and words such as \$\{Suburb\} are filled in automatically/);
   await page.hover('#pvInfo');
   await page.waitForFunction(() => getComputedStyle(document.getElementById('pvTip')).opacity === '1');
   const pvTip = await page.$eval('#pvTip', (e) => { const r = e.getBoundingClientRect(), c = e.closest('.controls').getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, cl: c.left, cr: c.right, ct: c.top, h: r.height }; });
@@ -577,7 +576,7 @@ test('preview: timeline and editor highlight each other; orientation and experie
   assert.match(await page.textContent('#cpTip'), /pharmacy-screen\.html\?device=\$\{UniqueDeviceID\}&promo=closed$/);
   await page.hover('#cpUrl');
   await page.waitForFunction(() => getComputedStyle(document.getElementById('cpTip')).opacity === '1');
-  // opening hours editor: three rich-text headlines, each with its own seconds on screen, and the address toggle
+  // opening hours editor: three rich-text headlines, each with its own seconds on screen, and nothing about an address
   assert.equal(await page.$$eval('#dpBody .rt', (r) => r.length), 3);
   assert.deepEqual(await page.$$eval('#hlSec input[type=number]', (e) => e.map((x) => x.value)), ['2.7', '2.7', '2.6']);
   assert.equal(await page.textContent('#loopLen'), 'Loop 8s');
@@ -589,9 +588,7 @@ test('preview: timeline and editor highlight each other; orientation and experie
   assert.ok(await page.$eval('#hlSec .slot[data-h="1"]', (e) => e.classList.contains('focus')));
   await settle(page);
   assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001')).body.content['seed-promotion-closed'].headlineDurs[1], 4);
-  await page.check('#cAddr');
-  await settle(page);
-  assert.equal((await api('GET', '/api/admin/pharmacies/seed-pharmacy-vic-mp-001')).body.content['seed-promotion-closed'].showAddress, true);
+  assert.doesNotMatch(await page.textContent('#dpBody'), /address/i);
   await page.click('#orTabs button[data-or="portrait"]');
   await ctx.close();
 });
@@ -1189,9 +1186,9 @@ test('+ Add token above every headline field lists the available tokens and inse
   await page.click(add);
   assert.equal(await page.getAttribute(add, 'aria-expanded'), 'true');
   assert.deepEqual(await page.$$eval(`${menu} button .tok-l`, (l) => l.map((e) => e.textContent)),
-    ['Store name', 'Suburb', 'Store code', 'State', 'Phone number']);
+    ['Store name', 'Suburb', 'Store code', 'Phone number']);
   assert.deepEqual(await page.$$eval(`${menu} button code`, (l) => l.map((e) => e.textContent)),
-    ['${StoreName}', '${Suburb}', '${StoreCode}', '${State}', '${Phone}']);
+    ['${StoreName}', '${Suburb}', '${StoreCode}', '${Phone}']);
   // Brand name, Website, Languages spoken and Localised copy are gone, and nothing says "From Personalisation Hub".
   assert.doesNotMatch(await page.textContent(menu), /Brand name|Website|Languages spoken|Localised copy|Personalisation Hub/);
   assert.deepEqual(await page.$$eval(`${menu} button .tok-s`, (l) => l.map((e) => e.textContent)), ['Pharmacy name']);
@@ -1232,7 +1229,7 @@ test('+ Add token on every copy field, plain lines too, with the tokens each fie
     for (const id of ['dit', 'dis', 's0sub', 's0label', 's0line1', 's0line2', 'cl2', 'cl3', 'cl4']) assert.ok(plain.some(([x, has]) => x === id && has), `${path}: ${id} has Add token`);
     assert.ok(await page.$$eval('#dpBody .rtf', (l) => l.every((f) => !!f.querySelector('.rt-lab .tok-add'))));
     assert.deepEqual(await page.$$eval('[data-tok-menu="cl3"] button code', (l) => l.map((e) => e.textContent)),
-      ['${StoreName}', '${Suburb}', '${StoreCode}', '${State}', '${Phone}']);
+      ['${StoreName}', '${Suburb}', '${StoreCode}', '${Phone}']);
     // The tokens a field uses are shown under it, and follow the copy as it changes.
     assert.deepEqual(await page.$$eval('[data-tok-used="ftOpen"] .tok', (l) => l.map((e) => e.textContent)), ['${CloseTime}']);
     await page.fill('#cl3', 'Ask for ');
@@ -1403,9 +1400,15 @@ test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a to
   assert.equal(await page.isEnabled('#dlBtn'), false, 'disabled for assistive technology too');
   await page.click('#dlBtn', { force: true });
   assert.equal(await page.isVisible('#dlMsg'), false, 'a disabled click does nothing');
-  // A pharmacy with one of its details empty: disabled, and the tooltip names it.
+  // A design that shows opening hours: disabled, and the tooltip says where they come from. A detail that is empty: named.
   await pickPh(page, 'seed-pharmacy-aspendale');
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.storeCode === 'VIC-MP-002');
+  for (const id of ['closed', 'morning']) {
+    await page.click(`#dpTabs button[data-dp="seed-promotion-${id}"]`);
+    await page.waitForFunction(() => document.getElementById('dlBtn').title === 'This design shows opening hours. On the screen they come from Personalisation Hub, so it has no video.');
+    assert.equal(await page.getAttribute('#dlBtn', 'aria-disabled'), 'true', id);
+  }
+  await page.click('#dpTabs button[data-dp="seed-promotion-christmas"]');
   await page.click('#setBtn');
   await page.fill('#sPhone', '');
   await page.waitForFunction(() => document.getElementById('dlBtn').title === "Add this pharmacy's phone in Settings to download its video.");
@@ -1461,7 +1464,7 @@ test('Download MP4: on the Pause row at 1024, 1180 and 390px; disabled with a to
   await ctx.close();
 });
 
-// ── A pharmacy's details (REQUIREMENTS.md items 53 and 54): head office here, the pharmacy in its own Settings
+// ── A pharmacy's details (REQUIREMENTS.md items 53, 54 and 56): head office's here, the pharmacy's own in its Settings
 // (store-page.e2e.mjs) ──
 const ASPENDALE = '/api/admin/pharmacies/seed-pharmacy-aspendale';
 const SAVED_BY_HQ = /^Head office · (\d{1,2} \w{3}( \d{4})?, )?\d{1,2}:\d{2} [ap]m$/; // the date shows when the browser's day is another one
@@ -1469,7 +1472,8 @@ const shows = (page, re) => page.waitForFunction((r) => new RegExp(r, 's').test(
 
 test('Settings: a pharmacy\'s details are optional; the preview is always there, a token for what is not filled in; Download MP4 waits for all of them', async () => {
   const was = (await api('GET', ASPENDALE)).body;
-  assert.equal((await api('PUT', `${ASPENDALE}/details`, { body: { address: '', suburb: '', state: '', phone: '', hours: {} } })).status, 200);
+  assert.equal((await api('PUT', `${ASPENDALE}/details`, { body: { suburb: '', phone: '' } })).status, 200);
+  assert.equal(was.details.hours, undefined, 'opening hours still stored are not even answered');
   const { ctx, page, errors } = await open();
   await pickPh(page, 'seed-pharmacy-aspendale');
   await page.click('#playBtn');
@@ -1478,12 +1482,15 @@ test('Settings: a pharmacy\'s details are optional; the preview is always there,
   for (const id of ['#stage', '#orTabs', '#playBtn', '#pvData']) assert.equal(await page.isVisible(id), true, id);
   assert.equal(await page.textContent('#pvData'), 'Sample opening hours');
   assert.equal((await page.$eval('#pvSel option:checked', (o) => o.textContent)), 'Aspendale Pharmacy · VIC-MP-002');
-  assert.deepEqual([await page.getAttribute('#dlBtn', 'aria-disabled'), await page.getAttribute('#dlBtn', 'title')], ['true', "Add this pharmacy's address, suburb, state, phone and opening hours in Settings to download its video."]);
   await page.click('#dpTabs button:has-text("Closed")');
   await shows(page, /9.00am . 5.30pm.*Phone \$\{Phone\}/);
+  await page.click('#dpTabs button:has-text("Christmas")');
+  await page.waitForFunction(() => document.getElementById('dlBtn').title === "Add this pharmacy's suburb and phone in Settings to download its video.");
   await page.click('#dpTabs button:has-text("Morning")');
 
   await page.click('#setBtn');
+  assert.doesNotMatch(await page.textContent('#detailsForm'), /Address|State|Opening hours/);
+  assert.match(await page.getAttribute('#detailsCard .sect .help', 'title'), /take its name, suburb, phone, logo and opening hours from Personalisation Hub first/);
   assert.doesNotMatch(await page.textContent('#detailsForm'), /\*|not filled in|required/i);
   assert.equal(await page.locator('#detailsForm :is([required],[aria-required])').count(), 0);
   // One field: saved, and on the preview; the rest are tokens still.
@@ -1492,51 +1499,42 @@ test('Settings: a pharmacy\'s details are optional; the preview is always there,
   await settle(page);
   assert.deepEqual((await api('GET', ASPENDALE)).body.details, { suburb: 'Aspendale' });
   assert.match(await page.textContent('[data-saved=suburb]'), SAVED_BY_HQ);
-  await page.fill('#sAddress', 'Station Street, Aspendale');
-  await page.selectOption('#sState', 'Victoria');
   await page.fill('#sPhone', '03 9580 4000');
-  const day = (d) => page.locator(`[data-day=${d}]`);
-  await day('mon').locator('[type=checkbox]').check();
-  assert.equal(await page.textContent('#dfHoursErr'), 'Add both times for Monday.');
-  assert.match(await page.getAttribute('#dlBtn', 'title'), /^Add this pharmacy's opening hours in Settings/);
-  await day('mon').locator('[data-t=open]').fill('08:15');
-  await day('mon').locator('[data-t=close]').fill('18:45');
-  assert.equal(await page.isVisible('#dfHoursErr'), false);
-  await day('wed').locator('[type=checkbox]').check();
-  assert.equal(await day('wed').locator('[data-t=close]').inputValue(), '18:45', 'as the open day before it');
   await settle(page);
-  const rec = (await api('GET', ASPENDALE)).body, hours = { open: '08:15', close: '18:45' };
-  assert.deepEqual(rec.details, { address: 'Station Street, Aspendale', suburb: 'Aspendale', state: 'Victoria', phone: '03 9580 4000', hours: { mon: hours, wed: hours } });
+  const rec = (await api('GET', ASPENDALE)).body;
+  assert.deepEqual(rec.details, { suburb: 'Aspendale', phone: '03 9580 4000' });
   assert.equal(rec.saved.suburb.by, 'hq');
-  await page.waitForFunction(() => document.getElementById('dlBtn').getAttribute('aria-disabled') === 'false');
 
-  // All of them in: no token is left as written, and its own hours show on Closed.
+  // All of them in: no token is left as written, and Closed shows the sample hours, never the ones still stored.
   await page.click('#setBtn');
-  assert.equal(await page.textContent('#pvData'), 'Own opening hours');
   for (const tab of await page.$$eval('#dpTabs button', (l) => l.map((b) => b.dataset.dp))) {
     await page.click(`#dpTabs button[data-dp="${tab}"]`);
     await page.waitForTimeout(60);
     assert.doesNotMatch(await page.innerHTML('#screen'), /\$\{/, tab);
   }
   await page.click('#dpTabs button:has-text("Closed")');
-  await page.waitForFunction(() => /8.15am . 6.45pm/.test(document.getElementById('screen').textContent));
+  await shows(page, /Monday9.00am . 5.30pm.*Saturday9.00am . 1.00pm/);
+  await page.click('#dpTabs button:has-text("Christmas")');
+  await page.waitForFunction(() => document.getElementById('dlBtn').getAttribute('aria-disabled') === 'false');
 
-  // What the pharmacy saves meanwhile shows when head office looks at Settings again; a field saved here leaves theirs.
-  assert.equal((await api('PUT', '/api/admin/pharmacies/seed-pharmacy-vic-mp-003/details', { token: 'dev-store', body: { phone: '03 5255 0099' } })).status, 200);
+  // What the pharmacy saves for its own previews is not head office's: its fields and previews stay, also when read again,
+  // and what head office saves goes to the screens.
+  const OCEAN = '/api/admin/pharmacies/seed-pharmacy-vic-mp-003', live = async () => (await api('GET', '/api/screens/VIC-MP-004')).body;
+  const hq = (await api('GET', OCEAN)).body;
+  assert.equal((await api('PUT', `${OCEAN}/details`, { token: 'dev-store', body: { phone: '03 5255 0099', name: 'Only Here', primary: '#ff0000' } })).status, 200);
   await pickPh(page, 'seed-pharmacy-vic-mp-003');
   await page.click('#setBtn');
-  assert.equal(await page.inputValue('#sPhone'), '03 5255 0099');
-  assert.match(await page.textContent('[data-saved=phone]'), /^This pharmacy · /);
-  const OCEAN = '/api/admin/pharmacies/seed-pharmacy-vic-mp-003';
-  assert.equal((await api('PUT', `${OCEAN}/details`, { token: 'dev-store', body: { suburb: 'Barwon Heads' } })).status, 200);
-  await page.fill('#sPhone', '03 5255 1331');
+  assert.deepEqual([await page.inputValue('#sPhone'), await page.inputValue('#sName'), await page.inputValue('#cP')], [hq.details.phone, hq.name, hq.colours.primary]);
+  assert.ok(!(await page.innerHTML('#screen')).includes('#ff0000'));
+  await page.fill('#cP', '#224466');
   await settle(page);
-  assert.equal(await page.inputValue('#sSuburb'), 'Barwon Heads');
-  assert.deepEqual((({ suburb, phone }) => [suburb, phone])((await api('GET', OCEAN)).body.details), ['Barwon Heads', '03 5255 1331'], 'neither save undid the other');
-  await page.click('#setBtn'); await page.click('#setBtn'); // closed and opened: the record is read again
-  await page.fill('#sSuburb', 'Ocean Grove');
+  assert.deepEqual([(await live()).colours.primary, (await live()).name], ['#224466', hq.name]);
+  const both = (await api('GET', OCEAN)).body;
+  assert.deepEqual([both.preview.colours.primary, both.preview.name, both.colours.primary], ['#ff0000', 'Only Here', '#224466'], 'neither save undid the other');
+  await page.fill('#cP', hq.colours.primary);
   await settle(page);
   assert.match(await page.textContent('#saveState'), /All changes saved/);
+  assert.equal((await api('PUT', `${OCEAN}/details`, { token: 'dev-store', body: { phone: '', name: '', primary: '' } })).status, 200);
   assert.equal((await api('PUT', `${ASPENDALE}/details`, { body: was.details })).status, 200);
   assert.deepEqual(errors, []);
   await ctx.close();
