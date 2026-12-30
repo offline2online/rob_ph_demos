@@ -80,7 +80,7 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   segment's name everywhere; rename one set up as Local promo ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "Set up the Local promo campaign").
 - **What a location fills in under Settings only changes its previews (REQUIREMENTS.md item 56).** Its name, suburb, phone, colours
   and logo are stored apart from head office's (`preview` on the record), drawn only on its own page, and never published. The page
-  says so and names the administrator as the one to contact. Head office's details are what screens use where Personalisation Hub
+  says so and names the administrator as the one to contact. On screens, head office's colours always show; its suburb and phone are for previews and Download MP4; its name and logo show only where Personalisation Hub
   has nothing. **Existing data**: no migration; values stored before stay head office's, so no screen changes colour or logo.
   `PUT …/details` and `PUT` / `DELETE …/logo` take `?for=previews`; a store user always saves its own.
 - **Address, State and Opening hours are no longer details**, for either side. One that is sent is ignored without an error; stored
