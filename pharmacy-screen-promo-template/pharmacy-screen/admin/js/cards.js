@@ -10,8 +10,13 @@ import { renderScene } from '../../js/render.js';
 import { esc } from '../../js/tokens.js';
 import { menuHtml } from './menus.js';
 
-/** A group's heading on a location's page or in head office's editor, with its info tooltip. `cls`: which group. */
-export const groupHtml = (id, title, tip, cls = '') => `<div class="pr-h ${cls}"><h2 id="${id}">${esc(title)}</h2><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About ${esc(title)}" aria-describedby="${id}-t">info</span><span class="infotip" id="${id}-t" role="tooltip">${esc(tip)}</span></span></div>`;
+/** Personalisation Hub's Retail Admin › Store Info › Store Segments, where a location adds or removes a segment. It opens
+ *  in the whole window, not in the frame this page runs in. */
+const SEGMENTS_LINK = '<a href="https://ph.mipharmacy.net/retail-admin-web/store-info/segments" target="_top">Go to Store Segments</a>';
+
+/** A group's heading on a location's page or in head office's editor, with its info tooltip. `cls`: which group.
+ *  `segments`: the tooltip ends with the link to Store Segments, and stays open while it is pointed at or focused (css .tip-link). */
+export const groupHtml = (id, title, tip, cls = '', segments = false) => `<div class="pr-h ${cls}"><h2 id="${id}">${esc(title)}</h2><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About ${esc(title)}" aria-describedby="${id}-t">info</span><span class="infotip${segments ? ' tip-link' : ''}" id="${id}-t" role="tooltip"${segments ? ' tabindex="-1"' : ''}>${segments ? `<span>${esc(tip)}</span> ${SEGMENTS_LINK}` : esc(tip)}</span></span></div>`;
 
 /** `at`: the card's own element id; `items`: its three-dots menu (js/menus.js); `under`: the markup below the name;
  *  `h`: its heading's level, 'h3' under a group's heading. */

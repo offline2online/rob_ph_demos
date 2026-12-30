@@ -17,6 +17,11 @@ const STORE = 'seed-pharmacy-vic-mp-003', // the seed's id for VIC-MP-004, dev-s
   OTHER = 'seed-pharmacy-vic-mp-001', LATE = 150;
 const MORNING = 'seed-promotion-morning', CLOSED = 'seed-promotion-closed', SALE = 'seed-promotion-sale', CHRISTMAS = 'seed-promotion-christmas';
 const DEFAULTS = ['Good morning', 'Good afternoon', "Sorry, we're closed", 'Big Brand Sale'], SEASONAL = ['Christmas', "New Year's", 'Australia Day', "Valentine's Day", 'Easter', 'Anzac Day'];
+/** The info tooltips beside the three headings, word for word, and where the link of the first two goes. */
+const LOCAL_TIP = 'Create your own local promos. Activate or deactivate them by adding or removing the Show Local Promo store segment.',
+  SEASONAL_TIP = 'Master templates managed by headquarters. Each local store can update them, and activates or deactivates them by adding or removing the Show Seasonal Campaign store segment.',
+  DEFAULT_TIP = 'Master templates managed by headquarters. Each local store can update them.', TO_SEGMENTS = 'Go to Store Segments',
+  SEGMENTS = 'https://ph.mipharmacy.net/retail-admin-web/store-info/segments';
 let dev, browser;
 
 const api = async (method, path, { token = 'dev-admin', body } = {}) => {
@@ -127,9 +132,9 @@ test('no local promo yet: New local promo and the four default promos in one row
     assert.equal(await page.locator('#stView :is(input,select,.req,.inh-alert,.warn,[role=alert]):visible').count(), 0);
     const text = await page.$eval('#stView', (v) => { const c = v.cloneNode(true); c.querySelectorAll('.tl-stage, #stSettings').forEach((x) => x.remove()); return c.textContent; });
     assert.doesNotMatch(text, /missing|required|incomplete|promo=|Playback|Copy URL|now playing|is playing|priority|Plays first/i);
-    assert.equal(await page.textContent('#owH-t'), 'Made for this location only. One can be active at a time: switching one on switches the other off. The active one plays only while Show local promos is added and saved in Retail Admin, under Store Info, Store Segments.');
-    assert.equal(await page.textContent('#stDef-t'), 'Head office makes these and they are on for every location. Edit one to make your own version for this location only.');
-    assert.equal(await page.textContent('#stSea-t'), 'Head office makes these, and Personalisation Hub plays each one in its season. Edit one to make your own version for this location only.');
+    assert.equal(await page.textContent('#owH-t'), `${LOCAL_TIP} ${TO_SEGMENTS}`);
+    assert.equal(await page.textContent('#stDef-t'), DEFAULT_TIP);
+    assert.equal(await page.textContent('#stSea-t'), `${SEASONAL_TIP} ${TO_SEGMENTS}`);
     assert.match(await page.textContent('#ovTip'), /plays only while the Show local promos segment is on for this location\. To turn it on: in Retail Admin, open Store Info, then Store Segments, add Show local promos and save\..*\$\{Suburb\} are filled in automatically on the screen/);
     for (const id of ['#tlView', '#app', '#ovBack', '#toolbar', '#stSettings']) assert.equal(await page.isHidden(id), true, id);
     await drawn(page);
@@ -167,16 +172,65 @@ test('with local promos: they are a group of their own, newest first, and the de
   await close();
 });
 
-test('how to turn local promos on: both tooltips open whole inside the page, on a tablet and a phone', async () => {
+test('how to turn promos on: the tooltips open whole inside the page, on a tablet and a phone', async () => {
   await promos(['A', true]);
-  for (const width of [954, 390]) {
+  for (const width of [954, 390, 320]) {
     const { page, close } = await open({ viewport: { width, height: 900 }, touch: true });
-    for (const [tip, icon] of [['#ovTip', '.titlebar .infowrap:has(#ovTip) .ms'], ['#owH-t', '.pr-local .infowrap .ms']]) {
+    for (const [tip, icon, words] of [['#ovTip', '.titlebar .infowrap:has(#ovTip) .ms', /Show local promos.*Store Segments/s], ['#owH-t', '.pr-local .infowrap .ms', /Show Local Promo store segment/],
+      ['#stDef-t', '.infowrap:has(#stDef-t) .ms', /^Master templates/], ['#stSea-t', '.infowrap:has(#stSea-t) .ms', /Show Seasonal Campaign store segment/]]) {
+      await page.locator(icon).evaluate((e) => e.scrollIntoView({ block: 'center' }));
       await page.tap(icon);
       await page.waitForFunction((t) => getComputedStyle(document.querySelector(t)).opacity === '1', tip);
-      assert.match(await page.textContent(tip), /Show local promos.*Store Segments/s);
+      assert.match(await page.textContent(tip), words);
       const b = await page.$eval(tip, (t) => { const r = t.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, cut: t.scrollWidth > t.clientWidth + 1, w: innerWidth, h: innerHeight }; });
       assert.ok(b.left >= 0 && b.right <= b.w && b.top >= 0 && b.bottom <= b.h && !b.cut, `${tip} at ${width}px: ${JSON.stringify(b)}`);
+    }
+    await close();
+  }
+});
+
+test('Local promos and Seasonal promos link to Store Segments: by touch, mouse and keyboard; Default promos has no link', async () => {
+  await promos(['A', true]);
+  const TIPS = [['#owH-t', LOCAL_TIP], ['#stSea-t', SEASONAL_TIP]];
+  const shows = (page, tip, on) => page.waitForFunction(([t, o]) => getComputedStyle(document.querySelector(t)).opacity === o, [tip, on ? '1' : '0']);
+  const icon = (tip) => `.infowrap:has(${tip}) .ms`;
+  for (const [token, path] of [['dev-store', '/admin/'], ['dev-admin', '/admin/?store=VIC-MP-004']]) for (const touch of [true, false]) {
+    const { ctx, page, close } = await open({ token, path, touch, viewport: { width: touch ? 390 : 1210, height: 900 } });
+    await ctx.route(`${SEGMENTS}**`, (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Store Segments</h1>' }));
+    assert.equal(await page.locator('#stDef-t a').count(), 0);
+    for (const [tip, words] of TIPS) {
+      const link = page.locator(`${tip} a`);
+      assert.deepEqual([await page.textContent(`${tip} > span`), await link.textContent(), await link.getAttribute('href'), await link.getAttribute('target')], [words, TO_SEGMENTS, SEGMENTS, '_top']);
+      // Closed, it is not in the way of the cards under it.
+      await page.locator(icon(tip)).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const hit = () => link.evaluate((a) => { const r = a.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === a; });
+      assert.equal(await hit(), false);
+      if (touch) {
+        await page.tap(icon(tip)); await shows(page, tip, true);
+        await new Promise((r) => setTimeout(r, 1500)); // time to read it
+        assert.equal(await hit(), true, 'still open, and the link can be tapped');
+        assert.ok((await link.boundingBox()).height >= 44);
+        await page.tap(`${tip} > span`); // its words: it stays
+        assert.equal(await hit(), true);
+        await page.tap('#pageTitle'); await shows(page, tip, false);
+        await page.tap(icon(tip)); await shows(page, tip, true);
+        await Promise.all([page.waitForURL(SEGMENTS), link.tap()]);
+      } else {
+        // With the mouse: from the icon down onto the link, step by step, without it closing.
+        await page.hover(icon(tip)); await shows(page, tip, true);
+        const b = await link.boundingBox();
+        await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 12 });
+        assert.equal(await hit(), true);
+        await page.mouse.move(0, 0); await shows(page, tip, false);
+        // With the keyboard: the icon opens it, Tab goes to the link.
+        await page.focus(icon(tip)); await shows(page, tip, true);
+        await page.keyboard.press('Tab');
+        assert.equal(await link.evaluate((a) => a === document.activeElement), true);
+        await shows(page, tip, true);
+        await Promise.all([page.waitForURL(SEGMENTS), page.keyboard.press('Enter')]);
+      }
+      await page.goBack();
+      await page.waitForSelector('#owNew:not([disabled])');
     }
     await close();
   }
@@ -391,6 +445,7 @@ test('with no network both switches go back at once, with the message, and are n
       await page.click('#setBtn');
       await page.waitForSelector('#ownCard .ow-card');
       assert.deepEqual([await page.textContent('#owH'), await page.textContent('#owCount'), await page.isVisible('#ownCard #owNew')], ['Local promos', '3 of 20 local promos', true]);
+      assert.equal(await page.textContent('#owH-t'), LOCAL_TIP, 'the link is Retail Admin\'s: not in HQ Admin');
     }
     const as = ['A Active', 'B Inactive', 'C Inactive'];
     await offline(true);

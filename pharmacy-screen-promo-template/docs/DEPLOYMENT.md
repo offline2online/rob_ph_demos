@@ -187,8 +187,8 @@ Rolling back to an earlier version brings manual logging back with its history a
 Once per Personalisation Hub, by an administrator. After that a location needs nobody: it makes its promos here and turns the
 campaign on for itself.
 
-1. **Store segment**: add a store segment named **Show local promos**, the name the editor's
-   tooltips tell a location to look for, make it **variable** (a location can turn it on and off
+1. **Store segment**: add a store segment named **Show Local Promo**, the name the tooltip beside
+   Local promos tells a location to look for, make it **variable** (a location can turn it on and off
    itself), and assign it to the stores that may play local promos.
 2. **Campaign**: create one campaign with web content (Creative tab → Experience URL). Its URL is on the **Local promo**
    card of the editor's Templates page (**Copy URL**):
@@ -199,10 +199,10 @@ campaign on for itself.
    screens: the screen follows its own shape.
 3. **Playback duration**: 9 seconds (a local promo plays for 8; it was 11 before 30 Dec 2026, which still works: the promo
    stays on the screen). A Sales promo runs 10 seconds, with everything on the screen well before 9; set 11 to play it in full.
-4. **Targeting**: the **Show local promos** store segment. Save and activate. Local promos have no other schedule than this campaign's.
+4. **Targeting**: the **Show Local Promo** store segment. Save and activate. Local promos have no other schedule than this campaign's.
 5. **Each location** adds it in Retail Admin → Store Info → Store Segments and saves, and removes it there to stop.
 
-If the segment was already set up as **Local promo**, rename it to **Show local promos**, then check that the campaign still
+If the segment was already set up as **Local promo** or **Show local promos**, rename it to **Show Local Promo**, then check that the campaign still
 targets it. Nothing here reads the name, so the screens don't depend on it.
 
 A location in the segment with no active local promo shows its branded Fallback, so switch a promo on before the segment.

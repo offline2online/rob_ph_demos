@@ -19,8 +19,8 @@ import { cardHtml, groupHtml, replaceCards, actOf, drawStill } from './cards.js'
  * @param {(id: string) => void} o.onDefault  Use the HQ default: under the three dots, and beside those services
  */
 export function createStorePage({ root, promotions, isDefault, isOwn, still, oldServices, onEdit, onDefault }) {
-  root.innerHTML = `${groupHtml('stDef', 'Default promos', 'Head office makes these and they are on for every location. Edit one to make your own version for this location only.', 'pr-default')}<div class="tl-run"></div>
-    ${groupHtml('stSea', 'Seasonal promos', 'Head office makes these, and Personalisation Hub plays each one in its season. Edit one to make your own version for this location only.')}<div class="tl-run"></div>`;
+  root.innerHTML = `${groupHtml('stDef', 'Default promos', 'Master templates managed by headquarters. Each local store can update them.', 'pr-default')}<div class="tl-run"></div>
+    ${groupHtml('stSea', 'Seasonal promos', 'Master templates managed by headquarters. Each local store can update them, and activates or deactivates them by adding or removing the Show Seasonal Campaign store segment.', '', true)}<div class="tl-run"></div>`;
   const menus = createMenus(root), runs = [...root.querySelectorAll('.tl-run')], last = ['', ''];
   root.addEventListener('click', (e) => {
     const card = e.target.closest('.st-card'), act = card && actOf(e);
