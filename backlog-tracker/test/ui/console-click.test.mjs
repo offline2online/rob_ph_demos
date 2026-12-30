@@ -1936,6 +1936,48 @@ const scenarios = [
       assert.strictEqual(adds[0].data.modelAuto, false);
     },
   },
+  // It asks for a video and says not to use Fable (YD2gilWYDJ3PZyUeayA6).
+  {
+    name: "A ticket at odds with itself about Fable says it needs an edit, with nothing to answer",
+    seed: () => {
+      const s = only("b1");
+      s.docs.backlogItems.b1.blocked = { reason: "needs-decision", setBy: "model-pick", note: "This ticket asks for a video and says not to use Fable. Edit it.", setAt: new Date().toISOString() };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"] .blocked-flag-status', "Needs an edit", "the flag");
+      await c.waitText('.card[data-id="b1"] .card-state-line', "Needs an edit before it can build", "the status line");
+      assert.strictEqual(await c.page.locator('.card[data-id="b1"] .blocked-answer-btn').count(), 0, "no Answer: only an edit settles it");
+      assert.strictEqual(await c.page.locator('.card[data-id="b1"] .blocked-clear-btn').count(), 1);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/fable-hold-${c.width}.png` });
+      // Replying to it is natural, but only an edit lifts it.
+      await c.click('.card[data-id="b1"] .quick-comment-btn', "the comments");
+      await c.page.fill("#qc-comment-input", "It should be Opus.");
+      await c.click("#qc-submit", "Add comment");
+      const [w] = await c.waitWrites(1, "the comment is written");
+      assert.ok(w.data.notes && !("blocked" in w.data), `the comment leaves the flag: ${JSON.stringify(w.data)}`);
+      await c.click("#qc-close", "close");
+      await c.waitText('.card[data-id="b1"] .blocked-flag-status', "Needs an edit", "the flag stays");
+    },
+  },
+  {
+    name: "Filling in a missing section leaves the flag of a ticket at odds with itself about Fable",
+    seed: () => {
+      const s = only("b1");
+      Object.assign(s.docs.backlogItems.b1, { title: "Week 2 LinkedIn video", desc: "## Outcome\nThe week 2 post, 30 seconds. Do not use Fable.\n\n## Test steps\n1. Watch it: it runs for 30 seconds.\n\n## Dependencies\nNone.",
+        blocked: { reason: "needs-decision", setBy: "model-pick", note: "This ticket asks for a video and says not to use Fable. Edit it.", setAt: new Date().toISOString() } });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.click('.card[data-id="b1"] .blocked-resolve-btn', "Resolve");
+      await c.page.fill("#rs-input", "ph-website/README.md → Social posts");
+      await c.click("#rs-send", "Send");
+      const [w] = await c.waitWrites(1, "the section is written");
+      assert.ok(/Social posts/.test(w.data.desc) && !("blocked" in w.data), JSON.stringify(w.data));
+    },
+  },
   {
     name: "Send to Agent: an agent ticket made from a Staff Kanban ticket links back to it",
     seed: () => { const s = only("b1"); Object.assign(s.docs.backlogItems.b1, { kanbanKey: "PH-12", ownerEmail: "editor@ph.example" }); return s; },
