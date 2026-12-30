@@ -7,9 +7,9 @@ uses your Personalisation Hub sign-in, and signing out of Personalisation Hub cl
 - **HQ Admin users with the `ADMIN` role are administrators**: they land on [Templates](#templates), every
   template there is, and open the full editor from there: everything in this guide.
 - **Retail Admin users are store users** for their own store: they land on [their display promotions](#your-display-promotions),
-  where they make local promos, make their own version of head office's templates, set their own location's
-  [Business type](#business-type) and, if they like, fill in their own [details](#your-settings). They cannot see another
-  store, the master template or head office's Settings.
+  where they make local promos, set their own location's [Business type](#business-type), edit their own version of
+  Morning and Afternoon and, if they like, fill in their own [details](#your-settings). They cannot see another store,
+  the master template, head office's other templates or head office's Settings.
 - Anyone else, or the editor's address (`https://<site>/admin/`) opened outside Personalisation Hub, sees
   "Access denied".
 
@@ -63,7 +63,7 @@ campaign URL plays both.
   out of those campaigns first. The ten built-in templates (Sales Promos, Morning, Afternoon, Closed, Christmas, New Year's,
   Australia Day, Valentine's Day, Easter and Anzac Day) can't be deleted.
 - **Local promo**, the last card, has the URL and playback duration of the one campaign that plays each location's own
-  active promo. There is nothing to edit here: locations make and switch on their promos themselves. Its info
+  top active promo. There is nothing to edit here: locations make, order and switch on their promos themselves. Its info
   tooltip says how to set the campaign up, with the **Local promo** store segment as its target.
 - **Settings** opens the locations, their details and branding, and the Personalisation Hub API.
 - With more than 12 templates, **Search by name** shows at the top.
@@ -186,9 +186,8 @@ footer band shows the sale instead of the opening hours. Campaign URL:
 It is a built-in, like Morning, Afternoon and Closed: it has no promotion settings section (its name, promo ID and
 template are fixed) and it can't be deleted. Its copy is **each pharmacy's own**: a pharmacy that has not changed it
 shows the default (the Big Brand Sale, finishing Wednesday 2nd December); the first change makes it that pharmacy's,
-and no other pharmacy's copy changes. A store changes it on its own page, on the card
-[Big Brand Sale](#head-offices-promos). It can also make another sale as a [local promo](#local-promos), **Sales promo**, with the
-same design.
+and no other pharmacy's copy changes. Administrators only: a store makes its own sale as a
+[local promo](#local-promos), **Sales promo**, with the same design.
 
 | Card | What you edit |
 |---|---|
@@ -330,19 +329,12 @@ day template keeps that design: it has no Edit HTML and its Design can't be chan
 ## Your display promotions
 
 A store's own page. In Retail Admin it is **Display Promotions** in the left-hand menu. It opens on your promos, a
-card each, as head office's Templates page does:
-
-- **Local promos**: [the ones you make yourself](#local-promos), newest first. One is active at a time.
-- **Default promos**: Good morning, Good afternoon, Sorry, we're closed and Big Brand Sale. Head office makes them and they are
-  on for every location, so they read **Active**. That is a label, not a switch.
-- **Seasonal promos**: Christmas, New Year's, Australia Day, Valentine's Day, Easter and Anzac Day, then any that head office has
-  added.
-
-You can [make your own version](#head-offices-promos) of any default or seasonal promo, for your store only. Personalisation Hub
-decides when each one plays.
+card each, as head office's Templates page does: first your [local promos](#local-promos), which you make yourself, then
+[Morning and Afternoon](#morning-and-afternoon), which head office makes and you can change for your store. Personalisation
+Hub decides when each plays.
 
 - **Click a card** to open it. More is under its three dots.
-- **New local promo**, the dashed card in the first place, makes one. With none yet, it is in one row with the default promos.
+- **New local promo** makes one. With none yet, the first card does the same.
 - **Settings** has your business type and your details. You don't have to fill in anything.
 - The pictures show your details where they are filled in, and a token such as `${Suburb}` where they are not. **On your
   screens they are filled in automatically**, from Personalisation Hub.
@@ -375,17 +367,16 @@ want to see in the previews; the rest shows as tokens.
 
 ### Local promos
 
-They come first on the page, newest first. Each card has a preview, its name, a switch and three dots. **One can be active at a
-time**; its card is outlined.
+They come first on the page, in priority order: 1 is the highest. Each card has a preview, its name, its number, a switch and
+three dots.
 
-- **Switch** a promo to **Active** and the other one is switched off. A message names both: "Flu shots is active. Sun care is
-  switched off."
-- **Switch the active one off** and none is active: your screens show your Fallback ("Thank you").
-- **Under the three dots**: Edit, Duplicate, Rename and Delete (asks first; it can't be undone). A copy starts Inactive.
-- A switch is saved at once. If it could not be saved, for example with no network, both switches go back and the page says
-  why. Switch it again once you are connected: it is not saved later by itself.
+- **Switch** a promo to **Active** to let it play, **Inactive** to stop it. The highest Active one is marked **Plays first**.
+- **Change the order** by dragging a card by its handle (the six dots), or with **Move up** and **Move down** under its three dots.
+- **Under the three dots**: Edit, Duplicate, Rename, Move up, Move down and Delete (asks first; it can't be undone).
+- A switch or a new order is saved at once. If it could not be saved, for example with no network, the list goes back
+  and says why. Make the change again once you are connected: it is not saved later by itself.
 
-**Active** does not mean it is on your screens now: that needs your **Local promo** segment to be on. Turn it on in Retail
+**Plays first** does not mean it is on your screens now: that needs your **Local promo** segment to be on. Turn it on in Retail
 Admin → **Store Info** → **Store Segments**.
 
 To make one:
@@ -407,7 +398,7 @@ To make one:
    **Order** (First, Second…). The timing is worked out for you: all the text is on screen within 3 seconds and stays. Text with
    None is there from the start. The preview plays again when you change one; **Replay** under it plays it once more. (A Sales
    promo has its own movement.)
-6. **Save**. A new one is Inactive, the first in the list; saving the active one changes the screen. **Cancel** puts back what was
+6. **Save**. A new one is Inactive, at the bottom; saving the one that plays changes the screen. **Cancel** puts back what was
    last saved; leaving with unsaved changes asks first.
 
 A location can have 20 local promos. Each plays for 10 seconds, in the location's own logo and colours, and only on its own
@@ -416,10 +407,11 @@ template, then the location in Promo preview) and use **Download MP4** on a save
 
 #### Which one plays
 
-When Personalisation Hub plays the **Local promo** campaign, the location's screens show its **Active** local promo. There is only
-ever one, so they never take turns.
+A location's local promos are in priority order, 1 at the top, and each is **Active** or **Inactive**. When Personalisation Hub
+plays the **Local promo** campaign, the location's screens show the highest one that is Active: the first, or if that is
+Inactive the second, and so on. Only that one plays; they never take turns.
 
-- A change (a switch, an edit you saved, the active one deleted) is on the screens within 15 seconds.
+- A change (another order, a switch, an edit you saved, one deleted) is on the screens within 15 seconds.
 - With none Active, the screens show the location's Fallback ("Thank you").
 - When the campaign plays is set in Personalisation Hub: its schedule, and the location's **Local promo** segment, which the
   location turns on in Retail Admin → Store Info → Store Segments. Local promos have no schedules here.
@@ -427,31 +419,26 @@ ever one, so they never take turns.
 
 An administrator sets the campaign up once: [DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign".
 
-### Head office's promos
+### Morning and Afternoon
 
-Head office makes the default and seasonal promos, and every location starts with the **HQ default**. To make your own version
-of one:
+Head office makes them, and every location starts with the **HQ default**. To add your own services or change the wording:
 
-1. For Good morning and Good afternoon, check your **Business type** in **Settings**: Pharmacy, Dentist or Medical centre. It
-   decides the services you can add and the HQ default. If services of the old type are on your screens, it asks first and
-   names them; **Cancel** changes nothing.
-2. Click the card.
+1. Check your **Business type** in **Settings**: Pharmacy, Dentist or Medical centre. It decides the services you can add and the HQ
+   default. If services of the old type are on your screens, it asks first and names them; **Cancel** changes nothing.
+2. Click the Morning or Afternoon card.
 3. Each section says **HQ default** until you choose its **Edit**. It is then **Your version**, for your screens only.
-   **Big Brand Sale** has no sections: change anything (the brands, the offer, the end date) and the whole sale is yours.
-4. In the promotion slots of Good morning and Good afternoon, add services from your business type's catalogue (**Add
-   promotion**), remove them, and move them up or down. There can be at most 3. Every line can be edited, for landscape screens
-   separately too.
+4. In the promotion slots, add services from your business type's catalogue (**Add promotion**), remove them, and move them up or
+   down. A template has at most 3. Every line can be edited, for landscape screens separately too.
 5. Changes save as you type and reach your screens within about 20 seconds. **← Display Promotions** goes back.
 
-- **A section you leave alone keeps following head office**: when they change it, your screens change. So does a sale you have
-  not changed.
-- **To go back**, choose **Use the HQ default** under the card's three dots (it asks first), or **Restore to default** at the top
-  of the editor (click twice). **Use HQ default** on a section gives back that section.
+- **A section you leave alone keeps following head office**: when they change it, your screens change.
 - **After a change of business type**, what you changed yourself is kept. A card that still shows services from your old
-  type says which, with **Use the HQ default**.
-- **Sorry, we're closed** shows sample opening hours here, at any time of day. Your screens show your store's own hours from
-  Personalisation Hub.
+  type says which, with **Use the HQ default**: it asks, then gives that whole template back. The same is under the three dots.
+- **Use HQ default** on a section gives it back. **Restore to default** at the top (click twice) gives back everything in Morning
+  and Afternoon.
 - There is no switch: Personalisation Hub decides when they play. How long each scene shows is set by an administrator.
+- Head office's other templates (Closed, Christmas and so on) are not on this page. Anything your store had changed in them is
+  kept and still plays; ask head office to change it.
 
 ## Download MP4
 

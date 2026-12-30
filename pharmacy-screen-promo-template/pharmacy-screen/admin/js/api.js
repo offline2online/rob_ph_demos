@@ -51,6 +51,7 @@ export function createClient({ apiBase = '', getToken }) {
     listOwnTemplates: (id) => req('GET', `/api/admin/pharmacies/${enc(id)}/templates`),
     createOwnTemplate: (id, body) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates`, { json: body }),
     setOwnTemplateState: (id, templateId, active) => req('PUT', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/state`, { json: { active } }),
+    orderOwnTemplates: (id, order) => req('PUT', `/api/admin/pharmacies/${enc(id)}/template-order`, { json: { order } }),
     updateOwnTemplate: (id, templateId, fields, version) => req('PATCH', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { json: fields, version }),
     duplicateOwnTemplate: (id, templateId) => req('POST', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}/duplicate`),
     deleteOwnTemplate: (id, templateId, version) => req('DELETE', `/api/admin/pharmacies/${enc(id)}/templates/${enc(templateId)}`, { version }),

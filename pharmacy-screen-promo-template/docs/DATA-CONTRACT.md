@@ -150,7 +150,7 @@ the transition adds 0.65 s) and `footer` (`{custom: true, line1, line2}` only wh
 The config API refuses a bad value (400). `sale` belongs to no master section: a pharmacy's own copy, once saved,
 always wins, and the promotion's master supplies the copy of a pharmacy that has none (seeded: the Big Brand Sale).
 
-`local-promo` is reserved (409 `reserved-promo-id`). It is not a promotion: it plays the location's active
+`local-promo` is reserved (409 `reserved-promo-id`). It is not a promotion: it plays the location's highest-priority active
 local promo ([A location's own templates](#a-locations-own-templates-owntemplates)), else its Fallback.
 
 Admins can add more (Admin → Templates → New template or Duplicate). One made as a copy carries `basedOn`, the code of the
@@ -355,8 +355,8 @@ Promotion: `{ "name", "promoId", "templateId", "master"?, "typeMasters"?, "based
 
 ### A location's own templates (`ownTemplates`)
 
-The templates a location makes itself, its local promos (REQUIREMENTS.md items 48, 50 and 55), one record per pharmacy (id = the
-pharmacy's id), read and written only by the config API. The published screen config carries one of them at most: the
+The templates a location makes itself, its local promos (REQUIREMENTS.md items 48 and 50), one record per pharmacy (id = the
+pharmacy's id), read and written only by the config API. The published screen config carries one of them at most: the first
 active one, as `localPromo`, written in the same transaction as the change.
 
 ```json
@@ -384,11 +384,9 @@ active one, as `localPromo`, written in the same transaction as the change.
 | `service-spotlight` | optional | `headline` (120) required, `accent` (120), `line1`, `line2` (160); and `service: {id, icon, label}`, a library service of the location's business type (one already there stays if it leaves the library or the type changes) |
 | `sales-promo` | none | none; `sale: {headline1, headline2, brands [1-6], lead, value 1-99, suffix, caption, endDate "YYYY-MM-DD", panelLabel, footer? {custom: true, line1, line2}}`, as a pharmacy's `content.sale` above but with no scene seconds and no `brandDetails`. `headline1`, a brand, `value` and `endDate` are required; longest: headlines 24, `lead` and `suffix` 16, `caption` 80, `panelLabel` 30, a brand 30, a footer line 60. It is drawn by the Sales Promos design; the end date is wording only |
 
-- **`active`** is `true` on at most one. Switching one on switches the other off in the same write. It is `false` on a new one or a
-  copy; missing (saved before local promos) is `false`. A record from before 30 Dec 2026 can hold several: the first of them,
-  the one that played, is the active one, every answer says so, and the next write stores the others as `false`. Switching
-  leaves `version` alone, so an open form can still be saved.
-- **Order**: there is none. The API lists them newest first (`createdAt`); how they are stored means nothing else.
+- **Priority** is the order of `templates`, the first highest, so it has no ties and no gaps. It is not stored as a number; the
+  API answers it as `priority` (1, 2, 3…). **`active`** is `false` on a new one or a copy, which goes last; missing (saved
+  before local promos) is `false`. Switching or moving a template leaves its `version` alone, so an open form can still be saved.
 - **No schedules**: Personalisation Hub Core decides when `promo=local-promo` plays.
 - **Versioned**: `schemaVersion` is the shape of `design`, `layoutVersion` the layout's own. Each text block is an object, so
   a block can gain settings later; a new layout is a new `layout` id. Saved templates are never rewritten for either. A
@@ -410,8 +408,8 @@ active one, as `localPromo`, written in the same transaction as the change.
 | GET, POST | `/api/admin/pharmacies/{id}/templates` | `{limit, seconds, layouts, templates}` / create `{name, design}` |
 | GET, PATCH, DELETE | `…/templates/{templateId}` | read / `{name}`, `{design}` or both / delete; `If-Match` with its version |
 | POST | `…/templates/{templateId}/duplicate` | a copy named "… (copy)" |
-| PUT | `…/templates/{templateId}/state` | `{active: true \| false}` → the template, with `switchedOff` (the name of the one this switched off, or `null`) and `activeName` (the one active now, or `null`). 409 `template-incomplete` when something its layout needs is missing. The same state again changes nothing |
-| PUT | `/api/admin/pharmacies/{id}/template-order` | changes nothing → as GET. For a page still open from before 30 Dec 2026, when promos had an order |
+| PUT | `…/templates/{templateId}/state` | `{active: true \| false}` → the template. 409 `template-incomplete` when something its layout needs is missing. The same state again changes nothing |
+| PUT | `/api/admin/pharmacies/{id}/template-order` | `{order: [every template id, highest priority first]}`, one atomic write → as GET. 409 `order-out-of-date` when it is not exactly the location's templates |
 | POST | `/api/admin/pharmacies/{id}/template-images` | the image's bytes, at most 4 MB → `201 {imageId, url, width, height}` |
 
 Store users (their own location; 403 for another) and administrators. The answers' images carry `url`, `width` and `height`.
@@ -464,7 +462,8 @@ as every write that affects it, copied field by field (`config-api/src/publish.j
 
 `tokens` is present only when the pharmacy has set a token by hand. No schedule is ever published.
 `localPromo` (`{id, design}`, the design as above with each image's `url`, `width` and `height`) is the location's
-active local promo, which `promo=local-promo` plays; left out when none is active. Its name and the location's other templates are never published.
+highest-priority active local promo, which `promo=local-promo` plays; left out when none is active. Its name, its priority and
+the location's other templates are never published.
 
 ### Logged history (brand campaigns, enquiries and sales until 28 Dec 2026)
 
@@ -758,11 +757,9 @@ the config API's role may use the key only with that encryption context, so it c
 
 ### Config API errors (`{ "error": { "code", "message" } }`)
 
-409 `template-incomplete` is a location's own templates' (section 4); 409 `reserved-promo-id` is a
+409 `template-incomplete` / `order-out-of-date` are a location's own templates' (section 4); 409 `reserved-promo-id` is a
 promotion given the code `local-promo`.
-403 `forbidden` also answers a store user who changes another location, a master, or a template's design, code or existence. The
-scenes' seconds in a store user's content (`introDur`, `dur`, `headlineDurs`, `s1`, `s2`) are not refused but ignored: the
-ones the location plays now stay.
+403 `forbidden` also answers a store user who changes any head office template but Morning and Afternoon.
 
 400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` (built-in templates), 404
 `not-found` / `unknown-promo`, 405, 410 `retired` (logging and brand campaign

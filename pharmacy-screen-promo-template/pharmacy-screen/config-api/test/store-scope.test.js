@@ -178,89 +178,29 @@ test("session claims: a PH session past its end is refused; requirePhSession ref
   assert.deepEqual(actorFromClaims({ uid: "s", ph: true, stores: ["VIC-MP-004", "a/b", 7], sx: sx + 60 }, { now }).stores, ["VIC-MP-004"]);
 });
 
-const add = async (call, name, promoId, templateId, master) => {
-  const r = await call("POST", "/api/admin/promotions", { body: { name, promoId, templateId, ...(master ? { master } : {}) } });
-  assert.equal(r.status, 201, JSON.stringify(r.body));
-  return r.body;
-};
-const SALE = { headline1: "BIG BRAND", headline2: "SALE", brands: ["TOSHI"], lead: "UP TO", value: 30, suffix: "OFF", caption: "", endDate: "2027-12-02", panelLabel: "ENDS", s1: 4, s2: 7 };
-
-test("a store user makes its own version of any head office template, for its own location only", async () => {
-  const { call, ocean, other, promo } = await setup();
-  const closed = await add(call, "Closed", "closed", "builtin-opening-hours", { headlines: ["Closed", "", ""], showAddress: false });
-  const christmas = await add(call, "Christmas", "christmas", "builtin-occasion-christmas", { beats: [{ text: "Merry Christmas" }, { text: "From us" }] });
-  const sale = await add(call, "Sales Promos", "sale", "builtin-sale", { sale: SALE });
-  const added = await add(call, "Mother's Day", "mothers-day", "builtin-promotion-scenes", { greeting: "Mum", slots: [] });
-  const at = `/api/admin/pharmacies/${ocean.id}`, put = (p, body, ph = at) => call("PUT", `${ph}/content/${p.id}`, { as: "ocean", body });
+test("a store user changes Morning and Afternoon only: any other head office template is refused, and kept as it is", async () => {
+  const { call, ocean, promo } = await setup();
+  const add = async (name, promoId, templateId = "builtin-promotion-scenes") => (await call("POST", "/api/admin/promotions", { body: { name, promoId, templateId, master: {} } })).body;
+  const afternoon = await add("Afternoon", "afternoon"), closed = await add("Closed", "closed", "builtin-opening-hours"), christmas = await add("Christmas", "christmas", "builtin-occasion-christmas"), sale = await add("Sales Promos", "sale", "builtin-sale");
+  const at = `/api/admin/pharmacies/${ocean.id}`, content = (p, as = "ocean") => call("PUT", `${at}/content/${p.id}`, { as, body: { greeting: "Ours" } });
   const detached = (d, as = "ocean") => call("PATCH", at, { as, body: { detached: d } });
-  const screen = async (code) => (await call("GET", `/api/screens/${code}`)).body.promotions;
-  const before = await screen("VIC-MP-001");
-  const mine = [[closed, { headlines: ["Shut", "", ""] }, "headlines"], [christmas, { beats: [{ text: "Happy Christmas" }, { text: "From us" }] }, "beats"], [added, { greeting: "Hello Mum" }, "greeting"], [sale, { sale: { ...SALE, endDate: "2027-12-24" } }]];
-  for (const [p, body] of mine) assert.equal((await put(p, body)).status, 200, p.name);
-  // A sale has no sections: it is the location's own at once. The others are once the section is.
-  assert.deepEqual([(await screen("VIC-MP-004")).sale.content.sale.endDate, (await screen("VIC-MP-004")).christmas.content.beats[0].text], ["2027-12-24", "Merry Christmas"]);
-  const all = Object.fromEntries(mine.filter((m) => m[2]).map(([p, , sec]) => [p.id, [sec]]));
-  assert.deepEqual((await detached(all)).body.detached, all);
-  const now = await screen("VIC-MP-004");
-  assert.deepEqual([now.closed.content.headlines[0], now.christmas.content.beats[0].text, now["mothers-day"].content.greeting], ["Shut", "Happy Christmas", "Hello Mum"]);
-  // Head office changes the masters: this location keeps its version, another follows.
-  assert.deepEqual(await screen("VIC-MP-001"), before);
-  assert.equal((await call("PATCH", `/api/admin/promotions/${christmas.id}`, { body: { master: { beats: [{ text: "Season's greetings" }, { text: "From us" }] } } })).status, 200);
-  assert.equal((await call("PATCH", `/api/admin/promotions/${sale.id}`, { body: { master: { sale: { ...SALE, value: 50 } } } })).status, 200);
-  assert.deepEqual([(await screen("VIC-MP-004")).christmas.content.beats[0].text, (await screen("VIC-MP-001")).christmas.content.beats[0].text], ["Happy Christmas", "Season's greetings"]);
-  assert.deepEqual([(await screen("VIC-MP-004")).sale.content.sale.value, (await screen("VIC-MP-001")).sale.content.sale.value], [30, 50]);
-  // Use the HQ default.
-  assert.equal((await put(sale, {})).status, 200);
-  assert.equal((await detached({})).status, 200);
-  assert.deepEqual(await screen("VIC-MP-004"), await screen("VIC-MP-001"));
-  const log = (await call("GET", "/api/admin/audit")).body.filter((e) => e.actorUid === "ph-store-7");
-  assert.equal(log.length, mine.length + 3, "every change is logged");
-
-  // Refused: another location, a template there is not, and everything that is head office's.
-  for (const [p, body] of mine) {
-    assert.equal((await put(p, body, `/api/admin/pharmacies/${other.id}`)).status, 403, p.name);
-    for (const [method, path, sent] of [["PATCH", `/api/admin/promotions/${p.id}`, { master: body }], ["PATCH", `/api/admin/promotions/${p.id}`, { templateId: "builtin-opening-hours" }], ["DELETE", `/api/admin/promotions/${p.id}`], ["PUT", `${at}/promotions/${p.id}/state`, { active: true }]]) {
-      assert.equal((await call(method, path, { as: "ocean", body: sent })).status, 403, `${method} ${path}`);
-    }
+  for (const p of [promo, afternoon]) assert.equal((await content(p)).status, 200, p.name);
+  for (const p of [closed, christmas, sale]) {
+    const r = await content(p);
+    assert.deepEqual([r.status, r.body.error.code], [403, "forbidden"], p.name);
+    assert.equal((await detached({ [p.id]: [p === christmas ? "beats" : "greeting"] })).status, 403, p.name);
+    // Morning and Afternoon have no switch either: Personalisation Hub Core decides when they play.
+    assert.equal((await call("PUT", `${at}/promotions/${p.id}/state`, { as: "ocean", body: { active: true } })).status, 403);
   }
-  assert.equal((await put({ id: "nope" }, {})).status, 404);
-  assert.equal((await detached({ nope: ["slots"] })).status, 404);
+  assert.equal((await call("PUT", `${at}/promotions/${promo.id}/state`, { as: "ocean", body: { active: true } })).status, 403);
+
+  // What head office set up for this location on another template stays, whether or not the store's page sends it.
+  assert.equal((await detached({ [closed.id]: ["headlines"] }, "hq")).status, 200);
+  assert.deepEqual((await detached({ [promo.id]: ["slots"] })).body.detached, { [closed.id]: ["headlines"], [promo.id]: ["slots"] });
+  assert.equal((await detached({ [closed.id]: [], [promo.id]: ["slots"] })).status, 403);
+  assert.deepEqual((await detached({ [closed.id]: ["headlines"], [afternoon.id]: ["close"] })).body.detached, { [closed.id]: ["headlines"], [afternoon.id]: ["close"] });
+  assert.deepEqual((await detached({})).body.detached, { [closed.id]: ["headlines"] });
   for (const bad of [null, "x", [1]]) assert.equal((await detached(bad)).status, 400, JSON.stringify(bad));
-  // What is stored for a template head office deleted stays, whether or not the page sends it.
-  await detached({ [added.id]: ["greeting"] });
-  assert.equal((await call("DELETE", `/api/admin/promotions/${added.id}`)).status, 200);
-  assert.deepEqual((await detached({ [promo.id]: ["slots"] })).body.detached, { [added.id]: ["greeting"], [promo.id]: ["slots"] });
-  assert.equal((await detached({ [added.id]: ["greeting"], [closed.id]: ["headlines"] })).status, 200);
-});
-
-test("scenes' seconds: a store user's save keeps the ones stored, or the master's; an administrator sets them", async () => {
-  const { call, ocean } = await setup();
-  const slot = (label, dur, svc) => ({ label, title: label, ...(dur ? { dur } : {}), ...(svc ? { svc } : {}) });
-  const lunch = await add(call, "Lunch", "lunch", "builtin-promotion-scenes", { greeting: "Hi", introDur: 5, slots: [slot("A", 4, "sa"), slot("B", 6), slot("C")], close: { title: "Bye", dur: 7 } });
-  const closed = await add(call, "Closed", "closed", "builtin-opening-hours", { headlines: ["a", "b", "c"], headlineDurs: [3, null, 5] });
-  const easter = await add(call, "Easter", "easter", "builtin-occasion-easter", { beats: [{ text: "1", dur: 4 }, { text: "2" }, { text: "3", dur: 6 }] });
-  const sale = await add(call, "Sales Promos", "sale", "builtin-sale", { sale: SALE });
-  const save = async (p, body, as = "ocean") => { const r = await call("PUT", `/api/admin/pharmacies/${ocean.id}/content/${p.id}`, { as, body }); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.content[p.id]; };
-  const durs = (c) => c.slots.map((x) => x.dur);
-
-  const first = await save(lunch, { greeting: "Ours", introDur: 60, slots: [slot("A", 60, "sa"), slot("B", 60), slot("C", 60)], close: { title: "Ours", dur: 60 } });
-  assert.deepEqual([first.greeting, first.introDur, durs(first), first.close], ["Ours", 5, [4, 6, undefined], { title: "Ours", dur: 7 }]);
-  // Moved, renamed, taken away and added: each keeps its own, and a new one has none.
-  assert.deepEqual(durs(await save(lunch, { slots: [slot("C"), slot("B", 1), slot("New label", 1, "sa")] })), [undefined, 6, 4]);
-  assert.deepEqual(durs(await save(lunch, { slots: [slot("A", 4, "sa"), slot("B, renamed", 1), slot("C")] })), [4, 6, undefined]);
-  assert.deepEqual(durs(await save(lunch, { slots: [slot("B", 6), slot("Z", 60)] })), [6, undefined]);
-  assert.deepEqual((await save(closed, { headlines: ["x", "b", "c"], headlineDurs: [60, 60, 60] })).headlineDurs, [3, null, 5]);
-  assert.deepEqual((await save(easter, { beats: [{ text: "Ours", dur: 60 }, { text: "2", dur: 60 }, { text: "3" }] })).beats.map((b) => b.dur), [4, undefined, 6]);
-  const own = (await save(sale, { sale: { ...SALE, value: 10, s1: 60, s2: 1 } })).sale;
-  assert.deepEqual([own.value, own.s1, own.s2], [10, 4, 7]);
-
-  // Head office sets this location's own: they stay through the location's next save, also when the master's change.
-  await save(sale, { sale: { ...SALE, s1: 9, s2: 9 } }, "hq");
-  assert.equal((await call("PATCH", `/api/admin/promotions/${sale.id}`, { body: { master: { sale: { ...SALE, s1: 2 } } } })).status, 200);
-  const next = (await save(sale, { sale: { ...SALE, value: 20 } })).sale;
-  assert.deepEqual([next.value, next.s1, next.s2], [20, 9, 9]);
-  assert.deepEqual(await save(sale, {}), {});
-  for (const bad of [[], "x", { slots: "x", beats: [1], close: [] }]) assert.ok([200, 400].includes((await call("PUT", `/api/admin/pharmacies/${ocean.id}/content/${lunch.id}`, { as: "ocean", body: bad })).status));
 });
 
 // Active / Inactive per promotion (REQUIREMENTS.md item 37): administrators only.

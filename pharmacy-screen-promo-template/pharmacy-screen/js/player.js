@@ -34,7 +34,7 @@
 //
 // Scheduling: Personalisation Hub Core schedules every campaign; nothing here decides when one plays. Each promotion plays
 // whenever its URL is opened, whatever the date. promo=sale's end date is wording only ("Finishes Wednesday 2nd December").
-// promo=local-promo plays the location's active local promo (js/own-templates.js), the one its config
+// promo=local-promo plays the location's highest-priority active local promo (js/own-templates.js), the one its config
 // carries, and changes over by itself when that is another one; with none active, the location's Fallback. It never
 // rotates.
 

@@ -9,7 +9,7 @@
 import { esc, fill, applyStoreName, applyTokens, timeTokens, cleanTokens } from './tokens.js';
 import { fmtShort } from './hours.js';
 
-/** The promo ID that plays a location's active local promo: the one the config API publishes for it. */
+/** The promo ID that plays a location's highest-priority active local promo: the one the config API publishes for it. */
 export const LOCAL_PROMO_ID = 'local-promo';
 
 /** How long each template plays, in seconds. */

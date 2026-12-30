@@ -292,7 +292,7 @@ run holds the train's deploy; see "CI" below.
 
 - `test/own-templates.test.mjs`, `test/ui/own-templates.test.mjs`: a location's own templates: image geometry and crop, and
   every layout holding the longest copy it accepts in both orientations.
-- `test/ui/local-promo.test.mjs`: `promo=local-promo` on the real page and config API, answers 150 ms late: the
+- `test/ui/local-promo.test.mjs`: `promo=local-promo` on the real page and config API, answers 150 ms late: the highest-priority
   active promo, changes on a running screen, the Fallback, offline, unknown codes.
 - `test/hours.test.mjs`: the bar state (open, last 30 minutes, before opening, after closing, a closed day),
   sessions crossing midnight and the end of the week, the store time from a real instant in `store_timezone`

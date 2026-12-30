@@ -1,17 +1,16 @@
 "use strict";
 
 // The templates a location makes itself, its local promos (REQUIREMENTS.md items 48 and 50, docs/DATA-CONTRACT.md → "A
-// location's own templates"): pick a layout, fill it in, save it and switch one on. One is active at a time: it is in the
-// location's published screen config (localPromoOf), which promo=local-promo plays, written in the same transaction as the
-// change, so there is no separate publish step. There are no schedules: Personalisation Hub
+// location's own templates"): pick a layout, fill it in, save it, put them in order and switch each on or off. The first
+// active one is in the location's published screen config (localPromoOf), which promo=local-promo plays. It is written in
+// the same transaction as the change, so there is no separate publish step. There are no schedules: Personalisation Hub
 // Core decides when the campaign plays.
 //
 // One record per location (collection ownTemplates, id = the pharmacy's id), so a store user's save reads and locks only
 // their own location's:
 //   { templates: [{id, version, name, active, design, createdAt, …}], media: {<image id>: {path, url, contentType, width, height, at}} }
-// At most one is `active`: switching one on switches the other off in the same write. A record from before 30 Dec 2026 can
-// hold several, and played the first of them: that one is the active one (activeOf), and the next write stores the others
-// as Inactive. `active` is missing on one saved before local promos: Inactive.
+// The order of `templates` is the priority, the first highest, so there can be no ties and no gaps, and a new order is one
+// write. `active` is missing on one saved before local promos: Inactive.
 // `design` is versioned data, never HTML:
 //   { schemaVersion: 1, layout, layoutVersion: 1, showLogo,
 //     images: {portrait: {imageId, crop: {x, y, w, h} | null} | null, landscape: …},
@@ -165,12 +164,9 @@ function drawnDesign(rec, t) {
   return { ...t.design, images };
 }
 
-/** The active one of a location's templates: the first marked so (see the header). */
-const activeOf = (templates) => templates.find((x) => x.active === true);
-
-/** The local promo a location's screens play, {id, design}: its active one; null when none is. rec: its record. */
+/** The local promo a location's screens play, {id, design}: the first active one; null when none is. rec: its record. */
 function localPromoOf(rec) {
-  const t = rec && activeOf(rec.templates || []);
+  const t = rec && (rec.templates || []).find((x) => x.active === true);
   return t ? { id: t.id, design: drawnDesign({ media: {}, ...rec }, t) } : null;
 }
 
@@ -186,10 +182,9 @@ function isComplete(rec, t) {
 
 function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOString(), log = () => {} }) {
   const imageView = (id, m) => ({ imageId: id, url: m.url, width: m.width, height: m.height });
-  /** A template as the API returns it. */
-  const view = (rec, t) => ({ ...t, active: t === activeOf(rec.templates), design: drawnDesign(rec, t) });
-  const newestFirst = (templates) => [...templates].reverse().sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
-  const listView = (rec) => ({ limit: MAX_TEMPLATES, seconds: SECONDS, layouts: LAYOUTS, templates: newestFirst(rec.templates).map((t) => view(rec, t)) });
+  /** A template as the API returns it. priority: its place in the order, 1 the highest. */
+  const view = (rec, t) => ({ ...t, active: t.active === true, priority: rec.templates.indexOf(t) + 1, design: drawnDesign(rec, t) });
+  const listView = (rec) => ({ limit: MAX_TEMPLATES, seconds: SECONDS, layouts: LAYOUTS, templates: rec.templates.map((t) => view(rec, t)) });
 
   async function read(actor, pharmacyId) {
     const pharmacy = await svc.getPharmacy(pharmacyId, actor);
@@ -208,8 +203,8 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
   /**
    * One change to a location's record, all or nothing, with its audit entry. fn({rec, pharmacy, tx, at}) edits `rec` in
    * place and returns {result(rec), action, before, after, entityId}, or {result(rec), unchanged: true} to write nothing;
-   * `also` is a second entry, {action, before, after, entityId}. Images no saved template uses any more go with it, and
-   * when what the location's screens play has changed, its published config is written with it.
+   * `audit` {before, after} replaces the entry's view of before and after. Images no saved template uses any more go with
+   * it, and when what the location's screens play has changed, its published config is written with it.
    */
   async function change(actor, pharmacyId, fn) {
     await svc.getPharmacy(pharmacyId, actor);
@@ -220,8 +215,7 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
       if (!pharmacy) throw new ApiError(404, "not-found", `Pharmacy ${pharmacyId} does not exist`);
       const [stored, screen] = await Promise.all([tx.get(COLLECTION, pharmacyId), tx.get("screens", pharmacy.storeCode)]);
       const rec = { templates: [], media: {}, ...stored };
-      const had = usedImages(rec.templates), active = activeOf(rec.templates);
-      for (const t of rec.templates) if (t.active && t !== active) t.active = false;
+      const had = usedImages(rec.templates);
       const out = await fn({ rec, pharmacy, tx, at });
       if (out.unchanged) return out.result(rec);
       const used = usedImages(rec.templates);
@@ -235,12 +229,11 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
         const { localPromo: _was, ...rest } = screen;
         tx.set("screens", pharmacy.storeCode, { ...rest, ...(plays ? { localPromo: plays } : {}), publishedAt: at });
       }
-      for (const x of [out, out.also]) {
-        if (!x || !x.action) continue;
-        const before = forAudit(x.before), after = forAudit(x.after);
+      if (out.action) {
+        const { before, after } = out.audit || { before: forAudit(out.before), after: forAudit(out.after) };
         tx.set("audit", `${at.replace(/[^0-9]/g, "")}-${store.newId()}`, {
-          at, actorUid: actor.uid, actorEmail: actor.email || null, action: x.action, entity: "own-template", entityId: x.entityId, pharmacyId,
-          changedFields: ["name", "active", "layout", "design"].filter((k) => !isDeepStrictEqual((before || {})[k], (after || {})[k])), before, after,
+          at, actorUid: actor.uid, actorEmail: actor.email || null, action: out.action, entity: "own-template", entityId: out.entityId, pharmacyId,
+          changedFields: ["name", "active", "layout", "design", "order"].filter((k) => !isDeepStrictEqual((before || {})[k], (after || {})[k])), before, after,
         });
       }
       return out.result(rec);
@@ -261,7 +254,7 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
     const service = typeof sid === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(sid) ? await tx.get("services", sid) : null;
     return normaliseDesign(body, { media: rec.media, service, typeId: typeIdOf(pharmacy), stored });
   }
-  // A new one is Inactive.
+  // A new one is Inactive and has the lowest priority.
   const added = (actor, rec, at, name, design) => {
     const t = { id: store.newId(), version: 1, name, active: false, design, createdAt: at, createdBy: actor.uid, updatedAt: at, updatedBy: actor.uid };
     rec.templates.push(t);
@@ -299,17 +292,27 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
       const t = added(actor, rec, at, `${src.name.slice(0, NAME_MAX - 7)} (copy)`, structuredClone(src.design));
       return { action: "duplicate", entityId: t.id, before: null, after: t, result: (r) => view(r, t) };
     }),
-    // {active}: switch it on, and the one that was on off, or switch it off. switchedOff: the name of the other one, or null;
-    // activeName: the one active now, or null.
-    // Versions stay, so a form open on either can still be saved.
+    // {active}: switch it on or off. Its version stays, so a form open on it can still be saved.
     setState: (actor, pharmacyId, id, body) => change(actor, pharmacyId, async ({ rec }) => {
       if (!isObj(body) || typeof body.active !== "boolean") throw bad("active must be true or false");
-      const t = find(rec, id), was = activeOf(rec.templates), other = body.active && was !== t ? was : null;
-      const result = (r) => ({ ...view(r, t), switchedOff: other ? other.name : null, activeName: (activeOf(r.templates) || { name: null }).name });
-      if ((t === was) === body.active) return { unchanged: true, result };
+      const t = find(rec, id), before = { ...t }, result = (r) => view(r, t);
+      if ((t.active === true) === body.active) return { unchanged: true, result };
       if (body.active && !isComplete(rec, t)) throw new ApiError(409, "template-incomplete", `${t.name} is not complete. Fill in what is missing and save it, then switch it on.`);
-      const set = (x, active) => { const before = { ...x }; x.active = active; return { action: active ? "activate" : "deactivate", entityId: x.id, before, after: x }; };
-      return { ...set(t, body.active), also: other && set(other, false), result };
+      t.active = body.active;
+      return { action: body.active ? "activate" : "deactivate", entityId: id, before, after: t, result };
+    }),
+    // {order: [every template's id, highest priority first]}. A list that is not exactly the location's templates (one was
+    // added or deleted meanwhile) is refused, so nothing is lost or guessed.
+    reorder: (actor, pharmacyId, body) => change(actor, pharmacyId, async ({ rec }) => {
+      const order = isObj(body) ? body.order : null;
+      if (!Array.isArray(order) || !order.every((x) => typeof x === "string")) throw bad("order must be a list of template ids");
+      const was = rec.templates.map((t) => t.id);
+      if (order.length !== was.length || new Set(order).size !== order.length || !was.every((id) => order.includes(id))) {
+        throw new ApiError(409, "order-out-of-date", "The local promos have changed since this list was opened. Reload the page and try again.");
+      }
+      if (isDeepStrictEqual(order, was)) return { unchanged: true, result: listView };
+      rec.templates = order.map((id) => find(rec, id));
+      return { action: "reorder", entityId: pharmacyId, audit: { before: { order: was }, after: { order } }, result: listView };
     }),
     remove: (actor, pharmacyId, id, version) => change(actor, pharmacyId, async ({ rec }) => {
       const t = find(rec, id);
