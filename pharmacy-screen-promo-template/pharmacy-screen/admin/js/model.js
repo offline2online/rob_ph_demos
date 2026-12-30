@@ -384,10 +384,8 @@ export const saleDatePassed = (content, today = storeToday()) => saleDatePassedO
 export const playbackSeconds = (total) => Math.ceil(Math.round(((+total || 0) + 1) * 1000) / 1000);
 /** The setup tooltip beside "Playback duration". */
 export const playbackHelp = (n, what = 'promotion') => `To run this ${what}, open the campaign's Creative tab, turn on Experience URL and paste this URL in. Set the playback duration to ${n} seconds, which is one second longer than the ${what} so the last scene finishes. Then save and activate the campaign to put it live.`;
-/** The Personalisation Hub store segment that lets a location's local promos play (docs/DEPLOYMENT.md → "Set up the Local promo campaign"). */
-export const LOCAL_SEGMENT = 'Show local promos';
 /** The same beside the Local promo campaign's URL (docs/DEPLOYMENT.md → "Set up the Local promo campaign"). */
-export const localPromoHelp = (n) => `Each location's own active promo plays. Locations make and switch on their promos themselves. One campaign serves them all: open its Creative tab, turn on Experience URL, paste this URL in, set the playback duration to ${n} seconds and target the ${LOCAL_SEGMENT} store segment.`;
+export const localPromoHelp = (n) => `Each location's own active promo plays. Locations make and switch on their promos themselves. One campaign serves them all: open its Creative tab, turn on Experience URL, paste this URL in, set the playback duration to ${n} seconds and target the Local promo store segment.`;
 /** Scene durations are 1-60 seconds; anything else falls back to the default. */
 export const clampDur = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(60, n)) : undefined; };
 

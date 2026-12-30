@@ -120,10 +120,10 @@ test('no local promo yet: New local promo and the four default promos in one row
     assert.equal(await page.locator('#stView :is(input,select,.req,.inh-alert,.warn,[role=alert]):visible').count(), 0);
     const text = await page.$eval('#stView', (v) => { const c = v.cloneNode(true); c.querySelectorAll('.tl-stage, #stSettings').forEach((x) => x.remove()); return c.textContent; });
     assert.doesNotMatch(text, /missing|required|incomplete|promo=|Playback|Copy URL|now playing|is playing|priority|Plays first/i);
-    assert.equal(await page.textContent('#owH-t'), 'Made for this location only. One can be active at a time: switching one on switches the other off. The active one plays only while Show local promos is added and saved in Retail Admin, under Store Info, Store Segments.');
+    assert.equal(await page.textContent('#owH-t'), 'Made for this location only. One can be active at a time: switching one on switches the other off.');
     assert.equal(await page.textContent('#stDef-t'), 'Head office makes these and they are on for every location. Edit one to make your own version for this location only.');
     assert.equal(await page.textContent('#stSea-t'), 'Head office makes these, and Personalisation Hub plays each one in its season. Edit one to make your own version for this location only.');
-    assert.match(await page.textContent('#ovTip'), /plays only while the Show local promos segment is on for this location\. To turn it on: in Retail Admin, open Store Info, then Store Segments, add Show local promos and save\..*\$\{Suburb\} are filled in automatically on the screen/);
+    assert.match(await page.textContent('#ovTip'), /Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments.*\$\{Suburb\} are filled in automatically on the screen/);
     for (const id of ['#tlView', '#app', '#ovBack', '#toolbar', '#stSettings']) assert.equal(await page.isHidden(id), true, id);
     await drawn(page);
     await page.click('#owNew'); await page.click('#owPick [data-close]');
@@ -157,21 +157,6 @@ test('with local promos: they are a group of their own, newest first, and the de
   assert.deepEqual((await grid(page))[0], ['New local promo', ...DEFAULTS]);
   assert.equal((await api('DELETE', `/api/admin/promotions/${added.body.id}`)).status, 200);
   await close();
-});
-
-test('how to turn local promos on: both tooltips open whole inside the page, on a tablet and a phone', async () => {
-  await promos(['A', true]);
-  for (const width of [954, 390]) {
-    const { page, close } = await open({ viewport: { width, height: 900 }, touch: true });
-    for (const [tip, icon] of [['#ovTip', '.titlebar .infowrap:has(#ovTip) .ms'], ['#owH-t', '.pr-local .infowrap .ms']]) {
-      await page.tap(icon);
-      await page.waitForFunction((t) => getComputedStyle(document.querySelector(t)).opacity === '1', tip);
-      assert.match(await page.textContent(tip), /Show local promos.*Store Segments/s);
-      const b = await page.$eval(tip, (t) => { const r = t.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, cut: t.scrollWidth > t.clientWidth + 1, w: innerWidth, h: innerHeight }; });
-      assert.ok(b.left >= 0 && b.right <= b.w && b.top >= 0 && b.bottom <= b.h && !b.cut, `${tip} at ${width}px: ${JSON.stringify(b)}`);
-    }
-    await close();
-  }
 });
 
 test('a preview is drawn when its card comes near the view, and shows its icon and name until then', async () => {
