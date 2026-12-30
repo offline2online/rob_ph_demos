@@ -25,7 +25,7 @@
 //
 // Pure: no Firebase, no network. test/routine-starts.test.js.
 
-const { MODEL_NAMES, NEXT_MODEL, isVideoWork, preflightPlan } = require("./build-preflight");
+const { MODEL_NAMES, NEXT_MODEL, preflightPlan, staysOnFable } = require("./build-preflight");
 const { FIRST_HEARTBEAT_MS, heartbeatMs, reportTimeMs, silentBuildSession, millis: ms } = require("./notify-routine");
 const { accountKeyOf, capLifted, restartOrder } = require("./usage-limits");
 const { sydneyTime } = require("./card-state");
@@ -249,7 +249,7 @@ const isOpen = (r) => !!(r && r.openedAt);
 
 // ── Tickets held while a Routine does not start ────────────────────────────
 // Fable work has no other model; the rest may be built on either of two.
-const modelsFor = (card) => ((card.lastFire && card.lastFire.model) === "fable" || card.model === "fable" || isVideoWork(card) ? ["fable"] : ["standard", "advanced"]);
+const modelsFor = (card) => (staysOnFable(card) ? ["fable"] : ["standard", "advanced"]);
 const buildRecordId = (card) => recordId("build", groupOf((card.lastFire && card.lastFire.account)
   || accountKeyOf({ via: card.lastFire && card.lastFire.firedVia, email: card.ownerEmail || (card.lastFire && card.lastFire.requestedByEmail), projectId: card.projectId })));
 // Nothing this ticket may be built on is known to start.

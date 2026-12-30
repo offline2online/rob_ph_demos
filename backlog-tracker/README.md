@@ -259,7 +259,7 @@ safe and moving:
   1.5 s apart, and the rest of a batch deferred once the endpoint says 429.
   A request older than 10 minutes with no session since is asked for again,
   twice at most; if it still has not started, the build is queued again on
-  the next best model (`silenceReroute`; Fable work stays on Fable) with a
+  the next best model (`silenceReroute`; a ticket that is Fable's stays on Fable) with a
   note saying so. It is never marked errored or parked, and nobody has to
   click Ready for Dev. `rebuildRequestedAt` is stamped afresh by each new
   request and cleared once a session starts. See `REQUIREMENTS.md` →
@@ -349,15 +349,19 @@ safe and moving:
 - **Advisor pre-flight: a model never blocks a ticket** (21 Dec 2026) —
   `functions/build-preflight.js` picks each build's model before the
   Routine fires and records it on the card (`preflight`, a "[pre-flight]"
-  note): video and animation work → Fable 5.2 always, a person's choice
-  kept, else cost versus quality (Standard for copy, content and small
-  fixes, Advanced for complex or multi-file code). The session's first step
+  note): a ticket for a video → Fable 5.2 always, a person's choice
+  kept, a bare mention of video or animation on Auto → Fable 5.2, else cost
+  versus quality (Standard for copy, content and small fixes, Advanced for complex or multi-file code). The session's first step
   is an advisor review that refines Test steps, Dependencies and Spec
   reference (never the Outcome). A session with no heartbeat in 6 minutes is
   re-routed to the next best model (`modelFallback`); an Advanced ticket
   with no Opus is built on another model and lands with a note. Fable work
   never falls back: it stays queued for Fable, retried by itself,
-  with one notice (`startNotice`) on the card. The
+  with one notice (`startNotice`) on the card.
+  One function, `fableDecision`, says whether a ticket is Fable's, for the
+  pick, the re-route, the held starts and the guard on a finished patch
+  (30 Dec 2026). "Do not use Fable" in the Outcome is kept; with a video asked
+  for as well, the ticket is held once until it is edited. The
   "not built: needs Opus/Fable" flags above are gone; old ones are cleared
   by `sweepModelWaits`. See `REQUIREMENTS.md` → "Advisor pre-flight at the
   build trigger".

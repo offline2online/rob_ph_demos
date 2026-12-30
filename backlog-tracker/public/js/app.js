@@ -36,7 +36,7 @@ import { ticketFlowHTML, flowTilesHTML, flowGroupsHTML, flowStagesHTML, flowTren
 import { createTicketContextView, noteTag, standingHTML } from "./ticket-context-view.js";
 import { roundChipHTML, sentBackLastTimeHTML, isLooping, testingLoopRows, retestedRows, weeklyReworkHTML, formatDuration, LOOP_ROUND, REPORT_DAYS } from "./test-rounds-view.js";
 import { suggestModel, suggestionHint, modelChipText, reviewNeedsOpus, reviewNeedsFable, reviewedForCommit, buildsByModel } from "./model-suggest.js";
-import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock, sydneyTime } from "./card-state.js";
+import { cardState, deployGate, deployWithheld, trainState, needsAttention, gapAttention, ownerAttention, startAttention, waitingOnMe, statusEnteredMs, ageLabel, AGE_THRESHOLDS, selfAnswering, isModelHold, personQuestion, usageLimitTag, deployInFlight, trainInFlight, deployClickPending, ALREADY_DEPLOYING, isReleaseFix, releaseFixTargets, passesTrainLock, sydneyTime } from "./card-state.js";
 import { trainTestChipHTML, approvalWarningLines, APPROVAL_WARNING_TITLE, APPROVAL_WARNING_FOOTER, approvalFields, approvedByLine } from "./card-test-status.js";
 import { sharedWithChipsHTML, foreignPathsChipsHTML, sharedFilesHeaderHTML, deployQueuedHintHTML } from "./train-overlap.js";
 import { sliceGroupId, slicesOf, sliceGroupHeadHTML, sliceChipHTML } from "./slice-view.js";
@@ -1385,7 +1385,7 @@ function cardHTML(item) {
   const blockedFlag = (isBacklog && item.blocked && item.blocked.reason === "waiting-on-dependency")
     ? dependencyFlagHTML(item)
     : (isBacklog && item.blocked && item.blocked.reason)
-    ? `<span class="blocked-flag blocked-flag-${escapeHTML(item.blocked.reason)}" title="${escapeHTML(item.blocked.note || "")}"><span class="blocked-flag-status"><span class="material-symbols-outlined">${item.blocked.reason === "needs-decision" ? "gavel" : item.blocked.reason === "model-unavailable" ? "psychology" : item.blocked.reason === "tools-unavailable" ? "construction" : "hourglass_top"}</span>${escapeHTML(blockedFlagLabel(item.blocked, item))}</span><span class="blocked-flag-actions">${item.blocked.note && item.blocked.reason !== "model-unavailable" && item.blocked.reason !== "tools-unavailable" ? `<button type="button" class="blocked-resolve-btn blocked-answer-btn" data-id="${item.id}" data-answer="1" title="${selfAnswering(item) === "retrying" ? "Nothing is being asked: this is handled automatically. Use this only to steer it" : "Pick an answer — this rebuilds the ticket"}"><span class="material-symbols-outlined">forum</span>${selfAnswering(item) === "retrying" ? "Steer" : "Answer"}</button>` : ""}${missingSections(item.desc).length ? `<button type="button" class="blocked-resolve-btn" data-id="${item.id}" title="Answer a few questions to fill in what this ticket is missing"><span class="material-symbols-outlined">forum</span>Resolve</button>` : ""}<button type="button" class="blocked-clear-btn" data-id="${item.id}" title="Clear the flag — puts this ticket back in the build queue">&times;</button></span></span>`
+    ? `<span class="blocked-flag blocked-flag-${escapeHTML(item.blocked.reason)}" title="${escapeHTML(item.blocked.note || "")}"><span class="blocked-flag-status"><span class="material-symbols-outlined">${item.blocked.reason === "needs-decision" ? "gavel" : item.blocked.reason === "model-unavailable" ? "psychology" : item.blocked.reason === "tools-unavailable" ? "construction" : "hourglass_top"}</span>${escapeHTML(blockedFlagLabel(item.blocked, item))}</span><span class="blocked-flag-actions">${item.blocked.note && !isModelHold(item.blocked) && item.blocked.reason !== "model-unavailable" && item.blocked.reason !== "tools-unavailable" ? `<button type="button" class="blocked-resolve-btn blocked-answer-btn" data-id="${item.id}" data-answer="1" title="${selfAnswering(item) === "retrying" ? "Nothing is being asked: this is handled automatically. Use this only to steer it" : "Pick an answer — this rebuilds the ticket"}"><span class="material-symbols-outlined">forum</span>${selfAnswering(item) === "retrying" ? "Steer" : "Answer"}</button>` : ""}${missingSections(item.desc).length ? `<button type="button" class="blocked-resolve-btn" data-id="${item.id}" title="Answer a few questions to fill in what this ticket is missing"><span class="material-symbols-outlined">forum</span>Resolve</button>` : ""}<button type="button" class="blocked-clear-btn" data-id="${item.id}" title="Clear the flag — puts this ticket back in the build queue">&times;</button></span></span>`
     : "";
   const e2eFixBadge = item.e2eAutoFix
     ? `<span class="e2e-fix-badge" title="${escapeHTML(`Raised automatically when ${item.e2eAutoFix.caseId}${item.e2eAutoFix.viewport && item.e2eAutoFix.viewport !== "default" ? ` (${item.e2eAutoFix.viewport})` : ""} failed on ${item.e2eAutoFix.trainBranch || "the train"}${item.e2eAutoFix.causedByItemId ? `; caused by ticket ${item.e2eAutoFix.causedByItemId}` : ""}. Attempt ${item.e2eAutoFix.attempt || 1} of 3.${item.flaggedForRob ? " Flagged for Rob." : ""}`)}"><span class="material-symbols-outlined">auto_fix_high</span>E2E auto-fix${item.flaggedForRob ? " · flagged" : ""}</span>`
@@ -1859,6 +1859,8 @@ function isUnreviewedBuild(item) {
 // session lacked; it has a clear control and no Answer button, like
 // model-unavailable: nobody can answer it, a person adds the tool.
 function blockedFlagLabel(b, item) {
+  // It asks for a video and says not to use Fable: only an edit settles it.
+  if (isModelHold(b)) return "Needs an edit";
   if (b.reason === "needs-decision") return "Needs your decision";
   // A flag the pipeline raised and answers itself asks nothing of a person.
   const self = item ? selfAnswering(item) : null;
@@ -5259,8 +5261,9 @@ async function addItemComment(id, text) {
     updatedAt: serverTimestamp(),
   };
   // A newer comment from anyone but whoever set the flag answers it.
-  // ph-ticket-intake's own flag is the exception: only fixing the description (or a person clearing it) lifts it.
-  if (cur && isBlockedItem(cur) && cur.blocked.setBy !== me && cur.blocked.setBy !== "ph-ticket-intake") patch.blocked = null;
+  // Two flags are the exception, lifted only by an edit (or a person clearing them):
+  // ph-ticket-intake's own, and a ticket at odds with itself about Fable.
+  if (cur && isBlockedItem(cur) && cur.blocked.setBy !== me && cur.blocked.setBy !== "ph-ticket-intake" && !isModelHold(cur.blocked)) patch.blocked = null;
   await updateDoc(doc(db, "backlogItems", id), patch);
 }
 
@@ -7290,7 +7293,7 @@ async function submitResolveAnswer() {
       return;
     }
     const patch = { desc, updatedAt: serverTimestamp() };
-    if (!stillMissing.length) patch.blocked = null;
+    if (!stillMissing.length && !isModelHold(item.blocked)) patch.blocked = null; // the board lifts a model hold itself once an edit settles it
     await updateDoc(doc(db, "backlogItems", resolveItemId), patch);
     item.desc = desc;
     rsSay("user", text);
