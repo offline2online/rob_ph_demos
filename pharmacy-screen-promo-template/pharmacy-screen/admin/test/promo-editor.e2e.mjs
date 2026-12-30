@@ -84,6 +84,11 @@ const addImage = async (page, w = 400, h = 300) => { await add(page, 'image', fi
 const boxes = (page) => page.$$eval('#peScreen [data-el]', (l) => Object.fromEntries(l.map((n) => [n.dataset.el, { x: n.offsetLeft, y: n.offsetTop, w: n.offsetWidth, h: n.offsetHeight }])));
 const stack = async (page) => Object.entries(await boxes(page)).sort((a, b) => a[1].y - b[1].y).map(([id]) => id);
 const slide = (page, sel, v) => page.$eval(sel, (e, x) => { e.value = x; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+/** The page has stopped moving. The editor scrolls what has just got the focus clear of the preview a frame later. */
+const still = (page) => page.evaluate(async () => {
+  const now = () => `${scrollY} ${document.documentElement.scrollHeight}`, frame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+  for (let was = '', same = 0; same < 2;) { was = now(); await frame(); same = now() === was ? same + 1 : 0; }
+});
 const NO_MARGIN = '.pe-ctl *{scroll-margin:0!important}';
 /** What has the focus: [its id, where it is if the bar or the preview covers it, or it is below the window]. */
 const focusAt = (page) => page.evaluate(async () => {
@@ -430,6 +435,9 @@ for (const [width, height] of [[1024, 768], [768, 1024], [390, 844], [320, 568]]
   await page.tap('#peTurn [data-v=portrait]');
   // Every tooltip opens inside the frame.
   for (const ms of await page.locator('#peCtl .infowrap .ms').all()) { await ms.tap(); assert.ok(await ms.evaluate((e) => { const r = e.nextElementSibling.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })); }
+  // The last one tapped has the focus, and the page is still, before where it is scrolled to is noted.
+  await page.waitForFunction(() => document.activeElement === [...document.querySelectorAll('#peCtl .infowrap .ms')].at(-1));
+  await still(page);
   // Dragged by touch on the preview: the element moves and the page does not.
   const b = await page.locator('#peScreen [data-el=l1]').boundingBox(), was = (await boxes(page)).l1, top = await page.evaluate(() => scrollY);
   const cdp = await page.context().newCDPSession(page), touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
