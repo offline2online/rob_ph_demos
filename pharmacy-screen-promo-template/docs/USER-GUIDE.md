@@ -122,7 +122,7 @@ details → **Business type**. Both show the same value. Existing pharmacies are
 
 - **Its master template.** Promo preview lists **Master template** (pharmacies), **Master template · Dentist** and
   **Master template · Medical centre**. A new location starts with its type's Morning, Afternoon, Closed and day templates.
-- **Its services.** Add promotion, and an older Service spotlight local promo, list only that type's services.
+- **Its services.** Add promotion, and Service spotlight in a local promo, list only that type's services.
 - **The wording** of its settings and its own page: Pharmacy, Practice or Medical centre.
 
 To add a dentist or medical centre: **Add location**, pick the Business type, then fill in its name and store code.
@@ -382,46 +382,31 @@ time**; its card is outlined.
 **Active** does not mean it is on your screens now: that needs your **Local promo** segment to be on. Turn it on in Retail
 Admin → **Store Info** → **Store Segments**.
 
-To make one, click **New local promo**. The editor opens at once, in your store's colours with your logo, and plays in the preview.
-Type a heading and you can save; everything else is optional.
+To make one:
 
-- **The preview** shows the promo as your screens draw it. **Portrait** and **Landscape** turn it, and **Play** plays it as a screen
-  does, for its 8 seconds. Greyed text such as "Your heading" only shows where to type: it is never saved or played.
-- **Text**: type the copy, then use the icons under it: animation, position, size, text colour and text background. The three
-  dots add a token (the suburb, store name, phone number…) or remove the line. The buttons below add a Heading, Subheading, Offer
-  or Small print, up to six lines. Long text gets smaller to fit.
-- **Animation**: None, Fade, Slide up, Pop or Typewriter, with a slider from slow to fast. **Use for everything** gives the same to
-  every line, the logo and the image (Typewriter becomes Fade on those two).
-- **Position**: pick one of nine spots, move it **Up** or **Down** past the next thing on the screen, or use the fine-tune arrows.
-- **On the preview**, press a line, the logo or the image to select it. The arrows beside it move it up and down, and dragging
-  puts it exactly where you want. Moving it up or down, or picking a spot, lines it up again.
-- **Logo**: switch it between **Shown** and **Hidden**, put a panel behind it, or use another logo for this promo.
-- **Foreground image**: **Add image**, for example a product on a transparent background. Its size goes up to 400 per cent, past the
-  edges of the screen; **Fill the screen** covers all of it. It can be in front of the copy or behind it.
-- **Background**: **Colour**, with one or two colours, ready-made looks or your own, and how two colours move (Still, Drift, Blend or
-  Glow); or **Image**, with a slider to darken it so the copy is easy to read.
-- **Images** are PNG, JPEG or WebP, up to 20 MB.
-- **Undo** and **Redo**, at the top, cover every change.
-- **The name** follows your heading until you type one.
-- **Save** goes back to your promos. A new one is Inactive: switch it on when you are ready. Saving the active one changes the
-  screen. Leaving with unsaved changes asks first. If it can't be saved, for example with no network, it stays on screen: try again.
+1. Click **New local promo** and pick a kind:
+   - **Full-screen image**: one image, nothing else. Untick **Show logo** to leave the logo off.
+   - **Image with headline and offer**: an image, a headline, an offer line and, if you need it, small print.
+   - **Service spotlight**: pick one of your services; its icon and wording are filled in and you can change them. An image is
+     optional.
+   - **Sales promo**: your headline, 1 to 6 **brands**, the **offer** (1 to 99 per cent) and the **end date**, in two scenes.
+     The end date is shown in words, with its weekday. It does not stop the promo: switch it off when the sale ends. The
+     footer is made from the rest; tick **Write my own** to change it.
+2. Give it a name and fill it in. The preview shows it as you go; use the Portrait and Landscape tabs to see both.
+3. **Images**: PNG, JPEG or WebP, up to 20 MB. Upload one for portrait and one for landscape, then drag the image in its frame,
+   zoom, or use the arrow keys to choose the part that shows. With only one, the other way up shows it whole over a blurred
+   background. Images are never stretched.
+4. **Text** is plain. **+ Add token** puts in the suburb, store name, phone number and so on. Long text shrinks to fit.
+5. **Effects**: under each text, pick how it comes on: **None**, **Fade**, **Slide in**, **Pop** or **Typewriter**, and its
+   **Order** (First, Second…). The timing is worked out for you: all the text is on screen within 3 seconds and stays. Text with
+   None is there from the start. The preview plays again when you change one; **Replay** under it plays it once more. (A Sales
+   promo has its own movement.)
+6. **Save**. A new one is Inactive, the first in the list; saving the active one changes the screen. **Cancel** puts back what was
+   last saved; leaving with unsaved changes asks first.
 
-A location can have 20 local promos. Each plays for 8 seconds, and only on its own screens. An administrator can open any
-location's (a template, then the location in Promo preview), with the same editor, and use **Download MP4** on a saved one.
-
-#### Local promos made before 30 December 2026
-
-They were made from a **Full-screen image**, an **Image with headline and offer**, a **Service spotlight** or a **Sales promo**. They
-keep playing, and **Edit** opens the form they were made in. New ones can't be made this way, but these can be duplicated.
-
-- **Images**: one for portrait and one for landscape. Drag the image in its frame, zoom, or use the arrow keys to choose the part
-  that shows. With only one, the other way up shows it whole over a blurred background.
-- **Text** is plain, and **+ Add token** puts in the suburb, store name and so on. Under each text, pick its **Effect** and its
-  **Order**; **Replay** under the preview plays it again.
-- **Sales promo**: your headline, 1 to 6 **brands**, the **offer** (1 to 99 per cent) and the **end date**, in two scenes of 10
-  seconds together. The end date does not stop the promo: switch it off when the sale ends. The footer is made from the rest;
-  tick **Write my own** to change it.
-- **Save** keeps the form open; **Cancel** puts back what was last saved.
+A location can have 20 local promos. Each plays for 8 seconds (a Sales promo 10), in the location's own logo and colours, and only on its own
+screens. The kind can't be changed afterwards: make a new one instead. An administrator can open any location's (a
+template, then the location in Promo preview) and use **Download MP4** on a saved one.
 
 #### Which one plays
 

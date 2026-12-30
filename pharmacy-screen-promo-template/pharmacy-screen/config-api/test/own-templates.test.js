@@ -98,7 +98,7 @@ test("a store user makes, changes, duplicates and deletes a template; an Inactiv
   const empty = (await s.call("GET", s.at())).body;
   assert.deepEqual([empty.limit, empty.seconds, empty.templates], [20, 8, []]);
   assert.deepEqual(empty.layouts.map((l) => l.id), ["full-image", "image-headline", "service-spotlight", "sales-promo", "free"]);
-  assert.deepEqual([empty.seconds, empty.layouts.filter((l) => l.offered === false).map((l) => l.id)], [8, ["full-image", "image-headline", "service-spotlight", "sales-promo"]], "a new one is a free design");
+  assert.deepEqual([empty.seconds, empty.layouts.filter((l) => l.offered === false).map((l) => l.id)], [8, ["free"]], "the free design has no form yet");
 
   const im = (await s.upload(images.jpeg)).body;
   assert.deepEqual(Object.keys(im).sort(), ["height", "imageId", "url", "width"]);

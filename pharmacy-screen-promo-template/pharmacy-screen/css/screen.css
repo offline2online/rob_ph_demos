@@ -226,7 +226,7 @@
    media (css/occasion-media.css). The screen element only frames it; its beats keep playing under reduced motion
    (the designs stop their decorations themselves), so the rule below leaves them alone. */
 .screen.occasion{background:#000}
-@media (prefers-reduced-motion:reduce){.screen:not(.occasion):not(.asked) *{animation:none!important;transition:none!important}}
+@media (prefers-reduced-motion:reduce){.screen:not(.occasion) *{animation:none!important;transition:none!important}}
 
 /* messages in place of a screen: invalid URL, not set up, data could not load */
 .screen.msg{background:#1d2125;color:#fff;display:grid;place-items:center}

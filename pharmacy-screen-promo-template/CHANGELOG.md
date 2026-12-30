@@ -10,15 +10,10 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
-- **One simple editor for local promos (REQUIREMENTS.md item 59).** New local promo opens it at once, in the store's colours with its
-  logo, in place of the layout picker and its forms. The preview is the screen's own engine; press or drag anything on it, or use the
-  controls: text, logo, foreground image, background, each with its position, size and animation; undo, redo, by touch or keyboard
-  (`admin/js/promo-editor.js`, `promo-design.js`). Promos in the four older layouts keep playing and keep their form; the API lists
-  those layouts with `offered: false`. No new setting, dependency, permission or migration; same on Firebase and AWS.
 - **The free design of a local promo (REQUIREMENTS.md item 58).** A background (one or two colours, still or moving, or an image), up
   to six lines of text, the logo and a foreground image, each with its own place, order, animation and speed. Drawn by the screen
   (`js/free-design.js`), checked by the config API: new layout `free` ([docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "The free
-  design"). No new setting, dependency, permission or migration; same on Firebase and AWS.
+  design"). Made through the API until its editor is in. No new setting, dependency, permission or migration; same on Firebase and AWS.
 - **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a portrait preview, its code
   and **Copy URL** for its campaign URL, the playback duration to enter beside it. A card opens its master in the editor.
   **New template** starts from a copy of any template or from a layout, under a code of its own, and works for every location

@@ -850,42 +850,23 @@ const ownOpen = () => !!(own && own.open);
 function renderOwnTemplates() {
   if (!own) {
     own = createOwnTemplates({
-      card: $(S.lock ? 'stOwn' : 'ownCard'), form: $('ownForm'), editor: $('promoEd'), page: S.lock ? { after: stCards } : null, api,
+      card: $(S.lock ? 'stOwn' : 'ownCard'), form: $('ownForm'), page: S.lock ? { after: stCards } : null, api,
       info: () => (S.cur && S.cur.id && !S.cur.isMaster ? { pharmacyId: S.cur.id } : null),
       services: () => M.filterServices(S.services, { mine: false, type: M.typeIdOf(S.cur) }),
       store: () => previewStore().store,
       onChange: (what) => {
         ver++;
-        if (own.free) renderDl(); // its page has no play loop to do it
         if (what === 'effect') return replay();
         if (what !== 'open') return;
-        showPromoEditor();
         $('rpBtn').hidden = !own.effects;
         document.querySelector('.promo-mod').hidden = ownOpen();
         $('cpRow').hidden = !!S.lock || ownOpen(); $('cpField').hidden = true; // a location's own template has no campaign URL of its own
-        if (S.lock) { if (!ownOpen()) showStore(); else if (!own.free) showStoreEditor('Local promo'); } else if (!ownOpen()) renderDp();
+        if (S.lock) { if (ownOpen()) showStoreEditor('Local promo'); else showStore(); } else if (!ownOpen()) renderDp();
         dlMsg(''); replay();
       },
     });
   }
   return own.refresh();
-}
-/** The promo editor takes the whole page, title bar included, and gives it back when it closes. Download MP4 goes with it. */
-let promoEditor = null; // while it shows: the title to put back
-function showPromoEditor() {
-  if (!!own.free === !!promoEditor) return;
-  if (own.free) {
-    promoEditor = { title: document.title, app: $('app').hidden };
-    document.title = 'Local promo';
-    $('titlebar').hidden = $('stView').hidden = $('app').hidden = true;
-    if (!S.lock) { own.free.more.append($('dlBtn')); own.free.more.parentElement.after($('dlMsg')); }
-    $('promoEd').hidden = false;
-    return;
-  }
-  document.title = promoEditor.title; $('app').hidden = promoEditor.app;
-  promoEditor = null;
-  $('promoEd').hidden = true; $('titlebar').hidden = false;
-  if (!S.lock) { document.querySelector('.controls').append($('dlBtn')); document.querySelector('.controls').after($('dlMsg')); }
 }
 /** Before anything that would close the form: false when the person chose to keep editing. */
 const ownLeave = () => (own ? own.leave() : Promise.resolve(true));
@@ -1197,16 +1178,14 @@ let dlBusy = false, dlKey = '';
 function dlBlocked() {
   if (!S.cur || S.cur.isMaster || !S.cur.id) return say('Pick a pharmacy to download its video.');
   if (ownOpen() && !own.saved) return 'Save this local promo first to download its video.';
-  const shown = own && own.free ? own.play() : model && model.play;
-  if (shown && M.showsHours(shown)) return `This ${ownOpen() ? 'local promo' : 'design'} shows opening hours. On the screen they come from Personalisation Hub, so it has no video.`;
+  if (model && M.showsHours(model.play)) return `This ${ownOpen() ? 'local promo' : 'design'} shows opening hours. On the screen they come from Personalisation Hub, so it has no video.`;
   const missing = D.missingFields(S.cur); // a video can't fill in a token later
   if (missing.length) return say(`Add this pharmacy's ${D.listOf(missing)} in Settings to download its video.`);
   return '';
 }
-const dlOrient = () => (own && own.free ? own.free.orientation : orient);
 function renderDl() {
   const why = dlBlocked();
-  const tip = dlBusy ? 'Preparing video…' : why || `Download this ${ownOpen() ? 'local promo' : 'promotion'} as an MP4 (${dlOrient()}) for ${S.cur.name}. It uses the saved version.`;
+  const tip = dlBusy ? 'Preparing video…' : why || `Download this ${ownOpen() ? 'local promo' : 'promotion'} as an MP4 (${orient}) for ${S.cur.name}. It uses the saved version.`;
   const key = [dlBusy, tip].join('|');
   if (key === dlKey) return;
   dlKey = key;
@@ -1240,7 +1219,7 @@ function pollError(e) {
 }
 async function downloadMp4() {
   if (dlBusy || dlBlocked()) return;
-  const ph = S.cur, p = promo(), orientation = dlOrient();
+  const ph = S.cur, p = promo(), orientation = orient;
   const body = { pharmacyId: ph.id, orientation, ...(ownOpen() ? { templateId: own.saved.id } : { promotionId: p.id }) };
   dlBusy = true; renderDl();
   try {
