@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Retail digital signage answers on /digital-signage/ (page 7020; ticket T39NSNVCakiai4z6cL8I): the Elementor edit that adds the
-// answer-first sections, one per buyer question, and the comparison table.
+// answer-first sections, one per buyer question. It names no competitor (ticket q7L6Cy5Gm5tngSw6Ri1B).
 //
 // The copy is read from the snippet's own file (signage-answers.php, through tools/signage-content.php), never retyped here. The same edit
 // is applied to a preview draft copy (a build) and to the live page (the Deploy session), over the WordPress REST API as the ph-mcp user
@@ -11,23 +11,35 @@
 //   node ph-website/tools/signage-answers-pages.mjs apply --snapshots <dir>   DEPLOY ONLY: snapshot the live page, then write the edit
 //   node ph-website/tools/signage-answers-pages.mjs check                     the live page carries the current sections (exit 0) or not (exit 1)
 //
-// Four bands (SA_BANDS): the security section straight after the hero, above the features (ticket CxXjJCQ1xd1Wp6LxGYyW), and the other
-// three straight after "Digital Signage by Industry" (ph-ds-industries). The same ticket rewords the hero intro and takes out the two low
-// sections the security section replaces (sa_page_edit()); an intro or section that no longer reads as expected stops the edit. Each is found by its CSS id: a band that is
-// already there is replaced in place by the current text, and everything else on the page is left byte for byte as it is, so another
-// ticket's change to the page is kept. Three lower sections keep their heading and picture and have their text shortened to a summary that links
-// to the page that answers it (ticket 3Ik60BYnBoph6BMBAjpJ), so `apply` stops while a page the sections link to is not published. A band the
-// page no longer has (SA_GONE: its two questions are on their industry pages, ticket PxgoOzIQBmniZYthvrew) is taken out while it still holds the
-// headings it had; a band someone has edited stops the edit.
+//   node ph-website/tools/signage-answers-pages.mjs review [--check]          review/digital-signage.html: the changed bands at 1440 and 390px
+//
+// Four bands of this page are made here, in the shared layouts (tools/answer-layouts.mjs; ticket XB84WtQed68HSlhf2WU6), top to bottom:
+//   ph-ds-security    a split straight after the hero: picture, question, answer; the points as cards, the cited incidents and links below
+//   ph-ds-industries  straight after the features: the industry band as eight link tiles (same heading, line, links and words)
+//   ph-ds-answers, ph-ds-ai   the three full answers, "What to check" and tables, straight before the FAQ
+// Each is found by its CSS id, taken out and put back in its place, so a second run changes nothing; everything else on the page is left
+// byte for byte as it is and in its order, so another ticket's change is kept. SA_BANDS (security and the last two) decide the page's
+// /llms.txt line. An industry band whose words are not the published ones stops the edit.
+// The security ticket (CxXjJCQ1xd1Wp6LxGYyW) also rewords the hero intro and takes out the two low sections its band replaces
+// (sa_page_edit()); an intro or section that no longer reads as expected stops the edit. Three lower sections keep their heading and picture
+// and have their text shortened to a summary that links to the page that answers it (ticket 3Ik60BYnBoph6BMBAjpJ), so `apply` stops while a
+// page the sections link to is not published. A band the page no longer has (SA_GONE: two industry questions, the competitor comparison, and the
+// tiles that repeated the questions) is taken out while it still holds the headings it had; a band someone has edited stops the edit.
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { page as reviewPage } from './build-answer-layouts-review.mjs';
+import { band as layoutBand, icons, php, splitHtml } from './answer-layouts.mjs';
 
 export const PAGE_ID = 7020;
 export const ANCHOR = 'ph-ds-industries';
 export const SECURITY = 'ph-ds-security';
+/** The features band (Elementor id) the industry tiles follow, and the CSS id of the FAQ band the full answers go before. */
+export const FEATURES = '1fd8c23';
+export const FAQ = 'questions';
 /** The newer pages the sections link to: each is published before this page is edited. */
 export const LINKED = ['digital-signage-loyalty-pos-data', 'self-hosted-digital-signage', 'best-digital-signage-software-for-retail'];
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -58,32 +70,14 @@ const CSS =
   '.ph-ds-t tbody th{width:auto;background:#F2F4F7;border-top:0}' +
   '.ph-ds-t td:before{content:attr(data-label);display:block;font-weight:600;font-size:14px;color:#5A6479;margin:0 0 4px}}';
 
-/** "Source: a, b" as visible links, for a cell whose sources are shown. */
-const sourceLinks = (urls) =>
-  ` <span class="ph-ds-src">Source: ${urls.map((u) => `<a href="${esc(u)}" target="_blank" rel="nofollow noopener">${esc(u.replace(/^https:\/\/(www\.)?/, '').replace(/\/$/, ''))}</a>`).join(', ')}</span>`;
-
-/** The security section's body: the answer, the short points, the cited incidents (one paragraph each, with its source), the link. */
-export function pointsHtml(s) {
-  const a = (text, href, more = '') => `<a href="${esc(href)}"${more} style="color:#0F7A9A;text-decoration:underline;text-transform:none">${esc(text)}</a>`;
-  return (
-    `<p>${esc(s.answer)}</p><ul>${s.points.map(([lead, text]) => `<li><strong>${esc(lead)}</strong> ${esc(text)}</li>`).join('')}</ul>` +
-    s.risks.map((r) => `<p style="margin-top:16px">${esc(r.text)} Source: ${a(r.label, r.url, ' target="_blank" rel="nofollow noopener"')}.</p>`).join('') +
-    Object.entries(s.links).map(([t, p]) => `<p>${a(t, p)}</p>`).join('')
-  );
-}
-
 /** A lower section's summary: one paragraph that links to the page that now answers its subject. */
 export const summaryHtml = (parts) => `<p>${parts.map((x) => (Array.isArray(x) ? `<a href="${esc(x[1])}" style="color:#0F7A9A;text-decoration:underline;text-transform:none">${esc(x[0])}</a>` : esc(x))).join('')}</p>`;
 
-/** One section's table. A cell about another vendor carries its source pages as an HTML comment, as the comparison pages do. */
+/** One section's table in this page's first look, which the signage angle pages still use (tools/signage-angle-pages.mjs). */
 export function tableHtml(s) {
   const body = s.rows
-    .map((r, i) => {
-      const cells = r.slice(1).map((c, j) => {
-        const src = s.vs_src && j === 1 ? `<!-- Source: ${s.vs_src[i].map((p) => s.vs_site + p).join(' ')} -->` : '';
-        const shown = src && (s.vs_show || []).includes(i) ? sourceLinks(s.vs_src[i].map((p) => s.vs_site + p)) : '';
-        return `<td data-label="${esc(s.cols[j + 1])}">${src}${esc(c)}${shown}</td>`;
-      });
+    .map((r) => {
+      const cells = r.slice(1).map((c, j) => `<td data-label="${esc(s.cols[j + 1])}">${esc(c)}</td>`);
       return `<tr><th scope="row">${esc(r[0])}</th>${cells.join('')}</tr>`;
     })
     .join('');
@@ -95,64 +89,84 @@ export function tableHtml(s) {
   );
 }
 
-const widget = (tag, widgetType, settings) => ({ id: idFor(tag), elType: 'widget', widgetType, isInner: false, settings, elements: [] });
-const px = (size) => ({ unit: 'px', size, sizes: [] });
+const UP = `${SITE}/wp-content/uploads/2026/`;
+/** How each question is shown: its anchor and picture [ src, alt, width, height ] from the media library. The words are sa_content()'s. */
+const LOOK = {
+  'What is the most secure way to run digital signage?': {
+    img: [UP + '11/ph-blog-hero-real-time-personalisation-in-store-v2.jpg', 'A shopper in front of a digital screen at the entrance of a fashion store', 1680, 944],
+    points: ['cloud', 'hub', 'lock', 'shield_lock', 'login', 'verified_user', 'visibility_off'],
+  },
+  'What should retailers look for in digital signage software?': {
+    anchor: 'ph-ds-look-for',
+    img: [UP + '11/ph-blog-hero-in-store-retail-media-explained.jpg', 'Digital screens showing fresh produce along a supermarket aisle', 1680, 944],
+  },
+  'How does personalised in-store digital signage work?': {
+    anchor: 'ph-ds-personalised',
+    img: [UP + '11/A_modern_retail_store_interior_blending_physical_a-1760911887123.webp', 'A shopper with a phone in a fashion store, where a screen greets them by name with an offer', 1536, 1024],
+  },
+  'How does AI digital signage work in retail stores?': {
+    anchor: 'ph-ds-ai-stores',
+    img: [UP + '12/endemic-retail-media-hero.webp', 'A shopper holding a bottle of sunscreen beside a shelf-edge screen that shows a beach', 1920, 1072],
+  },
+};
+const look = (s) => {
+  if (!LOOK[s.question]) throw new Error(`no picture for "${s.question}" (LOOK)`);
+  return LOOK[s.question];
+};
+const PAGE = { tone: 'blue', width: 1280 }; // this page's accent and content width
+const para = (s) => `<p>${esc(s)}</p>`;
+const linkParas = (links) => Object.entries(links || {}).map(([t, p]) => `<p><a href="${esc(p)}">${esc(t)}</a></p>`).join('');
 
-/** The widgets of one section: the question (H2), the answer with the "What to check" list, the table. */
-function sectionWidgets(s, n) {
-  return [
-    widget(`${n}:h`, 'heading', {
-      title: esc(s.question),
-      header_size: 'h2',
-      align: 'left',
-      typography_typography: 'custom',
-      typography_font_size: px(32),
-      typography_font_size_mobile: px(26),
-      typography_font_weight: '600',
-      typography_text_transform: 'none',
-      typography_line_height: { unit: 'em', size: 1.2, sizes: [] },
-    }),
-    ...(s.points ? [widget(`${n}:a`, 'text-editor', { editor: pointsHtml(s) })] : [
-    widget(`${n}:a`, 'text-editor', { editor: `<p>${esc(s.answer)}</p><p><strong>What to check</strong></p><ul>${s.check.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>` }),
-    widget(`${n}:t`, 'html', { html: tableHtml(s) }),
-    ]),
-  ];
+/** The security question: the answer beside the picture, then the points, the cited incidents (each with its source) and the links. */
+export function securityHtml(s) {
+  const { img, points } = look(s);
+  if (points.length !== s.points.length || !points.every((i) => icons().includes(i))) throw new Error('one icon per security point (LOOK)');
+  const risks = s.risks.map((r) => `<p>${esc(r.text)} Source: <a href="${esc(r.url)}" target="_blank" rel="nofollow noopener">${esc(r.label)}</a>.</p>`).join('');
+  const list = php('ans_points_html', s.points.map(([lead, text], i) => [lead, esc(text), points[i]]));
+  return splitHtml({ ...PAGE, hid: 'ph-ds-security-h', heading: s.question, html: para(s.answer), img, below: `${list}<div class="ph-ans-body ph-ans-notes">${risks}</div><div class="ph-ans-body">${linkParas(s.links)}</div>` });
 }
 
-const TITLES = { 'ph-ds-security': 'Answers: secure digital signage', 'ph-ds-answers': 'Answers: retail digital signage', 'ph-ds-ai': 'Answers: AI digital signage', 'ph-ds-compare': 'Answers: CMS or platform' };
+/** A full answer: the answer and "What to check" beside the picture, then the table, its note and the links. */
+export function answerHtml(s, i) {
+  const { anchor, img } = look(s);
+  const rows = s.rows.map((r) => [r[0], ...r.slice(1).map(esc)]);
+  const table = php('ans_table_html', { label: s.question, cols: s.cols, rows, us: s.cols.findIndex((c) => c.includes('Personalisation Hub')) });
+  const after = (s.note ? `<p class="ph-ans-fine">${esc(s.note)}</p>` : '') + linkParas(s.links);
+  return splitHtml({
+    ...PAGE, id: anchor, heading: s.question, img, flip: i % 2 === 1, paper: i % 2 === 0,
+    html: `${para(s.answer)}<p><strong>What to check</strong></p><ul>${s.check.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`,
+    below: table + (after ? `<div class="ph-ans-body">${after}</div>` : ''),
+  });
+}
 
-/** One top-level band holding its sections, each in its own inner container. */
+const full = () => content().sections.filter((s) => s.band !== SECURITY);
+
+export function industriesHtml() {
+  const { heading, intro, items } = content().page.industries;
+  if (!items.every((x) => icons().includes(x[3]))) throw new Error('an industry tile has no icon');
+  return php('ans_links_html', { ...PAGE, paper: true, hid: 'ph-ds-industries-h', heading, intro: para(intro), items: items.map(([label, href, text, icon]) => ({ label, href, text, icon })) });
+}
+/** The industry band as it was published (legacy-copy-v5.php): its heading, then its text. */
+export function industriesBefore() {
+  const { heading, intro, items } = content().page.industries;
+  return [heading, `${para(intro)}<ul>${items.map(([label, href, text]) => `<li><a href="${esc(href)}" style="color: #169bc2; text-transform: none;">${esc(label)}</a>: ${esc(text)}</li>`).join('')}</ul>`];
+}
+
+const TITLES = { [SECURITY]: 'Answers: secure digital signage', [ANCHOR]: 'Digital Signage by Industry', 'ph-ds-answers': 'Answers: retail digital signage', 'ph-ds-ai': 'Answers: AI digital signage' };
+
+/** The sections of one band, as HTML. */
+export function bandHtml(id) {
+  if (id === ANCHOR) return [industriesHtml()];
+  return content().sections.filter((s) => s.band === id).map((s) => (s.points ? securityHtml(s) : answerHtml(s, full().indexOf(s))));
+}
+
+/** One top-level band: the shared layouts' container (class ph-ans-band) with one HTML widget per section, under the band's CSS id. */
 export function band(id) {
-  const all = content().sections;
-  return {
-    id: idFor(id),
-    elType: 'container',
-    isInner: false,
-    settings: {
-      content_width: 'boxed',
-      flex_direction: 'column',
-      flex_gap: { unit: 'px', size: 56, column: '56', row: '56', isLinked: true },
-      padding: { unit: 'px', top: '40', right: '24', bottom: '40', left: '24', isLinked: false },
-      padding_mobile: { unit: 'px', top: '24', right: '16', bottom: '24', left: '16', isLinked: false },
-      _element_id: id,
-      _title: TITLES[id],
-    },
-    elements: all
-      .map((s, i) => [s, s.n ?? i - 1]) // the security section came later and two have gone: the others keep the element ids they went live with
-      .filter(([s]) => s.band === id)
-      .map(([s, n]) => ({
-        id: idFor(`${n}:c`),
-        elType: 'container',
-        isInner: true,
-        settings: {
-          content_width: 'full',
-          flex_direction: 'column',
-          flex_gap: { unit: 'px', size: 16, column: '16', row: '16', isLinked: true },
-          padding: { unit: 'px', top: '0', right: '0', bottom: '0', left: '0', isLinked: true },
-        },
-        elements: sectionWidgets(s, n),
-      })),
-  };
+  const parts = bandHtml(id);
+  const b = layoutBand(idFor(id), parts[0]);
+  b.settings = { ...b.settings, _element_id: id, _title: TITLES[id] };
+  b.elements = parts.map((html, i) => ({ ...b.elements[0], id: b.id + (i + 1), settings: { html } }));
+  return b;
 }
 
 function find(els, id) {
@@ -177,7 +191,7 @@ export function applyEdits(input) {
   const data = JSON.parse(JSON.stringify(input));
   const changes = [];
   const problems = [];
-  if (!data.some((e) => cssId(e) === ANCHOR)) return { data, changes, problems: [`band #${ANCHOR} not found at the top level: nothing inserted`] };
+  for (const id of [ANCHOR, FAQ]) if (!data.some((e) => cssId(e) === id)) return { data, changes, problems: [`band #${id} not found at the top level: nothing inserted`] };
   const { hero, merged, sides, summaries } = content().page;
   const has = (e, id) => e.id === id || (e.elements || []).some((x) => has(x, id));
   const top = data.findIndex((e) => has(e, hero.id));
@@ -200,10 +214,10 @@ export function applyEdits(input) {
     const i = data.findIndex((e) => cssId(e) === id);
     if (i < 0) continue;
     const had = headingsOf(data[i]);
-    if (JSON.stringify(had) !== JSON.stringify(titles)) problems.push(`band #${id} no longer holds only the questions that moved (${had.join(' ')}): look at the page first`);
+    if (JSON.stringify(had) !== JSON.stringify(titles)) problems.push(`band #${id} no longer holds only the headings it had (${had.join(' ')}): look at the page first`);
     else {
       data.splice(i, 1);
-      changes.push(`#${id} taken out (its questions are on their industry pages)`);
+      changes.push(`#${id} taken out (SA_GONE)`);
     }
   }
   for (const [id, s] of Object.entries(summaries)) {
@@ -214,6 +228,8 @@ export function applyEdits(input) {
       changes.push(`section text ${id} shortened to a summary with its link`);
     } else if (e.settings.editor !== summaryHtml(s.new)) problems.push(`section text ${id} is not the text this edit replaces: look at the page first`);
   }
+  const industries = data.find((e) => cssId(e) === ANCHOR);
+  if (![industriesBefore(), [industriesHtml()]].some((x) => JSON.stringify(x) === JSON.stringify(wordsOf(industries)))) problems.push(`band #${ANCHOR} does not hold the published words: look at the page first`);
   if (problems.length) return { data, changes, problems };
   for (const [id, dir] of Object.entries(sides)) {
     const e = data.find((x) => x.id === id);
@@ -221,24 +237,24 @@ export function applyEdits(input) {
     e.settings.flex_direction = dir;
     changes.push(`section ${id}: picture on the other side, so the sections still alternate`);
   }
-  let at = top;
-  for (const id of content().bands) {
-    if (id !== SECURITY && at <= top + 1) at = Math.max(at, data.findIndex((e) => cssId(e) === ANCHOR));
-    const nb = band(id);
-    const have = data.findIndex((e) => cssId(e) === id);
-    if (have < 0) {
-      data.splice(at + 1, 0, nb);
-      changes.push(`#${id} added (top-level position ${at + 2})`);
-      at += 1;
-    } else {
-      if (JSON.stringify(data[have]) === JSON.stringify(nb)) changes.push(`#${id} already there`);
-      else {
-        data[have] = nb;
-        changes.push(`#${id} replaced by the current text`);
-      }
-      at = have;
-    }
+  // Take this tool's bands out, then put each group back in its place; what is left keeps its order.
+  const [, ...low] = content().bands;
+  const was = new Map(data.map((e, i) => [cssId(e), [e, i]]).filter(([id]) => id in TITLES));
+  const order = data.map((e) => e.id).join();
+  const rest = data.filter((e) => !was.has(cssId(e)));
+  const put = (at, ids) => rest.splice(at, 0, ...ids.map(band));
+  put(rest.findIndex((e) => cssId(e) === FAQ), low);
+  const features = rest.findIndex((e) => e.id === FEATURES);
+  if (features < 0) return { data, changes, problems: [`the features band ${FEATURES} is not on the page: look at the page first`] };
+  put(features + 1, [ANCHOR]);
+  put(rest.findIndex((e) => has(e, hero.id)) + 1, [SECURITY]);
+  data.splice(0, data.length, ...rest);
+  for (const id of Object.keys(TITLES)) {
+    const i = data.findIndex((e) => cssId(e) === id);
+    const old = was.get(id);
+    changes.push(!old ? `#${id} added (top-level position ${i + 1})` : JSON.stringify(old[0]) === JSON.stringify(data[i]) ? `#${id} already there` : `#${id} replaced by the current text and layout (top-level position ${i + 1}, was ${old[1] + 1})`);
   }
+  if (order !== data.map((e) => e.id).join() && changes.every((c) => c.endsWith('already there'))) changes.push('the bands are put back in their order');
   const ids = allIds(data);
   if (new Set(ids).size !== ids.length) problems.push('two elements would share an id');
   return { data, changes, problems };
@@ -250,19 +266,36 @@ const wordsOf = (e, out = []) => {
   for (const k of e.elements || []) wordsOf(k, out);
   return out;
 };
-/** The headings in an element, in order. */
-const headingsOf = (e) => [...(e.widgetType === 'heading' ? [String(e.settings.title || '')] : []), ...(e.elements || []).flatMap(headingsOf)];
+const unesc = (s) => s.replace(/<[^>]+>/g, '').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&amp;/g, '&').trim();
+/** The headings in an element, in order: heading widgets, and the h2 and h3 of an HTML widget. */
+const headingsOf = (e) => [...(e.widgetType === 'heading' ? [String(e.settings.title || '')] : e.widgetType === 'html' ? [...String(e.settings.html || '').matchAll(/<h[23]\b[^>]*>([\s\S]*?)<\/h[23]>/g)].map((m) => unesc(m[1])) : []), ...(e.elements || []).flatMap(headingsOf)];
 /** True when the data carries every band with the current text, and none the page no longer has. Elementor may add settings when it saves, so the text is compared, not the JSON. */
 export function isApplied(data) {
   const { hero, merged, summaries } = content().page;
   const intro = find(data, hero.id);
   if (!intro || intro.settings.editor !== `<p>${hero.new}</p>` || data.some((e) => e.id in merged || cssId(e) in content().gone)) return false;
   if (Object.entries(summaries).some(([id, s]) => { const e = find(data, id); return e && e.settings.editor !== summaryHtml(s.new); })) return false;
-  return content().bands.every((id) => {
+  return Object.keys(TITLES).every((id) => {
     const b = data.find((e) => cssId(e) === id);
     return !!b && JSON.stringify(wordsOf(b)) === JSON.stringify(wordsOf(band(id)));
   });
 }
+
+/* ------------------------------------------------------------------ Preview and review */
+
+const ENHANCE = join(HERE, '..', 'snippets', 'ph-industry-enhancements', 'enhance.css');
+const REVIEW = join(HERE, '..', 'review', 'digital-signage.html');
+/** A draft's own copy of the layout styles, because the live enhance.css has the new ones only after the deploy. Never on the live page. */
+export function withPreviewStyles(data) {
+  const css = /\/\* The parts under or beside a question[\s\S]*?\/\* end of the parts \*\//.exec(readFileSync(ENHANCE, 'utf8'))[0];
+  const b = layoutBand(idFor('preview-styles'), `<style>${css}</style>`);
+  return [...data, b];
+}
+export const reviewHtml = () => reviewPage(['ph-ds-security', ANCHOR, 'ph-ds-answers', 'ph-ds-ai'].flatMap(bandHtml).join('\n'), {
+  by: 'signage-answers-pages.mjs review',
+  title: '/digital-signage/: the redesigned question sections',
+  intro: "The changed sections of /digital-signage/ in page order, with the page's own words. On the page, the features band sits between the security question and the industry tiles, and the picture sections and pricing sit between the industry tiles and the full answers.",
+});
 
 /* ------------------------------------------------------------------ WordPress REST (ph-mcp) */
 
@@ -302,9 +335,16 @@ function copyMeta(page, data) {
 async function main(argv) {
   const cmd = argv[0];
   const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : '');
-  if (!['plan', 'preview', 'apply', 'check'].includes(cmd)) {
-    console.error('usage: signage-answers-pages.mjs plan | preview --ticket <id> | apply --snapshots <dir> | check');
+  if (!['plan', 'preview', 'apply', 'check', 'review'].includes(cmd)) {
+    console.error('usage: signage-answers-pages.mjs plan | preview --ticket <id> | apply --snapshots <dir> | check | review [--check]');
     return 2;
+  }
+  if (cmd === 'review') {
+    const html = reviewHtml();
+    if (!argv.includes('--check')) writeFileSync(REVIEW, html);
+    const ok = readFileSync(REVIEW, 'utf8') === html;
+    console.log(ok ? 'review/digital-signage.html is current' : 'review/digital-signage.html is stale; run signage-answers-pages.mjs review');
+    return ok ? 0 : 1;
   }
   const page = await readPage(PAGE_ID);
   const live = dataOf(page);
@@ -323,12 +363,13 @@ async function main(argv) {
     const ticket = arg('--ticket');
     if (!ticket) throw new Error('preview needs --ticket <id>');
     const title = `${page.title.raw} (preview ${ticket})`;
+    const draft = withPreviewStyles(data);
     // Always a NEW draft (a REST write does not clear Elementor's element cache); this ticket's earlier drafts, found by their exact
     // title, go to the trash afterwards. Nothing else is ever deleted.
     const olds = (await wp('GET', `/wp/v2/pages?context=edit&status=draft&per_page=100&search=${encodeURIComponent('(preview ' + ticket + ')')}`)).filter((p) => p.title.raw === title && p.status === 'draft');
-    const made = await wp('POST', '/wp/v2/pages', { title, status: 'draft', template: page.template, comment_status: 'closed', ping_status: 'closed', meta: copyMeta(page, data) });
+    const made = await wp('POST', '/wp/v2/pages', { title, status: 'draft', template: page.template, comment_status: 'closed', ping_status: 'closed', meta: copyMeta(page, draft) });
     const back = await readPage(made.id);
-    const same = JSON.stringify(dataOf(back)) === JSON.stringify(data);
+    const same = JSON.stringify(dataOf(back)) === JSON.stringify(draft);
     console.log(`  => draft ${made.id} "${back.title.raw}" status ${back.status}, comments ${back.comment_status}, data ${same ? 'equal to the edited copy' : 'DIFFERS'}`);
     if (back.status !== 'draft' || !same) return 1;
     for (const o of olds) {

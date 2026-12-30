@@ -274,7 +274,7 @@ export function defaultContent(base, occasion) {
   if (base === 'sale') return { sale: defaultSale() };
   if (base === 'occasion') return defaultOccasion(occasion);
   if (base === 'hours') {
-    return { headlines: ["Sorry, we're closed", 'Serving ${Suburb}', HOLIDAY_HEADLINE], showAddress: false };
+    return { headlines: ["Sorry, we're closed", 'Serving ${Suburb}', HOLIDAY_HEADLINE] };
   }
   return {
     greeting: 'Hello,<br>${Suburb}', introTitle: 'Three reasons to walk in', introSub: 'No fuss. Just ask in store.',
@@ -316,10 +316,9 @@ export function storeModel(campaignData, config) {
     localPromo: (ph.localPromo && ph.localPromo.design && ph.localPromo) || null,
     tz: loc.store_timezone || 'Australia/Melbourne',
     phone: tokens.Phone || addr.phone_number || '',
-    // ${State} / ${StoreCode} (the editor's "+ Add token" menu): the store's data unless set by hand.
+    // ${State} / ${StoreCode}: the store's data unless set by hand.
     state: tokens.State || String(addr.state || '').trim(),
     storeCode: tokens.StoreCode || code,
-    address: addr.address || '',
     sessions: parseOpeningHours(info.opening_hours),
     // Dated exceptions (Christmas Day closed, Christmas Eve 08:30-19:00): the proxy's store_info.special_hours, or
     // PH's own specialHours (the mock data). Empty: the screen works from the weekly hours alone, as before.
@@ -407,7 +406,7 @@ export function sequence(play) {
   return [{ k: 'intro', t: +d.introDur || 3 }, ...d.slots.map((x, i) => ({ k: i, t: +x.dur || 2 })), { k: 'close', t: +(d.close && d.close.dur) || 2 }];
 }
 
-/** promo=local-promo: the location's highest-priority active local promo, the one published for it; with none, its Fallback. */
+/** promo=local-promo: the location's active local promo, the one published for it; with none, its Fallback. */
 export function localPromoPlay(store) {
   const t = store.localPromo;
   return t ? { ...ownPlay(t), promoId: LOCAL_PROMO_ID } : fallbackPlay(store, LOCAL_PROMO_ID);
@@ -558,9 +557,8 @@ export function renderScene(el, opts) {
     hasSpecial = special.length > 0;
     const sp = special.map((r) => `<div class="s-row s-sp${r.times.length > 1 ? ' multi' : ''}"><span class="sd">${esc(r.label)}</span><span class="sn">${esc(r.name)}</span>${r.open ? `<span class="st">${r.times.map((t) => `<span>${esc(t)}</span>`).join('')}</span>` : '<span class="st closed">Closed</span>'}</div>`).join('');
     T.HoursCard = `<div class="s-card"><div class="ch"><h3>Opening hours</h3><span class="s-badge">${hoursBadge(state)}</span></div>${rows}${hasSpecial ? `<div class="s-sph"><h4>Special hours</h4></div>${sp}` : ''}</div>`;
-    const bits = [s.phone ? `Phone ${esc(s.phone)}` : '', d.showAddress && s.address ? esc(s.address) : ''].filter(Boolean).join(' · ');
     T.HolidayNote = hasSpecial ? '' : `<span class="n1">${HOLIDAY_NOTE}</span>`;
-    T.ContactLine = bits ? `<span class="n2">${bits}</span>` : '';
+    T.ContactLine = s.phone ? `<span class="n2">Phone ${esc(s.phone)}</span>` : '';
   } else {
     const sc = seq[scene].k;
     const n = d.slots.length, tz = n <= 3 ? 1 : n === 4 ? 0.8 : n === 5 ? 0.66 : 0.56;

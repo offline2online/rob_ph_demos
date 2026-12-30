@@ -91,13 +91,19 @@ ok( array(
 	'label' => 'invidis, April 2025',
 	'url'   => 'https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/',
 ) === $apr, 'digital-signage: April 2025 comes first, word for word as published' );
-ok( 0 === strpos( $dec['text'], 'In December 2026, ' ) && 'invidis, December 2026' === $dec['label'] && 0 === strpos( $dec['url'], 'https://invidis.com/news/2026/12/' ), 'digital-signage: December 2026 comes second, with its source' );
-ok( false !== strpos( $dec['text'], 'unauthorised software' ) && false !== strpos( $dec['text'], 'contact details were accessed' ) && ! preg_match( '/malicious|malware|crypto|botnet|payment|card/i', $dec['text'] ), 'digital-signage: December 2026 says what the source says, and nothing less firmly sourced' );
-ok( ! preg_match( '/yodeck/i', $dec['text'] . $dec['label'] ), 'digital-signage: the vendor is not named in the visible copy' );
-ok( ! preg_match( '/\d|hundreds|thousands|percent|every customer|all customers/i', str_replace( 'December 2026', '', $dec['text'] ) ), 'digital-signage: no count of devices or customers' );
+ok( array(
+	'text'  => 'In December 2026, a single attacker broke into at least six CMS platforms within a week, as reported by invidis. In a later report, invidis said player fleets were hijacked across multiple platforms, and screens were used to mine cryptocurrency and take part in denial-of-service attacks. On one platform, unauthorised software was pushed to customers\' players, screens went blank and customer contact details were accessed.',
+	'label' => 'invidis, December 2026',
+	'url'   => 'https://invidis.com/news/2026/12/breaking-cms-providers-under-attack-digital-signage-industry-on-alert/',
+) === $dec, 'digital-signage: December 2026 comes second, word for word in the terms of the invidis articles (ticket lDcDckf8DU99xkke2FFd), with the update that carries the count' );
+$vendors = '/yodeck|novisign|algomill|ez ?ad ?tv|grafana|rockbot|screenly|optisigns|screencloud/i';
+$visible = array( $sec['question'], $sec['answer'], $pts, implode( ' ', array_column( $sec['points'], 0 ) ), $apr['text'], $apr['label'], $dec['text'], $dec['label'], implode( ' ', array_keys( $sec['links'] ) ) );
+ok( ! preg_match( $vendors, implode( ' ', $visible ) ), 'digital-signage: no digital signage vendor is named in the visible copy of the section' );
+ok( ! preg_match( $vendors, $apr['url'] . $dec['url'] ), 'digital-signage: nor in the address of a source' );
+ok( ! preg_match( '/\d|\bfifty\b|cloud platform|of those platforms|hundreds|thousands|percent|every customer|all customers/i', str_replace( 'December 2026', '', $dec['text'] ) ), 'digital-signage: the only count is the platforms invidis reported; none of devices, customers or the companies that joined the defence' );
 ok( ! preg_match( '/self-host|Personalisation Hub|own (AWS|cloud|account)|safer|unhackable|most secure/i', $dec['text'] ), 'digital-signage: December 2026 is not used as proof for self-hosting' );
 $rows = sa_content()[1]['rows'];
-ok( SEC_ROW === $rows[0][0] && SEC_ROW === array_values( array_filter( sa_content(), function ( $s ) { return 'ph-ds-compare' === $s['band']; } ) )[0]['rows'][0][0], 'digital-signage: the row in "What should retailers look for" and in "When is a plain CMS enough"' );
+ok( SEC_ROW === $rows[0][0], 'digital-signage: the row in "What should retailers look for"' );
 
 /* What the Help Centre articles must keep saying for the claims to stand */
 $help = '';

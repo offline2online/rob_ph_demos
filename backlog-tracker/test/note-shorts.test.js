@@ -86,7 +86,7 @@ function short(text) {
   assert.ok(t.length <= 160 && t.split("\n").length === 2, `at most 160 characters, 2 lines (${t.length}): ${t}`);
   assert.match(t, /\nNext: .{8,}\.$/, `a whole next step: ${t}`);
   // A name or a reason may be cut; the sentence around it is always whole.
-  assert.ok(!/…\n/.test(t) || /^(?:Sent back automatically|This week's check|This extra run)/.test(t), `cut short: ${t}`);
+  assert.ok(!/…\n/.test(t) || /^(?:Sent back automatically|This week's check|Last night's check|This extra run)/.test(t), `cut short: ${t}`);
   assert.doesNotMatch(t, /\b(?=[0-9a-f]*\d)[0-9a-f]{7,40}\b|claude-|https?:|\.(?:js|yml|json|md)\b|patchReady|patchFiles|mergeReady|integration branch `|\btrain\b/, `plain words: ${t}`);
   assert.ok(!stored || !ctx.needsShortening(stored.note), "never shortened again");
   return t;
@@ -206,6 +206,8 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
     for (const [w, re] of whys) for (const [end, next] of ends) all([[`${w} ${end}`, re, next]]);
     all([
       [`Not built: ${order.cycleBlock(["a", "b", "a"], (id) => `Ticket ${id}`).note}`, /^Not built: .*wait for each other/, /someone picks which builds first/],
+      ...[[[], /^Not built: test steps 1 and 2 have no result\./], [[{ step: 1, result: "failed", evidence: "it showed nothing" }], /^Not built: test step 1 failed; step 2 has no result\./]].map(([steps, want]) =>
+        [`${F("step-results").stepResultsRefusal({ desc: "## Test steps\n1. Open it: a list shows.\n2. Open it again: one list shows.", buildAttemptId: "a", lastFire: { buildAttemptId: "a", stepResults: true }, stepResults: { attemptId: "a", steps } }).why} ${plan({}, project).sentence}`, want, /it is rebuilt by itself/]),
       [inPlace("Not built yet:", {}), /^Not built yet: .*conflicts with main/, /someone merges main into it by hand/],
       [requirement.modelGuardRefusal({ model: "fable", builtByModel: "claude-opus-5-6" }).why, /^Not landed/, /queued for Fable/],
       [requirement.advancedFallbackNote({ model: "advanced", modelAuto: false, builtByModel: "claude-sonnet-5-5" }), /Claude Opus was not available/],
@@ -305,14 +307,27 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
     ]);
   });
 
-  await test("the weekly check: missed, stopped part-way, finished", () => {
+  await test("the visibility check, weekly or daily: missed, stopped part-way, finished", () => {
+    const due = (item, p = {}, late = 1) => schedule.scheduleDuePlan({ status: "backlog", scheduledBuildAt: new Date(NOW), ...item }, p, NOW + late).reason;
     const result = { checkedAny: false, surfaces: weekly.SURFACES.map((surface) => ({ surface, checked: 0, of: 12 })), missed: [], runDate: "2026-12-21" };
     const why = "the session stopped before the run was finished and did not come back within its day";
     all([
-      [weekly.resultComment(result, [], [], why), /^This week's check was missed: the session stopped/, /next weekly check/],
+      [weekly.resultComment(result, [], [], why), /^This week's check was missed: the session stopped/, /the next check runs as planned/],
+      [weekly.resultComment(result, [], [], why, false, [], true), /^Last night's check was missed: the session stopped/, /the next check runs as planned/],
+      [weekly.resultComment(result, [], [], null, false, [], true), /^Nothing was checked last night/],
+      [weekly.resultComment({ ...result, checkedAny: true }, [], [], null, false, [], true), /^Daily check of 2026-12-21 finished\./],
+      [due({ weeklyCheck: { deadlineAt: new Date(NOW + 3600e3) } }, {}, 7200e3), /^Not started: it was still waiting when the night was over/],
       [weekly.resultComment(result, [], [], why, true), /^This extra run did not finish/],
       [weekly.resultComment(result, [], []), /^Nothing was checked this week/],
       [weekly.resultComment({ ...result, checkedAny: true }, [], []), /^Weekly check of 2026-12-21 finished\./],
+    ]);
+  });
+
+  await test("queued behind another project's ticket: after its dependency, and when the line moves up", () => {
+    const long = "A ticket title ".repeat(8).trim();
+    all([
+      [auto.stillQueuedNote({ title: long, projectName: "Display Types & DSP Integration" }), /^Its dependency is settled; still queued/, /builds by itself when that ticket has landed/],
+      [`Still queued: "${long}" was archived, and "${long}" (PH Website) is ahead for the same files.\nNext: it builds by itself when that ticket has landed.`, /^Still queued: another ticket for the same files is ahead/, /builds by itself/],
     ]);
   });
 
@@ -321,7 +336,7 @@ const plan = (item, p) => auto.selfHealPlan(item, p, "why");
     // note-shorts.js and a line in this file.
     const BUILT = ["plan.text", "plan.note", "plan.reason", "text", "note", "reason", "n.text", "why", "escalation.note", "fallbackNote", "overlapText", "loopPlan.note", "modelRefusal.why",
       "deployQueue.heldPatchNote(project)", "contractReview.dependentNote(record)", "contractReview.upstreamNote(flagged, change.summary)", "kanbanHeal.raisedNote(rec, fixId)", "deployFailureNote(after)", "stalledNoteText(card, routine)",
-      "redSpellEndNote(spell.since, Date.now(), spell.cause)"];
+      "redSpellEndNote(spell.since, Date.now(), spell.cause)", "stillQueuedNote(place.queuedAfter)"];
     assert.ok(appended.length > 80, `only ${appended.length} appendNote calls were read`);
     const missing = [];
     for (const { line: at, expr } of appended) {

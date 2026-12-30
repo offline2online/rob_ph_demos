@@ -45,8 +45,10 @@ const FOCUS_MARKER = "visibilitySeedFocusGroups";
 const OMNI_MARKER = "visibilitySeedOmniQuestions";
 // The even coverage step (23 Dec 2026) is marked as run in every fakeDb() but fakeDb({ ..., coverage: true }).
 const COVERAGE_MARKER = "visibilitySeedCoverage";
+// The step that writes how the 27 Dec 2026 rows were read is marked as run in every fakeDb() but fakeDb({ ..., routes: true }).
+const ROUTES_MARKER = "visibilityReadingRoutes";
 function fakeDb(opts = {}) {
-  const skipFusion = { ...(opts.fusion ? {} : { [FUSION_MARKER]: { skippedInTest: true } }), ...(opts.focus ? {} : { [FOCUS_MARKER]: { skippedInTest: true } }), ...(opts.omni ? {} : { [OMNI_MARKER]: { skippedInTest: true } }), ...(opts.coverage ? {} : { [COVERAGE_MARKER]: { skippedInTest: true } }) };
+  const skipFusion = { ...(opts.routes ? {} : { [ROUTES_MARKER]: { skippedInTest: true } }), ...(opts.fusion ? {} : { [FUSION_MARKER]: { skippedInTest: true } }), ...(opts.focus ? {} : { [FOCUS_MARKER]: { skippedInTest: true } }), ...(opts.omni ? {} : { [OMNI_MARKER]: { skippedInTest: true } }), ...(opts.coverage ? {} : { [COVERAGE_MARKER]: { skippedInTest: true } }) };
   const state = opts.fresh ? (opts.all ? { consoleConfig: { ...skipFusion } } : { consoleConfig: { [ONQ_MARKER]: { skippedInTest: true }, ...skipFusion } })
     : { consoleConfig: { [TOPICS_MARKER]: { skippedInTest: true }, [ONQ_MARKER]: { skippedInTest: true }, ...skipFusion } };
   const col = (c) => (state[c] = state[c] || {});
@@ -107,8 +109,9 @@ await test("the nine industries are the funnel's industries, by slug and name", 
   assert.strictEqual(core.industrySlugOf("Groceries"), "");
 });
 
-await test("the tools are list_visibility_questions and get_visibility_summary (read) and record_visibility_check and set_visibility_check_schedule (write)", () => {
-  assert.deepStrictEqual(Object.values(tools).map((t) => [t.name, t.scope]).sort(), [["get_visibility_summary", "board.read"], ["list_visibility_questions", "board.read"], ["record_visibility_check", "board.write"], ["set_visibility_check_schedule", "board.write"]]);
+const NOT_SET_UP = "Not set up: no API reading yet. An admin can add the key in Settings → Integrations & MCP";
+await test("the tools are list_visibility_questions and get_visibility_summary (read) and record_visibility_check, ask_visibility_engine and set_visibility_check_schedule (write)", () => {
+  assert.deepStrictEqual(Object.values(tools).map((t) => [t.name, t.scope]).sort(), [["ask_visibility_engine", "board.write"], ["get_visibility_summary", "board.read"], ["list_visibility_questions", "board.read"], ["record_visibility_check", "board.write"], ["set_visibility_check_schedule", "board.write"]]);
   assert.strictEqual(tools.set_visibility_check_schedule.role, "admin");
 });
 
@@ -181,7 +184,7 @@ function firstSeedOnly() {
     rows.push({ runDate: "2026-12-12", surface: "google-ai-overview", questionId: id, industry: x.industry, question: x.text, siteRank: null, named: false, cited: false, otherVendors: [], citedSources: [], notes: OLD_NOTE, recordedByEmail: "seed" });
   }
   db.state.visibilityChecks = Object.fromEntries(rows.map((r) => [core.checkId(r.runDate, r.surface, r.questionId), r]));
-  db.state.consoleConfig = { visibilitySeed: { baselineDate: "2026-12-12", questions: 16 }, [TOPICS_MARKER]: { skippedInTest: true }, [ONQ_MARKER]: { skippedInTest: true }, [FUSION_MARKER]: { skippedInTest: true }, [FOCUS_MARKER]: { skippedInTest: true }, [OMNI_MARKER]: { skippedInTest: true }, [COVERAGE_MARKER]: { skippedInTest: true } };
+  db.state.consoleConfig = { visibilitySeed: { baselineDate: "2026-12-12", questions: 16 }, [TOPICS_MARKER]: { skippedInTest: true }, [ONQ_MARKER]: { skippedInTest: true }, [FUSION_MARKER]: { skippedInTest: true }, [FOCUS_MARKER]: { skippedInTest: true }, [OMNI_MARKER]: { skippedInTest: true }, [ROUTES_MARKER]: { skippedInTest: true }, [COVERAGE_MARKER]: { skippedInTest: true } };
   return db;
 }
 
@@ -291,7 +294,7 @@ await test("an invalid industry, surface, question id, rank or date is refused a
     assert.ok(r.isError && /not one of/.test(r.content[0].text), name);
   }
   // An open surface list: a new surface slug is accepted.
-  const r = body(await tools.record_visibility_check.run({ runDate: "2026-12-19", rows: [{ ...ok, surface: "perplexity", siteRank: null, named: true, cited: true }] }, editor));
+  const r = body(await tools.record_visibility_check.run({ runDate: "2026-12-19", rows: [{ ...ok, surface: "perplexity", route: "api", model: "sonar", siteRank: null, named: true, cited: true }] }, editor));
   assert.strictEqual(r.created, 1);
 });
 
@@ -735,7 +738,7 @@ await test("work status: get_visibility_summary lists the search and AI tickets 
   assert.deepStrictEqual(mine.work.map((w) => w.id), ["w3"]);
   // Markers for the trend charts: each live date once, oldest first.
   assert.deepStrictEqual(core.workMarkers(out.work, "retail-media").map((m) => [m.date, m.items.map((i) => i.id)]), [["2026-12-10", ["w5"]], ["2026-12-14", ["w1"]]]);
-  assert.deepStrictEqual(core.workMarkers(out.work, "omnichannel-personalisation").map((m) => [m.date, m.items.map((i) => i.id)]), [["2026-12-10", ["w5"]], ["2026-12-14", ["w2"]]]);
+  assert.deepStrictEqual(core.workMarkers(out.work, "omnichannel-personalisation").map((m) => [m.date, m.items.map((i) => i.id)]), [["2026-12-10", ["w5"]], ["2026-12-15", ["w2"]]]);
   // Timestamps in every form the client and admin SDKs hand back.
   for (const v of ["2026-12-14T08:16:55Z", Date.parse("2026-12-14T08:16:55Z"), new Date("2026-12-14T08:16:55Z"), { toMillis: () => Date.parse("2026-12-14T08:16:55Z") }, { toDate: () => new Date("2026-12-14T08:16:55Z") }, { _seconds: Date.parse("2026-12-14T08:16:55Z") / 1000 }]) assert.strictEqual(core.dayOf(v), "2026-12-14");
   assert.strictEqual(core.dayOf(null), "");
@@ -1051,7 +1054,7 @@ await test("the 15 Dec 2026 baseline: Digital signage for retail adds OptiSigns,
   const ds = by["retail-digital-signage"], op = by["omnichannel-personalisation"];
   assert.deepStrictEqual(ds.competitors.map((k) => [k.name, k.source, k.since]), [["Broadsign", "fixed", undefined], ["onQ Digital", "fixed", undefined], ["Fusion Signage", "fixed", undefined], ["Engagis", "fixed", undefined],
     ["OptiSigns", "data", "2026-12-15"], ["ScreenCloud", "data", "2026-12-15"], ["Yodeck", "data", "2026-12-15"]]);
-  assert.deepStrictEqual(ds.targetToBeat, { leaders: [{ key: "optisigns", name: "OptiSigns" }, { key: "screencloud", name: "ScreenCloud" }], leader: { n: 3, of: 5, share: 60 }, ph: { n: 0, of: 5, share: 0 }, gap: 60, previousGap: null, runs: ["2026-12-15"], questions: 5, provisional: false });
+  assert.deepStrictEqual(ds.targetToBeat, { leaders: [{ key: "optisigns", name: "OptiSigns" }, { key: "screencloud", name: "ScreenCloud" }], leader: { n: 3, of: 5, share: 60 }, ph: { n: 0, of: 5, share: 0 }, gap: 60, previousGap: null, runs: ["2026-12-15"], window: { days: 28, from: "2026-11-18", to: "2026-12-15" }, questions: 5, provisional: false });
   assert.deepStrictEqual(op.headToHead.surfaces.find((s) => s.surface === "google-ai-overview").competitors, { dynamicyield: 1, emarsys: 1, moengage: 1, salesforce: 3 });
   assert.deepStrictEqual([added(op), op.ranking.thin, op.targetToBeat.leaders.map((k) => k.name), op.targetToBeat.gap, op.targetToBeat.provisional], [[], true, ["Salesforce"], 75, true]);
   // Questions naming a leader first; each names a tracked competitor and not PH.
@@ -1084,11 +1087,11 @@ await test("the ranking: top 5 with the fixed ones keeping their places, at leas
   assert.deepStrictEqual(added(core.trackedVendors("retail-digital-signage", tie)), ["Zed", "Abe"], "two each: Zed was named in the latest run");
 });
 
-await test("a vendor that drops out keeps its history and comes back by itself; a run with no AI answer does not use up one of the four", () => {
+await test("a vendor that drops out keeps its history and comes back by itself; a run with no AI answer changes nothing", () => {
   const full = [["Old Co"], ["Old Co"], [], [], []], none = [[], [], [], [], []];
   const days = ["2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22", "2026-12-29"];
   let rows = runOf(days[0], full).concat(days.slice(1, 4).flatMap((d) => runOf(d, none)));
-  assert.deepStrictEqual(added(core.trackedVendors("retail-digital-signage", rows)), ["Old Co"], "still inside the last four runs");
+  assert.deepStrictEqual(added(core.trackedVendors("retail-digital-signage", rows)), ["Old Co"], "still inside the 28 days");
   const webOnly = [1, 2].map((i) => ({ ...aiRow("2026-12-23", `q${i}`, []), id: `web${i}`, surface: "web-search", named: null, cited: null, siteRank: "none" }));
   assert.deepStrictEqual(added(core.trackedVendors("retail-digital-signage", rows.concat(webOnly))), ["Old Co"], "a web-search-only run takes no place");
   rows = rows.concat(runOf(days[4], none));
@@ -1099,7 +1102,7 @@ await test("a vendor that drops out keeps its history and comes back by itself; 
   assert.deepStrictEqual([added(back), back.dropped, back.competitors[4].since], [["Old Co"], [], days[0]]);
 });
 
-await test("the target to beat: the gap, the previous run's gap, PH ahead or level, no competitor named, no answer", () => {
+await test("the target to beat: the gap, the gap a week earlier, PH ahead or level, no competitor named, no answer", () => {
   const rows = runOf("2026-12-15", [["Yodeck"], ["Yodeck"], [], [], []]);
   rows.push(...["q1", "q2", "q3", "q4", "q5"].map((q, i) => aiRow("2026-12-22", q, [], i < 3)));
   const t = core.targetToBeat("retail-digital-signage", rows);
@@ -1159,9 +1162,9 @@ await test("more engines: a chatgpt row has its own head-to-head line and trend 
   const rds = async () => (await summaryOf("retail-digital-signage"))[0];
   const google = (g) => ({ ranked: g.ranked, named: g.named, cited: g.cited, trend: g.trend, targetToBeat: g.targetToBeat, targetQuestions: g.targetQuestions, competitors: g.competitors, ranking: g.ranking, namedInstead: g.namedInstead, engine: g.engines[0] });
   const before = await rds();
-  assert.deepStrictEqual(before.engines.map((e) => [e.surface, e.name, e.latestRun]), [["google-ai-overview", "Google AI Overview", "2026-12-15"], ["chatgpt", "ChatGPT", null], ["perplexity", "Perplexity", null], ["gemini", "Gemini", null], ["copilot", "Copilot", null]]);
+  assert.deepStrictEqual(before.engines.map((e) => [e.surface, e.name, e.latestRun]), [["google-ai-overview", "Google AI Overview", "2026-12-15"], ["chatgpt", "ChatGPT", null], ["perplexity", "Perplexity", null], ["copilot", "Copilot", null]]);
   assert.deepStrictEqual([before.engines[1].named.of, before.engines[1].trend, before.engines[1].vendorRuns], [0, [], []], "no rows, no figures");
-  const gpt = (i, named, otherVendors) => ({ questionId: `retail-digital-signage-0${i}`, surface: "chatgpt", named, cited: false, otherVendors });
+  const gpt = (i, named, otherVendors) => ({ questionId: `retail-digital-signage-0${i}`, surface: "chatgpt", route: "api", model: "gpt", named, cited: false, otherVendors });
   const r = body(await tools.record_visibility_check.run({ runDate: "2026-12-15", rows: [gpt(1, true, ["Yodeck", "Broadsign"]), gpt(2, true, ["Yodeck"]), gpt(3, false, ["Yodeck", "Somebody New"])] }, editor));
   assert.strictEqual(r.created, 3);
   const after = await rds();
@@ -1209,7 +1212,7 @@ await test("not checked means not checked on Google: a ChatGPT-only run leaves t
   assert.ok(n0.every((x) => x > 0));
   assert.deepStrictEqual(before.map((g) => g.unchecked.length), n0);
   const { questions } = body(await tools.list_visibility_questions.run({}, editor));
-  const r = body(await tools.record_visibility_check.run({ runDate: "2026-12-22", rows: questions.map((q, i) => ({ questionId: q.id, surface: "chatgpt", named: i % 2 === 0, cited: false })) }, editor));
+  const r = body(await tools.record_visibility_check.run({ runDate: "2026-12-22", rows: questions.map((q, i) => ({ questionId: q.id, surface: "chatgpt", route: "site-signed-out", named: i % 2 === 0, cited: false })) }, editor));
   assert.strictEqual(r.created, 66);
   assert.deepStrictEqual(await lists(), before, "neither a check, nor a gap opened or closed");
   assert.deepStrictEqual(counts(), n0);
@@ -1241,7 +1244,7 @@ await test("the docs and tool descriptions cover the engines, page 2 and source 
   const read = (f) => fs.readFileSync(path.join(here, "..", f), "utf8");
   for (const f of ["REQUIREMENTS.md", "MCP.md", "ROUTINE_INSTRUCTIONS.md"]) for (const word of [...core.AI_ENGINES, "sourceLabels", "page 2"]) assert.ok(read(f).includes(word), `${f}: ${word}`);
   const d = tools.record_visibility_check.description;
-  for (const word of ["chatgpt, perplexity, gemini, copilot", "sourceLabels", "page 2", "never recorded under its name"]) assert.ok(d.includes(word), word);
+  for (const word of ["chatgpt, perplexity, copilot", "sourceLabels", "page 2", "never recorded under its name"]) assert.ok(d.includes(word), word);
   assert.match(tools.get_visibility_summary.description, /never mixed across engines/);
   assert.match(tools.get_visibility_summary.description, /absent on Google \(absentQuestions.*not checked on Google yet \(uncheckedQuestions/);
   for (const f of ["REQUIREMENTS.md", "MCP.md"]) assert.match(read(f), /not checked on\s+Google/, f);
@@ -1262,4 +1265,134 @@ await test("recording a check keeps the groups whose gap widened on the weekly c
   await send("2027-01-11", run(3));
   assert.deepStrictEqual(db.state.scheduleSeries["weekly-visibility"].gapAlerts.groups.map((g) => [g.slug, g.lost]), [["retail-media", [ids[1], ids[2]]]]);
 });
+// ── A check a day, and how each answer was read (ticket JxluuzDsK8nwNt897Cnh, 27 Dec 2026) ──
+const rmRow = (runDate, surface, questionId, more = {}) => core.normaliseCheck(core.checkId(runDate, surface, questionId, more.route), { runDate, surface, questionId, industry: "retail-media", named: false, cited: false, otherVendors: [], ...more });
+const rmQ = (id) => core.normaliseQuestion(id, { industry: "retail-media", text: id, active: true, order: 1 });
+const engineOfKey = (s, key) => s.engines.find((e) => e.key === key);
+
+await test("routes: the 27 Dec 2026 rows are told how they were read, once, and no other row is touched", async () => {
+  stubDb = fakeDb({ fresh: true, all: true, fusion: true, focus: true, omni: true, coverage: true });
+  await ensureVisibilitySeed(stubDb);
+  const old = (surface, over = {}) => { stubDb.state.visibilityChecks[`2026-12-27_${surface}_retail-media-01`] = { runDate: "2026-12-27", surface, questionId: "retail-media-01", industry: "retail-media", named: false, cited: false, otherVendors: [], ...over }; };
+  for (const s of ["chatgpt", "perplexity", "copilot", "google-ai-overview", "google-web"]) old(s);
+  stubDb.state.visibilityChecks["2026-12-28_chatgpt_retail-media-01"] = { ...stubDb.state.visibilityChecks["2026-12-27_chatgpt_retail-media-01"], runDate: "2026-12-28" };
+  const before = JSON.parse(JSON.stringify(stubDb.state.visibilityChecks));
+  // Read right even before the step has run.
+  assert.deepStrictEqual(["chatgpt", "perplexity", "copilot"].map((s) => core.normaliseCheck("x", before[`2026-12-27_${s}_retail-media-01`]).route), ["site-signed-out", "site-signed-in", "site-signed-in"]);
+  delete stubDb.state.consoleConfig[ROUTES_MARKER];
+  const r = await ensureVisibilitySeed(stubDb);
+  assert.deepStrictEqual([r.steps, r.routed, r.questions, r.checks], [[ROUTES_MARKER], 3, 0, 0]);
+  const now = stubDb.state.visibilityChecks;
+  assert.deepStrictEqual(["chatgpt", "perplexity", "copilot"].map((s) => now[`2026-12-27_${s}_retail-media-01`].route), ["site-signed-out", "site-signed-in", "site-signed-in"]);
+  for (const id of Object.keys(before)) if (!/^2026-12-27_(chatgpt|perplexity|copilot)_/.test(id)) assert.deepStrictEqual(now[id], before[id], id);
+  assert.deepStrictEqual(await ensureVisibilitySeed(stubDb), { seeded: false });
+});
+
+await test("routes: an API reading and a website reading of one engine are two trends, on one day too, and neither replaces the other", async () => {
+  stubDb = everyStep();
+  const gpt = (route, named, more = {}) => ({ questionId: "retail-media-01", surface: "chatgpt", route, named, cited: false, ...more });
+  const site = body(await tools.record_visibility_check.run({ runDate: "2026-12-27", rows: [gpt("site-signed-out", false)] }, editor));
+  const api = body(await tools.record_visibility_check.run({ runDate: "2026-12-27", rows: [gpt("api", true, { model: "gpt-x" })] }, editor));
+  assert.deepStrictEqual([site.created, api.created, api.replaced], [1, 1, 0]);
+  assert.strictEqual(body(await tools.record_visibility_check.run({ runDate: "2026-12-27", rows: [gpt("api", true, { model: "gpt-x" })] }, editor)).replaced, 1, "sent again: replaced");
+  await tools.record_visibility_check.run({ runDate: "2026-12-28", rows: [gpt("api", true, { model: "gpt-y" })] }, editor);
+  const [rm] = await summaryOf("retail-media");
+  const of = (route) => rm.engines.find((e) => e.surface === "chatgpt" && e.route === route);
+  assert.deepStrictEqual([of("api").daily.map((d) => [d.date, d.named]), of("api").model, of("api").setUp, of("site-signed-out").daily.map((d) => [d.date, d.named])], [[["2026-12-27", 100], ["2026-12-28", 100]], "gpt-y", true, [["2026-12-27", 0]]]);
+  const day = rm.headToHead.history.find((x) => x.runDate === "2026-12-27").surfaces.filter((x) => x.surface === "chatgpt");
+  assert.deepStrictEqual(day.map((x) => [x.route, x.answers, x.brandNamed]), [["api", 1, 1], ["site-signed-out", 1, 0]], "never one count");
+  const { questions, checks } = fromStore(stubDb);
+  const row = core.industrySummary("retail-media", questions, checks).questionRows.find((q) => q.id === "retail-media-01");
+  assert.deepStrictEqual([row.latest.find((x) => x.surface === "chatgpt").route, row.history.filter((x) => x.surface === "chatgpt").length], ["api", 3]);
+});
+
+await test("engines not set up say why and have no figures; Copilot has no official route", () => {
+  const s = core.industrySummary("retail-media", [rmQ("a")], [rmRow("2026-12-24", "google-ai-overview", "a", { named: true }), rmRow("2026-12-27", "copilot", "a")]);
+  assert.deepStrictEqual(s.engines.map((e) => [e.key, e.setUp, e.note, e.latestRun]), [
+    ["google-ai-overview|site-signed-out", true, "", "2026-12-24"], ["chatgpt|api", false, NOT_SET_UP, null], ["perplexity|api", false, NOT_SET_UP, null],
+    ["copilot|", false, "Not set up: no official route", null], ["copilot|site-signed-in", true, "", "2026-12-27"]]);
+  assert.deepStrictEqual([s.latest.named.n, s.latest.named.of, s.latest.named.date], [1, 1, "2026-12-24"], "the headline is Google's alone");
+});
+
+await test("Gemini is retired: not an engine, no new row, and its stored rows change no figure and appear nowhere", async () => {
+  assert.ok(!core.AI_ENGINES.includes("gemini") && !core.KNOWN_SURFACES.includes("gemini"));
+  assert.strictEqual(core.surfaceLabel("gemini"), "Gemini", "a stored row still has its name");
+  const rows = [rmRow("2026-12-24", "google-ai-overview", "a", { otherVendors: ["Broadsign"] })];
+  // Also one with nothing said about naming, which must not read as a Google row.
+  const gemini = [rmRow("2026-12-26", "gemini", "a", { named: true, otherVendors: ["Only Gemini"] }), rmRow("2026-12-26", "gemini", "b", { named: null, cited: null, siteRank: 1 })];
+  assert.deepStrictEqual(core.industrySummary("retail-media", [rmQ("a"), rmQ("b")], [...rows, ...gemini]), core.industrySummary("retail-media", [rmQ("a"), rmQ("b")], rows));
+  assert.strictEqual(core.normaliseCheck("x", gemini[0]).surface, "gemini", "and still reads");
+  stubDb = everyStep();
+  const r = await tools.record_visibility_check.run({ runDate: "2026-12-27", rows: [{ questionId: "retail-media-01", surface: "gemini", route: "api", model: "g", named: false }] }, editor);
+  assert.ok(r.isError); assert.match(r.content[0].text, /Gemini is no longer checked/);
+  for (const t of Object.values(tools)) assert.ok(!/\bgemini and\b|gemini, copilot/.test(t.description), t.name);
+});
+
+await test("record_visibility_check: the route is required beside Google, an API row names its model, and Perplexity's website never gives a false cited from what shows", () => {
+  const known = new Map([["a", rmQ("a")]]);
+  const send = (r) => core.checkRowsFromInput({ runDate: "2026-12-28", rows: [{ questionId: "a", ...r }] }, known);
+  assert.match(send({ surface: "chatgpt", named: true }).errors[0], /route is required for chatgpt/);
+  assert.match(send({ surface: "chatgpt", route: "browser", named: true }).errors[0], /route is one of api, site-signed-out, site-signed-in/);
+  assert.match(send({ surface: "chatgpt", route: "api", named: true }).errors[0], /model is required for an API reading/);
+  assert.match(send({ surface: "chatgpt", route: "site-signed-out", model: "m", named: true }).errors[0], /model is for an API reading only/);
+  assert.match(send({ surface: "google-web", route: "api", siteRank: 3 }).errors[0], /read on Google signed out/);
+  assert.strictEqual(send({ surface: "google-web", siteRank: 3 }).rows[0].route, "site-signed-out");
+  const px = (more) => send({ surface: "perplexity", named: false, ...more });
+  assert.match(px({ route: "site-signed-in", cited: false }).errors[0], /hides part of its source list/);
+  assert.match(px({ route: "site-signed-in", cited: false, sourcesRead: "visible" }).errors[0], /hides part/);
+  assert.deepStrictEqual([px({ route: "site-signed-in", cited: false, sourcesRead: "all" }).rows[0].cited, px({ route: "site-signed-in" }).rows[0].cited, px({ route: "site-signed-in", cited: true }).rows[0].cited], [false, null, true]);
+  const api = px({ route: "api", model: "sonar", cited: false }).rows[0];
+  assert.deepStrictEqual([api.cited, api.model, api.id], [false, "sonar", "2026-12-28_perplexity_a_api"], "the API's reply has the whole list");
+});
+
+await test("windows are days: 28 daily runs or 4 weekly ones, the gap against 7 days earlier, and the older runs read as they did", () => {
+  const ids = ["q1", "q2", "q3", "q4", "q5"], days = Array.from({ length: 40 }, (_, i) => core.addDays("2026-12-01", i));
+  // Yodeck in every answer for the first 12 days, then in none; PH named on q1 from day 33 on.
+  const rows = days.flatMap((d, n) => ids.map((q, i) => aiRow(d, q, n < 12 ? ["Yodeck"] : [], i === 0 && n >= 33)));
+  const t = core.targetToBeat("retail-digital-signage", rows);
+  assert.deepStrictEqual([t.runs.length, t.window, t.leader.n, t.ph], [28, { days: 28, from: "2026-12-13", to: "2027-01-09" }, 0, { n: 7, of: 140, share: 5 }]);
+  assert.strictEqual(t.previousGap, 25, "28 days to 2 Jan: Yodeck in 7 of them");
+  assert.deepStrictEqual(added(core.trackedVendors("retail-digital-signage", rows)), [], "four daily runs would have dropped it after four days");
+  assert.deepStrictEqual(added(core.trackedVendors("retail-digital-signage", rows, "2027-01-05")), ["Yodeck"], "12 Dec is still inside the 28 days to 8 Jan");
+  // A run a week: the last four, as before.
+  const weekly = ["2026-12-01", "2026-12-08", "2026-12-15", "2026-12-22", "2026-12-29"].flatMap((d) => runOf(d, [["Yodeck"], [], [], [], []]));
+  assert.deepStrictEqual(core.targetToBeat("retail-digital-signage", weekly).runs, ["2026-12-08", "2026-12-15", "2026-12-22", "2026-12-29"]);
+});
+
+await test("the daily trend: a point a day with the 7-day average beside it, the weekly trend unchanged; the summary lists 35 days of runs", async () => {
+  const rows = Array.from({ length: 50 }, (_, i) => ["a", "b"].map((q) => rmRow(core.addDays("2026-12-01", i), "google-ai-overview", q, { named: q === "a" && i % 2 === 0 }))).flat();
+  const s = core.industrySummary("retail-media", [rmQ("a"), rmQ("b")], rows);
+  assert.strictEqual(s.daily.length, 50);
+  assert.deepStrictEqual([s.daily[0].named, s.daily[1].named, s.daily[1].average.named, s.daily[7].average.named], [50, 0, 25, 21.4]);
+  assert.strictEqual(s.trend.length, 8, "one point a week, as it was");
+  const [g] = core.visibilitySummary([rmQ("a"), rmQ("b")], rows, "retail-media");
+  assert.deepStrictEqual([g.daily.length, g.headToHead.history.length, g.engines[0].daily.length, g.engines[0].vendorRuns.length, g.trend.length], [35, 35, 35, 35, 8]);
+});
+
+await test("a year of daily checks is worked out in a moment", () => {
+  const qs = Array.from({ length: 22 }, (_, i) => rmQ(`q${i}`)), names = ["Broadsign", "Kevel", "Topsort", "Koddi", "Criteo", "Mirakl Ads", "Yodeck", "Zed"];
+  const rows = Array.from({ length: 365 }, (_, d) => qs.map((q, i) => rmRow(core.addDays("2026-01-01", d), "google-ai-overview", q.id, { otherVendors: names.filter((_, k) => (d + i + k) % 3 === 0) }))).flat();
+  const at = Date.now();
+  const s = core.industrySummary("retail-media", qs, rows);
+  assert.strictEqual(s.runs.length, 365);
+  assert.ok(Date.now() - at < 5000, `${Date.now() - at} ms`);
+});
+
+await test("set_visibility_check_schedule: every day overnight, a daytime refused, back to weeks; the fixes keep a weekday of their own", async () => {
+  stubDb = everyStep();
+  const admin1 = { email: "admin@ph.example", role: "admin", scopes: ["board.read", "board.write"] };
+  const set = async (a) => tools.set_visibility_check_schedule.run(a, admin1);
+  const daily = body(await set({ cadence: "daily" }));
+  assert.deepStrictEqual([daily.cadence, daily.time, daily.weekday, daily.everyWeeks, daily.runs, daily.timeZone], ["daily", "00:30", null, null, "Every day, 12:30 am, Sydney time", "Australia/Sydney"]);
+  assert.deepStrictEqual(stubDb.state.scheduleSeries["weekly-visibility"].frequency, { every: 1, weekday: "monday", time: "00:30", unit: "day" });
+  assert.strictEqual(daily.answerEngineFixes.runs, "Mondays, 9:00 am, Sydney time", "the fixes stay weekly");
+  assert.strictEqual(body(await set({ time: "03:15" })).runs, "Every day, 3:15 am, Sydney time");
+  for (const bad of [{ time: "09:00" }, { cadence: "daily", weekday: "monday" }, { cadence: "daily", everyWeeks: 1 }, { cadence: "hourly" }, { fixesWeekday: "someday" }]) assert.ok((await set(bad)).isError, JSON.stringify(bad));
+  assert.match((await set({ time: "09:00" })).content[0].text, /runs overnight: pick a time from 12:00 am to 4:59 am, Sydney time\. Nothing was changed/);
+  const weekly = body(await set({ cadence: "weekly" }));
+  assert.deepStrictEqual([weekly.cadence, weekly.weekday, weekly.time, weekly.everyWeeks], ["weekly", "monday", "06:40", 1]);
+  await set({ cadence: "daily" });
+  assert.strictEqual(body(await set({ everyWeeks: 2, weekday: "friday", time: "08:00" })).runs, "Every 2 weeks on Friday, 8:00 am, Sydney time", "naming weeks goes back to weeks");
+});
+
 console.log(`visibility: ${n} passed`);

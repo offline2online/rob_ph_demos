@@ -1,4 +1,4 @@
-// promo=local-promo on the real screen page: the location's highest-priority active local promo plays, changes reach a
+// promo=local-promo on the real screen page: the location's active local promo plays, changes reach a
 // running screen, the branded Fallback plays when none is active, and it plays with no network (js/player.js,
 // js/render.js localPromoPlay). The config is made by the real config API, and every answer comes 150 ms late.
 //   npm run test:ui
@@ -33,8 +33,8 @@ before(async () => {
 });
 after(async () => { await browser.close(); server.close(); });
 
-/** A location with promos A, B, C… (all active unless told otherwise), and a screen of it. */
-async function location({ names = 'ABC', active = names, serviceWorker = false } = {}) {
+/** A location with promos A, B, C…, `active` switched on (A unless told otherwise), and a screen of it. */
+async function location({ names = 'ABC', active = names.slice(0, 1), serviceWorker = false } = {}) {
   const blobs = createMemoryBlobs({ baseUrl: 'https://media.example/' });
   const api = createConfigApi({ store: createMemoryStore(), blobs, auth: createStaticAuth({ hq: { uid: 'hq', admin: true } }) });
   const call = async (method, url, body) => {
@@ -46,13 +46,13 @@ async function location({ names = 'ABC', active = names, serviceWorker = false }
   const ph = await call('POST', '/api/admin/pharmacies', { storeCode: 'VIC-MP-001', name: 'Beaumaris', colours: { primary: '#0a7d5a', accent: '#f2a900' } });
   await call('POST', '/api/admin/promotions', { name: 'Morning', promoId: 'morning', templateId: 'builtin-promotion-scenes' });
   const root = `/api/admin/pharmacies/${ph.id}`, ids = {};
-  const image = () => call('POST', `${root}/template-images`, png(9, 16));
+  const image = (w = 9, h = 16) => call('POST', `${root}/template-images`, png(w, h));
   const design = async (text) => ({ layout: 'image-headline', images: { portrait: { imageId: (await image()).imageId } }, text: { headline: { text }, offer: { text: 'Today' } } });
   const L = {
-    ids, design, net: { down: false }, errors: [], configReads: 0,
+    ids, design, image, net: { down: false }, errors: [], configReads: 0,
     add: async (name) => { ids[name] = (await call('POST', `${root}/templates`, { name, design: await design(`Promo ${name}`) })).id; },
+    make: async (name, d) => { ids[name] = (await call('POST', `${root}/templates`, { name, design: d })).id; },
     state: (name, on) => call('PUT', `${root}/templates/${ids[name]}/state`, { active: on }),
-    order: (list) => call('PUT', `${root}/template-order`, { order: [...list].map((n) => ids[n]) }),
     save: (name, d) => call('PATCH', `${root}/templates/${ids[name]}`, { design: d }),
     remove: (name) => call('DELETE', `${root}/templates/${ids[name]}`),
   };
@@ -107,7 +107,7 @@ async function location({ names = 'ABC', active = names, serviceWorker = false }
   return L;
 }
 
-test('all active: priority 1 plays every time the page loads or is shown again; it never takes turns', async () => {
+test('the active one plays every time the page loads or is shown again; it never takes turns', async () => {
   const s = await location();
   for (let i = 0; i < 3; i++) assert.equal(await s.load(), s.ids.A);
   assert.match(await s.page.textContent('#screen'), /Promo A/);
@@ -118,14 +118,14 @@ test('all active: priority 1 plays every time the page loads or is shown again; 
   await s.close();
 });
 
-test('switched, reordered, added, edited and deleted while the screen runs: it follows by itself; with none, the Fallback', async () => {
+test('switched, edited and deleted while the screen runs: it follows by itself; with none, the Fallback', async () => {
   const s = await location();
   await s.load();
-  await s.state('A', false); await s.until('B');
-  await s.state('B', false); await s.until('C');
+  await s.state('B', true); await s.until('B');
+  await s.state('C', true); await s.until('C');
   await s.state('C', false); await s.until('fallback');
   assert.match(await s.page.textContent('#screen'), /Thank you/);
-  await s.order('CAB'); await s.state('A', true); await s.until('A');
+  await s.state('A', true); await s.until('A');
   await s.state('C', true); await s.until('C');
   const edited = await s.design('Edited copy');
   await s.save('C', edited);
@@ -139,7 +139,7 @@ test('switched, reordered, added, edited and deleted while the screen runs: it f
   await s.read();
   await s.page.waitForFunction(() => /New words/.test(document.querySelector('#screen').textContent), null, { timeout: 20000 });
   assert.equal(await s.page.evaluate(() => document.querySelector('#screen .ow-fit') === window.before), true, 'the image stays while its words change');
-  await s.remove('C'); await s.until('A');
+  await s.remove('C'); await s.until('fallback');
   assert.deepEqual(await s.page.evaluate(() => window.gaps), [], 'every promo came on with its image in');
   await s.close();
 });
@@ -152,7 +152,7 @@ test('a change reaches the screen within 15 seconds: read every 10, and the CDN 
   // The read after the first has been set: from here only the clock moves it.
   await s.page.waitForFunction(() => window.pharmacyScreen.data.lastConfig);
   const reads = s.configReads;
-  await s.state('A', false);
+  await s.state('B', true);
   await s.page.clock.runFor(10000);
   await s.page.waitForFunction((id) => window.pharmacyScreen.localPromo === id, s.ids.B, { timeout: 20000 });
   assert.equal(s.configReads, reads + 1);
@@ -183,9 +183,82 @@ test('with no network it plays the same promo after a reload, image included, an
   s.net.down = true;
   assert.equal(await s.load('promo=local-promo&sw=1'), s.ids.A);
   await s.page.waitForFunction(() => { const im = document.querySelector('#screen .ow-fit'); return im && im.complete && im.naturalWidth > 0; });
-  await s.state('A', false);
+  await s.state('B', true);
   s.net.down = false;
   await s.until('B');
+  await s.close();
+});
+
+/** A free design with every kind of image, in the order image, heading, logo, offer. */
+async function freeDesign(s) {
+  const [back, front, logo] = [await s.image(9, 16), await s.image(8, 6), await s.image(20, 5)];
+  return {
+    layout: 'free', background: { type: 'colour', colours: ['#0a7d5a', '#0f1050'], movement: 'drift' },
+    lines: [{ id: 'h', kind: 'heading', text: 'Winter vaccinations', animation: 'slide' }, { id: 'o', kind: 'offer', text: 'Save 20%', highlight: '#f2a900', animation: 'typewriter' }],
+    logo: { zone: 'middle', image: { imageId: logo.imageId } }, image: { imageId: front.imageId, zone: 'middle' }, order: ['image', 'h', 'logo', 'o'], back,
+  };
+}
+
+test('a free design saved through the API plays in its order, both ways up, for 8 seconds, and follows its edits', async () => {
+  const s = await location({ names: 'A' });
+  const { back, ...design } = await freeDesign(s);
+  await s.make('F', design);
+  await s.state('F', true);
+  for (const o of ['portrait', 'landscape']) {
+    assert.equal(await s.load(`promo=local-promo&orientation=${o}`), s.ids.F);
+    await s.page.evaluate(() => window.pharmacyScreen.settled());
+    const boxes = await s.page.evaluate(() => [...document.querySelectorAll('#screen [data-el]')].map((x) => [x.dataset.el, x.offsetTop, x.offsetTop + x.offsetHeight]).sort((a, b) => a[1] - b[1]));
+    assert.deepEqual(boxes.map((b) => b[0]), ['image', 'h', 'logo', 'o'], o);
+    boxes.reduce((a, b) => { assert.ok(b[1] >= a[2], `${o}: ${b[0]} is below ${a[0]}`); return b; });
+    assert.deepEqual(await s.page.evaluate(() => [window.pharmacyScreen.audit(), window.pharmacyScreen.info.scenes]), [[], ['Template']]);
+  }
+  // Edited while it plays: every image of the new design is in before it is drawn.
+  await s.page.evaluate(() => {
+    window.bare = [];
+    new MutationObserver(() => { for (const x of document.querySelectorAll('#screen .fr img')) if (!(x.complete && x.naturalWidth > 0)) window.bare.push(x.src); }).observe(document.getElementById('screen'), { childList: true, subtree: true });
+  });
+  await s.save('F', { ...design, background: { type: 'image', image: { imageId: back.imageId } }, lines: [{ ...design.lines[0], text: 'Edited' }], order: undefined });
+  await s.read();
+  await s.page.waitForFunction(() => /Edited/.test(document.querySelector('#screen').textContent));
+  assert.deepEqual(await s.page.evaluate(() => [window.bare, document.querySelectorAll('#screen .fr img').length]), [[], 3]);
+  await s.close();
+});
+
+test('played again, a free design starts its entrance over on the same images', async () => {
+  const s = await location({ names: 'A' });
+  const { back: _back, ...design } = await freeDesign(s);
+  await s.make('F', design);
+  await s.state('F', true);
+  await s.load();
+  await s.page.evaluate(() => window.pharmacyScreen.settled());
+  const again = await s.page.evaluate(() => {
+    const el = document.getElementById('screen'), entrance = () => el.getAnimations({ subtree: true }).filter((a) => a.effect.getComputedTiming().iterations === 1), images = [...el.querySelectorAll('.fr img')];
+    entrance().forEach((a) => a.finish());
+    const done = entrance().length;
+    document.dispatchEvent(new Event('visibilitychange'));
+    return [done, entrance().length > 4, [...el.querySelectorAll('.fr img')].every((x, i) => x === images[i])];
+  });
+  assert.deepEqual(again, [0, true, true]);
+  await s.close();
+});
+
+test('with no network a free design keeps playing after a reload, all its images included', async () => {
+  const s = await location({ names: 'A', serviceWorker: true });
+  const { back, ...design } = await freeDesign(s);
+  await s.make('F', { ...design, background: { type: 'image', image: { imageId: back.imageId } } });
+  await s.state('F', true);
+  await s.load('promo=local-promo&sw=1');
+  await s.page.evaluate(() => navigator.serviceWorker.ready);
+  await s.page.waitForFunction(() => navigator.serviceWorker.controller);
+  await s.load('promo=local-promo&sw=1');
+  assert.equal(await s.page.evaluate(async () => {
+    const all = [...document.querySelectorAll('#screen .fr img')].map((x) => x.src);
+    for (let i = 0; i < 200; i++) { if (all.length === 3 && (await Promise.all(all.map((u) => caches.match(u)))).every(Boolean)) return true; await new Promise((r) => setTimeout(r, 50)); }
+    return false;
+  }), true, 'the images are kept on the device');
+  s.net.down = true;
+  assert.equal(await s.load('promo=local-promo&sw=1'), s.ids.F);
+  await s.page.waitForFunction(() => { const all = [...document.querySelectorAll('#screen .fr img')]; return all.length === 3 && all.every((x) => x.complete && x.naturalWidth > 0); });
   await s.close();
 });
 

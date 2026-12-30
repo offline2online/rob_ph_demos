@@ -17,8 +17,8 @@
 //     [text](https://...)), ownerPath (the personalisationhub.com path, e.g. "/personalisation/"),
 //     ownerPageId (the WordPress page id, or null), order (1.. on that page), status (proposed,
 //     approved, published, retired), source {kind: "visibility" (ref: a visibility question id),
-//     "search-query" (ref: the search as typed in the Monday rankings check) or "existing-page"
-//     (ref: the page it was imported from)}, slugs (the industry or topic slugs it serves),
+//     "search-query" (ref: the search as typed in the Monday rankings check), "existing-page"
+//     (ref: the page it was imported from) or "release" (ref: the release id, release-help.js)}, slugs (the industry or topic slugs it serves),
 //     parentId (the owner question it narrows, for a variant; else null), section ("faq" or
 //     "key-facts" for what the import read; else ""), flag ({nearDuplicates: [{id, similarity, contained?}]}
 //     when the last write found one, else null), createdAt, updatedAt, createdByEmail,
@@ -50,8 +50,8 @@ const { VENDORS, VIS_INDUSTRY_NAMES, isIndustrySlug } = require("./visibility-co
 
 const STATUSES = ["proposed", "approved", "published", "retired"];
 const STATUS_LABELS = { proposed: "Proposed", approved: "Approved", published: "Published", retired: "Retired" };
-const SOURCE_KINDS = ["visibility", "search-query", "existing-page"];
-const SOURCE_LABELS = { visibility: "Visibility question", "search-query": "Search query", "existing-page": "Existing page" };
+const SOURCE_KINDS = ["visibility", "search-query", "existing-page", "release"];
+const SOURCE_LABELS = { visibility: "Visibility question", "search-query": "Search query", "existing-page": "Existing page", release: "Release" };
 const SECTIONS = ["faq", "key-facts", ""];
 const NEAR_DUPLICATE_THRESHOLD = 0.6;
 const MIN_TOKENS = 3;
@@ -200,6 +200,48 @@ function competitorsIn(text) {
   let t = plainWords(text);
   for (const n of NOT_COMPETITORS) t = t.split(` ${n} `).join(" ");
   return Object.values(VENDORS).filter((v) => v.aliases.some((a) => t.includes(plainWords(a)))).map((v) => v.name);
+}
+
+// ── A competitor's question sits on its own comparison page (ticket q7L6Cy5Gm5tngSw6Ri1B, 29 Dec 2026) ──
+// Rob: a question that names a competitor belongs on that competitor's own page, never on a feature or
+// industry page. The competitors with a comparison page: {name, page, aliases}. A new comparison page is
+// a line here. Criteo has a page but is not here: it may be a partner (visibility-core.js, ALSO_NAMED).
+// integration: published pages name it as a system Personalisation Hub connects to, so an answer may name
+// it anywhere; a question that names it still belongs on its page.
+const rival = (key, page) => ({ name: VENDORS[key].name, page, aliases: VENDORS[key].aliases });
+const RIVAL_PAGES = [
+  rival("broadsign", "/broadsign-alternative/"), rival("onq", "/onq-digital-alternative/"),
+  rival("fusion", "/fusion-signage-alternative/"), rival("engagis", "/engagis-alternative/"),
+  rival("dynamicyield", "/dynamic-yield-alternatives/"), rival("emarsys", "/emarsys-alternatives/"),
+  rival("moengage", "/moengage-alternatives/"), { ...rival("salesforce", "/salesforce-marketing-cloud-alternatives/"), integration: true },
+  { name: "OptiSigns", page: "/optisigns-alternatives/", aliases: ["OptiSigns", "Opti Signs"] },
+  { name: "Yodeck", page: "/yodeck-alternatives/", aliases: ["Yodeck"] },
+  { name: "ScreenCloud", page: "/screencloud-alternatives/", aliases: ["ScreenCloud", "Screen Cloud"] },
+  { name: "Bloomreach", page: "/bloomreach-alternatives/", aliases: ["Bloomreach"] },
+  { name: "Braze", page: "/braze-alternatives/", aliases: ["Braze"] },
+];
+// The pages that compare vendors: "<vendor>-alternative(s)", "<vendor>-vs-<vendor>" and the "best ..." guides.
+// Every other page, so a new feature or industry page too, may not own a question naming a competitor.
+const isComparisonPage = (path) => /^\/(?:[a-z0-9-]+-alternatives?|[a-z0-9-]+-vs-[a-z0-9-]+|best-[a-z0-9-]+)\/$/.test(str(path));
+function rivalsIn(text) {
+  let t = plainWords(text);
+  for (const n of NOT_COMPETITORS) t = t.split(` ${n} `).join(" ");
+  return RIVAL_PAGES.filter((v) => v.aliases.some((a) => t.includes(plainWords(a))));
+}
+// Where a question belongs when its own words name competitors: the one's page, "" when it names none or several.
+function rivalPageFor(question) {
+  const named = rivalsIn(question);
+  return named.length === 1 ? named[0].page : "";
+}
+// Why this page may not own the question, or "" when it may. No owner page yet is fine.
+function rivalPageProblem({ question, answer, ownerPath }) {
+  if (!ownerPath) return "";
+  const asked = rivalsIn(question), named = asked.length ? asked : rivalsIn(answer).filter((v) => !v.integration);
+  if (!named.length) return "";
+  const pages = named.map((v) => `${v.page} (${v.name})`).join(", ");
+  if (!isComparisonPage(ownerPath)) return `it names ${named.map((v) => v.name).join(", ")}, and a question that names a competitor belongs on that competitor's comparison page, never on ${ownerPath}: set ownerPath to ${pages}, or leave the name out.`;
+  if (asked.length === 1 && /-alternatives?\/$/.test(ownerPath) && ownerPath !== asked[0].page) return `it asks about ${asked[0].name}, so it belongs on ${pages}, not on ${ownerPath}.`;
+  return "";
 }
 
 // What a fact check is of: the question, answer, sources and whether it is a retirement or a move off
@@ -488,6 +530,8 @@ function publishBlockers(e, all) {
     return out;
   }
   if (!c.ownerPath) out.push("it has no owner page");
+  const rivalWhy = c.offPage ? "" : rivalPageProblem(c);
+  if (rivalWhy) out.push(rivalWhy.replace(/\.$/, ""));
   const twin = others.find((o) => isLive(o) && questionKey(o.question) === questionKey(c.question));
   if (twin && !(isLive(e) && questionKey(e.question) === questionKey(c.question))) out.push(`${twin.id} already asks the same question on ${pageLabel(twin.ownerPath) || "no page"}`);
   if (c.parentId) {
@@ -628,7 +672,7 @@ function entryFromInput(input, existing, all) {
   const base = existing || { question: "", answer: "", ownerPath: "", ownerPageId: null, order: null, status: "proposed", source: null, slugs: [], parentId: null, section: "", sources: [], industry: "" };
   const question = has("question") ? str(a.question).replace(/\s+/g, " ").trim() : base.question;
   const answer = has("answer") ? str(a.answer).replace(/\r\n?/g, "\n").trim() : base.answer;
-  const ownerPath = has("ownerPath") ? (a.ownerPath === null || a.ownerPath === "" ? "" : sitePath(a.ownerPath) || `!${str(a.ownerPath)}`) : base.ownerPath;
+  const ownerPath = has("ownerPath") ? (a.ownerPath === null || a.ownerPath === "" ? "" : sitePath(a.ownerPath) || `!${str(a.ownerPath)}`) : base.ownerPath || (existing ? "" : rivalPageFor(question));
   const ownerPageId = has("ownerPageId") ? a.ownerPageId : base.ownerPageId;
   const slugs = has("slugs") ? cleanSlugs(a.slugs) : base.slugs;
   const parentId = has("parentId") ? (a.parentId ? str(a.parentId) : null) : base.parentId;
@@ -662,7 +706,7 @@ function entryFromInput(input, existing, all) {
     const kind = str(s.kind);
     const ref = str(s.ref).trim();
     if (!SOURCE_KINDS.includes(kind)) errors.push(`source.kind is one of ${SOURCE_KINDS.join(", ")}.`);
-    else if (kind !== "existing-page" && !ref) errors.push(`source.ref is required for ${kind}: the ${kind === "visibility" ? "visibility question id" : "search query"}.`);
+    else if (kind !== "existing-page" && !ref) errors.push(`source.ref is required for ${kind}: the ${{ visibility: "visibility question id", release: "release id" }[kind] || "search query"}.`);
     else if (ref.length > SQ_LIMITS.ref) errors.push(`source.ref is longer than ${SQ_LIMITS.ref} characters.`);
     source = { kind, ref };
   } else if (has("source")) {
@@ -679,6 +723,12 @@ function entryFromInput(input, existing, all) {
     else if (STATUSES.indexOf(status) < STATUSES.indexOf(existing.status)) errors.push(`status moves forward only: ${existing.status} cannot go back to ${status}.`);
   }
   if (LIVE.includes(status) && !ownerPath) errors.push(`an ${status} question needs an owner page (ownerPath).`);
+
+  // A competitor's question sits on its comparison page: refused when this change makes it so or moves it on.
+  if (!existing || question !== existing.question || answer !== existing.answer || ownerPath !== existing.ownerPath || status !== existing.status) {
+    const why = ownerPath.startsWith("!") ? "" : rivalPageProblem({ question, answer, ownerPath });
+    if (why) errors.push(`Refused: ${why}`);
+  }
 
   // Order: on create, or on a move to another page, after the page's last question unless given.
   let order = has("order") ? a.order : existing && ownerPath !== existing.ownerPath ? null : base.order;
@@ -997,4 +1047,4 @@ function syncStateOf(e, record, synced) {
   return { state, reason: str(r.reason), syncedAt: r.syncedAt || null, cacheRefresh: r.cacheRefresh || null };
 }
 
-module.exports = { STATUSES, STATUS_LABELS, SOURCE_KINDS, SOURCE_LABELS, SECTIONS, NEAR_DUPLICATE_THRESHOLD, MIN_TOKENS, MIN_SHORT_TOKENS, MAX_EXTRA_WORDS, PRODUCT_NAME_WORDS, SQ_LIMITS, ALL_INDUSTRIES, isQuestionIndustry, questionIndustryLabel, SOURCE_TYPES, SOURCE_TYPE_LABELS, REVIEW_RESULTS, GATE_LABELS, MARK_LABELS, GATE_LIMITS, PAGE_FIELDS, STOP_WORDS, questionTokens, questionKey, similarity, nearDuplicate, competitorsIn, textHash, answerLinks, sitePath, linksTo, pageLabel, sourceText, helpLinks, cleanSources, defaultIndustry, storedVerdicts, verdictsElsewhere, normaliseEntry, candidateOf, isTakedown, takesOffPage, reviewOf, decisionOf, authorOf, countedSources, holdReasons, gateOf, marksOf, isWaiting, needsReview, CHECK_FILTERS, matchesCheck, approvalRefusal, reviewFromInput, publishBlockers, ownerQueue, HOLD_LABELS, reviewItem, reviewItemTitle, approvalFor, planUpsert, planPublish, sortEntries, filterEntries, nearDuplicatesOf, entryFromInput, duplicateReport, pagesOf, entryView, SYNC_STATES, SYNC_LABELS, SYNC_SITE, SYNC_USER, PUSHED_STATUSES, wpAnswerHtml, normaliseHtml, syncedPageIds, syncIntent, wpPayload, syncHash, compareRemote, duplicateRefusal, planSync, keeperOf, duplicatePostAction, newestFirst, sydneyTime, syncStateOf };
+module.exports = { STATUSES, STATUS_LABELS, SOURCE_KINDS, SOURCE_LABELS, SECTIONS, NEAR_DUPLICATE_THRESHOLD, MIN_TOKENS, MIN_SHORT_TOKENS, MAX_EXTRA_WORDS, PRODUCT_NAME_WORDS, SQ_LIMITS, ALL_INDUSTRIES, isQuestionIndustry, questionIndustryLabel, SOURCE_TYPES, SOURCE_TYPE_LABELS, REVIEW_RESULTS, GATE_LABELS, MARK_LABELS, GATE_LIMITS, PAGE_FIELDS, STOP_WORDS, questionTokens, questionKey, similarity, nearDuplicate, competitorsIn, RIVAL_PAGES, isComparisonPage, rivalsIn, rivalPageFor, rivalPageProblem, textHash, answerLinks, sitePath, linksTo, pageLabel, sourceText, helpLinks, cleanSources, defaultIndustry, storedVerdicts, verdictsElsewhere, normaliseEntry, candidateOf, isTakedown, takesOffPage, reviewOf, decisionOf, authorOf, countedSources, holdReasons, gateOf, marksOf, isWaiting, needsReview, CHECK_FILTERS, matchesCheck, approvalRefusal, reviewFromInput, publishBlockers, ownerQueue, HOLD_LABELS, reviewItem, reviewItemTitle, approvalFor, planUpsert, planPublish, sortEntries, filterEntries, nearDuplicatesOf, entryFromInput, duplicateReport, pagesOf, entryView, SYNC_STATES, SYNC_LABELS, SYNC_SITE, SYNC_USER, PUSHED_STATUSES, wpAnswerHtml, normaliseHtml, syncedPageIds, syncIntent, wpPayload, syncHash, compareRemote, duplicateRefusal, planSync, keeperOf, duplicatePostAction, newestFirst, sydneyTime, syncStateOf };

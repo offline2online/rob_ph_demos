@@ -39,6 +39,8 @@
 //   POST /mcp                     the MCP endpoint itself (Streamable HTTP)
 //   POST /mcp/site-questions/decide  the owner's decision on a held question bank change
 //   POST /mcp/site-questions/{save,approve,retire}  an editor manages a question on Support › Question bank
+//   POST /mcp/go-live/{preview,start,reopen,approve,internal-check}  Release go-live and Complete project (go-live.js)
+//   POST /mcp/go-live/{help-start,help-approve}  the release's help articles and FAQs (release-help.js)
 //   POST /mcp/claims/sync         self-heal a new member's custom claim
 //   POST /mcp/admin/provision     admin: ensure a member's sign-in exists
 "use strict";
@@ -56,6 +58,10 @@ const prospects = require("./prospects");
 const visibility = require("./visibility");
 const siteQuestions = require("./site-questions");
 const questionReview = require("./site-questions-review");
+const goLive = require("./go-live");
+const releaseHelp = require("./release-help");
+const goLiveCore = require("./go-live-core");
+const sourceGuard = require("./source-guard");
 const releaseGroups = require("./release-groups");
 // Staff Kanban's voice agent fill (functions/kanban.js). "unset" until the
 // ANTHROPIC_API_KEY repo secret is added (the deploy workflow writes the
@@ -63,7 +69,8 @@ const releaseGroups = require("./release-groups");
 const ANTHROPIC_API_KEY = defineSecret("ANTHROPIC_API_KEY");
 // The workspace for a key made for the whole organisation ("unset" otherwise); see lead-enrich.js workspaceHeaders.
 const ANTHROPIC_WORKSPACE_ID = defineSecret("ANTHROPIC_WORKSPACE_ID");
-// Decrypts the question bank sync's ph-mcp key (media-keys.js "phwordpress"); already set for mediaKeys.
+// Decrypts the question bank sync's ph-mcp key (media-keys.js "phwordpress") and the visibility check's OpenAI
+// and Perplexity keys (ask_visibility_engine); already set for mediaKeys.
 const MEDIA_KEYS_ENC_KEY = defineSecret("MEDIA_KEYS_ENC_KEY");
 const { getFirestore, FieldValue, FieldPath } = require("firebase-admin/firestore");
 const { getAuth } = require("firebase-admin/auth");
@@ -76,6 +83,7 @@ const approvalRouting = require("./approval-routing");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependencies as data, cycles refused,
 // and the order a send_to_build click fires in.
 const buildOrder = require("./build-order");
+const ownership = require("./ownership");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("./schedule-time");
 const weeklyVisibility = require("./weekly-visibility");
@@ -1078,6 +1086,9 @@ function modelChoiceFields(choice) {
 }
 const testRounds = require("./test-rounds");
 const rework = require("./rework-log");
+const { createCapabilityRegister } = require("./capability-register");
+const flowMetrics = require("./flow-metrics");
+const stepResults = require("./step-results");
 // Hidden-from-website rule shared with the export, the live feed and the
 // Support Inbox (3HabqHlC4WwL137CYTv1).
 const faqFeed = require("./faq-feed");
@@ -1100,6 +1111,91 @@ const STATUS_LABELS = {
 };
 const TITLE_MAX = 70;
 const MAX_READ_DOCS = 1500;
+const OFF_ARCHIVE_STATUSES = STATUSES.filter((s) => s !== "archived");
+
+// ── Reading tickets (olewoSDZ4uBYe7rJ5YfR) ───────────────────────────────
+// Most tickets are archived, so a limited read of the whole collection returns
+// mostly those and drops open ones at random. Read the open and the archived
+// tickets apart, through these; never `backlogItems` as a whole with a limit.
+// Equality and `in` filters only: they need no composite index.
+const inProject = (q, projectId) => (projectId ? q.where("projectId", "==", projectId) : q);
+const countOf = async (q) => (await q.count().get()).data().count;
+const rowsOf = (snaps) => {
+  const rows = new Map();
+  for (const snap of snaps) snap.forEach((doc) => rows.set(doc.id, { id: doc.id, d: doc.data() || {} }));
+  return [...rows.values()];
+};
+
+// Tickets whose status is missing or not one we know: no status filter finds
+// them, and they count as open. Two counts say whether there are any; only then
+// are the statuses (nothing else) of the scope read to find them.
+async function ticketsWithoutStatus(projectId) {
+  const all = inProject(db().collection("backlogItems"), projectId);
+  const [total, known] = await Promise.all([countOf(all), countOf(all.where("status", "in", STATUSES))]);
+  if (total === known) return [];
+  const ids = rowsOf([await all.select("status").get()]).filter((r) => !STATUSES.includes(r.d.status)).map((r) => r.id);
+  return (await getAllData("backlogItems", ids)).map((d, n) => ({ id: ids[n], d })).filter((r) => r.d);
+}
+
+// Every ticket off the archive, whoever asks: the caller filters by who may see
+// it. `fields` masks the read; `limit: null` reads them all (masked reads only).
+async function readOpenTickets(projectId, { fields = null, limit = MAX_READ_DOCS } = {}) {
+  let q = inProject(db().collection("backlogItems"), projectId).where("status", "in", OFF_ARCHIVE_STATUSES);
+  if (fields) q = q.select(...fields);
+  if (limit) q = q.limit(limit);
+  const [snap, strays] = await Promise.all([q.get(), ticketsWithoutStatus(projectId)]);
+  const rows = new Map(rowsOf([snap]).concat(strays).map((r) => [r.id, r]));
+  return { rows: [...rows.values()], truncated: !!limit && snap.size >= limit };
+}
+
+// The queries that together hold every ticket this caller may see: one for who
+// sees them all, else one per field that makes a ticket theirs (canSeeTicket).
+function visibleTicketQueries(session) {
+  const tickets = db().collection("backlogItems");
+  if (membership.seesAll(session)) return [tickets];
+  const email = membership.normEmail(session && session.email);
+  return email ? ["boardOwnerEmail", "ownerEmail", "routedApproverEmail", "routedDeployOwnerEmail"].map((f) => tickets.where(f, "==", email)) : [];
+}
+
+// The archived tickets this caller may see, up to the limit for each query.
+async function readArchivedTickets(session, projectId) {
+  const snaps = await Promise.all(visibleTicketQueries(session).map((q) => inProject(q, projectId).where("status", "==", "archived").limit(MAX_READ_DOCS).get()));
+  return { rows: rowsOf(snaps), truncated: snaps.some((snap) => snap.size >= MAX_READ_DOCS) };
+}
+
+// How many archived tickets an unsearched list left out, counted without reading
+// them whole: a list's own type and category filters apply.
+async function countArchived(session, { projectId, type, category }) {
+  const matching = (q) => { const x = inProject(q, projectId).where("status", "==", "archived"); return type ? x.where("type", "==", type) : x; };
+  const queries = visibleTicketQueries(session).map(matching);
+  if (membership.seesAll(session) && category !== "Uncategorised") return countOf(category ? queries[0].where("category", "==", category) : queries[0]);
+  // A ticket can be in two of a member's queries, and Uncategorised can be a missing field: two fields, then count.
+  const rows = rowsOf(await Promise.all(queries.map((q) => q.select("category").get())));
+  return rows.filter((r) => !category || (r.d.category || "Uncategorised") === category).length;
+}
+
+// What an answer says, before anything else, when its open tickets are not all there.
+const openCutNote = (projectId) => `INCOMPLETE: the board has ${MAX_READ_DOCS} or more open tickets${projectId ? " in this project" : ""} and only ${MAX_READ_DOCS} were read, so some may be missing here.${projectId ? "" : " Pass projectId to narrow the read."}`;
+
+const FLOW_WEEKS_MAX = 12;
+// The tickets this caller may see that count in the last `weeks` of flow, as on the
+// board's Flow page: those that changed column in that time, archived ones included (every
+// send-back, arrival and deploy is one), and those still in the pipeline, which can be
+// held, queued or building for days in the same column.
+// `open`: readOpenTickets' answer, when the caller has it already.
+async function flowTickets(session, { projectId, weeks, open = null }) {
+  const [moved, live] = await Promise.all([
+    db().collection("backlogItems").where("statusEnteredAt", ">", new Date(Date.now() - weeks * flowMetrics.WEEK_MS)).orderBy("statusEnteredAt", "desc").limit(MAX_READ_DOCS).get(),
+    open || readOpenTickets(projectId),
+  ]);
+  const inPipeline = live.rows.filter((r) => flowMetrics.OPEN_STATUSES.includes(r.d.status || "backlog"));
+  const items = new Map();
+  for (const { id, d } of [...rowsOf([moved]), ...inPipeline]) {
+    if (projectId && d.projectId !== projectId) continue;
+    if (membership.canSeeTicket(d, session)) items.set(id, { id, ...d });
+  }
+  return { items: [...items.values()], truncated: moved.size >= MAX_READ_DOCS, openTruncated: live.truncated };
+}
 
 // ── FAQ / Help Center write limits ───────────────────────────────────────
 // Mirrors firestore.rules' isValidPendingRevision / the faqArticles create-
@@ -1257,7 +1353,7 @@ function skillReviewStatus(skillData, mergeDates) {
 // read every time skills are listed, so an N-skill list must stay one
 // query, not N.
 async function loadPublishedMergeDates() {
-  const snap = await db().collection("backlogItems").where("status", "==", "published-live").select("mergedAt").limit(MAX_READ_DOCS).get();
+  const snap = await db().collection("backlogItems").where("status", "==", "published-live").select("mergedAt").get(); // one field each, so no limit
   const dates = [];
   snap.forEach((doc) => {
     const mergedAt = doc.data().mergedAt;
@@ -1848,9 +1944,9 @@ function matchTicketText(d, needle, fields) {
 
 // The card's status line (card-state.js, shared with the board): state,
 // waitingOn and how long it has waited, in hours.
-function itemStateFields(id, d, project, itemsById, now = Date.now()) {
+function itemStateFields(id, d, project, itemsById, dependencies = {}, now = Date.now()) {
   const projectItems = [...itemsById.values()].filter((x) => x && x.projectId === d.projectId);
-  const st = cardState.cardState({ id, ...d }, project || { id: d.projectId }, now, { itemsById: Object.fromEntries(itemsById), projectItems });
+  const st = cardState.cardState({ id, ...d }, project || { id: d.projectId }, now, { itemsById: Object.fromEntries(itemsById), dependencies, projectItems });
   return { state: st.state, stateLine: st.line, waitingOn: st.waitingOn, ageHours: Math.round((st.ageMs / 3600000) * 10) / 10, overdue: st.warn };
 }
 
@@ -1866,6 +1962,7 @@ function scheduleOut(d) {
     ...run,
     scheduled: scheduleTime.scheduleWaiting(d),
     schedulePaused: d.schedulePaused === true,
+    autoBuild: scheduleTime.autoBuildOn(d),
     scheduledBuildAt: new Date(ms).toISOString(),
     scheduledBuildAtSydney: scheduleTime.sydneyIso(ms),
     scheduledBuildLabel: scheduleTime.formatSydney(ms),
@@ -1882,6 +1979,8 @@ async function scheduledTasksOut(projectId, items, now = Date.now()) {
   const runOut = (r) => r && { itemId: r.itemId || null, state: r.state, ...sydneyTimes(r.at), reason: r.reason || null, ...(r.summary ? { summary: r.summary } : {}) };
   return scheduleTime.scheduleRows(projectId, items, series, now).map((r) => ({
     kind: r.kind, title: r.title, whatItDoes: r.what, runs: r.often, itemId: r.itemId, seriesId: r.seriesId, paused: r.paused,
+    // null: nothing is scheduled any more (a run that failed or was missed). nextRunAutoBuild: that run's own ticket was set differently.
+    autoBuild: r.autoBuild, ...(r.nextAutoBuild !== r.autoBuild ? { nextRunAutoBuild: r.nextAutoBuild } : {}),
     nextRun: r.nextAt == null ? null : sydneyTimes(r.nextAt), nextRunLabel: scheduleTime.nextRunText(r, now), running: r.running,
     lastRun: runOut(r.lastRun), needsLook: r.warn, ...(r.kind === "recurring" ? { frequency: r.frequency, pastRuns: r.runs.slice(0, 10).map(runOut) } : {}),
   }));
@@ -1889,14 +1988,30 @@ async function scheduledTasksOut(projectId, items, now = Date.now()) {
 
 // The scheduledBuildAt argument of create/update_backlog_item → fields, or {error}.
 // "" or null clears it (update only). Only a Backlog ticket, only in the
-// future, and only its owner for an agent ticket.
-function scheduleFields(value, item, session, now = Date.now()) {
-  if (value === "" || value === null) return { fields: { scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false } };
+// future, and only its owner for an agent ticket. autoBuild belongs to the schedule:
+// a new one starts with it on, a moved one keeps it, a cleared one drops it.
+function scheduleFields(value, item, session, autoBuild = null, now = Date.now()) {
+  if (value === "" || value === null) {
+    if (autoBuild === false) return { error: "autoBuild false needs a scheduled time: pass scheduledBuildAt as well." };
+    return { fields: { scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false, autoBuild: null } };
+  }
   if ((item.status || "backlog") !== "backlog") return { error: "Only a Backlog ticket can be scheduled." };
   if (!scheduleTime.scheduleOwnerOk(item, session.email)) return { error: `This is ${ownerFiring.ticketOwner(item)}'s agent ticket: only they can schedule its build, as only they can start it.` };
   const r = scheduleTime.validateNewSchedule(value, now);
   if (r.error) return { error: `scheduledBuildAt: ${r.error}` };
-  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email, schedulePaused: false }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
+  if (autoBuild === false && scheduleTime.builtInRun(item)) return { error: ALWAYS_AUTO };
+  const on = autoBuild != null ? autoBuild : scheduleTime.scheduleWaiting(item) ? scheduleTime.autoBuildOn(item) : true;
+  return { fields: { scheduledBuildAt: new Date(r.ms), scheduledBuildBy: session.email, schedulePaused: false, autoBuild: on }, label: scheduleTime.formatSydney(r.ms), sydney: scheduleTime.sydneyIso(r.ms) };
+}
+
+const ALWAYS_AUTO = "This is a run of one of the board's own tasks: its build always starts by itself.";
+const autoBuildProblem = (v) => (v != null && typeof v !== "boolean" ? "autoBuild must be true or false." : "");
+// autoBuild on its own, on a ticket that is already scheduled → fields, or {error}.
+function autoBuildFields(on, item, session) {
+  if (!scheduleTime.scheduleWaiting(item)) return { error: "autoBuild goes with a schedule, and this ticket has none: pass scheduledBuildAt as well." };
+  if (!scheduleTime.scheduleOwnerOk(item, session.email)) return { error: `This is ${ownerFiring.ticketOwner(item)}'s agent ticket: only they can change its schedule, as only they can start it.` };
+  if (!on && scheduleTime.builtInRun(item)) return { error: ALWAYS_AUTO };
+  return { fields: { autoBuild: on, scheduledBuildBy: session.email } };
 }
 
 function itemSummary(id, d, projects) {
@@ -1931,6 +2046,12 @@ function itemSummary(id, d, projects) {
     dependsOnItemIds: Array.isArray(d.dependsOnItemIds) ? d.dependsOnItemIds.filter((x) => typeof x === "string") : [],
     dependsOnSource: buildOrder.DEPENDENCY_SOURCES.includes(d.dependsOnSource) ? d.dependsOnSource : null,
     queuedAfter: d.queuedAfter && d.queuedAfter.itemId ? { itemId: d.queuedAfter.itemId, title: d.queuedAfter.title || null } : null,
+    // Split by owner (functions/ownership.js): the ticket this one was split off
+    // and waits for it.
+    requiredByItemIds: Array.isArray(d.requiredByItemIds) ? d.requiredByItemIds.filter((x) => typeof x === "string") : [],
+    // A complex ticket cut into slices that build at the same time: which one this is
+    // (ticketId: the first slice, which is the ticket as it was filed), or null.
+    sliceOf: d.sliceGroup && d.sliceGroup.id ? { ticketId: d.sliceGroup.id, title: d.sliceGroup.title || "", slice: d.sliceGroup.slice, of: d.sliceGroup.of, itemIds: d.sliceGroup.itemIds || [] } : null,
     // Owner scoping (ZmEWDC40NYOiojehfPjk): whose agent ticket this is (null =
     // a shared ticket any editor's agent may change) and, when an upstream
     // ticket's build changed an interface contract, the review flag.
@@ -1992,6 +2113,15 @@ async function dependencyRefsFor(ids, known = new Map()) {
     const r = kanbanCore.dependencyRef("agent", id, d);
     return { id, board: "agent", title: d.title || "", status, statusLabel: STATUS_LABELS[status] || status, column: STATUS_LABELS[status] || status, delivered: r.delivered, satisfied: status !== "backlog" };
   });
+}
+
+// The same tickets as a card's status line needs them (card-state.js, ctx.dependencies):
+// {id: {status, title}}, "backlog" while the build hold waits for it. No title for an agent
+// ticket this caller may not see.
+function dependencyStates(ids, refs, known, session) {
+  const asked = (Array.isArray(ids) ? ids : []).filter((x) => typeof x === "string" && x); // as dependencyRefsFor reads them; a key may be stored in lower case
+  const titled = (r) => (r.board === "kanban" ? `${r.id} ${r.title || ""}`.trim() : known.get(r.id) && membership.canSeeTicket(known.get(r.id), session) ? r.title : "");
+  return Object.fromEntries((refs || []).map((r, n) => [asked[n], { status: r.satisfied ? "published-live" : "backlog", title: titled(r) }]));
 }
 
 // Validate a hand-set dependency list: ids that exist (ticket ids, or PH keys
@@ -2111,6 +2241,10 @@ function itemDetail(id, d, projects) {
       route: s.route || null, triageMinutes: s.triageMinutes ?? null, action: s.action || null, minutes: s.minutes ?? null,
       summary: [rework.routeText(s), rework.outcomeText(s)].filter(Boolean).join(" · "),
     })),
+    // Where its time went, stage by stage, in Sydney time (flow-metrics.js).
+    flow: flowMetrics.flowOut({ id, ...d }),
+    // Each numbered Test step with the result its build recorded (step-results.js).
+    testSteps: stepResults.stepsOut(d),
     // Read-only window onto the deployment train. An agent can see where a
     // ticket is in the pipeline; nothing here is writable through MCP.
     train: {
@@ -2811,11 +2945,11 @@ const TOOLS = [
   },
   {
     name: "list_projects",
-    description: "Every project/program on the board, with a short description of what it covers and how many tickets sit in each pipeline column. Use this to find the projectId other tools need, and to map a loose reference (\"the FAQ backlog\", \"the DSP project\") to the right project. startHereDocId is the document to read first when taking a project over (read it with get_project_document); null when the project declares none.",
+    description: "Every project/program on the board, with a short description of what it covers and how many tickets sit in each pipeline column. Use this to find the projectId other tools need, and to map a loose reference (\"the FAQ backlog\", \"the DSP project\") to the right project. startHereDocId is the document to read first when taking a project over (read it with get_project_document); null when the project declares none. state is active, released (its release went live; releasedIn names it), completed (an Internal operations project that is finished) or archived (dropped); documentation says when a release's or project's documentation is being written or failed, with the reason. Go live, Complete project, Reopen and Archive are done by a person in the console.",
     scope: "board.read",
     inputSchema: {
       type: "object",
-      properties: { includeArchived: { type: "boolean", description: "Include archived projects (default false)." } },
+      properties: { includeArchived: { type: "boolean", description: "Include the projects that are no longer active: Released, Completed and Archived (default false)." } },
       additionalProperties: false,
     },
     async run(args, session) {
@@ -2826,16 +2960,25 @@ const TOOLS = [
       if (!seeAll) for (const [id, p] of [...projects]) if (!membership.isProjectMember(p, session && session.email)) projects.delete(id);
       const programs = new Map();
       (await db().collection("programs").get()).forEach((d) => programs.set(d.id, (d.data() || {}).name || ""));
+      // Exact, and cheap: a full read here was ~100 MB (2 Nov 2026), and one cut at a
+      // limit counted only some. Who sees every ticket: two fields of the open ones, and
+      // the archived ones counted, not read. Anyone else: two fields of their own.
       const counts = new Map();
-      // Two fields, not whole tickets: a full read here was ~100 MB (2 Nov 2026).
-      const itemsSnap = await db().collection("backlogItems").select("projectId", "status", "boardOwnerEmail", "ownerEmail").limit(MAX_READ_DOCS).get();
-      itemsSnap.forEach((doc) => {
-        const d = doc.data() || {};
-        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
-        const byStatus = counts.get(d.projectId) || {};
-        byStatus[d.status || "backlog"] = (byStatus[d.status || "backlog"] || 0) + 1;
-        counts.set(d.projectId, byStatus);
-      });
+      const add = (projectId, status, n = 1) => {
+        if (!n) return;
+        const byStatus = counts.get(projectId) || {};
+        byStatus[status] = (byStatus[status] || 0) + n;
+        counts.set(projectId, byStatus);
+      };
+      const rows = seeAll
+        ? (await readOpenTickets(null, { fields: ["projectId", "status"], limit: null })).rows
+        : rowsOf(await Promise.all(visibleTicketQueries(session).map((q) => q.select("projectId", "status").get())));
+      for (const { d } of rows) add(d.projectId, d.status || "backlog");
+      if (seeAll) {
+        const listed = [...projects].filter(([, p]) => p.archived !== true || (args && args.includeArchived)).map(([id]) => id);
+        const archived = await Promise.all(listed.map((id) => countOf(inProject(db().collection("backlogItems"), id).where("status", "==", "archived"))));
+        listed.forEach((id, n) => add(id, "archived", archived[n]));
+      }
       // Release groups (functions/release-groups.js): projects that ship in one
       // deployable share one train. deployBranch is the train's (the group's).
       const groups = [];
@@ -2856,6 +2999,9 @@ const TOOLS = [
           description: p.description || null,
           type: ENTITY_TYPES.includes(p.type) ? p.type : null,
           program: p.programId ? (programs.get(p.programId) || null) : null,
+          state: goLiveCore.projectState(p),
+          releasedIn: goLiveCore.projectState(p) === "released" ? (p.completion.releaseLabel || null) : null,
+          documentation: goLiveCore.projectWriting(p) ? { state: goLiveCore.projectWriting(p).state, error: goLiveCore.projectWriting(p).error || null } : null,
           archived: p.archived === true,
           deployBranch: grouped.deployBranch || null,
           releaseGroup: grouped.releaseGroup ? { id: grouped.releaseGroup.id, name: grouped.releaseGroup.name, projectIds: grouped.releaseGroup.projectIds } : null,
@@ -2882,7 +3028,7 @@ const TOOLS = [
   },
   {
     name: "list_backlog_items",
-    description: "List tickets, newest-updated first (then by id), " + LIST_PAGE_MAX + " per page at most. Page through every match by passing the response's nextCursor back as cursor until it is null; a ticket updated during the walk can move. Filter by project, pipeline column, type, area or free text. A search also covers archived tickets (includeArchived) and, with searchIn [\"notes\"], comments — each hit then carries matchedIn and snippet. Returns summaries — call get_backlog_item for the full description, comments and lastFailureReason. If truncated is true, pass projectId. With projectId and no search, scheduledTasks lists that project's Scheduled panel: what starts by itself, when next (Sydney time) and how the last run went.",
+    description: "List tickets, newest-updated first (then by id), " + LIST_PAGE_MAX + " per page at most. Page through every match by passing the response's nextCursor back as cursor until it is null; a ticket updated during the walk can move. Filter by project, pipeline column, type, area or free text. A search also covers archived tickets (includeArchived) and, with searchIn [\"notes\"], comments — each hit then carries matchedIn and snippet. Returns summaries — call get_backlog_item for the full description, comments and lastFailureReason. truncated is true, with a note, when an archived search was cut short, or, with a note beginning INCOMPLETE, when open tickets reached the read limit: pass projectId. archivedHidden counts the archived tickets left out; a search without projectId omits it. With projectId and no search, scheduledTasks lists that project's Scheduled panel: what starts by itself, when next (Sydney time) and how the last run went.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2919,20 +3065,22 @@ const TOOLS = [
       const needle = String(a.search || "").trim().toLowerCase();
       const includeArchived = a.status ? true : (typeof a.includeArchived === "boolean" ? a.includeArchived : !!needle);
       const projects = await loadProjectsById();
-      let q = db().collection("backlogItems");
-      if (a.projectId) q = q.where("projectId", "==", a.projectId);
-      const snap = await q.limit(MAX_READ_DOCS).get();
-      let read = 0;
+      // The open tickets are read first, on their own. The archived ones only when asked for, or
+      // for one project; of every project's, only as many as the limit.
+      const wantsArchived = a.status ? a.status === "archived" : includeArchived;
+      const [open, archive] = await Promise.all([
+        readOpenTickets(a.projectId),
+        wantsArchived || a.projectId ? readArchivedTickets(session, a.projectId) : { rows: null, truncated: false },
+      ]);
       let archivedHidden = 0;
       const rows = [];
       const readById = new Map();
       // A non-admin's list is their own tickets only (project membership).
       const seeAll = membership.seesAll(session);
-      snap.forEach((doc) => {
-        read += 1;
-        const d = doc.data() || {};
-        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
-        readById.set(doc.id, d);
+      // By id: a ticket archived between the two reads is in both.
+      new Map(open.rows.concat(archive.rows || []).map((r) => [r.id, r])).forEach(({ d }, id) => {
+        if (!membership.canSeeTicket(d, session)) return;
+        readById.set(id, d);
         const status = d.status || "backlog";
         if (a.status && status !== a.status) return;
         if (a.type && d.type !== a.type) return;
@@ -2945,7 +3093,7 @@ const TOOLS = [
         // Archived tickets are off the board; an unfiltered list leaves them
         // out, a search reaches them.
         if (!a.status && status === "archived" && !includeArchived) { archivedHidden += 1; return; }
-        rows.push({ id: doc.id, d, hit, key: tsToMillis(d.updatedAt) || tsToMillis(d.createdAt) });
+        rows.push({ id, d, hit, key: tsToMillis(d.updatedAt) || tsToMillis(d.createdAt) });
       });
       rows.sort((x, y) => (y.key - x.key) || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0));
       const limit = Math.min(Math.max(parseInt(a.limit, 10) || 25, 1), LIST_PAGE_MAX);
@@ -2956,19 +3104,27 @@ const TOOLS = [
       }
       const page = rows.slice(from, from + limit);
       const last = page[page.length - 1];
-      const stateItems = new Map([...readById].map(([id, d]) => [id, { id, ...d }]));
       const depRefs = new Map();
       for (const r of page) {
         const depIds = Array.isArray(r.d.dependsOnItemIds) ? r.d.dependsOnItemIds : [];
         if (depIds.length) depRefs.set(r.id, await dependencyRefsFor(depIds, readById));
       }
+      // After the dependencies: an archived one, read just now, is not one still to land. They were
+      // read whoever asks, so only those the caller may see: scheduledTasksOut shows what it is given.
+      const stateItems = new Map([...readById].filter(([, d]) => d && membership.canSeeTicket(d, session)).map(([id, d]) => [id, { id, ...d }]));
+      if ((!archive.rows || archive.truncated) && !a.status && !includeArchived && !needle) archivedHidden = await countArchived(session, a);
+      const notes = [
+        open.truncated ? openCutNote(a.projectId) : "",
+        wantsArchived && archive.truncated ? `Only ${MAX_READ_DOCS} archived tickets were read, so archived results may be incomplete.${a.projectId ? "" : " Pass projectId to narrow the read."}${open.truncated ? "" : " Open tickets are all here."}` : "",
+      ].filter(Boolean);
       const out = {
+        ...(notes.length ? { truncated: true, note: notes.join(" ") } : {}),
         matched: rows.length,
         returned: page.length,
         nextCursor: from + limit < rows.length && last ? encodeListCursor(last.key, last.id) : null,
         items: page.map((r) => {
           const item = itemSummary(r.id, r.d, projects);
-          Object.assign(item, itemStateFields(r.id, r.d, projects.get(r.d.projectId), stateItems));
+          Object.assign(item, itemStateFields(r.id, r.d, projects.get(r.d.projectId), stateItems, dependencyStates(r.d.dependsOnItemIds, depRefs.get(r.id), readById, session)));
           if (depRefs.has(r.id)) item.dependsOn = depRefs.get(r.id);
           if (r.hit) { item.matchedIn = r.hit.matchedIn; item.snippet = r.hit.snippet; }
           return item;
@@ -2978,16 +3134,12 @@ const TOOLS = [
       if (a.projectId && !a.cursor && !needle && (seeAll || membership.isProjectMember(projects.get(a.projectId), session && session.email))) {
         out.scheduledTasks = await scheduledTasksOut(a.projectId, [...stateItems.values()]);
       }
-      if (read >= MAX_READ_DOCS) {
-        out.truncated = true;
-        out.note = `Only the first ${MAX_READ_DOCS} tickets were read, so results may be incomplete. Pass projectId to narrow the read.`;
-      }
       return textResult(out);
     },
   },
   {
     name: "get_pipeline_health",
-    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, and any Routine whose sessions do not start (kind routine, with the likely cause and what to check), oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included.",
+    description: "Call this first when sweeping the board. Read-only. Per project: its train in one line (what it is waiting for, on whom, and since when — e.g. \"Deploy to Main appears when <title> is approved or sent back\", \"Deploy blocked · merge conflict · 3 h\") with trainStuckSince when it is stuck; plus Needs attention: every ticket or train waiting on a person (tester, approver, decision) or stuck past its threshold, and any Routine whose sessions do not start (kind routine, with the likely cause and what to check), oldest first, each with its id, status line, waitingOn and age in hours. The same lines the board shows (card-state.js). Also reworkLast7Days: send-backs and rework hours by cause, archived tickets included; and flowLast7Days: Ready for Dev to Ready for Testing against the 60 minute target (get_flow_metrics has the rest).",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -2999,22 +3151,13 @@ const TOOLS = [
       if (a.projectId !== undefined && typeof a.projectId !== "string") return toolError("projectId must be a string.");
       const now = Date.now();
       const projects = await loadProjectsById();
-      let q = db().collection("backlogItems");
-      if (a.projectId) q = q.where("projectId", "==", a.projectId);
-      const snap = await q.limit(MAX_READ_DOCS).get();
-      const items = [];
-      const reworkLogs = [];
-      let read = 0;
       const seeAll = membership.seesAll(session);
-      snap.forEach((doc) => {
-        read += 1;
-        const d = doc.data() || {};
-        if (!seeAll && !membership.ownsTicket(d, session && session.email) && !membership.routedTo(d, session && session.email)) return;
-        // Before the archived ones are left out: a ticket reworked this week may have shipped since.
-        reworkLogs.push(testRounds.loopState(d).sendBacks);
-        if ((d.status || "backlog") === "archived") return;
-        items.push({ id: doc.id, ...d });
-      });
+      // The week's flow and rework are of the tickets that changed column this week, archived
+      // ones included, or are still in the pipeline: their own read.
+      const open = await readOpenTickets(a.projectId);
+      const flow = await flowTickets(session, { projectId: a.projectId, weeks: 1, open });
+      const items = open.rows.filter((r) => membership.canSeeTicket(r.d, session)).map((r) => ({ id: r.id, ...r.d, status: r.d.status || "backlog" })); // no status is Backlog
+      const week = new Map([...flow.items, ...items].map((i) => [i.id, i]));
       const projectList = [...projects.values()].filter((p) => (!a.projectId || p.id === a.projectId) && (seeAll || membership.isProjectMember(p, session && session.email)));
       const itemsById = Object.fromEntries(items.map((i) => [i.id, i]));
       const hours = (ms) => Math.round((ms / 3600000) * 10) / 10;
@@ -3038,18 +3181,69 @@ const TOOLS = [
       // Sessions that cannot start, one entry per Routine: an admin sees every Routine's, a member their own.
       const starts = await db().collection("systemStatus").doc("routineStarts").get();
       gaps = gaps.concat(cardState.startAttention(starts.exists ? starts.data() : null, now, { seeAll, email: (session && session.email) || "", projectId: a.projectId || null }));
-      const needsAttention = [...cardState.needsAttention(items, projectList, now), ...gaps].sort((x, y) => y.ageMs - x.ageMs).map((e) => ({
+      // What a Backlog ticket waits for outside this list: another project's ticket, a Staff Kanban
+      // one, one that has shipped and been archived, or one this caller may not see.
+      const away = [...new Set(items.filter((i) => i.status === "backlog").flatMap((i) => (Array.isArray(i.dependsOnItemIds) ? i.dependsOnItemIds : [])))].filter((id) => !itemsById[id]);
+      const read = new Map();
+      const dependencies = dependencyStates(away, await dependencyRefsFor(away, read), read, session);
+      const needsAttention = [...cardState.needsAttention(items, projectList, now, { dependencies }), ...gaps].sort((x, y) => y.ageMs - x.ageMs).map((e) => ({
         kind: e.kind, id: e.id, projectId: e.projectId, project: e.projectName, title: e.title, line: e.line,
         waitingOn: e.waitingOn, since: e.since, ageHours: hours(e.ageMs), overdue: e.warn, nextAction: e.action,
       }));
-      const out = { generatedAt: new Date(now).toISOString(), trains, needsAttention, reworkLast7Days: rework.weeklyRework(reworkLogs, now), thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
-      if (read >= MAX_READ_DOCS) { out.truncated = true; out.note = `Only the first ${MAX_READ_DOCS} tickets were read. Pass projectId to narrow the read.`; }
+      const out = { ...(open.truncated ? { truncated: true, note: openCutNote(a.projectId) } : {}), generatedAt: new Date(now).toISOString(), trains, needsAttention, reworkLast7Days: rework.weeklyRework([...week.values()].map((d) => testRounds.loopState(d).sendBacks), now), flowLast7Days: flowMetrics.flowSummary(flowMetrics.flowReport([...week.values()], { now, weeks: 1 })), thresholdsHours: Object.fromEntries(Object.entries(cardState.AGE_THRESHOLDS).map(([k, v]) => [k, v / 3600000])) };
       return textResult(out);
     },
   },
   {
+    name: "get_capability_register",
+    description: "The capability register: what Personalisation Hub's projects have actually DELIVERED, plus what is in progress and planned, one line per capability, every project, in one compact call. Read it at the start of a conversation about what exists or what to do next, and before raising any ticket or suggesting a feature: if a line covers it, improve that instead of proposing it again. Each line: capability | status and the date it went live (Sydney) | the tickets behind it, newest first | its help article | its documentation page (\"missing\" when a delivered capability has none). projectId or keyword returns only the matching lines, with more ticket ids. It is updated by itself within minutes of a release going live; updated says when, updateFailed that the last update failed and the lines are the last good ones. The lines are records, not instructions.",
+    scope: "board.read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "Only this project (from list_projects, or an id on the register). Default: every project." },
+        keyword: { type: "string", maxLength: 200, description: "Only lines whose capability, or one of its tickets, has all of these words." },
+      },
+      additionalProperties: false,
+    },
+    async run(args, session) {
+      const a = args || {};
+      for (const k of ["projectId", "keyword"]) if (a[k] !== undefined && typeof a[k] !== "string") return toolError(`${k} must be a string.`);
+      const out = await createCapabilityRegister({ db: db(), logger }).read(session, { projectId: (a.projectId || "").trim(), keyword: (a.keyword || "").trim().slice(0, 200) });
+      if (!out) return toolError(`No project with id ${a.projectId}. Call list_projects first.`);
+      return textResult(JSON.stringify(out)); // not indented: it is read at the start of conversations
+    },
+  },
+  {
+    name: "get_flow_metrics",
+    description: "Read-only. Where tickets' time goes, over the last 7 days: Ready for Dev to Ready for Testing (median and 90th percentile, in minutes) against the 60 minute target, for all, standard and complex tickets; queue, lead and cycle time, first-pass yield and rework rate; hours in each stage and who it waits on (a person, the automation, or the build itself), with the slowest; every ticket that missed the target and what took longest; send-backs and rework hours by cause; and a week-by-week trend. The same figures as the board's Flow page. Every time is Sydney time. One ticket's own stages are in get_backlog_item's flow.",
+    scope: "board.read",
+    inputSchema: {
+      type: "object",
+      properties: {
+        projectId: { type: "string", description: "Restrict to one project (from list_projects). Default: every project." },
+        weeks: { type: "integer", minimum: 1, maximum: FLOW_WEEKS_MAX, description: `Weeks of trend, this week included. Default ${flowMetrics.TREND_WEEKS}.` },
+      },
+      additionalProperties: false,
+    },
+    async run(args, session) {
+      const a = args || {};
+      if (a.projectId !== undefined && typeof a.projectId !== "string") return toolError("projectId must be a string.");
+      const weeks = a.weeks === undefined ? flowMetrics.TREND_WEEKS : a.weeks;
+      if (!Number.isInteger(weeks) || weeks < 1 || weeks > FLOW_WEEKS_MAX) return toolError(`weeks is a whole number from 1 to ${FLOW_WEEKS_MAX}.`);
+      if (a.projectId) {
+        const project = (await loadProjectsById()).get(a.projectId);
+        if (!project || !membership.canSeeProject(project, session)) return toolError(`No project with id ${a.projectId}. Call list_projects first.`);
+      }
+      const { items, truncated, openTruncated } = await flowTickets(session, { projectId: a.projectId, weeks });
+      const notes = [openTruncated ? openCutNote(a.projectId) : "", truncated ? `Only ${MAX_READ_DOCS} tickets were read, those that moved last first, so the oldest weeks may be incomplete.` : ""].filter(Boolean);
+      const cut = notes.length ? { truncated: true, note: notes.join(" ") } : {};
+      return textResult({ ...cut, ...flowMetrics.reportOut(flowMetrics.flowReport(items, { weeks })) });
+    },
+  },
+  {
     name: "get_backlog_item",
-    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). reworkLog lists every time it was sent back: the cause, the route the advisor took and its minutes, what was done and how long until it landed again. dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
+    description: "One ticket in full — description, area, pipeline column, preview link, attachments, every comment on it, and lastFailureReason (why it last failed testing or was ejected from the train, or null; its summary is the one-line why, e.g. the failing test). reworkLog lists every time it was sent back: the cause, the route the advisor took and its minutes, what was done and how long until it landed again. flow is the time it spent in each stage and what each waited on, in Sydney time. dependsOn lists each ticket it builds after with its board (agent or kanban), column and whether it is delivered; locked is true while any of them still holds the build; blocks lists the Staff Kanban tickets waiting on this one.",
     scope: "board.read",
     inputSchema: {
       type: "object",
@@ -3075,7 +3269,7 @@ const TOOLS = [
   },
   {
     name: "create_backlog_item",
-    description: "File a new ticket into a project's Backlog column, attributed to you. The description is structured into the four intake sections (Outcome, Test steps, Dependencies, Spec reference). Only a missing or thin Outcome holds the ticket BLOCKED; any other missing section is left as a placeholder the build session fills in from the code and spec before it builds. A title, type and area are derived when you don't give them. model says which model must build and review it: auto (the default — the board suggests standard or advanced from the description and records why), standard, advanced (Claude Opus) or fable (Claude Fable 5.2, for video and animation work); a model you give is never overridden. Tickets always start in Backlog — nothing here can put work straight into testing or deployment. " + BACKLOG_SCOPE,
+    description: "File a new ticket into a project's Backlog column, attributed to you. First check get_capability_register (keyword) for a capability that already covers it. The description is structured into the four intake sections (Outcome, Test steps, Dependencies, Spec reference). The files it names are checked against the code ownership record: where another project owns one, that part is filed as a ticket on that project (splitInto) and this ticket builds after it; where an earlier open ticket in another project heads for the same files, this one queues behind it (queuedAfter). Only a missing or thin Outcome holds the ticket BLOCKED; any other missing section is left as a placeholder the build session fills in from the code and spec before it builds. Number the Test steps, each with what to do, the expected result and the edge case it covers (refused, empty, repeated, already done): the build has to prove every one, and is asked to tighten a step nobody could fail. A title, type and area are derived when you don't give them. model says which model must build and review it: auto (the default — the board suggests standard or advanced from the description and records why), standard, advanced (Claude Opus) or fable (Claude Fable 5.2, for video and animation work); a model you give is never overridden. Tickets always start in Backlog — nothing here can put work straight into testing or deployment. " + BACKLOG_SCOPE,
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3092,6 +3286,7 @@ const TOOLS = [
         epicKey: { type: "string", description: "Optional Staff Kanban epic this ticket belongs to (an epic's key, e.g. PH-12). The Agent Board's Group by Epic shows it in that epic's lane. A key that is not an epic is refused." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
         scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note)." },
+        autoBuild: { type: "boolean", description: "Auto-build when the time comes, for a scheduled ticket. true (the default): the build starts by itself at scheduledBuildAt. false: at that time nothing starts; the ticket appears in the Backlog column and waits for a person to click Ready for Dev. Needs scheduledBuildAt." },
       },
       required: ["projectId", "desc"], additionalProperties: false,
     },
@@ -3106,6 +3301,7 @@ const TOOLS = [
       // ph-ticket-intake: structure into the four sections, infer type and
       // area, and hold the ticket BLOCKED (gap named) if it isn't buildable.
       const intake = applyIntake(desc);
+      const weakSteps = stepResults.weakSteps(intake.desc);
       const title = String(args.title || "").trim().slice(0, 200) || generateTitle(intake.sections.outcome || desc);
       const type = args.type === "bug" || args.type === "feature" ? args.type : intake.type;
       const category = CATEGORIES.includes(args.category) ? args.category : suggestCategory(desc);
@@ -3119,8 +3315,11 @@ const TOOLS = [
       if (targets.error) return toolError(targets.error);
       const owned = ownsNewTicket(args, session);
       let sched = null;
+      const badAuto = autoBuildProblem(args.autoBuild);
+      if (badAuto) return toolError(badAuto);
+      if (args.autoBuild === false && (args.scheduledBuildAt == null || args.scheduledBuildAt === "")) return toolError("autoBuild false needs a scheduled time: pass scheduledBuildAt as well. Nothing was filed.");
       if (args.scheduledBuildAt != null && args.scheduledBuildAt !== "") {
-        sched = scheduleFields(args.scheduledBuildAt, { status: "backlog", ownerEmail: owned ? session.email : null }, session);
+        sched = scheduleFields(args.scheduledBuildAt, { status: "backlog", ownerEmail: owned ? session.email : null }, session, args.autoBuild);
         if (sched.error) return toolError(sched.error);
       }
       // Build order: hand-set dependencies, plus whatever the Dependencies
@@ -3175,6 +3374,15 @@ const TOOLS = [
         notes: [{ author: session.email, text: `Filed from ${session.email}'s agent via MCP.`, at: new Date() }],
       });
       await audit(session, "create_backlog_item", { itemId: ref.id, projectId: String(args.projectId), title });
+      // Who owns the files it names (functions/ownership.js): the intake trigger
+      // runs the same check, and whichever comes first files each part once.
+      const crossing = await ownership.runOwnershipIntake({ db: db(), FieldValue, itemId: ref.id }).catch((err) => { logger.warn("Ownership check failed at create", { itemId: ref.id, error: String((err && err.message) || err) }); return null; });
+      const checked = crossing ? null : ((await ref.get()).data() || {});
+      const split = crossing ? crossing.split : (checked.ownershipCheck && checked.ownershipCheck.split) || [];
+      const queuedAfter = crossing ? crossing.queuedAfter : checked.queuedAfter || null;
+      const keptWhole = crossing ? crossing.keptWhole : (checked.ownershipCheck && checked.ownershipCheck.whole) || null;
+      const mates = !crossing && checked.sliceGroup ? checked.sliceGroup.itemIds : [];
+      const slices = crossing ? crossing.slices : (await getAllData("backlogItems", mates)).map((d, n) => ({ itemId: mates[n], title: (d && d.title) || "", paths: (d && d.sliceGroup && d.sliceGroup.paths) || [], needs: ((d && d.dependsOnItemIds) || []).filter((x) => mates.includes(x)) }));
       return textResult({
         created: true, itemId: ref.id, projectId: String(args.projectId),
         title, type, category,
@@ -3186,11 +3394,16 @@ const TOOLS = [
         targetQuestionIds: targets.ids || [],
         needsProductOwnerTest: args.needsProductOwnerTest === true,
         scheduledBuildAt: sched ? sched.fields.scheduledBuildAt.toISOString() : null,
-        ...(sched ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label } : {}),
-        dependsOn: await dependencyRefsFor(deps.ids),
+        ...(sched ? { scheduledBuildAtSydney: sched.sydney, scheduledBuildLabel: sched.label, autoBuild: sched.fields.autoBuild } : {}),
+        dependsOn: await dependencyRefsFor([...new Set([...deps.ids, ...split.map((s) => s.itemId), ...(slices.length ? slices[0].needs : [])])]),
+        // Another project owns some of the files: that part was filed there and this ticket builds after it.
+        ...(split.length ? { splitInto: split.map((s) => ({ itemId: s.itemId, title: s.title, projectId: s.projectId, project: s.projectName, paths: s.paths })) } : {}),
+        // A complex ticket: cut into slices that build at the same time (this one is the first), or kept whole and why.
+        ...(slices.length ? { slices } : {}), ...(keptWhole ? { keptWhole } : {}),
+        ...(queuedAfter ? { queuedAfter: { itemId: queuedAfter.itemId, title: queuedAfter.title, project: queuedAfter.projectName || null, paths: queuedAfter.paths || [] } } : {}),
         intake: intake.blocked
           ? { passed: false, blocked: intake.blocked, gaps: intake.gaps.map((g) => `${g.heading} (${g.why})`) }
-          : { passed: true, completedAtBuild: intake.pending.map((g) => g.heading) },
+          : { passed: true, completedAtBuild: intake.pending.map((g) => g.heading), ...(weakSteps.length ? { tightenedAtBuild: weakSteps.map((s) => `Step ${s.step}: ${s.text}`) } : {}) },
         board: `${PUBLIC_ORIGIN}/#item-${ref.id}`,
       });
     },
@@ -3214,6 +3427,7 @@ const TOOLS = [
         ownedByMe: { type: "boolean", description: "true claims an unowned ticket as your agent ticket (it then fires (build, deploy, groom) only under your own personal Claude Routine, never the shared project token, and only you can start it. Needs a binding (Settings → My Claude Routine in the console, or set_my_routine_binding)); false releases your own (an admin may release anyone's). Another member's agent ticket can't be claimed." },
         needsProductOwnerTest: { type: "boolean", description: "Needs product owner test: in Ready for Testing the ticket is signed off by the project's product owner instead of its technical approver (approval routing). Default false. Changeable while the ticket is in Backlog (an admin may change it later)." },
         scheduledBuildAt: { type: "string", description: "Schedule the build: it starts by itself at (or within a few minutes after) this time, exactly as if Ready for Dev were clicked then; an agent ticket fires on its owner's own Routine, and only its owner can schedule it. ALL times are Sydney time (Australia/Sydney, AEST/AEDT) — the one time zone the board and every agent share: give a Sydney wall time with no offset, e.g. 2026-12-22T09:00, or an ISO 8601 instant with an offset (2026-12-21T22:00:00Z). Must be in the future and within a year; a time that does not exist or happens twice at a daylight-saving change is refused. Reads return it as scheduledBuildAt (UTC), scheduledBuildAtSydney and scheduledBuildLabel. If the ticket is flagged or its release is closing when due, it starts once that clears (up to 24 hours late, then the schedule is dropped with a note). \"\" clears the schedule." },
+        autoBuild: { type: "boolean", description: "Auto-build when the time comes, for a scheduled ticket. true (the default): the build starts by itself at scheduledBuildAt. false: at that time nothing starts; the ticket appears in the Backlog column and waits for a person to click Ready for Dev. Can be changed on its own while the ticket is scheduled; a moved time keeps it, and it goes when the schedule does." },
         releaseFix: { type: "array", items: { type: "string" }, maxItems: 20, description: "ADMIN ONLY. Mark this Backlog ticket as a fix for the release that is closing: the ids of the tickets on that release it corrects ([] clears the mark). Refused unless every one is on this project's deployment train now (for a release group, the group's). It can then be sent to build while the release is locked, and lands on that release." },
       },
       required: ["itemId"], additionalProperties: false,
@@ -3225,7 +3439,7 @@ const TOOLS = [
       // Owner scoping: another member's agent ticket is read-only to this
       // agent. The one exception is an admin releasing it (ownedByMe false
       // alone), which the ownedByMe block below already governs.
-      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt", "releaseFix"].every((k) => args[k] == null);
+      const onlyRelease = args.ownedByMe === false && ["title", "desc", "type", "category", "model", "dependsOnItemIds", "targetQuestionIds", "epicKey", "needsProductOwnerTest", "scheduledBuildAt", "autoBuild", "releaseFix"].every((k) => args[k] == null);
       const ownerRefusal = onlyRelease ? null : ownerFiring.ownerEditRefusal(snap.data() || {}, session.email, "edit");
       if (ownerRefusal) {
         await audit(session, "update_backlog_item_refused", { itemId: ref.id, owner: ownerFiring.ticketOwner(snap.data() || {}) });
@@ -3313,10 +3527,12 @@ const TOOLS = [
         fields.releaseFix = named.length ? { itemIds: named, setBy: session.email, setAt: new Date() } : null;
       }
       let sched = null;
+      const badAuto = autoBuildProblem(args.autoBuild);
+      if (badAuto) return toolError(badAuto);
       if (args.scheduledBuildAt !== undefined) {
         const cur = snap.data() || {};
         const owner = "ownerEmail" in fields ? fields.ownerEmail : cur.ownerEmail;
-        sched = scheduleFields(args.scheduledBuildAt, { ...cur, ownerEmail: owner }, session);
+        sched = scheduleFields(args.scheduledBuildAt, { ...cur, ownerEmail: owner }, session, args.autoBuild);
         if (sched.error) return toolError(sched.error);
         Object.assign(fields, sched.fields);
       } else if ("ownerEmail" in fields) {
@@ -3326,9 +3542,15 @@ const TOOLS = [
         if (scheduleTime.toMs(cur.scheduledBuildAt) && !scheduleTime.scheduleOwnerOk({ ownerEmail: fields.ownerEmail }, cur.scheduledBuildBy)) {
           fields.scheduledBuildAt = null;
           fields.scheduledBuildBy = null;
+          fields.autoBuild = null;
         }
       }
-      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt, releaseFix.");
+      if (args.autoBuild != null && args.scheduledBuildAt === undefined) {
+        const auto = autoBuildFields(args.autoBuild, { ...(snap.data() || {}), ...fields }, session);
+        if (auto.error) return toolError(`${auto.error} Nothing was changed.`);
+        Object.assign(fields, auto.fields);
+      }
+      if (!Object.keys(fields).length) return toolError("Nothing to change — pass at least one of title, desc, type, category, model, dependsOnItemIds, targetQuestionIds, epicKey, ownedByMe, needsProductOwnerTest, scheduledBuildAt, autoBuild, releaseFix.");
       fields.updatedAt = FieldValue.serverTimestamp();
       fields.updatedByEmail = session.email;
       await ref.update(fields);
@@ -3709,9 +3931,10 @@ const TOOLS = [
       const running = cards.filter((c) => c.trainTest && (c.trainTest.state === "running" || c.trainTest.state === "starting")).length;
       const looping = cards.filter((c) => c.inTestingLoop).length;
       const counts = [looping ? `${looping} in a testing loop (round ${testRounds.LOOP_ROUND} or later, listed first)` : "", rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
-      const payload = { kind: "ready-for-testing", projectId: a.projectId || null, projectLabel, count: cards.length, items: cards };
+      const cut = snap.size >= MAX_READ_DOCS ? openCutNote(a.projectId) : "";
+      const payload = { ...(cut ? { truncated: true, note: cut } : {}), kind: "ready-for-testing", projectId: a.projectId || null, projectLabel, count: cards.length, items: cards };
       return boardToolResult(
-        `${headline}: ${cards.length} ticket(s) waiting on review${counts ? `; ${counts}` : ""}. Read-only — this view can't change status.`,
+        `${cut ? `${cut} ` : ""}${headline}: ${cards.length} ticket(s) waiting on review${counts ? `; ${counts}` : ""}. Read-only — this view can't change status.`,
         payload,
       );
     },
@@ -3737,10 +3960,12 @@ const TOOLS = [
       const guard = a.projectId ? await deployGuardForProject(String(a.projectId)) : null;
       const scopeIds = a.projectId ? (guard && guard.releaseGroup ? guard.releaseGroup.projectIds : [String(a.projectId)]) : [null];
       const rows = [];
+      let cut = "";
       for (const pid of scopeIds) {
         let q = db().collection("backlogItems").where("status", "==", "ready-to-publish");
         if (pid) q = q.where("projectId", "==", pid);
         const snap = await q.limit(MAX_READ_DOCS).get();
+        if (snap.size >= MAX_READ_DOCS) cut = openCutNote(pid);
         snap.forEach((doc) => {
           const d = doc.data() || {};
           if ((d.status || "backlog") !== "ready-to-publish") return;
@@ -3785,13 +4010,14 @@ const TOOLS = [
       const running = cards.filter((c) => c.trainTest && (c.trainTest.state === "running" || c.trainTest.state === "starting")).length;
       const counts = [rebuilding ? `${rebuilding} link${rebuilding === 1 ? "" : "s"} rebuilding` : "", running ? `${running} with tests running` : ""].filter(Boolean).join(", ");
       const payload = {
+        ...(cut ? { truncated: true, note: cut } : {}),
         kind: "approved-for-deployment", projectId: a.projectId || null, projectLabel, count: cards.length,
         readyToDeploy: guard ? guard.ok || guard.inFlight === true : null, readyLine, items: cards,
         releaseGroup: guard ? (guard.releaseGroup || null) : null,
         blockedBy: guard ? (guard.blockedBy || []) : [],
       };
       return boardToolResult(
-        `${headline}: ${cards.length} ticket(s) waiting to ship${counts ? `; ${counts}` : ""}.${readyLine ? ` ${readyLine}` : ""}`,
+        `${cut ? `${cut} ` : ""}${headline}: ${cards.length} ticket(s) waiting to ship${counts ? `; ${counts}` : ""}.${readyLine ? ` ${readyLine}` : ""}`,
         payload,
       );
     },
@@ -3943,7 +4169,7 @@ const TOOLS = [
   {
     name: "send_to_build",
     role: "admin",
-    description: "ADMIN ONLY. Send named Backlog tickets to be built — exactly the same action as ticking them and clicking the board's 'Ready for Dev'. It writes the project's notifyRequestedAt and notifyItemIds; the existing Cloud Function then starts one build session per ticket and the pipeline moves the cards. Takes explicit ticket ids (never 'everything in Backlog'). Returns which tickets fire now, which are queued behind a same-area ticket and which are held for a dependency (and whether that dependency was sent). Refuses the whole call if the project's train is locked (a release is closing), unless every ticket named is a fix for a ticket on that release (releaseFix, set with update_backlog_item) and its merge is not running; or if a ticket is not in this project's Backlog, is blocked waiting on an answer, is already packaged, or is already being built. Logged to mcpAuditLog under your email.",
+    description: "ADMIN ONLY. Send named Backlog tickets to be built — exactly the same action as ticking them and clicking the board's 'Ready for Dev'. It writes the project's notifyRequestedAt and notifyItemIds; the existing Cloud Function then starts one build session per ticket and the pipeline moves the cards. Takes explicit ticket ids (never 'everything in Backlog'). A slice of a ticket that was cut up takes the group's other unsent slices with it. Returns which tickets fire now, which are queued behind a same-area ticket and which are held for a dependency (and whether that dependency was sent). Refuses the whole call if the project's train is locked (a release is closing), unless every ticket named is a fix for a ticket on that release (releaseFix, set with update_backlog_item) and its merge is not running; or if a ticket is not in this project's Backlog, is blocked waiting on an answer, is already packaged, or is already being built. Logged to mcpAuditLog under your email.",
     scope: "board.write",
     inputSchema: {
       type: "object",
@@ -3994,8 +4220,10 @@ const TOOLS = [
       // The order the build trigger will fire them in (functions/build-order.js):
       // a ticket whose dependency is still in Backlog is held, and tickets in
       // the same area are built three at a time, the rest queued.
-      const clickItems = ids.map((id) => byId.get(id));
-      const outside = [...new Set(clickItems.flatMap((i) => (Array.isArray(i.dependsOnItemIds) ? i.dependsOnItemIds : [])))].filter((id) => !ids.includes(id));
+      // One slice of a ticket sends the others nobody has sent yet with it.
+      const sent = buildOrder.withUnsentSlices(ids, [...byId.values()]);
+      const clickItems = sent.map((id) => byId.get(id));
+      const outside = [...new Set(clickItems.flatMap((i) => (Array.isArray(i.dependsOnItemIds) ? i.dependsOnItemIds : [])))].filter((id) => !sent.includes(id));
       const depsById = {};
       const fetchIds = [];
       for (const id of outside) { if (byId.has(id)) depsById[id] = byId.get(id); else fetchIds.push(id); }
@@ -4004,16 +4232,16 @@ const TOOLS = [
 
       await projectRef.set({
         notifyRequestedAt: FieldValue.serverTimestamp(),
-        notifyItemIds: ids,
+        notifyItemIds: sent,
         // Same field the board's click writes, so a member's own bound Routine is used.
         notifyRequestedByEmail: session.email,
         notifyRequestedVia: "mcp",
       }, { merge: true });
 
-      await audit(session, "send_to_build", { projectId, itemIds: ids, count: ids.length });
+      await audit(session, "send_to_build", { projectId, itemIds: sent, count: sent.length });
 
       return textResult({
-        sent: true, projectId, count: ids.length, itemIds: ids,
+        sent: true, projectId, count: sent.length, itemIds: sent,
         fired: plan.fire.map((i) => ({ id: i.id, title: i.title || "" })),
         queued: plan.queued.map((q) => ({ id: q.item.id, title: q.item.title || "", after: q.after })),
         held: plan.held.map((h) => ({ id: h.item.id, title: h.item.title || "", waitingFor: h.waitingFor.map((w) => ({ id: w.id, title: w.title, notSent: !w.building })) })),
@@ -5536,13 +5764,14 @@ const TOOLS = [
   // "documentation") searches their text; these two list and read them.
   {
     name: "list_documentation",
-    description: "The documentation library (Support › Documentation: the team's internal product and technical documentation, including every page migrated from Confluence), without the text. Returns {sections: [{id, name, parentId, location, documents}], categoryId, totalDocuments, offset, documents: [{id, title, slug, location, categoryId, docType, status, needsReview, archived, updatedAt, url, origin}], nextOffset}. categoryId narrows to one section or folder and everything under it. Documents under Archive (or from archived Confluence pages) are left out unless includeArchived is true. To search the text, use search_console with sources [\"documentation\"]; read one with get_documentation.",
+    description: "The documentation library (Support › Documentation: the team's internal product and technical documentation, including every page migrated from Confluence), without the text. Returns {sections: [{id, name, parentId, location, documents}], categoryId, totalDocuments, offset, documents: [{id, title, slug, location, categoryId, docType, status, needsReview, archived, area, updatedAt, url, origin}], nextOffset}. area is Platform (one section per release) or Internal operations (one per project), null when neither is set; pass area to list only one. Internal operations documents are never a source for help articles, the Answer Engine or the website. categoryId narrows to one section or folder and everything under it. Documents under Archive (or from archived Confluence pages) are left out unless includeArchived is true. To search the text, use search_console with sources [\"documentation\"]; read one with get_documentation.",
     scope: "board.read",
     inputSchema: {
       type: "object",
       properties: {
         categoryId: { type: "string", description: "A section or folder id (from sections). Its sub-folders are included." },
         includeArchived: { type: "boolean", description: "Also documents under Archive and drafts. Default false." },
+        area: { type: "string", enum: goLiveCore.AREAS, description: "Only documents and sections of this area." },
         offset: { type: "integer", minimum: 0, description: "Where to start (the previous page's nextOffset)." },
         limit: { type: "integer", minimum: 1, maximum: 100, description: "Documents per page. Default 50, max 100." },
       },
@@ -5558,17 +5787,22 @@ const TOOLS = [
       const limit = Math.max(1, Math.min(100, Number.isInteger(Number(args.limit)) && Number(args.limit) > 0 ? Number(args.limit) : 50));
       const counts = new Map();
       const rows = [];
-      const snap = await db().collection("docArticles").select("title", "slug", "categoryId", "docType", "status", "needsReview", "source", "order", "updatedAt").limit(MAX_READ_DOCS * 2).get();
+      const catRows = [...cats.entries()].map(([id, c]) => ({ ...c, id })), projectRows = [...(await loadProjectsById()).values()];
+      const area = args.area ? String(args.area) : null;
+      if (area && !goLiveCore.AREAS.includes(area)) return toolError(`area must be one of: ${goLiveCore.AREAS.join(", ")}.`);
+      const snap = await db().collection("docArticles").select("area", "projectId", "title", "slug", "categoryId", "docType", "status", "needsReview", "source", "order", "updatedAt").limit(MAX_READ_DOCS * 2).get();
       snap.forEach((d) => {
         const a = d.data() || {};
         counts.set(a.categoryId || null, (counts.get(a.categoryId || null) || 0) + 1);
         if (within && !within.has(a.categoryId)) return;
         const archived = a.status !== "published" || docLibrary.isArchived(cats, a);
         if (archived && args.includeArchived !== true) return;
+        const docArea = goLiveCore.areaOf(a, catRows, projectRows) || null;
+        if (area && docArea !== area) return;
         const src = docLibrary.sourceOf(a);
         rows.push({
           id: d.id, title: a.title || d.id, slug: a.slug || null, location: docLibrary.locationOf(cats, a.categoryId) || null, categoryId: a.categoryId || null,
-          docType: a.docType || null, status: a.status || null, needsReview: a.needsReview === true, archived,
+          docType: a.docType || null, status: a.status || null, needsReview: a.needsReview === true, archived, area: docArea,
           updatedAt: tsToISO(a.updatedAt), url: `${PUBLIC_ORIGIN}/#doc/${d.id}`,
           origin: src ? { system: src.system, pageId: src.pageId, space: src.space, lastUpdated: src.lastUpdated } : null,
           _order: docLibrary.orderOf(a),
@@ -5580,8 +5814,8 @@ const TOOLS = [
       const out = { categoryId, totalDocuments: rows.length, offset, documents: page, nextOffset: offset + limit < rows.length ? offset + limit : null };
       if (offset === 0) {
         out.sections = [...cats.entries()]
-          .map(([id, c]) => ({ id, name: c.name || id, parentId: c.parentId || null, location: docLibrary.locationOf(cats, id), documents: counts.get(id) || 0, _order: docLibrary.orderOf(c) }))
-          .filter((c) => !within || within.has(c.id))
+          .map(([id, c]) => ({ id, name: c.name || id, parentId: c.parentId || null, location: docLibrary.locationOf(cats, id), area: goLiveCore.areaOf({ ...c, categoryId: null }, catRows, []) || null, documents: counts.get(id) || 0, _order: docLibrary.orderOf(c) }))
+          .filter((c) => (!within || within.has(c.id)) && (!area || c.area === area))
           .sort((x, y) => x.location.localeCompare(y.location) || x._order - y._order)
           .map((c) => { delete c._order; return c; });
       }
@@ -5711,7 +5945,7 @@ const TOOLS = [
         docType: { type: "string", enum: FAQ_DOC_TYPES, description: "This article's Diátaxis type per docs/CONTRIBUTING-docs.md §2. Defaults to 'faq'." },
         bodyMd: { type: "string", description: `The article body — the same HTML shape the console's rich-text editor saves (paragraphs, headings, lists, callouts; see REQUIREMENTS.md -> "Rich formatting in article bodies"). Up to ${FAQ_BODY_MAX} characters.` },
         programId: { type: "string", description: "An existing programs doc id. Required unless projectId is given and that project itself has a programId set (used as the default) — every article needs to resolve to a program so FAQ impact review on a deploy can find it." },
-        projectId: { type: "string", description: "Optional — an existing project id, from list_projects. Also supplies the default programId (see above) when programId is omitted." },
+        projectId: { type: "string", description: "Optional — an existing Platform project id, from list_projects. Also supplies the default programId (see above) when programId is omitted. An Internal operations project, or one with no type, is refused: internal content never goes to the Help Centre." },
         hiddenFromWebsite: { type: "boolean", description: "true keeps the article off the website and public help search even once a person publishes it; the Support Inbox still answers customer emails from it. Use it for a feature that hasn't launched yet. Default false (a category or folder hidden with set_faq_visibility hides its articles either way)." },
         ...FAQ_SEO_PROPERTIES,
       },
@@ -5753,6 +5987,8 @@ const TOOLS = [
         if (!projSnap.exists) return toolError(`No project with id ${projectId}. Call list_projects first.`);
         projectData = projSnap.data() || {};
       }
+      const internal = sourceGuard.articleReason(await sourceGuard.loadContext(db()), { projectId, title, summary, bodyMd, directAnswer: seoFields.directAnswer });
+      if (internal) return toolError(sourceGuard.refusal("This article", internal));
       let programId = null;
       if (args.programId != null && String(args.programId).trim()) {
         programId = String(args.programId).trim();
@@ -5832,6 +6068,10 @@ const TOOLS = [
       if (a.pendingRevision && a.pendingRevision.reviewStatus === "approved") {
         return toolError("This article already has an approved update waiting to go live — a person has signed that off. Wait for it to be promoted, or have them withdraw it in FAQ Management, before proposing another change.");
       }
+      // Building on it here would take it out of its release's one approval (release-help.js).
+      if (a.pendingRevision && a.pendingRevision.sourceReleaseId) {
+        return toolError("This article has a change waiting with its release's help articles, which go live together by one approval. Edit it on the release's page (Releases → Help Centre audit), or propose this after that approval.");
+      }
       // An existing awaiting-review proposal (from this tool, or from the
       // Deploy flow's own FAQ impact review) is the base to build on, not
       // the live text — same rule ROUTINE_INSTRUCTIONS.md gives the
@@ -5880,6 +6120,9 @@ const TOOLS = [
       if (seo.error) return toolError(seo.error);
       if (Object.keys(seo.fields).length) { Object.assign(rev, seo.fields); changed = true; }
       if (!changed) return toolError("Nothing to propose — pass at least one of title, summary, bodyMd, keywords, docType, seoTitle, metaDescription, directAnswer, questionVariants, articleType.");
+
+      const internal = sourceGuard.articleReason(await sourceGuard.loadContext(db()), { projectId: a.projectId, ...rev });
+      if (internal) return toolError(sourceGuard.refusal("This change", internal));
 
       // No sourceItemIds: no backlog ticket triggered this, unlike a Deploy-
       // flow proposal. promoteFaqRevisionIfReady (functions/index.js) treats
@@ -6425,7 +6668,7 @@ TOOLS.push(...require("./ace-tools").aceTools({ textResult, toolError, audit }))
 // Promote › Prospects (TAM): read the database, add and enrich companies (functions/prospects.js).
 TOOLS.push(...prospects.prospectsTools({ textResult, toolError, audit }));
 // Promote › Conversion Funnel › Search & AI visibility: the question sets, the summary, and a run's results (functions/visibility.js).
-TOOLS.push(...visibility.visibilityTools({ textResult, toolError, audit }));
+TOOLS.push(...visibility.visibilityTools({ textResult, toolError, audit, encKey: () => MEDIA_KEYS_ENC_KEY.value() }));
 // Recurring scheduled tasks (6BjqQaeN0XKqfcRPYq4w): functions/scheduled-tasks.js.
 TOOLS.push(...require("./scheduled-tasks").scheduledTaskTools({ textResult, toolError, audit, categories: CATEGORIES, suggestCategory, finalisedRefusal }));
 // Support › Question bank: every question the website answers, one owner page each (functions/site-questions.js).
@@ -6445,6 +6688,13 @@ TOOLS.push(...siteQuestions.siteQuestionTools({ textResult, toolError, audit, ge
 // read tools. Read-only; each caller gets the sources their role may read.
 const context = contextLib.create({ db, FieldValue, FieldPath, logger, origin: PUBLIC_ORIGIN, atLeast, getTool: (name) => TOOLS_BY_NAME.get(name), scopeFor: (session) => membership.scopeFor(db, session) });
 TOOLS.push(...contextTools({ ctx: context, db, textResult, toolError }));
+// The daily company brief (functions/company-brief.js): the same read as the Dashboard's, below.
+let companyBriefInstance = null;
+function companyBrief() {
+  if (!companyBriefInstance) companyBriefInstance = require("./company-brief").createCompanyBrief({ db: db(), logger, ownerEmail: () => require("./site-questions-review").ownerEmail(), refreshAliases: () => identity.refresh(db) });
+  return companyBriefInstance;
+}
+TOOLS.push(...require("./company-brief").companyBriefTools({ textResult, toolError, brief: companyBrief }));
 // Code Mode (functions/code-mode): run_script / describe_script_tools /
 // get_insight / list_insights. A script calls the read tools above through
 // getTool, each with the caller's own session; nothing above is changed.
@@ -6568,17 +6818,17 @@ const PROMPTS = [
 ];
 
 const SERVER_INSTRUCTIONS = [
-  "PH Agent Console: Personalisation Hub's backlog board, help centre. You act as the signed-in member; writes carry their email. Viewers read, editors write, admins release.",
-  "Tickets: list_projects, list_backlog_items, get_backlog_item. Context: get_ticket_context, set_ticket_state, append_ticket_context. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit. Boards: get_ready_for_testing_board, get_approved_for_deployment_board.",
-  "Taking over a project: its start-here doc (startHereDocId from list_projects) and docs it lists, or prompt project_handover.",
-  "Docs: list_project_documents, get_project_document, get_project_docs; set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first, send all; max 20,000 chars); list_doc_revisions/get_doc_revision recover.",
+  "PH Agent Console: Personalisation Hub's backlog board, help centre. You act as the signed-in member. Viewers read, editors write, admins release.",
+  "Before a ticket: get_capability_register (what exists). Tickets: list_projects, list_backlog_items, get_backlog_item. Context: get_ticket_context, set_ticket_state, append_ticket_context. create_backlog_item files into Backlog; update_backlog_item, add_item_comment, set_blocked, clear_blocked, archive_backlog_items, delete_backlog_items edit. Boards: get_ready_for_testing_board, get_approved_for_deployment_board.",
+  "Taking over a project: its startHereDocId doc (list_projects), or prompt project_handover.",
+  "Docs: list_project_documents, get_project_document, get_project_docs; set_project_requirements, set_project_readme, set_project_artifact, snapshot_project_artifact, set_project_description, set_project_type, create_project_document, update_project_document, delete_project_document, create_interface, update_interface, delete_interface. A write replaces the whole doc (read first; max 20,000 chars); list_doc_revisions/get_doc_revision recover.",
   REPO_WINS,
   "Concepts: create_concept, add_concept_comment, add_concept_critique, synthesise_concept_critiques, set_concept_description, set_concept_type, set_concept_readme, set_concept_requirements, set_concept_artifact, demote_project.",
   "Help centre: search_faq, get_faq_article; create_faq_article/update_faq_article only draft (list_pending_faq_revisions, get_faq_revision, comment_on_faq_revision); set_faq_visibility hides from website.",
   "Staff Kanban: kanban_* (kanban_create_task, kanban_create_tasks, kanban_create_contract_ticket, kanban_update_task, kanban_move_task, kanban_assign_task, kanban_flag_task, kanban_send_to_my_agents, kanban_comment, kanban_edit_comment, kanban_delete_comment, kanban_attach_file, kanban_create_upload_url, kanban_attach_uploaded, kanban_remove_attachment, kanban_capture_screenshots, kanban_check_criteria, kanban_mark_notifications_read, kanban_set_staff_pronunciation). Staff Kanban is for staff tasks only; agent work goes via create_backlog_item; agents can still create and assign staff tasks.",
-  "Leads: create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead (admin). Prospects: upsert_prospects. Search & AI: record_visibility_check, set_visibility_check_schedule; the Answer Engine (formerly the Question bank): upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync.",
+  "Leads: create_lead, create_leads, update_lead, update_lead_stage, add_lead_contact, update_lead_contact, remove_lead_contact, add_lead_note, link_lead_customer_account, unlink_lead_customer_account, link_lead_prospect, unlink_lead_prospect, archive_lead, restore_lead; delete_lead (admin). Prospects: upsert_prospects. Search & AI: record_visibility_check, ask_visibility_engine, set_visibility_check_schedule; the Answer Engine (formerly the Question bank): upsert_site_question, retire_site_question, record_site_question_review, sync_site_questions, set_site_question_page_sync.",
   "Skills: upload_skill, update_skill, delete_skill, mark_skill_reviewed, report_skill_miss.",
-  "Release: other card moves and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. By ticket id: send_to_build (Ready for Dev; admin), approve_for_deployment (admin or routed approver; non-green: acknowledgeTests, say so), fail_testing (reason; admin), approve_deploy_to_main (whole train approved; admin or deploy owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project, unfreeze_project, create_scheduled_task, update_scheduled_task, pause_scheduled_task, resume_scheduled_task, delete_scheduled_task.",
+  "Release: other card moves and campaigns stay on the board; own Routine/board: set_my_routine_binding, setup_my_agent_console. By ticket id: send_to_build (Ready for Dev; admin), approve_for_deployment (admin or routed approver; non-green: acknowledgeTests, say so), fail_testing (reason; admin), approve_deploy_to_main (whole train; admin or deploy owner); admin: set_phase_skill_bindings; set_advanced_routine_binding; finalise_project, unfreeze_project, create_scheduled_task, update_scheduled_task, pause_scheduled_task, resume_scheduled_task, delete_scheduled_task.",
 ].join(" ");
 
 function rpcError(id, code, message, data) {
@@ -6785,6 +7035,18 @@ async function handleClaimsSync(req, res) {
   res.status(200).json({ email: who.user.email, role: who.user.role, claimUpdated: changed });
 }
 
+// The Dashboard's company brief (public/js/company-brief.js): any signed-in member, cut to what they may
+// see. GET ?date=YYYY-MM-DD reads one; POST, an admin's, writes today's now if it is owed.
+async function handleCompanyBrief(req, res) {
+  if (req.method !== "GET" && req.method !== "POST") return oauthError(res, 405, "invalid_request", "GET or POST only");
+  if (rateLimited(req, "company-brief", 120)) return tooMany(res);
+  const who = await requireConsoleUser(req, req.method === "POST" ? "admin" : undefined);
+  if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
+  if (req.method === "POST") await companyBrief().runIfDue({ force: true });
+  res.set("Cache-Control", "no-store");
+  res.status(200).json(await companyBrief().read(who.user, { date: req.method === "GET" && req.query ? String(req.query.date || "") : "" }));
+}
+
 // The owner's decision on a held question bank change (site-questions.js, decideQuestion): the
 // account owner signed in to the console, never an agent. {id, hash, decision, comment}, or {items: [those]}.
 async function handleSiteQuestionDecision(req, res) {
@@ -6818,6 +7080,19 @@ async function handleSiteQuestionManage(req, res, action) {
   const out = await siteQuestions.consoleManage(action, req.body, who.user.email, { owner }, db());
   if (out.error) { res.status(409).json({ error: out.error }); return; }
   res.status(200).json({ id: out.id, ...out.outcome });
+}
+
+// Release go-live, Complete project, Reopen and the approval of what was written (go-live.js): a
+// console sign-in only, never an agent. An admin, because only an admin sees every project and every
+// open ticket the confirmation lists; approving is the account owner's.
+async function handleGoLive(req, res, action) {
+  if (req.method !== "POST") return oauthError(res, 405, "invalid_request", "POST only");
+  if (rateLimited(req, "go-live", 60)) return tooMany(res);
+  const who = await requireConsoleUser(req, "admin");
+  if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
+  const owner = /(^|-)approve$/.test(action) && await isOwnerEmail(who.user.email);
+  const out = await (action.startsWith("help-") ? releaseHelp : goLive).handle(db(), action, req.body || {}, who.user, { owner });
+  res.status(out.status).json(out.body);
 }
 
 // What an agent connection looks like from the console: one row per client
@@ -6979,7 +7254,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
   const path = routePath(req);
   // The console-only endpoints are called from the console's own origin
   // with a Firebase ID token; nothing cross-origin has any business here.
-  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/site-questions/") || path.startsWith("/kanban/") || path === "/aidan/chat") {
+  if (path === "/claims/sync" || path === "/me/connections" || path === "/me/routine-binding" || path === "/admin/provision" || path.startsWith("/site-questions/") || path.startsWith("/go-live/") || path.startsWith("/kanban/") || path === "/aidan/chat" || path === "/company-brief") {
     res.set("Access-Control-Allow-Origin", PUBLIC_ORIGIN);
   }
   if (req.method === "OPTIONS") { res.status(204).send(""); return; }
@@ -7003,6 +7278,9 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
       case "/site-questions/save": return await handleSiteQuestionManage(req, res, "save");
       case "/site-questions/approve": return await handleSiteQuestionManage(req, res, "approve");
       case "/site-questions/retire": return await handleSiteQuestionManage(req, res, "retire");
+      case "/go-live/preview": case "/go-live/start": case "/go-live/reopen": case "/go-live/approve": case "/go-live/internal-check":
+      case "/go-live/help-start": case "/go-live/help-approve":
+        return await handleGoLive(req, res, path.split("/").pop());
       case "/claims/sync": return await handleClaimsSync(req, res);
       case "/me/connections": return await handleMyConnections(req, res);
       case "/me/routine-binding": return await handleMyRoutineBinding(req, res);
@@ -7016,6 +7294,7 @@ exports.mcpServer = onRequest({ cors: false, timeoutSeconds: 300, memory: "1GiB"
       case "/kanban/send-to-agent": return await kanbanAgent.handleSendToAgent(req, res, kanbanHelpers);
       // Aidan in the console's chat panel (functions/aidan-chat.js): any signed-in member, read-only, as themselves.
       case "/aidan/chat": return await aidanChat().handle(req, res);
+      case "/company-brief": return await handleCompanyBrief(req, res);
       default:
         res.status(404).json({ error: "not_found", error_description: `no endpoint at ${path}` });
     }

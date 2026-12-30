@@ -10,13 +10,15 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
-- **The Firebase deploy checks its own access before it changes anything.** Twice (26 Nov and 5 Dec 2026) a release
-  added a kind of function the CI account had no role for (a queue function, then a scheduled one), and the deploy
-  stopped with the functions updated and Hosting not published. The deploy's first step now checks the roles the
-  functions in the sources need and, when one is missing, stops before anything is deployed and prints the owner's
-  command (`npm run deploy -- --check-access` runs it alone). `npm run check` fails on a kind of function with no role
-  declared, and the train's test workflow now runs it, so that is caught in testing. The owner's setup grants the CI
-  account the roles ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "What the CI account may do").
+- **One simple editor for local promos (REQUIREMENTS.md item 59).** New local promo opens it at once, in the store's colours with its
+  logo, in place of the layout picker and its forms. The preview is the screen's own engine; press or drag anything on it, or use the
+  controls: text, logo, foreground image, background, each with its position, size and animation; undo, redo, by touch or keyboard
+  (`admin/js/promo-editor.js`, `promo-design.js`). Promos in the four older layouts keep playing and keep their form; the API lists
+  those layouts with `offered: false`. No new setting, dependency, permission or migration; same on Firebase and AWS.
+- **The free design of a local promo (REQUIREMENTS.md item 58).** A background (one or two colours, still or moving, or an image), up
+  to six lines of text, the logo and a foreground image, each with its own place, order, animation and speed. Drawn by the screen
+  (`js/free-design.js`), checked by the config API: new layout `free` ([docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md) → "The free
+  design"). No new setting, dependency, permission or migration; same on Firebase and AWS.
 - **Templates: head office lands on every template there is (REQUIREMENTS.md item 51).** A card each, with a portrait preview, its code
   and **Copy URL** for its campaign URL, the playback duration to enter beside it. A card opens its master in the editor.
   **New template** starts from a copy of any template or from a layout, under a code of its own, and works for every location
@@ -56,21 +58,57 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 - **Sales promo**, a fourth kind of local promo: the Sales Promos design with the location's own headline, brands, offer and end
   date. New layout `sales-promo` with a `sale` object in a template's design; saved templates are unchanged.
 
-- **A location sets its own business type (REQUIREMENTS.md item 45).** A **Business type** drop-down beside Morning and Afternoon
+- **A location sets its own business type (REQUIREMENTS.md item 45).** A **Business type** drop-down in Settings
   on the store's page: Pharmacy, Dentist or Medical centre, the same value administrators set in Settings. It switches the
   services offered (Service spotlight included), the HQ default and the wording. When the old type's services are in use it
   asks first and names them (no longer counting Closed, which shows none); what the location changed itself is kept, and a card that still shows old services offers **Use the
   HQ default**. `PATCH /api/admin/pharmacies/{id}` takes `businessType` from a store user for its own location (403 for another),
   audit-logged. No new setting, dependency or migration; same on Firebase and AWS.
 
-- **Pharmacy settings, filled in by head office or the pharmacy (REQUIREMENTS.md item 53).** The fields every preview needs
+- **A location's details, filled in by head office or the pharmacy (REQUIREMENTS.md item 53).** What its previews show
   (name, address, suburb, state, phone, opening hours, colours and logo) are under Settings → Pharmacy details for head office
-  and in a new **Pharmacy settings** section on the store's page. Both edit the same record, the last save wins, and each field
+  and in **Settings** on the store's page. Both edit the same record, the last save wins, and each field
   shows which side saved it last and when. New endpoint `PUT /api/admin/pharmacies/{id}/details`; a store user may now also
   change its own name, colours and logo. Two new optional fields on a pharmacy record, `details` and `saved`, never published.
+- **The Firebase deploy checks its own access before it changes anything.** Twice (26 Nov and 5 Dec 2026) a release
+  added a kind of function the CI account had no role for (a queue function, then a scheduled one), and the deploy
+  stopped with the functions updated and Hosting not published. The deploy's first step now checks the roles the
+  functions in the sources need and, when one is missing, stops before anything is deployed and prints the owner's
+  command (`npm run deploy -- --check-access` runs it alone). `npm run check` fails on a kind of function with no role
+  declared, and the train's test workflow now runs it, so that is caught in testing. The owner's setup grants the CI
+  account the roles ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "What the CI account may do").
 
 ### Changed
 
+- **A local promo plays for 8 seconds, not 10**, saved ones included; a Sales promo keeps its two scenes in 10. The Local promo card's
+  playback duration is 9 seconds. A campaign already set to 11 keeps working (the promo stays on the screen); set it to 9 to match.
+- **What a location fills in under Settings only changes its previews (REQUIREMENTS.md item 56).** Its name, suburb, phone, colours
+  and logo are stored apart from head office's (`preview` on the record), drawn only on its own page, and never published. The page
+  says so and names the administrator as the one to contact. On screens, head office's colours always show; its suburb and phone are for previews and Download MP4; its name and logo show only where Personalisation Hub
+  has nothing. **Existing data**: no migration; values stored before stay head office's, so no screen changes colour or logo.
+  `PUT …/details` and `PUT` / `DELETE …/logo` take `?for=previews`; a store user always saves its own.
+- **Address, State and Opening hours are no longer details**, for either side. One that is sent is ignored without an error; stored
+  ones stay unread. Previews always show the sample opening hours. Closed has no "Show address under phone", and `${State}` is no
+  longer offered as a token (copy that has it still works).
+- **Download MP4 is refused for a design that shows opening hours** (409 `hours-from-ph`): Closed, and Morning, Afternoon and other
+  scenes while the Open today bar shows. It needs only the remaining details.
+- **One local promo is active at a time, and a location lands on every promo it has (REQUIREMENTS.md item 55).** Replaces priorities,
+  the order, Move up and Move down, **Plays first** and the Morning and Afternoon only page described below. Display Promotions
+  has **Local promos** (New local promo, a dashed card, then the location's own, newest first), **Default promos** (Good morning,
+  Good afternoon, Sorry, we're closed, Big Brand Sale) and **Seasonal promos**. Switching a local promo on switches the other off,
+  in one write, with a message naming both; with none active the Fallback plays.
+- **A store user makes its own version of any head office template**, Closed, Sales Promos and the seasonal ones included, for its own
+  location; content stored before shows as Your version. The server ignores the scenes' seconds it sends and keeps the stored or
+  master's ones; another location, the master and a template's design, code or existence stay 403.
+- **Existing data**: no migration. Where several local promos were active, the one that played stays the only active one and no
+  screen changes. `priority` is gone from the API's answers; `PUT …/template-order` changes nothing any more. `PUT …/state` also
+  answers `switchedOff` and `activeName`. A new location no longer gets a copy of the sale, so it follows head office's.
+- **A location lands on promo cards, like Templates, and its details are optional (REQUIREMENTS.md item 54).** Display Promotions
+  has the page header, grid and portrait cards of Templates: local promos in priority order, then Morning and Afternoon, with
+  **Settings** (the business type and the details) and **New local promo** at the top. Nothing has to be filled in, for head
+  office either: previews always show, with tokens such as `${Suburb}` as written, the logo placeholder and sample hours for
+  what is not filled in. Only Download MP4 still needs every detail. Screens, the API and permissions are unchanged. The cards
+  are one module for both pages (`admin/js/cards.js`, in place of `thumb.js`). New test setting `BROWSER_CLOCK`.
 - **No page shows what is active any more.** On your screens, the Active / Inactive switch on head office's templates, and New /
   Delete promotion in the editor are gone: Personalisation Hub decides what is active, and when. Administrators land on
   Templates, a store user on the store's own page. States already stored are kept; only an administrator can still change one,
@@ -144,6 +182,12 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Fixed
 
+- **Local promos: a new order or a switch made with no network stayed on the cards**, with **Plays first** on the wrong one, and
+  the next change saved it as well. The cards now go back at once to what is saved, with the message, and a refused
+  change is never part of a later one (`admin/js/own-templates.js`, REQUIREMENTS.md item 52).
+- **Display Promotions and its Settings: info icons are easy to tap.** The icon beside the page title was 16 x 16 px to press and
+  is now 44 x 44, looking the same, as are those under a location's preview and beside a local promo's Image. Business type and
+  Logo help in Settings now opens on a tap; it only showed under a mouse before (REQUIREMENTS.md item 54).
 - **`seed --reset` stopped with "Store code VIC-MP-004 is already used by …"** when VIC-MP-004 belonged to a pharmacy
   the seed did not make: Ocean Grove's move to it was refused with a warning, but `--reset` then still tried to give
   it that code. `--reset` now leaves Ocean Grove on its current code, with a warning, as a plain run does, and carries
@@ -160,8 +204,8 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 ### Removed
 
 - **The Screen device ID field (REQUIREMENTS.md items 30 and 31)**, with its lookup, autofill and locked fields. Previews and
-  Download MP4 use the pharmacy's own settings instead and need every required field: **after this release each pharmacy has no
-  preview until its address, suburb, state, phone and opening hours are filled in.** Screens are not affected. A stored `device`
+  Download MP4 use the pharmacy's own details instead: a preview shows a token for one that is not filled in, and Download MP4
+  needs all of them, so **after this release it is off for a pharmacy until they are filled in.** Screens are not affected. A stored `device`
   and `phFields` are dropped the next time the pharmacy is saved. `409 no-device` is now `409 details-missing`.
 - **Promo Performance → On your screens: the Today / This week / Totals to date switch.** The logging tab no longer
   has a period switch. A brand campaign card and a service or brand row show today's enquiries and sales (what Undo

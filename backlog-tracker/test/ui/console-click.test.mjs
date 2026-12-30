@@ -18,6 +18,7 @@ import { startHarness, until, outDir, SDK_MODULES } from "./harness.mjs";
 import * as stub from "./firebase-stub.mjs";
 import { publicDir } from "./harness.mjs";
 import { retryCase } from "./flaky.mjs";
+import { shardOf } from "../../../kanban-staff-board/test/lib/profiles.mjs";
 
 // 1440 and 1280 desktop, 1180 tablet landscape, 820 tablet portrait, 390 phone.
 const WIDTHS = [1440, 1280, 1180, 820, 390];
@@ -136,7 +137,7 @@ const questionBankSeed = () => seed({
         "home-01": { question: "What data does Personalisation Hub use?", answer: "Your own customer data. See [personalisation](/personalisation/).", ownerPath: "/", ownerPageId: 2389, order: 1, status: "published", source: { kind: "existing-page", ref: "/" }, slugs: [], section: "key-facts", updatedByEmail: "seed",
           // 5ZkQWpBtUpTQusW0MyrT: a rewording that names a competitor waits over the live answer.
           industry: "all-industries", sources: [{ kind: "help-article", url: "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/", title: "About Personalisation Hub", publisher: "Personalisation Hub" }],
-          pending: { changes: { answer: "Your own data, unlike Broadsign." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
+          pending: { changes: { answer: "Your own data, unlike Salesforce." }, retire: false, hash: "x", author: { runId: "w1", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-20T01:00:00.000Z", why: "Win retail-media-23" }, review: null, decision: null } },
         "personalisation-02": { question: "What is omnichannel personalisation?", answer: "One connected experience. Help Centre: [How it works](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/); [Old one](https://personalisationhub.com/support-centre/digital-signage/gone/).", ownerPath: "/personalisation/", ownerPageId: 3566, order: 2, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: ["omnichannel-personalisation"], section: "faq", updatedByEmail: "seed" },
         "personalisation-01": { question: "What data does Personalisation Hub use?", answer: "The same.", ownerPath: "/personalisation/", pending: { changes: { ownerPageId: null }, retire: false, offPage: true, author: { runId: "w-2", model: "claude-sonnet-5-6", by: "sam@ph.example", at: "2026-12-16T04:12:00.000Z", why: "Answered elsewhere" }, hash: "x", flag: null, review: null, decision: null }, ownerPageId: 3566, order: 1, status: "published", source: { kind: "existing-page", ref: "/personalisation/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
         "ai-agents-01": { question: "What data does Personalisation Hub use?", answer: "The same. [QR](https://personalisationhub.com/support-centre/digital-signage/how-qr-control-works/) [Draft](https://personalisationhub.com/support-centre/digital-signage/draft-one/)", ownerPath: "/ai-agents/", ownerPageId: 6254, order: 1, status: "published", source: { kind: "existing-page", ref: "/ai-agents/" }, slugs: [], section: "key-facts", updatedByEmail: "seed" },
@@ -154,7 +155,7 @@ const questionBankSeed = () => seed({
       },
       consoleConfig: { siteQuestionSync: { lastRunAt: "2026-12-16T04:12:00.000Z", lastRunBy: "change" } },
       siteQuestionHistory: {
-        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Broadsign." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
+        h1: { entryId: "home-01", at: "2026-12-20T01:00:00.000Z", event: "change-proposed", before: { answer: "Your own customer data." }, after: { answer: "Your own data, unlike Salesforce." }, why: "Win retail-media-23", by: "sam@ph.example", agent: { runId: "w1", model: "claude-sonnet-5-6" } },
         h2: { entryId: "home-01", at: "2026-12-20T02:00:00.000Z", event: "reviewed", by: "sam@ph.example", review: { result: "pass", reason: "Matches the source.", model: "claude-opus-5-6" } },
         // Saved one after the other, the later one with the earlier time (s0Vv6DqDyaiTcyl6PuOC).
         h4: { entryId: "home-01", at: "2026-12-20T04:00:00.001Z", seq: 1, event: "withdrawn", by: "sam@ph.example" },
@@ -1165,7 +1166,7 @@ const scenarios = [
       await c.click(".project-docs-btn", "Project Settings");
       await c.visible("#docs-page");
       // Overview is the landing tab; the document list is on its own tab.
-      assert.deepEqual(await c.page.evaluate(() => [...document.querySelectorAll("#docs-tabs .docs-tab")].map((b) => b.dataset.tab)), ["general", "readme", "requirements", "documents", "interfaces", "revisions"]);
+      assert.deepEqual(await c.page.evaluate(() => [...document.querySelectorAll("#docs-tabs .docs-tab")].map((b) => b.dataset.tab)), ["general", "ownership", "readme", "requirements", "documents", "interfaces", "revisions"]);
       assert.equal(await c.page.evaluate(() => getComputedStyle(document.getElementById("docs-extra-docs-list").closest(".docs-block")).display), "none", "Documents block is hidden on Overview");
       await c.page.click('#docs-tabs [data-tab="documents"]');
       await c.visible("#docs-extra-docs-list");
@@ -1190,6 +1191,125 @@ const scenarios = [
       await c.visible("#docs-interfaces-list .docs-list-search");
       await c.page.click('#docs-tabs [data-tab="revisions"]');
       await c.visible("#docs-revisions-list .docs-list-search");
+    },
+  },
+  {
+    name: "Ownership: a project's section lists what the code owners file says, read-only",
+    seed: () => {
+      const s = seed();
+      s.docs.projects = { ezm0maxN6hmtogaW5M2P: { name: "PH Website", createdAt: t(T0), deployBranch: "deploy/ph-website", repoFolder: "ph-website", ownedPaths: ["stale/"] } };
+      s.docs.backlogItems = { w1: { projectId: "ezm0maxN6hmtogaW5M2P", title: "A page", desc: "Change a page", type: "feature", category: "PH Website", status: "backlog", createdAt: t(T0 + 1), updatedAt: t(T0 + 1) } };
+      return s;
+    },
+    async run(c) {
+      const { ownershipRows } = await import("../../public/js/ownership-view.js");
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-docs-btn", "Project Settings");
+      await c.visible("#docs-page");
+      await c.page.click('#docs-tabs [data-tab="ownership"]');
+      await c.visible("#docs-ownership-list");
+      await c.page.waitForSelector("#docs-ownership-list .ag-center-cols-container .ag-row", { timeout: 8000 });
+      const want = ownershipRows("ezm0maxN6hmtogaW5M2P").map((r) => r.path).sort();
+      const shown = () => c.page.$$eval('#docs-ownership-list .ag-center-cols-container [col-id="path"] code', (els) => els.map((e) => e.textContent).sort());
+      // The grid draws its rows a few at a time.
+      await until(async () => (await shown()).length >= want.length, "every row to be drawn");
+      assert.deepEqual(await shown(), want, "every path in the code owners file, and nothing from the project's old list");
+      await c.waitText("#docs-ownership-summary", "Backlog Tracker & FAQs", "names who it shares with");
+      assert.equal(await c.page.$$eval("#docs-ownership-list textarea, #docs-ownership-list button, #docs-owned-paths-input", (els) => els.length), 0, "nothing to edit");
+      assert.equal(await c.page.getAttribute('#docs-page a[href="#doc/ph-code-ownership"]', "href"), "#doc/ph-code-ownership");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "the page does not scroll sideways");
+      await c.page.fill("#docs-ownership-list .docs-list-search", "visibility");
+      await c.page.waitForFunction(() => { const r = [...document.querySelectorAll('#docs-ownership-list .ag-center-cols-container [col-id="path"] code')]; return r.length > 0 && r.every((e) => e.textContent.includes("visibility")); }, null, { timeout: 5000 });
+    },
+  },
+  {
+    name: "Split by owner: both tickets show the dependency, and a queued one names the other project's ticket",
+    seed: () => {
+      const s = seed();
+      const child = "s0AbCdEfGhIjKlMnOpQr";
+      s.docs.projects.p2 = { name: "Other Project", createdAt: t(T0 + 1), deployBranch: "deploy/other" };
+      s.docs.backlogItems = {
+        w1: { projectId: PID, title: "Page and tool", desc: "Do both", type: "feature", category: "HQ Admin", status: "backlog", dependsOnItemIds: [child], dependsOnSource: "build", createdAt: t(T0 + 1), updatedAt: t(T0 + 1) },
+        [child]: { projectId: "p2", title: "Page and tool (Other Project part)", desc: "The tool", type: "feature", category: "HQ Admin", status: "backlog", requiredByItemIds: ["w1"], splitFrom: { itemId: "w1", title: "Page and tool", projectId: PID, projectName: "Demo Project", at: "intake" }, createdAt: t(T0 + 2), updatedAt: t(T0 + 2) },
+        q1: { projectId: "p2", title: "Same file later", desc: "Same file", type: "feature", category: "HQ Admin", status: "backlog", queuedAfter: { itemId: "w1", title: "Page and tool", crossProject: true, projectId: PID, projectName: "Demo Project", paths: ["CLAUDE.md"] }, createdAt: t(T0 + 3), updatedAt: t(T0 + 3) },
+        q2: { projectId: "p2", title: "Same file, sent", desc: "Same file", type: "feature", category: "HQ Admin", status: "backlog", queuedAfter: { itemId: "w1", title: "Page and tool", crossProject: true, requested: true, projectId: PID, projectName: "Demo Project", paths: ["README.md"] }, createdAt: t(T0 + 4), updatedAt: t(T0 + 4) },
+      };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const chip = (label, inTitle = "") => c.page.evaluate(([l, h]) => [...document.querySelectorAll(".order-chip")].map((e) => ({ text: e.textContent.replace(/\s+/g, " ").trim(), title: e.title })).find((e) => e.text.includes(l) && e.title.includes(h)) || null, [label, inTitle]);
+      await c.page.waitForFunction(() => document.querySelectorAll(".order-chip").length >= 4, null, { timeout: 8000 });
+      assert.match((await chip("After:")).text, /After: Page and tool \(Other Project part\)/);
+      assert.match((await chip("Needed by:")).text, /Needed by: Page and tool · Demo Project/);
+      const queued = await chip("Queued:", "CLAUDE.md");
+      assert.match(queued.text, /Queued: builds after Page and tool/);
+      assert.match(queued.title, /\(Demo Project\) was filed first and heads for the same files: CLAUDE\.md/);
+      assert.match(queued.title, /It still has to be sent to build\.$/, "nobody clicked Ready for Dev on it");
+      assert.match((await chip("Queued:", "README.md")).title, /This one builds once that has landed\. Nothing to do\.$/, "sent to build: it starts by itself");
+    },
+  },
+  {
+    name: "Slices of a complex ticket: one group with one time on the board, and counted once on the Flow page",
+    seed: () => {
+      const s = only("b1");
+      const now = Date.now(), ago = (min) => new Date(now - min * 60000).toISOString(), st = (stage, min, more) => ({ stage, at: ago(min), ...more });
+      const ids = ["g1", "g2", "g3"];
+      const slice = (n, title, status, stages, more) => ({ projectId: PID, title, desc: "x", type: "feature", category: "HQ Admin", status, createdAt: t(T0 + 10 + n), updatedAt: t(T0 + 10 + n), stages: [st("backlog", 60), ...stages], sliceGroup: { id: "g1", title: "Quicker console", slice: n, of: 3, itemIds: ids }, ...more });
+      Object.assign(s.docs.backlogItems, {
+        g1: slice(1, "Quicker console", "ready-for-testing", [st("starting", 50), st("building", 49), st("testing", 20)], { deployCommit: "aaa1", testVersion: "1.0.2" }),
+        g2: slice(2, "Quicker console (slice 2 of 3: the list)", "ready-for-testing", [st("starting", 50), st("building", 49), st("testing", 12)], { deployCommit: "aaa2", testVersion: "1.0.3" }),
+        g3: slice(3, "Quicker console (slice 3 of 3: the page)", "backlog", [st("held", 50)], { dependsOnItemIds: ["g1"], dependsOnSource: "build" }),
+      });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.page.waitForFunction(() => document.querySelectorAll('.card-group[data-group-key="slices:g1"]').length === 2, null, { timeout: 8000 });
+      const groups = await c.page.evaluate(() => [...document.querySelectorAll('.card-group[data-group-key="slices:g1"]')].map((g) => ({ head: g.querySelector(".card-group-head").textContent.replace(/\s+/g, " ").trim(), title: g.querySelector(".card-group-head").title, cards: [...g.querySelectorAll(".card")].map((x) => x.dataset.id), chips: [...g.querySelectorAll(".order-chip-slice .order-chip-label")].map((x) => x.textContent), fits: g.scrollWidth <= g.clientWidth + 1, label: g.querySelector(".card-group-label").clientWidth })));
+      c.at("the slices are bracketed with one time", '.card-group[data-group-key="slices:g1"]');
+      assert.deepStrictEqual(groups.map((g) => g.cards.sort()), [["g3"], ["g1", "g2"]]);
+      assert.deepStrictEqual(groups.flatMap((g) => g.chips).sort(), ["Slice 1 of 3", "Slice 2 of 3", "Slice 3 of 3"]);
+      for (const g of groups) { assert.match(g.head, /3 slices · Quicker console\s?(?:49|50) min so far$/); assert.match(g.title, /3\. Quicker console \(slice 3 of 3: the page\): Backlog/); assert.ok(g.fits, "the head stays inside its column"); assert.ok(g.label >= 90, `the title keeps room to be read (${g.label}px)`); }
+      // Wider system fonts than this machine's (a CI runner's DejaVu Sans) must not push the time out of the column.
+      c.at("the head fits its column in a wide system font", ".card-group-head-slices");
+      const wide = await c.page.evaluate(() => {
+        const heads = [...document.querySelectorAll(".card-group-head-slices")];
+        heads.forEach((h) => { h.style.fontFamily = '"DejaVu Sans", Verdana, sans-serif'; h.style.fontSize = "13px"; });
+        const over = heads.map((h) => h.scrollWidth - h.clientWidth);
+        heads.forEach((h) => h.removeAttribute("style"));
+        return over;
+      });
+      assert.ok(wide.every((px) => px <= 1), `the head runs out of its column by ${wide.join(" and ")}px`);
+      assert.strictEqual(await c.page.locator('.card-group .card[data-id="b1"]').count(), 0, "no other ticket is in it");
+      if (process.env.SHOTS) { await c.page.locator('.card-group[data-group-key="slices:g1"]').last().scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/slices-${c.width}.png` }); }
+      // One slice is still being built: nothing on the Flow page yet.
+      c.at("the Flow page does not count the group yet", "#flow-body");
+      await c.page.evaluate(async () => { location.hash = "#flow"; });
+      await c.waitText("#flow-body", "Median build");
+      const built = () => c.page.evaluate(() => [...document.querySelectorAll(".flow-groups tbody tr")].map((r) => [...r.children].slice(0, 3).map((x) => x.innerText.trim())));
+      assert.deepStrictEqual((await built()).map((r) => r.slice(0, 2)), [["Standard", "0"], ["Complex", "0"], ["All", "0"]], "not built until every slice is");
+      assert.deepStrictEqual(await c.writes(), [], "read-only");
+    },
+  },
+  {
+    name: "Flow: slices that are all in Ready for Testing are one complex ticket with one time",
+    seed: () => {
+      const s = only("b1");
+      const now = Date.now(), ago = (min) => new Date(now - min * 60000).toISOString(), st = (stage, min) => ({ stage, at: ago(min) });
+      const slice = (n, ready) => ({ projectId: PID, title: `Part ${n}`, desc: "x", type: "feature", category: "HQ Admin", status: "ready-for-testing", deployCommit: `aaa${n}`, createdAt: t(T0 + 10 + n), updatedAt: t(T0 + 10 + n), stages: [st("backlog", 200), st("starting", 150), st("building", 149), st("testing", ready)], sliceGroup: { id: "g1", title: "Quicker console", slice: n, of: 2, itemIds: ["g1", "g2"] } });
+      Object.assign(s.docs.backlogItems, { g1: slice(1, 110), g2: slice(2, 75) });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.page.evaluate(() => { location.hash = "#flow"; });
+      await c.waitText("#flow-body", "Median build");
+      const groups = await c.page.evaluate(() => [...document.querySelectorAll(".flow-groups tbody tr")].map((r) => [...r.children].slice(0, 3).map((x) => x.innerText.trim())));
+      assert.deepStrictEqual(groups, [["Standard", "0", "—"], ["Complex", "1", "1 h 15 min"], ["All", "1", "1 h 15 min"]]);
+      await c.waitText("#flow-missed-grid", "Quicker console");
+      await c.waitText("#flow-missed-grid", "Complex · 2 slices");
     },
   },
   {
@@ -1355,8 +1475,27 @@ const scenarios = [
 
       await c.click(".fail-testing-btn", "Failed testing again");
       await c.visible("#dialog-backdrop");
+      // Nothing goes back without a cause (ZLGjnoYj8TVAQkIzn6Qz).
+      const field = (id) => `#dialog-fields [data-field-id="${id}"]`;
+      await c.click("#dialog-ok", "OK with nothing chosen");
+      await c.waitText("#dialog-fields", "Choose what kind of miss this was.");
+      await c.waitText("#dialog-fields", "Choose a cause.");
+      await c.waitText("#dialog-fields", "Say what happened.");
+      assert.deepStrictEqual(await c.writes(), [], "refused");
+      await c.page.selectOption(field("choice"), "follow-up");
+      await c.hidden(field("cause"), "a follow-up asks for no cause");
+      await c.page.selectOption(field("choice"), "send-back");
+      await c.page.selectOption(field("category"), "Doesn't work as described");
+      assert.strictEqual(await c.page.inputValue(field("cause")), "code-wrong", "the kind of miss fills the cause in");
+      await c.page.selectOption(field("category"), "Other");
+      assert.strictEqual(await c.page.inputValue(field("cause")), "", "except Other");
       c.at("fill in the details", "#dialog-fields textarea");
       await c.page.fill("#dialog-fields textarea", "The button does nothing on the settings page");
+      await c.click("#dialog-ok", "OK with no cause");
+      await c.waitText("#dialog-fields", "Choose a cause.");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/send-back-${c.width}.png` });
+      assert.deepStrictEqual(await c.writes(), [], "still refused");
+      await c.page.selectOption(field("cause"), "ticket-unclear");
       await c.click("#dialog-ok", "OK");
       const writes = await c.waitWrites(1);
       c.at("the send-back write");
@@ -1371,7 +1510,35 @@ const scenarios = [
       // Testing rounds: the same write shape, with who sent it back; the loop
       // fields are the automation's to record (firestore.rules).
       assert.strictEqual(w.data.lastFailureReason.who, "editor@ph.example");
-      for (const f of ["testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes", "triage", "triageDecision"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
+      assert.strictEqual(w.data.lastFailureReason.cause, "ticket-unclear");
+      for (const f of ["stages", "testRound", "sendBacks", "sendBackCount", "countedSendBacks", "buildCount", "reworkMinutes", "triage", "triageDecision"]) assert.ok(!(f in w.data), `the browser never writes ${f}`);
+    },
+  },
+  {
+    name: "Approved for Deployment: Eject from train asks for a cause, and nothing goes back without one",
+    seed: () => only("d1"),
+    async run(c) {
+      await c.boardReady();
+      await c.click('.card[data-id="d1"] .eject-train-btn', "Eject from train");
+      await c.waitText("#dialog-title", "Eject from train");
+      const field = (id) => `#dialog-fields [data-field-id="${id}"]`;
+      await c.click("#dialog-ok", "OK with nothing chosen");
+      for (const want of ["Choose what kind of miss this was.", "Choose a cause.", "Say what happened."]) await c.waitText("#dialog-fields", want);
+      await c.page.selectOption(field("category"), "Other");
+      await c.page.fill("#dialog-fields textarea", "It holds the release up");
+      await c.click("#dialog-ok", "OK with no cause");
+      await c.waitText("#dialog-fields", "Choose a cause.");
+      assert.deepStrictEqual(await c.writes(), [], "refused");
+      await c.page.selectOption(field("cause"), "ticket-conflict");
+      await c.click("#dialog-ok", "OK");
+      const [w, ...rest] = await c.waitWrites(1);
+      c.at("the eject write");
+      assert.deepStrictEqual([rest.length, w.path, w.data.status, w.data.revertRequested, w.data.ejectedFromTrain], [0, "backlogItems/d1", "backlog", true, true]);
+      const { cause, action, at } = w.data.lastFailureReason;
+      assert.deepStrictEqual([cause, action], ["ticket-conflict", "ejected-from-train"]);
+      const [note] = [].concat(w.data.notes.$arrayUnion);
+      assert.match(note.text, /^Ejected from train \[Other\]: It holds the release up/);
+      assert.deepStrictEqual(note.at, at, "the comment and the reason carry one time");
     },
   },
   {
@@ -1504,6 +1671,79 @@ const scenarios = [
       const fit = await c.page.evaluate(() => document.querySelector(".rework-week").getBoundingClientRect().right <= document.documentElement.clientWidth + 1);
       assert.ok(fit, "the table fits the screen");
       if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/testing-loops-${c.width}.png` });
+      assert.deepStrictEqual(await c.writes(), [], "read-only");
+    },
+  },
+  {
+    name: "Flow: the ⋮ menu opens the page with the week's build times, who missed 1 hour and why; a ticket shows its time in each stage",
+    seed: () => {
+      const s = only("r1", "b1");
+      const now = Date.now(), ago = (min) => new Date(now - min * 60000).toISOString(), st = (stage, min, more) => ({ stage, at: ago(min), ...more });
+      Object.assign(s.docs.backlogItems.r1, { sendBackCount: 1, countedSendBacks: 1, testRound: 2, sendBacks: [{ at: ago(700), by: "review", cause: "docs-wrong", counted: true, line: "one wrong sentence", action: "rebuilt", minutes: 200 }],
+        stages: [st("backlog", 1000), st("starting", 900, { model: "advanced" }), st("building", 895), st("testing", 850), st("sent-back", 700), st("starting", 690, { model: "advanced" }), st("building", 685), st("testing", 500)] });
+      // Shipped and archived since: it is read on demand, and counts.
+      s.docs.backlogItems.gone = { projectId: PID, title: "Quick one", type: "bug", category: "Rules", status: "archived", createdAt: ago(3000), updatedAt: ago(60), archivedAt: ago(60), mergedAt: ago(100),
+        stages: [st("backlog", 3000), st("starting", 2000, { model: "standard" }), st("building", 1998), st("testing", 1970), st("approved", 200), st("deployed", 100)] };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-flow-btn", "Flow");
+      await c.visible("#flow-page");
+      await c.waitText("#flow-body", "Median build");
+      assert.match(new URL(c.page.url()).hash, /^#flow\/./, "one project's page has its own address");
+      const rows = (sel) => c.page.evaluate((q) => [...document.querySelectorAll(`${q} tbody tr`)].map((r) => [...r.children].map((x) => x.innerText.trim())), sel);
+      const groups = await rows(".flow-groups");
+      assert.deepStrictEqual(groups.map((r) => r.slice(0, 5)), [["Standard", "1", "30 min", "30 min", "100%"], ["Complex", "1", "4 h 10 min", "4 h 10 min", "0%"], ["All", "2", "2 h 20 min", "4 h 10 min", "50%"]]);
+      assert.ok((await rows(".flow-stages")).some((r) => r[0] === "Ready for Testing" && r[1] === "A person"));
+      await c.waitText("#flow-missed-grid", "Fix the thing");
+      await c.waitText("#flow-missed-grid", "Rework: docs wrong");
+      assert.ok(!(await c.text("#flow-missed-grid")).includes("Quick one"), "it made the target");
+      assert.strictEqual((await rows("#flow-tail .rework-week")).find((r) => r[0] === "Docs wrong")[1], "1");
+      assert.strictEqual((await rows(".flow-trend")).length, 6);
+      assert.ok(!/UTC/.test(await c.text("#flow-page")));
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/flow-${c.width}.png`, fullPage: true });
+      const fit = await c.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1);
+      assert.ok(fit, "wide tables scroll inside themselves, not the page");
+      await c.page.selectOption("#flow-project", "*all*");
+      await until(async () => new URL(c.page.url()).hash === "#flow", "every project has an address too");
+      await c.page.reload();
+      await c.waitText("#flow-body", "Median build", "a reload keeps the page");
+      await c.page.evaluate(() => { location.hash = "#board"; });
+      await c.hidden("#flow-page");
+      await c.click('.card[data-id="r1"] .edit-item-btn', "Edit");
+      await c.waitText("#ei-flow", "Built in 4 h 10 min");
+      await c.click("#ei-flow .flow-toggle", "open its stages");
+      const list = (await c.text("#ei-flow .flow-spans")).replace(/\s+/g, " ");
+      for (const want of ["Building rework 3 h 5 min", "A person: the tester", "Automation: the advisor and the revert"]) assert.ok(list.includes(want), `${want} in: ${list}`);
+      if (process.env.SHOTS) { await c.page.locator("#ei-flow").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/flow-ticket-${c.width}.png` }); }
+      assert.deepStrictEqual(await c.writes(), [], "read-only");
+    },
+  },
+  {
+    name: "Test steps: both ticket dialogs show each step's result, and one with none yet says so",
+    seed: () => {
+      const s = only("r1");
+      Object.assign(s.docs.backlogItems.r1, {
+        desc: "## Outcome\nThe list sorts by date.\n\n## Test steps\n1. Open the list: the newest is first.\n2. Open it on an iPad: the newest is first.\n3. Open an empty list: it says there is nothing yet.\n\n## Dependencies\nNone\n\n## Spec reference\nNone",
+        buildAttemptId: "a1", stepResults: { attemptId: "a1", steps: [{ step: 1, result: "passed", evidence: "ran sort.test.js, newest first" }, { step: 2, result: "not-run", reason: "it needs a real iPad" }] },
+      });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.click('.card[data-id="r1"] .edit-item-btn', "Edit");
+      await c.waitText("#ei-steps", "1 passed, 1 not run by the build, 1 no result yet");
+      const rows = await c.page.evaluate(() => [...document.querySelectorAll("#ei-steps li")].map((li) => [li.dataset.state, li.innerText.replace(/\s+/g, " ")]));
+      assert.deepStrictEqual(rows.map((r) => r[0]), ["passed", "not-run", "none"]);
+      assert.ok(rows[1][1].includes("Not run by the build: it needs a real iPad"), rows[1][1]);
+      const fit = await c.page.evaluate(() => { const b = document.querySelector("#ei-steps .step-results"); return b.scrollWidth <= b.clientWidth + 1; });
+      assert.ok(fit, "the steps wrap inside their box");
+      if (process.env.SHOTS) { await c.page.locator("#ei-steps").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/test-steps-${c.width}.png` }); }
+      await c.click("#ei-close", "close");
+      await c.click('.card[data-id="r1"] .quick-comment-btn', "the comments");
+      await c.waitText("#qc-steps", "Passed: ran sort.test.js, newest first");
       assert.deepStrictEqual(await c.writes(), [], "read-only");
     },
   },
@@ -1804,7 +2044,12 @@ const scenarios = [
       assert.strictEqual(await c.page.inputValue("#ei-schedule-input"), st.toSydneyInputValue(at), "the field holds the Sydney wall time");
       const next = Date.now() + 3 * 24 * 60 * 60 * 1000;
       const wall = st.toSydneyInputValue(next);
+      assert.deepStrictEqual([await c.page.isChecked("#ei-auto-build"), await c.page.isDisabled("#ei-auto-build")], [true, false], "auto-build is on for a schedule with no stored value");
+      if (process.env.SHOTS) { await c.page.locator("#ei-auto-build").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/edit-item-${c.width}.png` }); }
+      await c.page.fill("#ei-schedule-input", "");
+      assert.strictEqual(await c.page.isDisabled("#ei-auto-build"), true, "no time, nothing to auto-build");
       await c.page.fill("#ei-schedule-input", wall);
+      await c.page.click("#ei-auto-build");
       await c.click("#ei-save", "Save changes");
       const writes = await c.waitWrites(1);
       const w = writes.find((x) => x.path === "backlogItems/b1");
@@ -1812,12 +2057,25 @@ const scenarios = [
       const ms = await c.page.evaluate(() => { const v = globalThis.__fbStub.col("backlogItems").get("b1").scheduledBuildAt; return v instanceof Date ? v.getTime() : (v && typeof v.toMillis === "function" ? v.toMillis() : null); });
       assert.strictEqual(ms, st.sydneyWallToInstant(wall).ms, "written as the Sydney instant, not the browser's own zone");
       assert.strictEqual(w.data.scheduledBuildBy, "editor@ph.example");
+      assert.strictEqual(w.data.autoBuild, false);
       assert.ok(!("title" in w.data), "only the changed fields are written");
       await c.hidden("#ei-backdrop");
+      c.at("the option on its own");
+      await c.waitText('.sched-row[data-row-id="b1"]', "Waits for Ready for Dev");
+      await c.click('.sched-row[data-row-id="b1"] .sched-name', "open it again");
+      await c.visible("#ei-backdrop");
+      await c.waitText("#ei-schedule-hint", "Goes to Backlog for Ready for Dev");
+      assert.strictEqual(await c.page.isChecked("#ei-auto-build"), false);
+      await c.page.click("#ei-auto-build");
+      await c.click("#ei-save", "Save changes");
+      const again = (await c.waitWrites(2))[1].data;
+      assert.deepStrictEqual([again.autoBuild, again.scheduledBuildBy, "scheduledBuildAt" in again], [true, "editor@ph.example", false]);
+      await c.waitText('.sched-row[data-row-id="b1"]', "Builds automatically");
       await c.click("#sched-close", "close the panel");
       await c.click('.card[data-id="theirs"] .edit-item-btn', "Edit someone else's agent ticket");
       await c.visible("#ei-backdrop");
       assert.strictEqual(await c.page.isDisabled("#ei-schedule-input"), true, "someone else's agent ticket can't be scheduled");
+      assert.strictEqual(await c.page.isDisabled("#ei-auto-build"), true, "nor its auto-build changed");
       await c.waitText("#ei-schedule-hint", "Only ada@ph.example can schedule", "it says who can");
     },
   },
@@ -1898,6 +2156,26 @@ const scenarios = [
       w = await lastWrite("scheduleSeries/weekly", ++n);
       assert.deepStrictEqual(w.frequency, { every: 2, weekday: "friday", time: "09:15" });
       await c.waitText(row("weekly"), "Every 2 weeks on Friday, 9:15 am");
+      // JxluuzDsK8nwNt897Cnh: every day, overnight only; the weekday goes, a daytime is refused, and back to a week.
+      await menu("weekly", "edit");
+      await c.page.selectOption("#dialog-field-0", "day");
+      assert.ok(await c.page.locator("#dialog-field-1").isHidden(), "no weekday for a daily check");
+      assert.strictEqual(await c.page.inputValue("#dialog-field-2"), "00:30", "a night time to start from");
+      await c.page.fill("#dialog-field-2", "09:15");
+      await c.click("#dialog-ok", "Save");
+      await c.waitText("#dialog-fields", "A daily check runs overnight: pick a time from 12:00 am to 4:59 am, Sydney time.");
+      await c.page.fill("#dialog-field-2", "00:45");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/edit-daily-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "friday", time: "00:45", unit: "day" });
+      await c.waitText(row("weekly"), "Every day, 12:45 am");
+      await menu("weekly", "edit");
+      await c.page.selectOption("#dialog-field-0", "1");
+      await c.page.fill("#dialog-field-2", "06:40");
+      await c.click("#dialog-ok", "Save");
+      w = await lastWrite("scheduleSeries/weekly", ++n);
+      assert.deepStrictEqual(w.frequency, { every: 1, weekday: "friday", time: "06:40", unit: "week" });
       await menu("weekly", "hold-on");
       w = await lastWrite("scheduleSeries/weekly", ++n);
       assert.strictEqual(w.paused, true);
@@ -1966,6 +2244,95 @@ const scenarios = [
     },
   },
   {
+    // FpAd4zxDPrnhHclHrkre: on by default, off says so in the row, no switch on the board's own series.
+    name: "scheduled panel: auto-build when the time comes, on a one-off, a recurring task and none on the board's own; Run now always builds",
+    seed: () => {
+      const s = only("b1");
+      Object.assign(s.docs.backlogItems.b1, { scheduledBuildAt: t(SCHEDULE_AT), scheduledBuildBy: "editor@ph.example" });
+      const more = (id, title, x) => { s.docs.backlogItems[id] = { projectId: PID, title, desc: "x", type: "feature", category: "HQ Admin", status: "backlog", createdAt: t(T0 + 7), updatedAt: t(T0 + 7), ...x }; };
+      more("free", "Free ticket", { autoBuild: false });
+      more("due", "Due ticket", { scheduledRun: { state: "ready", at: t(T0), by: null, settledAt: t(T0), reason: null } });
+      more("next", "Daily tidy: next", { scheduleSeriesId: "task-day", scheduledBuildAt: t(SCHEDULE_AT + 60000), autoBuild: false, autoBuildFromTask: true });
+      const series = (kind, name, x) => ({ projectId: PID, kind, name, description: "What it does.", frequency: { every: 1, weekday: "monday", time: "09:00", unit: "week" }, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT + 120000), runs: [], updatedAt: t(T0), syncedAt: t(T0), ...x });
+      s.docs.scheduleSeries = {
+        "task-day": series("task", "Daily tidy", { frequency: { every: 1, weekday: "monday", time: "06:30", unit: "day" } }),
+        "task-week": series("task", "Weekly tidy", { autoBuild: false }),
+        "weekly-blog": series("blog", "Weekly blog post"),
+      };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const st = await import("../../public/js/schedule-time.js");
+      const row = (id) => `.sched-row[data-row-id="${id}"]`;
+      const menu = async (id, act) => { await c.click(`${row(id)} .sched-menu-btn`, `⋮ of ${id}`); await c.click(`${row(id)} [data-act="${act}"]`, act); };
+      let n = 0;
+      const saved = async (path) => { const w = (await c.waitWrites(++n))[n - 1]; assert.strictEqual(w.path, path); return w.data; };
+      const sw = '#dialog-fields input[role="switch"]';
+      await c.boardReady();
+      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
+      assert.strictEqual(await c.page.locator(`${btn} .sched-badge-warn`).count(), 0, "a ticket waiting for a person is not a problem");
+      assert.ok(await c.page.locator('.card[data-id="due"]').count(), "it is in the Backlog column");
+      await c.click(btn, "the Scheduled icon");
+      for (const [id, text] of [["b1", "Builds automatically"], ["task-day", "Builds automatically"], ["task-week", "Waits for Ready for Dev"], ["weekly-blog", "Builds automatically"]]) {
+        await c.waitText(row(id), text);
+        const box = await c.page.locator(row(id)).evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+        assert.ok(box, `${id} fits its row`);
+      }
+      await c.waitText(row("task-day"), "Next run: Waits for Ready for Dev, as set on its ticket");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/auto-panel-${c.width}.png` });
+      c.at("one-off: the switch alone, then with a time");
+      await menu("b1", "edit");
+      assert.strictEqual(await c.page.isChecked(sw), true, "on by default");
+      const box = await c.page.locator("#dialog-fields .switch-row").boundingBox();
+      assert.ok(box.height >= 44, "a full-size touch target");
+      await c.click("#dialog-fields .switch-row label", "Auto-build when the time comes");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/auto-edit-${c.width}.png` });
+      await c.click("#dialog-ok", "Save");
+      let w = await saved("backlogItems/b1");
+      assert.deepStrictEqual([w.autoBuild, w.scheduledBuildBy, "scheduledBuildAt" in w], [false, "editor@ph.example", false]);
+      await c.waitText(row("b1"), "Waits for Ready for Dev");
+      await menu("b1", "hold-on"); await saved("backlogItems/b1");
+      await menu("b1", "hold-off");
+      assert.strictEqual((await saved("backlogItems/b1")).autoBuild, false, "pause and resume keep it");
+      await menu("b1", "run-now");
+      await c.click("#dialog-ok", "confirm Run now");
+      w = await saved("backlogItems/b1");
+      assert.strictEqual(w.autoBuild, true, "Run now starts the build whatever the option said");
+      assert.ok(Math.abs(w.scheduledBuildAt.$ts - Date.now()) < 60000);
+      c.at("schedule a ticket: on by default, whatever an earlier schedule was");
+      await c.click('#sched-body [data-act="add"]', "Schedule a ticket");
+      await c.page.selectOption("#dialog-field-0", "free");
+      await c.page.fill("#dialog-field-1", st.toSydneyInputValue(SCHEDULE_AT));
+      assert.strictEqual(await c.page.isChecked(sw), true);
+      await c.click("#dialog-ok", "Schedule");
+      assert.strictEqual((await saved("backlogItems/free")).autoBuild, true);
+      c.at("recurring tasks");
+      await menu("task-week", "edit");
+      assert.strictEqual(await c.page.isChecked(sw), false);
+      await c.click("#dialog-fields .switch-row label", "Auto-build when the time comes");
+      await c.click("#dialog-ok", "Save");
+      assert.strictEqual((await saved("scheduleSeries/task-week")).autoBuild, true);
+      await c.waitText(row("task-week"), "Builds automatically");
+      await menu("task-day", "edit");
+      await c.click("#dialog-fields .switch-row label", "Auto-build when the time comes");
+      await c.click("#dialog-ok", "Save");
+      assert.strictEqual((await saved("scheduleSeries/task-day")).autoBuild, false);
+      await menu("weekly-blog", "edit");
+      assert.strictEqual(await c.page.locator(sw).count(), 0, "no switch on the board's own series");
+      await c.click("#dialog-ok", "Save");
+      assert.ok(!("autoBuild" in await saved("scheduleSeries/weekly-blog")));
+      await c.page.evaluate((h) => { location.hash = h; }, `#scheduled/${PID}?ticket=due`);
+      await c.waitText("#sched-body .sched-started", "is now in Backlog. Click Ready for Dev to start the build.");
+      await c.click("#sched-close", "close the panel");
+      c.at("a person starts the ticket that came due");
+      await c.page.click('.card[data-id="due"] .card-select-cb');
+      await c.click(`.project[data-project-id="${PID}"] .notify-claude-btn`, "Ready for Dev");
+      const sent = await until(async () => { const ok = c.page.locator("#dialog-ok"); if (await ok.isVisible()) await ok.click(); return (await c.writes()).find((x) => x.path === `projects/${PID}` && x.data.notifyItemIds); }, "the build request");
+      assert.deepStrictEqual(sent.data.notifyItemIds, ["due"]);
+    },
+  },
+  {
     name: "scheduled panel: a task made over MCP runs daily or monthly and keeps its unit when edited; an owner's task offers another admin only Remove",
     seed: () => {
       const s = only("b1");
@@ -2003,7 +2370,7 @@ const scenarios = [
       c.at("daily: only its time");
       await menu("task-day", "edit");
       await c.page.fill("#dialog-field-0", "07:45");
-      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "a daily task has no day to pick");
+      assert.strictEqual(await c.page.locator('#dialog-fields select').count(), 0, "a daily task has no day to pick");
       await c.click("#dialog-ok", "Save");
       w = await lastWrite("scheduleSeries/task-day", ++n);
       assert.deepStrictEqual(w.frequency, { every: 1, weekday: "monday", time: "07:45", unit: "day" });
@@ -2509,6 +2876,42 @@ const scenarios = [
     },
   },
   {
+    // wSpsblVYLWNhu3sriEiS: a Backlog ticket nobody sent sat for 11 hours and nothing said so.
+    name: "Needs attention: a ticket not sent to build for a day is listed, and Ready for Dev sends that ticket alone",
+    seed: () => {
+      const s = only("b1"), now = Date.now();
+      s.user = { email: "editor@ph.example", role: "admin" }; // an admin's board holds every open ticket, so one it lacks has shipped
+      Object.assign(s.docs.backlogItems.b1, { statusEnteredAt: t(now - 25 * 3600_000) });
+      s.docs.backlogItems.n1 = { ...s.docs.backlogItems.b1, title: "New today", statusEnteredAt: t(now - 23 * 3600_000) };
+      s.docs.backlogItems.f1 = { ...s.docs.backlogItems.b1, title: "Docs drift: README.md", buildAfterTrain: true, pipelineFiled: { step: "docs-drift", projectId: "p1", itemIds: [] } };
+      // Waiting for a Staff Kanban ticket that is open, and for a ticket that has shipped and is archived.
+      s.docs.backlogItems.k1 = { ...s.docs.backlogItems.b1, title: "After a setup step", dependsOnItemIds: ["PH-12"] };
+      s.docs.backlogItems.k2 = { ...s.docs.backlogItems.b1, title: "After one that shipped", dependsOnItemIds: ["shipped1"], statusEnteredAt: t(now - 26 * 3600_000) };
+      s.docs.kanbanCards = Object.assign(s.docs.kanbanCards || {}, { "PH-12": { key: "PH-12", type: "task", title: "Setup step", status: "in-progress", resolution: null, open: true, rank: 1, labels: [], commentCount: 0, attachmentCount: 0 } });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const line = (id) => c.text(`.card[data-id="${id}"] .card-state-line`);
+      assert.match(await line("b1"), /Not sent to build · 25 h · Next: Ready for Dev/);
+      assert.match(await line("n1"), /In Backlog · not started/);
+      assert.match(await line("f1"), /Starts by itself when the release it came from has merged/);
+      await c.waitText('.card[data-id="k1"] .card-state-line', "Builds after PH-12 Setup step", "it waits for the Staff Kanban ticket");
+      assert.match(await line("k2"), /Not sent to build · 26 h/);
+      await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
+      await c.visible('#needs-attention .needs-attention-row[data-id="b1"]', "the unsent ticket is listed");
+      assert.deepStrictEqual(await c.page.$$eval("#needs-attention .needs-attention-row", (els) => els.map((e) => e.dataset.id)), ["k2", "b1"]);
+      const btn = '#needs-attention .needs-attention-action[data-id="b1"]';
+      assert.match(await c.text(btn), /Ready for Dev/);
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      if (process.env.SHOTS) await c.page.locator("#needs-attention").screenshot({ path: `${process.env.SHOTS}/not-sent-${c.width}.png` });
+      await c.click(btn, "Ready for Dev");
+      const sent = await until(async () => (await c.writes()).find((x) => /projects\/p1$/.test(x.path) && x.data.notifyItemIds), "the build request");
+      assert.deepStrictEqual(sent.data.notifyItemIds, ["b1"]);
+    },
+  },
+  {
     name: "Needs attention: collapsed to a count when nothing waits on a person",
     hash: "",
     seed: () => only("l1"),
@@ -2838,6 +3241,35 @@ const scenarios = [
     },
   },
   {
+    // jUQnp7cYd87YmNPZBYnM, 27 Dec 2026.
+    name: "Build sessions do not start: the ticket reads Held, nothing to answer, and its time and the Flow page give the cause",
+    seed: () => {
+      const s = only("b1"), ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+      const cause = "Build sessions do not start. Possible cause: Usage limit reached for Fable 5.2 until Mon 28 Dec, 8:00 pm Sydney time.";
+      Object.assign(s.docs.backlogItems.b1, { buildAttemptId: "a", lastFire: { status: "started", at: ago(15), sessionId: "s", buildAttemptId: "a", model: "standard" }, startHold: { routine: "build_console", since: ago(180), cause },
+        stages: [{ stage: "backlog", at: ago(300) }, { stage: "held", at: ago(180), model: "standard", cause }] });
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.waitText('.card[data-id="b1"]', "Held · build sessions do not start · tried again by itself");
+      assert.strictEqual(await c.page.locator(".blocked-answer-btn").count(), 0, "no Answer button");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/start-hold-card-${c.width}.png` });
+      await c.click('.card[data-id="b1"] .edit-item-btn', "Edit");
+      await c.waitText("#ei-flow", "Held for 3 h");
+      await c.click("#ei-flow .flow-toggle", "open its stages");
+      await c.waitText("#ei-flow .flow-spans", "Automation: build sessions do not start. Possible cause: Usage limit reached for Fable 5.2");
+      if (process.env.SHOTS) { await c.page.locator("#ei-flow").scrollIntoViewIfNeeded(); await c.page.screenshot({ path: `${process.env.SHOTS}/start-hold-ticket-${c.width}.png` }); }
+      await c.page.evaluate(() => { location.hash = "#flow"; });
+      await c.page.reload();
+      await c.waitText(".flow-stages .flow-cause", "3 h: build sessions do not start. Possible cause: Usage limit reached for Fable 5.2");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/start-hold-flow-${c.width}.png`, fullPage: true });
+      const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      assert.deepStrictEqual(await c.writes(), [], "read-only");
+    },
+  },
+  {
     name: "Blocked: Answer shows the question, then saves the answer, unblocks and requests one build",
     seed: () => { const s = only("b1"); s.docs.backlogItems.b1.blocked = { reason: "waiting-on-input", note: "Pick A, B or C" }; return s; },
     async run(c) {
@@ -2873,6 +3305,55 @@ const scenarios = [
       c.at("no project write");
       assert.strictEqual(writes.filter((x) => x.path === `projects/${PID}`).length, 0, JSON.stringify(writes));
       assert.strictEqual(writes.find((x) => x.path === "backlogItems/b1").data.blocked, null);
+    },
+  },
+  {
+    // A ticket that came due with auto-build off (FpAd4zxDPrnhHclHrkre): the Answer is the person's send, held for the merge.
+    name: "Blocked: scheduled panel ticket that waits for Ready for Dev, answered on a locked train, is sent with its slices once the train merges",
+    seed: () => {
+      const s = only("b1"), run = { state: "ready", at: t(T0), by: null, settledAt: t(T0), reason: null }, sliceGroup = { id: "b1", title: "Purple widget", of: 2, itemIds: ["b1", "b2"] };
+      Object.assign(s.docs.backlogItems.b1, { scheduledRun: run, blocked: { reason: "waiting-on-input", note: "Pick A, B or C" }, sliceGroup: { ...sliceGroup, slice: 1 } });
+      s.docs.backlogItems.b2 = { ...s.docs.backlogItems.b1, title: "Second slice", blocked: null, sliceGroup: { ...sliceGroup, slice: 2 } };
+      s.docs.projects[PID].trainLocked = true; return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await c.click(".blocked-answer-btn", "Answer");
+      await c.page.fill("#rs-input", "A");
+      await c.click("#rs-send", "Send");
+      await c.waitText("#rs-chat", "built automatically as soon as the train merges", "the dialog says when");
+      const writes = await c.writes();
+      c.at("the marks");
+      assert.deepStrictEqual(writes.map((w) => w.path), ["backlogItems/b1", "backlogItems/b2"], "no build request while it closes");
+      const [a, b] = writes.map((w) => w.data);
+      assert.deepStrictEqual([a.blocked, a.buildAfterTrain, a["scheduledRun.state"], b.buildAfterTrain, b["scheduledRun.state"], "blocked" in b], [null, true, "started", true, "started", false]);
+    },
+  },
+  {
+    name: "Blocked: scheduled panel ticket answered on a locked train before its time stays scheduled; someone else's agent ticket still waits",
+    seed: () => {
+      const s = only("b1"), blocked = { reason: "waiting-on-input", note: "Pick A, B or C", setBy: "ada@ph.example" };
+      Object.assign(s.docs.backlogItems.b1, { scheduledBuildAt: t(SCHEDULE_AT), scheduledBuildBy: "editor@ph.example", autoBuild: false, blocked });
+      s.docs.backlogItems.b2 = { projectId: PID, title: "Agent ticket", desc: "x", type: "feature", category: "HQ Admin", status: "backlog", ownerEmail: "sam@ph.example", scheduledRun: { state: "ready", at: t(T0), by: null, settledAt: t(T0), reason: null }, blocked, createdAt: t(T0 + 7), updatedAt: t(T0 + 7) };
+      s.user = { email: "editor@ph.example", role: "admin" };
+      s.docs.projects[PID].trainLocked = true; return s;
+    },
+    async run(c) {
+      const send = async () => { await c.page.fill("#rs-input", "A"); await c.click("#rs-send", "Send"); };
+      await c.boardReady();
+      await c.click('.blocked-answer-btn[data-id="b2"]', "Answer the agent ticket");
+      await send();
+      await c.waitText("#rs-chat", "The build does not start; the ticket still waits for Ready for Dev. Agent ticket owned by sam@ph.example.");
+      await c.click("#rs-close", "close");
+      await c.click(`.project-header .sched-btn[data-project-id="${PID}"]`, "the Scheduled icon");
+      await c.click('.sched-row[data-row-id="b1"] [data-act="answer"]', "Answer in the panel");
+      await send();
+      await c.waitText("#rs-chat", "It stays scheduled for");
+      await c.waitText("#rs-chat", "and then waits for Ready for Dev.");
+      const writes = await c.writes();
+      c.at("only the answers are written");
+      assert.deepStrictEqual(writes.map((w) => w.path), ["backlogItems/b2", "backlogItems/b1"]);
+      for (const w of writes) assert.deepStrictEqual([w.data.blocked, "buildAfterTrain" in w.data, "scheduledRun.state" in w.data], [null, false, false]);
     },
   },
   {
@@ -2936,6 +3417,141 @@ const scenarios = [
       await c.click("#release-editor-save", "create");
       await c.hidden("#release-editor-backdrop");
       await c.waitText("#releases-grid", "November 2026", "new release listed");
+    },
+  },
+  {
+    name: "Go live: the confirmation lists projects and what is outstanding, Cancel starts nothing, the menu names follow the project's type (EW55WT89EMmXn8Bzf0Az)",
+    seed: () => {
+      const s = relSeed();
+      s.user = { email: "kit@ph.example", role: "admin" };
+      Object.assign(s.docs.projects[PID], { type: "Platform", releaseId: "r1" });
+      s.docs.projects.pInt = { name: "Rota tool", type: "Internal operations", createdAt: t(T0) };
+      s.docs.projects.pFail = { name: "Broken write", type: "Internal operations", createdAt: t(T0), completion: { state: "failed", error: "Pages are missing: Security.", runId: "project-pFail" } };
+      s.docs.projects.pDone = { name: "Shipped thing", type: "Platform", releaseId: "r2", createdAt: t(T0), archived: true, archivedAt: t(T0), completion: { state: "released", releaseLabel: "1.0.0", releaseId: "r2" } };
+      s.docs.projects.pDrop = { name: "Dropped thing", type: "Platform", createdAt: t(T0), archived: true, archivedAt: t(T0) };
+      s.docs.releases.r2.goLive = { status: "awaiting-approval", kanbanKey: "PH-20" };
+      s.goLiveAnswer = { preview: { body: { kind: "release", id: "r1", name: "Release 2.0.0", live: false, internal: [], unassigned: ["Promo"],
+        projects: [{ id: PID, name: "Demo Project", ticketCount: 1, tickets: [{ id: "x", title: "Rename a label", status: "backlog" }], taskCount: 1, tasks: [{ key: "PH-7", title: "Brief the team" }] }] } } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      const menuOf = async (pid) => {
+        await c.click(`.project[data-project-id="${pid}"] .project-options-btn`, `⋮ of ${pid}`);
+        const items = await c.page.locator(`.project[data-project-id="${pid}"] .options-menu-item`).allInnerTexts();
+        return items.map((x) => x.trim().split("\n")[0]);
+      };
+      const internal = await menuOf("pInt");
+      assert.deepStrictEqual(internal.slice(-2), ["Complete project", "Archive project"], "Archive stays last");
+      await c.page.keyboard.press("Escape");
+      const failed = await c.text('.project[data-project-id="pFail"] .project-golive-failed');
+      assert.match(failed, /Documentation not written[\s\S]*Pages are missing: Security\.[\s\S]*Retry/i);
+      await c.page.evaluate(() => { location.reload(); });
+      await c.boardReady();
+      const platform = await menuOf(PID);
+      assert.deepStrictEqual(platform.slice(-2), ["Release go-live", "Archive project"]);
+      await c.click(`.project[data-project-id="${PID}"] .options-menu-item.project-finish-btn`, "Release go-live");
+      await c.visible("#dialog-backdrop:not([hidden])", "the confirmation");
+      const text = await c.text("#dialog-message");
+      for (const re of [/Projects in this release:\s*• Demo Project/, /Outstanding: 1 open ticket, 1 open Staff Kanban task/, /Rename a label \(Backlog\)/, /PH-7 Brief the team/, /not included: Promo/, /cannot go back to draft/]) assert.match(text, re);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/golive-confirm-${c.width}.png` });
+      await c.click("#dialog-cancel", "Cancel");
+      assert.deepStrictEqual(c.questionCalls.map((x) => x.action), ["go-live/preview"], "Cancel starts nothing");
+      await openFromNav(c, "settings", "faq-settings-btn", "faq-settings-page");
+      await c.click('[data-settings-page="releases"]', "Settings > Releases");
+      await c.click("#settings-manage-releases-btn", "Manage releases");
+      await c.visible('#releases-grid a[href="#staff-kanban/ticket/PH-20"]', "the approval ticket's link");
+      assert.match(await c.text("#releases-grid"), /Waiting for approval/i);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/releases-${c.width}.png` });
+      assert.ok(!/mark live/i.test(await c.text("#releases-page")), "the old name is gone");
+      assert.strictEqual(await c.page.locator('.release-go-live-btn[data-release-id="r2"]').count(), 0, "a live release with nothing active offers no Go live");
+      await c.click('.release-go-live-btn[data-release-id="r1"]', "Go live");
+      await c.visible("#dialog-backdrop:not([hidden])", "the confirmation again");
+      await c.click("#dialog-ok", "Go live");
+      await c.page.waitForFunction(() => document.getElementById("dialog-backdrop").hidden);
+      for (let i = 0; i < 50 && c.questionCalls.length < 3; i++) await c.page.waitForTimeout(50);
+      assert.deepStrictEqual(c.questionCalls.slice(-1), [{ action: "go-live/start", body: { releaseId: "r1" } }]);
+      await openFromNav(c, "settings", "faq-settings-btn", "faq-settings-page");
+      await c.click('[data-settings-page="projects"]', "Settings > Projects");
+      await c.click("#fa-open-archived-projects-btn", "Past projects");
+      await c.waitText("#released-projects-grid", "Shipped thing", "listed under Released projects");
+      assert.match(await c.text("#released-projects-grid"), /Released · 1\.0\.0[\s\S]*Reopen/i);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/past-${c.width}.png` });
+      assert.match(await c.text("#archived-projects-grid"), /Dropped thing[\s\S]*Restore/);
+      assert.ok(!(await c.text("#archived-projects-grid")).includes("Shipped thing"));
+    },
+  },
+  ...[true, false].map((owner) => ({
+    name: `A release's help articles: the five steps, one Approve for the lot, ${owner ? "the account owner approves" : "nobody else can"} (utUAn04ZSJHo6R21wLWn)`,
+    seed: () => {
+      const s = relSeed();
+      s.user = { email: "kit@ph.example", role: "admin", ...(owner ? { claims: { owner: true } } : {}) };
+      Object.assign(s.docs.releases.r2, { goLive: { status: "approved" }, helpArticles: { status: "awaiting-approval", kanbanKey: "PH-21" } });
+      Object.assign(s.docs.releases.r1, { status: "live", goLive: { status: "awaiting-approval" } });
+      const rev = (title, more) => ({ title, summary: "How to.", bodyMd: "<p>The new steps.</p>", reason: "It shipped.", sourceReleaseId: "r2", proposedAt: "2026-12-28T01:00:00Z", reviewStatus: "awaiting-review", ...more });
+      const art = (title, more) => ({ title, slug: title, categoryId: "c1", order: 1, status: "published", bodyMd: "<p>The old steps.</p>", summary: "", ...more });
+      s.docs.faqCategories = { c1: { name: "Displays", icon: "help", order: 1 } };
+      s.docs.faqArticles = { aEdit: art("Edit a display", { pendingRevision: rev("Edit a display") }), aNew: art("Add a display", { status: "draft", pendingRevision: rev("Add a display", { isNew: true }) }),
+        aOld: art("Use the old player", { retireProposal: { reason: "The old player is gone.", sourceReleaseId: "r2", proposedAt: "2026-12-28T01:00:00Z", reviewStatus: "awaiting-review" } }) };
+      s.docs.releaseAudits = { r2: { status: "awaiting-approval", attempt: "a1", kanbanKey: "PH-21", summary: "Displays shipped.", log: [],
+        articles: [{ id: "aEdit", kind: "update", title: "Edit a display" }, { id: "aNew", kind: "new", title: "Add a display" }, { id: "aOld", kind: "retire", title: "Use the old player" }],
+        coverage: [{ capability: "Adding a display", outcome: "new", articleIds: ["aNew"] }, { capability: "Bulk import", outcome: "not-covered", reason: "Set up by our team." }],
+        questions: [{ kind: "new", question: "Can I pair a screen with a code?", answer: "Yes.", ownerPath: "/digital-signage/", holds: [] }], questionsLeftOut: [{ question: "What is a display?", reason: "Already answered." }] } };
+      s.goLiveAnswer = { "help-approve": { body: { approved: true } } };
+      return s;
+    },
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "settings", "faq-settings-btn", "faq-settings-page");
+      await c.click('[data-settings-page="releases"]', "Settings > Releases");
+      await c.click("#settings-manage-releases-btn", "Manage releases");
+      await c.visible('#releases-grid a[href="#staff-kanban/ticket/PH-21"]', "the approval ticket's link");
+      assert.match(await c.text("#releases-grid"), /Waiting for the documentation/i);
+      const stages = () => c.page.locator("#ra-stages .ra-stage").evaluateAll((els) => els.map((e) => [...e.classList].find((k) => k.startsWith("is-")).slice(3)));
+      await c.page.evaluate(() => { location.hash = "#releases/r1/audit"; });
+      await c.visible("#release-audit-page:not([hidden]) #ra-stages .ra-stage", "the steps");
+      assert.deepStrictEqual(await stages(), ["done", "done", "now", "waiting", "waiting"]);
+      await c.visible('#ra-stages [data-stage="help-written"] .ra-note:text("Waiting for the documentation")', "what it waits for, in words");
+      assert.strictEqual(await c.page.locator("#ra-start").isVisible(), false, "not before the documentation is approved");
+      await c.page.evaluate(() => { location.hash = "#releases/r2/audit"; });
+      await c.waitText("#ra-coverage", "Bulk import", "what is covered");
+      await c.page.waitForSelector(owner ? "#ra-approve-all" : '#ra-approval :text("Only the account owner")');
+      assert.deepStrictEqual(await stages(), ["done", "done", "done", "done", "now"]);
+      assert.match(await c.text("#ra-coverage"), /Can I pair a screen with a code\?[\s\S]*Set up by our team/);
+      assert.strictEqual(await c.page.locator("#ra-batch .ra-approve").count(), 0, "no approval one by one");
+      assert.match(await c.page.getAttribute('#ra-batch [data-kind="retire"] a', "href"), /support-centre\/article\.html\?id=aOld$/);
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/release-help-${owner}-${c.width}.png`, fullPage: true });
+      await c.click('.ra-review[data-article-id="aEdit"]', "Review side by side");
+      await c.visible("#fr-side:not([hidden])", "old and new side by side");
+      assert.deepStrictEqual([await c.text("#fr-old-body"), await c.text("#fr-new-body")].map((x) => x.trim()), ["The old steps.", "The new steps."]);
+      assert.strictEqual(await c.page.evaluate(() => location.hash), "#faq-review/aEdit");
+      assert.strictEqual(await c.page.locator("#fr-approve").isVisible(), false, "it goes live with the rest");
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/release-help-review-${owner}-${c.width}.png` });
+      await c.page.evaluate(() => { location.reload(); });
+      await c.visible("#faq-revision-review-page:not([hidden]) #fr-side:not([hidden])", "the ticket's link opens it on a cold load");
+      await c.click("#fr-back", "Back");
+      await c.visible("#release-audit-page:not([hidden]) #ra-batch .ra-row", "back on the release's page");
+      if (!owner) { assert.strictEqual(await c.page.locator("#ra-approve-all").count(), 0); return; }
+      await c.click("#ra-approve-all", "Approve all");
+      await c.visible("#dialog-backdrop:not([hidden])", "asks once");
+      assert.match(await c.text("#dialog-message"), /3 article changes and 1 question on personalisationhub\.com/);
+      await c.click("#dialog-ok", "Approve all");
+      for (let i = 0; i < 50 && !c.questionCalls.length; i++) await c.page.waitForTimeout(50);
+      const at = "2026-12-28T01:00:00Z";
+      assert.deepStrictEqual(c.questionCalls, [{ action: "go-live/help-approve", body: { releaseId: "r2", attempt: "a1", seen: { aEdit: at, aNew: at, aOld: at } } }]);
+    },
+  })),
+  {
+    name: "Archive is for a dropped project: its confirmation says no documentation is written (EW55WT89EMmXn8Bzf0Az)",
+    seed: () => seed(),
+    async run(c) {
+      await c.boardReady();
+      await c.openMenu();
+      await c.click(".project-archive-project-btn", "Archive project");
+      await c.visible("#dialog-backdrop:not([hidden])");
+      assert.match(await c.text("#dialog-message"), /being dropped: no documentation is written/);
+      await c.click("#dialog-cancel", "Cancel");
     },
   },
   {
@@ -3117,6 +3733,78 @@ const scenarios = [
       await c.visible('#system-map-type [data-map-type="Platform"].active', "opens the Platform map");
       platform = await names();
       assert.ok(platform.includes("Alpha"), "back on the Platform map");
+    },
+  },
+  {
+    // xKJW9qXsJS66CMnw7ubg
+    name: "internal map: readable by default, fits on request, tooltips explain, and section nodes open their section",
+    seed: () => relSeed(),
+    async run(c) {
+      await c.boardReady();
+      await openFromNav(c, "build", "concept-incubator-btn", "concept-incubator-page");
+      const svgBox = () => c.page.evaluate(() => { const s = document.querySelector("#system-map-canvas svg"); return { box: s.getAttribute("viewBox"), html: s.innerHTML, w: Math.round(s.getBoundingClientRect().width) }; });
+      await c.visible("#system-map-canvas svg.sysmap-svg", "Platform map renders");
+      const before = await svgBox();
+      const openInternal = async () => { await c.click('#system-map-type [data-map-type="Internal operations"]', "Internal operations view"); await c.visible("#system-map-canvas .intmap-link", "section nodes"); };
+      await openInternal();
+      const look = () => c.page.evaluate(() => {
+        const cv = document.getElementById("system-map-canvas");
+        const svg = cv.querySelector("svg");
+        const px = [...svg.querySelectorAll("text")].map((t) => parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a);
+        const spill = [...svg.querySelectorAll(".sysmap-node")].filter((g) => { const r = g.querySelector("rect").getBoundingClientRect(); return [...g.querySelectorAll(".sysmap-node-name, .sysmap-node-sub")].some((t) => { const b = t.getBoundingClientRect(); return b.left < r.left - 1 || b.right > r.right + 1 || b.bottom > r.bottom + 1; }); }).map((g) => g.textContent.trim().replace(/\s+/g, " "));
+        const cut = [...svg.querySelectorAll(".sysmap-node-name")].filter((t) => t.textContent.includes("…")).map((t) => t.textContent);
+        const wide = [...svg.querySelectorAll(".sysmap-edge")].filter((g) => g.querySelector(".sysmap-edge-bg")).filter((g) => { const r = g.querySelector(".sysmap-edge-bg").getBoundingClientRect(); return [...g.querySelectorAll("text")].some((t) => t.getBoundingClientRect().width > r.width); }).map((g) => g.textContent.trim());
+        return { min: Math.min(...px), sub: Math.min(...[...svg.querySelectorAll(".sysmap-node-sub:not(.intmap-skill)")].map((t) => parseFloat(getComputedStyle(t).fontSize) * svg.getScreenCTM().a)), spill, cut, wide, inner: cv.scrollWidth, frame: cv.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+      });
+      const l = await look();
+      assert.ok(l.sub >= 12 && l.min >= 11, `readable by default: detail ${l.sub}px, smallest ${l.min}px`);
+      assert.deepStrictEqual([l.spill, l.cut, l.wide], [[], [], []], "no text leaves its box or is cut off");
+      assert.ok(l.page <= 1, "the page itself never scrolls sideways");
+      assert.ok(l.inner > l.frame, "the map scrolls inside its own frame");
+      // dragging with a mouse moves the frame, opens nothing, and a redraw keeps the place
+      const g = await c.page.locator('[data-node-id="int:staffkanban"]').boundingBox();
+      const cvb = await c.page.locator("#system-map-canvas").boundingBox();
+      const sx = Math.min(g.x + 20, cvb.x + cvb.width - 10);
+      await c.page.mouse.move(sx, g.y + 20);
+      await c.page.mouse.down();
+      await c.page.mouse.move(sx - 150, g.y + 20, { steps: 5 });
+      await c.page.mouse.up();
+      const left = () => c.page.evaluate(() => document.getElementById("system-map-canvas").scrollLeft);
+      assert.ok(Math.abs((await left()) - 150) <= 2, `dragged by 150: ${await left()}`);
+      assert.strictEqual(await c.page.evaluate(() => location.hash), "#concept-incubator", "a drag opens nothing");
+      await c.page.evaluate(() => { document.querySelector("#system-map-canvas svg").dataset.old = "1"; });
+      await c.page.selectOption("#concept-type-filter", "Internal operations"); // redraws the page, the map included
+      assert.strictEqual(await c.page.locator("#system-map-canvas svg[data-old]").count(), 0, "the map was redrawn");
+      assert.ok(Math.abs((await left()) - 150) <= 2, `the redraw keeps the place: ${await left()}`);
+      await c.click("#system-map-fit", "Fit the whole map");
+      const f = await look();
+      assert.ok(f.inner <= f.frame + 1, "the whole map shows at once");
+      await c.click("#system-map-zoom-in", "zoom in from the whole map");
+      assert.ok((await look()).sub >= 12, "back at the readable size");
+      await c.click("#system-map-zoom-in", "zoom in further");
+      assert.ok((await look()).sub > 15, "closer still");
+      await c.click("#system-map-fit", "Fit again");
+      await c.click("#system-map-zoom-in", "readable again");
+      // a tooltip carries the explanation
+      await c.page.focus('[data-node-id="int:golive"]');
+      await c.waitText(".sysmap-tip", "Opens Releases", "the tooltip says where a click goes");
+      const text = await c.page.evaluate(() => document.getElementById("system-map-hero").textContent);
+      assert.ok(!/freshdesk|confluence|jira|atlassian/i.test(text), "no retired tools on the map");
+      // every section node opens its section
+      const pages = { staffkanban: ["#staff-kanban", "#staff-kanban-page"], agentboard: ["#board", "#projects-root"], golive: ["#releases", "#releases-page"], documentation: ["#documentation", "#documentation-page"], aidan: ["#support/aidan", '[data-support-tab="aidan"][aria-selected="true"]'], answers: ["#question-bank", "#question-bank-page"], funnel: ["#promote/conversion-funnel", "#funnel-page"], licences: ["#promote/license-manager", "#licences-page"] };
+      for (const [key, [hash, sel]] of Object.entries(pages)) {
+        await c.click(`[data-node-id="int:${key}"]`, `click ${key}`);
+        await c.visible(sel, `${key} opens its section`);
+        const at = await c.page.evaluate(() => location.hash);
+        assert.ok(at === hash || at.startsWith(hash + "/") || at.startsWith(hash + "?"), `${key}: ${at}`);
+        await openFromNav(c, "build", "concept-incubator-btn", "concept-incubator-page");
+        await c.visible('[data-node-id="int:golive"]', `the map is still on Internal operations after ${key}`);
+      }
+      // Platform and back: the Platform map is as it was
+      await c.click('#system-map-type [data-map-type="Platform"]', "Platform view");
+      assert.deepStrictEqual(await svgBox(), before, "the Platform map is unchanged");
+      await openInternal();
+      assert.ok((await look()).sub >= 12, "and the Internal map is readable again");
     },
   },
   {
@@ -5548,7 +6236,7 @@ const scenarios = [
       assert.match(await c.text(row("q-new", "ai")), /#4 · Named, not cited/);
       // Another AI engine's later answer is in the question's drawer with its own date, and changes nothing of Google's.
       await c.click(`${G} [data-qb-open="q-new"]`, "the tracked question");
-      assert.match(await c.text("#qb-drawer [data-qb-ai-detail]"), /Google AI Overview\s*Named, not cited[\s\S]*ChatGPT\s*Not named, not cited · checked 22 Dec 2026[\s\S]*checked 15 Dec 2026/);
+      assert.match(await c.text("#qb-drawer [data-qb-ai-detail]"), /Google AI Overview\s*Named, not cited[\s\S]*ChatGPT\s*Site, signed out\s*Not named, not cited · checked 22 Dec 2026[\s\S]*checked 15 Dec 2026/);
       await c.page.keyboard.press("Escape");
       assert.strictEqual((await c.text(row("home-01", "ai"))).trim(), "Not tracked");
       // Test steps 3 and 4: filters combine and stay in the URL.
@@ -5579,10 +6267,10 @@ const scenarios = [
       assert.strictEqual(await hash(), "#question-bank/home-01?needs=you");
       assert.match(await c.text('#qb-drawer [data-qb-answer="home-01"]'), /^Your own customer data\./, "the live answer first");
       assert.strictEqual(await c.page.getAttribute('#qb-drawer [data-qb-answer="home-01"] a', "href"), "https://personalisationhub.com/personalisation/");
-      assert.match(await c.text("#qb-drawer [data-qb-change]"), /unlike Broadsign[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
+      assert.match(await c.text("#qb-drawer [data-qb-change]"), /unlike Salesforce[\s\S]*Held for Rob · Names a competitor · Win retail-media-23/);
       assert.match(await c.text("#qb-drawer-body"), /About Personalisation Hub[\s\S]*Not checked[\s\S]*Same question[\s\S]*All industries[\s\S]*Synced · last synced 16 Dec 2026, 3:12 pm Sydney/);
       assert.deepStrictEqual(await c.page.$$eval("#qb-drawer [data-qb-event]", (els) => els.map((e) => e.dataset.qbEvent)), ["changed", "withdrawn", "reviewed", "change-proposed"], "newest first in the order saved, this question's only");
-      assert.match(await c.text('#qb-drawer [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Broadsign\./);
+      assert.match(await c.text('#qb-drawer [data-qb-event="change-proposed"]'), /sam@ph\.example · Win retail-media-23 · Answer: Your own customer data\. → Your own data, unlike Salesforce\./);
       assert.match(await c.text('#qb-drawer [data-qb-event="reviewed"]'), /Passed · Matches the source\. · claude-opus-5-6/);
       await c.page.keyboard.press("Escape");
       await c.hidden("#qb-drawer", "Escape closes it");
@@ -5761,7 +6449,8 @@ const scenarios = [
     // beside its text and is set in the form.
     name: "Conversion Funnel: Search & AI visibility - summary first: cards, ranked bars, Fix next, stale check warning; the grid sorts by a competitor and filters by sector and Losing",
     seed: () => {
-      const day = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
+      // Sydney's date, as the page counts days: the UTC one is a day behind until 10 or 11 am there.
+      const day = (n) => new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(Date.now() - n * 86400000);
       const ai = (n, slug, i, otherVendors, named = false, citedSources = []) => [`${day(n)}_google-ai-overview_${slug}-${i}`, { runDate: day(n), surface: "google-ai-overview", questionId: `${slug}-${i}`, industry: slug, siteRank: null, named, cited: named, otherVendors, citedSources }];
       return seed({
         visibilityQuestions: Object.fromEntries([...[1, 2, 3, 4, 5, 6].map((i) => ["retail-media", i]), ...[1, 2].map((i) => ["retail-digital-signage", i])].map(([slug, i]) => [`${slug}-${i}`, { industry: slug, text: `${slug} question ${i}`, active: true, order: i }])),
@@ -5852,19 +6541,17 @@ const scenarios = [
       await unfold(c, "vis-surfaces", "vis-scorecard");
       const cell = (s, k) => c.text(`#funnel-vis [data-vis-h2h-surface="${s}"] [data-vis-h2h-cell="${k}"]`).then((x) => x.trim());
       assert.deepStrictEqual([await cell("google-ai-overview", "ph"), await cell("google-ai-overview", "broadsign"), await cell("chatgpt", "ph"), await cell("chatgpt", "engagis")], ["0 of 1", "1 of 1", "2 of 2", "1 of 2"], "a line each");
-      // One engine at a time: Google's first, then ChatGPT's own, then one no run has reached.
+      // One engine at a time: Google's first, then ChatGPT's own.
       const share = (m) => c.text(`#funnel-vis [data-vis-tile-metric="${m}"] .vis-tile-share`).then((x) => x.trim());
       const pressed = () => c.page.$$eval("#funnel-vis [data-vis-engine]", (els) => els.map((e) => `${e.textContent}${e.getAttribute("aria-pressed") === "true" ? "*" : ""}`).join());
-      assert.strictEqual(await pressed(), "Google AI Overview*,ChatGPT,Perplexity,Gemini,Copilot");
+      assert.strictEqual(await pressed(), "Google AI Overview*,ChatGPT · Site, signed out", "only engines with answers to show");
       assert.deepStrictEqual([await share("ranked"), await share("named")], ["0%", "0%"], "14 is not in the top 10");
-      await c.click('#funnel-vis [data-vis-engine="chatgpt"]', "ChatGPT");
-      await until(async () => (await pressed()).includes("ChatGPT*"), "ChatGPT to be chosen", 3000);
-      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visEngine), "chatgpt", "the button keeps the focus");
+      await c.click('#funnel-vis [data-vis-engine="chatgpt|site-signed-out"]', "ChatGPT");
+      await until(async () => (await pressed()).includes("ChatGPT · Site, signed out*"), "ChatGPT to be chosen", 3000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.dataset.visEngine), "chatgpt|site-signed-out", "the button keeps the focus");
       assert.deepStrictEqual([await share("named"), await share("cited")], ["100%", "50%"]);
       assert.match(await c.page.getAttribute('#funnel-vis [data-vis-h2h] .vis-dot[data-line="ph"]', "title"), /100% \(2 of 2 answers\)/);
       assert.deepStrictEqual([await card("ph"), await card("leader")], ["Personalisation Hub 0% 0 of 1", "Broadsign 100% 1 of 1"], "the cards stay Google's");
-      await c.click('#funnel-vis [data-vis-engine="copilot"]', "Copilot");
-      await until(async () => /Not checked yet/.test(await c.text("#funnel-vis [data-vis-h2h]")), "an engine no run has reached", 3000);
       assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
       // Page 2 in the grid and the panel; source labels beside the cited sources.
       await until(async () => /Page 2 \(#14\)/.test(await c.text(visCell("retail-media-01", "ph"))), "page 2 in the grid", 8000);
@@ -5876,6 +6563,75 @@ const scenarios = [
       assert.match(await c.text("#vis-drawer [data-vis-history]"), /Cited: yodeck\.com, Digital Signage Today, Capterra/);
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
       if (process.env.SHOTS) { await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-panel-${c.width}.png` }); await c.page.keyboard.press("Escape"); await c.page.evaluate(() => document.querySelector("#funnel-vis .vis-engines").scrollIntoView({ block: "center" })); await c.page.screenshot({ path: `${process.env.SHOTS}/vis-engines-${c.width}.png` }); }
+    },
+  },
+  {
+    // JxluuzDsK8nwNt897Cnh: a check a day. Every engine has its own trend and says how it was read; ChatGPT's API readings
+    // and the reading of its website on 27 Dec 2026 are two trends; Copilot has no official route; stored Gemini rows are
+    // nowhere; and a run in which an engine had no answers needs a look in the Scheduled panel, which says why.
+    name: "Conversion Funnel: Search & AI visibility - a trend per AI engine with its reading route, not set up, no Gemini, and a run that needs a look",
+    seed: () => {
+      const q = (n) => `retail-media-0${n}`, days = Array.from({ length: 20 }, (_, i) => new Date(Date.parse("2026-12-24T00:00:00Z") + i * 86400000).toISOString().slice(0, 10));
+      const row = (runDate, surface, n, named, more = {}) => [`${runDate}_${surface}_${q(n)}${more.route === "api" ? "_api" : ""}`, { runDate, surface, questionId: q(n), industry: "retail-media", siteRank: null, named, cited: false, otherVendors: ["Broadsign"], citedSources: [], ...more }];
+      const s = seed({
+        visibilityQuestions: Object.fromEntries([1, 2].map((n) => [q(n), { industry: "retail-media", text: `Media question ${n}`, active: true, order: n }])),
+        visibilityChecks: Object.fromEntries([
+          ...days.flatMap((d, i) => [row(d, "google-ai-overview", 1, i % 2 === 0), row(d, "google-ai-overview", 2, false)]),
+          ...days.slice(5, 18).flatMap((d) => [row(d, "chatgpt", 1, true, { route: "api", model: "gpt-x", cited: true }), row(d, "chatgpt", 2, false, { route: "api", model: "gpt-x" })]),
+          // Stored before rows had a route.
+          row("2026-12-27", "chatgpt", 1, false), row("2026-12-27", "perplexity", 1, true, { cited: null }), row("2026-12-27", "copilot", 1, false), row("2026-12-27", "gemini", 1, true, { otherVendors: ["Gemini Only Vendor"] }),
+        ]),
+      });
+      s.docs.scheduleSeries = { "weekly-visibility": { projectId: PID, kind: "visibility", name: "Search and AI visibility check", description: "Asks every question.", frequency: { every: 1, weekday: "monday", time: "00:30", unit: "day" }, enabled: true, paused: false, nextItemId: null, nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0),
+        runs: [{ itemId: "n1", title: "Search and AI visibility check: 12 Jan 2027", state: "completed", at: t(T0), reason: "", summary: "Google web search: 2 of 2 questions checked", look: "ChatGPT: no rows. Not set up. Add the key in Settings → Integrations & MCP\nPerplexity: no rows. HTTP 401 from api.perplexity.ai" }] } };
+      s.user = { email: "admin@ph.example", role: "admin" };
+      return s;
+    },
+    async run(c) {
+      const squash = async (sel) => (await c.text(sel)).replace(/\s+/g, " ").trim();
+      await c.boardReady();
+      c.at("the run that needs a look");
+      const btn = `.project-header .sched-btn[data-project-id="${PID}"]`;
+      assert.ok(await c.page.locator(`${btn} .sched-badge-warn`).count(), "amber after the first such run");
+      await c.click(btn, "the Scheduled icon");
+      const row = '.sched-row[data-row-id="weekly-visibility"]';
+      await c.visible(row, "the check's row");
+      const text = await squash(row);
+      assert.match(text, /Every day, 12:30 am/); assert.match(text, /Needs a look/); assert.doesNotMatch(text, /Finished/);
+      assert.deepStrictEqual(await c.page.$$eval(`${row} .sched-reason`, (els) => els.map((e) => e.textContent)), ["ChatGPT: no rows. Not set up. Add the key in Settings → Integrations & MCP", "Perplexity: no rows. HTTP 401 from api.perplexity.ai"]);
+      if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/vis-needs-look-${c.width}.png` });
+      await c.click("#sched-close", "close the panel");
+      c.at("a trend per engine");
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      const trends = '#funnel-vis [data-vis-engine-trends="retail-media"]';
+      await c.visible(trends, "the engines' trends");
+      const card = (k) => `${trends} [data-vis-engine-card="${k}"]`;
+      assert.deepStrictEqual(await c.page.$$eval(`${trends} [data-vis-engine-card]`, (els) => els.map((e) => [e.dataset.visEngineCard, (e.querySelector("[data-vis-route]") || {}).textContent || ""])), [
+        ["google-ai-overview|site-signed-out", "Site, signed out"], ["chatgpt|api", "API"], ["chatgpt|site-signed-out", "Site, signed out"], ["perplexity|api", "API"], ["perplexity|site-signed-in", "Site, signed in"], ["copilot|", ""], ["copilot|site-signed-in", "Site, signed in"]]);
+      assert.deepStrictEqual([await squash(`${card("copilot|")} [data-vis-engine-note]`), await squash(`${card("perplexity|api")} [data-vis-engine-note]`)], ["Not set up: no official route", "Not set up: no API reading yet. An admin can add the key in Settings → Integrations & MCP"]);
+      // The API's points and the website's one are in two charts, on the same dates.
+      const points = (k) => c.page.$$eval(`${card(k)} .vis-dot`, (els) => [...new Set(els.map((e) => e.dataset.visRun))]);
+      assert.deepStrictEqual([(await points("chatgpt|api")).length, (await points("chatgpt|api"))[0], await points("chatgpt|site-signed-out")], [13, "2026-12-29", ["2026-12-27"]]);
+      assert.match(await squash(`${card("chatgpt|api")} [data-vis-engine-figure="named"]`), /Named 50% 1 of 2/);
+      assert.match(await squash(`${card("perplexity|site-signed-in")} [data-vis-engine-figure="cited"]`), /Cited – Not checked/);
+      assert.match(await squash(`${card("chatgpt|api")} [data-vis-engine-silent]`), /No answers since 10 Jan 2027/);
+      assert.strictEqual(await c.page.getAttribute(`${card("chatgpt|api")} [data-vis-route]`, "title"), "Model: gpt-x");
+      assert.strictEqual(await c.page.locator(`${trends} polyline`).count() >= 4, true, "a line for each engine with several runs");
+      // The headline is Google's alone, over 28 days: 10 of its 40 answers.
+      assert.match(await squash('#funnel-vis [data-vis-tab="retail-media"] [data-vis-card-row="ph"]'), /25% 10 of 40/);
+      assert.doesNotMatch(await c.text("#funnel-page"), /Gemini/, "a retired engine is nowhere");
+      await c.click('#funnel-vis [data-vis-engine="chatgpt|api"]', "ChatGPT's API readings");
+      await until(async () => (await c.page.$$eval('#funnel-vis [data-vis-h2h] .vis-dot[data-line="ph"]', (els) => els.length)) === 13, "its own runs only", 3000);
+      c.at("the route in the question's panel");
+      await c.click('#funnel-vis [data-vis-question="retail-media-01"]', "open the question");
+      assert.match(await squash('#vis-drawer [data-vis-answer="chatgpt"]'), /ChatGPT API 10 Jan 2027/);
+      assert.match(await squash('#vis-drawer [data-vis-answer="perplexity"]'), /Site, signed in 27 Dec 2026 Named, citation not checked/);
+      assert.match(await squash("#vis-drawer [data-vis-history]"), /ChatGPT · Site, signed out/);
+      assert.doesNotMatch(await c.text("#vis-drawer"), /Gemini/);
+      await c.click("#vis-drawer-close", "close it");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
+      if (process.env.SHOTS) { await c.page.locator(trends).screenshot({ path: `${process.env.SHOTS}/vis-engine-trends-${c.width}.png` }); await unfold(c, "vis-scorecard"); await c.page.locator('#funnel-vis [data-vis-detail]').screenshot({ path: `${process.env.SHOTS}/vis-detail-${c.width}.png` }); }
     },
   },
   {
@@ -6121,7 +6877,7 @@ const scenarios = [
         visibilityChecks: Object.fromEntries([
           ai("2026-12-15", 1), web("2026-12-15", 1, "none"), ai("2026-12-15", 2),
           ai("2026-12-23", 1, { named: true, cited: true }), web("2026-12-23", 1, 5), ai("2026-12-23", 2),
-          ai("2026-12-28", 1, { named: true, cited: true }), web("2026-12-28", 1, 3), ai("2026-12-28", 2), ai("2026-12-28", 3, { named: null, cited: null, otherVendors: [], state: "not-shown" }),
+          ai("2026-12-31", 1, { named: true, cited: true }), web("2026-12-31", 1, 3), ai("2026-12-31", 2), ai("2026-12-31", 3, { named: null, cited: null, otherVendors: [], state: "not-shown" }),
         ]),
       });
       s.docs.backlogItems.live = { projectId: PID, title: "Alternatives pages", desc: "x", type: "feature", category: "PH Website", status: "published-live", mergedAt: t(Date.parse("2026-12-16T02:00:00Z")), targetQuestionIds: [q(1), q(2)], createdAt: t(T0 + 20), updatedAt: t(T0 + 20) };
@@ -6132,7 +6888,7 @@ const scenarios = [
       s.docs.backlogItems.line = { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Aimed at: Broadsign · retail-media-04", type: "feature", category: "PH Website", status: "ready-for-testing", createdAt: t(T0 + 23), updatedAt: t(T0 + 23) };
       const at = Date.now() - 3600000;
       s.docs.scheduleSeries = {
-        "answer-engine-fixes": { projectId: PID, kind: "answer-engine-fixes", follows: "weekly-visibility", name: "Answer Engine fixes", description: "After each weekly check.", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false, nextItemId: "aef", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] },
+        "answer-engine-fixes": { projectId: PID, kind: "answer-engine-fixes", name: "Answer Engine fixes", description: "Once a week.", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false, nextItemId: "aef", nextRunAt: t(SCHEDULE_AT), updatedAt: t(T0), syncedAt: t(T0), runs: [] },
         "weekly-visibility": { projectId: "elsewhere", kind: "visibility", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, updatedAt: t(T0), syncedAt: t(T0), runs: [],
           gapAlerts: { at: t(at), groups: [{ slug: "retail-digital-signage", title: "Digital signage for retail: the gap to Engagis widened", line: "40 pts behind in this check, 20 pts behind in the check before (5 questions answered in both). Questions lost: retail-digital-signage-01", lost: ["retail-digital-signage-01"], runDate: "2026-12-28" }] } },
       };
@@ -6149,17 +6905,18 @@ const scenarios = [
       const row = '.sched-row[data-row-id="answer-engine-fixes"]';
       await c.visible(row, "the Answer Engine fixes row");
       const text = await squash(row);
-      assert.match(text, /After each weekly check, 9:00 am/); assert.ok(text.includes(st.formatSydney(SCHEDULE_AT)), text);
+      assert.match(text, /Mondays, 9:00 am/); assert.ok(text.includes(st.formatSydney(SCHEDULE_AT)), text);
       assert.strictEqual(await c.page.locator('.sched-row[data-row-id="aef"]').count(), 0, "its ticket has no second row");
       await c.click(`${row} .sched-menu-btn`, "its menu");
-      await c.click(`${row} [data-act="edit"]`, "Edit time");
-      assert.strictEqual(await c.page.locator("#dialog-field-1").count(), 0, "one setting");
-      await c.page.fill("#dialog-field-0", "10:30");
+      await c.click(`${row} [data-act="edit"]`, "Edit day or time");
+      assert.strictEqual(await c.page.locator("#dialog-field-2").count(), 0, "a day and a time, never how often: it stays weekly");
+      await c.page.selectOption("#dialog-field-0", "tuesday");
+      await c.page.fill("#dialog-field-1", "10:30");
       await shot("fixes-edit");
       await c.click("#dialog-ok", "Save");
       const w = (await c.waitWrites(1)).find((x) => x.path === "scheduleSeries/answer-engine-fixes");
-      assert.deepStrictEqual(w.data.frequency, { every: 1, weekday: "monday", time: "10:30" });
-      await c.waitText(row, "After each weekly check, 10:30 am");
+      assert.deepStrictEqual(w.data.frequency, { every: 1, weekday: "tuesday", time: "10:30" });
+      await c.waitText(row, "Tuesdays, 10:30 am");
       await shot("fixes-panel");
 
       c.at("target questions in Edit item");
@@ -6197,7 +6954,7 @@ const scenarios = [
       assert.deepStrictEqual(await c.page.$$eval(`${fixes} [data-vis-fixed]`, (els) => els.map((e) => [e.dataset.visFixed, e.dataset.visVerdict])), [["retail-media-02", "another-approach"], ["retail-media-01", "better"]]);
       const cell = (id, k) => squash(`${fixes} [data-vis-fixed="${id}"] [data-vis-fixed-${k}]`);
       assert.strictEqual(await cell("retail-media-01", "before"), "Not in top 10, not named, not cited, leader Broadsign 15 Dec 2026");
-      assert.strictEqual(await cell("retail-media-01", "after"), "#5, named, cited, leader Broadsign 23 Dec 2026 Latest: #3, named, cited, leader Broadsign 28 Dec 2026");
+      assert.strictEqual(await cell("retail-media-01", "after"), "#5, named, cited, leader Broadsign 23 Dec 2026 Latest: #3, named, cited, leader Broadsign 31 Dec 2026");
       assert.strictEqual(await cell("retail-media-02", "verdict"), "Needs another approach");
       assert.strictEqual(await cell("retail-media-02", "again"), "Again: Answer Engine fixes: week of 23 Dec 2026 Live 24 Dec 2026");
       assert.strictEqual(await c.page.locator(`${fixes} [data-vis-fixed-again]`).count(), 1, "only the question fixed twice");
@@ -6721,6 +7478,63 @@ const scenarios = [
     },
   },
   {
+    // vBrNRAbbORadifxK5f79: the daily company brief above the tiles. The server composes it
+    // (test/company-brief.test.js); here: it is drawn with its Sydney time, links open, an earlier
+    // day is picked, a failure keeps the last one with a notice, and a failed read holds nothing up.
+    name: "Dashboard: the company brief, an earlier day, a failed morning, and a read that fails",
+    hash: "",
+    seed: () => only("b1"),
+    async run(c) {
+      const { page } = c;
+      const reads = [];
+      let mode = "ok";
+      const brief = (day, headline) => ({ found: true, day, dayLabel: "Wed 30 Dec 2026", latest: true, generatedAtSydney: "Wed 30 Dec 2026, 5:03 am AEDT", days: ["2026-12-30", "2026-12-29"], text: "", sections: [
+        { key: "shipped", title: "Shipped", headline, lines: [{ label: "Alpha <b>", text: "3 shipped", items: [{ id: "b1", title: "Fix the thing", url: "#item-b1" }], more: 2 }] },
+        { key: "working", title: "Working on now", headline: "0 staff tasks, 0 agent builds", lines: [{ label: "Nothing in progress", text: "Ana Lopes", items: [], more: 0 }] },
+      ] });
+      await page.route("**/mcp/company-brief**", async (route) => {
+        const req = route.request(), date = new URL(req.url()).searchParams.get("date") || "";
+        reads.push(`${req.method()} ${date}`.trim());
+        if (mode === "down") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html>" });
+        const failed = mode === "failed" && req.method() === "GET";
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...brief(date || "2026-12-30", date ? "1 ticket shipped" : "3 tickets shipped"), ...(failed ? { notice: { kind: "failed", text: "Today's brief failed at Thu 31 Dec 2026, 5:03 am AEDT. This is the brief of Wed 30 Dec 2026." } } : {}) }) });
+      });
+      await c.click("#dash-refresh", "read again, now that the brief is answered");
+      await c.visible('.brief-section[data-brief="shipped"]', "the brief is drawn");
+      assert.match(await c.text(".brief-time"), /Wed 30 Dec 2026, 5:03 am AEDT, Sydney time/);
+      assert.ok(await page.evaluate(() => !!(document.getElementById("company-brief").compareDocumentPosition(document.getElementById("dash-groups")) & Node.DOCUMENT_POSITION_FOLLOWING)), "above the tiles");
+      assert.match(await c.text('.brief-section[data-brief="shipped"]'), /Alpha <b> 3 shipped[\s\S]*Fix the thing[\s\S]*\+2/, "names are escaped and what is left out is counted");
+      assert.match(await c.text('.brief-section[data-brief="working"]'), /Nothing in progress Ana Lopes/);
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brief-${c.width}.png` });
+      await c.click(".brief-info", "what the brief is");
+      await c.visible("#brief-info-tip");
+      await page.selectOption("#brief-day", "2026-12-29");
+      await page.waitForFunction(() => document.querySelector(".brief-headline").textContent === "1 ticket shipped");
+      assert.strictEqual(reads.at(-1), "GET 2026-12-29");
+      await page.selectOption("#brief-day", "");
+      await page.waitForFunction(() => document.querySelector(".brief-headline").textContent === "3 tickets shipped");
+      mode = "failed";
+      await c.click("#dash-refresh", "a morning whose run failed");
+      await c.visible(".brief-notice", "the failure is said");
+      assert.ok(await page.locator('.brief-section[data-brief="shipped"]').isVisible(), "and the last brief is still there");
+      if (await page.locator("#brief-retry").count()) {
+        await c.click("#brief-retry", "an admin tries again");
+        await page.waitForFunction(() => !document.querySelector(".brief-notice"));
+        assert.strictEqual(reads.at(-1), "POST");
+      }
+      mode = "down";
+      await c.click("#dash-refresh", "the read itself fails");
+      await c.visible(".brief-error");
+      assert.ok(await page.locator('.brief-section[data-brief="shipped"]').isVisible(), "what was loaded stays");
+      assert.ok(await page.locator(".dash-tile").first().isVisible(), "the tiles are not held up");
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      mode = "ok";
+      await c.click('[data-open-item="b1"]', "a named ticket opens");
+      await c.visible("#ei-backdrop", "its modal opens over the Dashboard");
+    },
+  },
+  {
     // The console opens on the Dashboard (yYzYdxqAdI5KTdqZXs3C). Dashboard v2
     // (GUI9xPe3CJY3LyMws88m): a responsive grid (4 / 3 / 2 / 1 across), a tile
     // pins its summary panel under its row and never navigates, Needs attention
@@ -6993,9 +7807,11 @@ const scenarios = [
       await c.page.mouse.move(2, 2);
       await c.page.evaluate(() => document.getElementById("dash-refresh").focus());
       await c.page.keyboard.press("Tab");
+      assert.ok(await c.page.evaluate(() => document.activeElement.matches(".brief-info")), "Tab from Refresh reaches the company brief first (vBrNRAbbORadifxK5f79)");
+      await c.page.keyboard.press("Tab");
       const onDelivery = () => c.page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('.dash-tile-wrap[data-tile="delivery"] .dash-tile') && a.__sameTile === true; });
       await c.page.evaluate(() => { const a = document.activeElement; if (a) a.__sameTile = true; });
-      assert.ok(await onDelivery(), "Tab from Refresh reaches the Delivery tile");
+      assert.ok(await onDelivery(), "and then the Delivery tile");
       await c.page.keyboard.press("Enter");
       await c.visible(panel, "Enter pins the delivery panel");
       await c.page.evaluate(() => {
@@ -8262,7 +9078,15 @@ function selfChecks() {
 }
 
 // ── Run ────────────────────────────────────────────────────────────────────
+// The cases this process runs. SCENARIO=<part of a name> runs just those;
+// UI_SHARD=i/n runs every n-th scenario-and-width, so CI's parts together run
+// each case once (test/ui-shards.test.js reads them with --list).
+const caseLabel = (s, width) => `${s.name} @${width}px`;
+const wantedCases = () => shardOf(WIDTHS.flatMap((width) => scenarios.map((s) => caseLabel(s, width))), process.env.UI_SHARD)
+  .filter((label) => !process.env.SCENARIO || label.includes(process.env.SCENARIO));
+
 async function main() {
+  if (process.argv.includes("--list")) { console.log(JSON.stringify(wantedCases())); return; }
   let failed = 0;
   for (const [name, err] of selfChecks()) {
     if (err) { failed += 1; console.log(`FAIL  self-check: ${name}\n      ${err.message}`); } else console.log(`PASS  self-check: ${name}`);
@@ -8283,10 +9107,11 @@ async function main() {
     }
 
     fs.mkdirSync(outDir, { recursive: true });
+    const wanted = new Set(wantedCases());
     for (const width of WIDTHS) {
       for (const s of scenarios) {
-        if (process.env.SCENARIO && !s.name.includes(process.env.SCENARIO)) continue; // SCENARIO=<part of a name> runs just those
-        const label = `${s.name} @${width}px`;
+        if (!wanted.has(caseLabel(s, width))) continue;
+        const label = caseLabel(s, width);
         // One attempt: a fresh page, the scenario, and what the page reported.
         const attempt = async () => {
           const o = await harness.open({ seed: s.seed(), width, height: width < 640 ? 800 : 900, ...(s.hash !== undefined ? { hash: s.hash } : {}) });

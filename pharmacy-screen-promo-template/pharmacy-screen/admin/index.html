@@ -14,7 +14,7 @@
 </head>
 <body>
 <!-- Content frame only (it may be iframed into HQ Admin): no header, sidebar or breadcrumb, nothing position:fixed. -->
-<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span><span>Templates</span></button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip"></span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span></div>
+<div class="titlebar" id="titlebar"><button type="button" class="text perf-back" id="ovBack" hidden><span class="ms">arrow_back</span><span>Templates</span></button><h1 id="pageTitle">Pharmacy Screen Template</h1><span class="infowrap" id="ovInfo" hidden><span class="ms" tabindex="0" role="img" aria-describedby="ovTip">info</span><span class="infotip" id="ovTip" role="tooltip"></span></span><span class="pill savest" id="saveState" role="status" aria-live="polite" hidden></span><button type="button" id="stSet" hidden title="Settings"><span class="ms">settings</span><span class="tlb">Settings</span></button></div>
 
 <!-- Templates (js/library.js): where an administrator lands. A card, or Edit under its three dots, opens the editor below
      (#app) on that template's master; ← Templates comes back. -->
@@ -37,22 +37,21 @@
     <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="button" class="primary danger" id="tlDelOk">Delete</button></div></dialog>
 </section>
 
-<!-- A location's own page, where a store user and an administrator's ?store= link land: Local promos (js/own-templates.js)
-     first, then Morning and Afternoon (js/store-page.js), then its settings (js/details-form.js). Edit opens the editor below (#app). -->
+<!-- A location's own page, where a store user and an administrator's ?store= link land: its local promos
+     (js/own-templates.js), then head office's templates (js/store-page.js), as cards like Templates'. Opening one shows the
+     editor below (#app); Settings (#stSet, in the title bar) has the business type and the location's details (js/details-form.js). -->
 <div id="stView" class="st" hidden>
-  <div class="inh-alert warn st-missing" id="stMissing" role="status" hidden><span class="ms" aria-hidden="true">warning</span><span></span><button type="button">Fill them in</button></div>
-  <section class="card sc" id="stOwn" aria-labelledby="owH" hidden></section>
-  <section class="card sc" aria-labelledby="stH">
-    <div class="sc-head"><h2 class="sect" id="stH">Morning and Afternoon <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Morning and Afternoon" aria-describedby="stTip">info</span><span class="infotip" id="stTip" role="tooltip" data-say>Head office makes these. Edit one to add your own services or change the wording: only this pharmacy's screens change. What you leave alone keeps following head office. Personalisation Hub decides when they play.</span></span></h2>
-      <label class="f st-type"><span>Business type <span class="ms help" data-say title="Decides which services this pharmacy can add, and the HQ default for the sections it has not changed. What it changed itself is kept.">info</span></span><select id="stType"></select></label></div>
-    <div class="st-cards" id="stCards"></div>
-  </section>
-  <section class="card sc" id="stDetails" aria-labelledby="stDetH">
-    <div class="sc-head"><h2 class="sect" id="stDetH"><span data-say>Pharmacy settings</span> <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About these settings" aria-describedby="stDetTip">info</span><span class="infotip" id="stDetTip" role="tooltip" data-say>Previews need every field here. Head office can fill them in too: you both change the same details, and the last save counts. This pharmacy's screens keep reading the store's own details from Personalisation Hub.</span></span></h2></div>
+  <div class="pf-err" id="stErr" role="alert" hidden></div>
+  <div id="stPage"><section class="perf" id="stOwn" aria-labelledby="pageTitle"></section></div>
+  <section class="card sc" id="stSettings" aria-labelledby="pageTitle" hidden>
+    <div class="f st-type"><div class="f-h"><label for="stType">Business type</label><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Business type" aria-describedby="stTypeTip">info</span><span class="infotip" id="stTypeTip" role="tooltip" >Sets which services you can pick for Good morning and Good afternoon.</span></span></div><select id="stType"></select></div>
+    <div class="inh-alert st-note" role="note" id="stNote"><span class="ms" aria-hidden="true">info</span><span><b>The details below only change the previews here</b><br>Your screens use the details held in Personalisation Hub, including your opening hours. If something on a screen is wrong, contact your administrator.</span></div>
     <div id="stDetailsForm"></div>
   </section>
-  <div class="pf-err" id="stErr" role="alert" hidden></div>
 </div>
+
+<!-- The local promo editor (js/promo-editor.js), a page of its own with its own bar: a location's, and head office's at a location. -->
+<section id="promoEd" class="pe" aria-label="Local promo" hidden></section>
 
 <section id="gate" class="gate">
   <div class="card gate-card">
@@ -133,7 +132,7 @@
     <section class="card sc" id="ownForm" aria-label="Local promo" hidden></section>
     <div class="card promo-mod">
       <div class="sect"><span id="promoSect">Promotions</span> <span class="tag" id="promoShared" title="Templates are shared by all locations. Personalisation Hub decides which one plays, using its code.">shared by all locations</span>
-        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" data-say title="Puts every section of Morning and Afternoon back to the HQ default. This pharmacy's own changes are discarded.">info</span></span></div>
+        <span class="restore" id="restoreWrap" hidden><button type="button" class="text" id="restoreBtn"><span class="ms">settings_backup_restore</span><span id="restoreTx">Restore to default</span></button><span class="ms help" data-say title="Puts all of this one back to the HQ default. This pharmacy's own changes are discarded.">info</span></span></div>
       <div class="promo-bar">
         <div class="tabscroll" id="dpScroll">
           <button type="button" class="tsarrow" id="dpPrev" tabindex="-1" aria-label="Scroll promotions left" hidden><span class="ms">chevron_left</span></button>
@@ -166,7 +165,7 @@
       </div>
     </div>
     <div class="card" id="detailsCard" style="margin-top:16px">
-      <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Previews and Download MP4 need every field marked *. This pharmacy can fill them in too, under Pharmacy settings on its own page: you both change the same details. Its screens keep reading the store's own details from Personalisation Hub.">info</span></div>
+      <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Optional. This pharmacy's screens take its name, suburb, phone, logo and opening hours from Personalisation Hub first. The name and logo here show on them when Personalisation Hub has none, and the colours always do. Download MP4 needs all of them. What this pharmacy fills in itself, in its own Settings, only changes the previews on its own page.">info</span></div>
       <div class="grid2">
         <label class="f"><span>Store code *</span><input id="sCode" placeholder="e.g. VIC-MP-006" autocapitalize="characters"></label>
         <label class="f"><span>Business type <span class="ms help" title="Decides which master template and which services this location gets. Its own content is kept when it changes.">info</span></span><select id="sType"></select></label>
@@ -218,7 +217,6 @@
 
   <div class="pv">
     <div class="tabs" role="tablist" id="orTabs" style="justify-self:center"><button role="tab" data-or="portrait" aria-selected="true"><span class="ms">stay_current_portrait</span>Portrait</button><button role="tab" data-or="landscape" aria-selected="false"><span class="ms">stay_current_landscape</span>Landscape</button></div>
-    <div class="pv-missing" id="pvMissing" role="status" hidden><span class="ms" aria-hidden="true">visibility_off</span><b>No preview yet</b><span id="pvMissingTx"></span><button type="button" id="pvMissingBtn"></button></div>
     <div class="stage" id="stage"><div class="screen" id="screen"></div></div>
     <div class="tl" id="tl" role="tablist" aria-label="Scenes"></div>
     <span class="tltime" id="tlTime"></span>
@@ -226,7 +224,7 @@
       <button id="playBtn" class="primary"><span class="ms" id="playIc">pause</span><span id="playTx">Pause</span></button>
       <div class="pvnote">
         <span class="pill" id="pvData">Sample opening hours</span>
-        <span class="infowrap"><span class="ms" id="pvInfo" tabindex="0" role="img" aria-label="About the opening hours in the preview" aria-describedby="pvTip">info</span><span class="infotip" id="pvTip" role="tooltip">The preview uses sample opening hours (Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm). Each screen uses its own store's actual opening and closing hours from Personalisation Hub, for the day and time the promotion plays.</span></span>
+        <span class="infowrap"><span class="ms" id="pvInfo" tabindex="0" role="img" aria-label="About the details in the preview" aria-describedby="pvTip">info</span><span class="infotip" id="pvTip" role="tooltip"></span></span>
       </div>
       <button type="button" id="rpBtn" title="Replay the text effects" hidden><span class="ms">replay</span><span id="rpTx">Replay</span></button>
       <button type="button" id="dlBtn" class="dl" aria-disabled="true"><span class="ms" id="dlIc">download</span><span id="dlTx">Download MP4</span></button>

@@ -1546,7 +1546,7 @@ function reviewSeed(user) {
   for (const c of ["kanbanTasks", "kanbanCards"]) Object.assign(seed.docs[c]["PH-20"], { status: "backlog", resolution: null, open: true, title: "Answer Engine: questions held for your decision", assignee: ROB, due: "2026-12-24" });
   Object.assign(seed.docs.kanbanTasks["PH-20"], { description: "<p>3 questions held for your decision.</p>", questionReview: { since: {}, raisedAt: "2026-12-22T00:00:00.000Z" } });
   const q = (id, d) => {
-    const x = { ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "search-query", ref: "x" }, slugs: [], sources: [], ...d };
+    const x = { ownerPath: "/broadsign-alternative/", ownerPageId: 10927, order: 1, status: "proposed", source: { kind: "search-query", ref: "x" }, slugs: [], sources: [], ...d };
     const hash = bankCore.gateOf(bankCore.normaliseEntry(id, x)).hash, review = { hash, result: "needs-rob", reason: `Checked ${id}.`, model: "claude-opus-5-6", runId: "r1" };
     if (x.pending) x.pending.review = review; else x.review = review;
     return x;
@@ -1568,7 +1568,7 @@ T("TC-QR1", "question bank review ticket: every held question with its details, 
   assert.equal(await p.$("#f-description-ro"), null, "the live list replaces the description");
   const text = (id) => p.innerText(`[data-qr="${id}"]`);
   assert.match(await p.textContent('[data-field="questions"]'), /due 24 Dec/);
-  assert.match(await text("q-a"), /Can screens show tram times\?[\s\S]*New question[\s\S]*No source[\s\S]*Yes\. See the guide\.[\s\S]*Checked q-a\.[\s\S]*Home/);
+  assert.match(await text("q-a"), /Can screens show tram times\?[\s\S]*New question[\s\S]*No source[\s\S]*Yes\. See the guide\.[\s\S]*Checked q-a\.[\s\S]*broadsign-alternative/);
   assert.match(await text("q-b"), /Changed: answer[\s\S]*Names a competitor[\s\S]*Yes, for most stores\.[\s\S]*Until now[\s\S]*It depends\.[\s\S]*Win a search/);
   assert.match(await p.innerText('[data-qr-group="live"]'), /On the website now 1[\s\S]*Does it run offline\?/i);
   assert.equal(await p.getAttribute('[data-qr="q-a"] [data-qr-open]', "href"), "#question-bank/q-a");
@@ -3315,6 +3315,138 @@ T("KB-C43", "agent context (KB-CTX): where the ticket stands is above its commen
   await press(p, "#task-close");
   await openNewTask(p);
   assert.equal(await p.isVisible("#task-options-btn"), false, "a new ticket has no file yet");
+  await p.done();
+});
+// ── Reactions on comments (KB-MOD-3b) ────────────────────────────────────────
+const reactionSeed = (o = {}, reactions = {}) => kanbanSeed({ ...o, extra: { "kanbanTasks/PH-20/comments": {
+  a1: { author: HUY, html: "<p>Preview is up</p>", text: "Preview is up", mentions: [], at: { $ts: Date.now() - 60000 }, ...(reactions.a1 ? { reactions: reactions.a1 } : {}) },
+  m1: { author: ROB, html: "<p>Mine</p>", text: "Mine", mentions: [], at: { $ts: Date.now() - 50000 }, ...(reactions.m1 ? { reactions: reactions.m1 } : {}) },
+} } });
+const reactSel = (id, kind) => `#f-comments [data-comment="${id}"] [data-react="${kind}"]`;
+const reactState = (p, id, kind) => p.$eval(reactSel(id, kind), (b) => { const n = b.querySelector(".kb-react-n"); return { n: n.hidden ? "" : n.textContent, on: b.getAttribute("aria-pressed"), label: b.getAttribute("aria-label"), shown: b.offsetParent !== null }; });
+const commentDoc = (p, id) => p.evaluate((i) => globalThis.__fbStub.col("kanbanTasks/PH-20/comments").get(i) || null, id);
+// Another member's reaction arriving from the server, as the listener sees it.
+const reactAs = (p, id, reactions) => p.evaluate(({ id, reactions }) => { const b = globalThis.__fbStub, col = b.col("kanbanTasks/PH-20/comments"); col.set(id, { ...col.get(id), reactions }); b.notify(); }, { id, reactions });
+
+T("KB-C44", "reactions: one press adds a like or a rocket, a second takes it back, both kinds and other people's are kept, and nothing else is written", { timeout: 60000 }, async (prof) => {
+  const p = await open(prof, "#staff-kanban/ticket/PH-20", { ...REVIEW, seed: reactionSeed() });
+  await p.waitForSelector(reactSel("a1", "like"));
+  const ticket = JSON.stringify(await stored(p, "PH-20")), before = await commentDoc(p, "a1"), count = await p.textContent("#f-comment-count");
+  assert.deepEqual(await reactState(p, "a1", "like"), { n: "", on: "false", label: "Like", shown: true }, "no count at zero");
+  assert.equal(await p.$eval(reactSel("a1", "like"), (b) => b.tagName + b.type), "BUTTONbutton");
+  const size = await p.locator(reactSel("a1", "like")).boundingBox();
+  if (prof.touch) assert.ok(size.width >= 44 && size.height >= 44, `big enough to tap (${JSON.stringify(size)})`);
+  await press(p, reactSel("a1", "like"));
+  await eventually(async () => assert.deepEqual(await reactState(p, "a1", "like"), { n: "1", on: "true", label: "Like, 1: Rob", shown: true }));
+  await press(p, reactSel("a1", "rocket"));
+  await eventually(async () => assert.equal((await reactState(p, "a1", "rocket")).n, "1"));
+  assert.deepEqual((await commentDoc(p, "a1")).reactions, { like: [ROB], rocket: [ROB] }, "both together");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-react-${prof.id}.png` });
+  await press(p, reactSel("a1", "like"));
+  await eventually(async () => assert.deepEqual(await reactState(p, "a1", "like"), { n: "", on: "false", label: "Like", shown: true }));
+  // Someone else's arrives without a reload; yours joins it and both are named in full.
+  await reactAs(p, "a1", { like: [HUY], rocket: [ROB] });
+  await eventually(async () => assert.deepEqual(await reactState(p, "a1", "like"), { n: "1", on: "false", label: "Like, 1: Lê Quang Huy", shown: true }));
+  await press(p, reactSel("a1", "like"));
+  await eventually(async () => assert.equal((await reactState(p, "a1", "like")).label, "Like, 2: Lê Quang Huy, Rob"));
+  await eventually(async () => { assert.equal(await p.isVisible(".kb-tip-bubble"), true, "the names show on hover, and after a tap"); assert.equal(await p.textContent(".kb-tip-bubble"), "Lê Quang Huy, Rob"); });
+  if (!prof.touch) {
+    await p.mouse.move(2, 2); await eventually(async () => assert.equal(await p.isVisible(".kb-tip-bubble"), false));
+    await p.hover(reactSel("a1", "rocket")); await eventually(async () => assert.equal(await p.textContent(".kb-tip-bubble:not([hidden])"), "Rob", "hover alone names them"));
+  }
+  // Your own comment too.
+  await press(p, reactSel("m1", "rocket"));
+  await eventually(async () => assert.equal((await reactState(p, "m1", "rocket")).n, "1"));
+  // Not an edit: only `reactions` changed.
+  const { reactions, ...rest } = await commentDoc(p, "a1");
+  assert.deepEqual(rest, before); assert.equal(JSON.stringify(await stored(p, "PH-20")), ticket, "the ticket is untouched");
+  assert.equal(await p.locator("#f-comments .kb-comment-edited").count(), 0); assert.equal(await p.textContent("#f-comment-count"), count);
+  const all = await writes(p, /^kanban/);
+  assert.ok(all.length === 5 && all.every((w) => /\/comments\/(a1|m1)$/.test(w.path) && Object.keys(w.data).every((k) => /^reactions\.(like|rocket)$/.test(k))), JSON.stringify(all));
+  // Editing keeps them; deleting the comment takes them with it.
+  await press(p, '#f-comments [data-comment="m1"] [data-comment-fix]');
+  await p.waitForSelector("#f-comment-edit .ql-editor");
+  await p.click("#f-comment-edit .ql-editor"); await p.keyboard.press("Control+End"); await p.keyboard.type(", fixed");
+  await eventually(async () => assert.equal(await p.$eval("#f-comments [data-comment-save]", (e) => e.disabled), false));
+  await press(p, "#f-comments [data-comment-save]");
+  await eventually(async () => assert.equal((await commentDoc(p, "m1")).text, "Mine, fixed"));
+  assert.deepEqual((await commentDoc(p, "m1")).reactions, { rocket: [ROB] }); assert.equal((await reactState(p, "m1", "rocket")).n, "1");
+  // Opened again, they are still there.
+  await press(p, "#task-close");
+  await press(p, '.kb-card[data-key="PH-20"]');
+  await p.waitForSelector(reactSel("a1", "like"));
+  assert.equal((await reactState(p, "a1", "like")).n, "2");
+  await press(p, '#f-comments [data-comment="m1"] [data-comment-menu]'); await press(p, '#f-comments [data-comment="m1"] [data-comment-delete]');
+  await press(p, "#dialog-ok");
+  await eventually(async () => assert.equal(await commentDoc(p, "m1"), null));
+  await p.done();
+});
+
+T("KB-C44", "reactions arriving leave the comment being typed, the one being edited and the keyboard focus alone; the keyboard reacts and names who did", { timeout: 60000 }, async (prof) => {
+  const p = await open(prof, "#staff-kanban/ticket/PH-20", { ...REVIEW, seed: reactionSeed() });
+  await p.waitForSelector(reactSel("a1", "like"));
+  await p.waitForSelector("#f-comment .ql-editor");
+  await p.click("#f-comment .ql-editor"); await p.keyboard.type("Half ty");
+  await reactAs(p, "a1", { like: [HUY] });
+  await eventually(async () => assert.equal((await reactState(p, "a1", "like")).n, "1"));
+  await p.keyboard.type("ped");
+  assert.equal((await p.textContent("#f-comment .ql-editor")).trim(), "Half typed", "the cursor never left the box");
+  await press(p, reactSel("a1", "rocket"));
+  await eventually(async () => assert.equal((await reactState(p, "a1", "rocket")).n, "1"));
+  assert.equal((await p.textContent("#f-comment .ql-editor")).trim(), "Half typed", "reacting keeps it too");
+  await press(p, '#f-comments [data-comment="m1"] [data-comment-fix]');
+  await p.waitForSelector("#f-comment-edit .ql-editor");
+  await p.click("#f-comment-edit .ql-editor"); await p.keyboard.press("Control+End"); await p.keyboard.type(" and");
+  await p.$eval("#f-comment-edit", (e) => { e.__same = true; });
+  await reactAs(p, "m1", { rocket: [HUY] });
+  await eventually(async () => assert.equal((await reactState(p, "m1", "rocket")).n, "1"));
+  await p.keyboard.type(" more");
+  assert.equal((await p.textContent("#f-comment-edit .ql-editor")).trim(), "Mine and more");
+  assert.equal(await p.$eval("#f-comment-edit", (e) => e.__same), true, "the editor was not rebuilt");
+  await eventually(async () => assert.equal(await p.$eval("#f-comments [data-comment-save]", (e) => e.disabled), false));
+  await press(p, "#f-comments [data-comment-cancel]");
+  // By keyboard: Tab from Like to Rocket shows the names; Space presses; focus stays.
+  if (!prof.touch && prof.engine !== "webkit") {
+    await p.focus(reactSel("a1", "like")); await p.keyboard.press("Tab");
+    assert.equal(await p.evaluate(() => document.activeElement.dataset.react), "rocket");
+    await eventually(async () => assert.equal(await p.textContent(".kb-tip-bubble:not([hidden])"), "Rob"));
+    await p.keyboard.press("Shift+Tab"); await p.keyboard.press("Space");
+    await eventually(async () => assert.equal((await reactState(p, "a1", "like")).label, "Like, 2: Lê Quang Huy, Rob"));
+    assert.equal(await p.evaluate(() => document.activeElement.dataset.react), "like");
+  }
+  await p.done();
+});
+
+T("KB-C44", "reactions: a viewer sees them and can't add one; a refused one says so and shows nothing given; one person with two addresses counts once", { timeout: 60000 }, async (prof) => {
+  let p = await open(prof, "#staff-kanban/ticket/PH-20", { ...REVIEW, seed: reactionSeed({ user: { email: emailOf("Thảo"), role: "viewer" } }, { a1: { like: [HUY, ROB] } }) });
+  await p.waitForSelector(reactSel("a1", "like"));
+  assert.deepEqual(await reactState(p, "a1", "like"), { n: "2", on: "false", label: "Like, 2: Lê Quang Huy, Rob", shown: true });
+  assert.equal(await p.getAttribute(reactSel("a1", "like"), "aria-disabled"), "true");
+  assert.equal((await reactState(p, "a1", "rocket")).shown, false, "nothing to press where nobody reacted");
+  await p.$eval(reactSel("a1", "like"), (b) => b.scrollIntoView({ block: "center" })); await sleep(150); // (clear of the pinned footer; a scroll puts a tooltip away)
+  await p.locator(reactSel("a1", "like"))[prof.touch ? "tap" : "click"]({ force: true });
+  await eventually(async () => assert.equal(await p.textContent(".kb-tip-bubble:not([hidden])"), "Lê Quang Huy, Rob"));
+  assert.deepEqual(await writes(p, /^kanbanTasks/), [], "nothing written");
+  await reactAs(p, "a1", { like: [HUY, ROB], rocket: [HUY] });
+  await eventually(async () => assert.equal((await reactState(p, "a1", "rocket")).shown, true));
+  await p.done();
+
+  p = await open(prof, "#staff-kanban/ticket/PH-20", { ...REVIEW, seed: reactionSeed() });
+  await p.waitForSelector(reactSel("a1", "like"));
+  await p.evaluate(() => { globalThis.__FB_FAIL = { path: "kanbanTasks/PH-20/comments/" }; });
+  await press(p, reactSel("a1", "like"));
+  await eventually(async () => assert.match(await toastText(p), /Your reaction wasn't saved: you don't have permission/));
+  assert.equal((await reactState(p, "a1", "like")).on, "false"); assert.equal((await reactState(p, "a1", "like")).n, "");
+  await p.done({ allow: /reaction not saved/ });
+
+  // Signed in with the second address: a like stored under the first is theirs, and is taken back as stored.
+  p = await open(prof, "#staff-kanban/ticket/PH-20", { ...REVIEW, seed: reactionSeed({ user: { email: "owner.alias@example.com", role: "admin" } }, { a1: { like: [HUY, ROB] } }) });
+  await p.waitForSelector(reactSel("a1", "like"));
+  await eventually(async () => assert.equal((await reactState(p, "a1", "like")).on, "true"));
+  await press(p, reactSel("a1", "like"));
+  await eventually(async () => assert.deepEqual((await commentDoc(p, "a1")).reactions, { like: [HUY] }));
+  await press(p, reactSel("a1", "like"));
+  await eventually(async () => assert.deepEqual((await commentDoc(p, "a1")).reactions, { like: [HUY, ROB] }));
   await p.done();
 });
 // ── run ──────────────────────────────────────────────────────────────────────

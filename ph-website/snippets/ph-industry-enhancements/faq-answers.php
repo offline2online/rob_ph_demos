@@ -13,8 +13,8 @@
  *   printed and the FAQ shows every entry as before.
  * - An entry shown as a section is left out of the FAQ loop below it, so no question is printed twice. It keeps its #faq-<order>
  *   anchor and stays in the page's one FAQPage (faq-entries.php reads every published entry for that) and in the ?format=md twin.
- * - /llms.txt lists each section's question and direct answer under the page's heading there ("## Retail media", or "## Industries" for
- *   the pharmacy, grocery and convenience pages), from the same entries.
+ * - /llms.txt lists each section's question and direct answer under the page's heading there ("## Retail media", "## Industries" for
+ *   the pharmacy, grocery and convenience pages, or "## Comparisons" for the pages that compare vendors), from the same entries.
  * Pure functions first (tested by tests/faq-answers.test.php), then the WordPress glue.
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
@@ -26,9 +26,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** The Elementor mount container's CSS ID. */
 const FAQ_ANSWERS_MOUNT = 'ph-answers';
 /** The pages with the container (path => WordPress page id), for /llms.txt; the page itself is recognised by its container. */
-const FAQ_ANSWERS_PAGES = array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270, '/industries/grocery/' => 9986, '/industries/convenience/' => 9845 );
+const FAQ_ANSWERS_PAGES = array( '/industries/retail-media/' => 9971, '/white-label-retail-media-platform/' => 3266, '/industries/pharmacy/' => 9893, '/best-retail-media-platforms/' => 11270, '/industries/grocery/' => 9986, '/industries/convenience/' => 9845, '/onq-digital-alternative/' => 11200, '/best-digital-signage-software-for-retail/' => 11929 );
 /** The /llms.txt heading a page's lines go under when it is not "Retail media". */
-const FAQ_ANSWERS_HEADINGS = array( '/industries/pharmacy/' => 'Industries', '/industries/grocery/' => 'Industries', '/industries/convenience/' => 'Industries' );
+const FAQ_ANSWERS_HEADINGS = array( '/industries/pharmacy/' => 'Industries', '/industries/grocery/' => 'Industries', '/industries/convenience/' => 'Industries', '/onq-digital-alternative/' => 'Comparisons', '/best-digital-signage-software-for-retail/' => 'Comparisons' );
 
 /**
  * An entry's stored answer (<p> paragraphs, faq_answer_html()) as [ 'lead' => [html], 'blocks' => [[type, [html, ...]], ...] ]:
@@ -106,6 +106,19 @@ function faq_sections_html( $entries ) {
 /** The entries written as a section, in order. */
 function faq_section_entries( $entries ) {
 	return array_values( array_filter( (array) $entries, function ( $e ) { return faq_is_section( $e[1] ); } ) );
+}
+
+/** The post ids of a page's entries [[question, answer html, post id], ...] whose question is one of $asked (a section of the page already). */
+function faq_asked_ids( $entries, $asked ) {
+	$key  = function ( $q ) { return strtolower( trim( html_entity_decode( (string) $q, ENT_QUOTES, 'UTF-8' ) ) ); };
+	$have = array_map( $key, (array) $asked );
+	$ids  = array();
+	foreach ( (array) $entries as $e ) {
+		if ( in_array( $key( $e[0] ), $have, true ) ) {
+			$ids[] = $e[2];
+		}
+	}
+	return $ids;
 }
 
 /** True when a page's Elementor data (the _elementor_data meta string) has the ph-answers container. */
@@ -187,11 +200,13 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_FAQ_TEST' ) && ! function
 		return $id ? faq_answers_fill( $content, faq_sections_html( faq_answers_entries( $id ) ) ) : $content;
 	}, 21 );
 
-	/* The FAQ loop leaves out the entries shown as sections. Its query is the one Elementor builds: the Query ID hook, or the pre_get_posts
+	/* The FAQ loop leaves out the entries shown as sections, here or written into the page by signage-answers.php (sa_asked()). Its query is the one Elementor builds: the Query ID hook, or the pre_get_posts
 	   fallback for a loop that hook did not reach (faq_needs_page_args()). faq_entries_for_page()'s own query, which feeds the FAQPage and
 	   the twin, is never touched. */
 	$faq_answers_skip = function ( $query ) {
-		$ids = array_map( function ( $e ) { return $e[3]; }, faq_section_entries( faq_answers_entries( (int) get_queried_object_id() ) ) );
+		$page  = (int) get_queried_object_id();
+		$asked = function_exists( __NAMESPACE__ . '\\sa_asked' ) ? sa_asked( $page ) : array();
+		$ids   = array_merge( array_map( function ( $e ) { return $e[3]; }, faq_section_entries( faq_answers_entries( $page ) ) ), $asked ? faq_asked_ids( faq_entries_for_page( $page ), $asked ) : array() );
 		if ( $ids ) {
 			$query->set( 'post__not_in', $ids );
 		}

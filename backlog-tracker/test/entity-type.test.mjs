@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { ENTITY_TYPES, typeOf, inTypeView, matchesTypeFilter, typeBadgeHTML, typeOptionsHTML } from "../public/js/entity-type.js";
 import { buildSystemMap, systemMapHTML } from "../public/js/system-map.js";
-import { buildInternalMap, internalMapHTML, internalLegendHTML, INTERNAL_ZONES, INTERNAL_NODES, INTERNAL_EDGES } from "../public/js/internal-map.js";
+import { buildInternalMap, internalMapHTML, internalLegendHTML, internalTipHTML, INTERNAL_SCALE, INTERNAL_ZONES, INTERNAL_NODES, INTERNAL_EDGES } from "../public/js/internal-map.js";
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -55,7 +55,7 @@ const zone = (k) => INTERNAL_ZONES.find((z) => z.key === k);
 assert.ok(zone("cs").x + zone("cs").w <= zone("ph").x && zone("ph").x + zone("ph").w <= zone("sales").x, "left to right: Customer Success, PH, Sales");
 assert.ok(zone("release").y + zone("release").h <= Math.min(zone("cs").y, zone("ph").y, zone("sales").y), "Feature Release sits along the top");
 const inZone = (n, z) => n.x - 90 >= z.x && n.x + 90 <= z.x + z.w && n.y - 28 >= z.y && n.y + 28 <= z.y + z.h;
-const place = { requests: "release", pipeline: "release", live: "release", clients: "cs", agents: "cs", reqqueue: "cs", casestudies: "cs", embedded: "ph", mcp: "ph", phreleases: "ph", ads: "sales", website: "sales", prospects: "sales", salesagents: "sales", email: "sales" };
+const place = { requests: "release", pipeline: "release", live: "release", clients: "cs", agents: "cs", reqqueue: "cs", casestudies: "cs", embedded: "ph", mcp: "ph", phreleases: "ph", staffkanban: "release", agentboard: "release", golive: "release", intdocs: "release", docapproval: "release", helpfaqs: "release", helpapproval: "release", completeproject: "intproj", intopsdocs: "intproj", faqs: "support", documentation: "support", aidan: "support", answers: "sales", weekly: "sales", funnel: "sales", rmn: "sales", upgfix: "upgrades", upgdone: "upgrades", ads: "sales", website: "sales", prospects: "sales", salesagents: "sales", email: "sales" };
 for (const [key, z] of Object.entries(place)) assert.ok(inZone(INTERNAL_NODES.find((n) => n.key === key), zone(z)), `${key} is inside ${z}`);
 // bridge nodes are dashed PH nodes inside the PH box
 assert.deepEqual(INTERNAL_NODES.filter((n) => n.kind === "bridge").map((n) => n.name), ["Embedded support", "MCP Access", "PH releases"]);
@@ -67,7 +67,7 @@ const keys = new Set(INTERNAL_NODES.map((n) => n.key));
 for (const e of INTERNAL_EDGES) assert.ok(keys.has(e.from) && keys.has(e.to), `${e.from}>${e.to}`);
 // the lines of the sketch
 const has = (a, b) => INTERNAL_EDGES.some((e) => (e.from === a && e.to === b) || (e.both && e.from === b && e.to === a));
-for (const [a, b] of [["agents", "mcp"], ["casestudies", "agents"], ["reqqueue", "requests"], ["pipeline", "live"], ["live", "faqs"], ["embedded", "faqs"], ["faqs", "email"], ["faqs", "website"], ["website", "salesagents"], ["salesagents", "prospects"], ["salesagents", "email"], ["ads", "salesagents"]]) assert.ok(has(a, b), `${a} - ${b}`);
+for (const [a, b] of [["agents", "mcp"], ["casestudies", "agents"], ["reqqueue", "requests"], ["pipeline", "live"], ["embedded", "faqs"], ["faqs", "email"], ["faqs", "website"], ["website", "salesagents"], ["salesagents", "prospects"], ["salesagents", "email"], ["ads", "salesagents"]]) assert.ok(has(a, b), `${a} - ${b}`);
 assert.ok(INTERNAL_EDGES.find((e) => e.from === "phreleases" && e.to === "ads").dotted, "a dotted line from PH releases to Ads, Social posts and PR");
 
 const html = internalMapHTML(internal);
@@ -120,4 +120,98 @@ assert.match(legend, /Process step/);
 for (const d of docs) assert.ok(legend.includes(`intmap-doc-key-${d.key}`), `legend lists ${d.key}`);
 assert.ok(!/Manual submission|Funding status<|Eligibility check<|Business case|Solution brief|Deployment notes|Account summary/.test(html), "documents not tied to a step are gone");
 assert.ok(internal.strip.top >= zone("process").y + zone("process").h, "board strip sits under the Sales process");
+
+// ── The full update (ticket xKJW9qXsJS66CMnw7ubg) ──
+const node = (k) => INTERNAL_NODES.find((n) => n.key === k);
+for (const [k, name, sub] of [
+  ["faqs", "FAQs DB", "Help Centre articles"], ["staffkanban", "Staff Kanban", "Work people do"], ["agentboard", "Agent Board", "Work agents build"],
+  ["golive", "Go live", "One click takes the whole release live"], ["intdocs", "Internal documentation", "Release pages, team only"],
+  ["docapproval", "Approval"], ["helpfaqs", "Help articles and FAQs", "Written once, per release"], ["helpapproval", "Approval"],
+  ["completeproject", "Complete project", "Internal projects"], ["intopsdocs", "Internal operations documentation"],
+  ["upgfix", "Release or security fix", "Includes open source vulnerabilities"], ["upgopt", "Client opts in", "To automatic updates, or approves each one"],
+  ["upgbackup", "Backup", "Before every upgrade"], ["upgrun", "Upgrade", "In the client's own VPC"],
+  ["upgtests", "End-to-end tests", "Start automatically after every upgrade"], ["upgdone", "Upgrade complete", "Client gets the results"],
+  ["aidan", "Aidan", "Answers email and console questions"], ["documentation", "Documentation", "Shared search for team and Aidan"],
+  ["answers", "Answer Engine", "Check AI answers, fix, repeat"], ["weekly", "Weekly content", "Blog, LinkedIn, YouTube video"],
+  ["funnel", "Conversion Funnel", "Visitors, leads, customers"], ["rmn", "Run Your Own RMN", "Network operator pipeline"],
+  ["freetrial", "Self-serve free trial", "From AWS Marketplace, no sales steps"], ["licences", "License Manager", "Trial and paid licences"],
+]) {
+  assert.equal(node(k).name, name);
+  if (sub) assert.equal(node(k).sub, sub);
+}
+const line = (a, b) => INTERNAL_EDGES.find((e) => e.from === a && e.to === b);
+for (const [a, b, label] of [
+  ["requests", "staffkanban", "agreed work"], ["staffkanban", "agentboard", "send to agents"], ["agentboard", "pipeline", "built tickets"], ["pipeline", "live", "gate, then live"],
+  ["live", "golive"], ["golive", "intdocs"], ["intdocs", "docapproval"], ["docapproval", "helpfaqs"], ["helpfaqs", "helpapproval"], ["helpapproval", "website"],
+  ["helpapproval", "faqs"], ["helpapproval", "answers"], ["intdocs", "documentation"], ["completeproject", "intopsdocs", "never public"],
+  ["upgfix", "upgopt"], ["upgopt", "upgbackup"], ["upgbackup", "upgrun"], ["upgrun", "upgtests"], ["upgtests", "upgdone"], ["upgtests", "upgbackup", "tests fail: restore"],
+  ["faqs", "aidan", "articles"], ["documentation", "aidan", "look-ups"], ["faqs", "answers", "help articles"], ["answers", "website", "questions and answers"],
+  ["weekly", "website", "blog posts"], ["weekly", "ads", "LinkedIn and YouTube"], ["website", "funnel", "visits and leads"], ["ads", "funnel", "traffic"], ["funnel", "salesagents", "leads"],
+  ["rmn", "salesagents", "operator enquiries"], ["indpage", "freetrial"], ["freetrial", "rollout", "converts to paid"], ["rollout", "licences"],
+]) {
+  assert.ok(line(a, b), `${a} > ${b}`);
+  if (label) assert.equal(line(a, b).label.trim(), label);
+}
+assert.ok(line("aidan", "email").both, "Aidan and Support email, both ways");
+assert.ok(line("upgtests", "upgbackup").dashed, "the restore line is dashed");
+assert.ok(!line("live", "faqs"), "Live releases no longer feed the FAQs DB directly");
+assert.deepEqual(INTERNAL_EDGES.filter((e) => [e.from, e.to].some((k) => k === "completeproject" || k === "intopsdocs")).length, 1, "internal projects end at their documentation");
+assert.ok(!INTERNAL_NODES.some((n) => /support inbox/i.test(n.name)), "Support email covers the Support Inbox");
+// banned names: in the drawing, every tooltip and the legend
+const fixed = buildInternalMap();
+const allText = internalMapHTML(fixed) + internalLegendHTML() + fixed.nodes.map((n) => internalTipHTML(fixed, n.id)).join("");
+assert.doesNotMatch(allText, /freshdesk|confluence|jira|atlassian/i);
+// console sections: exactly these are links, and only for a person who may open them
+const sections = { staffkanban: "#staff-kanban", agentboard: "#board", golive: "#releases", documentation: "#documentation", aidan: "#support/aidan", answers: "#question-bank", funnel: "#promote/conversion-funnel", licences: "#promote/license-manager" };
+assert.deepEqual(Object.fromEntries(INTERNAL_NODES.filter((n) => n.opens).map((n) => [n.key, n.opens])), sections);
+assert.ok(INTERNAL_NODES.filter((n) => n.opens).every((n) => n.access && n.section));
+const linked = (h) => [...h.matchAll(/data-node-id="int:([a-z]+)" data-node-kind="fixed"/g)].map((m) => m[1]).sort();
+assert.deepEqual(linked(internalMapHTML(fixed)), Object.keys(sections).sort());
+assert.deepEqual(linked(internalMapHTML(fixed, { canOpen: (k) => k === "releases" })), ["golive"]);
+assert.match(internalTipHTML(fixed, "int:aidan"), /Opens Support › Aidan/);
+assert.equal(internalTipHTML(fixed, "nope"), "");
+
+// ── Nothing overlaps: boxes, labels and lines (crossing is allowed, running along or through is not) ──
+const boxOf = (n) => ({ k: n.id, x1: n.x - (n.w || 180) / 2, x2: n.x + (n.w || 180) / 2, y1: n.y - (n.h || 56) / 2, y2: n.y + (n.h || 56) / 2 });
+const labelOf = (e) => ({ k: `label ${e.from}>${e.to}`, e, x1: e.labelAt.x - e.labelBox.w / 2, x2: e.labelAt.x + e.labelBox.w / 2, y1: e.labelAt.y - e.labelBox.h / 2, y2: e.labelAt.y + e.labelBox.h / 2 });
+const hit = (a, b, gap = 0) => a.x1 < b.x2 + gap && b.x1 < a.x2 + gap && a.y1 < b.y2 + gap && b.y1 < a.y2 + gap;
+// a slanted line is checked in short pieces, a straight one whole
+const segs = fixed.edges.flatMap((e) => e.path.slice(1).flatMap((q, i) => {
+  const p = e.path[i];
+  const steps = p.x === q.x || p.y === q.y ? 1 : 40;
+  const at = (k) => ({ x: p.x + ((q.x - p.x) * k) / steps, y: p.y + ((q.y - p.y) * k) / steps });
+  return Array.from({ length: steps }, (_, k) => [at(k), at(k + 1)]).map(([a, b]) => ({ e, x1: Math.min(a.x, b.x), x2: Math.max(a.x, b.x), y1: Math.min(a.y, b.y), y2: Math.max(a.y, b.y) }));
+}));
+const boxes = fixed.nodes.map(boxOf);
+const labels = fixed.edges.filter((e) => e.label).map(labelOf);
+const inner = (b) => ({ x1: b.x1 + 1, x2: b.x2 - 1, y1: b.y1 + 1, y2: b.y2 - 1 });
+const clashes = [];
+boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => hit(a, b, 8) && clashes.push(`${a.k} on ${b.k}`)));
+labels.forEach((a, i) => labels.slice(i + 1).forEach((b) => hit(a, b) && clashes.push(`${a.k} on ${b.k}`)));
+for (const l of labels) for (const b of boxes) if (hit(l, b)) clashes.push(`${l.k} on ${b.k}`);
+for (const s of segs) {
+  for (const b of boxes) if (hit(s, inner(b))) clashes.push(`line ${s.e.from}>${s.e.to} through ${b.k}`);
+  for (const l of labels) if (l.e !== s.e && hit(s, l)) clashes.push(`line ${s.e.from}>${s.e.to} through ${l.k}`);
+}
+segs.forEach((s, i) => segs.slice(i + 1).forEach((t) => {
+  if (s.e === t.e) return;
+  const along = (s.x1 === s.x2 && t.x1 === t.x2 && Math.abs(s.x1 - t.x1) < 6 && s.y1 < t.y2 && t.y1 < s.y2) || (s.y1 === s.y2 && t.y1 === t.y2 && Math.abs(s.y1 - t.y1) < 6 && s.x1 < t.x2 && t.x1 < s.x2);
+  if (along) clashes.push(`line ${s.e.from}>${s.e.to} along ${t.e.from}>${t.e.to}`);
+}));
+// zone titles (uppercase 13px, about 9.5 units a letter) and the tags above boxes
+const above = (n) => (n.kind === "bridge" ? ["Platform", 8] : n.kind === "doc" ? ["Document", 2] : n.ace ? [n.ace, 2] : null);
+const titles = [
+  ...INTERNAL_ZONES.map((z) => ({ k: `title ${z.name}`, x1: z.titleX || z.x + 16, x2: (z.titleX || z.x + 16) + z.name.length * 9.5, y1: z.y + 11, y2: z.y + 25 })),
+  ...fixed.nodes.filter(above).map((n) => { const b = boxOf(n); const [t, dx] = above(n); return { k: `tag ${t} on ${n.key}`, x1: b.x1 + dx, x2: b.x1 + dx + t.length * 7.4, y1: b.y1 - 15, y2: b.y1 - 4 }; }),
+];
+for (const t of titles) {
+  for (const x of [...boxes, ...labels]) if (hit(t, x)) clashes.push(`${t.k} on ${x.k}`);
+  for (const s of segs) if (hit(s, t)) clashes.push(`line ${s.e.from}>${s.e.to} through ${t.k}`);
+}
+assert.deepEqual(clashes, [], "nothing on the map overlaps");
+for (const e of fixed.edges) {
+  const onEdge = (p, b) => p.x >= b.x1 - 0.1 && p.x <= b.x2 + 0.1 && p.y >= b.y1 - 0.1 && p.y <= b.y2 + 0.1 && (Math.min(Math.abs(p.x - b.x1), Math.abs(p.x - b.x2), Math.abs(p.y - b.y1), Math.abs(p.y - b.y2)) < 0.1);
+  assert.ok(onEdge(e.path[0], boxOf(fixed.byId[e.from])) && onEdge(e.path[e.path.length - 1], boxOf(fixed.byId[e.to])), `${e.from}>${e.to} starts and ends on its boxes`);
+}
+assert.ok(10.5 * INTERNAL_SCALE >= 12, "the detail text is 12px or more at the default zoom");
 console.log("entity-type + internal map: ok");

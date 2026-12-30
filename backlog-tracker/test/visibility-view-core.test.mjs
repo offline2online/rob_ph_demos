@@ -106,7 +106,7 @@ test("the last check: stale only after more than seven days, a category behind t
   // A run that reached only another AI engine is a missed week, so it does not clear the warning.
   const gptOnly = build([q("retail-media-1")], [row("2026-12-15", "retail-media-1", []), row("2026-12-23", "retail-media-1", [], { surface: "chatgpt", named: true })]);
   assert.deepEqual([view.checkStatus(gptOnly, "2026-12-23").date, view.checkStatus(gptOnly, "2026-12-23").stale], ["2026-12-15", true]);
-  assert.equal(view.todayLocal(new Date(2026, 0, 5)), "2026-01-05");
+  assert.equal(view.todaySydney(new Date("2026-01-04T14:00:00Z")), "2026-01-05");
 });
 
 test("line labels never overlap and stay inside the plot; markers on one spot are found", () => {
@@ -139,4 +139,17 @@ test("Last checked and the count of unchecked questions are Google's: a ChatGPT-
   assert.deepEqual(view.gridRows(build(qs, google.concat(gpt)))[1].latest.map((r) => r.surface), ["chatgpt"]);
 });
 
+test("a chart's line is the average of the 7 days up to each run, all answers together; with a run a week it is the runs", () => {
+  const weekly = [["2026-12-15", 1, 2], ["2026-12-22", 2, 2]].map(([date, n, of]) => ({ date, n, of }));
+  assert.deepEqual(view.averageLine(weekly).map((p) => p.value), [50, 100]);
+  const daily = [["2026-12-15", 0, 1], ["2026-12-16", 9, 9], ["2026-12-21", 0, 0], ["2026-12-22", 0, 10]].map(([date, n, of]) => ({ date, n, of }));
+  assert.deepEqual(view.averageLine(daily).map((p) => p.value), [0, 90, null, 47.4], "a day with few answers weighs less; the 15th is more than 7 days back");
+});
+test("engines: a chip for Google and for each with answers; its route in its name; an API engine that fell silent", () => {
+  const e = (surface, route, latestRun) => ({ surface, name: surface, route, latestRun });
+  const list = [e("google-ai-overview", "site-signed-out", null), e("chatgpt", "api", "2027-01-02"), e("chatgpt", "site-signed-out", "2026-12-27"), e("perplexity", "api", null), e("copilot", null, null)];
+  assert.deepEqual(view.engineChoices(list).map(view.engineTitle), ["google-ai-overview", "chatgpt · API", "chatgpt · Site, signed out"]);
+  assert.deepEqual(list.map((x) => view.engineSilentSince(x, "2027-01-03")), ["", "2027-01-02", "", "", ""]);
+  assert.equal(view.engineSilentSince(list[1], "2027-01-02"), "");
+});
 console.log(`visibility view: ${n} passed`);

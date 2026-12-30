@@ -18,8 +18,12 @@ const { applyIntake, isIntakeFlag, INTAKE_SETTER } = require("./intake");
 const { isTrainRelevantItem, trainLockShouldClear, trainHandover, consumedClickStamp, deployClickFailed, isWaitingForSessionNote, SESSION_FAILED_NOTE, deployFireWillRetry, lateDeployReport } = require("./train-lock");
 const { withReleaseGroup, trainProjectIdsOf } = require("./release-groups");
 const { shouldStampReportedAt, inFlightItemIds, heartbeatMs, reportTimeMs } = require("./notify-routine");
-const { auditLogEntry, buildAuditRequestText, zeroResultQueries } = require("./release-audit");
+const { zeroResultQueries, promotedFields } = require("./release-audit");
+const releaseHelp = require("./release-help");
 const { createHelpApi } = require("./help-search");
+// Release go-live and Complete project, and the block on internal content (EW55WT89EMmXn8Bzf0Az).
+const goLive = require("./go-live");
+const sourceGuard = require("./source-guard");
 const { offloadPatchFiles, hasPatchFiles } = require("./patch-offload");
 const ticketContext = require("./ticket-context");
 const triage = require("./triage");
@@ -30,7 +34,8 @@ const { modelRequirementBlock, reviewModelTag, requiresAdvancedModel, normaliseM
 // picked here, before the session starts, and recorded on the card.
 const buildPreflight = require("./build-preflight");
 const usageLimits = require("./usage-limits");
-const { safeFireText } = require("./routine-starts");
+const routineStarts = require("./routine-starts");
+const { safeFireText } = routineStarts;
 const scheduleTime = require("./schedule-time");
 const weeklyVisibility = require("./weekly-visibility");
 const weeklyBlog = require("./weekly-blog");
@@ -40,8 +45,11 @@ const skillBindings = require("./skill-bindings");
 // build fire carries what its upstream changed.
 const { contractReviewBlock } = require("./contract-review");
 const buildOrder = require("./build-order");
+const ownership = require("./ownership");
 const ownerFiring = require("./owner-firing");
 const cardState = require("./card-state");
+const flowMetrics = require("./flow-metrics");
+const stepResults = require("./step-results");
 const approvalRouting = require("./approval-routing");
 
 initializeApp();
@@ -408,7 +416,7 @@ function perItemFireText({ item, siblings, projectId, projectName, prefix = "", 
   const siblingBlock = others.length
     ? `\n\nThis ticket is ONE of ${siblings.length} sent together; each of the others is being built right now by its own parallel session, so do not build, edit or re-title them here:\n${others.map((s) => `- ${s.id}: ${s.title}`).join("\n")}\nIf this ticket genuinely cannot be built until one of them has landed (it needs code that ticket adds), do not leave it in Backlog with only a note: set dependsOnItemIds to those ids and blocked to {reason: "waiting-on-dependency", note: "Waiting for: <ticket titles>"} (plain English, no ticket ids; never use waiting-on-input for a dependency, it is not a question and shows an Answer button) — the automation clears the flag and starts this ticket again by itself the moment they reach Ready for Testing. Read ROUTINE_INSTRUCTIONS.md → "Parallel builds" before packaging.`
     : "";
-  const text = (comments) => `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${ticketContext.buildContextBlock(item, contextState)}${comments}${triage.fixNoteBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
+  const text = (comments) => `${prefix}Project: "${projectName}" (projectId: ${projectId}) on the Backlog Tracker & FAQs board has 1 item in Backlog for this session (ticket ${item.id}):\n\n1. [${item.type === "bug" ? "Bug" : "Feature"}] ${item.title} — ${item.desc}${ticketContext.buildContextBlock(item, contextState)}${comments}${triage.fixNoteBlock(item)}${buildOrder.builtOnBlock(builtOn)}${contractReviewBlock(item)}${modelRequirementBlock(item, plan)}${plan ? buildPreflight.preflightBlock(item, plan) : ""}${requiredToolsBlock(item.id, requiredConnectors)}${stepResults.buildFireBlock(item, buildAttemptId)}${siblingBlock}${heartbeatHint(item.id, buildAttemptId)}${PRE_HANDBACK_TESTS}${perItemSelfReportHint(projectId, item.id)}${suffix}`;
   // The comments take what the rest of the text leaves, up to their own limit.
   return text(itemNotesBlock(item, { maxBytes: Math.min(NOTES_BLOCK_MAX_BYTES, FIRE_TEXT_MAX_BYTES - Buffer.byteLength(text(""))) }));
 }
@@ -491,6 +499,9 @@ function lastFireRecord({ result, prior, requestedAt, requestedByEmail, now = Da
       ...base, status: "started", sessionId: result.sessionId, sessionUrl: result.sessionUrl || null, error: null, attempts: (prior.attempts || 0) + 1, deferrals: prior.deferrals || 0, nextAttemptAt: null,
       // Marks a fire whose session was told to send heartbeats.
       ...(result.buildAttemptId ? { buildAttemptId: result.buildAttemptId } : {}),
+      // Was this session asked for a result per Test step? Written on every start,
+      // because this record is merged over the one before (step-results.js).
+      stepResults: result.stepResults === true,
       // The skills the session was sent (Flow 8/9), for "skills: …" on the card.
       ...(Array.isArray(result.skills) ? { skills: result.skills } : {}),
       ...(result.firedVia ? { firedVia: result.firedVia } : {}),
@@ -597,7 +608,7 @@ async function fireBuildSessionsPerItem({ items, fireUrl, token, credentialsFor 
           if (r.error) logger.error("Routine fire failed for one ticket", { projectId, itemId: item.id, error: r.error, body: r.body });
           if (r.error && usageGate && usageGate.refused(item, plan.model, r)) continue;
           if (r.status === 429) throttled = true;
-          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...firedOn, ...(r.sessionId ? { buildAttemptId, startedAt, skills: skills.map((x) => x.slug), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
+          results[idx] = { itemId: item.id, sessionId: r.sessionId || null, sessionUrl: r.sessionUrl || null, error: r.error || null, status: r.status ?? null, ...(r.error && r.body ? { detail: String(r.body).slice(0, 300) } : {}), ...firedOn, ...(r.sessionId ? { buildAttemptId, startedAt, stepResults: !weeklyVisibility.isWeekly(item) && !weeklyBlog.isBlog(item), skills: skills.map((x) => x.slug), preflight: buildPreflight.preflightRecord(plan, { buildAttemptId }) } : {}) };
         } catch (err) {
           const error = safeFireText(err instanceof Error ? err.message : String(err), creds);
           logger.error("Routine fire threw for one ticket", { projectId, itemId: item.id, error });
@@ -657,12 +668,21 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     // in case one was moved/deleted since it was selected); anything else
     // (unset, null, or an empty array) keeps the original "notify
     // everything currently in Backlog" behavior.
-    if (Array.isArray(after.notifyItemIds) && after.notifyItemIds.length > 0) {
-      const wantedIds = new Set(after.notifyItemIds);
+    // One slice of a ticket sends the slices nobody has sent yet with it (a scheduled start: not one that waits for a person).
+    const askedIds = Array.isArray(after.notifyItemIds) ? buildOrder.withUnsentSlices(after.notifyItemIds, allBacklog, { automatic: ownerFiring.isAutomaticBuildRequest(after) }) : [];
+    // Only a person's click can mean the whole column: the pipeline's own request always names
+    // its tickets, so one that names none starts nothing (FpAd4zxDPrnhHclHrkre).
+    if (!askedIds.length && ownerFiring.isAutomaticBuildRequest(after)) {
+      logger.info("Automatic build request named no tickets: nothing started", { projectId: event.params.projectId });
+      return;
+    }
+    if (askedIds.length > 0) {
+      const wantedIds = new Set(askedIds);
       items = items.filter((i) => wantedIds.has(i.id));
       // An automatic retry asked for before a ticket was given a new time, or paused, must not
       // start it early: every scheduled start clears the time first. A person's own click may.
-      if (ownerFiring.isAutomaticBuildRequest(after)) items = items.filter((i) => !scheduleTime.scheduleWaiting(i));
+      // Nor may one start a ticket that came due with auto-build off and waits for Ready for Dev.
+      if (ownerFiring.isAutomaticBuildRequest(after)) items = items.filter((i) => !scheduleTime.scheduleWaiting(i) && !scheduleTime.awaitsReadyForDev(i));
     } else {
       // A ticket waiting for its scheduled time (or paused) is not in the
       // Backlog column, so a whole-column click must not start it early.
@@ -688,7 +708,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
     // says so on the card when the click named it); an owner with no personal
     // Routine gets nothing fired rather than the shared token. Worked out
     // before the build order, so a refused ticket is never queued or held.
-    const namedIds = Array.isArray(after.notifyItemIds) && after.notifyItemIds.length ? new Set(after.notifyItemIds) : null;
+    const namedIds = askedIds.length ? new Set(askedIds) : null;
     let ownerPlan = ownerFiring.planOwnedBuild(items, {
       requesterEmail: after.notifyRequestedByEmail,
       automatic: ownerFiring.isAutomaticBuildRequest(after),
@@ -722,6 +742,13 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
       return;
     }
 
+    // A person's click ends the wait of a ticket that came due with auto-build off. Recorded before
+    // anything can hold or queue it, so what later lets it go knows a person has sent it.
+    for (const i of items.filter(scheduleTime.awaitsReadyForDev)) {
+      i.scheduledRun = { ...i.scheduledRun, state: "started" };
+      await db.collection("backlogItems").doc(i.id).set({ scheduledRun: { state: "started" } }, { merge: true });
+    }
+
     // Build order (ZE8h8cfaezOb0eTsRjSH, 14 Nov 2026): a click used to fire
     // every ticket at once from the same base. Now a ticket whose dependency
     // is still in Backlog is held (released when the dependency reaches Ready
@@ -746,15 +773,57 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           Object.assign(depsById, await buildOrder.readDependencies(toFetch, getAll));
         }
         const building = allBacklog.filter((i) => inFlight.includes(i.id));
-        orderPlan = buildOrder.planBuildOrder(items, { depsById, building });
+        // Tickets intake queued behind another project's (functions/ownership.js).
+        const aheadIds = [...new Set(items.map((i) => (i.queuedAfter && i.queuedAfter.crossProject ? i.queuedAfter.itemId : null)).filter(Boolean))];
+        const aheadById = {};
+        if (aheadIds.length) (await db.getAll(...aheadIds.map((id) => db.collection("backlogItems").doc(id)))).forEach((snap, n) => { aheadById[aheadIds[n]] = snap.exists ? { id: aheadIds[n], ...snap.data() } : null; });
+        // The ticket ahead no longer holds this one and the automation has not
+        // moved the mark yet: the next earlier open ticket for the same files that
+        // does hold it takes its place here, as it would there, so C never builds
+        // past A when B goes or is stuck.
+        for (let n = 0; n < items.length; n++) {
+          const q = items[n].queuedAfter;
+          if (!q || !q.itemId) continue;
+          // Clicked again while it queues behind a lane-mate, before the sweep has
+          // looked: the walk sweepBuildQueue makes when that mark goes. (No mark at
+          // all: the sweep has just let it go, so it is not queued again.)
+          if (!q.crossProject) {
+            const place = items[n].releaseFix ? null : await ownership.nextInLineFrom(db, items[n], { at: q.at || null }).catch(() => null);
+            if (place) {
+              const ahead = await db.collection("backlogItems").doc(place.itemId).get();
+              aheadById[place.itemId] = ahead.exists ? { id: place.itemId, ...ahead.data() } : null;
+              items[n] = { ...items[n], queuedAfter: place };
+            }
+            continue;
+          }
+          const pred = aheadById[q.itemId] || null;
+          const asked = q.requested ? q : { ...q, requested: true, at: new Date() };
+          // Still in Backlog but no longer holding it (blocked, could not start,
+          // three hours): the same walk, with the wait counted from when it began.
+          const left = buildOrder.leftBacklog(pred);
+          if (!left && !buildOrder.queueReleasePlan({ ...items[n], queuedAfter: asked }, pred).release) continue;
+          let next = await ownership.nextInLineFrom(db, items[n], { at: left ? null : asked.at }).catch(() => null);
+          // Nothing ahead holds the queue, but an earlier ticket is still open,
+          // stuck: a ticket that is held on a dependency as well keeps its place
+          // behind that one (crossProjectPlace); one that is not builds now.
+          if (!next && left) next = await ownership.nextInLineFrom(db, items[n], { skipStuck: false }).catch(() => null);
+          if (!next) continue;
+          const snap = await db.collection("backlogItems").doc(next.itemId).get();
+          aheadById[next.itemId] = snap.exists ? { id: next.itemId, ...snap.data() } : null;
+          items[n] = { ...items[n], queuedAfter: next };
+        }
+        orderPlan = buildOrder.planBuildOrder(items, { depsById, building, aheadById });
         const nowIso = new Date().toISOString();
         for (const h of orderPlan.held) {
-          await db.collection("backlogItems").doc(h.item.id).set({ blocked: buildOrder.heldBlock(h.waitingFor, nowIso), queuedAfter: null, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+          // A same-area mark goes (the lane is worked out again at the next click);
+          // a place behind another project's ticket lives only here, so it stays.
+          await db.collection("backlogItems").doc(h.item.id).set({ blocked: buildOrder.heldBlock(h.waitingFor, nowIso), queuedAfter: buildOrder.wholeMark(h.cross), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
         }
         for (const q of orderPlan.queued) {
-          await db.collection("backlogItems").doc(q.item.id).set({ queuedAfter: { itemId: q.after.id, title: q.after.title, at: new Date() }, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+          await db.collection("backlogItems").doc(q.item.id).set({ queuedAfter: buildOrder.wholeMark(q.cross || { itemId: q.after.id, title: q.after.title, at: new Date() }), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
         }
-        builtOnById = Object.fromEntries(orderPlan.fire.map((i) => [i.id, buildOrder.landedDependencies(i, depsById)]));
+        const onThisTrain = orderPlan.fire.some((i) => (i.dependsOnItemIds || []).length) ? await trainProjectIdsFor(db, event.params.projectId, after) : [];
+        builtOnById = Object.fromEntries(orderPlan.fire.map((i) => [i.id, buildOrder.landedDependencies(i, depsById, onThisTrain)]));
         items = orderPlan.fire;
         if (orderPlan.summary) logger.info("Build order applied to a click", { projectId: event.params.projectId, summary: orderPlan.summary });
       } catch (err) {
@@ -785,7 +854,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
         return;
       }
       // Say why on the board rather than looking like the click did nothing.
-      const wanted = Array.isArray(after.notifyItemIds) && after.notifyItemIds.length > 0 ? new Set(after.notifyItemIds) : null;
+      const wanted = askedIds.length > 0 ? new Set(askedIds) : null;
       const blockedInScope = allBacklog.filter((i) => isBlocked(i) && (!wanted || wanted.has(i.id)));
       if (blockedInScope.length > 0) {
         await db.collection("projects").doc(event.params.projectId).set({
@@ -911,7 +980,7 @@ exports.notifyOnProjectReadyForReview = onDocumentUpdated(
           if (f.hold) {
             // No lastFire, no attempt, no retry: only the tag, and one note per stop.
             await db.collection("backlogItems").doc(f.itemId).set({
-              usageLimit: f.hold, queuedAfter: null, rebuildRequestedAt: null, rebuildStartRetries: 0, startRetryAt: null,
+              usageLimit: f.hold, queuedAfter: null, rebuildRequestedAt: null, rebuildStartRetries: 0, startRetryAt: null, startHold: null,
               ...(item && item.usageLimit ? {} : { notes: FieldValue.arrayUnion({ author: "backlog-automation", text: usageLimits.holdNote(f.hold, scheduleTime.formatSydney), at: new Date() }) }),
             }, { merge: true });
             continue;
@@ -1659,7 +1728,7 @@ exports.notifyOnProjectReviewBatch = onDocumentUpdated(
     const selfReportHint = `\n\nWhen you finish this run (whether you reviewed every ticket or stopped early on a blocker), PATCH projects/${event.params.projectId} with reviewRoutine.status set to "done" (or "error" with an errorMessage, if you stopped early) and reviewRoutine.finishedAt set to now — the board shows a working/spinning state on its Review Batch button until it sees this.`;
     const reviewText = (batch, group) => {
       const itemLines = batch
-        .map((i, idx) => `${idx + 1}. [id: ${i.id}] [${i.type === "bug" ? "Bug" : "Feature"}] ${i.title} — deployCommit ${i.deployCommit}${i.carriedByCommit ? " (rides on a sibling's commit)" : ""}${reviewModelTag(i)}${triage.reviewScopeLine(i)}`)
+        .map((i, idx) => `${idx + 1}. [id: ${i.id}] [${i.type === "bug" ? "Bug" : "Feature"}] ${i.title} — deployCommit ${i.deployCommit}${i.carriedByCommit ? " (rides on a sibling's commit)" : ""}${reviewModelTag(i)}${triage.reviewScopeLine(i) || stepResults.reviewStepsLine(i)}`)
         .join("\n");
       const ownerLine = group.owner
         ? `These are ${group.owner}'s agent tickets, so this session runs under their own Claude account. Review only the tickets listed here.\n\n`
@@ -2191,8 +2260,8 @@ exports.notifyOnItemsReadyForTesting = onDocumentUpdated(
 // ticket oGRC10ZobaV4BBkLC16X): a ticket reaching Merged to Main neither
 // promotes nor flags FAQ articles. Customers only get a feature when its
 // release is live on AWS Marketplace, so the help centre is audited once per
-// release — see onReleaseMarkedLive below and "Release audit" in
-// REQUIREMENTS.md.
+// release, after its documentation is approved — see functions/release-help.js
+// and "Release audit" in REQUIREMENTS.md.
 
 // ── Proposed FAQ revisions: approve + merge ⇒ go live ─────────────────────
 // The Deploy-flow Routine parks a corrected article as faqArticles/{id}.
@@ -2205,67 +2274,32 @@ exports.notifyOnItemsReadyForTesting = onDocumentUpdated(
 // under previousRevision (one-click revert in the console), clears the
 // proposal and the flag, and publishes a proposal-created draft. The
 // hourly FAQ export (faq-content.yml) then carries it to the static site.
-const FAQ_SEO_FIELD_KEYS = ["seoTitle", "metaDescription", "directAnswer", "questionVariants", "articleType"];
-function faqSeoFieldsFromRevision(rev) {
-  const out = {};
-  for (const k of FAQ_SEO_FIELD_KEYS) {
-    if (!(k in rev)) continue;
-    const v = rev[k];
-    out[k] = (v === null || v === "" || (Array.isArray(v) && !v.length)) ? null : v;
-  }
-  return out;
-}
 async function promoteFaqRevisionIfReady(db, articleRef, why) {
+  // Internal content is never published, whoever approved it (source-guard.js).
+  const guard = await sourceGuard.loadContext(db);
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(articleRef);
     if (!snap.exists) return;
     const a = snap.data();
     const rev = a.pendingRevision;
     if (!rev || rev.reviewStatus !== "approved") return;
-
-    // Approval is the only gate. The release audit proposes changes only
-    // after the release is live on AWS Marketplace, so there is no ticket or
-    // release left to wait on (the per-ticket wait was removed 2 Nov 2026).
-    const ids = Array.isArray(rev.sourceItemIds) ? rev.sourceItemIds.filter((s) => typeof s === "string" && s) : [];
-    const sourceReleaseId = typeof rev.sourceReleaseId === "string" && rev.sourceReleaseId ? rev.sourceReleaseId : null;
-
-    const now = new Date();
-    const update = {
-      title: typeof rev.title === "string" && rev.title.trim() ? rev.title : a.title,
-      summary: typeof rev.summary === "string" ? rev.summary : (a.summary || ""),
-      bodyMd: typeof rev.bodyMd === "string" ? rev.bodyMd : (a.bodyMd || ""),
-      ...(Array.isArray(rev.keywords) ? { keywords: rev.keywords } : {}),
-      ...(typeof rev.docType === "string" ? { docType: rev.docType } : {}),
-      // SEO & agent fields: a key present on the proposal wins (null clears
-      // the live value); a key the proposal doesn't carry leaves it alone.
-      ...faqSeoFieldsFromRevision(rev),
-      previousRevision: {
-        title: a.title || "",
-        summary: a.summary || "",
-        bodyMd: a.bodyMd || "",
-        replacedAt: now,
-        sourceItemIds: ids,
-        wasNew: !!rev.isNew,
-      },
-      pendingRevision: null,
-      needsReview: false,
-      lastPromotedAt: now,
-      updatedAt: now,
-      ...(rev.isNew || a.status !== "published" ? { status: "published", publishedAt: a.publishedAt || now } : {}),
-    };
-    // Firestore's admin SDK deletes a field only via FieldValue.delete();
-    // a null pendingRevision is also what the console/rules treat as
-    // "none", so keep null (simpler to query against) and let the client
-    // read either.
-    tx.set(articleRef, update, { merge: true });
-    // The release audit's log records when each approved change went live.
-    if (sourceReleaseId) {
-      tx.set(db.collection("releaseAudits").doc(sourceReleaseId), {
-        log: FieldValue.arrayUnion(auditLogEntry({ type: "went-live", by: "system", articleId: articleRef.id, title: update.title, at: now.toISOString() })),
-        updatedAt: now,
-      }, { merge: true });
+    const internal = sourceGuard.articleReason(guard, a, { pending: true });
+    if (internal) {
+      tx.set(articleRef, { pendingRevision: { ...rev, reviewStatus: "awaiting-review", refused: sourceGuard.refusal("This article", internal) }, needsReview: true }, { merge: true });
+      logger.warn("FAQ revision not published: internal content", { articleId: articleRef.id, reason: internal });
+      return;
     }
-    logger.info("Promoted approved FAQ revision to live", { articleId: articleRef.id, sourceItemIds: ids, sourceReleaseId, why });
+
+    // A release's proposals go live together, by the owner's one approval (release-help.js); the
+    // rules refuse approving one by itself, and this does too.
+    if (rev.sourceReleaseId) {
+      tx.set(articleRef, { pendingRevision: { ...rev, reviewStatus: "awaiting-review" } }, { merge: true });
+      logger.warn("FAQ revision not published by itself: it belongs to a release", { articleId: articleRef.id, sourceReleaseId: rev.sourceReleaseId });
+      return;
+    }
+    // Any other proposal: approval is the only gate (the per-ticket wait was removed 2 Nov 2026).
+    tx.set(articleRef, promotedFields(a, rev, new Date()), { merge: true });
+    logger.info("Promoted approved FAQ revision to live", { articleId: articleRef.id, why });
   });
 }
 
@@ -2282,79 +2316,75 @@ exports.onFaqArticleRevisionApproved = onDocumentUpdated(
   }
 );
 
-// ── A release marked "Live on AWS Marketplace" ⇒ audit the Help Centre ────
-// The release status "live" is shown as "Live on AWS Marketplace" (Releases
-// page → Mark live; firestore.rules only ever lets status advance
-// draft → live). Customers get a feature only then, so this is the one moment
-// the Help Centre is reviewed (2 Nov 2026, ticket oGRC10ZobaV4BBkLC16X — it
-// used to happen per ticket, inside the Deploy flow). This opens
-// releaseAudits/{releaseId} and fires the Routine with a RELEASE AUDIT
-// REQUEST; the Routine drafts pending revisions, new-article drafts and retire
-// flags, a person reviews them as one batch in the console's release audit
-// view, and approvals go live through promoteFaqRevisionIfReady above.
-exports.onReleaseMarkedLive = onDocumentUpdated(
-  { document: "releases/{releaseId}", secrets: [CLAUDE_ROUTINE_FIRE_URL, CLAUDE_ROUTINE_TOKEN, BOARD_API_KEY] },
-  async (event) => {
-    const before = event.data?.before?.data();
-    const after = event.data?.after?.data();
-    if (!before || !after || before.status === "live" || after.status !== "live") {
-      return;
-    }
+// ── Release go-live and Complete project (functions/go-live.js) ───────────
+// goLiveRuns/{runId}: "requested" fires the writing session, "written" checks
+// what it saved and only then moves the projects to Released or Completed.
+// The pipeline's own write every few minutes picks up a session gone silent
+// and, once a day, checks the published Help Centre for internal content.
+//
+// Its help articles are the second step (functions/release-help.js): releaseAudits/{releaseId}
+// starts when the documentation is approved, never at the Go live click (28 Dec 2026).
+const goLiveHelpers = (db) => ({
+  fetch: (url, opts) => fetch(url, opts),
+  skills: () => phaseSkillsBlock(db, "deploy", "DEPLOY"),
+  searchGaps: async () => {
+    const since = new Date(Date.now() - 90 * 24 * 3600 * 1000);
+    const snap = await db.collection("helpSearchLog").where("at", ">=", since).orderBy("at", "desc").limit(2000).get();
+    return zeroResultQueries(snap.docs.map((d) => d.data()));
+  },
+  fire: async (body, email) => {
+    const { fireUrl, token } = await resolveRoutineCredentials(db, email, CLAUDE_ROUTINE_FIRE_URL.value(), CLAUDE_ROUTINE_TOKEN.value());
+    if (!fireUrl || !token) return { fireError: "no Routine is configured" };
+    return fireRoutineSession(fireUrl, token, `${body}${boardAccessBlock()}`, { goLive: true });
+  },
+});
+const GO_LIVE_OPTS = { secrets: [CLAUDE_ROUTINE_FIRE_URL, CLAUDE_ROUTINE_TOKEN, BOARD_API_KEY], timeoutSeconds: 120 };
+exports.onGoLiveRunWritten = onDocumentWritten({ document: "goLiveRuns/{runId}", ...GO_LIVE_OPTS }, async (event) => {
+  const db = getFirestore();
+  const before = event.data?.before?.exists ? event.data.before.data() : null, after = event.data?.after?.exists ? event.data.after.data() : null;
+  try {
+    await goLive.onRunWritten(db, event.params.runId, before, after, goLiveHelpers(db));
+  } catch (err) { logger.error("go-live run failed", { runId: event.params.runId, error: String((err && err.stack) || err) }); }
+  try { await releaseHelp.onDocsApproved(db, before, after); } catch (err) { logger.error("release help could not start", { runId: event.params.runId, error: String((err && err.stack) || err) }); }
+});
+exports.onReleaseAuditWritten = onDocumentWritten({ document: "releaseAudits/{releaseId}", ...GO_LIVE_OPTS, timeoutSeconds: 540, memory: "512MiB" }, async (event) => {
+  const db = getFirestore();
+  const before = event.data?.before?.exists ? event.data.before.data() : null, after = event.data?.after?.exists ? event.data.after.data() : null;
+  try { await releaseHelp.onAuditWritten(db, event.params.releaseId, before, after, goLiveHelpers(db)); } catch (err) { logger.error("release help failed", { releaseId: event.params.releaseId, error: String((err && err.stack) || err) }); }
+});
+exports.sweepGoLiveOnPipelineRun = onDocumentWritten({ document: "systemStatus/pipeline", ...GO_LIVE_OPTS, maxInstances: 1 }, async () => {
+  const db = getFirestore();
+  try { await goLive.sweep(db, goLiveHelpers(db)); } catch (err) { logger.error("go-live sweep failed", { error: String((err && err.message) || err) }); }
+  try { await releaseHelp.sweep(db, goLiveHelpers(db)); } catch (err) { logger.error("release help sweep failed", { error: String((err && err.message) || err) }); }
+  try {
+    const scan = await sourceGuard.runScanIfDue(db);
+    if (scan.found && scan.found.length) logger.warn("internal content in published help articles", { found: scan.found });
+  } catch (err) { logger.error("help centre internal content check failed", { error: String((err && err.message) || err) }); }
+});
 
-    const db = getFirestore();
-    const releaseId = event.params.releaseId;
-    const requestedBy = after.updatedByEmail || null;
-    const nowIso = new Date().toISOString();
-    const auditRef = db.collection("releaseAudits").doc(releaseId);
+// The daily company brief (company-brief.js, vBrNRAbbORadifxK5f79): the first of these writes at or
+// after 5:00am Sydney writes the day's brief; every other call costs one read or two. The hourly
+// aceToGa4 call below asks as well. It never throws. The page and the MCP tool read it in mcp-server.js.
+function companyBriefJob() {
+  return require("./company-brief").createCompanyBrief({ db: getFirestore(), logger, ownerEmail: () => require("./site-questions-review").ownerEmail(), refreshAliases: () => require("./identity").refresh(getFirestore()) });
+}
+exports.writeCompanyBrief = onDocumentWritten({ document: "systemStatus/pipeline", timeoutSeconds: 300, memory: "1GiB", maxInstances: 1, concurrency: 1 }, async () => {
+  const out = await companyBriefJob().runIfDue();
+  if (!out.skipped) logger.info("company brief", out);
+});
 
-    try {
-      const projectsSnap = await db.collection("projects").where("releaseId", "==", releaseId).get();
-      const projects = projectsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => !p.archived);
-
-      // create() fails if an audit already exists, so a re-delivered event
-      // never starts a second audit of the same release.
-      await auditRef.create({
-        releaseId,
-        releaseName: after.name || "",
-        releaseVersion: after.version || null,
-        status: "requested",
-        requestedAt: new Date(),
-        requestedByEmail: requestedBy,
-        projectIds: projects.map((p) => p.id),
-        checkedArticleCount: 0,
-        updatedAt: new Date(),
-        log: [auditLogEntry({ type: "audit-requested", by: requestedBy || "system", note: `Release marked Live on AWS Marketplace; ${projects.length} project${projects.length === 1 ? "" : "s"} in scope.`, at: nowIso })],
-      });
-
-      const { fireUrl, token } = await resolveRoutineCredentials(db, requestedBy, CLAUDE_ROUTINE_FIRE_URL.value(), CLAUDE_ROUTINE_TOKEN.value());
-      if (!fireUrl || !token) {
-        await auditRef.set({ status: "failed", errorMessage: "No Routine is configured to run the audit.", updatedAt: new Date(),
-          log: FieldValue.arrayUnion(auditLogEntry({ type: "audit-failed", note: "No Routine is configured to run the audit.", at: new Date().toISOString() })) }, { merge: true });
-        return;
-      }
-      const skillsBlock = await phaseSkillsBlock(db, "deploy", "DEPLOY");
-      let searchGaps = [];
-      try {
-        const since = new Date(Date.now() - 90 * 24 * 3600 * 1000);
-        const logSnap = await db.collection("helpSearchLog").where("at", ">=", since).orderBy("at", "desc").limit(2000).get();
-        searchGaps = zeroResultQueries(logSnap.docs.map((d) => d.data()));
-      } catch (e) { logger.warn("help search gaps unreadable", { error: String(e) }); }
-      const text = `${skillsBlock}${buildAuditRequestText({ releaseId, release: after, projects, requestedByEmail: requestedBy, searchGaps })}${boardAccessBlock()}`;
-      const { sessionUrl, fireError } = await fireRoutineSession(fireUrl, token, text, { releaseId });
-      await auditRef.set({
-        status: fireError ? "failed" : "running",
-        sessionUrl: sessionUrl || null,
-        ...(fireError ? { errorMessage: fireError } : {}),
-        updatedAt: new Date(),
-        log: FieldValue.arrayUnion(fireError
-          ? auditLogEntry({ type: "audit-failed", note: fireError, at: new Date().toISOString() })
-          : auditLogEntry({ type: "audit-started", note: sessionUrl || null, at: new Date().toISOString() })),
-      }, { merge: true });
-    } catch (err) {
-      logger.error("Failed to start the release audit", { releaseId, error: err instanceof Error ? err.message : String(err) });
-    }
-  }
-);
+// The capability register (capability-register.js, E3rvDXWRIill46CFC5X6): what is delivered, in
+// progress and planned per project, for agents and Aidan. A job of its own on the automation's
+// systemStatus/pipeline write, which comes after a deploy has settled: no release step calls it or
+// waits for it, it stands back while a deploy runs, and run() never throws. One at a time.
+const CAPABILITY_ANTHROPIC_KEY = defineSecret("ANTHROPIC_API_KEY");
+const CAPABILITY_ANTHROPIC_WORKSPACE = defineSecret("ANTHROPIC_WORKSPACE_ID");
+exports.updateCapabilityRegister = onDocumentWritten({ document: "systemStatus/pipeline", secrets: [CAPABILITY_ANTHROPIC_KEY, CAPABILITY_ANTHROPIC_WORKSPACE], timeoutSeconds: 300, memory: "1GiB", maxInstances: 1, concurrency: 1 }, async () => {
+  const { createCapabilityRegister, modelSorter } = require("./capability-register");
+  const sort = modelSorter({ apiKey: () => CAPABILITY_ANTHROPIC_KEY.value(), workspaceId: () => CAPABILITY_ANTHROPIC_WORKSPACE.value() });
+  const out = await createCapabilityRegister({ db: getFirestore(), sort, logger }).run();
+  if (!out.skipped) logger.info("capability register", out);
+});
 
 // ── Wake backlog-automation.yml immediately ──────────────────────────────
 // backlog-automation.yml is what turns a Routine's finished work into a
@@ -2490,12 +2520,41 @@ async function runDependencyIntake(event, db = getFirestore()) {
       upd.dependsOnSource = accepted.length ? merged.source : (merged.source === "intake" ? null : merged.source);
     }
   }
+  // A ticket that was cut into slices is done when all of them are, so waiting for it
+  // is waiting for each (functions/ownership.js → planSlices).
+  const waits = upd.dependsOnItemIds || ids;
+  if (waits.length && (!before || upd.dependsOnItemIds || !sameIdList(before.dependsOnItemIds, after.dependsOnItemIds))) {
+    const named = waits.filter((id) => !buildOrder.isKanbanKey(id));
+    const docs = new Map((named.length ? await db.getAll(...named.map((id) => db.collection("backlogItems").doc(id))) : []).map((snap) => [snap.id, snap.exists ? snap.data() : null]));
+    const every = buildOrder.withSlices(waits, (id) => docs.get(id), selfId);
+    if (!sameIdList(every, waits)) upd.dependsOnItemIds = every;
+  }
   if (!Object.keys(upd).length) return null;
   if ("dependsOnSource" in upd && upd.dependsOnSource === (after.dependsOnSource || null) && !("dependsOnItemIds" in upd)) return null;
   await event.data.after.ref.update(upd);
   return upd;
 }
-exports.onBacklogItemDependencies = onDocumentWritten("backlogItems/{itemId}", (event) => runDependencyIntake(event));
+// Then who owns the files it names (2WFBsUXFivYcDuOvTRXA, functions/ownership.js):
+// another project's part becomes a ticket there, which this one builds after, and
+// a ticket heading for the same files as an earlier one elsewhere queues behind
+// it. After the dependencies in the same trigger, so the two never write the list
+// at once. A failure is logged and leaves the ticket as it was: the build
+// backstop still stops a patch that strays.
+async function runOwnershipCheck(event, db = getFirestore()) {
+  if (!ownership.needsOwnershipCheck(event.data?.after?.data())) return null;
+  try {
+    const out = await ownership.runOwnershipIntake({ db, FieldValue, itemId: event.params.itemId });
+    if (out && (out.split.length || out.queuedAfter || out.slices.length || out.keptWhole)) logger.info("Ownership check at intake", { itemId: event.params.itemId, split: out.split.map((s) => s.itemId), slices: out.slices.map((s) => s.itemId), keptWhole: out.keptWhole, queuedAfter: out.queuedAfter ? out.queuedAfter.itemId : null });
+    return out;
+  } catch (err) {
+    logger.error("Ownership check failed; the ticket stays as filed", { itemId: event.params.itemId, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }
+}
+exports.onBacklogItemDependencies = onDocumentWritten("backlogItems/{itemId}", async (event) => {
+  await runDependencyIntake(event);
+  await runOwnershipCheck(event);
+});
 
 // Groom Backlog packages (ticket 4rc1t7zXf5o8q8BUTbQ5): the board queues
 // selected packages on projects/{id}.packageQueue; these two triggers run them
@@ -2543,7 +2602,7 @@ async function runModelSuggest(event, db = getFirestore()) {
   let projects = [];
   try {
     const snap = await db.collection("projects").get();
-    projects = snap.docs.map((d) => ({ id: d.id, ownedPaths: d.data().ownedPaths || null, repoFolder: d.data().repoFolder || null }));
+    projects = snap.docs.map((d) => ({ id: d.id, ownedPaths: ownership.inRecord(d.id) ? ownership.ownedPathsOf({ id: d.id }) : d.data().ownedPaths || null, repoFolder: d.data().repoFolder || null }));
   } catch (err) {
     logger.warn("Model suggestion: couldn't read projects' owned paths; scoring without them", { error: err instanceof Error ? err.message : String(err) });
   }
@@ -2583,6 +2642,22 @@ async function stampStatusEnteredAt(event) {
   await event.data.after.ref.update({ statusEnteredAt: FieldValue.serverTimestamp() });
 }
 exports.onBacklogItemStatusEntered = onDocumentWritten("backlogItems/{itemId}", stampStatusEnteredAt);
+
+// Stage timings (ZLGjnoYj8TVAQkIzn6Qz): every change of a ticket, by any writer, comes
+// through here, so queued, held, session start and building are recorded as well as the
+// columns. Most writes change no stage and cost nothing. The stored list is read again
+// in the transaction: two changes a moment apart keep both.
+async function stampFlowStage(event) {
+  const after = event.data?.after?.data ? event.data.after.data() : undefined;
+  if (!after || !flowMetrics.nextStages(after)) return;
+  const ref = event.data.after.ref;
+  await getFirestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const stages = snap.exists ? flowMetrics.nextStages(snap.data()) : null;
+    if (stages) tx.update(ref, { stages });
+  });
+}
+exports.onBacklogItemStage = onDocumentWritten("backlogItems/{itemId}", stampFlowStage);
 
 // Approval routing (5IrenAlxufZqgRYWz2Dn): every ticket carries who signs it
 // off in Ready for Testing (routedApproverEmail: the project's product owner
@@ -2652,6 +2727,50 @@ async function postTrainStuck(event, { webhookUrl = NOTIFY_WEBHOOK_URL.value(), 
   }
 }
 exports.onTrainStuckEscalated = onDocumentUpdated({ document: "projects/{projectId}", secrets: [NOTIFY_WEBHOOK_URL] }, (event) => postTrainStuck(event));
+
+// A Routine that does not start sessions is told to its owner once per spell
+// (jUQnp7cYd87YmNPZBYnM, 27 Dec 2026): the automation's write that opens its record
+// posts one message through the same channel. A trigger can be delivered twice, so
+// the spell is claimed first in systemStatus/routineStartMessages {sent: {<record
+// id>: openedAt in ms}}. A post that fails is tried 3 times, then the claim is given
+// up as sent: Needs attention still lists the Routine. No webhook: nothing changes.
+async function postRoutineNotStarting(event, { webhookUrl = NOTIFY_WEBHOOK_URL.value(), fetchImpl = fetch, db = getFirestore(), waitMs = 2000 } = {}) {
+  const spells = routineStarts.openedSpells(event.data?.before?.data(), event.data?.after?.data());
+  const out = [];
+  for (const { id, record } of spells) {
+    if (!webhookUrl) {
+      logger.info("Routine not starting: NOTIFY_WEBHOOK_URL not set; the board's Needs attention strip carries the alert", { id });
+      out.push({ id, posted: false });
+      continue;
+    }
+    const ref = db.collection("systemStatus").doc("routineStartMessages");
+    const claimed = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (snap.exists && ((snap.data().sent || {})[id] || 0) >= record.openedAt) return false;
+      tx.set(ref, { sent: { [id]: record.openedAt } }, { merge: true });
+      return true;
+    });
+    if (!claimed) continue;
+    const ids = [...new Set(record.fails.map((f) => f.itemId))];
+    const cards = await Promise.all(ids.map((i) => db.collection("backlogItems").doc(i).get().catch(() => null)));
+    const titles = cards.filter((s) => s && s.exists && (s.data().status || "backlog") === "backlog").map((s) => s.data().title || "Untitled");
+    const text = routineStarts.startMessage(record, titles);
+    let posted = false;
+    for (let n = 1; n <= 3 && !posted; n++) {
+      try {
+        const res = await fetchImpl(webhookUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, reason: "routine-not-starting" }) });
+        posted = !!res.ok;
+        if (!posted) logger.error("Routine not starting: webhook responded with a non-2xx status", { id, status: res.status, attempt: n });
+      } catch (err) {
+        logger.error("Routine not starting: webhook failed", { id, attempt: n, error: err instanceof Error ? err.message : String(err) });
+      }
+      if (!posted && n < 3) await new Promise((r) => setTimeout(r, waitMs));
+    }
+    out.push({ id, posted, text });
+  }
+  return out;
+}
+exports.onRoutineNotStarting = onDocumentWritten({ document: "systemStatus/routineStarts", secrets: [NOTIFY_WEBHOOK_URL] }, (event) => postRoutineNotStarting(event));
 
 // patchFiles (up to ~180 KB of file contents) moves off the card into
 // backlogItems/{id}/pipeline/patch the moment it is written, so the board's
@@ -3144,7 +3263,7 @@ const { GoogleAuth } = require("google-auth-library");
 // reasoning as "programs" above it. All are already isBoardReader()-readable
 // straight from Firestore; this just lets the same read work through the
 // proxy too.
-const BOARD_API_COLLECTIONS = ["projects", "programs", "releases", "backlogItems", "interfaces", "projectDocs", "faqCategories", "faqArticles", "skills", "settings", "sourceReads"];
+const BOARD_API_COLLECTIONS = ["projects", "programs", "releases", "backlogItems", "interfaces", "projectDocs", "faqCategories", "faqArticles", "skills", "settings", "sourceReads", "goLiveRuns", "releaseAudits", "docCategories", "docArticles"];
 const { CAUSE_KEYS } = require("./rework-log");
 const FIRESTORE_HOST = "https://firestore.googleapis.com";
 const FIRESTORE_DOCS = `/v1/projects/${process.env.GCLOUD_PROJECT || "backlog-tracker-e4ed2"}/databases/(default)/documents`;
@@ -3168,14 +3287,30 @@ function boardApiPathAllowed(pathname, body) {
   return BOARD_API_COLLECTIONS.includes(first);
 }
 
-// The rules' reviewCauseOk, for writes that come this way and so bypass them:
-// a review kick-back always names its cause (functions/rework-log.js).
-function kickbackWithoutCause(body) {
+// The rules' sendBackCauseOk, for writes that come this way and so bypass them: every
+// send-back names its cause (functions/rework-log.js), whoever writes it, and a ticket
+// goes back from Ready for Testing or Approved to Backlog only as a send-back.
+const failureReason = (d) => (d && d.fields && d.fields.lastFailureReason && d.fields.lastFailureReason.mapValue && d.fields.lastFailureReason.mapValue.fields) || null;
+const namesCause = (d) => { const r = failureReason(d); return !!(r && r.cause && CAUSE_KEYS.includes(r.cause.stringValue)); };
+function sendBackWithoutCause(body) {
   const written = [body, ...((body && Array.isArray(body.writes) && body.writes) || []).map((w) => w && w.update)];
-  return written.some((d) => {
-    const r = d && d.fields && d.fields.lastFailureReason && d.fields.lastFailureReason.mapValue && d.fields.lastFailureReason.mapValue.fields;
-    return !!r && !!r.action && r.action.stringValue === "review-kickback" && !(r.cause && CAUSE_KEYS.includes(r.cause.stringValue));
-  });
+  return written.some((d) => !!failureReason(d) && !namesCause(d));
+}
+// The tickets a request puts in Backlog without naming a cause, as document paths. Where
+// each one is now decides whether that is a send-back (boardApi reads it).
+const TICKET_PATH = /^\/v1\/projects\/[^/]+\/databases\/[^/]+\/documents\/backlogItems\/[^/:]+$/;
+function backlogMoves(method, url, body) {
+  const writes = method === "PATCH"
+    ? [{ path: url.pathname, d: body, mask: url.searchParams.getAll("updateMask.fieldPaths") }]
+    : ((method === "POST" && body && Array.isArray(body.writes) && body.writes) || []).filter((w) => w && w.update)
+      .map((w) => ({ path: `/v1/${w.update.name}`, d: w.update, mask: (w.updateMask && w.updateMask.fieldPaths) || [] }));
+  const sets = (w, field) => !w.mask.length || w.mask.includes(field);
+  // Clearing the status is a move to Backlog too: a ticket without one is shown there.
+  const toBacklog = (w) => {
+    const status = w.d && w.d.fields && w.d.fields.status;
+    return status ? sets(w, "status") && status.stringValue === "backlog" : w.mask.includes("status");
+  };
+  return writes.filter((w) => TICKET_PATH.test(w.path) && toBacklog(w) && !(sets(w, "lastFailureReason") && namesCause(w.d))).map((w) => w.path);
 }
 
 // Wrong-key attempts per address, per instance: the key is a long random
@@ -3207,11 +3342,19 @@ exports.boardApi = onRequest({ secrets: [BOARD_API_KEY], cors: false, timeoutSec
   // still be on the path; normalise so both work.
   const url = new URL((req.originalUrl || req.url).replace(/^\/boardApi(?=\/|$)/, ""), FIRESTORE_HOST);
   if (!boardApiPathAllowed(url.pathname, req.body)) { res.status(403).json({ error: "path or collection not allowed" }); return; }
-  if (kickbackWithoutCause(req.body)) { res.status(400).json({ error: `a review kick-back needs lastFailureReason.cause, one of: ${CAUSE_KEYS.join(", ")}` }); return; }
+  const refuse = () => { res.status(400).json({ error: `a send-back needs lastFailureReason.cause, one of: ${CAUSE_KEYS.join(", ")}` }); };
+  if (sendBackWithoutCause(req.body)) { refuse(); return; }
   try {
     const auth = new GoogleAuth({ scopes: ["https://www.googleapis.com/auth/datastore"] });
     const client = await auth.getClient();
     const { token } = await client.getAccessToken();
+    for (const ticket of backlogMoves(req.method, url, req.body)) {
+      const now = await fetch(`${FIRESTORE_HOST}${ticket}?mask.fieldPaths=status`, { headers: { Authorization: `Bearer ${token}` } });
+      if (now.status === 404) continue; // a new ticket
+      if (!now.ok) throw new Error(`the ticket's status could not be read (${now.status})`);
+      const { fields } = await now.json();
+      if (["ready-for-testing", "ready-to-publish"].includes(fields && fields.status && fields.status.stringValue)) { refuse(); return; }
+    }
     const upstream = await fetch(FIRESTORE_HOST + url.pathname + url.search, {
       method: req.method,
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -3237,8 +3380,8 @@ exports.boardApi = onRequest({ secrets: [BOARD_API_KEY], cors: false, timeoutSec
 const mcp = require("./mcp-server");
 exports.mcpServer = mcp.mcpServer;
 
-// ── Media Studio provider keys ────────────────────────────────────────────
-// Settings → Integrations & MCP → "Media Studio API keys": admins store the
+// ── API keys ───────────────────────────────────────────────────────────
+// Settings → Integrations & MCP → "API keys": admins store the
 // Gemini / LTX / WordPress keys media-studio/ uses, encrypted (AES-256-GCM)
 // under MEDIA_KEYS_ENC_KEY — a random 32-byte key that deploy-backlog-
 // tracker.yml creates once and never replaces, and that only this function
@@ -3413,6 +3556,8 @@ exports.aceToGa4 = onRequest({ cors: false, secrets: [GA4_MP_API_SECRET, BOARD_A
     // (account-mapping.js). It counts the records due a re-sync onto
     // consoleConfig/accountMapping; it never calls AWS and never fails the ACE job.
     try { await getAccountMappingCheck().runIfDue(); } catch (err) { logger.error("accountMapping check failed", { error: String((err && err.message) || err) }); }
+    // The daily company brief, in case the pipeline trigger has been quiet since 5:00am.
+    await companyBriefJob().runIfDue();
     // The architecture page's draw.io sync (drawio-doc.js), in case the
     // pipeline trigger above has been quiet.
     try { await getDocMirrorSync().runIfDue(); } catch (err) { logger.error("doc mirror sync failed", { error: String((err && err.message) || err) }); }
@@ -3736,4 +3881,4 @@ exports.contextPrewarmTopic = contextTrigger("contextPrewarmTopic", { memory: "1
 // test/routine-binding-trigger.test.js exercise resolveRoutineCredentials
 // directly instead of standing up a full onDocumentUpdated + fetch-mocking
 // harness for something that's pure db-read-then-fallback logic.
-exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, postTrainStuck, trainStuckMessage };
+exports.__test = { runModelSuggest, modelSuggestNeeded, requiredToolsBlock, normaliseConnectors, projectRoutineCredentials, resolveProjectRoutineCredentials, advancedRoutineCredentials, advancedRoutineFor, loadPhaseSkillBindings, phaseSkillsBlock, ownerSessionGroups, ownerRoutineCredentials, runDependencyIntake, runOwnershipCheck, newBuildAttemptId, heartbeatHint, buildDeployFireText, runTicketIntake, resolveRoutineCredentials, stampMs, itemNotesBlock, perItemFireText, fireBuildSessionsPerItem, fireRetryPlan, lastFireRecord, stampBuildReportedAt, stampStatusEnteredAt, stampFlowStage, postTrainStuck, trainStuckMessage, postRoutineNotStarting };

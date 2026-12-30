@@ -375,6 +375,27 @@ and KB-C41-touch (tablets in full, phones in part) in
 `backlog-tracker/test/ui/staff-kanban.test.mjs` and `staffSummary` in
 `backlog-tracker/test/kanban-core.test.mjs`.
 
+**KB-DASH-1 Backlog age summary (30 Dec 2026, cqp6ZaumvREFVwBe88rf).** The
+summary the console's Dashboard shows for Staff Kanban, in place of the
+estimates one, in the staff summary card's style (KB-LANE-2) but for all staff.
+The rules and the HTML are `backlogAge` and `backlogAgeHTML` in
+`backlog-tracker/public/js/kanban/kanban-backlog-age.js`; the Dashboard's own
+files belong to Backlog Tracker & FAQs, which calls them there.
+- **Scope**: every ticket in the Backlog column, whatever its release. Epics
+  and an archived project's tickets are left out; an unassigned ticket counts
+  under "Unassigned".
+- **Age** is the time since the ticket was created. The average is shown
+  overall and per staff member, to one decimal ("Under 1 day" below one). Staff
+  who hold open tickets but none in Backlog are listed with a dash, never 0
+  days. A ticket with no creation date is counted but has no age.
+- **Older than 7 days**: strictly more than 7 x 24 hours, listed oldest first
+  with the holder, the age, and Flagged or Needs more work (with its reason).
+  Each opens its ticket, where it is kept or withdrawn.
+- **Staff filter**: one person (or Unassigned) narrows the average, the table
+  and the list; All staff brings everyone back.
+- **Empty**: "Nothing in Backlog.", with no table and no list.
+Tested by `backlog-tracker/test/kanban-backlog-age.test.mjs`.
+
 ## 6. Tasks
 
 **KB-TASK-1 Keys.** Every ticket has a key `PH-<n>`, sequential, never reused.
@@ -916,7 +937,30 @@ a ticket doesn't fill its size limit and no listener downloads a picture), and
 **screen recording** (record button → playable video). Comments use a compact
 version of the same editor. Stored HTML is sanitised (DOMPurify) when shown.
 **Code blocks wrap and copy (13 Dec 2026).** A code block (`pre`) shown in a ticket's description or a comment keeps its line breaks and spacing but wraps every long line inside the panel, breaking long words and links where needed (`white-space: pre-wrap; overflow-wrap: anywhere`): nothing runs past the panel's edge or under the Details column, and the block never scrolls sideways, at phone and desktop widths alike. Each block has a small **Copy** button in its top right corner that copies the block's whole text, line breaks included, in one click ("Copied" for a moment after). Reported with PH-334, whose prompt ran off the panel in one line.
-**Editing and deleting comments.** Each comment shows its author an **Edit** button (pencil) and its author (and an admin) a **⋮** menu: **Edit** (author only, either route) opens the same compact editor inline and the saved comment carries an "edited" label, whether it was typed or added by voice (KB-VOICE-1); **Delete** asks in the console's own confirm modal, removes the comment and takes one off `commentCount` (ticket and card). Nobody edits another person's comment; an admin deletes anyone's. **A comment is its author's whichever of their addresses wrote it** (KB-PPL-3, fixed 19 Nov 2026): a comment a member's agent adds over MCP, by voice or otherwise, is stored under their canonical address, and signed in to the board with their second address they could not edit it (no Edit was offered, and the rules refused). The page, `kanban_edit_comment` / `kanban_delete_comment` and `firestore.rules` (`kanbanAuthorIsCaller`: the same address, the caller's `aliasOf` claim, or `consoleConfig/identity.personAliases`) now all compare the person. People newly @mentioned by an edit are notified, those it already named are not. Both are written to the activity log ("edited a comment", "deleted a comment"), which is the ticket's History (KB-HIST-1). Rules: a comment is updated only by its author and only `html`, `text`, `mentions` and `editedAt`; deleted by its author or an admin. Over MCP: `kanban_edit_comment` and `kanban_delete_comment` (KB-MCP-1).
+**Editing and deleting comments.** Each comment shows its author an **Edit** button (pencil) and its author (and an admin) a **⋮** menu: **Edit** (author only, either route) opens the same compact editor inline and the saved comment carries an "edited" label, whether it was typed or added by voice (KB-VOICE-1); **Delete** asks in the console's own confirm modal, removes the comment and takes one off `commentCount` (ticket and card). Nobody edits another person's comment; an admin deletes anyone's. **A comment is its author's whichever of their addresses wrote it** (KB-PPL-3, fixed 19 Nov 2026): a comment a member's agent adds over MCP, by voice or otherwise, is stored under their canonical address, and signed in to the board with their second address they could not edit it (no Edit was offered, and the rules refused). The page, `kanban_edit_comment` / `kanban_delete_comment` and `firestore.rules` (`kanbanAuthorIsCaller`: the same address, the caller's `aliasOf` claim, or `consoleConfig/identity.personAliases`) now all compare the person. People newly @mentioned by an edit are notified, those it already named are not. Both are written to the activity log ("edited a comment", "deleted a comment"), which is the ticket's History (KB-HIST-1). Rules: a comment's words are updated only by its author and only `html`, `text`, `mentions` and `editedAt` (its reactions have their own rule, KB-MOD-3b); deleted by its author or an admin. Over MCP: `kanban_edit_comment` and `kanban_delete_comment` (KB-MCP-1).
+
+**KB-MOD-3b Reactions on comments (29 Dec 2026).** Under each comment in the Comments tab are two buttons, **Like**
+(`thumb_up`) and **Rocket** (`rocket_launch`). One press adds the reader's own reaction, a second takes it back; a person
+may give both, on anyone's comment including their own.
+- **What shows:** a count when above zero, and a filled, tinted button (`aria-pressed`) when the reader has given it.
+  Resting on a button, reaching it by keyboard or tapping it names who gave it, by full name (KB-PPL-1); the names are
+  also in its accessible name ("Like, 2: Lê Quang Huy, Rob"). At least 44 px on a touch screen.
+- **Who:** any editor or admin. A viewer sees the reactions there are, with who gave them, and can't add one; a kind
+  nobody has given isn't shown to them.
+- **One each:** a person has at most one of each kind on a comment, whichever of their addresses they are signed in with
+  (KB-PPL-3). Stored on the comment as `reactions: { like: [address], rocket: [address] }` under the canonical address
+  and written one address at a time (`arrayUnion` / `arrayRemove`), so two people reacting at once are both kept.
+  `firestore.rules` (`kanbanReactionsOk`) allows only the caller's own reaction, only these two kinds, and nothing else
+  in the same write.
+- **Not an edit:** no "edited" label, no change to the ticket's updated time or comment count, no History line and no
+  notification (`commentEdited` in `functions/kanban-notify.js` stops before it reads anything).
+- **Live:** another person's reaction appears without a reload and changes only the buttons, so a comment being typed or
+  edited, the cursor and the keyboard focus are left alone. A reaction the server refuses is said so and isn't shown.
+- Editing a comment keeps its reactions; deleting it removes them.
+- **Agents** read them: `kanban_get_task` returns `reactions` on each comment. No tool adds one.
+Tested by KB-C44 (`docs/E2E-TEST-PLAN-KB-C44-ON.md`) in `backlog-tracker/test/ui/staff-kanban.test.mjs`,
+`kanban-core.test.mjs`, `kanban-mcp.test.js` and
+`kanban-rules.test.js`.
 
 **KB-MOD-4 Dictation.** The description (when editing) and the comment box
 each have a round 36 px mic that turns into a red stop button while
@@ -1107,7 +1151,7 @@ they refer to staff.
 server, attributed to the calling member: `kanban_list_tasks` (filters as on
 the board), `kanban_get_task`, `kanban_create_task`, `kanban_update_task`,
 `kanban_move_task` (status + resolution; applies the testing hand-off),
-`kanban_assign_task`, `kanban_comment`, `kanban_edit_comment` / `kanban_delete_comment` (by `commentId`, which `kanban_get_task` returns with each comment; your own comments only, an admin deletes any), `kanban_flag_task`,
+`kanban_assign_task`, `kanban_comment`, `kanban_edit_comment` / `kanban_delete_comment` (by `commentId`, which `kanban_get_task` returns with each comment, beside its `reactions` (`[{kind, count, who: [{email, name}]}]`, KB-MOD-3b); your own comments only, an admin deletes any), `kanban_flag_task`,
 `kanban_create_tasks` (up to 100 tickets in one call: the same fields as `kanban_create_task` plus a temporary `ref` that other rows use as their `epic`, the whole batch validated first with every problem returned by row and field, nothing written if any row fails unless `partial: true`, `dryRun` to validate only; keys from one counter transaction, writes in batches under 500, 500 tickets an hour per member, one audit row per call), `kanban_my_work` (the caller's open tickets by column, overdue, due this week, flagged, unread count), `kanban_active_context` (KB-CTX-5), `kanban_create_contract_ticket` (API contract first: one all-or-nothing step creates the interface, an `api-contract` ticket with `project` and `interfaceId`, and "blocks" links to each named story, stored on both tickets; every problem returned together, nothing created on any; `kanban_get_task` returns `interface` {id, name, docsUrl} and the modal shows "Interface: <name>" linking to the project's Docs page),
 `kanban_list_notifications` (unread first; `unread_only`, `limit`), `kanban_mark_notifications_read` (`ids` or `all`),
 `kanban_search_tickets`, `kanban_release_report`, `kanban_check_criteria` (tick or
@@ -1183,7 +1227,7 @@ stored by lowercased email; release ids are the console's `releases` ids.
 | `kanbanCards/{PH-n}` | The light copy the board reads: `key`, `type`, `title`, `status`, `resolution`, `open`, `closedAt`, `rank`, `assignee`, `previousAssignee`, `release`, `sprint`, `project`, `priority`, `flagged`, `estimate`, `logged`, `due`, `labels[]`, `epic`, `commentCount`, `attachmentCount`, `acTotal`, `acDone` (the acceptance-criteria counts, KB-TASK-12), `agentTotal`, `agentDone` (agent tickets sent and built, KB-AGENT-1; only once there are any, written by the server), `needsMoreWork` (`{reason, by, at}` or null, KB-BOARD-5a), `updatedAt/By` (what `core.cardOf` names; the rules refuse any other key, so no description, links or search tokens). **Every writer writes a ticket's card in the same batch or transaction as the ticket**: the page (`kanban-store.js` createTask / updateTask / deleteTask / addComment, children and epics too) and every MCP write in `functions/kanban.js`. |
 | `kanbanTasks/{PH-n}` | The full ticket, read when its modal opens (and by search and `kanban_get_task`): `key`, `number`, `type` (task/bug/epic), `title`, `description` (HTML), `descriptionText`, `status`, `resolution` (completed/withdrawn when status = done, else null), `open` (status ≠ done), `closedAt` (when done), `rank`, `assignee`, `previousAssignee`, `reporter`, `release`, `sprint`, `project` (console project id or empty), `estimate` (hours to the minute, or null), `logged` (hours to the minute), `priority`, `due` (YYYY-MM-DD), `labels[]`, `epic` (parent key), `links[] {type,key}` (on both tickets: "A blocks B" is `{blocks,B}` on A and `{is blocked by,A}` on B, written in one batch by the page and the MCP tools), `flagged`, `acceptanceCriteria[]` (at most 50 strings `<id>\t<0|1>\t<text>`, KB-TASK-12), `attachments[] {name,size,contentType,url,path}`, `commentCount`, `mentions[]`, `watchers[]` (people who asked to follow it), `agentTickets[] {id, projectId}`, `agentTotal`, `agentDone` (Send to Agent, KB-AGENT-1: the Agent Board tickets made from it and how many are built; server only), `needsMoreWork` (`{reason, by, at}` while sent back from testing, else null; KB-BOARD-5a), `lockOverride` (`{by, at, reason, blockers[]}`, an admin's unlock, KB-TASK-5b; admin-only in rules, cleared by the server), `questionReview` (`{since: {questionId: date}, raisedAt}`, only on the Answer Engine's review ticket, written by the server; KB-TASK-12b), `searchTokens[]` (server search, KB-TASK-6), `createdAt/By`, `updatedAt/By`. A link's `key` is a PH key or, on blocks / is blocked by, an Agent Board ticket id (KB-TASK-5b) |
 | `kanbanLocks/{PH-n}` | Cross-board dependencies (KB-TASK-5b), written only by the server (`functions/kanban-deps.js`), read by every member: `key`, `locked`, `overridden`, `override`, `waitingOn[]` and `blocks[]` (`{board: "kanban"\|"agent", key, title, column, status, delivered, closed, gone, withdrawn}`), `updatedAt`. Exists only for a ticket with a blocks / is blocked by link; `firestore.rules` reads `locked` to refuse a move past Ready for Dev |
-| `kanbanTasks/{PH-n}/comments/{id}` | `author`, `html`, `text`, `mentions[]`, `at`, `editedAt` (once edited), `via` (`"voice"` when it was dictated on the board, KB-VOICE-1; never changed by an edit; `"mcp"` when an agent sent it), `contextId` (the History entry holding its full text, once shortened, KB-CTX-2) |
+| `kanbanTasks/{PH-n}/comments/{id}` | `author`, `html`, `text`, `mentions[]`, `at`, `editedAt` (once edited), `via` (`"voice"` when it was dictated on the board, KB-VOICE-1; never changed by an edit; `"mcp"` when an agent sent it), `contextId` (the History entry holding its full text, once shortened, KB-CTX-2), `reactions` (`{like: [address], rocket: [address]}`, once somebody has reacted, KB-MOD-3b) |
 | `kanbanTasks/{PH-n}/context/state` | The agent context's current state (KB-CTX): `current` (Markdown, at most 100,000 characters), `updatedAt/By`, `closed`, `closedAt`. Members read; no browser writes |
 | `kanbanTasks/{PH-n}/contextHistory/{id}` | Its History, one document per entry: `at`, `author`, `kind`, `text`, `part` / `parts` (a very long entry). Append-only; no browser writes |
 | `kanbanTasks/{PH-n}/activity/{id}` | `who`, `at`, `text` (moves, field changes with old and new value, links, flags); append-only. The History tab reads these lines back (KB-HIST-1) |

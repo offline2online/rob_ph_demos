@@ -63,7 +63,11 @@ permissions:
 
 concurrency:
   group: firestore-rules-test-${{ github.event_name == 'workflow_dispatch' && github.sha || github.ref }}
-  cancel-in-progress: true
+  # A run started on a commit waits for the one already going there instead of
+  # cancelling it: on 29 Dec 2026 a restart and a re-run of one commit cancelled
+  # each other and a tested ticket read "Tests not run". Pull requests and
+  # pushes still drop the run of an older head.
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 # Five jobs side by side (14 Nov 2026), where one `rules` job ran every step
 # in a row for 33 minutes (p90 42) and had no time limit, so a hung run could
@@ -74,14 +78,17 @@ concurrency:
 #
 #   rules        the Firestore rules against the emulator (needs Java)
 #   offline      unit, MCP, train and docs tests: no browser, no retry
-#   ui-console   the console click-through suites and the MCP App view
+#   ui-console   the console click-through suites and the MCP App view (3 parts)
 #   ui-touch     iPad taps, stale page, whiteboard and the other small UI suites (3 parts)
 #   ui-kanban    the Staff Kanban test plan against the console (4 parts)
 #
 # ui-touch and ui-kanban each run as parts side by side (16 Nov 2026): the
 # run took 28 minutes because ui-kanban did, and every landing and every
 # deploy waits for it. The parts of a job together run every file and every
-# profile exactly once (test/ui-shards.test.js).
+# profile exactly once (test/ui-shards.test.js). ui-console has run as parts
+# too since 30 Dec 2026: in one job it took 20 to 24 minutes, and its 25-minute
+# limit cancelled whole runs. Every part should end in 12 minutes or less; when
+# one doesn't, add a part, don't raise the limit.
 #
 # The three ui-* jobs are Playwright-driven: a failed case is retried once in
 # the same run (test/ui/flaky.mjs, run-ui.mjs); unit, rules, MCP and docs
@@ -191,10 +198,17 @@ jobs:
         run: npm run test:train-lock
 
   ui-console:
+    # Three parts side by side (UI_SHARD, test/ui/run-ui.mjs): every third
+    # scenario-and-width of console-click.test.mjs, which is most of the time,
+    # and every third of the other files.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     # Pinned: ubuntu-latest is now Ubuntu 26.04; this job's Chrome/Playwright setup may break there.
     # Unpin once the repo's Playwright version supports Ubuntu 26.04.
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: backlog-tracker/test
@@ -217,10 +231,14 @@ jobs:
       # Uses the runner's Google Chrome through playwright-core's `chrome`
       # channel — no browser download.
       - name: Run MCP App view test
+        env:
+          UI_SHARD: ${{ matrix.shard }}/3
         run: npm run test:mcp-app
 
       # The console click-through at 1440 and 820 px and the layout suites.
       - name: Run console click-through suites
+        env:
+          UI_SHARD: ${{ matrix.shard }}/3
         run: npm run test:ui:console
 
       # A UI case that failed and passed on its one retry did not fail this
@@ -234,7 +252,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: flaky-tests-ui-console
+          name: flaky-tests-ui-console-${{ matrix.shard }}
           path: backlog-tracker/test/flaky-tests.json
           if-no-files-found: ignore
           retention-days: 14

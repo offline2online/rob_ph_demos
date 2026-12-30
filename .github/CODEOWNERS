@@ -1,0 +1,118 @@
+# Code ownership: which project owns which path (ticket 2WFBsUXFivYcDuOvTRXA, 26 Dec 2026).
+#
+# The one source of truth. Everything else is generated from this file:
+#   backlog-tracker/functions/code-owners.json   what intake and the build backstop read
+#   backlog-tracker/public/js/code-owners.js     the Ownership section on each project's Docs page
+#   backlog-tracker/OWNERSHIP.md                 the readable page (project docs, Support > Documentation)
+# After an edit run:  node backlog-tracker/scripts/gen-code-owners.js
+# (test/ownership.test.js fails when they differ).
+#
+# How to read a line:
+#   /path/ @handle # project: <board project id> <project name>; shared: <id>,<id>
+#     project   the one project that owns the path
+#     shared    other projects that may change it too (their tickets are not split or stopped);
+#               "all" means every project
+#   /path  # unowned     nobody owns it yet; reported until a project does
+# A path is a folder (ends with /), a file, or a name prefix (ends with *).
+# General lines first, specific lines after them: the last match wins, as on GitHub.
+# A release adds what it created or what a second project touched by itself.
+
+# -- Backlog Tracker & FAQs --------------------------------------------------
+/.claude/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/.claude-plugin/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/.firebaserc @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/.github/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/.gitignore @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: all
+/.mcp.json @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/.nojekyll @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/.personal-email-allowlist @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/CLAUDE.md @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: all
+/README.md @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: all
+/backlog-tracker/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/docs/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/docs/ga4-industry-attribution.md @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/faq/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/firebase.json @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/firestore.rules @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ShSk2KdaKQCpHuVtCPjd
+/shared/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: all
+/tools/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ShSk2KdaKQCpHuVtCPjd
+
+# Console files other projects change as part of their own tickets.
+/backlog-tracker/MCP.md @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/README.md @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/REQUIREMENTS.md @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/ROUTINE_INSTRUCTIONS.md @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/START-HERE.md @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ShSk2KdaKQCpHuVtCPjd,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/board-docs.json @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/firestore.rules @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla
+/backlog-tracker/storage.rules @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla
+/backlog-tracker/functions/answer-* @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/functions/index.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/functions/mcp-server.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/functions/package.json @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla
+/backlog-tracker/functions/site-questions* @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/functions/visibility* @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/functions/weekly-* @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/public/css/apple.css @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/public/css/styles.css @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/public/index.html @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/public/js/app.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/public/js/question-* @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/public/js/site-questions-core.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/public/js/version.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: all
+/backlog-tracker/public/js/visibility-* @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/public/whiteboard.html @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla
+/backlog-tracker/scripts/run-backlog-automation.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+/backlog-tracker/scripts/site-questions-import.mjs @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/scripts/stats-check-sweep.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/test/package.json @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla,ezm0maxN6hmtogaW5M2P
+
+# -- Staff Kanban ------------------------------------------------------------
+/kanban-staff-board/ @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
+/kanban-staff-board/REQUIREMENTS.md @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban; shared: oTcLAbnhUUO2S7NkbsuV
+/.github/workflows/kanban-staff-board-tests.yml @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
+/backlog-tracker/functions/kanban* @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
+/backlog-tracker/public/css/kanban.css @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
+/backlog-tracker/public/js/kanban/ @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
+/backlog-tracker/scripts/kanban-e2e-heal.js @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
+/backlog-tracker/test/kanban* @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
+/backlog-tracker/test/ui/staff-kanban.test.mjs @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban; shared: ezm0maxN6hmtogaW5M2P
+
+# -- PH Website --------------------------------------------------------------
+/ph-website/ @offline2online # project: ezm0maxN6hmtogaW5M2P PH Website
+/ph-website/README.md @offline2online # project: ezm0maxN6hmtogaW5M2P PH Website; shared: oTcLAbnhUUO2S7NkbsuV
+/ph-website/snippets/ph-agent-endpoint/ @offline2online # project: ezm0maxN6hmtogaW5M2P PH Website; shared: oTcLAbnhUUO2S7NkbsuV
+/backlog-tracker/test/ph-website.test.js @offline2online # project: ezm0maxN6hmtogaW5M2P PH Website
+
+# -- Display Types & DSP Integration -----------------------------------------
+/dsp-integration/ @offline2online # project: mIPdOCAWevhrgD8g2tCZ Display Types & DSP Integration
+/.github/workflows/dsp-* @offline2online # project: mIPdOCAWevhrgD8g2tCZ Display Types & DSP Integration
+
+# -- Live Visitor Profile & Personas -----------------------------------------
+/visitor-profile/ @offline2online # project: BDMjDsVv0aFCKydkg2nh Live Visitor Profile & Personas
+/visitor-profile/README.md @offline2online # project: BDMjDsVv0aFCKydkg2nh Live Visitor Profile & Personas; shared: mIPdOCAWevhrgD8g2tCZ
+
+# -- Retail Media Insights & Analytics Dashboards ----------------------------
+/Retail-media-insights/ @offline2online # project: EywksAFxCSfDRdsRvofM Retail Media Insights & Analytics Dashboards
+/.github/workflows/retail-media-insights-tests.yml @offline2online # project: EywksAFxCSfDRdsRvofM Retail Media Insights & Analytics Dashboards
+
+# -- Pharmacy Screen Promo Template ------------------------------------------
+/pharmacy-screen-promo-template/ @offline2online # project: ShSk2KdaKQCpHuVtCPjd Pharmacy Screen Promo Template
+/.github/workflows/deploy-pharmacy-screen.yml @offline2online # project: ShSk2KdaKQCpHuVtCPjd Pharmacy Screen Promo Template
+/.github/workflows/pharmacy-screen-tests.yml @offline2online # project: ShSk2KdaKQCpHuVtCPjd Pharmacy Screen Promo Template
+
+# -- Products and Pricing Prototype ------------------------------------------
+/menu-board-demo/ @offline2online # project: products-and-pricing Products and Pricing Prototype
+
+# -- Not owned yet -----------------------------------------------------------
+/Brands-Suppliers-Assets/ # unowned
+/hello.html # unowned
+/media-studio/ @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs
+/space-invaders/ # unowned
+/backlog-tracker/test/answer-engine-fixes.test.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/test/mcp-server.test.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/test/site-questions-review.test.js @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/test/site-questions.test.mjs @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/test/ui/console-click.test.mjs @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/test/kanban-rules.test.js @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban; shared: oTcLAbnhUUO2S7NkbsuV
+/backlog-tracker/test/ui/firebase-stub.mjs @offline2online # project: oTcLAbnhUUO2S7NkbsuV Backlog Tracker & FAQs; shared: New5VKTF2QBqT3T4YEla

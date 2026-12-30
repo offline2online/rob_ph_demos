@@ -749,6 +749,72 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("scheduleSeries").delete("weekly-visibility");
     await call("update_backlog_item", { itemId: made.itemId, scheduledBuildAt: "" });
   });
+  await test("autoBuild (FpAd4zxDPrnhHclHrkre): on by default, on tickets and recurring tasks; it goes with the schedule; owner and admin rules as for the schedule", async () => {
+    const st = require("../functions/schedule-time.js");
+    const raw = async (name, args) => (await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result;
+    const call = async (name, args) => { const r = await raw(name, args); assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    const refused = async (p, re) => { const r = await p; assert.strictEqual(r.isError, true, JSON.stringify(r)); assert.match(r.content[0].text, re); };
+    const items = env.store.col("backlogItems"), series = env.store.col("scheduleSeries");
+    const soon = st.toSydneyInputValue(Date.now() + 3 * 864e5), later = st.toSydneyInputValue(Date.now() + 4 * 864e5);
+    const size = items.size;
+    await refused(raw("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that waits.", autoBuild: false }), /needs a scheduled time/);
+    await refused(raw("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that waits.", scheduledBuildAt: soon, autoBuild: "no" }), /./);
+    assert.strictEqual(items.size, size, "nothing was filed");
+    const on = await call("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that starts by itself.", scheduledBuildAt: soon });
+    const off = await call("create_backlog_item", { projectId: "proj1", desc: "Outcome: a ticket that waits for a person.", scheduledBuildAt: soon, autoBuild: false });
+    assert.deepStrictEqual([on.autoBuild, off.autoBuild, items.get(on.itemId).autoBuild, items.get(off.itemId).autoBuild], [true, false, true, false]);
+    const read = async (itemId) => (await call("get_backlog_item", { itemId })).autoBuild;
+    assert.strictEqual(await read(off.itemId), false);
+    delete items.get(on.itemId).autoBuild;
+    assert.strictEqual(await read(on.itemId), true, "no stored value is on");
+    const rows = (await call("list_backlog_items", { projectId: "proj1", limit: 1 })).scheduledTasks;
+    assert.deepStrictEqual([on, off].map((x) => rows.find((r) => r.itemId === x.itemId).autoBuild), [true, false]);
+    // A moved time keeps it; on its own it changes; cleared, it goes, and a new schedule starts on.
+    await call("update_backlog_item", { itemId: off.itemId, scheduledBuildAt: later });
+    assert.strictEqual(items.get(off.itemId).autoBuild, false);
+    await call("update_backlog_item", { itemId: off.itemId, autoBuild: true });
+    assert.deepStrictEqual([items.get(off.itemId).autoBuild, st.toMs(items.get(off.itemId).scheduledBuildAt)], [true, st.sydneyWallToInstant(later).ms]);
+    await call("update_backlog_item", { itemId: off.itemId, autoBuild: false });
+    await refused(raw("update_backlog_item", { itemId: off.itemId, scheduledBuildAt: "", autoBuild: false }), /needs a scheduled time/);
+    await call("update_backlog_item", { itemId: off.itemId, scheduledBuildAt: "" });
+    assert.strictEqual(items.get(off.itemId).autoBuild, null);
+    await refused(raw("update_backlog_item", { itemId: off.itemId, autoBuild: false }), /this ticket has none/);
+    items.get(off.itemId).autoBuild = false; // left over
+    await call("update_backlog_item", { itemId: off.itemId, scheduledBuildAt: soon });
+    assert.strictEqual(items.get(off.itemId).autoBuild, true);
+    // Someone else's agent ticket, and a run of one of the board's own tasks.
+    items.get(off.itemId).ownerEmail = "someone.else@ph.example";
+    await refused(raw("update_backlog_item", { itemId: off.itemId, autoBuild: false }), /someone\.else@ph\.example/);
+    delete items.get(off.itemId).ownerEmail;
+    items.get(off.itemId).scheduleSeriesId = "answer-engine-fixes";
+    await refused(raw("update_backlog_item", { itemId: off.itemId, autoBuild: false }), /always starts by itself/);
+    assert.strictEqual(items.get(off.itemId).autoBuild, true);
+    for (const x of [on, off]) items.delete(x.itemId);
+
+    // Recurring tasks.
+    const admin = { email: TEAMMATE, role: "admin", scopes: ["board.read", "board.write"] };
+    const run = (name, args, as = admin) => mcp.__test.TOOLS.find((x) => x.name === name).run(args, as);
+    const json = (r) => { assert.ok(!r.isError, JSON.stringify(r)); return JSON.parse(r.content[0].text); };
+    const task = { projectId: "proj1", title: "Weekly tidy", instructions: "Tidy the release notes of the last week so each entry says what changed for a customer.", recurrence: { unit: "day", time: "07:00" } };
+    await refused(raw("create_scheduled_task", { ...task, autoBuild: false }), /requires the admin role/);
+    await refused(run("create_scheduled_task", { ...task, autoBuild: "no" }), /autoBuild is true/);
+    const def = json(await run("create_scheduled_task", task)).task, made = json(await run("create_scheduled_task", { ...task, autoBuild: false, ownerEmail: TEAMMATE }));
+    assert.deepStrictEqual([def.autoBuild, made.task.autoBuild, series.get(made.task.seriesId).autoBuild], [true, false, false]);
+    assert.match(made.note, /then waits for Ready for Dev/);
+    const id = made.task.seriesId;
+    await refused(run("update_scheduled_task", { seriesId: id, autoBuild: true }, { ...admin, email: "other.admin@ph.example" }), /only they can change it/);
+    await refused(run("update_scheduled_task", { seriesId: id, autoBuild: 1 }), /autoBuild is true/);
+    assert.strictEqual(series.get(id).autoBuild, false);
+    const back = json(await run("update_scheduled_task", { seriesId: id, autoBuild: true }));
+    assert.deepStrictEqual([back.changed, back.task.autoBuild], [["autoBuild"], true]);
+    series.set("weekly-blog", { projectId: "proj1", kind: "blog", name: "Weekly blog post", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, autoBuild: false });
+    delete series.get(def.seriesId).autoBuild;
+    const list = await call("list_scheduled_tasks", { projectId: "proj1" });
+    assert.deepStrictEqual(list.tasks.map((t) => [t.title, t.autoBuild]).sort(), [["Weekly blog post", true], ["Weekly tidy", true], ["Weekly tidy", true]]);
+    for (const k of [...series.keys()]) series.delete(k);
+    const log = env.store.col("mcpAuditLog");
+    for (const [k, r] of [...log]) if (/scheduled_task$/.test(r.tool)) log.delete(k);
+  });
   await test("recurring scheduled tasks over MCP (6BjqQaeN0XKqfcRPYq4w): create, list, update, pause, resume and delete; admin only; Sydney time only; every write audited", async () => {
     const st = require("../functions/schedule-time.js");
     const tasks = require("../functions/scheduled-tasks-core.js");
@@ -900,18 +966,19 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("backlogItems").set("aimed-only", { projectId: "ezm0maxN6hmtogaW5M2P", title: "Comparison pages", desc: "Outcome.\nAimed at: Broadsign · retail-media-12", type: "feature", status: "published-live", mergedAt: new Date("2026-12-01T00:00:00Z") });
     const aimed = json(await run("get_visibility_summary", { industry: "retail-media" }));
     assert.deepStrictEqual(aimed.work.find((w) => w.id === "aimed-only").aimedAt, [{ competitors: ["Broadsign"], questions: ["retail-media-12"] }]);
-    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.checksLeft]), [["retail-media-12", [], 2]]);
+    assert.deepStrictEqual(aimed.fixes.filter((r) => r.fix.id === "aimed-only").map((r) => [r.id, r.again, r.verdict]), [["retail-media-12", [], "waiting"]]);
     env.store.col("backlogItems").delete("aimed-only");
     json(await run("update_backlog_item", { itemId: made.itemId, targetQuestionIds: [] }));
     assert.ok(!json(await run("get_visibility_summary", {})).work.some((w) => w.id === made.itemId));
-    // The fixes ticket's one setting.
+    // The fixes ticket's day and time.
     const series = env.store.col("scheduleSeries");
-    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, time: "09:00" });
+    assert.deepStrictEqual(json(await run("set_visibility_check_schedule", {})).answerEngineFixes, { seriesId: "answer-engine-fixes", enabled: true, paused: false, weekday: "monday", time: "09:00", runs: "Mondays, 9:00 am, Sydney time" });
     assert.ok((await run("set_visibility_check_schedule", { fixesTime: "10:30" })).isError, "not before the automation has made the record");
     series.set("answer-engine-fixes", { projectId: "proj1", frequency: { every: 1, weekday: "monday", time: "09:00" }, enabled: true, paused: false });
     const set = json(await run("set_visibility_check_schedule", { fixesTime: "10:30", fixesPaused: true }));
     assert.deepStrictEqual([set.answerEngineFixes.time, set.answerEngineFixes.paused, set.time, set.changed], ["10:30", true, "06:40", true]);
     assert.deepStrictEqual(series.get("answer-engine-fixes").frequency, { every: 1, weekday: "monday", time: "10:30" });
+    assert.strictEqual(json(await run("set_visibility_check_schedule", { fixesWeekday: "tuesday" })).answerEngineFixes.runs, "Tuesdays, 10:30 am, Sydney time");
     assert.ok((await run("set_visibility_check_schedule", { fixesTime: "02:30" })).isError);
     // Needs attention, for whoever sees every ticket.
     series.set("weekly-visibility", { projectId: "proj1", gapAlerts: { at: new Date(), groups: [{ slug: "retail-media", title: "Retail media: the gap to Broadsign widened", line: "30 pts behind in this check, Level in the check before (5 questions answered in both)" }] } });
@@ -1524,6 +1591,13 @@ async function rpc(token, method, params, id = 1) {
     const write = await rpc(viewerToken, "tools/call", { name: "record_visibility_check", arguments: { runDate: "2026-12-19", rows: [{ questionId: "grocery-01", surface: "google-web", siteRank: 4 }] } });
     assert.ok(write.body.error || write.body.result.isError, "refused");
     assert.strictEqual(env.store.col("visibilityChecks").size, before, "nothing written");
+    // Asking an AI engine spends the console's credit: refused too. With no key saved, a member's own call says where to add it.
+    const ask = { name: "ask_visibility_engine", arguments: { runDate: require("../functions/schedule-time").sydneyDay(Date.now()), surface: "chatgpt", questionIds: ["retail-media-01"] } };
+    const asked = await rpc(viewerToken, "tools/call", ask);
+    assert.ok(asked.body.error || asked.body.result.isError, "refused");
+    assert.strictEqual(env.store.col("visibilityEngineAsks").size, 0);
+    const none = JSON.parse((await rpc(tokens.access_token, "tools/call", ask)).body.result.content[0].text);
+    assert.deepStrictEqual([none.stop, none.reason, env.store.col("visibilityChecks").size], [true, "Not set up. Add the key in Settings → Integrations & MCP", before]);
   });
 
   await test("get_pipeline_health: train lines and Needs attention, viewers may call it, it writes nothing", async () => {
@@ -1531,6 +1605,8 @@ async function rpc(token, method, params, id = 1) {
     const H = 3600 * 1000;
     items.set("ph-stale", { projectId: "proj1", title: "Stale test", status: "ready-for-testing", deployCommit: "c1", statusEnteredAt: new Date(Date.now() - 30 * H).toISOString(), type: "feature" });
     items.set("ph-asked", { projectId: "proj1", title: "Asked", status: "backlog", blocked: { reason: "needs-decision", note: "A or B", setAt: new Date(Date.now() - 2 * H).toISOString() }, type: "feature" });
+    items.set("ph-unsent", { projectId: "proj1", title: "Unsent", status: "backlog", statusEnteredAt: new Date(Date.now() - 25 * H).toISOString(), type: "feature" });
+    items.set("ph-new", { projectId: "proj1", title: "New", status: "backlog", statusEnteredAt: new Date(Date.now() - 23 * H).toISOString(), type: "feature" });
     const VIEWER4 = "healthviewer@ph.example";
     const idToken = signIn(VIEWER4);
     addConsoleUser(VIEWER4, { role: "viewer" });
@@ -1553,7 +1629,28 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(stale.ageHours >= 29.9);
     const asked = out.needsAttention.find((e) => e.id === "ph-asked");
     assert.strictEqual(asked.waitingOn, "decision");
+    const unsent = out.needsAttention.find((e) => e.id === "ph-unsent");
+    assert.deepStrictEqual([unsent.line, unsent.waitingOn, unsent.nextAction, unsent.overdue], ["Not sent to build · 25 h · Next: Ready for Dev", "decision", "build", true]);
+    assert.ok(!out.needsAttention.some((e) => e.id === "ph-new"), "not before a day has passed");
     assert.ok(out.needsAttention.indexOf(stale) < out.needsAttention.indexOf(asked), "oldest first");
+    // One that waits for a ticket outside the list is held, not unsent, until that one has landed.
+    const old = (dependsOnItemIds) => ({ projectId: "proj1", title: "Waits", status: "backlog", statusEnteredAt: new Date(Date.now() - 30 * H).toISOString(), type: "feature", boardOwnerEmail: VIEWER4, dependsOnItemIds });
+    const tasks = env.store.col("kanbanTasks"), KEY = "PH-9071";
+    items.set("ph-away", { projectId: "otherproj", title: "Somebody else's", status: "backlog", type: "feature" });
+    tasks.set(KEY, { key: KEY, title: "A setup step", status: "in-progress" });
+    items.set("ph-waits", old(["ph-away"]));
+    items.set("ph-waits-staff", old([KEY.toLowerCase()]));
+    items.set("ph-waits-gone", old(["ph-deleted"]));
+    const waiting = async (args) => JSON.parse((await rpc(tok.body.access_token, "tools/call", { name: "get_pipeline_health", arguments: args })).body.result.content[0].text).needsAttention.filter((e) => /^ph-waits/.test(e.id)).map((e) => [e.id, e.nextAction]).sort();
+    const lineOf = async (id) => JSON.parse((await rpc(tok.body.access_token, "tools/call", { name: "list_backlog_items", arguments: { projectId: "proj1", status: "backlog", limit: 50 } })).body.result.content[0].text).items.find((i) => i.id === id).stateLine;
+    for (const args of [{ projectId: "proj1" }, {}]) assert.deepStrictEqual(await waiting(args), [["ph-waits-gone", "build"]], JSON.stringify(args));
+    assert.deepStrictEqual([await lineOf("ph-waits"), await lineOf("ph-waits-staff")], ["Builds after another ticket", `Builds after ${KEY} A setup step`], "no title of a ticket this caller may not see");
+    items.get("ph-away").status = "archived";
+    tasks.get(KEY).status = "done";
+    for (const args of [{ projectId: "proj1" }, {}]) assert.deepStrictEqual(await waiting(args), ["ph-waits", "ph-waits-gone", "ph-waits-staff"].map((id) => [id, "build"]), "landed");
+    assert.match(await lineOf("ph-waits"), /^Not sent to build/);
+    for (const id of ["ph-away", "ph-waits", "ph-waits-staff", "ph-waits-gone"]) items.delete(id);
+    tasks.delete(KEY);
     assert.ok(Array.isArray(out.trains));
     assert.strictEqual(out.thresholdsHours["ready-for-testing"], 24);
     assert.strictEqual(snapshot(), before, "it changes nothing");
@@ -2125,7 +2222,7 @@ async function rpc(token, method, params, id = 1) {
   });
 
   await test("defaults programId from projectId's own program when programId is omitted", async () => {
-    env.store.col("projects").set("proj1", Object.assign(env.store.col("projects").get("proj1"), { programId: "prog1" }));
+    env.store.col("projects").set("proj1", Object.assign(env.store.col("projects").get("proj1"), { programId: "prog1", type: "Platform" }));
     const res = await rpc(tokens.access_token, "tools/call", {
       name: "create_faq_article",
       arguments: { title: "Scoped via project", categoryId: "cat2", bodyMd: "<p>x</p>", projectId: "proj1" },
@@ -2235,6 +2332,15 @@ async function rpc(token, method, params, id = 1) {
     assert.ok(!("sourceItemIds" in stored.pendingRevision) || stored.pendingRevision.sourceItemIds.length === 0);
   });
 
+  await test("update_faq_article refuses an article that waits with its release's help articles", async () => {
+    const articles = env.store.col("faqArticles"), pendingRevision = { title: "R", summary: "", bodyMd: "<p>r</p>", sourceReleaseId: "rel9", reviewStatus: "awaiting-review" };
+    articles.set("artRelease", { ...articles.get(liveArticleId), pendingRevision });
+    const r = await rpc(tokens.access_token, "tools/call", { name: "update_faq_article", arguments: { articleId: "artRelease", reason: "x", title: "Mine" } });
+    assert.strictEqual(r.body.result.isError, true);
+    assert.match(r.body.result.content[0].text, /go live together by one approval/);
+    assert.deepStrictEqual(articles.get("artRelease").pendingRevision, pendingRevision);
+    articles.delete("artRelease");
+  });
   await test("a second update_faq_article call builds on the pending proposal, not the stale live text", async () => {
     await rpc(tokens.access_token, "tools/call", {
       name: "update_faq_article", arguments: { articleId: liveArticleId, reason: "Also fix the title.", title: "Setting a local price override" },
@@ -3612,12 +3718,12 @@ async function rpc(token, method, params, id = 1) {
     for (const id of ["mg1", "mg2"]) assert.strictEqual(env.store.col("backlogItems").get(id).status, "ready-to-publish");
   });
 
-  await test("fail_testing without a cause is refused, listing the five, and writes nothing", async () => {
+  await test("fail_testing without a cause is refused, listing them, and writes nothing", async () => {
     seedItem("nc1", { status: "ready-for-testing", deployCommit: "sha-nc1" });
     for (const extra of [{}, { category: "Other" }, { cause: "bad luck" }]) {
       const res = await adminCall("fail_testing", { projectId: "voiceproj", itemIds: ["nc1"], reason: "x", ...extra });
       assert.strictEqual(res.body.result.isError, true, JSON.stringify(extra));
-      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "unrelated-test", "ticket-conflict"]) assert.ok(res.body.result.content[0].text.includes(c), c);
+      for (const c of ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-unclear", "ticket-conflict", "unrelated-test", "pipeline-fault"]) assert.ok(res.body.result.content[0].text.includes(c), c);
     }
     assert.strictEqual(env.store.col("backlogItems").get("nc1").status, "ready-for-testing");
   });
@@ -3626,12 +3732,51 @@ async function rpc(token, method, params, id = 1) {
     env.store.col("projects").set("reworkproj", { name: "Rework Playground" });
     const sb = (cause, minutes) => ({ at: new Date(Date.now() - 86400000).toISOString(), by: "review", line: "x", counted: true, cause, action: "rebuilt", minutes });
     env.store.col("backlogItems").set("rw1", { projectId: "reworkproj", title: "A", desc: "x", status: "backlog", sendBackCount: 1, sendBacks: [sb("docs-wrong", 60)] });
-    env.store.col("backlogItems").set("rw2", { projectId: "reworkproj", title: "B", desc: "x", status: "archived", sendBackCount: 1, sendBacks: [sb("docs-wrong", 30)] });
+    env.store.col("backlogItems").set("rw2", { projectId: "reworkproj", title: "B", desc: "x", status: "archived", statusEnteredAt: new Date(Date.now() - 3600000), sendBackCount: 1, sendBacks: [sb("docs-wrong", 30)] });
     const res = await rpc(tokens.access_token, "tools/call", { name: "get_pipeline_health", arguments: { projectId: "reworkproj" } });
     const week = JSON.parse(res.body.result.content[0].text).reworkLast7Days;
     const docs = week.byCause.find((r) => r.cause === "docs-wrong");
     assert.deepStrictEqual([docs.sendBacks, docs.minutes, docs.hours], [2, 90, 1.5]);
     assert.deepStrictEqual([week.total.sendBacks, week.total.minutes], [2, 90]);
+  });
+
+  await test("get_flow_metrics, get_pipeline_health's flow and get_backlog_item's: where the time went, in Sydney time, for who may see it", async () => {
+    env.store.col("projects").set("flowproj", { name: "Flow Playground" });
+    const ago = (min) => new Date(Date.now() - min * 60000), stage = (s, min, more) => ({ stage: s, at: ago(min).toISOString(), ...more });
+    const put = (id, stages, more = {}) => env.store.col("backlogItems").set(id, { projectId: "flowproj", title: id, desc: "x", status: "ready-for-testing", createdAt: ago(900), statusEnteredAt: ago(5), stages, ...more });
+    put("fl-fast", [stage("backlog", 900), stage("starting", 200, { model: "standard" }), stage("building", 198), stage("testing", 160)]);
+    put("fl-slow", [stage("backlog", 900), stage("queued", 500), stage("starting", 200, { model: "advanced" }), stage("building", 198), stage("testing", 100)], { status: "archived", mergedAt: ago(5) });
+    const call = async (name, args, token = tokens.access_token) => JSON.parse((await rpc(token, "tools/call", { name, arguments: args })).body.result.content[0].text);
+    const out = await call("get_flow_metrics", { projectId: "flowproj", weeks: 2 });
+    assert.deepStrictEqual([out.all.built, out.all.missed, out.standard.buildMinutes.median, out.complex.buildMinutes.median], [2, 1, 40, 400], "an archived ticket counts");
+    assert.deepStrictEqual(out.missed.map((m) => [m.id, m.why]), [["fl-slow", "Queued behind another ticket"]]);
+    assert.strictEqual(out.trend.length, 2);
+    assert.ok(!/\dZ"/.test(JSON.stringify(out)), "no UTC time");
+    const health = await call("get_pipeline_health", { projectId: "flowproj" });
+    assert.deepStrictEqual(health.flowLast7Days, { targetMinutes: 60, medianMinutes: 220, p90Minutes: 400, missedTarget: 1, slowestStage: "Queued" });
+    // Held for two days, filed long before the window: it never changed column, and counts all the same.
+    put("fl-held", [stage("backlog", 60 * 1440), stage("held", 48 * 60)], { status: "backlog", createdAt: ago(60 * 1440), statusEnteredAt: ago(60 * 1440) });
+    put("fl-done", [stage("backlog", 60 * 1440), stage("starting", 50 * 1440), stage("testing", 49 * 1440), stage("deployed", 48 * 1440)], { status: "archived", mergedAt: ago(48 * 1440), createdAt: ago(60 * 1440), statusEnteredAt: ago(48 * 1440) });
+    const held = await call("get_flow_metrics", { projectId: "flowproj", weeks: 1 });
+    assert.deepStrictEqual([held.slowest.label, held.slowest.hours, held.slowest.tickets], ["Held", 48, 1]);
+    const page = await import(require("url").pathToFileURL(require("path").join(__dirname, "../public/js/flow-metrics.js")).href);
+    const shown = page.flowReport([...env.store.col("backlogItems").entries()].filter(([, d]) => d.projectId === "flowproj").map(([id, d]) => ({ id, ...d })), { weeks: 1 });
+    assert.deepStrictEqual([held.stages, held.all, held.missed.map((m) => m.id)], [JSON.parse(JSON.stringify(shown.stages)), JSON.parse(JSON.stringify(shown.all)), shown.missed.map((m) => m.id)], "the Flow page's own figures");
+    const one = (await call("get_backlog_item", { itemId: "fl-slow" })).flow;
+    assert.deepStrictEqual([one.buildMinutes, one.complex, one.stages[1].stage, one.stages[1].waitedOn, one.stages[1].minutes], [400, true, "Queued", "automation", 300]);
+    for (const args of [{ weeks: 0 }, { weeks: 99 }, { projectId: "nope" }]) assert.strictEqual((await rpc(tokens.access_token, "tools/call", { name: "get_flow_metrics", arguments: args })).body.result.isError, true, JSON.stringify(args));
+    assert.strictEqual(mcp.__test.TOOLS.find((t) => t.name === "get_flow_metrics").scope, "board.read");
+  });
+
+  await test("Test steps: filing a loose one says the build will tighten it, and get_backlog_item returns each step's result", async () => {
+    env.store.col("projects").set("stepsproj", { name: "Steps Playground" });
+    const call = async (name, args) => JSON.parse((await rpc(tokens.access_token, "tools/call", { name, arguments: args })).body.result.content[0].text);
+    const desc = (steps) => `## Outcome\nThe list sorts by date for everyone who opens it.\n\n## Test steps\n${steps}\n\n## Dependencies\nNone\n\n## Spec reference\nNone`;
+    const loose = await call("create_backlog_item", { projectId: "stepsproj", desc: desc("1. Open an empty list: it says there is nothing yet.\n2. check it works") });
+    assert.deepStrictEqual(loose.intake.tightenedAtBuild, ["Step 2: check it works"]);
+    env.store.col("backlogItems").set("st-1", { projectId: "stepsproj", title: "Steps", desc: desc("1. Open it: newest is first.\n2. Open an empty list: it says so."), status: "ready-for-testing", stepResults: { attemptId: "a", steps: [{ step: 1, result: "passed", evidence: "ran sort.test.js, newest first" }] } });
+    assert.deepStrictEqual((await call("get_backlog_item", { itemId: "st-1" })).testSteps, [
+      { step: 1, text: "Open it: newest is first.", result: "passed", note: "ran sort.test.js, newest first" }, { step: 2, text: "Open an empty list: it says so.", result: null, note: null }]);
   });
 
   await test("get_ready_for_testing_board returns testRound, sendBackCount and the last send-back, looping tickets first", async () => {
@@ -3984,21 +4129,141 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual(second.items.length, 100);
   });
 
-  await test("reading 1,500 tickets without projectId reports truncated", async () => {
-    const token = await accessTokenFor("pager6@ph.example", "editor");
-    const ids = [];
-    for (let i = 0; i < 1501; i += 1) {
-      const id = `trunc${i}`;
-      ids.push(id);
-      env.store.col("backlogItems").set(id, { projectId: "truncproj", title: "t", desc: "", type: "bug", category: "HQ Admin", status: "backlog", updatedAt: stubTs(i) });
-    }
+  // Past the read limit (olewoSDZ4uBYe7rJ5YfR): a board of its own, 2,000 tickets, 1,900 of
+  // them archived with ids that sort first, so a limited read by id holds no open one.
+  async function withBigBoard(fn, change = () => {}) {
+    const MEMBER = "bigmember@ph.example", projects = ["bigA", "bigB"], own = [];
+    const kept = env.store.data.get("backlogItems"), board = new Map();
+    const put = (id, d) => board.set(id, { title: id, desc: "about widgets", type: "bug", category: "HQ Admin", boardOwnerEmail: "sam@ph.example", updatedAt: stubTs(1000), ...d });
+    for (let i = 0; i < 1900; i += 1) put(`a${String(i).padStart(4, "0")}`, { projectId: projects[i % 2], status: "archived", ...(i % 100 === 0 ? { boardOwnerEmail: MEMBER } : {}) });
+    const STATUS = ["backlog", "ready-for-testing", "ready-to-publish", "published-live"];
+    // Each status 25 times; the member's by each of the four fields that make a ticket theirs, one by two of them.
+    for (let i = 0; i < 100; i += 1) put(`z${String(i).padStart(4, "0")}`, { projectId: projects[i % 3 ? 0 : 1], status: STATUS[i % 4], ...(i % 4 && i % 4 < 3 ? { deployCommit: "abc" } : {}) });
+    Object.assign(board.get("z0001"), { ownerEmail: MEMBER });
+    Object.assign(board.get("z0002"), { routedApproverEmail: MEMBER });
+    Object.assign(board.get("z0003"), { routedDeployOwnerEmail: MEMBER });
+    Object.assign(board.get("z0004"), { boardOwnerEmail: MEMBER, ownerEmail: MEMBER });
+    change(board, put);
+    for (const [id, d] of board) if ([d.boardOwnerEmail, d.ownerEmail, d.routedApproverEmail, d.routedDeployOwnerEmail].includes(MEMBER)) own.push(id);
+    const countsOf = (ids) => {
+      const out = Object.fromEntries([...projects, "bigEmpty"].map((p) => [p, {}]));
+      for (const id of ids) { const d = board.get(id), c = out[d.projectId], s = d.status || "backlog"; c[s] = (c[s] || 0) + 1; }
+      return out;
+    };
+    for (const p of [...projects, "bigEmpty"]) env.store.col("projects").set(p, { name: p, deployBranch: `deploy/${p}`, memberEmails: p === "bigB" ? ["nobody@ph.example"] : [MEMBER] });
+    env.store.data.set("backlogItems", board);
     try {
-      const r = await listItems(token, {});
-      assert.strictEqual(r.truncated, true);
-      const scoped = await listItems(token, { projectId: "pgproj" });
-      assert.strictEqual(scoped.truncated, undefined);
+      const admin = await accessTokenFor("bigadmin@ph.example", "admin"), member = await accessTokenFor(MEMBER, "editor");
+      const call = async (token, name, args = {}) => JSON.parse((await rpc(token, "tools/call", { name, arguments: args })).body.result.content.find((c) => c.text.startsWith("{")).text); // past a board's summary, before a first call's introduction
+      const counts = async (token) => Object.fromEntries((await call(token, "list_projects")).projects.filter((p) => p.id.startsWith("big")).map((p) => [p.id, p.counts]));
+      await fn({ board, own, admin, member, call, counts, countsOf });
     } finally {
-      ids.forEach((id) => env.store.col("backlogItems").delete(id));
+      env.store.data.set("backlogItems", kept);
+      for (const p of [...projects, "bigEmpty"]) env.store.col("projects").delete(p);
+    }
+  }
+
+  await test("2,000 tickets, 1,900 archived with ids first: get_pipeline_health has every open ticket and train, and is not truncated", async () => {
+    await withBigBoard(async ({ board, admin, call }) => {
+      const health = await call(admin, "get_pipeline_health");
+      assert.strictEqual(health.truncated, undefined);
+      const onTrain = (p) => [...board.values()].filter((d) => d.projectId === p && ["ready-for-testing", "ready-to-publish"].includes(d.status)).length;
+      assert.deepStrictEqual(Object.fromEntries(health.trains.map((t) => [t.projectId, t.onTrain])), { bigA: onTrain("bigA"), bigB: onTrain("bigB") });
+      for (const p of ["bigA", "bigB"]) {
+        const alone = await call(admin, "get_pipeline_health", { projectId: p }), of = (h) => h.needsAttention.filter((e) => e.projectId === p).map((e) => e.id).sort();
+        assert.deepStrictEqual([of(health), health.trains.find((t) => t.projectId === p).line], [of(alone), alone.trains[0].line], "the same as asked for alone");
+      }
+      const waiting = [...board].filter(([, d]) => d.status === "ready-for-testing").map(([id]) => id).sort();
+      assert.deepStrictEqual(health.needsAttention.map((e) => e.id).filter((id) => waiting.includes(id)).sort(), waiting, "every ticket waiting for a test");
+      assert.strictEqual((await call(admin, "get_ready_for_testing_board")).count, 25);
+      assert.strictEqual((await call(admin, "get_approved_for_deployment_board")).count, 25);
+    });
+  });
+
+  await test("list_projects past the read limit: exact counts for an admin and for a member, without reading the archive", async () => {
+    await withBigBoard(async ({ board, own, admin, member, counts, countsOf }) => {
+      const before = env.store.reads.get("backlogItems") || 0;
+      assert.deepStrictEqual(await counts(admin), countsOf([...board.keys()]));
+      assert.ok(env.store.reads.get("backlogItems") - before <= 100, "only the open tickets are read");
+      const { bigB, ...theirs } = countsOf(own);
+      assert.ok(bigB.archived === undefined && theirs.bigA.archived === 19, "the fixture holds the member's archived tickets");
+      assert.deepStrictEqual(await counts(member), theirs, "their projects, and their own or routed tickets once each");
+    });
+  });
+
+  await test("list_backlog_items of every project: open tickets complete, an archived search cut short says so first", async () => {
+    await withBigBoard(async ({ own, board, admin, member, call }) => {
+      const open = await call(admin, "list_backlog_items");
+      assert.deepStrictEqual([open.matched, open.truncated, open.archivedHidden], [100, undefined, 1900]);
+      assert.strictEqual((await call(admin, "list_backlog_items", { status: "ready-to-publish" })).matched, 25);
+      assert.strictEqual((await call(admin, "list_backlog_items", { category: "Uncategorised" })).archivedHidden, undefined);
+      const found = await call(admin, "list_backlog_items", { search: "widgets" });
+      assert.deepStrictEqual([Object.keys(found).slice(0, 2), found.truncated, found.matched], [["truncated", "note"], true, 1600], "every open one, and 1,500 archived");
+      assert.match(found.note, /archived results may be incomplete.*Pass projectId.*Open tickets are all here/);
+      const one = await call(admin, "list_backlog_items", { projectId: "bigA", search: "widgets" });
+      assert.deepStrictEqual([one.truncated, one.matched], [undefined, [...board.values()].filter((d) => d.projectId === "bigA").length], "one project is complete");
+      const mine = await call(member, "list_backlog_items", { search: "widgets", limit: 100 });
+      assert.deepStrictEqual([mine.items.map((i) => i.id).sort(), mine.truncated], [own.slice().sort(), undefined], "a member's own are all there");
+      assert.strictEqual((await call(member, "list_backlog_items")).archivedHidden, 19);
+    });
+  });
+
+  await test("past the read limit: a project with no tickets, and tickets with no status, which count as Backlog", async () => {
+    await withBigBoard(async ({ admin, member, call, counts, countsOf, board }) => {
+      assert.deepStrictEqual((await counts(admin)).bigEmpty, {});
+      assert.deepStrictEqual(await counts(admin), countsOf([...board.keys()]), "no status is Backlog");
+      assert.strictEqual((await counts(member)).bigA.backlog, countsOf(["zNone", "z0004"]).bigA.backlog);
+      for (const args of [{}, { projectId: "bigA" }]) {
+        const ids = (await call(admin, "list_backlog_items", { ...args, status: "backlog", limit: 100 })).items.map((i) => i.id);
+        assert.ok(ids.includes("zNone") && ids.includes("zNull"), "listed in Backlog");
+      }
+      assert.ok((await call(admin, "get_pipeline_health")).needsAttention.some((e) => e.id === "zNone"), "blocked, so it needs attention");
+      const empty = await call(admin, "get_pipeline_health", { projectId: "bigEmpty" });
+      assert.deepStrictEqual([empty.trains, empty.needsAttention.filter((e) => e.projectId === "bigEmpty")], [[], []]);
+      const none = await call(admin, "list_backlog_items", { projectId: "bigEmpty" });
+      assert.deepStrictEqual([none.matched, none.truncated, none.archivedHidden], [0, undefined, undefined]);
+    }, (board, put) => {
+      put("zNone", { projectId: "bigA", boardOwnerEmail: "bigmember@ph.example", blocked: { reason: "needs-decision", note: "Which logo", setAt: new Date(Date.now() - 9 * 86400000) } });
+      put("zNull", { projectId: "bigA", status: null });
+    });
+  });
+
+  await test("open tickets past the read limit: every answer says so before anything else", async () => {
+    await withBigBoard(async ({ admin, call }) => {
+      for (const [name, args] of [["get_pipeline_health", {}], ["get_flow_metrics", {}], ["list_backlog_items", {}], ["get_ready_for_testing_board", {}]]) {
+        const out = await call(admin, name, args);
+        assert.deepStrictEqual([Object.keys(out).slice(0, 2), out.truncated], [["truncated", "note"], true], name);
+        assert.match(out.note, /^INCOMPLETE: .*1500 or more open tickets.*Pass projectId/, name);
+      }
+      const alone = await call(admin, "get_pipeline_health", { projectId: "bigA" });
+      assert.match(alone.note, /in this project/);
+      assert.ok(!/Pass projectId/.test(alone.note));
+      assert.strictEqual((await call(admin, "get_approved_for_deployment_board")).truncated, undefined, "that column is all there");
+    }, (board, put) => { for (let i = 0; i < 1500; i += 1) put(`m${i}`, { projectId: "bigA", status: "ready-for-testing" }); });
+  });
+
+  await test("list_backlog_items: a member's ticket that depends on another member's scheduled ticket does not show that one in scheduledTasks", async () => {
+    const MEMBER = "depmember@ph.example", at = new Date(Date.now() + 7 * 86400000);
+    const items = env.store.col("backlogItems"), base = { projectId: "depproj", type: "bug", category: "HQ Admin", status: "backlog", updatedAt: stubTs(1) };
+    env.store.col("projects").set("depproj", { name: "Dependency Playground", memberEmails: [MEMBER] });
+    items.set("depMine", { ...base, title: "Mine", desc: "Outcome: mine.", boardOwnerEmail: MEMBER, dependsOnItemIds: ["depHidden"] });
+    items.set("depHidden", { ...base, title: "Hidden title", desc: "Outcome: hidden words.", boardOwnerEmail: "sam@ph.example", scheduledBuildAt: at });
+    items.set("depOwn", { ...base, title: "Own later", desc: "Outcome: own words.", boardOwnerEmail: MEMBER, scheduledBuildAt: at });
+    try {
+      const member = await accessTokenFor(MEMBER, "editor"), admin = await accessTokenFor("depadmin@ph.example", "admin");
+      const hidden = await rpc(member, "tools/call", { name: "get_backlog_item", arguments: { itemId: "depHidden" } });
+      assert.strictEqual(hidden.body.result.isError, true, "the fixture: they may not see it");
+      const out = await listItems(member, { projectId: "depproj" });
+      assert.deepStrictEqual(out.scheduledTasks.map((t) => t.itemId), ["depOwn"], "their own scheduled ticket only");
+      assert.ok(!/depHidden|Hidden title|hidden words/.test(JSON.stringify(out.scheduledTasks)));
+      assert.deepStrictEqual(out.items.map((i) => i.id).sort(), ["depMine", "depOwn"]);
+      assert.deepStrictEqual(out.items.find((i) => i.id === "depMine").dependsOn.map((d) => d.id), ["depHidden"], "what it waits for is still named");
+      assert.ok(!/Hidden title/.test(out.items.find((i) => i.id === "depMine").stateLine), "nor does its state line name it");
+      const all = await listItems(admin, { projectId: "depproj" });
+      assert.deepStrictEqual(all.scheduledTasks.map((t) => t.itemId).sort(), ["depHidden", "depOwn"], "an admin sees both");
+    } finally {
+      ["depMine", "depHidden", "depOwn"].forEach((id) => items.delete(id));
+      env.store.col("projects").delete("depproj");
     }
   });
 
@@ -4100,7 +4365,7 @@ async function rpc(token, method, params, id = 1) {
     assert.strictEqual((await decide(null, {})).statusCode, 401);
     assert.strictEqual((await decide(teammateIdToken, {})).statusCode, 403, "an editor");
     assert.strictEqual((await decide(adminToken, {})).statusCode, 403, "an admin who is not the owner");
-    env.store.col("siteQuestions").set("held-1", { question: "Is it better than Broadsign?", answer: "Yes.", ownerPath: "/", ownerPageId: 2389, order: 1, status: "proposed", source: { kind: "existing-page", ref: "/" }, slugs: [], pending: { changes: { status: "published" }, retire: false, hash: "" } });
+    env.store.col("siteQuestions").set("held-1", { question: "Is it better than Broadsign?", answer: "Yes.", ownerPath: "/broadsign-alternative/", ownerPageId: 10927, order: 1, status: "proposed", source: { kind: "existing-page", ref: "/broadsign-alternative/" }, slugs: [], pending: { changes: { status: "published" }, retire: false, hash: "" } });
     const core = require("../functions/site-questions-core");
     const doc = env.store.col("siteQuestions").get("held-1");
     const hash = core.gateOf(core.normaliseEntry("held-1", doc)).hash;

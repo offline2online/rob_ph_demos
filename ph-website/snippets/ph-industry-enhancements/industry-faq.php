@@ -12,7 +12,7 @@
  * pointers: 'retail-media' (retailers with their own stores), 'run-your-own-rmn' (operators running a network across venues they
  * don't own; its FAQ is operator_faq() in operator-content.php) and 'white-label-retail-media-platform' (buyers comparing platforms;
  * its FAQ is page 3266 in the PH Agent Endpoint snippet's faq-data.php, and its opening paragraph is its definition). 'howto' is the
- * main question, printed as an H2 with numbered steps near the top. Programmatic and DSP selling
+ * main question, printed as numbered step tiles near the top ('look': the section's eyebrow, accent and width). Programmatic and DSP selling
  * is live since Release 5.0 (14 Dec 2026, ticket j8412XmF0hPmSjpKvtCI): it is never described as coming, DSPs are never named,
  * and only the Retail Media answers that ask about it (the DSP group in tests/industry-answers.test.php) mention it. See industry-answers.php for 'pointers', 'howto', 'path' and 'one_h1'.
  * The White Label page (14 Dec 2026, ticket caZ3r0V9DylWxr6e9Xn6) has one 'pointer_line' under its buttons in place of the pointers,
@@ -171,6 +171,7 @@ return [
 		'connected'    => [ 'Retail media works best as part of omnichannel personalisation: the same first-party data decides what your app, your website and every store screen show, so shoppers get one connected experience and advertisers reach them across every channel you own. See how ', [ 'omnichannel personalisation', '/personalisation/' ], ' joins online and in-store, how ', [ 'connected retail experiences', '/connected-retail-experiences/' ], ' let a shopper drive a screen from their own phone, and how ', [ 'retail digital signage', '/digital-signage/' ], ' decides what each screen plays.' ],
 		'howto'      => [
 			'q'     => 'How does a retailer launch an in-store retail media network?',
+			'look'  => [ 'eyebrow' => 'Launch plan', 'tone' => 'pink' ],
 			'steps' => [
 				[ 'Install it in your own AWS account', 'Deploy Personalisation Hub from AWS Marketplace into your own AWS account and connect the screens, app and website you already run. Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.' ],
 				[ 'Connect your first-party data', 'Connect your CDP, CRM and loyalty data, so audiences are built inside your own cloud and never shared.' ],
@@ -282,6 +283,7 @@ return [
 		'updated_end'  => true,
 		'howto'      => [
 			'q'     => 'How do I start my own retail media network?',
+			'look'  => [ 'eyebrow' => 'Getting started', 'tone' => 'blue', 'width' => 1216 ],
 			'steps' => [
 				[ 'Register your interest', 'Tell us the industry you want to run your network in and the relationships you have in it. We send an information pack and book a 20-minute call.' ],
 				[ 'Get set up', 'We onboard you onto the white label platform in your own AWS account, with the playbooks, templates and sales framework you need to launch.' ],
@@ -302,6 +304,7 @@ return [
 		'howto_ld'     => true,
 		'howto'        => [
 			'q'     => 'How Do You Launch A Retail Media Network On A White Label Platform?',
+			'look'  => [ 'eyebrow' => 'Launch steps', 'tone' => 'blue', 'width' => 1260 ],
 			'steps' => [
 				[ 'Install it in your own AWS account', 'Deploy Personalisation Hub from AWS Marketplace into your own AWS account (VPC). Typical installation takes about 1 hour 15 minutes, as stated on the AWS Marketplace listing.' ],
 				[ 'Brand it as yours', 'Add your name, logo and domain, so advertisers and shoppers deal with your own retail media network.' ],

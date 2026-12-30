@@ -9,6 +9,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { startDevServer } from '../tools/dev-server.mjs';
+import { withClock } from './clock.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const BUILT_IN = [['Sales Promos', 'sale'], ['Morning', 'morning'], ['Afternoon', 'afternoon'], ['Closed', 'closed'], ['Christmas', 'christmas'], ["New Year's", 'new-years'], ['Australia Day', 'australia-day'], ["Valentine's Day", 'valentines-day'], ['Easter', 'easter'], ['Anzac Day', 'anzac-day']];
@@ -16,7 +17,7 @@ const DELAY = Number(process.env.API_DELAY_MS) || 0;
 let dev, browser;
 before(async () => {
   dev = await startDevServer({ quiet: true });
-  browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  browser = withClock(await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}));
   assert.equal((await api('PUT', '/api/settings/ph-api', { body: { baseUrls: ['https://ph.example.com'], token: 'library-test-token-1234' } })).status, 200); // the screens' store data
 });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
@@ -129,12 +130,12 @@ test('Copy URL: one click copies the campaign URL, which plays on a test device;
   await ctx.close();
 });
 
-test('Local promo: the last card copies its campaign URL, which plays the location\'s top active promo; nothing to edit', async () => {
+test('Local promo: the last card copies its campaign URL, which plays the location\'s active promo; nothing to edit', async () => {
   const { ctx, page, errors } = await open();
   const local = page.locator('.tl-local');
   assert.equal(await page.$eval('#tlList', (l) => l.lastElementChild.classList.contains('tl-local')), true);
-  assert.deepEqual([await local.locator('h2').textContent(), await local.locator('.tl-code').textContent(), await local.locator('.pbdur b').textContent()], ['Local promo', 'local-promo', '11s']);
-  assert.match(await local.locator('.infotip').textContent(), /^Each location's own top active promo plays\..*Experience URL.*11 seconds.*Local promo store segment/);
+  assert.deepEqual([await local.locator('h2').textContent(), await local.locator('.tl-code').textContent(), await local.locator('.pbdur b').textContent()], ['Local promo', 'local-promo', '9s']);
+  assert.match(await local.locator('.infotip').textContent(), /^Each location's own active promo plays\. Locations make and switch on their promos themselves\..*Experience URL.*9 seconds.*Local promo store segment/);
   const stage = await local.locator('.tl-stage').evaluate((s) => ({ text: s.innerText, w: s.clientWidth, drawn: Math.round(s.firstElementChild.getBoundingClientRect().width) }));
   assert.match(stage.text, /Each location's own promo/);
   assert.ok(Math.abs(stage.w - stage.drawn) <= 1, JSON.stringify(stage));

@@ -63,8 +63,21 @@ const kbToast = (page) => page.evaluate(() => { const e = document.getElementByI
 async function press(page, sel, width) {
   const el = page.locator(sel).first();
   await el.waitFor({ state: "visible", timeout: 10000 });
-  if (width < 600) await el.tap(); // (waits for an enabled button by itself; a key press doesn't)
-  else { await until(() => el.isEnabled(), `${sel} to be enabled`); await el.focus(); await page.keyboard.press("Enter"); }
+  if (width < 600) { await el.tap(); return; } // (waits for an enabled button by itself; a key press doesn't)
+  await until(() => el.isEnabled(), `${sel} to be enabled`);
+  // A late redraw (an open ticket reads its child tickets, then draws them again) can replace the button after it got
+  // the focus: the key then goes to the page and nothing happens. Press again only when the key never reached the button.
+  await until(async () => {
+    const focused = await el.evaluate((b) => {
+      globalThis.__keyReached = false;
+      b.addEventListener("keydown", () => { globalThis.__keyReached = true; }, { once: true });
+      b.focus();
+      return document.activeElement === b;
+    });
+    if (!focused) return false;
+    await page.keyboard.press("Enter");
+    return page.evaluate(() => globalThis.__keyReached);
+  }, `the key press to reach ${sel}`);
 }
 const openTicket = (id = "b1") => async (page) => { await page.locator(`.edit-item-btn[data-id="${id}"]`).first().click(); await page.locator("#ei-title-input").waitFor({ state: "visible" }); };
 
@@ -397,8 +410,10 @@ run("Cancel, by keyboard, deletes nothing and leaves the ticket open", 1280, boa
 
 // A redraw between pressing and letting go used to replace the button, and the click was lost: the icon did nothing.
 run("A redraw under the pointer doesn't lose the click", 1280, board({ b1: ticket("Purple widget"), b2: ticket("Other") }), "#board", async (page) => {
-  const b = await page.locator('.delete-btn[data-id="b1"]').boundingBox();
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  // The board is still drawing itself: an icon measured by hand can be hidden or just replaced (a null box),
+  // or can move before the press. hover() waits until it is shown and still; press once the pointer is on it.
+  const icon = page.locator('.delete-btn[data-id="b1"]');
+  await until(async () => { await icon.hover(); return icon.evaluate((el) => el.matches(":hover")); }, "the pointer to be over the icon");
   await page.mouse.down();
   await page.evaluate(() => { const c = globalThis.__fbStub.cols.get("backlogItems"); c.set("b2", { ...c.get("b2"), title: "Other, changed" }); globalThis.__fbStub.notify(); });
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));

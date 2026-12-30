@@ -137,6 +137,7 @@ global.fetch = async (url, o = {}) => {
   if (url.endsWith(":commit")) {
     for (const w of JSON.parse(o.body).writes) {
       const name = w.update ? w.update.name : w.transform.document;
+      if (name.includes("/contextHistory/")) continue; // a long note's full text
       const d = docs.get(name);
       if (!d) return reply(404, {});
       if (w.update) for (const k of w.updateMask.fieldPaths) d[k] = w.update.fields[k];
@@ -226,6 +227,165 @@ await test("sweep: a paused ticket keeps its time; what became of a schedule is 
   assert.strictEqual(card("gone").scheduledRun, undefined, "leaving Backlog is not a failure");
 });
 
+// "Auto-build when the time comes" (FpAd4zxDPrnhHclHrkre).
+await test("auto-build off: due, it goes back to Backlog with one short comment and nothing starts; no value and true start as before", async () => {
+  reset([
+    { id: "off", scheduledBuildAt: past, scheduledBuildBy: "a@ph.example", autoBuild: false },
+    { id: "on", scheduledBuildAt: past, scheduledBuildBy: "a@ph.example", autoBuild: true },
+    { id: "old", scheduledBuildAt: past, scheduledBuildBy: "a@ph.example" },
+    { id: "later", scheduledBuildAt: future, scheduledBuildBy: "a@ph.example", autoBuild: false },
+    { id: "paused", scheduledBuildAt: past, schedulePaused: true, autoBuild: false },
+  ]);
+  await auto.sweepScheduledBuilds(NOW);
+  await auto.sweepScheduledBuilds(NOW + 60000);
+  await auto.flushBuildRequests();
+  const req = projectWrites.filter((f) => f.notifyItemIds);
+  assert.deepStrictEqual(req.flatMap((f) => f.notifyItemIds.arrayValue.values.map((v) => v.stringValue)).sort(), ["old", "on"]);
+  const c = card("off");
+  assert.deepStrictEqual([c.status, c.scheduledBuildAt, c.autoBuild, c.scheduledRun.state, c.scheduledRun.reason, c.rebuildRequestedAt, c.lastFire], ["backlog", null, null, "ready", null, undefined, undefined]);
+  assert.strictEqual(notes("off").length, 1, "one comment, once");
+  assert.match(notes("off")[0], /^Due now: it was scheduled for .*\.\nNext: click Ready for Dev to start the build\.$/);
+  assert.ok(notes("off")[0].length <= 160 && notes("off")[0].split("\n").length <= 2, "short enough to be kept whole");
+  assert.ok(!st.scheduleWaiting({ id: "off", ...c }), "back in the Backlog column");
+  assert.deepStrictEqual(st.scheduleRows("P1", [{ id: "off", ...c }], [], NOW), [], "no row, so no amber badge");
+  assert.ok(card("later").scheduledBuildAt && card("later").autoBuild === false && card("paused").scheduledBuildAt, "not due, or paused: kept");
+  // Then a person starts it: an ordinary run.
+  assert.strictEqual(st.onceRun({ id: "off", ...c, lastFire: { status: "started", at: new Date(NOW + 120000) } }).state, "running");
+});
+
+await test("auto-build off: a flag, a closing release, a day's delay or a frozen project does not hold it, and nothing left over starts it", async () => {
+  const stale = new Date(NOW - 30 * 3600e3).toISOString();
+  reset([
+    { id: "asked", scheduledBuildAt: past, autoBuild: false, blocked: { reason: "waiting-on-input", note: "x" } },
+    { id: "dep", scheduledBuildAt: past, autoBuild: false, dependsOnItemIds: ["z"], blocked: { reason: "waiting-on-dependency" }, queuedAfter: { itemId: "z" }, buildAfterTrain: true, rebuildRequestedAt: new Date(NOW - 1000), lastFire: { status: "retrying", at: new Date(NOW - 9e6) } },
+    { id: "stale", scheduledBuildAt: stale, autoBuild: false },
+  ], { trainLocked: true, finalised: { at: "x" } });
+  await auto.sweepScheduledBuilds(NOW);
+  await auto.flushBuildRequests();
+  for (const id of ["asked", "dep", "stale"]) assert.deepStrictEqual([card(id).scheduledBuildAt, card(id).scheduledRun.state], [null, "ready"], id);
+  assert.strictEqual(card("asked").blocked.reason, "waiting-on-input", "a question stays");
+  const d = card("dep");
+  assert.deepStrictEqual([d.blocked, d.queuedAfter, d.buildAfterTrain, d.rebuildRequestedAt, d.dependsOnItemIds], [null, null, false, null, ["z"]], "its dependency is kept for Ready for Dev, which holds it again");
+  assert.ok(!projectWrites.some((f) => f.notifyItemIds));
+});
+
+// The ticket was sent back once (29 Dec 2026): other steps of the job started such a ticket.
+const requestedIds = () => projectWrites.filter((f) => f.notifyItemIds).flatMap((f) => f.notifyItemIds.arrayValue.values.map((v) => v.stringValue)).sort();
+await test("auto-build off: a slice whose time has come starts no slice that waits for a person", async () => {
+  const { withUnsentSlices } = require("../functions/build-order.js");
+  const sliceGroup = { id: "s1", of: 3, itemIds: ["s1", "s2", "s3"] };
+  const group = () => ["s1", "s2", "s3"].map((id) => ({ id, ...card(id) }));
+  const off = { scheduledBuildAt: past, scheduledBuildBy: "a@ph.example", autoBuild: false, sliceGroup };
+  reset([{ id: "s1", ...off }, { id: "s2", ...off }, { id: "s3", ...off }]);
+  await auto.sweepScheduledBuilds(NOW); await auto.flushBuildRequests();
+  assert.deepStrictEqual(requestedIds(), [], "none of the group is asked for");
+  for (const s of group()) assert.deepStrictEqual([s.scheduledRun.state, s.notes.length], ["ready", 1], s.id);
+  assert.deepStrictEqual(withUnsentSlices(["s2"], group()).sort(), ["s1", "s2", "s3"], "a person's Ready for Dev sends them all");
+  // One slice switched on by a person: it alone starts.
+  reset([{ id: "s1", ...off }, { id: "s2", ...off, autoBuild: true }, { id: "s3", ...off }]);
+  await auto.sweepScheduledBuilds(NOW); await auto.flushBuildRequests();
+  assert.deepStrictEqual(requestedIds(), ["s2"]);
+  assert.deepStrictEqual(withUnsentSlices(requestedIds(), group(), { automatic: true }), ["s2"]);
+  // Also when the request is read before the slice says it was asked for.
+  const unread = group().map((s) => ({ ...s, rebuildRequestedAt: null }));
+  assert.deepStrictEqual(withUnsentSlices(["s2"], unread, { automatic: true }), ["s2"]);
+  assert.deepStrictEqual(withUnsentSlices(["s2"], unread).sort(), ["s1", "s2", "s3"]);
+});
+
+await test("a scheduled ticket is started by its schedule only: not when its dependency lands, its lane-mate lands or the release merges", async () => {
+  const landed = { id: "z", status: "ready-for-testing", title: "Z" };
+  const hold = { dependsOnItemIds: ["z"], blocked: { reason: "waiting-on-dependency", note: "Waiting for: Z", setBy: "build-order" } };
+  const steps = {
+    sweepDependencyWaits: [hold, () => auto.sweepDependencyWaits(), (c) => [c.blocked, c.dependsOnItemIds], [null, ["z"]]],
+    releaseDependents: [hold, () => auto.releaseDependents(new Map([["P1", { ids: new Set(["z"]), project: { id: "P1", name: "P" } }]])), (c) => [c.blocked, c.dependsOnItemIds], [null, ["z"]]],
+    sweepBuildQueue: [{ queuedAfter: { itemId: "z", title: "Z", at: new Date(NOW) } }, () => auto.sweepBuildQueue(NOW), (c) => c.queuedAfter, null],
+    sweepDeferredBuilds: [{ buildAfterTrain: true }, () => auto.sweepDeferredBuilds(), (c) => c.buildAfterTrain, false],
+  };
+  for (const [name, [fields, run, left, want]] of Object.entries(steps)) {
+    for (const autoBuild of [false, true, undefined]) {
+      const t = { id: "t", ...fields, scheduledBuildBy: "a@ph.example", ...(autoBuild === undefined ? {} : { autoBuild }) };
+      const label = `${name}, auto-build ${autoBuild}`;
+      reset([{ ...t, scheduledBuildAt: future }, landed]);
+      await run(); await run(); await auto.flushBuildRequests();
+      assert.deepStrictEqual(requestedIds(), [], `${label}: nothing starts early`);
+      assert.ok(card("t").scheduledBuildAt, `${label}: its time is kept`);
+      assert.deepStrictEqual(left(card("t")), want, `${label}: nothing keeps it from its time`);
+      if (fields === hold) assert.deepStrictEqual(notes("t"), autoBuild === false ? [] : ["No longer waiting for another ticket.\nNext: it starts at its scheduled time."], label);
+      // At its time it starts, or waits for a person.
+      await auto.sweepScheduledBuilds(NOW + 2 * 3600e3); await auto.flushBuildRequests();
+      assert.deepStrictEqual(requestedIds(), autoBuild === false ? [] : ["t"], `${label}: at its time`);
+      if (autoBuild === false) assert.deepStrictEqual([card("t").scheduledRun.state, notes("t").length], ["ready", 1], `${label}: one comment in all`);
+      // The same ticket with no schedule starts, as before.
+      reset([{ ...t, scheduledBuildBy: null }, landed]);
+      await run(); await auto.flushBuildRequests();
+      assert.deepStrictEqual(requestedIds(), ["t"], `${name}: with no schedule`);
+    }
+  }
+});
+
+await test("auto-build off: once due, no automatic answer or retry starts it, only a person; a later build of it is retried as before", async () => {
+  const fired = { status: "started", sessionId: "s", at: new Date(NOW - 5 * 3600e3) };
+  const reported = (status, more = {}) => ({ status, reportedAt: new Date(NOW - 4 * 3600e3), ...more });
+  const cases = {
+    sweepAutoAnswers: [{ blocked: { reason: "waiting-on-input", note: "Which?", recommendation: "The first.", setBy: "claude", setAt: new Date(NOW - 4 * 3600e3) }, buildSession: reported("done") }, (at) => auto.sweepAutoAnswers(at)],
+    "sweepModelWaits, no Fable": [{ model: "fable", buildSession: reported("error", { errorMessage: "fable-unavailable" }) }, (at) => auto.sweepModelWaits(at)],
+    "sweepModelWaits, old flag": [{ blocked: { reason: "model-unavailable", note: "x" }, buildSession: reported("done") }, (at) => auto.sweepModelWaits(at)],
+    sweepOldFlags: [{ blocked: { reason: "waiting-on-input", kind: "never-ran", note: "x" }, buildSession: reported("done") }, (at) => auto.sweepOldFlags(at)],
+    sweepToolsRetries: [{ blocked: { reason: "tools-unavailable", setAt: new Date(NOW - 4 * 3600e3) }, buildSession: reported("error") }, (at) => auto.sweepToolsRetries(at), { routineBoundAt: new Date(NOW - 3600e3) }],
+    sweepUnbuiltReports: [{ buildSession: reported("done"), notes: [{ author: "a@ph.example", text: "Take the first one.", at: new Date(NOW - 3600e3) }] }, (at) => auto.sweepUnbuiltReports(at)],
+    // Fired again after an older report, and silent since.
+    sweepSilentBuildSessions: [{ buildAttemptId: "a1", buildSession: { status: "done", reportedAt: new Date(NOW - 9 * 3600e3) } }, (at) => auto.sweepSilentBuildSessions(at)],
+  };
+  for (const [name, [fields, run, project]] of Object.entries(cases)) {
+    // What each query asks for is filtered by the database; this board holds only the ticket.
+    reset([{ id: "t", lastFire: fired, ...fields, scheduledBuildAt: past, autoBuild: false }], project);
+    await auto.sweepScheduledBuilds(NOW);
+    assert.strictEqual(card("t").scheduledRun.state, "ready", name);
+    const before = JSON.stringify(docs.get(DOC("t")));
+    for (const min of [2, 60, 600]) await run(NOW + min * 60e3);
+    await auto.flushBuildRequests();
+    assert.deepStrictEqual(requestedIds(), [], `${name}: not started`);
+    assert.strictEqual(JSON.stringify(docs.get(DOC("t"))), before, `${name}: left as it is, any question included`);
+    // The same ticket with no schedule behind it is started, as before.
+    reset([{ id: "t", lastFire: fired, ...fields }], project);
+    await run(NOW + 2 * 60e3); await auto.flushBuildRequests();
+    assert.deepStrictEqual(requestedIds(), ["t"], `${name}: with no schedule`);
+  }
+  // A person started it since, or gave it a new time: no longer waiting for one.
+  const ready = { status: "backlog", scheduledRun: { state: "ready", at: new Date(NOW), settledAt: new Date(NOW) } };
+  assert.ok(st.awaitsReadyForDev(ready) && st.awaitsReadyForDev({ ...ready, lastFire: fired }));
+  assert.ok(!st.awaitsReadyForDev({ ...ready, lastFire: { at: new Date(NOW + 1000) } }));
+  assert.ok(!st.awaitsReadyForDev({ ...ready, scheduledBuildAt: future }) && !st.awaitsReadyForDev({ status: "backlog" }) && !st.awaitsReadyForDev(null));
+});
+
+await test("auto-build: what is already built, building or past Backlog is dropped as before; the board's own runs always start", () => {
+  const off = { status: "backlog", scheduledBuildAt: past, autoBuild: false };
+  assert.strictEqual(st.scheduleDuePlan({ ...off, patchReady: true }, {}, NOW).action, "drop");
+  assert.strictEqual(st.scheduleDuePlan(off, {}, NOW, { building: true }).action, "drop");
+  assert.strictEqual(st.scheduleDuePlan({ ...off, status: "ready-for-testing" }, {}, NOW).action, "drop");
+  assert.strictEqual(st.scheduleDuePlan({ ...off, ownerEmail: "a@x", scheduledBuildBy: "b@x" }, {}, NOW).action, "ready", "nobody's Routine is spent");
+  const ids = [require("../functions/weekly-visibility").SERIES_ID, require("../functions/weekly-blog").SERIES_ID, require("../functions/answer-engine-fixes").SERIES_ID];
+  assert.deepStrictEqual([...st.BUILT_IN_SERIES].sort(), ids.sort());
+  for (const scheduleSeriesId of ids) assert.strictEqual(st.scheduleDuePlan({ ...off, scheduleSeriesId }, {}, NOW).action, "fire", scheduleSeriesId);
+  assert.strictEqual(st.scheduleDuePlan({ ...off, weeklyCheck: { kind: "blog" } }, {}, NOW).action, "fire");
+});
+
+await test("auto-build: what each row, chip and next run says", () => {
+  const item = (more) => ({ id: "t", projectId: "P1", status: "backlog", title: "T", desc: "x", scheduledBuildAt: future, ...more });
+  const row = (i, s = []) => st.scheduleRows("P1", i ? [i] : [], s, NOW)[0];
+  assert.deepStrictEqual([undefined, null, true, false].map((autoBuild) => st.autoBuildText(row(item({ autoBuild })).autoBuild)), ["Builds automatically", "Builds automatically", "Builds automatically", "Waits for Ready for Dev"]);
+  assert.match(st.nextRunText(row(item({ autoBuild: false, scheduledBuildAt: past })), NOW), /moving to Backlog shortly$/);
+  assert.match(st.scheduleChipText(item({ autoBuild: false }), NOW), /then waits for Ready for Dev$/);
+  assert.match(st.scheduleChipText(item({}), NOW), /^Starts /);
+  const s = (more) => ({ id: "task-1", projectId: "P1", kind: "task", name: "S", enabled: true, frequency: { unit: "day", time: "07:00" }, ...more });
+  const r1 = (series, i) => { const x = row(i, [series]); return [x.autoBuild, x.nextAutoBuild, x.autoBuildFixed]; };
+  assert.deepStrictEqual(r1(s({})), [true, true, false]);
+  assert.deepStrictEqual(r1(s({ autoBuild: false })), [false, false, false]);
+  assert.deepStrictEqual(r1(s({}), item({ scheduleSeriesId: "task-1", autoBuild: false, autoBuildFromTask: true })), [true, false, false], "its next ticket was set differently by a person");
+  assert.deepStrictEqual(r1(s({ autoBuild: false }), item({ scheduleSeriesId: "task-1", autoBuild: true, autoBuildFromTask: true })), [false, false, false], "just changed on the task: the ticket follows");
+  for (const kind of ["visibility", "blog", "answer-engine-fixes"]) assert.deepStrictEqual(r1(s({ kind, autoBuild: false })), [true, true, true], kind);
+});
+
 await test("rows: a waiting ticket is a row and off the board; once cleared, dropped or started it is back; failures stay listed", () => {
   const base = { projectId: "P1", status: "backlog", title: "T", desc: "## Outcome\nDo the thing. Then more.\n\n## Test steps\n1. x" };
   const rows = (...items) => st.scheduleRows("P1", items.map((i, n) => ({ id: `t${n}`, ...base, ...i })), [], NOW);
@@ -290,6 +450,18 @@ await test("frequency: every day and monthly on a day up to 28; a unit that is n
   assert.deepStrictEqual([row.often, row.ownerEmail, row.nextAt, row.frequency.unit], ["Every day, 7:00 am", "ada@ph.example", at("2026-12-25T07:00"), "day"]);
 });
 
+await test("overnight: a daily check's times, when its night is over, and a start missed by then", () => {
+  assert.deepStrictEqual(["00:00", "00:30", "04:59"].map(st.overnightProblem), ["", "", ""]);
+  for (const t of ["05:00", "09:00", "23:59"]) assert.match(st.overnightProblem(t), /runs overnight: pick a time from 12:00 am to 4:59 am/);
+  assert.match(st.overnightProblem("02:30"), /clocks change/);
+  const at = st.sydneyWallToInstant("2026-12-28T00:30").ms, end = st.nightEnd(at);
+  assert.strictEqual(st.formatSydney(end), "Mon 28 Dec 2026, 6:00 am AEDT");
+  const item = { status: "backlog", scheduledBuildAt: at, weeklyCheck: { deadlineAt: end } };
+  assert.strictEqual(st.scheduleDuePlan(item, {}, end).action, "fire");
+  const late = st.scheduleDuePlan(item, {}, end + 1000);
+  assert.deepStrictEqual([late.action, late.missed], ["drop", true]);
+  assert.strictEqual(st.scheduleDuePlan({ ...item, scheduledBuildAt: end + 3600e3 }, {}, end + 7200e3).action, "fire", "a later time a person gave it is their choice");
+});
 await test("wiring: the job runs the sweep before it flushes build requests", () => {
   const src = read("scripts/run-backlog-automation.js");
   const main = src.slice(src.indexOf("await sweepScheduledBuilds();"));
@@ -310,8 +482,8 @@ await test("wiring: the board, the MCP server and the rules", () => {
   assert.ok((mcp.match(/scheduledBuildAt: \{ type: "string"/g) || []).length === 2, "create and update both take scheduledBuildAt");
   assert.match(mcp, /timeZone: scheduleTime\.SCHEDULE_TZ/);
   const rules = read("firestore.rules");
-  assert.match(rules, /function scheduleByOk\(changed\)/);
-  assert.match(rules, /approvalFieldsOk\(changed\) && scheduleByOk\(changed\)/);
+  assert.match(rules, /function scheduleByOk\(changed, me\)/);
+  assert.match(rules, /approvalFieldsOk\(changed, me\) && scheduleByOk\(changed, me\)/);
 });
 
 console.log(failures.length ? `\n${failures.length} failed` : `\n${passed} passed`);

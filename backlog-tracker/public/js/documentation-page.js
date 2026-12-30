@@ -16,15 +16,18 @@
 // two pages never act on each other's rows.
 import { doc, writeBatch, serverTimestamp, addDoc, setDoc, collection } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
 import { orderOf, byOrder, DOC_TYPE_LABEL, DOC_SECTION_ICONS, childrenOf, descendantIds, pathOf, plainText, matchesFilter, searchDocs, snippetFor, isSyncedDoc } from "./documentation-core.js";
+import { AREAS, areaOf, matchesArea } from "./go-live-core.js";
+import { typeBadgeHTML } from "./entity-type.js";
 
 const esc = (s) => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 const icon = (name, cls = "") => `<span class="material-symbols-outlined${cls ? " " + cls : ""}" aria-hidden="true">${name}</span>`;
-export function mountDocumentationPage({ db, getCategories, getArticles, canEdit, openDoc, newDoc, alert, confirm, deleteCategory: removeSection, prompt, fields }) {
+export function mountDocumentationPage({ db, getCategories, getArticles, canEdit, openDoc, newDoc, alert, confirm, deleteCategory: removeSection, prompt, fields, getProjects = () => [] }) {
   const $ = (id) => document.getElementById(id);
   const page = $("documentation-page");
   let selected = null;               // category id
   const open = new Set();            // expanded category ids
   let filter = "all";
+  let areaFilter = "all";            // "all", an area, or "unassigned"
   let query = "";
   const textCache = new Map();       // article id -> { body, text }
   let dragging = null;               // { kind: "cat"|"doc", id }
@@ -38,11 +41,18 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
   };
   const cats = () => getCategories() || [];
   const arts = () => getArticles() || [];
+  // Platform or Internal operations: the document's or section's own, else the section's above it.
+  const areaOfRow = (x) => areaOf(x, cats(), getProjects() || []);
+  const inArea = (x) => matchesArea(areaOfRow(x), areaFilter);
+  const areaBadge = (x) => typeBadgeHTML({ type: areaOfRow(x) }, esc);
   const docsIn = (id) => arts().filter((a) => a.categoryId === id).sort(byOrder);
-  const countUnder = (id) => { const ids = new Set(descendantIds(cats(), id)); return arts().filter((a) => ids.has(a.categoryId)).length; };
+  const shownIn = (id) => docsIn(id).filter(inArea);
+  const countUnder = (id) => { const ids = new Set(descendantIds(cats(), id)); return arts().filter((a) => ids.has(a.categoryId) && inArea(a)).length; };
+  // With an area picked, a section shows when it or anything in it belongs there.
+  const sectionShown = (c) => areaFilter === "all" || inArea(c) || countUnder(c.id) > 0;
 
   function treeRow(c, depth) {
-    const kids = childrenOf(cats(), c.id);
+    const kids = childrenOf(cats(), c.id).filter(sectionShown);
     const isOpen = open.has(c.id);
     const caret = kids.length ? icon(isOpen ? "expand_less" : "expand_more", "faq-tree-caret") : "";
     const add = canEdit() ? `<button type="button" class="faq-tree-add" data-doc-add-sub="${esc(c.id)}" title="Add a folder inside ${esc(c.name)}" aria-label="Add a folder inside ${esc(c.name)}">+</button>` : "";
@@ -57,7 +67,7 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
   function renderTree() {
     const root = $("doc-tree");
     if (!root) return;
-    const tops = childrenOf(cats(), null);
+    const tops = childrenOf(cats(), null).filter(sectionShown);
     root.innerHTML = tops.map((c) => treeRow(c, 0)).join("") || '<p class="empty-hint">No sections yet.</p>';
   }
 
@@ -71,6 +81,7 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
         <div class="faq-article-row-main">
           ${a.status === "draft" ? '<span class="badge badge-status-draft">Draft</span>' : ""}
           ${a.needsReview ? '<span class="badge badge-needs-review">Needs review</span>' : ""}
+          ${areaOfRow(a) ? areaBadge(a) : ""}
           <button type="button" class="doc-row-title" data-doc-open="${esc(a.id)}">${icon("description")}<span>${esc(a.title)}</span></button>
           ${meta ? `<p class="faq-article-row-meta">${esc(meta)}</p>` : ""}
           ${snippet}
@@ -86,13 +97,14 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
     if (!listEl) return;
     const crossFolder = !!query.trim() || filter !== "all";
     let list;
-    if (query.trim()) list = searchDocs(arts(), query, textOf).filter((a) => matchesFilter(a, filter));
-    else if (filter !== "all") list = arts().filter((a) => matchesFilter(a, filter)).sort(byOrder);
-    else list = selected ? docsIn(selected) : [];
+    if (query.trim()) list = searchDocs(arts(), query, textOf).filter((a) => matchesFilter(a, filter) && inArea(a));
+    else if (filter !== "all") list = arts().filter((a) => matchesFilter(a, filter) && inArea(a)).sort(byOrder);
+    else list = selected ? shownIn(selected) : [];
     const cat = !crossFolder && selected ? cats().find((c) => c.id === selected) : null;
     heading.textContent = query.trim() ? `Search results (${list.length})`
       : filter !== "all" ? `${$("doc-status-filter").selectedOptions[0].textContent} (${list.length})`
       : cat ? `${cat.name} (${list.length})` : "Documents";
+    $("doc-heading-area").innerHTML = cat ? areaBadge(cat) : "";
     $("doc-heading-icon").hidden = !cat;
     if (cat) $("doc-heading-icon").textContent = cat.icon || "folder";
     $("doc-cat-edit-btn").hidden = !cat || !canEdit();
@@ -104,7 +116,7 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
     $("doc-breadcrumb").textContent = crumbs.map((c) => c.name).join(" › ");
     // Folders inside the selected section, so a section that holds only
     // folders isn't an empty page.
-    const subs = cat ? childrenOf(cats(), cat.id) : [];
+    const subs = cat ? childrenOf(cats(), cat.id).filter(sectionShown) : [];
     const subsHTML = subs.length
       ? `<div class="doc-subfolders">${subs.map((s) => `<button type="button" class="doc-subfolder" data-doc-cat="${esc(s.id)}">${icon(s.icon || "folder")}<span>${esc(s.name)}</span><span class="faq-tree-count">${countUnder(s.id)}</span></button>`).join("")}</div>`
       : "";
@@ -129,7 +141,7 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
   function render() {
     if (!page || page.hidden) return;
     if (!selected) {
-      const first = childrenOf(cats(), null)[0];
+      const first = childrenOf(cats(), null).filter(sectionShown)[0];
       if (first) { selected = first.id; open.add(first.id); }
     }
     renderTree();
@@ -169,6 +181,7 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
       fields: [
         { id: "name", label: "Name", value: c.name || "" },
         { id: "icon", label: "Icon", type: "select", options: icons, value: c.icon || "folder" },
+        { id: "area", label: "Area", type: "select", options: [{ value: "", label: c.parentId ? "Same as the section above" : "Unassigned" }, ...AREAS.map((a) => ({ value: a, label: a }))], value: c.area || "" },
         { id: "description", label: "Short description", value: c.description || "" },
       ],
       okLabel: "Save",
@@ -176,7 +189,7 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
     if (!result) return;
     const name = String(result.name || "").trim();
     if (!name) return;
-    await setDoc(doc(db, "docCategories", id), { name: name.slice(0, 120), icon: String(result.icon || c.icon || "folder"), description: String(result.description || "").trim().slice(0, 500), updatedAt: serverTimestamp() }, { merge: true });
+    await setDoc(doc(db, "docCategories", id), { name: name.slice(0, 120), icon: String(result.icon || c.icon || "folder"), description: String(result.description || "").trim().slice(0, 500), area: AREAS.includes(result.area) ? result.area : null, updatedAt: serverTimestamp() }, { merge: true });
   }
 
   async function deleteCategory(id) {
@@ -230,6 +243,12 @@ export function mountDocumentationPage({ db, getCategories, getArticles, canEdit
   $("doc-new-article-btn").addEventListener("click", async () => {
     if (!cats().length) { await alert("Add a section first."); return; }
     newDoc(selected || childrenOf(cats(), null)[0].id);
+  });
+  $("doc-area-filter").addEventListener("change", (e) => {
+    areaFilter = e.target.value;
+    const cur = cats().find((c) => c.id === selected);
+    if (cur && !sectionShown(cur)) selected = null;
+    render();
   });
   $("doc-status-filter").addEventListener("change", (e) => { filter = e.target.value; renderList(); });
   $("doc-search").addEventListener("input", (e) => { query = e.target.value; renderList(); });

@@ -8,7 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const { initializeTestEnvironment, assertSucceeds, assertFails } = require("@firebase/rules-unit-testing");
-const { doc, getDoc, getDocs, collection, collectionGroup, setDoc, updateDoc, deleteDoc, serverTimestamp, writeBatch, arrayUnion } = require("firebase/firestore");
+const { doc, getDoc, getDocs, collection, collectionGroup, setDoc, updateDoc, deleteDoc, serverTimestamp, writeBatch, arrayUnion, deleteField } = require("firebase/firestore");
 
 const RULES = fs.readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8");
 
@@ -213,7 +213,7 @@ async function main() {
   await check("Editor can rename a project", "allow", () =>
     setDoc(doc(as(HUMAN), "projects/p1"), { name: "Renamed" }, { merge: true }));
   await check("Editor can reject a ticket (revertRequested)", "allow", () =>
-    setDoc(doc(as(HUMAN), "backlogItems/i1"), { status: "backlog", revertRequested: true }, { merge: true }));
+    setDoc(doc(as(HUMAN), "backlogItems/i1"), { status: "backlog", revertRequested: true, lastFailureReason: { category: "Other", cause: "code-wrong", text: "x" } }, { merge: true }));
   await check("Editor can read the board", "allow", () => getDoc(doc(as(HUMAN), "projects/p1")));
   // The owner is the claim, not the address: the same address with no claim
   // and no consoleUsers row is nobody.
@@ -455,8 +455,110 @@ async function main() {
     setDoc(doc(as(VIEWER), "releases/rNew"), { name: "November", status: "draft", order: 2 }));
   await check("A release needs a known status", "deny", () =>
     setDoc(doc(as(MEMBER), "releases/rNew"), { name: "November", status: "shipped", order: 2 }));
-  await check("An editor can mark a draft release live", "allow", () =>
-    setDoc(doc(as(MEMBER), "releases/rDraft"), { status: "live" }, { merge: true }));
+  // Go live is the server's (functions/go-live.js): it writes the documentation too.
+  await check("An admin cannot mark a release live around Go live", "deny", () =>
+    setDoc(doc(as(HUMAN), "releases/rDraft"), { status: "live" }, { merge: true }));
+  await check("The board automation user cannot mark a release live", "deny", () =>
+    setDoc(doc(as(BOT), "releases/rDraft"), { status: "live" }, { merge: true }));
+  await check("Nobody can create a release already live", "deny", () =>
+    setDoc(doc(as(HUMAN), "releases/rNew2"), { name: "Jumped", status: "live", order: 9 }));
+  await check("Nobody can write a release's goLive", "deny", () =>
+    setDoc(doc(as(HUMAN), "releases/rDraft"), { goLive: { status: "approved" } }, { merge: true }));
+
+  // ── Release go-live and Complete project (EW55WT89EMmXn8Bzf0Az) ────────
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    await setDoc(doc(d, "projects/pPlatform"), { name: "Platform one", type: "Platform", memberEmails: ["sam@ph.example"] });
+    await setDoc(doc(d, "projects/pInternal"), { name: "Internal one", type: "Internal operations", memberEmails: ["sam@ph.example"] });
+    await setDoc(doc(d, "projects/pUntyped"), { name: "Old one", memberEmails: ["sam@ph.example"] });
+    await setDoc(doc(d, "projects/pReleased"), { name: "Released one", type: "Platform", archived: true, completion: { state: "released" }, memberEmails: ["sam@ph.example"] });
+    await setDoc(doc(d, "projects/pDropped"), { name: "Dropped one", type: "Platform", archived: true, memberEmails: ["sam@ph.example"] });
+    const run = { status: "writing", attempt: "a1", kind: "release", pages: [], gaps: [], factCheck: null, errorMessage: null, projectIds: ["pPlatform"] };
+    await setDoc(doc(d, "goLiveRuns/release-r1"), run);
+    await setDoc(doc(d, "goLiveRuns/release-r2"), { ...run, status: "awaiting-approval" });
+    const page = { title: "What's new", slug: "whats-new", categoryId: "s", bodyMd: "<p>x</p>", order: 0, area: "Platform" };
+    await setDoc(doc(d, "docArticles/golive-release-r1-draft"), { ...page, status: "draft" });
+    await setDoc(doc(d, "docArticles/golive-release-r1-live"), { ...page, status: "published" });
+  });
+  await check("An admin cannot call a project Released by hand", "deny", () =>
+    setDoc(doc(as(HUMAN), "projects/pPlatform"), { archived: true, completion: { state: "released" } }, { merge: true }));
+  await check("Nor can the board automation user", "deny", () =>
+    setDoc(doc(as(BOT), "projects/pPlatform"), { completion: { state: "released" } }, { merge: true }));
+  await check("A Released project is not put back around Reopen", "deny", () =>
+    setDoc(doc(as(HUMAN), "projects/pReleased"), { archived: false }, { merge: true }));
+  await check("An archived (dropped) project can be restored", "allow", () =>
+    setDoc(doc(as(MEMBER), "projects/pDropped"), { archived: false, archivedAt: null }, { merge: true }));
+  await check("A member can archive (drop) a project", "allow", () =>
+    setDoc(doc(as(MEMBER), "projects/pDropped"), { archived: true }, { merge: true }));
+  await check("The writing session reports on its run", "allow", () =>
+    setDoc(doc(as(BOT), "goLiveRuns/release-r1"), { heartbeatAt: new Date(), pages: [{ key: "api" }] }, { merge: true }));
+  await check("It cannot approve its own run", "deny", () =>
+    setDoc(doc(as(BOT), "goLiveRuns/release-r1"), { status: "approved" }, { merge: true }));
+  await check("It cannot change which projects the run finishes", "deny", () =>
+    setDoc(doc(as(BOT), "goLiveRuns/release-r1"), { projectIds: ["pInternal"] }, { merge: true }));
+  await check("It cannot touch a run that waits for approval", "deny", () =>
+    setDoc(doc(as(BOT), "goLiveRuns/release-r2"), { status: "written" }, { merge: true }));
+  await check("An admin cannot write a run", "deny", () =>
+    setDoc(doc(as(HUMAN), "goLiveRuns/release-r1"), { status: "written" }, { merge: true }));
+  await check("A member may read a run", "allow", () => getDoc(doc(as(VIEWER), "goLiveRuns/release-r1")));
+  await check("Nobody publishes a waiting page by hand", "deny", () =>
+    setDoc(doc(as(HUMAN), "docArticles/golive-release-r1-draft"), { status: "published" }, { merge: true }));
+  await check("An editor can correct a waiting page", "allow", () =>
+    setDoc(doc(as(MEMBER), "docArticles/golive-release-r1-draft"), { bodyMd: "<p>y</p>" }, { merge: true }));
+  await check("The session cannot change an approved page's text", "deny", () =>
+    setDoc(doc(as(BOT), "docArticles/golive-release-r1-live"), { bodyMd: "<p>new</p>" }, { merge: true }));
+  await check("It can leave new text waiting on it", "allow", () =>
+    setDoc(doc(as(BOT), "docArticles/golive-release-r1-live"), { pendingRevision: { title: "t", bodyMd: "<p>new</p>" } }, { merge: true }));
+  await check("The session cannot save a page as published", "deny", () =>
+    setDoc(doc(as(BOT), "docArticles/golive-release-r1-new"), { title: "N", slug: "n", categoryId: "s", bodyMd: "x", order: 0, status: "published" }));
+  await check("A document's area is one of the two", "deny", () =>
+    setDoc(doc(as(MEMBER), "docArticles/golive-release-r1-draft"), { area: "Public" }, { merge: true }));
+  // Hard block: a help article never has an internal (or untyped) source.
+  const HELP = { title: "H", slug: "h", categoryId: "c1", bodyMd: "<p>x</p>", status: "draft", order: 1 };
+  await check("A help article from a Platform project", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hOk"), { ...HELP, projectId: "pPlatform" }));
+  await check("A help article from an Internal operations project", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hBad"), { ...HELP, projectId: "pInternal" }));
+  await check("A help article from a project with no type", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hBad"), { ...HELP, projectId: "pUntyped" }));
+  await check("A help article from a project that does not exist", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hBad"), { ...HELP, projectId: "nope" }));
+  await check("An audit proposal from an internal project", "deny", () =>
+    setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: { title: "H", bodyMd: "x", reviewStatus: "awaiting-review", sourceProjectId: "pInternal" } }, { merge: true }));
+  // ── A release's help articles (utUAn04ZSJHo6R21wLWn) ────────────────────
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const d = ctx.firestore();
+    const audit = { status: "running", attempt: "a1", coverage: [], questions: [], checked: [], summary: "", errorMessage: null, log: [{ type: "audit-requested" }] };
+    await setDoc(doc(d, "releaseAudits/r1"), audit);
+    await setDoc(doc(d, "releaseAudits/r2"), { ...audit, status: "awaiting-approval" });
+    const rev = (id) => ({ title: "H", bodyMd: "x", reviewStatus: "awaiting-review", sourceReleaseId: id });
+    await setDoc(doc(d, "faqArticles/hNew"), { ...HELP, pendingRevision: { ...rev("r2"), isNew: true } });
+    await setDoc(doc(d, "faqArticles/hLive"), { ...HELP, status: "published", pendingRevision: rev("r2") });
+    await setDoc(doc(d, "faqArticles/hOwn"), { ...HELP, status: "published", pendingRevision: { title: "H", bodyMd: "x", reviewStatus: "awaiting-review" } });
+    await setDoc(doc(d, "faqArticles/hRetired"), { ...HELP, retireProposal: { reason: "gone", sourceReleaseId: "r2", reviewStatus: "approved" } });
+  });
+  const releaseRev = { title: "H", bodyMd: "y", reviewStatus: "awaiting-review", sourceReleaseId: "r1" };
+  const report = { reportedAttempt: "a1", heartbeatAt: new Date(), coverage: [{ capability: "x" }] };
+  await check("The session reports on the audit it runs", "allow", () => setDoc(doc(as(BOT), "releaseAudits/r1"), report, { merge: true }));
+  await check("A session of an older attempt does not", "deny", () => setDoc(doc(as(BOT), "releaseAudits/r1"), { ...report, reportedAttempt: "a0" }, { merge: true }));
+  await check("It cannot approve its own audit", "deny", () => setDoc(doc(as(BOT), "releaseAudits/r1"), { ...report, status: "publishing" }, { merge: true }));
+  await check("It cannot list the articles as published", "deny", () => setDoc(doc(as(BOT), "releaseAudits/r1"), { ...report, articles: [] }, { merge: true }));
+  await check("It cannot touch an audit that waits for approval", "deny", () => setDoc(doc(as(BOT), "releaseAudits/r2"), report, { merge: true }));
+  await check("Nobody starts an audit by hand", "deny", () => setDoc(doc(as(HUMAN), "releaseAudits/r3"), { status: "requested" }));
+  await check("Nor approves one by hand", "deny", () => setDoc(doc(as(HUMAN), "releaseAudits/r2"), { status: "publishing" }, { merge: true }));
+  await check("An editor adds a log line", "allow", () => setDoc(doc(as(MEMBER), "releaseAudits/r2"), { log: arrayUnion({ type: "rejected" }) }, { merge: true }));
+  await check("Nobody clears the log", "deny", () => setDoc(doc(as(HUMAN), "releaseAudits/r2"), { log: [] }, { merge: true }));
+  await check("The session proposes a change while its audit runs", "allow", () => setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: releaseRev }, { merge: true }));
+  await check("It proposes a retirement while its audit runs", "allow", () => setDoc(doc(as(BOT), "faqArticles/hOwn"), { retireProposal: { reason: "gone", sourceReleaseId: "r1", reviewStatus: "awaiting-review" } }, { merge: true }));
+  await check("It drafts a new article", "allow", () => setDoc(doc(as(BOT), "faqArticles/hBrand"), { ...HELP, needsReview: true, pendingRevision: { ...releaseRev, isNew: true } }));
+  await check("It cannot create one already published", "deny", () => setDoc(doc(as(BOT), "faqArticles/hBrand2"), { ...HELP, status: "published", pendingRevision: { ...releaseRev, isNew: true } }));
+  await check("No proposal once the audit waits for approval", "deny", () => setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: { ...releaseRev, bodyMd: "z", sourceReleaseId: "r2" } }, { merge: true }));
+  await check("No proposal for a release with no audit (during development)", "deny", () => setDoc(doc(as(BOT), "faqArticles/hOk"), { pendingRevision: { ...releaseRev, sourceReleaseId: "rDraft" } }, { merge: true }));
+  await check("Nobody approves one release article by itself", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hLive"), { pendingRevision: { reviewStatus: "approved" } }, { merge: true }));
+  await check("Nobody publishes a waiting release draft by itself", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hNew"), { status: "published" }, { merge: true }));
+  await check("Nobody approves one retirement by itself", "deny", () => setDoc(doc(as(HUMAN), "faqArticles/hOwn"), { retireProposal: { reviewStatus: "approved" } }, { merge: true }));
+  await check("An editor edits a waiting proposal", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hNew"), { pendingRevision: { title: "Better" } }, { merge: true }));
+  await check("An editor rejects one", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hNew"), { pendingRevision: null, needsReview: false }, { merge: true }));
+  await check("Any other proposal is approved by itself, as before", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hOwn"), { pendingRevision: { reviewStatus: "approved" } }, { merge: true }));
+  await check("A retired article can still be edited", "allow", () => setDoc(doc(as(MEMBER), "faqArticles/hRetired"), { title: "Back again" }, { merge: true }));
+  await check("Nobody writes a release's helpArticles", "deny", () => setDoc(doc(as(HUMAN), "releases/rDraft"), { helpArticles: { status: "on-website" } }, { merge: true }));
+
   await check("Nobody can move a live release back to draft", "deny", () =>
     setDoc(doc(as(HUMAN), "releases/rLive"), { status: "draft" }, { merge: true }));
   await check("Nobody can change a release's order", "deny", () =>
@@ -586,6 +688,8 @@ async function main() {
   await check("An editor cannot delete a visibility question (deactivate instead)", "deny", () => deleteDoc(doc(as(MEMBER), "visibilityQuestions/vq1")));
   await check("A viewer may read a visibility check", "allow", () => getDoc(doc(as(VIEWER), "visibilityChecks/2026-12-12_web-search_grocery-01")));
   await check("An editor cannot write a visibility check (record_visibility_check only)", "deny", () => setDoc(doc(as(MEMBER), "visibilityChecks/2026-12-12_web-search_grocery-01"), { runDate: "2026-12-12", siteRank: 1 }));
+  await check("A member cannot read the AI engines' request record", "deny", () => getDoc(doc(as(MEMBER), "visibilityEngineAsks/2026-12-29_chatgpt")));
+  await check("A member cannot reset the AI engines' request count", "deny", () => setDoc(doc(as(MEMBER), "visibilityEngineAsks/2026-12-29_chatgpt"), { requests: 0 }));
   // T0b8wsoUHxdQnsJwr4Hm: the Question bank is read by members and written only by its MCP tools.
   await check("A viewer may read a question bank entry", "allow", () => getDoc(doc(as(VIEWER), "siteQuestions/home-01")));
   await check("A stranger cannot read a question bank entry", "deny", () => getDoc(doc(as(STRANGER), "siteQuestions/home-01")));
@@ -815,7 +919,7 @@ async function main() {
   await check("A human editor can still edit a ticket's title/desc/category", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iLive"), { title: "Renamed", category: "HQ Admin" }, { merge: true }));
   await check("A human editor can still fail testing (revertRequested + status)", "allow", () =>
-    setDoc(doc(as(MEMBER), "backlogItems/i1"), { status: "backlog", revertRequested: true, lastFailureReason: { category: "bug" } }, { merge: true }));
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { status: "backlog", revertRequested: true, lastFailureReason: { category: "bug", cause: "code-wrong" } }, { merge: true }));
   await check("A human editor can file a follow-up", "allow", async () => {
     const db = as(MEMBER);
     const note = { author: "sam@ph.example", text: "Follow-up", at: new Date() };
@@ -837,6 +941,23 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1/patchParts/2"), { patchFiles: [{ path: "x.js", content: "evil" }] }));
   await check("A human editor CANNOT change patchPartCount", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { patchPartCount: 2 }, { merge: true }));
+  // Off the card (2WFBsUXFivYcDuOvTRXA): the diff of a part re-filed from another
+  // project's build, read by the session that builds the part, and a landed patch.
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), "backlogItems/i1/pipeline/proposed"), { diff: "diff --git a/x b/x", paths: ["x"], baseSha: "s" });
+    await setDoc(doc(ctx.firestore(), "backlogItems/i1/pipeline/patch"), { patchFiles: [{ path: "x", content: "y" }] });
+  });
+  for (const at of ["proposed", "patch"]) {
+    const ref = (who) => doc(as(who), `backlogItems/i1/pipeline/${at}`);
+    await check(`The automation user can read pipeline/${at}`, "allow", () => getDoc(ref(BOT)));
+    for (const [name, who] of [["A human editor", MEMBER], ["An admin", HUMAN], ["A viewer", VIEWER], ["A stranger", STRANGER]]) {
+      await check(`${name} CANNOT read pipeline/${at}`, "deny", () => getDoc(ref(who)));
+    }
+    for (const [name, who] of [["A human editor", MEMBER], ["An admin", HUMAN], ["The automation user", BOT]]) {
+      await check(`${name} CANNOT write pipeline/${at} (the server does)`, "deny", () => setDoc(ref(who), { diff: "forged" }));
+    }
+  }
+  await check("A human editor CANNOT list a ticket's pipeline documents", "deny", () => getDocs(collection(as(MEMBER), "backlogItems/i1/pipeline")));
   // Ticket context (9Gxdfdteegh4JzjnJ1La): read by whoever may read the ticket, written by the automation user only.
   await check("The Routine can write a ticket's current state", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1/context/state"), { current: "x", updatedBy: "claude" }));
@@ -891,6 +1012,31 @@ async function main() {
     setDoc(doc(as(BOT), "backlogItems/iSched"), { scheduledRun: { state: "missed", at: AT }, scheduledBuildAt: null, scheduledBuildBy: null, schedulePaused: false }, { merge: true }));
   await check("A person can dismiss it", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iSched"), { scheduledRun: null }, { merge: true }));
+  // A ticket that waits for Ready for Dev: an Answer while the release is closing records that a person sent it.
+  const runIs = (state, more = {}) => env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), "backlogItems/iSched"), { scheduledRun: { state, at: AT, by: null, settledAt: AT, reason: null }, blocked: { reason: "waiting-on-input", note: "A or B" }, ...more }));
+  const answered = (who, run = { "scheduledRun.state": "started" }) => () => updateDoc(doc(as(who), "backlogItems/iSched"), { notes: arrayUnion({ author: who.claims.email, text: "A", at: new Date() }), blocked: null, blockedClearedAt: serverTimestamp(), buildAfterTrain: true, ...run, updatedAt: serverTimestamp() });
+  await runIs("ready");
+  await check("An admin's Answer CANNOT send someone else's agent ticket", "deny", answered(TEAM_ADMIN));
+  await check("An Answer CANNOT change anything else of what became of the schedule", "deny", answered(MEMBER, { "scheduledRun.state": "started", "scheduledRun.at": new Date() }));
+  await check("An Answer CANNOT record another outcome", "deny", answered(MEMBER, { "scheduledRun.state": "missed" }));
+  await check("The owner's Answer sends their waiting ticket, with exactly the fields the board writes", "allow", answered(MEMBER));
+  await runIs("missed");
+  await check("Only a ticket that waits can be sent that way", "deny", answered(MEMBER));
+  await runIs("ready", { ownerEmail: null });
+  await check("Anyone who may edit an ordinary ticket can send it with an Answer", "allow", answered(TEAM_ADMIN));
+  await runIs("ready", { ownerEmail: "sam@ph.example", scheduledRun: null, blocked: null });
+  // Auto-build when the time comes (FpAd4zxDPrnhHclHrkre): changed by whoever may change the schedule.
+  const sched = (who, email, patch) => () => setDoc(doc(as(who), "backlogItems/iSched"), { scheduledBuildBy: email, ...patch }, { merge: true });
+  await check("The owner can schedule their agent ticket with auto-build off", "allow", sched(MEMBER, "sam@ph.example", { scheduledBuildAt: AT, autoBuild: false }));
+  await check("The owner can change auto-build on its own", "allow", sched(MEMBER, "sam@ph.example", { autoBuild: true }));
+  await check("Auto-build CANNOT be anything but a boolean", "deny", sched(MEMBER, "sam@ph.example", { autoBuild: "no" }));
+  await check("An admin CANNOT change auto-build on someone else's agent ticket", "deny", sched(TEAM_ADMIN, "ada@ph.example", { autoBuild: false }));
+  await check("An admin CANNOT change it keeping the owner's name", "deny", () => setDoc(doc(as(TEAM_ADMIN), "backlogItems/iSched"), { autoBuild: false }, { merge: true }));
+  await check("A member who may not edit the ticket CANNOT change its auto-build", "deny", sched(SPARSE, SPARSE.claims.email, { autoBuild: false }));
+  await check("A person CANNOT write the setting a task gave", "deny", () => setDoc(doc(as(MEMBER), "backlogItems/iSched"), { autoBuildFromTask: false }, { merge: true }));
+  await check("Clearing a schedule CANNOT leave auto-build off behind it", "deny", sched(MEMBER, null, { scheduledBuildAt: null, autoBuild: false }));
+  await check("The owner can clear a schedule and its auto-build", "allow", sched(MEMBER, null, { scheduledBuildAt: null, autoBuild: null }));
+  await check("Nobody files a ticket with an auto-build that is not a boolean", "deny", () => setDoc(doc(as(TEAM_ADMIN), "backlogItems/iAutoBad"), Object.assign({}, ITEM, { status: "backlog", boardOwnerEmail: "ada@ph.example", autoBuild: 1 })));
   await env.withSecurityRulesDisabled((c) => setDoc(doc(c.firestore(), "scheduleSeries/s1"), { projectId: "p1", name: "Weekly check", frequency: { every: 1, weekday: "monday", time: "06:40" }, enabled: true, paused: false, runs: [], updatedAt: AT, updatedByEmail: null }));
   const byAda = { updatedAt: serverTimestamp(), updatedByEmail: "ada@ph.example" };
   const series = (who, patch) => () => updateDoc(doc(as(who), "scheduleSeries/s1"), patch);
@@ -930,6 +1076,11 @@ async function main() {
   await check("An admin CANNOT run a task every 2 days", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 2, weekday: "tuesday", time: "07:00", unit: "day" } }));
   await check("An older page CANNOT turn a task weekly by leaving its unit out", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, frequency: { every: 1, weekday: "friday", time: "09:15" } }));
   await check("An admin CANNOT rename a task or change its instructions from a browser", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, name: "Mine", instructions: "Something else" }));
+  await check("An admin can change a task's auto-build", "allow", taskAs("t1", TEAM_ADMIN, { ...byAda, autoBuild: false }));
+  await check("An admin CANNOT set a task's auto-build to anything but a boolean", "deny", taskAs("t1", TEAM_ADMIN, { ...byAda, autoBuild: "off" }));
+  await check("An admin CANNOT change another member's own task's auto-build", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, autoBuild: false }));
+  await check("An editor CANNOT change a task's auto-build", "deny", taskAs("t1", MEMBER, { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example", autoBuild: true }));
+  await check("An admin CANNOT change the auto-build of one of the board's own series", "deny", series(TEAM_ADMIN, { ...byAda, autoBuild: false }));
   await check("An admin CANNOT pause another member's own task", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, paused: true, pausedAt: serverTimestamp() }));
   await check("An admin CANNOT ask for a run now of another member's own task", "deny", taskAs("t2", TEAM_ADMIN, { ...byAda, runNowRequestedAt: serverTimestamp() }));
   await check("An admin can remove another member's own task", "allow", taskAs("t2", TEAM_ADMIN, { ...byAda, enabled: false }));
@@ -971,6 +1122,10 @@ async function main() {
     setDoc(doc(as(BOT), "backlogItems/i1"), { builtByModel: "claude-opus-5-5", reviewedByModel: "claude-opus-5-5" }, { merge: true }));
   // The PH Website WordPress step (JGOn4JkrP6FRwx8L93Q5): a PH Website train
   // merges only on this record, so only the Deploy session (automation) writes it.
+  await check("A human editor CANNOT write a build's Test step results (stepResults)", "deny", () =>
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { stepResults: { attemptId: "a", steps: [{ step: 1, result: "passed", evidence: "x" }] } }, { merge: true }));
+  await check("A build session (automation user) can record stepResults", "allow", () =>
+    setDoc(doc(as(BOT), "backlogItems/i1"), { stepResults: { attemptId: "a", steps: [{ step: 1, result: "passed", evidence: "x" }] } }, { merge: true }));
   await check("A human editor CANNOT claim a ticket's WordPress side was applied (wordpressStep)", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { wordpressStep: { status: "applied", liveCheck: "passed" } }, { merge: true }));
   await check("The Deploy session (automation user) can record wordpressStep", "allow", () =>
@@ -1080,7 +1235,27 @@ async function main() {
   await check("A review kick-back with a cause saves", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), kick({ cause: "docs-wrong", causes: ["docs-wrong"] }), { merge: true }));
   await check("The automation user can still edit a card that was kicked back", "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { testSummary: "y" }, { merge: true }));
   await check("A human editor's Failed testing reason (with who) still saves", "allow", () =>
-    setDoc(doc(as(MEMBER), "backlogItems/i1"), { lastFailureReason: { category: "Other", text: "broken", action: "failed-testing", at: new Date(), who: "member@example.com" } }, { merge: true }));
+    setDoc(doc(as(MEMBER), "backlogItems/i1"), { lastFailureReason: { category: "Other", cause: "ticket-unclear", text: "broken", action: "failed-testing", at: new Date(), who: "member@example.com" } }, { merge: true }));
+  // Every send-back names its cause, whoever writes it (ZLGjnoYj8TVAQkIzn6Qz).
+  for (const [name, who] of [["A human editor", MEMBER], ["An admin", TEAM_ADMIN], ["A session", BOT]]) {
+    const from = (status) => env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "backlogItems/i1"), { status }, { merge: true }));
+    const back = (reason) => setDoc(doc(as(who), "backlogItems/i1"), { status: "backlog", revertRequested: true, ...(reason === undefined ? {} : { lastFailureReason: reason }) }, { merge: true });
+    for (const status of ["ready-for-testing", "ready-to-publish"]) {
+      await from(status);
+      await check(`${name} CANNOT send a ${status} ticket back without a cause`, "deny", () => back({ category: "Other", text: "broken", action: "failed-testing", cause: deleteField() }));
+      await check(`...nor with a cause off the list`, "deny", () => back({ category: "Other", text: "broken", cause: "bad luck" }));
+      await check(`...nor with no reason at all`, "deny", () => back(undefined));
+      await check(`...nor by clearing the reason`, "deny", () => back(null));
+    }
+    await check(`${name} can with one`, "allow", () => back({ category: "Other", text: "broken", action: "failed-testing", cause: "pipeline-fault" }));
+    // What a script signed in as the automation has to send (Display Types' board-tickets.mjs is one).
+    if (who === BOT) for (const status of ["ready-for-testing", "ready-to-publish"]) for (const cause of ["code-wrong", "docs-wrong", "packaging-wrong", "ticket-unclear", "ticket-conflict", "unrelated-test", "pipeline-fault"]) {
+      await from(status);
+      await check(`${name} can send a ${status} ticket back as ${cause}`, "allow", () => back({ category: "Doesn't work as described", text: "broken", action: "failed-testing", cause }));
+    }
+    if (who !== BOT) await check(`${name} CANNOT write a ticket's stage timings`, "deny", () => setDoc(doc(as(who), "backlogItems/i1"), { stages: [{ stage: "testing", at: "2026-12-27T00:00:00.000Z" }] }, { merge: true }));
+    if (who !== BOT) await check(`${name} CANNOT hold a ticket as not starting`, "deny", () => setDoc(doc(as(who), "backlogItems/i1"), { startHold: { routine: "build_console", since: "2026-12-27T00:00:00.000Z", cause: "x" } }, { merge: true }));
+  }
   await check("A human editor can still edit a card that carries a testing round", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { title: "Edited in round 2" }, { merge: true }));
   // Build order (14 Nov 2026): a person sets "Builds after" (dependsOnItemIds);
@@ -1106,6 +1281,19 @@ async function main() {
     setDoc(doc(as(MEMBER), "backlogItems/i1"), { queuedAfter: { itemId: "x", title: "y" } }, { merge: true }));
   await check("The automation user can write dependsOnSource and queuedAfter", "allow", () =>
     setDoc(doc(as(BOT), "backlogItems/i1"), { dependsOnSource: "intake", queuedAfter: { itemId: "x", title: "y" } }, { merge: true }));
+  // Code ownership (2WFBsUXFivYcDuOvTRXA): the check, the split, the stop and what landed.
+  for (const [field, value] of Object.entries({
+    ownershipCheck: { key: "k", state: "predicted", paths: ["x.js"], split: [] }, splitFrom: { itemId: "x", title: "y" },
+    requiredByItemIds: ["x"], ownershipStray: { round: 0, parts: [] }, landedPaths: ["x.js"],
+    sliceGroup: { id: "x", slice: 1, of: 2, itemIds: ["x", "y"] },
+    pipelineFiled: { step: "docs-drift", projectId: "p1", itemIds: ["x"] },
+  })) {
+    await check(`A human editor CANNOT write ${field}`, "deny", () => setDoc(doc(as(MEMBER), "backlogItems/i1"), { [field]: value }, { merge: true }));
+    await check(`An admin CANNOT write ${field}`, "deny", () => setDoc(doc(as(HUMAN), "backlogItems/i1"), { [field]: value }, { merge: true }));
+    await check(`Nobody can file a ticket that already carries ${field}`, "deny", () => setDoc(doc(as(HUMAN), `backlogItems/iOwn-${field}`), Object.assign({}, ITEM, { status: "backlog", [field]: value })));
+    await check(`The automation user can write ${field}`, "allow", () => setDoc(doc(as(BOT), "backlogItems/i1"), { [field]: value }, { merge: true }));
+  }
+  await check("A human editor can still comment on a ticket that carries all six", "allow", () => updateDoc(doc(as(MEMBER), "backlogItems/i1"), { notes: arrayUnion({ author: "sam@ph.example", text: "ok", at: new Date() }) }));
   // Who approved (19 Oct 2026).
   await check("An editor's own-email approval with request.time is allowed", "allow", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iApp1"), { status: "ready-to-publish", approvedByEmail: "sam@ph.example", approvedAt: serverTimestamp() }, { merge: true }));
@@ -1137,7 +1325,7 @@ async function main() {
   await check("The routed approver cannot edit the ticket's description", "deny", () =>
     setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { desc: "changed" }, { merge: true }));
   await check("The routed approver may send it back (Failed testing)", "allow", () =>
-    setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text: "x" } }, { merge: true }));
+    setDoc(doc(as(SPARSE), "backlogItems/iRouted"), { status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", cause: "code-wrong", text: "x" } }, { merge: true }));
   await check("A browser cannot write routedApproverEmail", "deny", () =>
     setDoc(doc(as(MEMBER), "backlogItems/iUnrouted"), { routedApproverEmail: "sam@ph.example" }, { merge: true }));
   await check("The owner cannot un-flag Needs product owner test once it left Backlog", "deny", () =>
@@ -1428,6 +1616,12 @@ async function main() {
     updateDoc(doc(as(MEMBER), "concepts/cPrivate"), { description: "x" }));
   await check("A non-admin's new concept must grant only themselves", "deny", () =>
     setDoc(doc(as(MEMBER), "concepts/cNew2"), { name: "Idea", type: "Platform", status: "active" }));
+  await check("An admin may read the capability register", "allow", () => getDocs(collection(as(TEAM_ADMIN), "capabilityRegister")));
+  await check("A member cannot read the capability register from a browser", "deny", () => getDocs(collection(as(MEMBER), "capabilityRegister")));
+  // The daily company brief's rows span every project: read only through the server, which cuts them.
+  await check("Not even an admin reads a stored company brief from a browser", "deny", () => getDoc(doc(as(TEAM_ADMIN), "companyBriefs/2026-12-30")));
+  await check("Nobody writes a company brief from a browser", "deny", () => setDoc(doc(as(TEAM_ADMIN), "companyBriefs/2026-12-30"), { rows: [] }));
+  await check("Not even an admin writes the capability register", "deny", () => setDoc(doc(as(TEAM_ADMIN), "capabilityRegister/p1"), { capabilities: {} }));
   await check("Nobody but an admin reads the search index from a browser", "deny", () => getDocs(collection(as(MEMBER), "searchIndex")));
 
   // Doc revisions follow the document they replaced: no non-member project's
@@ -1458,7 +1652,7 @@ async function main() {
   const FULL = Object.assign({}, ITEM, {
     previewUrl: "https://x.example/a", model: "advanced", modelAuto: true, dependsOnItemIds: ["a", "b"], targetQuestionIds: ["q1"], epicKey: "PH-12",
     boardOwnerEmail: "sam@ph.example", ownerEmail: "sam@ph.example", needsProductOwnerTest: true, routedApproverEmail: "pat@ph.example",
-    notes: [{ text: "x" }], mergeCommit: "abc1234", deployCommit: "abc1234", testVersion: "1.5.1",
+    notes: [{ text: "x" }], autoBuild: true, mergeCommit: "abc1234", deployCommit: "abc1234", testVersion: "1.5.1",
   });
   const PAT = { uid: "pat", claims: { email: "pat@ph.example", email_verified: true } };
   const BOT_UNVERIFIED = { uid: "botunverified", claims: Object.assign({}, BOT.claims, { email_verified: false }) };
@@ -1475,12 +1669,13 @@ async function main() {
     edit: ["backlog", () => ({ title: "New title", desc: "New words", type: "bug", category: "Rules", updatedAt: serverTimestamp() })],
     "comment on": ["ready-for-testing", () => ({ notes: aNote(), updatedAt: serverTimestamp() })],
     approve: ["ready-for-testing", (who) => ({ status: "ready-to-publish", approvedByEmail: who.claims.email, approvedAt: serverTimestamp(), updatedAt: serverTimestamp() })],
-    fail: ["ready-for-testing", () => ({ status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", text: "broken", action: "failed-testing" }, notes: aNote(), updatedAt: serverTimestamp() })],
-    schedule: ["backlog", (who) => ({ scheduledBuildAt: new Date(), scheduledBuildBy: who.claims.email, schedulePaused: false, updatedAt: serverTimestamp() })],
+    fail: ["ready-for-testing", () => ({ status: "backlog", revertRequested: true, rebuildAfterRevert: true, lastFailureReason: { category: "Other", cause: "code-wrong", text: "broken", action: "failed-testing" }, notes: aNote(), updatedAt: serverTimestamp() })],
+    schedule: ["backlog", (who) => ({ scheduledBuildAt: new Date(), scheduledBuildBy: who.claims.email, schedulePaused: false, autoBuild: false, updatedAt: serverTimestamp() })],
+    "answer a waiting": ["backlog", () => ({ notes: aNote(), blocked: null, blockedClearedAt: serverTimestamp(), buildAfterTrain: true, "scheduledRun.state": "started", updatedAt: serverTimestamp() })],
   };
   const writeFull = async (who, write, patch) => {
     const [status, fields] = FULL_WRITES[write];
-    await seedFull({ status });
+    await seedFull({ status, scheduledRun: { state: "ready", at: AT, by: null, settledAt: AT, reason: null } });
     return updateDoc(doc(as(who), "backlogItems/iFull"), patch || fields(who));
   };
   // A refusal has to be the rule's answer, not the limit's: an over-limit rule
@@ -1504,7 +1699,7 @@ async function main() {
   const FULL_ALLOWED = [
     ...["archive", "restore", "edit", "comment on", "approve", "fail"].map((w) => ["A User Management admin (no owner claim)", TEAM_ADMIN, w]),
     ["The account owner (claim)", HUMAN, "archive"],
-    ["The ticket's owner", MEMBER, "archive"], ["The ticket's owner", MEMBER, "edit"], ["The ticket's owner", MEMBER, "schedule"],
+    ["The ticket's owner", MEMBER, "archive"], ["The ticket's owner", MEMBER, "edit"], ["The ticket's owner", MEMBER, "schedule"], ["The ticket's owner", MEMBER, "answer a waiting"],
     ["The routed approver", PAT, "approve"], ["The routed approver", PAT, "fail"],
     ["The board automation", BOT, "comment on"], ["The board automation", BOT, "fail"],
   ];

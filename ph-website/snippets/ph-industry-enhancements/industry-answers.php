@@ -30,8 +30,9 @@
  * - 'hero_pointer': [ [ lead, link text, path ], ... ], the pointer line the page shows under its buttons (typed in Elementor, CSS ID
  *   ph-ind-pointer-line, styled in enhance.css). Never printed by this file; the twin carries it as one line;
  * - 'pointers': [ [ lead, link text, path ], ... ], "If you are a ..." links, carried by the twin only;
- * - 'howto': [ 'q' => the page's main question, 'steps' => [ [ title, text ], ... ] ], printed as a question H2 with a numbered list
- *   into the empty Elementor container with CSS ID ph-ind-howto (nothing without it), and in the twin before its first "## " section;
+ * - 'howto': [ 'q' => the page's main question, 'steps' => [ [ title, text ], ... ], 'look' => [ eyebrow, tone, width, paper ] ], printed
+ *   as step tiles (answer-layouts.php ans_steps_html(), 'look' is its options; ticket u7ejVOHRq0KHR9sTPVck) into the empty Elementor
+ *   container with CSS ID ph-ind-howto (nothing without it), and in the twin before its first "## " section;
  * - 'path': the page's own path when it is not /industries/<key>/ (Run Your Own RMN and the White Label page, whose FAQs are printed
  *   by operator-content.php and the PH Agent Endpoint snippet: those entries have no 'faq' and add no FAQ or FAQPage);
  * - 'one_h1' => true: the page's own document keeps its first <h1> and any later <h1> is printed as an <h2> (attributes kept);
@@ -40,8 +41,9 @@
  * - 'updated_end' => true: "Last updated" is printed once at the end of the main content, after the page's FAQ (the_content, priority
  *   100), from the same modified time as the WebPage dateModified, and ai-hygiene.php prints none. Never in the hero;
  * - 'compare': [ 'h' => heading, 'cols' => [ 3 column headings ], 'rows' => [ [ row heading, cell, cell, cell ], ... ] ], a real
- *   <table> (th scope col/row) in a band that scrolls sideways on a phone, into the empty container with CSS ID ph-ind-compare;
- *   without that container nothing is printed;
+ *   <table> (th scope col/row) that scrolls sideways on a phone, under the step tiles in their section (28 Dec 2026, ticket
+ *   u7ejVOHRq0KHR9sTPVck). A page without the ph-ind-howto container gets it in the empty container with CSS ID ph-ind-compare;
+ *   without either nothing is printed;
  * - 'howto_ld' => true: a HowTo JSON-LD node whose steps are the visible steps word for word (this page only).
  * A page outside /industries/ is matched from the Elementor document's own id (data-elementor-type="wp-page"), so the fill works on
  * the page, its ?format=md twin and /llms-full.txt alike.
@@ -150,7 +152,7 @@ function ind_compare_html( $key, ?array $all = null ) {
 	if ( ! $c || empty( $c['h'] ) || empty( $c['cols'] ) || empty( $c['rows'] ) ) {
 		return '';
 	}
-	$h = '<section class="ph-ind-compare" data-phind="compare" aria-labelledby="ph-ind-compare-h"><h2 class="ph-ind-compare-h" id="ph-ind-compare-h">' . ind_esc( $c['h'] ) . '</h2>'
+	$h = '<section class="ph-ind-compare" data-phind="compare" aria-labelledby="ph-ind-compare-h"><h2 class="ph-ans-h ph-ind-compare-h" id="ph-ind-compare-h">' . ind_esc( $c['h'] ) . '</h2>'
 		. '<div class="ph-ind-compare-scroll" role="region" aria-labelledby="ph-ind-compare-h" tabindex="0"><table class="ph-ind-compare-t"><thead><tr><td></td>';
 	foreach ( $c['cols'] as $i => $col ) {
 		$h .= '<th scope="col"' . ( count( $c['cols'] ) - 1 === $i ? ' class="ph-ind-compare-us"' : '' ) . '>' . ind_esc( $col ) . '</th>';
@@ -182,17 +184,20 @@ function ind_faq_html( $key, ?array $all = null ) {
 	return $h . '</section>';
 }
 
-/** The page's main question as an H2 with its numbered steps, or '' when the entry has none. */
+/**
+ * The page's main question with its steps as numbered cards, and the entry's comparison table under them; '' when it has no steps. The
+ * section carries no id: the Elementor container owns ph-ind-howto (links go there) and the heading keeps ph-ind-howto-h (the HowTo's url).
+ */
 function ind_howto_html( $key, ?array $all = null ) {
 	$e = ind_answers( $key, $all );
 	if ( ! $e || empty( $e['howto']['q'] ) || empty( $e['howto']['steps'] ) ) {
 		return '';
 	}
-	$h = '<section class="ph-ind-howto" data-phind="howto" aria-labelledby="ph-ind-howto-h"><h2 class="ph-ind-howto-h" id="ph-ind-howto-h">' . ind_esc( $e['howto']['q'] ) . '</h2><ol class="ph-ind-steps">';
+	$steps = [];
 	foreach ( $e['howto']['steps'] as $st ) {
-		$h .= '<li><strong>' . ind_esc( $st[0] ) . '.</strong> ' . ind_esc( $st[1] ) . '</li>';
+		$steps[] = [ $st[0] . '.', ind_esc( $st[1] ) ];
 	}
-	return $h . '</ol></section>';
+	return '<div data-phind="howto">' . ans_steps_html( [ 'heading' => $e['howto']['q'], 'hid' => 'ph-ind-howto-h', 'steps' => $steps, 'after' => ind_compare_html( $key, $all ) ] + ( $e['howto']['look'] ?? [] ) ) . '</div>';
 }
 
 /*
@@ -418,7 +423,7 @@ function ind_one_h1( $content ) {
 
 /**
  * The page document's rendered HTML with the named Elementor containers filled: the pointer line (ph-ind-pointers), the main question
- * with its steps (ph-ind-howto), the comparison table (ph-ind-compare) and the FAQ (ph-ind-faq). Pure (HTML in, HTML out). Each block
+ * with its steps and comparison table (ph-ind-howto), that table alone when no steps were filled (ph-ind-compare) and the FAQ (ph-ind-faq). Pure (HTML in, HTML out). Each block
  * goes in at most once (checked on the HTML, so a second render is filled the same way). A block whose container is missing prints
  * nothing: never relative to the H1, the hero or any other element (ticket rNOqtnZaCZHwubKVORvu). $iso and $date are unused here (the
  * "Last updated" line is ind_append_updated_end()'s, at the end of the main content) and kept so callers need not change.

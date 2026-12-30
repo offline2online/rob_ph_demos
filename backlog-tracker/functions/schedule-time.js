@@ -18,19 +18,22 @@
 //   formatSydney(ms)                 → "Mon 22 Dec 2026, 9:00 am AEDT"
 //   sydneyIso(ms)                    → "2026-12-22T09:00:00+11:00"
 //   scheduleOwnerOk(item, byEmail)   → who may schedule (owner only for an agent ticket)
+//   autoBuildOn(item)                → the build starts by itself at that time (the default)
 //   scheduleDuePlan(item, project, now, ctx) → what the sweep does with a ticket
 //   scheduleChipText(item, now)      → the card's line, or ""
 //   nextStart(frequency, after, last) → a recurring task's next start
 //   seriesTicketDue(at, now)         → a recurring run's ticket may exist (24 hours before its start)
 //   scheduleWaiting(item)            → off the board, in the Scheduled panel
+//   awaitsReadyForDev(item)          → came due with auto-build off; only a person starts it
 //   scheduleRows(project, items, series, now) → the panel's rows (also over MCP)
 //
 // A recurring task is a series: one scheduleSeries/{id} document (frequency,
 // enabled, paused, its runs) that the panel, the next-run step and the
 // missed-week check all read (ticket 36KDXzYu1f8PehhD51rM, 22 Dec 2026).
-// A series that `follows` another ("Answer Engine fixes", ticket
-// VKGPBGfTuJgegLosCpiE) has a run after each of that one's that closed with
-// results, the same day: only the time in its frequency means anything.
+// The search and AI visibility check may run every day; then it runs overnight
+// (OVERNIGHT) and a run that has not ended by the morning is not started again
+// in working hours (ticket JxluuzDsK8nwNt897Cnh). "Answer Engine fixes" has its
+// own weekday, and waits for a check with results when none is new on that day.
 //
 // Plain ESM with no imports, no DOM and no Firebase. functions/schedule-time.js
 // is its generated CommonJS copy (scripts/gen-schedule-time-cjs.sh);
@@ -150,9 +153,27 @@ function scheduleOwnerOk(item, byEmail) {
   return !owner || owner === lc(byEmail);
 }
 
+// "Auto-build when the time comes" (ticket FpAd4zxDPrnhHclHrkre, 29 Dec 2026). `autoBuild` on a
+// ticket or a recurring task: false means that at the time the ticket goes back to the Backlog
+// column and waits for a person's Ready for Dev. No stored value is on. On a ticket it belongs
+// to the schedule: clearing or meeting the schedule clears it, so a new one starts with it on.
+// The board's own series always start by themselves (their ids: weekly-visibility.js,
+// answer-engine-fixes.js, weekly-blog.js). The weekly flow review is an ordinary task, so it has the setting.
+const BUILT_IN_SERIES = ["weekly-visibility", "answer-engine-fixes", "weekly-blog"];
+// Every series that is not a task made with create_scheduled_task (as firestore.rules seriesAutoBuildOk).
+const builtInSeries = (series) => !!series && series.kind !== "task";
+// A ticket that is a run of one of them.
+const builtInRun = (item) => !!item && (!!item.weeklyCheck || BUILT_IN_SERIES.includes(item.scheduleSeriesId));
+const autoBuildOn = (item) => builtInRun(item) || !item || item.autoBuild !== false;
+const seriesAutoBuild = (series) => builtInSeries(series) || !series || series.autoBuild !== false;
+const AUTO_BUILD_LABEL = "Auto-build when the time comes";
+const autoBuildText = (on) => (on ? "Builds automatically" : "Waits for Ready for Dev");
+
 // What sweepScheduledBuilds does with one ticket:
 //   null                      — nothing scheduled, or not due yet
 //   {action:"fire"}           — start the build now and clear the schedule
+//   {action:"ready", reason}  — due with auto-build off: clear the schedule, start nothing; it is
+//                               back in the Backlog column for a person's Ready for Dev
 //   {action:"wait", reason}   — due, but held (blocked, release closing); keep it
 //   {action:"drop", reason}   — clear the schedule without starting anything
 // ctx.building: the ticket's build is already running.
@@ -163,15 +184,21 @@ function scheduleDuePlan(item, project, now = Date.now(), ctx = {}) {
   if (!Number.isFinite(at)) return null;
   const when = formatSydney(at);
   if ((item.status || "backlog") !== "backlog") return { action: "drop", reason: `It left Backlog before its scheduled start (${when}), so the schedule was cleared.` };
-  if (!scheduleOwnerOk(item, item.scheduledBuildBy)) return { action: "drop", missed: true, reason: `The scheduled start (${when}) was cleared without starting a build: only this agent ticket's owner can schedule it.` };
+  const auto = autoBuildOn(item);
+  if (auto && !scheduleOwnerOk(item, item.scheduledBuildBy)) return { action: "drop", missed: true, reason: `The scheduled start (${when}) was cleared without starting a build: only this agent ticket's owner can schedule it.` };
   // Paused: the time is kept and nothing starts. A series resumed after this
   // time passed is moved to its next start by the series sweep, never fired late.
   if (item.schedulePaused === true) return null;
   const series = ctx.series;
   if (series && !(item.weeklyCheck && item.weeklyCheck.extra) && (series.paused === true || toMs(series.resumedAt) > at)) return null;
   if (now < at) return null;
+  // An overnight run whose night is over: never started in working hours. Its own sweep records it as missed.
+  const over = item.weeklyCheck ? toMs(item.weeklyCheck.deadlineAt) : NaN;
+  if (Number.isFinite(over) && at < over && now > over) return { action: "drop", missed: true, reason: `Its scheduled start (${when}) was not reached by ${formatSydney(over)}, so this overnight run was not started.` };
   if (item.patchReady) return { action: "drop", reason: `Its scheduled start (${when}) came after it was already built, so nothing was started.` };
   if (ctx.building) return { action: "drop", reason: `Its scheduled start (${when}) came while it was already being built, so nothing more was started.` };
+  // Nothing starts, so neither a flag, a closing release nor a day's delay holds it back.
+  if (!auto) return { action: "ready", reason: `Due now: it was scheduled for ${when}.\nNext: click Ready for Dev to start the build.` };
   if (now - at > SCHEDULE_STALE_MS) return { action: "drop", missed: true, reason: `The scheduled start (${when}) expired: it was held for over 24 hours, so it was not started. Set a new time or click Ready for Dev.` };
   if (item.blocked && item.blocked.reason) return { action: "wait", reason: `Its scheduled start (${when}) is due, but the ticket is flagged (${item.blocked.reason}); it starts once that is cleared.` };
   // (A weekly check run changes data, not code, so a closing release does not hold it.)
@@ -185,6 +212,7 @@ function scheduleChipText(item, now = Date.now()) {
   const at = toMs(item && item.scheduledBuildAt);
   if (!Number.isFinite(at) || (item.status || "backlog") !== "backlog") return "";
   if (item.schedulePaused === true) return `Paused, was to start ${formatSydney(at)}`;
+  if (!autoBuildOn(item)) return at > now ? `Due ${formatSydney(at)}, then waits for Ready for Dev` : `Due ${formatSydney(at)}`;
   return at > now ? `Starts ${formatSydney(at)}` : `Due ${formatSydney(at)}, starting shortly`;
 }
 
@@ -204,6 +232,12 @@ function timeProblem(t) {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(String(t || ""))) return "time is HH:MM, 24-hour, Sydney time (e.g. 06:40).";
   return String(t).startsWith("02:") ? "Pick a time outside 2:00 to 2:59 am: Sydney's clocks change then." : "";
 }
+// The nights a daily visibility check runs in, in Sydney time: it starts from `from` to `until` and is over
+// by `end`, before the working day, so it never competes with ticket builds for usage limits.
+const OVERNIGHT = { from: "00:00", until: "04:59", end: "06:00", time: "00:30" };
+const overnightProblem = (t) => timeProblem(t) || (t >= OVERNIGHT.from && t <= OVERNIGHT.until ? "" : "A daily check runs overnight: pick a time from 12:00 am to 4:59 am, Sydney time.");
+// When the night a run started in is over: OVERNIGHT.end on its Sydney day.
+const nightEnd = (at) => sydneyWallToInstant(`${sydneyDay(at)}T${OVERNIGHT.end}`).ms;
 function normaliseFrequency(f) {
   const d = f || {};
   const weekly = {
@@ -227,8 +261,8 @@ function frequencyText(f) {
   if (n.unit === "month") return `Monthly on the ${ordinal(n.dayOfMonth)}, ${clock12(n.time)}`;
   return n.every === 1 ? `${capital(n.weekday)}s, ${clock12(n.time)}` : `Every ${n.every} weeks on ${capital(n.weekday)}, ${clock12(n.time)}`;
 }
-// How often a series runs, in words: one that follows another names no day.
-const seriesOften = (s) => (s.follows ? `After each weekly check, ${clock12(normaliseFrequency(s.frequency).time)}` : frequencyText(s.frequency));
+// How often a series runs, in words.
+const seriesOften = (s) => frequencyText(s.frequency);
 const sydneyDay = (ms) => toSydneyInputValue(ms).slice(0, 10);
 const addDays = (day, n) => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
@@ -283,6 +317,49 @@ function scheduleWaiting(item) {
     && !item.patchReady && !buildRunning(item);
 }
 
+// It came due with auto-build off and nobody has started it since: no step of the automation may
+// start its build, only a person. One given a new time follows that schedule instead. A click that
+// was refused (another member's agent ticket) started nothing.
+function awaitsReadyForDev(item) {
+  const run = item && item.scheduledRun;
+  return !!run && run.state === "ready" && (item.status || "backlog") === "backlog" && !Number.isFinite(toMs(item.scheduledBuildAt))
+    && ((item.lastFire || {}).status === "refused" || toMs(run.settledAt) >= (toMs((item.lastFire || {}).at) || 0));
+}
+// The two rules every step of the automation that could start a build asks first
+// (REQUIREMENTS.md → "Only its schedule starts it").
+// Not theirs to start: it has a scheduled time, or it came due and waits for a person.
+const notForAutomation = (item) => !!item && (item.status || "backlog") === "backlog" && (Number.isFinite(toMs(item.scheduledBuildAt)) || awaitsReadyForDev(item));
+// Of those, one with auto-build off, before its time or after: its flag is left for a person too.
+// (With it on, a flag the automation can answer is still taken off, or it would hold the start.)
+const waitsForPerson = (item) => notForAutomation(item) && (awaitsReadyForDev(item) || !autoBuildOn(item));
+
+// A person's Answer while the release is closing: their send is held until it has merged
+// (buildAfterTrain). → {why, writes: [{id, fields}]}, the marks to write with the answer.
+//   "held":  built after the merge. On a ticket that waits for a person it also ends the wait, as the
+//            trigger does for a click, with the slices nobody has sent (build-order.js → withUnsentSlices).
+//   "timed": it has a time still to come, so its schedule stays in charge.
+//   "owner": it waits, and this person may not start it (an agent ticket): it still waits.
+// ownerBlocked(item): may this person not start it?
+function heldAnswer(item, all = [], ownerBlocked = () => false) {
+  if (Number.isFinite(toMs(item.scheduledBuildAt))) return { why: "timed", writes: [] };
+  if (!awaitsReadyForDev(item)) return { why: "held", writes: [{ id: item.id, fields: { buildAfterTrain: true } }] };
+  if (ownerBlocked(item)) return { why: "owner", writes: [] };
+  const mates = item.sliceGroup && !item.lastFire && !item.buildAttemptId ? item.sliceGroup.itemIds || [] : [];
+  const sent = [item, ...all.filter((i) => i.id !== item.id && mates.includes(i.id) && awaitsReadyForDev(i)
+    && !(i.blocked && i.blocked.reason) && !i.lastFire && !i.buildAttemptId && !i.patchReady && !ownerBlocked(i))];
+  return { why: "held", writes: sent.map((i) => ({ id: i.id, fields: { buildAfterTrain: true, "scheduledRun.state": "started" } })) };
+}
+// What the Answer dialog says then. `paused`: the ticket or its task is paused. `ownerWhy`: why this
+// person may not start it (owner-fire.js → ownerFireBlock's message).
+function heldAnswerText(item, why, { paused = false, ownerWhy = "" } = {}) {
+  if (why === "held") return "Saved and unblocked. This release is already closing, so the ticket is built automatically as soon as the train merges.";
+  if (why === "owner") return `Saved and unblocked. The build does not start; the ticket still waits for Ready for Dev. ${ownerWhy}`.trim();
+  if (paused) return "Saved and unblocked. Its schedule is paused, so nothing starts until it is resumed in the Scheduled panel.";
+  const when = formatSydney(toMs(item.scheduledBuildAt));
+  return autoBuildOn(item) ? `Saved and unblocked. It stays scheduled for ${when} and builds by itself then, or once this release has merged if that is later.`
+    : `Saved and unblocked. It stays scheduled for ${when}, and then waits for Ready for Dev.`;
+}
+
 // "What it does": the start of the ticket's Outcome, as plain text.
 function outcomeLine(desc, max = 160) {
   const body = (/##\s*Outcome\s*\n([\s\S]*?)(?=\n##\s|$)/i.exec(String(desc || "")) || [])[1] || String(desc || "");
@@ -292,13 +369,15 @@ function outcomeLine(desc, max = 160) {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max - 30)).replace(/[\s,;:.]+$/, "")}…`;
 }
 
-// The last run of a one-off ticket: {state: "running" | "completed" | "failed" | "missed", at, reason} or null.
+// The last run of a one-off ticket: {state: "ready" (due, waiting for Ready for Dev) | "running" | "completed" | "failed" | "missed", at, reason} or null.
 // scheduledRun is the automation's record of what became of its schedule.
 function onceRun(item) {
   const fire = item.lastFire || {};
   const firedAt = toMs(fire.at) || 0;
   const run = item.scheduledRun || null;
   if (run && run.state === "missed" && toMs(run.settledAt) >= firedAt) return { state: "missed", at: toMs(run.at), reason: run.reason || "", itemId: item.id };
+  // Due with auto-build off, and not started since.
+  if (run && run.state === "ready" && (fire.status === "refused" || toMs(run.settledAt) >= firedAt)) return { state: "ready", at: toMs(run.at), reason: "", itemId: item.id };
   if (!firedAt) return run ? { state: "running", at: toMs(run.at), reason: "", itemId: item.id } : null;
   const out = (state, reason = "") => ({ state, at: firedAt, reason, itemId: item.id });
   if (item.usageLimit) return out("running"); // stopped by a usage limit: its card says so and it restarts by itself
@@ -307,12 +386,17 @@ function onceRun(item) {
   const bs = item.buildSession || {};
   return bs.status === "error" ? out("failed", bs.errorMessage ? String(bs.errorMessage).slice(0, 300) : "The build stopped with an error.") : out("completed");
 }
-const badRun = (run) => !!run && (run.state === "failed" || run.state === "missed");
+// A run to look at: it failed, was missed, or finished with something missing (`look` says what).
+const badRun = (run) => !!run && (run.state === "failed" || run.state === "missed" || !!run.look);
 
 function seriesOf(item, series) {
   if (!item) return null;
   return (series || []).find((s) => s.id === item.scheduleSeriesId || (item.weeklyCheck && s.kind && item.weeklyCheck.kind === s.kind)) || null;
 }
+
+// A recurring run's ticket whose setting a person changed: no longer the one its task gave it
+// (autoBuildFromTask, written with it by the automation).
+const ownAutoBuild = (ticket) => (ticket.autoBuild !== false) !== (ticket.autoBuildFromTask !== false);
 
 // One row per scheduled task of one project, soonest first: each recurring
 // series that is on, each ticket waiting for its time, and a ticket whose
@@ -329,13 +413,15 @@ function scheduleRows(projectId, items, series, now = Date.now()) {
     const waiting = cards.filter(scheduleWaiting).sort((a, b) => toMs(a.scheduledBuildAt) - toMs(b.scheduledBuildAt));
     const upcoming = waiting.find((i) => !(i.weeklyCheck && i.weeklyCheck.extra)) || null;
     const extra = waiting.some((i) => i.weeklyCheck && i.weeklyCheck.extra);
-    const runs = (Array.isArray(s.runs) ? s.runs : []).map((r) => ({ itemId: r.itemId, title: r.title || "", state: r.state, at: toMs(r.at), reason: r.reason || "", summary: r.summary || "" }));
+    const runs = (Array.isArray(s.runs) ? s.runs : []).map((r) => ({ itemId: r.itemId, title: r.title || "", state: r.state, at: toMs(r.at), reason: r.reason || "", summary: r.summary || "", ...(r.look ? { look: r.look } : {}) }));
     const paused = s.paused === true;
     const nextAt = paused ? NaN : upcoming ? toMs(upcoming.scheduledBuildAt) : toMs(s.nextRunAt);
     const lastRun = runs.find((r) => r.state !== "running") || null;
     rows.push({
       id: s.id, kind: "recurring", seriesId: s.id, itemId: upcoming ? upcoming.id : s.nextItemId || null, title: s.name || "", what: s.description || "",
-      often: seriesOften(s), follows: !!s.follows, frequency: normaliseFrequency(s.frequency), paused, nextAt: Number.isFinite(nextAt) ? nextAt : null,
+      often: seriesOften(s), seriesKind: s.kind || null, waitsForCheck: s.waitsForCheck === true, frequency: normaliseFrequency(s.frequency), paused, nextAt: Number.isFinite(nextAt) ? nextAt : null,
+      // autoBuild: the task's setting. nextAutoBuild: the next run's, which its own ticket may have changed.
+      autoBuild: seriesAutoBuild(s), nextAutoBuild: upcoming && ownAutoBuild(upcoming) ? autoBuildOn(upcoming) : seriesAutoBuild(s), autoBuildFixed: builtInSeries(s),
       flagged: !!(upcoming && upcoming.blocked && upcoming.blocked.reason),
       running: runs.some((r) => r.state === "running") || cards.some(buildRunning),
       starting: extra || toMs(s.runNowRequestedAt) > (toMs(s.runNowHandledAt) || 0),
@@ -352,7 +438,7 @@ function scheduleRows(projectId, items, series, now = Date.now()) {
         rows.push({
           id: i.id, kind: "recurring", removed: true, seriesId: removed.id, itemId: i.id, title: i.title || "", what: removed.description || "",
           often: seriesOften(removed), frequency: normaliseFrequency(removed.frequency), paused: false, nextAt: null,
-          flagged: false, running: false, starting: false, syncing: true, lastRun: null, runs: [], warn: false, ownerEmail: null, setBy: removed.updatedByEmail || null,
+          autoBuild: null, nextAutoBuild: null, autoBuildFixed: true, flagged: false, running: false, starting: false, syncing: true, lastRun: null, runs: [], warn: false, ownerEmail: null, setBy: removed.updatedByEmail || null,
         });
       }
       continue;
@@ -364,6 +450,7 @@ function scheduleRows(projectId, items, series, now = Date.now()) {
     rows.push({
       id: i.id, kind: "once", seriesId: null, itemId: i.id, title: i.title || "", what: outcomeLine(i.desc),
       often: "Once", frequency: null, paused, nextAt: waiting && !paused ? at : null, heldAt: paused ? at : null,
+      autoBuild: waiting ? autoBuildOn(i) : null, nextAutoBuild: waiting ? autoBuildOn(i) : null, autoBuildFixed: builtInRun(i),
       flagged: !!(i.blocked && i.blocked.reason), running: false, starting: false, syncing: false,
       lastRun, runs: lastRun ? [lastRun] : [], warn: badRun(lastRun), ownerEmail: i.ownerEmail || null, setBy: i.scheduledBuildBy || null,
     });
@@ -375,10 +462,13 @@ function scheduleRows(projectId, items, series, now = Date.now()) {
 function nextRunText(row, now = Date.now()) {
   if (row.removed) return "None, its schedule was removed";
   if (row.paused) return row.heldAt ? `Paused, was ${formatSydney(row.heldAt)}` : "Paused";
-  if (row.nextAt == null) return row.kind === "once" ? "Not scheduled" : row.follows ? "After the next weekly check with results" : "Being set";
+  if (row.nextAt == null) return row.kind === "once" ? "Not scheduled" : row.waitsForCheck ? "After the next check with results" : "Being set";
   if (row.nextAt > now) return formatSydney(row.nextAt);
+  if (row.nextAutoBuild === false) return `Due ${formatSydney(row.nextAt)}, moving to Backlog shortly`;
   return row.flagged ? `Was due ${formatSydney(row.nextAt)}, waiting for its flag to be cleared` : `Due ${formatSydney(row.nextAt)}, starting shortly`;
 }
-const RUN_STATE_TEXT = { running: "Running now", completed: "Finished", failed: "Failed", missed: "Missed" };
+const RUN_STATE_TEXT = { ready: "Waiting for Ready for Dev", running: "Running now", completed: "Finished", failed: "Failed", missed: "Missed", look: "Needs a look" };
+// The state a run is shown in: one that finished with something missing needs a look.
+const runShown = (run) => (run.state === "completed" && run.look ? "look" : run.state);
 
-module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, SERIES_TICKET_LEAD_MS, seriesTicketDue, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, FREQUENCY_UNITS, MONTH_DAY_MAX, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, seriesOften, sydneyDay, nextStart, scheduleWaiting, outcomeLine, onceRun, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT };
+module.exports = { SCHEDULE_TZ, SCHEDULE_TZ_LABEL, SCHEDULE_STALE_MS, SCHEDULE_MAX_AHEAD_MS, SERIES_TICKET_LEAD_MS, seriesTicketDue, toMs, sydneyOffsetMinutes, sydneyWallToInstant, parseScheduleInput, validateNewSchedule, toSydneyInputValue, sydneyIso, formatSydney, scheduleOwnerOk, BUILT_IN_SERIES, builtInSeries, builtInRun, autoBuildOn, seriesAutoBuild, ownAutoBuild, AUTO_BUILD_LABEL, autoBuildText, scheduleDuePlan, scheduleChipText, WEEKDAYS, FREQUENCY_WEEKS, FREQUENCY_UNITS, MONTH_DAY_MAX, DEFAULT_FREQUENCY, timeProblem, normaliseFrequency, frequencyText, seriesOften, sydneyDay, nextStart, scheduleWaiting, awaitsReadyForDev, notForAutomation, waitsForPerson, heldAnswer, heldAnswerText, outcomeLine, onceRun, seriesOf, scheduleRows, nextRunText, RUN_STATE_TEXT, runShown, badRun, OVERNIGHT, overnightProblem, nightEnd };

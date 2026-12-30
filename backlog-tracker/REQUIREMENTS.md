@@ -102,6 +102,12 @@ Cloud Functions, own Hosting site, own IAM/billing; see
   faqAutoFlagOnLive?: boolean,    // see "FAQ auto-review" below
   programId?: string,             // see "programs/{programId}" below
   releaseId?: string | null,      // see "releases/{releaseId}" below
+  archived?: boolean, archivedAt?: timestamp | null, // off the board: Released, Completed or Archived — completion says which
+  completion?: {                  // written by functions/go-live.js only (firestore.rules); see "Release go-live and Complete project"
+    state: "writing" | "failed" | "released" | "completed" | "reopened", // writing, failed and reopened: the project is active
+    runId: string, error: string | null, at: timestamp, byEmail: string | null,
+    releaseId?: string, releaseLabel?: string, // a Platform project: the release it went live in
+  },
   artifactUrl?: string,           // published Artifact link for this project — ⋮ → "View Artifact". Written directly (not via patchFiles/patchReady) by the Notify Claude Routine — see ROUTINE_INSTRUCTIONS.md → "Project Artifact"
   artifactUpdatedAt?: timestamp,  // set alongside artifactUrl, shown as "updated <date>" under the menu link
   // artifactVersions: subcollection projects/{id}/artifactVersions/{n} — append-only sign-off snapshots {version, projectId, sourceUrl, pinnedUrl, commitSha, frozen, signedOffBy, signedOffAt, note}; written only by the MCP server (snapshot_project_artifact), members read, no browser write (firestore.rules). The ⋮ menu's View Artifact row shows the latest as "v<n>, signed off <date>". See MCP.md → "Artifact snapshots on sign-off".
@@ -171,9 +177,11 @@ production on 2026-09-08 before the guard existed; the stray doc was
 deleted by hand).
 
 **Deploy queue and owned paths (wPoSOXfp8Em06Vzp3Cz7):**
-`projects/{id}.ownedPaths` (string[], at most 30 repo-relative prefixes;
-unset = the default in `functions/deploy-queue.js`, else `repoFolder/`) is
-member-editable from the Docs page, like `repoFolder`.
+`projects/{id}.ownedPaths` (string[], at most 30 repo-relative prefixes) is
+a copy of the project's lines in `.github/CODEOWNERS`, written by the
+automation after each merge to main and shown read-only (see "Code
+ownership"). For a project that file does not name, it or `repoFolder/` is
+used as it is.
 `projects/{id}.trainHold` gains the value `"queued"` (automation-only, like
 every train field). `settings/deployQueue` is
 `{ entries: [{ projectId, projectName, deployBranch, enqueuedAt, progressKey,
@@ -192,14 +200,16 @@ blog post".
 ```
 {
   projectId: string, kind: "visibility", name: string, description: string,
-  frequency: { every: 1 | 2 | 4 /* weeks */, weekday: "monday" …, time: "HH:MM" /* Sydney */ },
+  frequency: { every: 1 | 2 | 4 /* weeks */, weekday: "monday" …, time: "HH:MM" /* Sydney */, unit?: "day" | "week" },
+                                // unit "day": every day; the visibility check then runs overnight, 00:00 to 04:59
   enabled: boolean,             // false: the schedule was removed
   paused: boolean, pausedAt: timestamp | null, resumedAt: timestamp | null,
   runNowRequestedAt: timestamp | null,
+  autoBuild?: boolean,          // kind "task" only: false, and each run's ticket waits for Ready for Dev at its time. Absent is on
   updatedAt: timestamp, updatedByEmail: string | null,   // the last change by a person or their agent
   // Automation only:
   runNowHandledAt: timestamp | null, nextItemId: string | null, nextRunAt: timestamp | null,
-  runs: [{ itemId, title, state: "running" | "completed" | "missed", at: timestamp, reason, summary }], // newest first, last 60
+  runs: [{ itemId, title, state: "running" | "completed" | "missed", at: timestamp, reason, summary, look? }], // newest first, last 60; look: what a finished run is missing, a line per surface with no rows and why
   syncedAt: timestamp | null, createdAt: timestamp   // syncedAt < updatedAt: the change is not taken up yet
 }
 ```
@@ -211,7 +221,8 @@ session prepared for a coming run that has no ticket yet. The run's draft step r
 it and sets it back to null; the automation never touches it.
 
 Every member may read it. Only an admin may change it from a browser, and only
-the first group's `frequency`, `enabled`, `paused` and the request times, stamped
+the first group's `frequency`, `enabled`, `paused`, `autoBuild` (a task's, never one of
+the board's own series') and the request times, stamped
 with their own address and the server's time (`firestore.rules`). The board
 automation user, which sessions sign in as, may also write `preparation` (text of
 at most 20,000 characters, or null) and nothing else; no person may write it, an
@@ -225,22 +236,25 @@ automation gave the upcoming ticket), `createdByEmail`, `createdVia: "mcp"` and,
 once removed, `removedAt` and `removedByEmail`. Its `frequency` always names its
 `unit`: `"week"` (the shape above), `"day"` (`every` 1) or `"month"` (`every` 1 and
 `dayOfMonth` 1 to 28). A frequency with no `unit` is weeks, which is how the two
-series above are stored. From a browser, an admin changes the same fields as for
+series above were first stored. From a browser, an admin changes the same fields as for
 any series; a task with an owner is changed only by that owner, though any admin
 may switch it off (`enabled: false` alone); its name, instructions and model are
-changed over MCP only. A run's `state` may also be `"failed"`. See "Recurring
+changed over MCP only. A run's `state` may also be `"failed"` or
+`"ready"` (due with auto-build off, waiting for Ready for Dev). See "Recurring
 scheduled tasks over MCP".
 
 `scheduleSeries/weekly-visibility` also holds `gapAlerts: {at, groups: [{slug, title,
 line, runDate, lost: [question ids]}]}`, the focus groups whose gap to the leader
-widened in the last check against the one before, for Needs attention (server-written).
+widened in the last 7 days against the 7 before, for Needs attention (server-written).
 
-**A series that follows another** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE).
-`scheduleSeries/answer-engine-fixes` has `kind: "answer-engine-fixes"`, `follows:
-"weekly-visibility"` and PH Website's `projectId`. It has the same fields, of which
-only `frequency.time` means anything (`every` and `weekday` keep the shape), plus two of
-the automation's own: `plannedAt`, the start it gave the upcoming ticket, and
-`lastCheckItemId`, the last weekly check it took up. See "The weekly fixes ticket".
+**The weekly fixes** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE; its own weekday since 27 Dec
+2026, ticket JxluuzDsK8nwNt897Cnh). `scheduleSeries/answer-engine-fixes` has `kind:
+"answer-engine-fixes"` and PH Website's `projectId`. It has the same fields (`every` is always
+1), plus the automation's own: `plannedAt`, the start of the next ticket or of the one waiting;
+`plannedFor`, the day and time that was worked out from; `lastPlanDay`, the Sydney day of the last
+scheduled start taken up; `lastCheckItemId` and `lastRunDate`, the last check taken up and its
+date; `waitsForCheck`, true while its time has come and no new check has closed with results. An
+earlier record's `follows` is set to null by the first pass. See "The weekly fixes ticket".
 
 ### `releaseGroups/{groupId}` — projects that ship in one deployable (Flow 9/9, 16 Nov 2026)
 ```
@@ -295,19 +309,27 @@ copy `public/js/release-groups.js`).
   previewState?: "rebuilding" | "ready" | "stale" | null, // lmdwsP5ElY5Oh12N9Fex — whether a link that opens a checked-in build (GENERATED_BUILDS) already shows this ticket; null = no generated build, the card behaves as before. Written by run-backlog-automation.js only — see "Test/preview link"
   rebuildRequestedAt?: timestamp | null, // 19 Oct 2026 — when the automation last requested an automatic rebuild of this card; cleared once the request is answered (session started, card moved on) or reported as never started. Automation only
   statusEnteredAt?: timestamp,         // 16 Nov 2026 (RC6wVNJJcPjNTR5hov9W) — when the card entered its current column; stamped by onBacklogItemStatusEntered on every status change by any writer (backfill: scripts/backfill-status-entered.js). See "Card state line"
+  stages?: [{ stage: string, at: ISO string, model?: string, estimated?: true }], // 27 Dec 2026 (ZLGjnoYj8TVAQkIzn6Qz) — when the ticket entered each stage, oldest first, at most 60; `model` is the one a build was started on, `estimated` an entry read from an older ticket's history. Written by onBacklogItemStage only. See "Ticket flow"
+  stepResults?: { attemptId: string, steps: [{ step: number, result: "passed" | "failed" | "not-run", evidence?: string, reason?: string }] } | null, // 28 Dec 2026 (AgNn0g84LnDjT35oudKF) — what the build found when it ran each numbered Test step, handed over with the patch and kept after it lands; `attemptId` is the build attempt it belongs to. See "Test steps a build proves". Pipeline only
   buildAfterTrain?: boolean,           // 26 Oct 2026 — a build that came due while this project's release was closing (trainLocked); the automation starts it on the first run after the train merges and clears it (sweepDeferredBuilds). Set by the automation or by the board's Answer
+  pipelineFiled?: { step: "docs-drift", projectId: string, itemIds: string[], at: timestamp }, // 30 Dec 2026 (wSpsblVYLWNhu3sriEiS) — the Deploy session of projectId filed this ticket for itself, because itemIds changed what a document says; with buildAfterTrain it starts by itself after that release. Carried to its slices and parts. Pipeline only. See "Tickets the pipeline files start by themselves"
   //   15 Nov 2026 (wPoSOXfp8Em06Vzp3Cz7): also set with patchReady when a BUILT patch became ready on a closing train — the patch is held on the card ("Built — joins the next release") and processApplyPatch lands it after the merge.
   sharedWith?: [{projectId, projectName, paths, conflictPaths, conflict}], // 15 Nov 2026 — files this landed ticket shares with another project's live train; conflict when the two tips do not merge cleanly (git merge-tree). Automation-only.
-  foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns (projects.ownedPaths). A warning, never a refusal. Automation-only.
+  foreignPaths?: [{projectId, projectName, paths}], // 15 Nov 2026 — files it changed that another project owns; since 26 Dec 2026 tests only, anything else is stopped before it lands (see "Code ownership"). Automation-only.
+  landedPaths?: string[],              // 26 Dec 2026 (2WFBsUXFivYcDuOvTRXA) — every path this ticket's landed commits changed; the release records it. Automation-only.
+  ownershipCheck?: { key, state: "predicted" | "not-predicted" | "built", paths: string[], split: [{projectId, projectName, itemId, title, paths}], refused?, at }, // the intake check: the paths this ticket is likely to touch and the parts filed on their owners. `key` is the text it was made on. Server-written.
+  splitFrom?: { itemId, title, projectId, projectName, at: "intake" | "build" }, // the ticket this one is a part of (createdVia "ownership-split"). Server-written.
+  requiredByItemIds?: string[],        // the tickets waiting for this part; display only, the wait is their dependsOnItemIds. Server-written.
+  ownershipStray?: { round, at, parts: [{itemId, projectId, projectName, paths}] }, // the last build the backstop stopped. Automation-only.
   rebuildAfterRevert?: boolean,        // sent back to be put right: the advisor is asked first (see "The advisor takes every send-back first"), and without a quicker route a rebuild is queued once this card's commits are off the train: automatic send-backs, the board's Failed testing (not "Blocking a release, not a rebuild") and the MCP fail_testing tool
-  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, firedVia?: string, model?: "standard" | "advanced" | "fable", account?: string, httpStatus?: number | null, detail?: string | null, deferred?: boolean }, // `httpStatus` and `detail` are what the fire call answered (24 Dec 2026), never a token or the fire address (safeFireText); `deferred` is a fire not attempted because an earlier one of the click got a 429. 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
+  lastFire?: { status: "started" | "retrying" | "failed", at: timestamp, requestedAt, sessionId?, sessionUrl?, error?, attempts: number, deferrals: number, nextAttemptAt?: timestamp | null, stepResults?: boolean /* this start asked for a result per Test step */, firedVia?: string, model?: "standard" | "advanced" | "fable", account?: string, httpStatus?: number | null, detail?: string | null, deferred?: boolean }, // `httpStatus` and `detail` are what the fire call answered (24 Dec 2026), never a token or the fire address (safeFireText); `deferred` is a fire not attempted because an earlier one of the click got a 429. 19 Oct 2026 — outcome of the latest Routine fire for this card, written by notifyOnProjectReadyForReview. `model` (18 Nov 2026) is the model requirement the session was fired with; `firedVia` is "advanced" when it went to the Advanced (Opus) Routine. Automation/function only
   buildAttemptId?: string,      // 14 Nov 2026 — the id of the build attempt this card is waiting on: notifyOnProjectReadyForReview writes a fresh one (16 hex chars, also on lastFire.buildAttemptId) each time a fire starts a session, and the fire text carries it. A failed fire leaves the earlier one current. Automation/function only — see "Heartbeats and build attempts"
   patchAttemptId?: string | null, // 14 Nov 2026 — the attempt id a build session hands its patch back under (same PATCH as patchFiles). processApplyPatch refuses the patch when it differs from buildAttemptId, and clears it when a patch lands. Automation only
   kanbanBlocks?: string[],      // 13 Dec 2026 (yrjTyVBTfy09asCsoxqN) — Staff Kanban tickets (PH-n) that are blocked by this one ("is blocked by" links); server-written by functions/kanban-deps.js. Each is locked until this ticket is Merged to Main (Live). See kanban-staff-board/REQUIREMENTS.md → KB-TASK-5b
   dependsOnItemIds?: string[],  // 14 Nov 2026 (build order) — the tickets (any project, at most 20) this one builds after; a PH key names a Staff Kanban ticket, which holds the build until it is Completed (13 Dec 2026). Filled from the Dependencies section at intake, by a build session that finds a real code dependency, by Edit item → Builds after, or over MCP. Browsers may write it (a list of at most 20 strings) — see "Build order"
   dependsOnSource?: "intake" | "build" | "manual" | null, // 14 Nov 2026 — who set dependsOnItemIds. Intake replaces only its own list; a "build" or "manual" list is only ever added to. Written by the intake trigger and MCP, never a browser (a pipeline field in firestore.rules)
   targetQuestionIds?: string[], // 23 Dec 2026 (VKGPBGfTuJgegLosCpiE): the Search & AI visibility questions this website change targets (visibilityQuestions ids, at most 60; firestore.rules too). Set in Edit item → Target questions, over MCP, and by the automation on the weekly fixes ticket. See "The weekly fixes ticket"
-  queuedAfter?: { itemId: string, title: string, at: timestamp } | null, // 14 Nov 2026 — a Ready for Dev click queued this ticket behind a same-area lane-mate; the automation starts it when that one lands or fails (sweepBuildQueue) and the card shows "Queued: builds after <title>". Function/automation only
+  queuedAfter?: { itemId: string, title: string, at: timestamp, crossProject?: true, requested?: true, projectId?: string, projectName?: string, paths?: string[] } | null, // 14 Nov 2026 — a Ready for Dev click queued this ticket behind a same-area lane-mate; the automation starts it when that one lands or fails (sweepBuildQueue) and the card shows "Queued: builds after <title>". Since 26 Dec 2026 also set at intake: `crossProject` marks a queue behind another project's ticket (`projectId`, `projectName`) for the same `paths` (at most 10), and `requested` that a Ready for Dev click asked for the build, with `at` then the click; without it the mark only shows the order and no build follows. A mark a click writes carries every field, null where it has none (`wholeMark`); a reader treats null as absent. See "Code ownership". Function/automation only
   buildSession?: { status?: "done" | "error", finishedAt?, reportedAt?: timestamp, errorMessage?, heartbeatAt?: timestamp, phase?: "reading" | "building" | "testing" | "packaging", attemptId?: string }, // the session's own report. heartbeatAt/phase/attemptId (14 Nov 2026) are its heartbeat: written when it starts, at each phase change and at least every 10 minutes; a heartbeat counts only when attemptId equals the card's buildAttemptId. Automation/Routine identity only (a pipeline field in firestore.rules)
   previewStateAt?: string,      // ISO — when previewState last changed ("rebuilding" is aged from here)
   previewBuildWorkflow?: string | null, // e.g. "dsp-prototype.yml" — the workflow that rebuilds the bundle
@@ -329,6 +351,7 @@ copy `public/js/release-groups.js`).
   modelFallback?: { from: "standard" | "advanced", to: "standard" | "advanced", at: timestamp, reason: string, tried: string[] }, // 21 Dec 2026 — the next best model this build was re-routed to when a session did not start or went quiet; `tried` = the models tried this round ([] once both were, when `to` is the ticket's own pick again). Built by silenceReroute (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests). In force for 6 hours from `at`, then ignored, not cleared; never set for Fable work
   usageLimit?: { since: timestamp, models: string[], accounts: { [model]: string }, resetsAt: timestamp | null, text: string } | null, // 22 Dec 2026 (Faw9GxbibepaXQxZoidk) — a Claude usage limit has stopped this ticket: the big tag, not a flag. See "Claude usage limits". Pipeline only
   usageRestartAt?: timestamp,          // 22 Dec 2026 — when sweepUsageLimits last asked for it again after a limit (three such tickets build at once). Pipeline only
+  startHold?: { routine: string, since: timestamp, cause: string } | null, // 27 Dec 2026 (jUQnp7cYd87YmNPZBYnM) — its Routine does not start sessions, so it waits for the one ticket tried every 10 minutes; `routine` is the record's id in systemStatus/routineStarts, `cause` the words its Held time shows. See "Sessions that cannot start". Pipeline only
   usageReportSeenAt?: timestamp, startRetryAt?: timestamp | null, noStartRounds?: number, oldFlagClearedAt?: timestamp, // 22 Dec 2026 — a session's limit report already read; when a build that would not start is tried next, and how many rounds it has had; the once-only clearing of an old self-heal / never-ran / send-back flag
   startNotice?: { kind: "fable-wait" | "no-model" | "weekly-missed", text: string, at: timestamp }, // 21 Dec 2026 — the one plain-language notice per waiting spell: no Fable run yet, no model has started, or the last weekly visibility check was missed (functions/weekly-visibility.js). Built by silenceReroute / fableWaitPlan (functions/build-preflight.js), written by run-backlog-automation.js (sweepSilentBuildSessions, sweepRebuildRequests, sweepModelWaits). Not cleared: shown on the card until a later buildSession.heartbeatAt or reportedAt; in Needs attention only once it is a day old (a missed weekly check at once)
   modelEscalatedAt?: timestamp, // when two counted send-backs or two refused patches raised a Standard ticket to Advanced (once). Pipeline field
@@ -337,16 +360,20 @@ copy `public/js/release-groups.js`).
   ownerEmail?: string | null,   // xFzQgynkoMdV33iWJFZq — an agent ticket's owner (lowercased email): it fires only on that member's personal Routine, and only they can start it. Set by the server only (MCP ownedByMe; Send to Agent). Pipeline field — no browser writes it. See "Agent tickets fire under their owner's own Claude account"
   scheduledBuildAt?: timestamp | null, // k7mrKaRaW5T22u1jhZoG — Scheduled build: the build starts by itself at or shortly after this instant (Sydney time everywhere). Set in Edit item → "Start the build at (Sydney time)" or MCP create/update_backlog_item; cleared by the automation when it starts it. See "Scheduled builds in Sydney time"
   scheduledBuildBy?: string | null,    // k7mrKaRaW5T22u1jhZoG — who set scheduledBuildAt (lowercased). A browser may write only its own address (firestore.rules scheduleByOk); an agent ticket's schedule starts only when this is its owner
+  autoBuild?: boolean | null,   // FpAd4zxDPrnhHclHrkre — "Auto-build when the time comes": false, and at scheduledBuildAt the ticket goes back to Backlog for Ready for Dev instead of starting. Absent or null is on. Belongs to the schedule: cleared with it. Changed by whoever may change the schedule (scheduleByOk)
+  autoBuildFromTask?: boolean,  // FpAd4zxDPrnhHclHrkre — the setting a recurring task gave its run's ticket; while autoBuild still equals it, a change on the task reaches the ticket. Pipeline field (automation only)
   schedulePaused?: boolean,     // 36KDXzYu1f8PehhD51rM — the schedule is paused: scheduledBuildAt is kept and nothing starts. Setting a new time clears it
-  scheduledRun?: { state: "started" | "missed", at: timestamp, by: string | null, settledAt: timestamp, reason: string | null } | null, // 36KDXzYu1f8PehhD51rM — what became of a one-off schedule (`at` = the time it was set for). Written by sweepScheduledBuilds; a browser may only clear it (null). Behind the card's clock icon and a failed row in the Scheduled panel
+  scheduledRun?: { state: "started" | "missed" | "ready" /* due with auto-build off: waiting for Ready for Dev */, at: timestamp, by: string | null, settledAt: timestamp, reason: string | null } | null, // 36KDXzYu1f8PehhD51rM — what became of a one-off schedule (`at` = the time it was set for). Written by sweepScheduledBuilds; a browser may only clear it (null) or, on a ticket that waits, turn "ready" into "started" (an Answer while the release is closing). Behind the card's clock icon and a failed row in the Scheduled panel
   scheduleSeriesId?: string,    // 36KDXzYu1f8PehhD51rM — the recurring task (scheduleSeries/{id}) this ticket is a run of. Pipeline field (automation only)
   weeklyCheck?: {               // mtJeb2vTSrLvt3oFeniY — marks a weekly visibility run. Pipeline field (automation and the run's session only). See "The weekly visibility check". kind "blog" (lwxXgb1dPU9d3v2Yifrj) marks a weekly blog run, with its own states and fields: see "The weekly blog post"
     kind: "visibility", catchUp: boolean, extra?: true /* a "Run now" run */, at: timestamp,   // the planned start
+    daily?: boolean, deadlineAt?: timestamp | null,   // JxluuzDsK8nwNt897Cnh — a daily run, and when its night is over (6:00 am Sydney time): never started after it
     dueAt?: timestamp,      // the start time the ticket had when the scheduler took it (a person may have moved it); the 24 hours count from it
     startedAt?: timestamp,  // its first session's start, never changed by a restart; its Sydney day is the run's date
     state: "open" | "completed" | "missed" | "cancelled", settledAt?: timestamp, missedReason?: string | null,
     unchecked?: [{ questionId: string, surface: string, reason: string }],   // the session's report
-    runDate?: string | null, result?: { surfaces: [{ surface: string, checked: number, of: number }], missedCount: number }
+    runDate?: string | null, result?: { surfaces: [{ surface: string, checked: number, of: number }], engines: [same], missedCount: number },
+    needsLook?: [{ surface: string, reason: string }]   // every surface the run should have read that has no rows at all
   },
   contractReview?: {            // ZmEWDC40NYOiojehfPjk — set when a ticket this one builds after (dependsOnItemIds) changed an interface contract on landing; cleared (null) when this ticket's own patch lands. Pipeline field (automation only). See "Owner scoping and contract-change review"
     status: "needs-review", upstreamItemId: string, upstreamTitle: string | null,
@@ -355,7 +382,7 @@ copy `public/js/release-groups.js`).
   builtByModel?: string,        // exact model id that built it (e.g. "claude-opus-5-5"), written by the build session with patchReady. Pipeline field (automation only)
   reviewedByModel?: string,     // exact model id that reviewed it, written by the Review Batch session with its review flag. Pipeline field (automation only)
   testRound?: number, // Testing rounds (hm84opFjizq3vekk0fC1): 1 on first arrival in Ready for Testing, +1 on each later arrival after a counted send-back. Pipeline field — automation only. See "Testing rounds"
-  sendBacks?: [{ at: ISO string, by: "person" | "tests" | "review" | "automation", who: string, category: string, line: string, counted: boolean, cause?: "code-wrong" | "docs-wrong" | "packaging-wrong" | "ticket-conflict" | "unrelated-test" | null, action?: "rebuilt" | "patched" | "resubmitted" | "carried-on", endedAt?: ISO string, minutes?: number, route?: "docs-fix" | "repackage" | "rerun-test" | "reapply" | "rebuild" | "fallback", triageMinutes?: number }], // newest last, last 30 kept; cause to triageMinutes are the rework log (see "Send-back causes and the rework log"); written by the automation (processRevertFromTrain, ejectRedCulprits) and the MCP server (fail_testing) only
+  sendBacks?: [{ at: ISO string, by: "person" | "tests" | "review" | "automation", who: string, category: string, line: string, counted: boolean, cause?: "code-wrong" | "docs-wrong" | "packaging-wrong" | "ticket-unclear" | "ticket-conflict" | "unrelated-test" | "pipeline-fault" /* always set since 27 Dec 2026 */, action?: "rebuilt" | "patched" | "resubmitted" | "carried-on", endedAt?: ISO string, minutes?: number, route?: "docs-fix" | "repackage" | "rerun-test" | "reapply" | "rebuild" | "fallback", triageMinutes?: number }], // newest last, last 30 kept; cause to triageMinutes are the rework log (see "Send-back causes and the rework log"); written by the automation (processRevertFromTrain, ejectRedCulprits) and the MCP server (fail_testing) only
   sendBackCount?: number, // every send-back ever, not capped
   countedSendBacks?: number, // the send-backs that count (counted: true); from the 2nd the advisor owns the ticket
   buildCount?: number, // every build: each landing, and each build refused before it landed. Pipeline field
@@ -481,11 +508,15 @@ Offers`, `Product Assets`, `HQ Admin`, `Retail Admin`, `PH Website`,
 `Backend / Infrastructure`, `Uncategorised`.
 
 `systemStatus/routineStarts` `{routines: {<id>: {kind: "build" | "deploy", account, label,
-openedAt, since, lastTryAt, tries, cause, action, fails: [{itemId, projectId, model, n,
+openedAt, since, lastTryAt, probeAt, tries, cause, action, fails: [{itemId, projectId, model, n,
 firstAt, lastAt, status, message}], starts: {<model>: timestamp}}}}` — which Routines are
 not starting sessions (24 Dec 2026). Written only by `sweepRoutineStarts`
 (`run-backlog-automation.js`), read by the board and `get_pipeline_health`. See "Sessions
-that cannot start".
+that cannot start". `probeAt`: when the last one-ticket try was asked for.
+
+`systemStatus/routineStartMessages` `{sent: {<id>: ms}}` — the spell (its record's
+`openedAt`) each Routine's one message was last sent for (27 Dec 2026). Written only by
+`onRoutineNotStarting` (`functions/index.js`).
 
 `systemStatus/docsSync` — state of the board docs sweep that syncs every
 project's repo documents whenever `main` moves (members can read it; only
@@ -811,16 +842,64 @@ busy. Now:
   whose run was cancelled or never started read "not-run" for good, held
   the culprit scan and waited for someone to approve it "with tests
   acknowledged". `retestUnrunWorkflows` (from `recordCardTrainTests`)
-  starts each such workflow once more on the card's own commit through a
+  starts each such workflow again on the card's own commit (or, once a revert
+  has made that one stale, on the newest commit that can speak for it) through a
   throwaway `train-retest/<sha>` branch, notes the card, and deletes the
-  branch once the run has a result (`trainTestReruns` keys
-  `<workflow>@<sha>:retest` → `:retested`).
+  branch once the run has a result. Since 30 Dec 2026 a restart that is
+  cancelled too is tried at most twice more (`RETEST_MAX` 3 in all, at least
+  10 minutes apart), never while another run of that workflow is going or
+  queued on the commit; the card reads "Tests starting" meanwhile. After the
+  last one the card gets one note saying what to do, once. Keys on
+  `trainTestReruns`, one per workflow and commit, replaced in place:
+  `<workflow>@<sha>:retest:<n>:<ms>`, then `:retested` or `:retest-spent`.
+  When a person's re-run brings a result after that, the branch is deleted then
+  too (`:retest-spent:done`); it stays until then, because the note asks them
+  to re-run a run that may be on it.
+- **One run speaks for a commit, and every reader uses it (30 Dec 2026).** On
+  29 Dec a console run timed out, its restart and its re-run cancelled each
+  other, and the re-run's pass was hidden by the newer, cancelled run: a tested
+  ticket read "Tests not run". `decidingRun(runs)` now picks the run, among a
+  workflow's runs on the same commit: the newest result if it is a pass; else a
+  run still going (or queued); else the failure; else the newest cancelled run.
+  So a pass beats a cancelled run whichever was created first, a newer failure
+  is not hidden by an older pass, a cancelled run never hides a failure, and a
+  pass on another commit does not count. "Newest" is when the attempt started,
+  so a failure followed by a later pass on the same commit reads passed.
+  GitHub lists only a run's latest attempt, so `withEarlierAttempts` reads the
+  attempt before a re-run that is going or was cancelled, unless a pass started
+  after that re-run did. When the attempt before it failed, and failed after the
+  newest pass, the card reads "running" while the re-run is going and "failed"
+  when it was cancelled, never "passed". A run going for the first time does not
+  hide a pass. An attempt (or the commit's own runs) that can't be read beside a
+  pass counts as still running until the next sweep. A card that already read
+  "passed" is read again each sweep and reopened when its own evidence is now a
+  failure (or that failure's re-run), also on a revert after its commit, unless a
+  run further up the train than the failure passed, on a commit no revert has made
+  stale (`passReopened`: the culprit scan's "fixed further up the train"). A run
+  that is going, cancelled or missing never reopens it. A failure whose
+  re-run was cancelled is re-run again in place, whichever attempt failed and also
+  when the ticket was kept for an unrelated test, up to three re-runs of that run
+  (attempts 2 to 4), then it stands as failed. If no finished re-run confirmed it,
+  or the ticket was kept for an unrelated test, the ticket is then not sent back:
+  the train stays red and the card gets one note saying what to do (`rerunsSpent`,
+  key `<workflow>@<sha>:rerun-spent:<run id>`). The same note is given when GitHub
+  refuses such a re-run, which each sweep then tries again. A failure a finished
+  re-run confirmed is sent back as before. The Staff Kanban loop raises a fix
+  ticket only for a confirmed failure, kept or not (`healVerdict`). The card's
+  chip and `approve_for_deployment` (both read `trainTest`), `trainTestsRed`,
+  the deploy gate, the Staff Kanban loop (`readHeadRun`: the branch's runs plus,
+  always, those on the commit itself, so a pass or a failure on `train-retest/*`
+  counts) and the culprit
+  scan all go through it. On a train PR, a cancelled check is ignored once
+  another run of the same check passed or is going (`trainChecksState`).
+  Runs of the console tests started on one commit queue instead of cancelling
+  each other (`cancel-in-progress` is off for `workflow_dispatch`).
 - **The deploy gate counts a pass on the head even while a duplicate runs**:
   Deploy to Main dispatches the train tests on the version-bump commit while
   the PR runs the same workflows on it; the gate read only the newest run, so
   a deploy held on a duplicate after the PR's run had passed (PR #474).
-  `gateRunFor` takes the newest completed run on the head commit when the
-  newest run is still going and that one passed.
+  `gateRunFor` takes `decidingRun` of the runs on the head commit, so a pass
+  there counts while a duplicate is still going.
 - **When a build can't be started at all, the card asks for an answer**: a
   rebuild that never started after its retries (`sweepRebuildRequests`), or
   two build sessions that never reported back (`sweepSilentBuildSessions`),
@@ -891,9 +970,10 @@ card's failure badge. `get_backlog_item` returns the summary too.
 After a successful revert the automation starts the train tests on the new
 head (`afterRevertDispatches`). A card's test verdict, for the auto-eject
 (`ejectRedCulprits`) and the card's chip (`recordCardTrainTests`), comes from
-`cardEvidenceRun`: the newest real run on the newest non-stale commit among
-the card's own commit and the reverts / generated-only commits directly after
-it. A run is stale when a commit at or before it was reverted by a later
+`cardEvidenceRun`: the deciding run (`decidingRun`, above) on the newest
+non-stale commit that has a result or a run going, among the card's own commit
+and the reverts / generated-only commits directly after it. A commit whose runs
+were all cancelled is passed over, unless none of them has anything better. A run is stale when a commit at or before it was reverted by a later
 commit, so a ticket is never blamed for an ejected ticket's failure.
 A card whose every candidate is stale (`onlyStaleEvidence`: `revert(S)` on
 a train B, S, L, M leaves L with only runs that held S) is covered by a later
@@ -921,6 +1001,42 @@ it (`laterPassFor`). This is the chip's side of "fixed further up the train",
 which already kept `pickRedCulprit` from blaming the card. On 26 Oct 2026
 four Retail Media cards read "failed" under a green head, and approving them
 asked for the tests to be acknowledged.
+
+### Tickets the pipeline files start by themselves (wSpsblVYLWNhu3sriEiS, 30 Dec 2026)
+
+On 29 Dec 2026 the Deploy session filed three docs drift tickets. No step starts such a
+ticket and nothing said it was waiting, so they sat in Backlog for up to 11 hours.
+
+- **The mark.** The Deploy session writes `pipelineFiled` with `buildAfterTrain` on a docs drift
+  ticket (ROUTINE_INSTRUCTIONS.md, step 3c). `sweepDeferredBuilds` asks for its build, once, on
+  the first run after the release it was filed from is no longer closing: merged, or refused or
+  failed and then unlocked. Until then it keeps its hold, however long that takes, also when
+  something could not be read. The card says "Starts by itself when the release it came from has
+  merged".
+- **Every slice and part the same.** Intake (`functions/ownership.js`) gives both fields to each
+  slice, and to a part it moves to another project, which also waits for the filing release. So
+  does a part split off a build.
+- **Another rule goes first** (`hasOwnRule` in `functions/pipeline-filed.js`): an open question
+  holds it until it is answered; a scheduled time, auto-build off or an owner (an agent ticket)
+  takes the hold off; a ticket it depends on holds it until that one has landed.
+- **No loop.** A release whose documents match files nothing. If every ticket that caused a drift
+  ticket was itself a docs drift ticket, the new one is not started; it gets one comment and,
+  after a day, is under Needs attention.
+- **One nobody marked** is found on each run (`adoptFields`) and started the same way: filed by
+  the automation account (no `createdByEmail`), type bug, titled "Docs drift: …" or saying "Docs
+  drift found by the Deploy session" or "found by the docs check of the deploy", never sent, not
+  flagged, and with no person's comment.
+- **One that needs a person's decision** is filed with a flag (`blocked`, reason `needs-decision`)
+  and without the marks. The flag is what keeps it from being found and started: the card shows
+  Answer.
+- **Started by a person meanwhile.** A held ticket (any `buildAfterTrain`) whose build session is
+  at work, or that has its place in the build queue, loses the hold, so that a running build is
+  never asked for again (`deferredBuildOutcome`). A flag cleared while the session ran and the
+  release was closing keeps the hold until that session ends.
+- After a refused deploy the ticket can build while the ticket that caused it is back in Backlog.
+  Its session checks the documents against the code as it is then.
+- Testing, approval and Deploy to Main stay with a person. Any other unsent ticket: "Needs
+  attention". Test: `test/pipeline-filed.test.js`.
 
 ### Late arrivals (wPoSOXfp8Em06Vzp3Cz7, 15 Nov 2026)
 
@@ -1012,7 +1128,8 @@ a code problem", about 5 hours). Now:
   shows the age beside the type badge ("2 h", "3 d"), in the warning colour
   past its column's threshold. The thresholds are one exported table,
   `AGE_THRESHOLDS` in `public/js/card-state.js`: Backlog blocked on a
-  person 24 h, building 2 h, Ready for Testing 24 h, Approved 12 h.
+  person 24 h, building 2 h, Ready for Testing 24 h, Approved 12 h, not sent
+  to build 24 h.
 - **One status line per card.** `cardState(item, project, now, ctx)` in
   `public/js/card-state.js` (plain ESM; `functions/card-state.js` is its
   generated CommonJS copy, `scripts/gen-card-state-cjs.sh`, and a test fails
@@ -1059,14 +1176,30 @@ a tester or approver. `needsAttention()` and `waitingOnMe()` in
 `card-state.js`; the same list is `get_pipeline_health` over MCP, which also
 returns the last 7 days' rework by cause.
 
-It also lists each focus group whose gap to its leader **widened** in the last
-search and AI visibility check against the one before, with both gaps and the questions
+It also lists a Backlog ticket **nobody has sent to build for 24 hours** (30 Dec 2026, ticket
+wSpsblVYLWNhu3sriEiS): "Not sent to build · 25 h · Next: Ready for Dev", waiting on a person;
+the card says the same. Its button sends that ticket alone, through the project's own Ready for
+Dev. It is never started by itself: a person may have parked it. Not listed: a ticket that is held
+(flagged, waiting for another ticket or a release), has a scheduled time, was asked for or built
+since it entered Backlog, or whose project is Finalised or archived. A place in the queue that
+intake gave a ticket nobody has sent does not count as held. "Waiting on me" shows it to whoever
+filed it and to admins. Rule: `unsentSince` in `card-state.js`.
+
+**A ticket it waits for that the reader does not hold is not taken as landed**: another project's
+ticket when one project is asked for, a Staff Kanban one, or one a member may not see. Whoever
+calls `cardState` or `needsAttention` passes what it knows of those as `dependencies` (`{status,
+title}`, or null for one that is gone): `get_pipeline_health`, `list_backlog_items` and the daily brief
+read them, the board takes a Staff Kanban ticket's own card, and an admin's board holds every open ticket.
+With no answer the card says "Builds after another ticket" and is not listed as not sent.
+
+It also lists each focus group whose gap to its leader **widened** in the last 7 days of
+search and AI visibility checks against the 7 days before, with both gaps and the questions
 lost (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE; `gapAttention` in `card-state.js`, from
 the series record's `gapAlerts`). Both figures are over the questions Google's AI answered
-in both checks: one not shown or not checked in either is in neither. Open goes to that
+in both weeks: one not shown or not checked in either is in neither. Open goes to that
 group's tab of Search & AI visibility. An unchanged or improved week lists nothing, so an
-entry lasts one check unless the gap widens again; it also goes when none of the group's
-AI answers showed in the next check. The gap over the last four checks is the target to
+entry goes once the two weeks are level again; it also goes when none of the group's
+AI answers showed in the next check. The gap over 28 days is the target to
 beat, and never decides this. Rules: "The weekly fixes ticket". Shown to whoever may open the
 Conversion Funnel; over MCP to an admin.
 
@@ -1119,20 +1252,248 @@ changed `MCP.md` and `version.js`; 6 of 98 main-into-train merges since
 - The two train tips are also merged with `git merge-tree`. If they
   conflict, the chip is in the warning colour and reads **"Conflicts with
   <project>'s train: <files>"**, so it is fixed before either is approved.
-- **Owned paths.** `projects/{id}.ownedPaths` lists the repo-relative
-  prefixes a project owns (default: its `repoFolder/`; editable on the Docs
-  page under the repo folder). Defaults: Backlog Tracker & FAQs
-  `backlog-tracker/`, `faq/`, `docs/`, `CLAUDE.md`, `.github/workflows/`;
-  Staff Kanban `kanban-staff-board/`, `backlog-tracker/functions/kanban`,
-  `backlog-tracker/public/js/kanban/`, `backlog-tracker/public/css/kanban.css`;
-  PH Website `ph-website/`. The longest matching prefix owns a file. A
-  landed patch that changes a file another project owns gets
+- **Files another project owns.** Who owns what is in "Code ownership"
+  below. A build that changes another project's files is stopped, except for
+  tests: a landed patch that changes another project's tests gets
   `foreignPaths`, a note and the chip **"Changes <project>'s files:
-  <paths>"**, so the tester knows that project's train will need a sync. A
-  warning, never a refusal.
+  <paths>"**.
 - Rules: `functions/deploy-queue.js` (`sharedWithEntries`,
   `foreignOwnedPaths`, `parseMergeTreeConflicts`); view:
   `public/js/train-overlap.js`.
+
+### Code ownership: one owner per path, split at intake, blocked at build (2WFBsUXFivYcDuOvTRXA, 26 Dec 2026)
+
+On 23 Dec 2026 the PH Website release and the console release would not merge
+with each other: PH Website tickets had changed files that belong to the
+console. The flag above only warned, after the build. Several projects now keep
+building at once and publishing to one repo because a file has one owner, and
+that is checked when a ticket is filed.
+
+- **One record.** `.github/CODEOWNERS` lists every path and the one project that
+  owns it. Each line carries the project in its comment:
+  `/path/ @handle # project: <board id> <name>; shared: <id>,<id>`. A path is a
+  folder, a file or a name prefix (`kanban*`); the last match wins, so general
+  lines come first. `shared` names the other projects that may change the path
+  (`all` is every project); its owner stays the owner. `# unowned` marks a path
+  nobody owns yet. `scripts/gen-code-owners.js` generates
+  `functions/code-owners.json` (what intake and the automation read),
+  `public/js/code-owners.js` (what the console shows) and `OWNERSHIP.md`, and
+  `test/ownership.test.js` fails when one differs. A project the file does not
+  name owns its `ownedPaths`, else its repo folder.
+- **On each project.** Project Settings → **Ownership** lists the project's paths
+  (AG Grid: path, access, shared with): owned, owned and shared, and other
+  owners' paths it may change, with a line naming the projects it shares with.
+  Read-only. After each merge to main `publishWhenMainMoves` also writes the list
+  to `projects/{id}.ownedPaths` (paths inside another of its own are left out, so
+  it stays under the rules' 30).
+- **In Support › Documentation.** `docArticles/ph-code-ownership` ("Code
+  ownership: which project owns which path", in Engineering Process) is
+  rewritten from the same file after each merge to main, and is read-only like
+  any page synced from GitHub. The same text is `backlog-tracker/OWNERSHIP.md`,
+  mirrored to this project's documents by `board-docs.json`.
+- **Split at intake** (`functions/ownership.js` → `runOwnershipIntake`). Run by
+  `onBacklogItemDependencies` on every way a ticket can arrive, once its
+  description is structured and before any build has started, and by
+  `create_backlog_item` so an agent sees the result at once. The paths a ticket
+  is likely to touch are read from its title and Outcome: full paths, partial
+  paths and bare file names that can only mean one file (`systemStatus/ownership.files`).
+  A bare "README.md" is the one in the ticket's own project's folder, or the only one
+  that project owns below the root; the root file when it has neither, or when the
+  text says "root", "top-level" or "repository README.md".
+  Links, and lines starting Related, Dependencies, Test steps, Spec reference or
+  Out of scope, are not read; a project's folder name alone decides nothing. Nor
+  is a path the text only names (`splitMentions`): one after "do not change",
+  "must not change" or "without changing" is ruled out, wherever else the ticket
+  names it, and so is one in "leave X as it is" or "X stays as it is" (a list of
+  paths too; "stays" only where the path starts the sentence or clause); one after
+  "align with", "see", "refer to" or "as described in" is passed over there. A
+  link is taken out without the full stop that ends its sentence, so in "See
+  <link>. Change X." the path is still read.
+  When a path belongs to another project and is not shared, that part is filed as
+  a Backlog ticket on the owner ("<title> (<project> part)", same owner, area,
+  priority and chosen model) and the original builds after it. The original keeps
+  its text, gains a line in its Dependencies section and
+  `dependsOnItemIds` (`dependsOnSource: "build"`, so a later description edit
+  cannot drop it); its card shows "After: …". The part carries `splitFrom` and
+  `requiredByItemIds`; its card shows **"Needed by: <ticket> · <project>"**. The
+  part's id is fixed by the two ids and everything is written in one
+  transaction, so the trigger, the tool and a retry file it once. A part is never
+  split again. A finalised owner takes no tickets: it is recorded in
+  `ownershipCheck.refused` and the backstop asks a person.
+- **Queued across projects.** When an earlier open Backlog ticket in another
+  project heads for one of the same files, the new one gets
+  `queuedAfter: { …, crossProject: true, projectName, paths }` ("Queued: builds
+  after <title>"). Three form a line. A split-off part also queues inside the
+  project it lands in. Before a Ready for Dev click the mark only shows the
+  order, and its hover says the ticket still has to be sent to build; when the
+  other one lands the mark moves to the next earlier open ticket for the same
+  files, or goes when there is none, and nothing starts. A click sets `requested` and
+  starts the wait a same-area ticket has (`crossProjectHold` in
+  `build-order.js`): until the other ticket lands, fails, is blocked, archived or
+  deleted, three hours at most. The three hours do not apply while the ticket ahead
+  is built and waiting to land (`patchReady`), also when it is held for its own
+  project's next release: then the wait lasts until that ticket has landed, however
+  long that takes. Letting go sooner would build without a finished change to the
+  same file, which is the clash this exists to stop.
+  **A click replaces the whole mark** (`wholeMark` in `build-order.js`: every field a
+  mark can carry, null where the new one has none). A merging write keeps the old
+  fields of a stored map, so a same-area mark written over an intake one would read
+  as "nobody clicked" and the ticket would never build. When the ticket ahead no
+  longer holds the queue at the click and the ticket's own lane is full, it waits
+  behind a lane-mate with a plain same-area mark. When that lane-mate settles,
+  `sweepBuildQueue` looks once more for an earlier open ticket in another project
+  that holds the same files and is moving again: if there is one the ticket goes
+  behind it (the three hours keep counting unless the lane-mate left Backlog), else
+  it builds. A second click before the sweep does the same. A fix for the closing
+  release skips that look. A mark nobody has clicked on counts as "not sent": Deploy
+  to Main still says "Next: send <fix> to build" (`fixUnderWay` in `card-state.js`),
+  and a Groom batch still waits for the ticket (`package-queue.js`).
+  A ticket that is both held on a dependency (a split one waiting for its part)
+  and queued keeps its place and builds only after both: the click holds it and
+  keeps the mark with `requested` (`crossProjectPlace`; a same-area mark on a
+  held ticket still goes), and when the dependency lands the block is cleared but
+  no build is asked for while the ticket ahead is open ("No longer waiting for its
+  dependency. Queued: builds after …"; `placeAfterDependency`, used by
+  `sweepDependencyWaits` and `releaseDependents`). While it is held nothing waits
+  on the queue, so only a ticket ahead that has left Backlog costs it its place;
+  the three hours start when the dependency lands.
+  When the ticket ahead leaves Backlog (lands, is archived or deleted) and an
+  earlier open ticket still heads for the same files, the mark is pointed at that
+  one instead of dropped, keeping `requested` (`nextInLine` in
+  `functions/ownership.js`, the lookup intake uses): with A, B and C in a line, C
+  waits for A when B goes. The same walk is made whenever a mark would be let
+  go (`placeInLine`): a ticket ahead that is stuck in Backlog (blocked, could not
+  start, finished without a patch) is passed over for the next earlier one that
+  still holds the queue, so C never builds past an open A, and the wait is counted
+  from when it began: three hours at most for the whole line (the wait starts
+  again only when the ticket ahead leaves Backlog). A ticket that is held on a
+  dependency as well moves behind the nearest earlier open one, stuck or not. A click that comes
+  before the sweep has moved the mark does the same (`nextInLineFrom`).
+- **The build backstop** (`strayIn` and `refile` in
+  `scripts/ownership-automation.js`, called by `processApplyPatch` on what the
+  patch really changes, with a moved file counted at its old path too). A file
+  another project owns and does not share: nothing lands. Each owner gets a ticket
+  whose change is already written, as a diff (binary files included) at
+  `backlogItems/{part}/pipeline/proposed` (`diff`, `paths`, `baseSha`), which only
+  the automation user can read and only the server writes, and the
+  original is held `waiting-on-dependency` and rebuilt by itself once the parts
+  reach Ready for Testing. Both wait in Backlog for a person to send the part to
+  build. After two such stops, or when the owner is finalised, it is
+  `needs-decision`: share the paths, or move the ticket. Never stopped: shared
+  paths, `version.js`, unowned paths, projects on the same release-group train,
+  and tests on their own (with other files of that owner beside them they go with
+  those). A change the advisor puts back unchanged is not judged again.
+  The two stops are counted per ticket. A re-filed part is a ticket of its own, so
+  its build can stray and be re-filed as well. That is no loop: every part waits in
+  Backlog until a person sends it to build.
+- **The other trains take a release when it lands** (`syncOpenTrains`, last step
+  of `finishTrain`, so a train merged by hand counts too). Every other project's
+  deploy branch has main merged in at once, and its own suites run on the new
+  head; a branch with no tickets is fast-forwarded. It is a merge, not a rebase:
+  cards name their commits, and a rewrite would lose them. A clash parks that
+  train as `conflict` with the "has drifted from main" note, naming the files,
+  while its tickets are still being built; it goes back to idle by itself once
+  either branch moves and they merge, and never starts a deploy. Left alone:
+  a train that is deploying, in the deploy queue, or being checked by its Deploy
+  session, because its deploy merges main itself, and one whose approved deploy
+  stopped on a conflict or on red checks, which tries again by itself now that
+  main has moved.
+- **It learns.** A landed ticket records what it touched (`landedPaths`). At
+  Deploy to Main, beside the version bump, `recordOnTrain` writes the release
+  into the record (`learnFromRelease` in `scripts/code-owners-lib.js`): a path
+  nobody owned goes to the project that created or changed it (a new top-level
+  folder, and a folder listed as unowned, as the whole folder), a path a second
+  project touched becomes shared with it and
+  keeps its owner, a line for a file that is gone goes, and a path no line covers
+  is listed as unowned. It ships in the same release. The automation starts no
+  suite for it, but GitHub does: the commit includes
+  `backlog-tracker/public/js/code-owners.js`, which is under the
+  `backlog-tracker/public/**` that `firestore-rules-test.yml` runs on, so the
+  release PR of a project that otherwise changes nothing in the console also runs
+  the console suite (15 to 20 minutes) and its deploy waits for it. Leaving that
+  file out, as `version.js` is, needs a workflow change, which a person has to
+  merge. Two trains that both added lines never conflict:
+  `resolveRecordConflict` merges the file line by line and regenerates the rest.
+- **Unowned paths** are counted on the Ownership tab, listed at the end of the
+  Documentation page, logged by the automation and kept on
+  `systemStatus/ownership` (`unowned`, `unownedCount`, `files`, `head`), until none
+  remain.
+- **Limits.** Prediction reads words, so a ticket that names no file is not split
+  (`ownershipCheck.state: "not-predicted"`) and the backstop decides. A part that
+  has reached Ready for Testing is on its own project's train, not on the
+  original's, until it ships. The original's fire text says so: such a dependency
+  is listed under "Landed on another project's release, so not in your base"
+  (`builtOnBlock`), not under "Already landed and in your base".
+- **Who may write it.** `ownershipCheck`, `splitFrom`, `requiredByItemIds`,
+  `ownershipStray` and `landedPaths` are pipeline fields in `firestore.rules`: the
+  server and the automation write them, a browser never.
+- Tests: `test/ownership.test.js`, `test/ownership-automation.test.js`,
+  `test/ownership-view.test.mjs`, five cases in `test/build-order.test.js`, two
+  in `test/ui/console-click.test.mjs`, one each in `test/card-state.test.mjs` and
+  `test/package-queue.test.js`, and the rules in
+  `test/firestore-rules.test.js`. Behaviour is tested on
+  `test/code-owners-fixture.js`; of the real `.github/CODEOWNERS`, which every
+  release may rewrite after its tests ran, only that it can be read and that the
+  generated copies match.
+
+### Slices: a complex ticket is cut up at intake and builds in parallel (Xu0eXkY1Sp4JhyoUiIsl, 28 Dec 2026)
+
+In the week to 27 Dec 2026 a complex ticket took a median of 2 h 20 min from Ready for Dev
+to Ready for Testing against 41 min for a standard one, most of it one long build. So a
+complex ticket is cut into slices that build at the same time. The target: under 1 hour.
+
+- **One place splits a ticket.** `planSlices` in `functions/ownership.js`, called by
+  `planIntake` in the same check, transaction and id scheme as the split by owner ("Code
+  ownership"). A ticket that crosses owners is split by owner only, and a part or a slice is
+  never split again. How the text is read is in `functions/ticket-slices.js`: no model call,
+  so the same text is always cut the same way.
+- **Which tickets.** The classifier marks it Advanced ("Chosen per ticket automatically"), its
+  Outcome has two or more numbered build items, and nobody has sent it to build. Not one that
+  is flagged, a run of a recurring task, or a fix for the closing release. It happens by itself when the ticket is filed,
+  or when its Outcome is edited before it is sent.
+- **How it is cut.** Items that change the same file, or name the same function, are one slice.
+  A test or a document goes with the change it is about; an item that names no file goes with
+  the item it refers to, else the one before it. An item that says it needs another ("needs
+  item 2", "after item 1"), or only points at a file another item changes, makes its slice
+  build after that one (`dependsOnItemIds`, "Build order"). At most 6 slices.
+- **What a slice says.** Its own items, and every line of the Outcome that is about the whole
+  ticket. Each test step goes to the slice it checks: by the item, file or function it names,
+  else by its words. A step that belongs to no one slice stays on the first as "Checks of the
+  whole request", unnumbered, so its build does not have to prove it. A slice left without a
+  step gets the usual "to be completed" line; none is made up. Dependencies say which slices
+  it builds after and which files the others change. Same owner, area, priority, epic, chosen
+  model and start time.
+- **Nothing is lost.** The original ticket is the first slice: it keeps its id, title,
+  comments, attachments and links. Its text as it was filed is in its agent context
+  (`contextHistory/original-request`). A ticket that waits for it waits for every slice
+  (`withSlices` in `build-order.js`).
+- **Kept whole, and why.** When every item changes one file or function, the items do not name
+  their files, they need each other, or each needs the one before it (nothing would build at
+  the same time), the ticket is left as it is, with a comment: "Kept as one ticket: every item
+  changes …" (`ownershipCheck.whole`). Name the files in the items and save, and it is looked
+  at again.
+- **Slices of a ticket the pipeline filed start by themselves**: "Tickets the pipeline files start
+  by themselves".
+- **Sending one sends the group** (`withUnsentSlices`): a click, `send_to_build` or a scheduled
+  start on any slice takes the others nobody has sent yet with it. A rebuild takes none. Every
+  slice keeps the ticket's start time and its auto-build setting. A scheduled start never takes a
+  slice that waits for a person (auto-build off, also once its time has come); a person's Ready
+  for Dev takes them all. Slices
+  of one group share no lane for the lines they all repeat (`sliceGroup.laneKeys`), so those
+  that need nothing all start at once.
+- **On the board** (`public/js/slice-view.js`). A bracket around the group's cards in each column
+  that holds one, "3 slices · <title>", with its one time; the hover lists every slice and its
+  column. In a narrow column the time goes under the title, so the head stays inside its
+  column in any system font. Each card has a "Slice 2 of 3" chip. Once a pull request is open the bracket says what
+  ships together, as for any ticket.
+- **Measured as one ticket**: see "Ticket flow".
+- **Field.** `backlogItems.sliceGroup` `{id, title, slice, of, itemIds, paths, laneKeys}` (`id`: the
+  first slice). A pipeline field: a browser never writes it.
+- Assumed: the split is made at once, not offered for someone to accept, since a wait for an
+  answer costs the time it saves. The other option: a button on the card.
+- Tests: `test/ownership.test.js`, `test/build-order.test.js`, `test/notify-fanout.test.js`,
+  `test/flow-metrics.test.mjs`, `test/slice-view.test.mjs`, `test/firestore-rules.test.js` and
+  two console-click scenarios ("Slices of a complex ticket …", "Flow: slices …").
 
 ### Build order (14 Nov 2026, ticket ZE8h8cfaezOb0eTsRjSH)
 
@@ -1211,6 +1572,8 @@ and `test/build-order.test.js`):
   waiting (16 Nov 2026: it was let go and queued again every run, 139 notes
   in three hours and no build). The queue writes one note per card, replaced
   each time.
+  A ticket queued behind another project's ticket at intake is under "Code
+  ownership".
   Lanes are decided without a model call. `FANOUT_CONCURRENCY` (4) still
   caps how many fire at once.
 - **Deadlock check.** `sweepDependencyWaits` rewrites a waiter's flag when a
@@ -1274,7 +1637,12 @@ re-run of everything. The rules now:
 - **Each test file runs in exactly one job of one workflow per train.** The
   console workflow runs as five parallel jobs, each with a time limit:
   `rules` (emulator), `offline` (unit, MCP, train, docs), `ui-console`,
-  `ui-touch`, `ui-kanban`. `ui-touch` runs as three parts and `ui-kanban`
+  `ui-touch`, `ui-kanban`. `ui-console` runs as three parts too (30 Dec 2026:
+  in one job it took 20 to 24 minutes and its 25-minute limit cancelled whole
+  runs; a part should end in 12 minutes or less, and when one does not, add a
+  part rather than raise the limit). Its parts share out
+  `console-click.test.mjs` by scenario and width and the other files whole
+  (`CASE_SHARDED` in `test/ui/shard.mjs`). `ui-touch` runs as three parts and `ui-kanban`
   as four, side by side (16 Nov 2026: the run took 28 minutes because
   `ui-kanban` did, and one deploy waited for it up to four times). A part is
   every n-th file (`UI_SHARD=i/n`, `test/ui/run-ui.mjs`) or every n-th
@@ -1447,7 +1815,8 @@ and "A second build session" notes on 14. The rules, all in
   (`functions/build-preflight.js`) and starts it again at once on the next
   best model (Advanced ↔ Standard), recording `modelFallback` and a note.
   When both have been tried it tries again at once, then after 10, 20, 40 and
-  at most 60 minutes (`startRetryAt`, `noStartRounds`), and posts one
+  at most 60 minutes (`startRetryAt`, `noStartRounds`), until its Routine is listed as
+  not starting, which holds it instead ("Sessions that cannot start"), and posts one
   `startNotice`; a Fable ticket is queued for Fable again instead. A rebuild
   request that never started is handled the same way after 10 minutes
   (`REBUILD_NEVER_STARTED_MS`, 30 until then), never with a flag. **A silent
@@ -1711,10 +2080,13 @@ the card: the category+text folded into the usual `notes` entry (so the
 human-readable history is unchanged in spirit, just tagged), and the
 structured `{category, text, action, at}` stored separately as
 `lastFailureReason` — see "Data model" → `backlogItems/{itemId}` above.
-Each category maps to a send-back cause (`CATEGORY_CAUSES` in
-`public/js/rework-log.js`), so a person answers nothing extra: all are "code
-wrong", except "Blocking a release, not a rebuild", which is "conflict with
-another ticket".
+**Nothing goes back without a cause** (27 Dec 2026, `ZLGjnoYj8TVAQkIzn6Qz`).
+Neither list starts on an answer: the person chooses the kind of miss, which
+fills in the Cause beside it (`CATEGORY_CAUSES` in `public/js/rework-log.js`: "code
+wrong", or "conflict with another ticket" for "Blocking a release, not a
+rebuild"), and may change it. "Other" fills in none, so they choose one. OK with
+a kind, a cause or Details missing keeps the dialog open and says so under the
+field. "It works, but I want something more" asks for Details only.
 Shown as a badge on the Backlog card (`last-failure-badge`) while the
 category is set and the card is in `backlog`.
 
@@ -1807,19 +2179,38 @@ the board could not say why: a review kick-back was always recorded as "Missing
 a case the ticket asked for". Every send-back now names its cause, on the same
 `sendBacks` entry as the testing rounds above.
 
-- **Five causes**, most serious first: code wrong, docs wrong, packaging wrong,
-  conflict with another ticket, unrelated test (`CAUSES` in
-  `public/js/rework-log.js`). The last two are recorded and never count towards
-  the advisor taking over or add a round.
+- **Seven causes**, most serious first: code wrong, docs wrong, packaging wrong,
+  ticket unclear or changed, conflict with another ticket, unrelated test,
+  pipeline or preview fault (`CAUSES` in `public/js/rework-log.js`). The last
+  three are recorded and never count towards the advisor taking over or add a
+  round. "Ticket unclear or changed" (feedback added after the build started, or a
+  ticket that reads two ways) and "Pipeline or preview fault" (a dead preview link, a
+  fault of the board or a deploy) were added on 27 Dec 2026, from the send-backs that
+  had none.
+- **Every send-back has one** (27 Dec 2026, `ZLGjnoYj8TVAQkIzn6Qz`). A
+  `lastFailureReason` without a cause on the list is refused whoever writes it, and so
+  is moving a ticket from Ready for Testing or Approved for Deployment to Backlog
+  without one: `firestore.rules` (`sendBackCauseOk`), the `boardApi` fallback
+  (`sendBackWithoutCause`, and `backlogMoves`, which reads where the ticket is before it
+  passes a move to Backlog on), MCP `fail_testing`, and the board's dialogs. If one still
+  gets through, `recordSendBack` fills it in from what the send-back does say
+  (`likelyCause` in `functions/test-rounds.js`), code wrong when it says nothing. Until
+  the automation has stored a first send-back it is read from its comment, which names
+  no cause; the ticket's `lastFailureReason` of the same time gives it (`causeAt`). So
+  "Not recorded" is only ever a send-back from before 23 Dec 2026.
+- **Every writer means scripts too.** The board-tickets script in Display Types' folder
+  (`npm run board:tickets`, `dsp-board.yml`) sends no cause yet, so its move of a ticket
+  on a release to Backlog (`to=backlog`) is refused by the rules, for any project, until
+  Display Types' own ticket changes it. The two ways that work: Failed testing (or Eject
+  from train) on the board, and `fail_testing` over MCP. Its other moves are unchanged.
 - **Who sets it.**
   - A review names it in `lastFailureReason.cause`, with `causes` holding one
-    per finding; the most serious wins. `firestore.rules` (`reviewCauseOk`)
-    and the `boardApi` fallback (`kickbackWithoutCause`) refuse a kick-back
-    without one, and the entry's category is the cause. A review session on
+    per finding; the most serious wins. A kick-back without one is refused, and
+    the entry's category is the cause. A review session on
     instructions from before this gets a bare permission error from the rules
     until it sends a cause.
-  - MCP `fail_testing` requires `cause` and lists the five when it is missing.
-  - A person's Failed testing or Eject from train maps from its category.
+  - MCP `fail_testing` requires `cause` and lists them when it is missing.
+  - A person's Failed testing or Eject from train: the dialog's Cause.
   - The train's tests: a ticket held because the same tests fail on main
     without it, and a red that passed when re-run, are "unrelated test". A red
     that passes without the ticket is "docs wrong" when the failing test names
@@ -1854,6 +2245,126 @@ a case the ticket asked for". Every send-back now names its cause, on the same
   code kept, decided in 3 min"; "No usable advisor decision after 10 min: taken
   off and rebuilt as usual".
 - What acts on the cause: the next section.
+
+### Ticket flow: stage timings and the 1 hour target (ZLGjnoYj8TVAQkIzn6Qz, 27 Dec 2026)
+
+Rob: a ticket, even a complex one, is built in under 1 hour, and every delay has a
+known cause. The rules are in `public/js/flow-metrics.js` (its CommonJS copy,
+`functions/flow-metrics.js`, is made by `scripts/gen-flow-metrics-cjs.sh`; a test fails
+if they drift), what is drawn in `public/js/flow-view.js`.
+
+- **Stages.** `backlogItems.stages` records when a ticket enters each one, and each says
+  who it waits on:
+
+  | Stage | Waits on |
+  |---|---|
+  | Backlog, Scheduled, Waiting for an answer, Ready for Testing, Approved for Deployment | a person |
+  | Queued, Held (another ticket, a closing release, a usage limit, sessions that do not start), Session start, Landing, Tests and review, Sent back | the automation |
+  | Building | the build itself |
+  | Deployed, Closed | nobody: finished |
+
+  The stage comes from the card's own state (`cardState`, "Card state line"), so the two
+  cannot disagree. One trigger, `onBacklogItemStage` (`stampFlowStage` in
+  `functions/index.js`), sees every writer's change and adds an entry when the stage
+  changed, at the time the ticket gives for it (the Ready for Dev click, the first
+  heartbeat, the send-back) or else now. Nobody can write the field from a browser. Past
+  60 entries the shortest stay in the middle goes.
+- **A session that never started** (27 Dec 2026). When a ticket is held because no build
+  session starts ("Sessions that cannot start"), its last entry, Session start, becomes
+  Held with the `cause`, keeping its time. It is the only entry ever rewritten. The
+  ticket's own times show the cause, the Flow page shows those hours and the cause under
+  Held, and a ticket that missed 1 hour for it reads "Held: build sessions did not start".
+- **A new ticket is exact from the start**: its first entry is Backlog, at the time it was
+  filed.
+- **Tickets from before this** are read from the times they hold: their comments,
+  send-backs, last build, approval and merge (`stagesFromHistory`). Those entries are
+  `estimated`, and a stage that left no time is not shown. The ticket's next change stores
+  them. There is no one-off backfill to run.
+- **The measures**, the usual flow metrics, median and 90th percentile:
+  - *Build time*: Ready for Dev to Ready for Testing, the last time it got there. Its
+    rework counts; the time a person had it for testing in between does not. **The target
+    is 60 minutes** (`TARGET_MINUTES`). "Ready for Dev" is when it was sent to build:
+    queued, held or started, whichever came first.
+  - *Lead time*: filed to deployed. *Cycle time*: Ready for Dev to deployed. *Queue time*:
+    queued, held and waiting for a session, before the first build.
+  - *First-pass yield* ("Right first time"): the share of tickets built that were never
+    sent back (counted send-backs only). **The target is 90%, and 80% for complex tickets.** *Rework rate*: the share of build time that was
+    rework.
+  - *Complex* is a ticket first built on Opus or Fable; one raised to Advanced after it
+    failed stays standard.
+  - *The slices of one ticket count once* ("Slices"), as a complex ticket: from the first one's
+    Ready for Dev to the last one's Ready for Testing. At any moment the group is in the stage
+    of the slice furthest from done (`mergeSlices`), and it is built only when all of them are.
+    A slice closed without shipping no longer counts.
+  - "This week" is the last 7 days, the same window as the rework by cause. A ticket
+    belongs to the week it was built in (its lead and cycle time, to the week it was
+    deployed in).
+- **On the board.** The project's ⋮ menu → **Flow** (`#flow/<projectId>`; `#flow` for every
+  project): the week against the target, standard and complex apart; hours in each stage
+  and who it waits on; the tickets over 1 hour with the part that took longest (rework is
+  named by its cause); rework by cause; six weeks side by side. What a figure means is in
+  its tooltip. Read-only. Both ticket dialogs show the ticket's own time under its
+  send-backs: one line, and on a tap every stage with its times and who it waited on.
+- **Over MCP.** `get_flow_metrics` returns the page's figures, `get_pipeline_health` five of
+  them (`flowLast7Days`), `get_backlog_item` a ticket's own (`flow`). For a session with no
+  connector, `scripts/flow-report.js` prints the same. All of them, and
+  `reworkLast7Days`, count every ticket that changed column in the time asked for and every
+  one still in the pipeline (Backlog, Ready for Testing, Approved), which can be held for
+  days without changing column.
+- **Sydney time only**, on the page and in every answer.
+- **The weekly flow review.** The automation adds the recurring task "Weekly flow review" to
+  this project's Scheduled panel, Mondays 7:00 am (`functions/flow-review.js`,
+  `sweepFlowReviewSeries`), once: removed, it stays removed. Each run reads the measures,
+  names the week's top causes of delay and files a ticket for each fix
+  (ROUTINE_INSTRUCTIONS.md → "The weekly flow review").
+- Assumed: the build time runs to the last arrival in Ready for Testing, since a ticket
+  that was sent back was not ready (the other option: the first arrival, with rework
+  reported beside it).
+- Tests: `test/flow-metrics.test.mjs`, `test/rework-log.test.mjs`,
+  `test/scheduled-tasks.test.js`, `test/firestore-rules.test.js`, `test/mcp-server.test.js`,
+  `test/rework-landing.test.js` (`boardApi`) and the console-click scenarios "Flow: …",
+  "Failed testing — …" and "Eject from train asks for a cause …".
+
+### Test steps a build proves (AgNn0g84LnDjT35oudKF, 28 Dec 2026)
+
+In the 7 days to 27 Dec 2026, 25% of the tickets built were sent back, most of them for a
+missed edge case or a test step that failed when the review ran it. So the build runs every
+numbered Test step itself, and the ticket reaches Ready for Testing only with a result for
+each. The rules are in `public/js/step-results.js` (its CommonJS copy,
+`functions/step-results.js`, is made by `scripts/gen-step-results-cjs.sh`; a test fails if
+they drift).
+
+- **What a step is.** A numbered line in the description's Test steps section. Lines indented
+  under it belong to it. When the numbers repeat or restart, steps are counted from the top.
+- **Tight steps.** Each names what to do, the expected result and the edge case it covers
+  (refused, empty, repeated, already done). A step nobody could fail ("check it works") is
+  named in the build's fire text, which asks the session to tighten it (`weakSteps`); so is a
+  ticket whose steps cover no edge case, or that has no numbered steps. This is only ever a
+  request: it holds nothing and refuses nothing. `create_backlog_item` returns such steps as
+  `intake.tightenedAtBuild`.
+- **The results.** The build sends `stepResults` in the same PATCH as its patch: per step
+  `passed` with the evidence, or `not-run` with the reason it cannot be run there. They stay
+  on the ticket after it lands.
+- **What does not land** (`stepResultsRefusal`, called by `processApplyPatch`): a patch with a
+  step that failed, has no result, has a pass without evidence, or was not run without a
+  reason (evidence and reasons need at least three words). The card names the step, and the
+  ticket is rebuilt like any other refusal (`selfHealPlan`). A failed step is recorded as
+  "code wrong", the rest as "packaging wrong"; neither counts against right first time. The
+  results have to be those of the build that made the patch. The next build is told what the
+  last one did not prove.
+- **What is not held to it**: a build whose fire did not ask (`lastFire.stepResults`: one
+  started before this shipped, a weekly run), a ticket with no numbered steps, and the advisor
+  putting the same change back.
+- **The review** gets, under each ticket, the steps the build could not run first, then those
+  it passed. When the build proved nothing it says to run every step.
+- **On the ticket**: both ticket dialogs list the steps above the comments, each with its
+  result and evidence; one with none says "No result yet". A ticket that shipped before this
+  shows no list. Over MCP, `get_backlog_item` returns `testSteps`.
+- **Target on the Flow page**: right first time 90% for all tickets and 80% for complex ones
+  (`FIRST_PASS_TARGETS` in `flow-metrics.js`).
+- Tests: `test/step-results.test.mjs`, `test/step-results-landing.test.js` (the real landing),
+  `test/notify-fanout.test.js` (the build's and the review's text), `test/note-shorts.test.js`,
+  `test/firestore-rules.test.js` and the console-click scenario "Test steps: …".
 
 ### The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn, 23 Dec 2026)
 
@@ -2360,19 +2871,22 @@ like one with no `programId` at all (falls into "Ungrouped").
   createdByEmail?: string,
   updatedByEmail?: string,
   madeLiveAt: timestamp | null,
+  goLive?: { runId, status: "writing" | "failed" | "awaiting-approval" | "approved", error, sectionId, kanbanKey, at, byEmail }, // the state of its documentation; server only
 }
 ```
 A named, ordered product release. Managed from the hamburger menu's
 **Releases** page (every release newest-first; **+ New release** takes a
-name and optional version; a draft row's **Mark live** confirms, then sets
-`status: "live"` and `madeLiveAt`; a live row has no action). The
+name and optional version; a draft row's **Go live** (admins) confirms, then the
+server sets `status: "live"` and `madeLiveAt` and starts its documentation, see
+"Release go-live and Complete project"; a live row offers it again only while one of
+its Platform projects is active). The
 **current live release** is the one with the highest `order` among those
 with `status == "live"`.
 
 - **A project may be assigned to one** — `projects/{id}.releaseId`
   (nullable), from the project's Docs page → **Release**. The assignment
-  scopes the release's Help Centre audit (see "Release audit" below): the
-  audit reads these projects' tickets, README and Requirements. It no longer
+  scopes the release's documentation and then its Help Centre audit (see
+  "Release audit" below), which is written from that documentation. It no longer
   holds or releases anything (the per-ticket FAQ proposals it used to hold
   back were removed 2 Nov 2026).
 - **An FAQ article may be bound to a range** —
@@ -2390,11 +2904,29 @@ with `status == "live"`.
   `release` argument, same default). With no releases at all, or none live
   and none asked for, nothing is filtered.
 - **Rules**: read `isBoardReader()`; create/update/delete `isEditor()`;
-  update may not change `order` and may not move a live release back to
-  draft (`releaseStatusOnlyAdvances()`).
+  a new release is a draft, and no browser or session may change `order`,
+  `status` or `goLive`: going live is the server's (`releaseGoLiveUntouched()`).
 - **Backfill**: `scripts/backfill-release-binding.js` (`--report-only` for a
   dry run) sets `introducedInReleaseId` to the current live release on every
   article that has none; never overwrites an existing binding.
+
+### `goLiveRuns/{runId}`
+```
+{
+  kind: "release" | "project", targetId: string, name: string, releaseLabel: string,
+  area: "Platform" | "Internal operations", sectionId: string,      // docCategories id
+  projectIds: string[], finishing: string[],  // what the set covers; the ones this run finishes
+  status: "requested" | "writing" | "written" | "awaiting-approval" | "approved" | "failed",
+  attempt: string,                 // a new one each start; the approval names the one on screen
+  requestedAt, requestedByEmail, heartbeatAt, writtenAt?, updatedAt, sessionUrl, errorMessage,
+  pages: [{ key, docId, title, change: "new" | "updated" | "unchanged", supersedes: string[] }],
+  gaps: string[], factCheck: { result, checkedBy, statements } | null, nameWarnings: string[],
+  kanbanKey: string | null, approvedAt, approvedByEmail,
+}
+```
+One per release (`release-<id>`) or internal project (`project-<id>`), for good. The
+server writes it; the writing session (the board automation user) may only report on a
+run that is `writing`; members read. See "Release go-live and Complete project".
 
 ### `interfaces/{interfaceId}`
 ```
@@ -3139,16 +3671,16 @@ fit within that; see `SECURITY-PERFORMANCE.md` → "A note on cost".
   - **Agent console** (the drawer's own "home" link, first item) — closes
     whichever sub-page is currently open and returns to the board.
     Replaces the "← Back to board" button every sub-page (Docs, Archive,
-    Archived projects, the two FAQ pages below) used to carry
+    Past projects, the two FAQ pages below) used to carry
     individually — the drawer itself stays reachable from any sub-page
     already (it's part of the fixed topbar, not `#projects-root`), so one
     shared way back covers all of them.
   - **FAQ Management**, then **Skills** (the organisation-wide skills
     library — see "Data model" → `skills/{skillId}` and "Functional
     requirements — team access & the MCP server" above), then
-    **Settings** — see "FAQ / Help Center" below. (Archived projects is
-    not its own drawer entry — it's a "View archived projects" link inside
-    Settings, per the FAQ admin pages' own note that the drawer lists a
+    **Settings** — see "FAQ / Help Center" below. (Past projects is
+    not its own drawer entry — it's a "Past projects" button inside
+    Settings → Projects, per the FAQ admin pages' own note that the drawer lists a
     fixed, small set of destinations.)
   All four sit flat, in that order, as plain sibling items — no section
   heading grouping Settings/FAQ Management apart from the rest, since that
@@ -3841,14 +4373,49 @@ not "Product". Ticket ufOwuueuj1f5vmeN0xi2.
   that agents vote on and prioritise, Case studies), PH in the middle,
   Sales on the right (PH website, Sales agents, Prospects & brands, Ads,
   Social posts & PR, Support email); **Feature Release** along the top
-  (prioritised requests, a release pipeline with a gate, live releases) is
-  **step 2**; the **FAQs DB** under PH (connected to PH by API, to live
-  releases, Support email and the PH website) is **step 1**; a dotted line
+  (prioritised requests, Staff Kanban, Agent Board, a release pipeline with a
+  gate, live releases, then the Go live flow) is
+  **step 2**; the **FAQs DB** under PH (connected to PH by API, to the approved
+  help articles, Support email and the PH website) is **step 1**; a dotted line
   runs from PH releases to Ads, Social posts and PR. There are no notes
   under the sketch (the September focus notes were personal and were
   removed). Internal operations
   and unassigned concepts and projects sit in a strip under the sketch.
   It is not pinned or saved (no Re-arrange, History or release filter).
+- **How PH runs today** (ticket xKJW9qXsJS66CMnw7ubg, 28 Dec 2026). The
+  Internal operations map also shows:
+  - *Build, then Go live*: Prioritised requests → Staff Kanban → Agent Board →
+    Release pipeline → Live releases → Go live → Internal documentation →
+    Approval → Help articles and FAQs → Approval → PH website. Approved help
+    articles go to the FAQs DB, new FAQs to the Answer Engine, and the internal
+    documentation to Documentation. There is no direct line from Live releases
+    to the FAQs DB. The flow itself is "Release go-live" below.
+  - *Internal projects*, in a box of their own: Complete project → Internal
+    operations documentation ("never public"), with no line to the FAQs DB, the
+    Answer Engine or the PH website.
+  - *Client upgrades*, a full-width Customer Success row: Release or security
+    fix → Client opts in → Backup → Upgrade → End-to-end tests → Upgrade
+    complete, with a dashed line from the tests back to Backup ("tests fail:
+    restore"). A concept only: nothing of it is built.
+  - *Support and knowledge*: FAQs DB, Documentation and Aidan (fed by both,
+    linked both ways with Support email). Support email stands for the Support
+    Inbox, which has no node.
+  - *Marketing and sales*: Answer Engine, Weekly content, Conversion Funnel and
+    Run Your Own RMN. *Sales process*: Self-serve free trial (step 3 to step 10,
+    "converts to paid") and License Manager after step 10.
+  - **Section nodes.** Staff Kanban, Agent Board, Go live (Releases),
+    Documentation, Aidan (Support › Aidan), Answer Engine, Conversion Funnel and
+    License Manager open their console section when clicked (`opens`, a console
+    route). A section the person's role cannot view is drawn but is no link.
+  - **Readable by default.** The map is drawn at 1.15 or larger
+    (`INTERNAL_SCALE`), so its detail text is 12px or more on a desktop and a
+    tablet, and scrolls sideways inside its own frame; the page never does.
+    "Fit the whole map", or zooming out, shows all of it at once. Explanations
+    are in each node's tooltip. The Platform map is not affected.
+  - **Nothing overlaps.** Boxes, labels, titles and lines are checked against
+    each other in `test/entity-type.test.mjs`; two lines may cross, never run
+    along each other or through a box or label. Add a node by placing it there.
+  - Tools PH no longer uses are never named on the map.
 - **Sales process** (ticket 3FXpHzR1vEqhXzyiyEis, 6 Nov 2026; replaces the
   five Sales lanes of 6nnKlR0vVtRjNBnRUQzc). One lane under the three columns
   reads as a single process, process first and documents second, in two rows
@@ -4264,11 +4831,81 @@ Three Cloud Functions, all in `backlog-tracker/functions/index.js`:
    `faqArticles`) — the other half of the same rule: when
    `pendingRevision.reviewStatus` flips to `"approved"` it promotes the
    revision immediately — approval is the only gate. `promoteFaqRevisionIfReady`
-   is a transaction that re-reads the article, writes the live fields,
-   keeps `previousRevision`, and (for a release-audit proposal) appends a
-   `went-live` line to the audit's log.
+   is a transaction that re-reads the article, writes the live fields and
+   keeps `previousRevision`. A release's proposal (`sourceReleaseId`) is not
+   promoted here: it goes live with its release (see "Release audit").
 
-### Release audit (Live on AWS Marketplace → audit → review → publish)
+### Release go-live and Complete project (28 Dec 2026)
+
+Ticket `EW55WT89EMmXn8Bzf0Az`. Rob: "archive" is the wrong word, because the project
+is being promoted, not put away.
+
+- **Names.** Releases page: **Go live**. A Platform project whose release went live is
+  **Released**, with the release number; an Internal operations project is finished
+  with **Complete project** and is **Completed**; **Archive** is only for a project that
+  is being dropped, writes no documentation, and its confirmation says so. The ⋮ menu
+  shows **Release go-live** (opens the release's confirmation) or **Complete project**
+  by the project's type, with **Archive project** last. **Past projects** lists
+  Released, Completed and Archived projects apart. Stored, all three are
+  `archived: true` and every ticket is kept as it was.
+- **Admins only.** Only an admin sees every project and every open ticket, so only an
+  admin can continue knowingly. Approving the documentation is the account owner's.
+- **The confirmation** lists the release's active Platform projects, their open agent
+  tickets (Backlog, Ready for Testing, Approved for Deployment) and open Staff Kanban
+  tasks, the Internal operations projects assigned to it (not included), the active
+  Platform projects with no release (not included), and that a live release cannot go
+  back to draft. Cancel changes nothing.
+- **Refused**: a project with no type, until one is chosen (one in the release refuses
+  the whole Go live, before anything changes); a run already being written.
+- **One set per release**, under Platform › Release n: what's new, one page per
+  capability, how the capabilities connect, API and integration, deployment and
+  upgrade, security, known limits. An internal project's pages (overview, how it works,
+  running it, integrations, security, known limits) go under Internal operations › the
+  project; no release is asked for.
+- **Released or Completed only once the pages are saved.** The server checks the set:
+  every page present, in its section and with real text; no key, password, account id,
+  email address or phone number; the gaps listed; the fact check passed. Company names
+  from Leads and Prospects are shown to the approver, not refused, because a common
+  word can be a company's name. Otherwise the project stays active, with the reason
+  and **Retry** beside its name and on the Releases page.
+- **One approval.** One Staff Kanban ticket for the account owner, due in 3 working
+  days, with a link to every page, the gaps, and a link to its approval page
+  (`#doc-approval/<runId>`), which has one **Approve** for the lot and closes the ticket. Until then the
+  pages are drafts and nobody can publish one by hand (`firestore.rules` →
+  `goLivePageOk`). Approve publishes them all in Documentation, for members only.
+- **Reopen** puts the project back on the board and touches no documentation. Finishing
+  it again updates the same pages: an approved page keeps its text until the new one
+  is approved. A Released project of the same release stays Released meanwhile.
+- **The section is the record of its release.** A later release writes its own page, and
+  approving it puts a "Changed later" link on the earlier one.
+- **Nothing goes to the Help Centre from here.** Approving a release's documentation starts
+  its help articles, the second step: see "Release audit" below.
+
+### Internal operations content is blocked from the public (28 Dec 2026)
+
+Content whose source is an Internal operations project, or a project with no type,
+never becomes a Help Centre article or draft, is never proposed by the release audit,
+never enters the Answer Engine, and never appears on personalisationhub.com, llms.txt,
+the public help search or the public MCP server. `functions/source-guard.js` is the one
+definition. A source is a project the content names, a link to an internal project,
+document or repository file, or text copied from an Internal operations page (three runs
+of ten words).
+
+- **Refused with the reason**: `create_faq_article`, `update_faq_article` and
+  `upsert_site_question` (which takes `sourceProjectId`) over MCP; an Answer Engine
+  question again at its fact check and at the owner's approval; an approved revision at
+  publishing. `firestore.rules` (`helpSourcesOk`) refuses an article or proposal
+  naming such a project from any browser or session, and the editor says why.
+- **Left out** of the live feed, public search and hourly export whatever is stored:
+  every public surface reads one of those.
+- PH Website is an internal project: its project documentation is covered, the website
+  pages it manages are not.
+- An article linked to no project is allowed, as before.
+- **The check**: once a day, and on **Check now** in FAQ Management, every published
+  article is read for the above, for the name of an internal project and for links to
+  the console (`systemStatus/helpInternalScan`). It reports and changes nothing.
+
+### Release audit (documentation approved → help articles and FAQs → one approval → website)
 
 **Why (2 Nov 2026, ticket `oGRC10ZobaV4BBkLC16X`).** Customers get a
 feature only after engineering finalises it and the release is live on AWS
@@ -4279,52 +4916,84 @@ impact review step, the `onBacklogItemPublishedLive` trigger and the
 
 **The release status.** `releases/{id}.status` is `draft` or `live`; `live`
 is shown as **Live on AWS Marketplace** (the stored key is unchanged so the
-rules, the public help centre and MCP `search_faq` keep working). An editor
-sets it from the Releases page (**Mark live on AWS Marketplace**, one-way,
-confirmed). `firestore.rules` already refuses going back.
+rules, the public help centre and MCP `search_faq` keep working). An admin
+sets it from the Releases page (**Go live**, one-way, confirmed; the server
+writes it).
 
-**The trigger.** `onReleaseMarkedLive` (`functions/index.js`) creates
-`releaseAudits/{releaseId}` — `status` `requested` → `running` (it stamps the
-session link) → `done` / `failed`, `requestedAt`, `requestedByEmail`,
-`projectIds`, `checkedArticleCount`, `checked` (every article read and its
-outcome), `summary`, and an append-only `log` — and fires the Routine with
-`=== RELEASE AUDIT REQUEST ===` (`functions/release-audit.js`). It uses
-`create()`, so a re-delivered event never starts a second audit.
+**Rebuilt 28 Dec 2026, ticket `utUAn04ZSJHo6R21wLWn`** (`functions/release-help.js`). Rob:
+help only matters once the release is live and its documentation is updated, and then
+every relevant article has to be written and added to the website. It is the second step
+of Go live. Nothing is written or proposed during development: `firestore.rules`
+(`releaseProposalOk`) accepts a release's proposal from the session only while that
+release's audit is running.
 
-**The audit agent** (`ROUTINE_INSTRUCTIONS.md` → "The 'Release Audit'
-flow"). Reads what shipped — the release's Merged-to-Main tickets, its
-projects' README and Requirements, release-notes documents — and reads every
-help article. It writes only proposals, never live fields:
-- *update*: `faqArticles.pendingRevision` with `sourceReleaseId` (no
-  `sourceItemIds`);
-- *new article*: a draft article whose `pendingRevision.isNew` is true;
-- *retire*: `faqArticles.retireProposal {reason, sourceReleaseId,
-  reviewStatus}`.
+- **The trigger.** `goLiveRuns/release-<id>` becoming `approved` starts it, once per approved
+  set (`docsAttempt`), never the Go live click; the sweep picks up a missed event. A
+  newer approved set takes over. Completing an Internal operations project never starts
+  it, and only projects that are of type Platform at that moment are in scope.
+- **By hand.** An admin's button on the release's page starts it, or starts it again after a
+  failure: for a live release whose documentation is approved, or one that never had any
+  (it went live before 28 Dec 2026; the source is then its projects' Requirements, README
+  and shipped tickets). It is refused, with the reason, while the documentation is being
+  written, waits for approval or failed.
+- **The source** is the approved documentation, checked against what shipped. The session
+  follows `ROUTINE_INSTRUCTIONS.md` → "The 'Release Audit' flow" and only proposes:
+  `faqArticles.pendingRevision` with `sourceReleaseId` (`isNew` for a new article; `reused`
+  when it is a draft that was already there; `showOnWebsite` to show a hidden one) and
+  `faqArticles.retireProposal`. Questions stay in the audit record.
+- **The server checks the set** before anyone is asked to approve, and fails the audit with
+  the reasons (Retry) when: a `capability-…` page of the documentation is in no row of the
+  coverage list; a capability has neither an article nor a reason; an article is proposed
+  outside the list; one lacks a title, summary, type, any SEO or agent field, or numbered
+  steps in a how-to; one holds a key, account id, new email address or phone number, a
+  link to the console or the repository, a ticket number, or anything "Internal
+  operations content is blocked" refuses; the independent check has not passed. Whether
+  the words give away architecture or an unreleased feature is that check's to judge.
+- **Questions** go through the Answer Engine's own rules (one owner page, no equal question,
+  the fact check gate, with source kind `release`). One that breaks a rule is left out and
+  listed with why. They are saved only on approval.
+- **One approval.** One Staff Kanban ticket for the account owner, due in 3 working days,
+  links each new and changed article (`#faq-review/<id>`, old and new side by side), each
+  retired one, the questions, the capabilities not covered, and the release's page
+  (`#releases/<id>/audit`), whose one **Approve all** closes the ticket. Before it, any
+  editor may edit or reject one article there; nobody can approve or publish one by
+  itself (rules, `promoteFaqRevisionIfReady` and the editor all refuse). The approval names
+  the attempt and the version of each article that was on screen, so a set written again,
+  or an article edited since, is refused. It also decides a question the fact check held,
+  since the page shows the question, its answer and why it was held.
+- **On approval** everything is published together: new articles with
+  `introducedInReleaseId` set to this release, so the help of an earlier release does not
+  show them; changed ones with the old text kept for revert; retired ones unpublished
+  (`status: "draft"`, `retiredAt`); then the questions. A publish that stops goes on where
+  it was. The website takes it through the existing live feed and refresh ping.
+- **Nothing to change** ends the audit with no ticket.
+- **The release's page** shows the five steps: live, documentation written, documentation
+  approved, help articles written, help articles on the website. The last is confirmed by
+  the server from the Support Centre's public list
+  (`/wp-json/ph-help/v1/published`): every article is there with today's text and every
+  retired one is gone. Until then it names what is missing. The Releases list has the
+  same in its **Help articles** column (`releases/{id}.helpArticles`, server-written).
 
-**The review view.** `#releases/<id>/audit` (Releases → **Help Centre
-audit**) shows the batch grouped as Proposed updates / New articles / Articles
-to retire. Per row: **Review side by side** (the existing old-vs-new diff
-view), **Approve**, **Edit**, **Reject**; plus **Approve selected** /
-**Reject selected**. Approving an update or new article publishes it straight
-away (`promoteFaqRevisionIfReady`, previous text kept for revert); approving
-a retirement unpublishes the article (`status: "draft"`, `retiredAt`);
-rejecting discards the proposal (a new-article draft is deleted).
+**The record.** `releaseAudits/{releaseId}`: `status` `requested` → `running` → `written` →
+`awaiting-approval` → `publishing` → `published`, or `failed`; `attempt`, `docsAttempt`,
+`coverage`, `articles`, `questions`, `questionsLeftOut`, `checked`, `check`, `summary`,
+`notes`, `approvedAt`, `approvedByEmail`, `websiteAt`, `websiteWaiting`, `kanbanKey` and an
+append-only `log`. The server writes it; the session reports on its own running attempt
+(`reportedAttempt`), and a member only adds log lines.
 
-**The audit log.** `releaseAudits/{id}.log` records `audit-requested`,
-`audit-started`, `audit-finished` / `audit-failed`, then per article
-`approved` / `rejected` / `edited` / `retire-approved` / `retire-rejected`
-with who and when, and `went-live` when it was published. The view shows the
-log and a "what was checked" list.
+**Endpoints** (console sign-in, never an agent): `POST /mcp/go-live/help-start` (admin) and
+`/mcp/go-live/help-approve` (the account owner).
 
-**Public Support Centre.** Approved changes publish to the Help Centre
-(`faq/`, via the hourly export) now. The Support Centre is moving to native
-WordPress pages driven through the Elementor MCP under the PH Website
-project; that hand-off follows the "Support non-GitHub projects: Elementor MCP
-deployment" ticket and is not built here — approval timing (after the release
-is live) is what keeps the content in step with the release being marketed.
+**Assumed** (28 Dec 2026, no advisor available): starting by hand is refused before the
+documentation is approved (the other option: allow it, from other sources); a retired
+article is unpublished for everyone, as before (the other option: keep it for earlier
+releases with `removedInReleaseId`); the one approval also decides a held question (the
+other option: a second decision in the Answer Engine).
 
-**Tests.** `test/release-audit.test.mjs` (classification, log shape on both
-sides, fire text, and guards that the per-ticket flow stays removed).
+**Tests.** `test/release-help.test.js` (the whole flow, with the real endpoints and Answer
+Engine), `test/release-audit.test.mjs` (the page's pure logic, and guards that the
+per-ticket flow and the click trigger stay removed), `test/firestore-rules.test.js`, and
+the "A release's help articles" scenarios in `test/ui/console-click.test.mjs`.
 
 ### WordPress publish status in FAQ Management (3 Nov 2026, ticket `LYbxv1nqC3EaJ53ryaa8`)
 
@@ -4742,8 +5411,25 @@ viewers too) must let an agent read every ticket and find why one failed:
   `["title","desc"]`); an unknown value is a tool error. With `search`, each
   item carries `matchedIn` and a `snippet` of up to 200 characters. All new
   inputs are validated in code.
-- *Read limit.* If the read reaches `MAX_READ_DOCS` (1,500) the response has
-  `truncated: true`; pass `projectId`.
+- *Read limit (30 Dec 2026, `olewoSDZ4uBYe7rJ5YfR`).* The board passed 1,500
+  tickets, most of them archived, and reads that took the first `MAX_READ_DOCS`
+  (1,500) in id order lost open tickets at random. So open and archived tickets
+  are read apart, never the whole collection with a limit:
+  - `readOpenTickets` (every status but archived) serves `list_backlog_items`,
+    `get_pipeline_health`, `get_flow_metrics` and, for who sees every ticket,
+    `list_projects`. A ticket whose status is missing counts as Backlog: two
+    count queries show whether there is one, and only then is it looked for.
+  - `list_projects`' counts are exact: the open tickets' project and status, and
+    one count query per project for its archived ones. A non-admin's are two
+    fields of the tickets they own or that are routed to them, each counted once.
+  - `list_backlog_items` reads archived tickets only when asked for, or for one
+    project. An archived search that reaches the limit has `truncated: true` and a
+    `note` naming `projectId`; its open tickets are complete. Without `projectId`,
+    `archivedHidden` is a count, left out for a `search` with `includeArchived: false`.
+  - If the open tickets ever reach the limit, the answer starts with `truncated`
+    and a note beginning `INCOMPLETE`; the Ready for Testing and Approved for
+    Deployment boards, which each read their own column, do the same.
+  - Every filter is an equality or `in`, so no composite index is needed.
 - `get_backlog_item` returns `lastFailureReason` `{category, summary, text, action, at}`
   (ISO `at`; `summary` is the one-line why, null for a person's rejection), or `null`.
 
@@ -5718,13 +6404,43 @@ under Needs attention. Rules: `functions/routine-starts.js` (pure). Applied by
   one "[pre-flight]" note per model, however many tries.
 - **Never a token or fire address** in a note, a log or a stored answer
   (`safeFireText`).
+- **One message per spell** (27 Dec 2026, jUQnp7cYd87YmNPZBYnM: in one week tickets
+  waited about 37 hours for sessions, and nobody was looking at the board). The write
+  that first lists a Routine's builds makes `onRoutineNotStarting`
+  (`functions/index.js`) post one message through the notify channel
+  (`NOTIFY_WEBHOOK_URL`): the Routine, since when, the tickets waiting, the likely
+  cause and what to change. It is claimed in `systemStatus/routineStartMessages`
+  first, so a trigger delivered twice sends one. A post that fails is tried 3 times.
+  With no channel set up nothing is sent, and Needs attention is as it was.
+- **Held, not retried one by one.** While a Routine's builds are listed and none of the
+  models a ticket may be built on starts, a ticket whose start failed is held
+  (`startHold`): its own retries stop and it reads "Held · build sessions do not
+  start". One held ticket is tried every 10 minutes (`PROBE_GAP_MS`, from the last
+  try of any kind), a different one each time and on the model tried longest ago.
+  A person's Ready for Dev click still goes through and counts as the try.
+- **Release.** The first session that starts releases the rest in the same run, in build
+  order (what a ticket depends on first, then the oldest). When only one model
+  starts, they go to that one. They are also released when the entry goes without a
+  start, so none stays held. A flag, a usage limit, a start time of its own or a
+  closing release takes over from the hold, and decides when the ticket builds.
+- **The wait is Held** in "Ticket flow", with its cause, from when the session was first
+  asked for.
+- Since a held ticket is tried every 10 minutes, "a day with no try" only ends an entry
+  that has no held ticket.
+- Assumed: the message is for builds. A Routine whose Deploy sessions do not start is
+  listed as before, with no message (the other option: one for those too). It goes to
+  the one shared notify channel and names the Routine (the other option: a channel
+  per owner). A single ticket is listed at its third failed start, about 20 to 30
+  minutes after its first; two tickets, within 15.
 - Assumed: a Deploy session that sends no heartbeat within 6 minutes counts as
   a failed start straight away, so three tries of one click are listed inside
   the hour. Handing the release over, trying again and flagging still wait the
   25 minutes.
-- Tests: `test/routine-starts.test.js`, `test/notify-fanout.test.js`,
+- Tests: `test/routine-starts.test.js`, `test/start-hold.test.js` (the real sweeps on a
+  simulated clock), `test/flow-metrics.test.mjs`, `test/notify-fanout.test.js`,
   `test/card-state.test.mjs`, `test/mcp-server.test.js`, and the "Sessions that
-  cannot start" scenario in `test/ui/console-click.test.mjs`.
+  cannot start" and "Build sessions do not start" scenarios in
+  `test/ui/console-click.test.mjs`.
 
 ### Claude usage limits (22 Dec 2026)
 
@@ -6043,7 +6759,7 @@ never the shared project token, and never on someone else's click.
     Known limit: with several sessions, whichever finishes first marks the
     record `done`.
   - **Exempt, on purpose**: **Run E2E** (`notifyOnProjectRunE2E`) and the
-    **release audit** (`onReleaseMarkedLive`) still run as one session on
+    **release audit** (`functions/release-help.js`) still run as one session on
     the clicker's binding, else the shared Routine. Neither is a session
     about a ticket: Run E2E names no ticket and runs a project's test
     suites, writing only `projects/{id}.e2eStatus`; the release audit
@@ -6131,11 +6847,68 @@ tickets; that ticket gets triggered at that moment."
   is neither started nor expired. A started or expired schedule is recorded in
   `scheduledRun`. `rebuildRequestedAt` is stamped in the write that clears the
   schedule, so a job that stops there is made good by the rebuild sweep.
+- **Only its schedule starts it.** While a ticket has a scheduled time, nothing else in the
+  automation does. When the ticket it waited for lands (`releaseToSchedule`), its lane-mate
+  lands (`sweepBuildQueue`) or the closing release merges (`deferredBuildOutcome`), only the
+  hold is taken off, so that it does not keep the build from its time. `dependsOnItemIds` stays.
+  Only a wait for another ticket is taken off there (`dependencyIdsOf`): a question stays. With
+  auto-build on, a plain flag on a ticket whose `dependsOnItemIds` have all landed is read as
+  such a wait, as on any ticket; with it off, a person's flag always stays.
+  Every step that could ask for a build asks `notForAutomation(item)` first (`schedule-time.js`):
+  a missing model or tool, a usage limit, a reply to a stopped build, a refused late patch and a
+  send-back all leave the ticket to its time. With auto-build on, a flag the automation answers by
+  itself is still taken off, or it would hold the start. A session that dies on a ticket that has
+  been given a time since is closed (`lastFire.status: "failed"`), not started again; one still
+  reporting is left to finish. A package batch leaves such a ticket out (`package-queue.js`).
+- **Auto-build when the time comes** (ticket FpAd4zxDPrnhHclHrkre, 29 Dec 2026).
+  Every scheduled ticket and recurring task has this option, on by default
+  (`autoBuild`; no stored value is on, so nothing had to be backfilled). It decides
+  the start of the build only: testing and Deploy to Main are as they were.
+  - *On*: the build starts by itself, as above.
+  - *Off*: at that time nothing starts. The automation clears the schedule, so the
+    ticket is back in the Backlog column, and leaves one comment that it is due and
+    needs Ready for Dev. It is recorded as `scheduledRun.state: "ready"`, neither
+    missed nor failed, and never turns the panel's badge amber. As nothing starts, a
+    flag, a closing release or a day's delay does not hold it. A question on the
+    ticket stays; a wait for another ticket is taken off, with anything else
+    (`waitsForPersonPatch`) that would later start the build by itself, and Ready
+    for Dev holds it again if that ticket has still not landed. From then until a
+    person starts it (`awaitsReadyForDev`) the automatic answer to a question, the
+    retry for a missing model or tool and every other automatic start leave it alone.
+    A person's Answer on the card starts it, as on any ticket. Before its time too, a
+    question on it is left for a person (`waitsForPerson`), so the only comment is the
+    one at its time. A click that was refused starts nothing, so it still waits. A
+    person's click ends the wait at once (`scheduledRun.state: "started"`), before a
+    dependency, a queue or a usage limit can hold it, so a held click still starts by
+    itself later. An automatic request never starts a ticket that still waits.
+    An Answer given while the release is closing is such a send (`heldAnswer`): it writes
+    `scheduledRun.state: "started"` with `buildAfterTrain`, on the ticket and on its slices nobody
+    has sent, and the build follows the merge. From someone who may not start the ticket (an agent
+    ticket is its owner's) the answer is saved and the ticket still waits. Before the scheduled
+    time it writes neither: the ticket stays scheduled, and the dialog says so. With no release
+    closing, an Answer before that time starts the build at once, as a person's own click may.
+    A build a person sent that is still running at that time clears the schedule with a
+    note, as above, and is retried like any build: it was started by a person.
+  - *No empty request*: a build asked for earlier in the same run is taken back
+    (`dropBuildRequest`). A request that names no tickets means the whole Backlog, so the
+    automation never writes one, and `notifyOnProjectReadyForReview` starts nothing for an
+    automatic request without names. Only a person's click can send the whole column.
+  - *Where*: a switch beside the start time in Edit item, and in the panel's Schedule
+    a ticket, Edit time, and Edit time or frequency of a recurring task; `autoBuild`
+    over MCP. It belongs to the schedule: a moved time keeps it, clearing or meeting
+    the schedule clears it, and a new schedule starts with it on.
+  - *The board's own series* (the search and AI visibility check, the weekly blog post,
+    Answer Engine fixes: `BUILT_IN_SERIES`) always start by themselves. They have no
+    switch and a stored value is ignored. The weekly flow review is an ordinary
+    recurring task, so it has the switch.
+  - *Who*: whoever may change the schedule (**Who**, above).
 - **Where it shows.** A waiting ticket is in the project's Scheduled panel, not
   in the Backlog column (next section).
 - **Tests**: `test/schedule-time.test.mjs` (in `test:train-lock`) — the
   conversions and DST refusals, the rules above, the sweep against an
-  in-memory Firestore, and the wiring; `firestore-rules.test.js`
+  in-memory Firestore, and the wiring; `test/auto-build-off.test.js` runs every step
+  of the job in `main()`'s order, before, at and after the time, for each kind of
+  ticket another step could start; `firestore-rules.test.js`
   (`scheduledBuildBy` is the caller's own).
 
 ## The Scheduled panel
@@ -6159,6 +6932,10 @@ generated copy), the page in `public/js/schedule-panel.js`.
   "Mondays, 6:40 am"), next run, last run with its result and reason. Sydney time
   throughout. A recurring task is one row whatever the number of its tickets; its
   past runs open in the row, each linking to its ticket.
+- **When due.** Every row with a run to come says "Builds automatically" or "Waits for
+  Ready for Dev" ("Scheduled builds in Sydney time" → "Auto-build when the time
+  comes"). A recurring task's row says the task's setting, with a second line when a
+  person set its next ticket differently.
 - **A recurring run's ticket is made 24 hours before its start, never earlier**
   (ticket s6Z6U1Z7eiLydXhyDKK0, 23 Dec 2026: "only added to the backlog 24 hours
   before the schedule commencement"). Until then the run is a time on its series
@@ -6188,7 +6965,8 @@ generated copy), the page in `public/js/schedule-panel.js`.
   Edit button on a narrow column.
 - **⋮ actions**: edit the time (or a recurring task's frequency), run now, pause,
   resume, remove the schedule.
-  - *Run now*, one-off: its start time becomes now, so it starts once, on the
+  - *Run now* always starts the build, whatever the auto-build option says. One-off:
+    its start time becomes now (and auto-build on), so it starts once, on the
     ordinary path. Recurring: one extra run ticket beside the scheduled one, which
     keeps its time; nothing is added while a run is going or already due.
   - *Pause*, one-off: the time is kept and nothing starts. Resuming after that
@@ -6203,10 +6981,17 @@ generated copy), the page in `public/js/schedule-panel.js`.
     never sooner than that many weeks, even when the day is changed. A weekly
     task whose day changes runs on the next chosen day.
   - A one-off ticket cannot be turned into a recurring task here.
-  - *A task that follows another* (the weekly fixes ticket, in PH Website's panel) reads
-    "After each weekly check, 9:00 am", and "After the next weekly check with
-    results" while it has no ticket. Its one setting is the time. *Run now* starts its
-    waiting ticket, and is off while there is none: it has no check to work from.
+  - *The visibility check* (27 Dec 2026, ticket JxluuzDsK8nwNt897Cnh) can also run **every day,
+    overnight**: Edit time or frequency offers it beside every 1, 2 or 4 weeks. Its time is then
+    12:00 am to 4:59 am Sydney time (`OVERNIGHT` in `schedule-time.js`; 12:30 am to start from) and
+    the weekday goes.
+  - *The weekly fixes ticket* (PH Website's panel) stays weekly: Edit day or time has its weekday
+    and time only. "After the next check with results": its time has come and no new check has
+    closed yet. *Run now* starts its waiting ticket or, with none, makes an extra one from the
+    checks since the last; with no new check it makes nothing.
+- **A run to look at.** Beside Failed and Missed, a finished run in which a surface returned no
+  rows reads **Needs a look**, with a line per surface and its exact reason, and turns the icon's
+  badge amber, on the first such run (`look`, `badRun`, `runShown`; `needsLook` over MCP).
 - **Who.** The rule for scheduling a ticket: an agent ticket's schedule is its
   owner's alone (`scheduleByOk` now also refuses an admin moving, pausing or
   resuming it); any other ticket, whoever may edit it. A recurring task's tickets
@@ -6259,6 +7044,15 @@ in `functions/scheduled-tasks.js`, the automation's step `sweepScheduledTasks` i
   built is skipped: its ticket is archived as missed with that reason, and the run
   after it is planned as usual. A run already built and waiting for a tester does
   not hold the next one.
+- **Auto-build off** (`autoBuild: false`). Each run's ticket carries the task's setting
+  from when it is made, so at its time it waits in Backlog for Ready for Dev; the task
+  shows that run as "Waiting for Ready for Dev". Changing the setting on the task also
+  changes an upcoming ticket within a few minutes, a paused task's too, unless a person
+  gave that ticket another setting (its `autoBuild` differs from `autoBuildFromTask`).
+  A run that falls due while an earlier one is still waiting for a person is not
+  stacked: its ticket is archived as missed with that reason, so the badge turns amber
+  until a run is started. Archiving the waiting ticket lets the next one through, and a
+  run archived without being started is not counted as a run.
 - **Change, pause, resume, remove** behave as the panel's own actions. A changed
   time moves the next run within a few minutes; a ticket it already has moves with
   it when the new start is a day away or less, and is otherwise withdrawn (archived
@@ -6298,7 +7092,22 @@ complete, it schedules a new ticket for the following week." Rules in
 `functions/weekly-visibility.js`; `sweepWeeklyVisibility`
 (`scripts/run-backlog-automation.js`) applies them on every automation run.
 
-- **One ticket a week** in this project, "Weekly search and AI visibility check:
+- **Every day, overnight** (27 Dec 2026, ticket JxluuzDsK8nwNt897Cnh), or every 1, 2 or 4 weeks.
+  An admin chooses in the Scheduled panel or with `set_visibility_check_schedule`
+  (`cadence: "daily"`). A daily run:
+  - starts between 12:00 am and 4:59 am Sydney time (default 12:30 am: that day is the run's
+    date, and a usage window it opens has passed by the working day), the same wall-clock time
+    through daylight saving;
+  - is over at 6:00 am (`weeklyCheck.deadlineAt`). One that has not started is missed; one still
+    going is closed with what it saved, completed when every question has a row on both of
+    Google's surfaces, else missed. **Nothing starts it after that**: not the scheduler
+    (`scheduleDuePlan`), a usage limit that lifts, nor a silent session (`nightOver`). There is no
+    catch-up run; the next is the next night's. So it never competes with ticket builds;
+  - only measures: it changes nothing on the website, and the fixes stay weekly ("The weekly
+    fixes ticket").
+  A time a person gives the run's ticket after 6:00 am, and Run now, are their choice: those have the
+  usual 24 hours.
+- **One ticket a run** in this project, "Search and AI visibility check:
   <date>", marked `weeklyCheck` and started by `scheduledBuildAt`. Default
   Monday 6:40 am Sydney time, the same wall-clock time through daylight saving.
   How often, on, and paused are its series record, `scheduleSeries/weekly-visibility`,
@@ -6330,22 +7139,74 @@ complete, it schedules a new ticket for the following week." Rules in
 - **The first ticket is a catch-up run**, created by the first automation run
   after release and due 20 minutes later (the deploy finishes first).
 - **The run** (`fireText`, `ROUTINE_INSTRUCTIONS.md` → "The weekly visibility
-  run") checks every active focus-group question on `web-search` and
-  `google-ai-overview`, never-checked questions first, and records rows with
+  run") checks every active focus-group question on `google-web` (runs before 27 Dec 2026
+  recorded it as `web-search`; both count as one surface) and
+  `google-ai-overview`, signed out, never-checked questions first, and records rows with
   `record_visibility_check`. It gets no skills, tests or patch instructions, and
   a patch on such a ticket is never landed.
-- **Then the other AI engines, each on its own** (23 Dec 2026): `chatgpt`,
-  `perplexity`, `gemini` and `copilot` (`AI_ENGINES` in `weekly-visibility.js`),
-  one at a time after Google, the exact question with no follow-up, signed out
-  where the engine allows it. They are not required: an engine the run cannot
-  reach, or not for every question, has no rows for what it did not answer and one
-  reason in `weeklyCheck.unreachedEngines` (`[{surface, reason}]`), and never makes
-  the week a missed one. Nor do they stand in for Google: a run that reached only
-  other engines keeps their rows and is still a missed week. The result comment has
+- **Then ChatGPT and Perplexity, through their official APIs** (`AI_ENGINES` in
+  `weekly-visibility.js`, `API_ENGINES` in `visibility-core.js`; 27 Dec 2026), each with web search
+  on, one request per question with its exact text. **The server asks, never the session** (29 Dec 2026,
+  ticket dtRDQrIm0xaHm5CU4dxj): see "Asking the AI engines on the server" below. Rows carry `route:
+  "api"` and the `model` the reply names. Never their websites: from the build environment
+  chatgpt.com, perplexity.ai and copilot.microsoft.com never answered in six tries on 27 Dec 2026,
+  and **a session never tries to get past a robot check**, Google's included: it stops and reports it.
+  They are not required: an engine the run cannot
+  reach, or not for every question, has no rows for what it did not answer and its
+  reason, from the server's own record (or, for an engine the session could not ask at all, from
+  `weeklyCheck.unreachedEngines`, `[{surface, reason}]`), and never makes
+  the run a missed one. Nor do they stand in for Google: a run that reached only
+  other engines keeps their rows and is still missed. The result comment has
   a line per engine with its own counts. Nor do they hold the report back: a run with
   a row for every question on both of Google's surfaces is completed, even if it was
-  still on the other engines when its 24 hours ended or it ended in an error
+  still on the other engines when its time ended or it ended in an error
   (`finalOutcome`); its comment says so. Another source is never recorded under an engine's name.
+- **Asking the AI engines on the server** (29 Dec 2026, ticket dtRDQrIm0xaHm5CU4dxj; `ask_visibility_engine` in
+  `functions/visibility.js`, the calls in `functions/visibility-engines.js`):
+  - **The keys** are saved by an admin in Settings → Integrations & MCP → API keys, under Search & AI
+    (`openai` and `perplexity` in `functions/media-keys.js`), encrypted and `runtime: false`. Only this
+    function decrypts them, per call. No session, ticket, comment, log, audit entry or tool result
+    holds one. **An environment variable is never the route**: one of the old names is read by nothing.
+  - **One call**: `{runDate, surface, questionIds}`, at most 5 questions, `runDate` today or yesterday in
+    Sydney, active focus-group questions only. A question already recorded for that date is not asked
+    again, so a restarted run costs nothing twice. Each answer is stored as it comes.
+  - **ChatGPT**: the Responses API, model `gpt-6.2-sol`, the `web_search` tool required. With no location the
+    request says so, because the API otherwise searches as if from the United States. **Perplexity** (30 Dec 2026,
+    ticket rb7L2NKLVMzUPmTqxMYT): the Sonar API, `POST https://api.perplexity.ai/chat/completions`, model `sonar`,
+    which always searches the web; the question is the one user message, its country goes in
+    `web_search_options.user_location`, the answer is `choices[0].message.content` and the sources are
+    `citations` and `search_results`. Never the Agent API (`/v1/agent`, `/v1/responses`) or the Orchestrator API:
+    sign-up credit does not open them. **Known risk**: Perplexity's documents say support for this API ended on
+    27 Sep 2026 and that requests still sent to it are converted to Agent API ones, so it may refuse sign-up
+    credit or stop answering; no live call was made in the build. The models are constants, so a trend is one
+    model's until a release changes it (the row keeps the `model` the reply names).
+  - **The row**: `named` when the answer's words, links left out, hold the name "Personalisation Hub"; `cited`
+    from the full source list, null when the reply has none; `otherVendors` the vendors already on record that the answer
+    names. The session reads each answer and re-sends a row with `record_visibility_check` only
+    to add a vendor that is new, or an objection tag.
+  - **Bounds**: 90 seconds a request, one retry on a 429 or a 5xx (never on a used-up account), 200
+    requests per engine per run date, retries included, counted in a transaction before anything is asked.
+  - **What was not answered** is in `visibilityEngineAsks/{runDate_surface}` `{runDate, surface, requests,
+    engineReason, failed: {questionId: reason}, updatedAt}` (server-only), and the check's result reads its
+    reasons from there. A missing or refused key, a used-up account or the limit answers `stop: true`: nothing
+    more is asked of that engine in the run. With no key the reason is "Not set up. Add the key in Settings →
+    Integrations & MCP". A reason is a status and the provider's short error code, never its message, which can
+    quote part of a key. A refusal by Perplexity is one of five fixed sentences, chosen from the status and the
+    message (`sonarRefusal`), never the message itself: "out of API credits", "this account's credit does not cover
+    this API", "the key was refused: check it in Settings → Integrations & MCP", "this key or account has no access
+    to this API" and "Perplexity no longer offers this API or model", each with its status. All stop the engine
+    for the run; rows already saved stay and the other engines carry on.
+- **Copilot is not set up: no official route.** It gets no rows from the check, and the page and
+  the comment say so. Its website answers only signed in, and a free account stopped after 14
+  questions. Microsoft's grounded answers (Azure's Bing grounding, the Microsoft 365 Copilot API) are
+  another model's answer or one tied to a tenant's own data, so they are not recorded as Copilot's.
+- **Gemini is out** (Rob, 27 Dec 2026: Google's AI answer covers Google). It is not asked or shown,
+  and `record_visibility_check` refuses it (`RETIRED_SURFACES`); its stored rows are kept.
+- **Never silently empty.** A run in which a surface it should read (Google's two, ChatGPT,
+  Perplexity) has no rows at all **needs a look** in the Scheduled panel, on the first such run, with
+  the surface and the exact reason, whether a key is missing or refused or a host blocked
+  (`needsLook` in `runResult`). A session that gives no reason is named as well. A good Google run
+  stays a completed one.
 - **Never an invented result.** A question that could not be opened has no row and a
   reason. An answer of Google's AI that did not show after two loads has a row with `state:
   "not-shown"` and no result (23 Dec 2026): it counts as checked, is listed apart
@@ -6358,29 +7219,29 @@ complete, it schedules a new ticket for the following week." Rules in
   per surface, change per group since the run before, reasons), then straight to
   Merged to Main as `noDeploymentRequired`, never through Ready for Testing or
   the train; the finished run before it is archived. No Staff Kanban ticket.
-- **A missed week** is a run that checked nothing on Google, was archived or moved,
+- **A missed run** is one that checked nothing on Google, was archived or moved,
   or, without a row for every question on both of Google's surfaces, reported an error
-  or had not finished 24 hours after its time (stalled, flagged, or dropped by the
-  scheduler). It is archived with the reason and a
+  or had not finished 24 hours after its time, or by 6:00 am for a daily one (stalled, flagged, or
+  dropped by the scheduler). It is archived with the reason and a
   count of any results it saved first (they are kept), and the
-  next ticket carries `startNotice {kind: "weekly-missed"}` ("Last weekly check
+  next ticket carries `startNotice {kind: "weekly-missed"}` ("Last scheduled run
   was missed", Needs attention) with the count of misses in a row and the latest
-  reason, also as a comment. A missed week is not run again.
-- **The 24 hours count from the time the run was really due**: the later of its
+  reason, also as a comment. A missed run is not run again.
+- **The 24 hours** (any run but a daily one) **count from the time the run was really due**: the later of its
   planned time and any time a person gave it on the card. The scheduler clears
   `scheduledBuildAt` when it starts a ticket, so it writes that time to
   `weeklyCheck.dueAt` in the same step. They never count from the last start: a
   silent run is started again every few minutes and would never be missed. A run
   first started late in that day still gets three hours from its first start.
 - **A Claude usage limit is not a miss.** The run stops with the tag and starts
-  again when the limit lifts ("Claude usage limits"), within the same 24 hours. A closing
+  again when the limit lifts ("Claude usage limits"), within the same 24 hours, or the same night. A closing
   release does not hold its restart.
 - **At most one upcoming ticket, made 24 hours before its start.** The automation
   creates it, never the session, only when no run is open and the planned start
   is 24 hours away or less (`nextDue`), with an id made from the planned day and a
   create-only write, so repeating the step creates nothing. Before that the run
-  is only `nextRunAt` on the series record, which the panel shows. A "Last weekly
-  check was missed" notice goes on the ticket when it is made. A deleted ticket is
+  is only `nextRunAt` on the series record, which the panel shows. A "Last scheduled
+  run was missed" notice goes on the ticket when it is made. A deleted ticket is
   replaced; switching the check off is how it stops. If the automation was away
   for the whole day before a planned start, the ticket is still made, late, and
   the usual rules start it or record it as missed, so no week is skipped silently
@@ -6388,7 +7249,9 @@ complete, it schedules a new ticket for the following week." Rules in
 - **It holds up nothing**: it joins no build lane, a closing release does not
   hold it (`scheduleDuePlan`), and a whole-column Ready for Dev click leaves an
   upcoming run alone.
-- **Google access (open, 22 Dec 2026).** The build session's network settings
+- **Google access.** On 24 Dec 2026 the run read all 66 questions from its own environment; this
+  is the route it keeps. If Google starts showing a robot check, the run reports it and stops.
+  Earlier (22 Dec 2026), the build session's network settings
   refused `www.google.com`. Options: (1) allow `www.google.com` in the build
   environment, the only one that continues the 15 Dec baseline unattended,
   though Google may still show a robot check to a cloud address; (2) a person
@@ -6402,33 +7265,41 @@ complete, it schedules a new ticket for the following week." Rules in
 - **No second weekly run.** The "Monday rankings run" these docs mention has no
   code or schedule in this repo; a Routine at claude.ai can only be switched off
   there, by its owner.
-- **Tests**: `test/weekly-visibility.test.js` (in `test:train-lock`).
+- **Tests**: `test/weekly-visibility.test.js` (in `test:train-lock`), `test/visibility-engines.test.js` (in `test:mcp`).
 
 ## The weekly fixes ticket
 
-Ticket VKGPBGfTuJgegLosCpiE (Rob, 23 Dec 2026): "a closed loop, so that every week
+**Once a week, whatever the check's cadence** (27 Dec 2026, ticket JxluuzDsK8nwNt897Cnh): one ticket on
+its own weekday and time, from every check since the last one. Everything below that compares does so
+over days, never over a number of checks. Ticket VKGPBGfTuJgegLosCpiE (Rob, 23 Dec 2026): "a closed loop, so that every week
 the AI answers improve and Personalisation Hub closes on, then beats, the leading
 vendor." Rules and texts: `functions/answer-engine-fixes.js`; before and after, and the
 gaps: `public/js/visibility-fixes.js` (generated copy `functions/visibility-fixes.js`, made
 by `test/visibility-fixes-copy.mjs`), shared by the page, the MCP tools and the check's
 comment. `sweepAnswerEngineFixes` (`scripts/run-backlog-automation.js`) runs at the end
-of every weekly check pass.
+of every check pass.
 
-- **One ticket after each weekly check that closed with results**, in PH Website:
-  "Answer Engine fixes: week of <the check's date>". It starts the same day at the
-  series' time (default 9:00 am Sydney time) or at once when that has passed, so never
-  more than 24 hours ahead. It is an ordinary build ticket (`scheduleSeriesId`, never
+- **One ticket a week**, in PH Website:
+  "Answer Engine fixes: week of <the last check's date>", for the series' weekday and time (default
+  Mondays, 9:00 am Sydney time). It is made as soon as that day's check has closed with results, or at
+  the time itself from the checks there are; while a check is going at that time, once it closes. With no
+  check since the last ticket it waits for the next one and is made then (`waitsForCheck`). Never two
+  scheduled ones in one Monday-to-Sunday week, also when the weekday is changed. It is an ordinary build ticket (`scheduleSeriesId`, never
   `weeklyCheck`): it is built, tested, approved and shipped like any other.
 - **Only one upcoming.** None is made while one waits, while the series is paused or
   off, or for a check that was missed or checked nothing. The id is the check's date, the
   write is create-only, and the series remembers the check it took up, so repeating
   the step makes nothing and a pass that stopped half way is finished by the next.
-- **Changing the time** moves the upcoming ticket on its own day, or starts it at once
+- **Changing the day or time** plans the next one afresh. A changed time also moves the upcoming ticket on its own day, or starts it at once
   when the new time has passed; a time a person gave the ticket itself is left alone.
   *Paused*: nothing starts or is made; on resume a ticket whose time passed starts then.
   *Removed*: the upcoming ticket is archived. In PH Website's Scheduled panel, or with
-  `set_visibility_check_schedule` (`fixesTime`, `fixesPaused`, `fixesEnabled`).
-- **The brief is written from the stored rows**, not by a person. For each focus group,
+  `set_visibility_check_schedule` (`fixesWeekday`, `fixesTime`, `fixesPaused`, `fixesEnabled`).
+- **The brief is written from the stored rows of every check since the last ticket** (at most 28
+  days; `lastRunDateOf`), not by a person. A question's answers are taken together (`answersOf`):
+  "named in 1 of 7", each vendor with how many answers name it, the sources used most. A competitor
+  counts when these answers name it more often than Personalisation Hub, and Personalisation Hub is
+  named when at least half of them do. One check reads as that answer. For each focus group,
   its leader and gap, then three questions, furthest behind first: the AI answer names
   the leader and not Personalisation Hub; then it cites the site and does not name it;
   then the site ranks 4 to 10. When these are fewer than three, others in which
@@ -6438,14 +7309,14 @@ of every weekly check pass.
   published before approved before proposed) or "no page answers this". It asks for an
   answer-first section per question, with sourced statements only.
   - A question an open fix already targets comes after the others and names that fix.
-  - A question whose live fix still waits for its two checks is left out, and the next
+  - A question whose live fix still waits for its 14 days is left out, and the next
     question by gap takes its place. A group with none left has none in the brief, and
     with none in any group no ticket is made.
   - A question that needs another approach is left out until it leaves that state.
   - "Ranks 4 to 10" is page 1 only; a place on page 2 (11 to 20) is not close to the top.
 - **Google's results only.** The ticket, its brief, the gaps, the alerts and the fix
   results read `web-search` (or `google-web`) and `google-ai-overview` rows. ChatGPT,
-  Perplexity, Gemini and Copilot change none of them, and `not-shown` is a state of
+  Perplexity and Copilot change none of them, and `not-shown` is a state of
   Google's AI answer only (`record_visibility_check` refuses it for another surface).
 - **Fixes carry their targets**: `backlogItems.targetQuestionIds`. In Edit item it is
   Target questions (ids split by commas or spaces; an unknown one is refused); over MCP,
@@ -6458,50 +7329,57 @@ of every weekly check pass.
   tickets of 24 Dec 2026, which named theirs only in their descriptions, get the field.
 - **Did the fixes work** (`fixResults`). For every active question of a focus group that a
   live fix targets, counted from the first of its fixes with no movement between them (its
-  chain, below): *before*, the last check on or before the
-  Sydney day that fix went live; *after*, the first one since; and the latest, when there
-  is a later one. Each is the site's rank, named, cited, and the leader: the first vendor
-  the answer names (never an excluded one). Ranks are compared within the top 10: page 2 and
-  not ranked are the same place, so a move between them is no change. The result compares before with the latest:
-  Better, Worse, Leader changed, Not moved yet, Waiting for the next check.
-  **Needs another approach**: Personalisation Hub is still not named and the last two AI
-  checks since are both the same as before in all four. Shown under Search & AI
+  chain, below): *before*, the last 7 days of checks up to the
+  Sydney day that fix went live; *after*, the first 7 days since; and the latest 7, when they
+  are later. Each is the middle rank of the week, in how many of its answers Personalisation Hub is
+  named and cited, and the leader: the vendor those answers name first most often (never an excluded
+  one). Ranks are compared within the top 10: page 2 and
+  not ranked are the same place, so a move between them is no change; a share of answers has moved
+  when it changed by 25 points or more, so one stray answer in a daily week is not a change.
+  **The result waits until 14 days after the fix went live**, with at least two checks in them
+  (`VERDICT_DAYS`, `VERDICT_CHECKS`), then compares before with the latest week:
+  Better, Worse, Leader changed or Not moved yet; until then Waiting for 14 days of checks, with the days to go.
+  **Needs another approach**: Personalisation Hub is still not named and nothing moved in those 14
+  days: the latest week and the last two whole weeks since are the same as before in all four. Shown under Search & AI
   visibility → "Did last week's fixes work" (admins, who read every ticket) and in the
-  check's comment. With no check before the fix, the first one since stands in for it.
+  check's comment. With no check before the fix, the first week since stands in for it and the 14 days
+  start after it.
   A check counts when Google's AI answer showed; a question that has never had an AI answer
-  is counted by its rank. An answer that did not show leaves the count where it was.
+  is counted by its rank. An answer that did not show leaves the count where it was. With a check a
+  week, the result comes with the first check 14 days on or later.
 - **A chain of fixes** (`chainOf`). Fixes of the same question that go live with no movement
-  between them count as one: before is the last check before the first of them, and the
-  unchanged checks are counted from that first fix. So a later fix, another weekly
-  "Answer Engine fixes" ticket above all, never starts the count again. When a check
+  between them count as one: before is the last week before the first of them, and the
+  14 days are counted from that first fix. So a later fix, another weekly
+  "Answer Engine fixes" ticket above all, never starts the count again. When a whole week
   since the first fix moved, the next fix to go live starts a new chain. The panel, the
   comment and `fixes` name the first fix and list the later ones ("Again", "fixed again").
-- **How a question leaves "needs another approach".** Either a check shows it moved
+- **How a question leaves "needs another approach".** Either a week shows it moved
   (rank within the top 10, named, cited or leader), or a fix that is not a ticket of the
   weekly "Answer Engine fixes" series (`scheduleSeriesId`) targets it and goes live after
-  it was marked: that fix starts a new chain, and so a new count of two checks. Until
+  it was marked: that fix starts a new chain, and so a new count of 14 days. Until
   then it stays out of every brief. A fix filed but not live yet changes nothing, nor does
   another weekly ticket.
 - **The target to beat** (`gapReport`, from Google's AI answers only): per group the
-  leader, its share, ours and the gap, over the last four checks together, and labelled so
+  leader, its share, ours and the gap, over the 28 days up to the last check together, and labelled so
   in the comment and the brief. It is what to beat, never what "widened" is decided from: each
   new check moves it, also one with the same answers.
-- **The gap, week on week** (`checkAgainstLast`): the gap in this check and in the check
-  before it, both over the questions answered in both. A question not shown or not checked
-  in either is in neither figure. The check before is the last earlier day Google's AI
+- **The gap, week on week** (`weekAgainstLast`): the gap in the last 7 days of checks and in the 7
+  before, both over the questions answered in both, each question with the share of its answers in
+  that week. A question not shown or not checked
+  in either is in neither figure. The week before ends at the last day, at least 7 days earlier, on which Google's AI
   answer was checked for the group, also when none showed; then there is nothing to
-  compare. The gap is from the competitor named most in that check to Personalisation Hub,
-  with the same tracked competitors both times. It **widened** when this check's gap is the
-  larger of the two, and only then: an unchanged or improved week lists nothing, and an
-  entry lasts one check unless the gap widens again.
-  *Questions lost*, over the same questions: the answer named Personalisation Hub in the
-  check before and no longer does, or now names a leader, and not Personalisation Hub, where
+  compare. The gap is from the competitor named most in these 7 days to Personalisation Hub,
+  with the same tracked competitors both times. It **widened** when the first gap is the
+  larger by at least one question's worth, and only then: with a check a week that is any wider gap, and
+  with a check a day one stray answer is not. An unchanged or improved week lists nothing.
+  *Questions lost*, over the same questions: the answers named Personalisation Hub in the
+  week before and no longer do, or now names a leader, and not Personalisation Hub, where
   it did not. When a leader gained without a question being lost, the line names the
   questions where it is now named beside Personalisation Hub. The comment gives both
   figures for every group; Needs attention gives them for a group that widened
   (`gapAlerts`), while it is the latest check's: a later check on Google in which no answer of
   the group showed, or none was checked, takes it away too.
-- **Nothing waits unseen.** The comment of every weekly check, a missed one too, lists
+- **Nothing waits unseen.** The comment of every check, a missed one too, lists
   the answers proposed or with a waiting change for more than seven days,
   each with why (held for a competitor's name or no source, not fact checked, failed,
   sent back), and PH Website's tickets that are built but not live, with their state and
@@ -6513,7 +7391,8 @@ of every weekly check pass.
   with the ticket's name. The week after week cases in `answer-engine-fixes.test.js` run up to
   eight checks through the real sweep, each fixes ticket going live 1, 3 or 6 days later; the
   gap's cases run there too (one loss then unchanged weeks, an answer not shown and back, a
-  gain after a loss, the oldest check leaving the last four).
+  gain after a loss, the oldest check leaving the 28 days). Cases with a check every night run there too:
+  one ticket a week, the brief over seven checks, a changed weekday, a week with no check.
 
 ## The weekly blog post
 
@@ -7153,7 +8032,7 @@ A full-screen, shareable whiteboard for sketching ideas in meetings. Started fro
   Skills & phase bindings (the skills bound to the Build and Deploy phases, and
   the skills library), Automations (Notify Claude, Groom Backlog, Batch review,
   Run E2E with trigger, skills and binding) and Integrations & MCP (agent
-  connections, Media Studio API keys, dictation). Each page is an AG Grid
+  connections, API keys, dictation). Each page is an AG Grid
   table with a count line; explanations are info tooltips, not text under a
   table. No internal project names appear in UI copy.
 - Reloading `#settings/<page>` or `#user-management` reopens the same page.
@@ -9121,18 +10000,40 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     null for none, which is Google with no location), createdAt, updatedAt,
     createdByEmail, updatedByEmail}`: members read; editors create and update on the page
     (`firestore.rules` → `isVisibilityQuestion`); never deleted, deactivated
-    instead. `visibilityChecks/{runDate_surface_questionId}` `{runDate, surface,
+    instead. `visibilityChecks/{runDate_surface_questionId}` (an API reading's id ends in `_api`) `{runDate, surface,
     questionId, industry, question (the text when checked), siteRank (1-20,
     "none", or null when the surface has no ranking), named, cited (true, false,
     or null when not checked), otherVendors[], citedSources[] (domains),
-    sourceLabels[] (optional source names, below), notes,
-    recordedAt, recordedByEmail}`: members read; written only by the MCP tool
-    `record_visibility_check` (rules deny clients). Surfaces are an open list:
+    sourceLabels[] (optional source names, below), notes, route (how it was read, below),
+    model? (the model an API reading's reply names),
+    recordedAt, recordedByEmail}`: members read; written only by the MCP tools
+    `record_visibility_check` and `ask_visibility_engine` (rules deny clients). Surfaces are an open list:
     `google-web`, `google-ai-overview`, `web-search`, `chatgpt`, `perplexity`,
-    `gemini`, `copilot`, or any lower-case slug.
-  - **AI engines, never mixed (23 Dec 2026):** the weekly run asks five AI engines
-    (`AI_ENGINES` in `visibility-core.js`): Google's AI answer
-    (`google-ai-overview`), ChatGPT, Perplexity, Gemini and Copilot. Every named and
+    `copilot`, or any lower-case slug. `gemini` is retired (27 Dec 2026): stored rows are kept
+    under their name, no new one is taken, and they are shown and counted nowhere
+    (`RETIRED_SURFACES`). `google-web` and `web-search` are Google's web results under two names:
+    a question's latest result is the newer of the two.
+  - **How each answer was read (27 Dec 2026, ticket JxluuzDsK8nwNt897Cnh):** `route` is `api`
+    (the engine's official API), `site-signed-out` or `site-signed-in` (its website; signed in, the
+    answer can be personal). It is required for every engine other than Google, which is always read
+    signed out; a stored row without one was read signed out. **Two ways of reading one engine are
+    two trends, never joined**, on the page, in `engines` and in the head-to-head counts, and one
+    reading never replaces the other on the same day. The rows of 27 Dec 2026 were read from a
+    person's browser: `visibilityReadingRoutes`, a step run once like the seed steps below, writes
+    `site-signed-out` on ChatGPT's and `site-signed-in` on Perplexity's and Copilot's, and touches no
+    other row (`SITE_READING_ROUTES`; they read right before it has run too).
+  - **Cited must be checkable (27 Dec 2026):** `cited: false` rests on the full source list. An API's
+    reply has it. Perplexity's website hides part of it ("+3"), so a website reading of it with
+    `cited: false` is refused unless `sourcesRead` is "all"; otherwise `cited` stays null, and the page reads
+    "citation not checked".
+  - **Days, not runs (27 Dec 2026):** the check may run every day, so whatever counted the last runs
+    covers days: the target to beat and the added vendors 28 days (`TOP_RULE.days`: the four weekly
+    runs they were, or 28 daily ones), the gap and the before and after of a fix 7 days against 7
+    (`PERIOD_DAYS`), a fix's result 14 days ("The weekly fixes ticket"). A rolling span of days is how share of
+    voice is usually reported. `get_visibility_summary` lists what it gives per run (`daily`, `vendorRuns`,
+    `history`) for the last 35 days; `trend`, a point a week, goes back to the first run.
+  - **AI engines, never mixed (23 Dec 2026):** the page shows Google's AI answer
+    (`google-ai-overview`), ChatGPT, Perplexity and Copilot (`AI_ENGINES` in `visibility-core.js`). Every named and
     cited share, the trend, ranking, competitors added from the data, target to
     beat, Fix next, Named instead, question scores and category cards count
     **Google's AI answer only** (`ANSWER_SURFACE`), so a new engine never moves them.
@@ -9142,10 +10043,15 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     never checked", the Not checked chip, Last checked) read Google's rows only, its web
     results and its AI answer (`isGoogleRow`): **not checked means not checked on
     Google**, and another engine's answer neither makes a gap nor closes one. A
-    `web-search` or `google-web` row is always Google's, whatever its `named` holds. On the page, buttons above "PH
-    vs competitors" choose the engine for that chart, the scorecard and the weekly
-    trend (Google's first); one no run has reached reads "Not checked yet". The
-    question's side panel shows the latest answer of every engine.
+    `web-search` or `google-web` row is always Google's, whatever its `named` holds. On the page, **Trend by AI engine** has one small chart per engine and per way it was
+    read, on the same dates and scale, so engines compare without sharing a line: its route as a label (the model
+    on hover), its latest named and cited shares, a point per run and the 7-day average as the line.
+    An engine with no reading says why: "Not set up: no API reading yet. An admin can add the key in Settings → Integrations & MCP"
+    (ChatGPT, Perplexity, until their first API reading), "Not set up: no official route" (Copilot); one that had API answers and has
+    none in the latest check says since when. Help is in the info tooltip, never under a chart. Buttons above "PH
+    vs competitors" choose the engine for that chart, the scorecard and the daily
+    trend (Google's first, then each with answers, named with its route). The
+    question's side panel shows the latest answer of every engine and how it was read.
   - **Page 2 (23 Dec 2026):** `siteRank` takes 1 to 20. 11 to 20 is page 2 and
     reads "Page 2 (#14)" in the grid, the side panel and Support › Answer Engine, so progress shows before
     the top 10. **Ranked still counts 1 to 10 only** (`isTop10`), and a question on
@@ -9319,14 +10225,14 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     scenario).** Every figure still comes from `visibility-core.js`, which the MCP
     tools share. Top to bottom:
     1. **Summary.** The date of the last check, with an amber warning when it is
-       more than 7 days old (`STALE_DAYS`, local calendar days; a category whose own
+       more than 7 days old (`STALE_DAYS`, Sydney calendar days; a category whose own
        last check is older than that is named even when another's is fresh; a run that
        reached only other AI engines does not count as a check), and
        "n questions never checked" (on Google), a button that filters the grid to them. One
        card per category: PH's and the leader's share of AI answers, each with
-       its "n of m", the gap, and its change against the previous run's gap:
+       its "n of m", the gap, and its change against the gap a week earlier:
        "Closing", "Widening", "Now level", "Now ahead", "Lead growing", "Lead
-       shrinking" or "No change" (nothing with one run). A card reads
+       shrinking" or "No change" (nothing with no answer that long ago). A card reads
        `targetToBeat` only, so it matches `get_visibility_summary`; its tooltip
        names every tied leader and the runs covered. For the selected category:
        **Share of AI answers**, PH ranked with the five vendors named most over
@@ -9362,8 +10268,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
          The website's own questions and answers are in Support › Answer Engine,
          which the section's heading links to once.
     3. **Detail** of the selected category: PH vs competitors by run, always open,
-       then folded away Latest run by surface, Scorecard and weekly trend, Named
-       instead, and Search & AI work.
+       then folded away Latest run by surface, Scorecard and daily trend, Named
+       instead, and Search & AI work. Above them, whether the fixes worked, then Trend by AI
+       engine.
   - **Vendor colours (ticket fNGyjYNDMveisTEYYA2Z; `vendorColours`):** each vendor has
     one colour and one marker, the same on every card, bar, line, legend and
     column. PH is always the brand teal `#169bc2`, a circle and the heaviest line.
@@ -9385,7 +10292,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     `list_visibility_questions` lists the focus groups first, in tab order. The
     page's **Industry filter** selects the Retail media tab when set to Retail
     media and otherwise leaves the tabs as they are. The other filters and the
-    date range do not apply (runs are weekly checks, not GA4 days).
+    date range do not apply (runs are checks, not GA4 days).
   - **Location (ticket pSj52cjm5d0YOBMvfnPN):** a question may carry a
     `location`, the country the weekly rankings run sets Google to for it (until
     then every run was Google, signed out, with no location). It shows beside the
@@ -9447,8 +10354,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Top performers added from the data (ticket goHunyb85omM2rNY1m70; Rob, 22 Dec
     2026: track PH against the vendors that perform best in AI answers).** After
     every run each focus group's vendors are ranked by share of AI answers (rows
-    where `named` was checked, Google's AI answer only) over the last four runs
-    that have an AI answer (a run where none showed does not use up a place). The
+    where `named` was checked, Google's AI answer only) over the 28 days up to the last run
+    with an AI answer. The
     top 5, named in at least two of those answers, are tracked beside the fixed
     competitors, everywhere a competitor is counted (`TOP_RULE`, `rankVendors`,
     `trackedVendors` in `visibility-core.js`):
@@ -9480,11 +10387,11 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     current leader (the tracked competitor AI answers name most;
     all of them when equal), its share of AI answers, PH's share and the gap in
     points ("60 pts behind", "Level", "20 pts ahead"), each share with "n of m"
-    and the runs covered. It reads the same four-run window as the ranking, so
+    and the runs covered. It reads the same 28 days as the ranking, so
     PH's share can differ from the scorecard's, which is the latest run only (the
     tooltip says so). It shows while a group is too thin to rank too
     (`provisional`). `targetToBeat` in the summary holds the same numbers and the
-    previous run's gap (`previousGap`), and `targetQuestions` lists where to work
+    gap over the 28 days that ended a week earlier (`previousGap`), and `targetQuestions` lists where to work
     first: active questions whose latest AI answer names a tracked competitor and
     not PH, those naming a leader first.
   - **Optimisation follows the gap (ticket goHunyb85omM2rNY1m70):** the weekly
@@ -9526,14 +10433,15 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     or "(also named)" suffix. One run shows "Baseline only"; no AI answer reads
     "Not checked yet".
   - **Scorecard (tickets QYFI58W1pVdzP0lvK08R, CmyZ9LwO1iig8O16FmhS):** in the
-    folded Scorecard and weekly trend part, the latest run on its own: In top 10, Named in AI answers and Cited in AI answers, with the
+    folded Scorecard and daily trend part, the latest run on its own: In top 10, Named in AI answers and Cited in AI answers, with the
     latest share, "n of m", the change in
     points against the baseline (the first run that checked that metric; "Baseline"
     while the latest run is the baseline) and against the previous run, green up
     and red down ("–" with nothing to compare).
-  - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Weekly trend
-    chart plots every run from the baseline on a time axis (the runs are the
-    weekly checks), the three shares as teal lines told apart by marker, dash and the name at their end, the baseline as a dashed vertical
+  - **Trend (every group; ticket QYFI58W1pVdzP0lvK08R):** the Daily trend
+    chart plots every run from the baseline on a time axis, a point per run and, as the line, the
+    average of the 7 days up to each (all answers together; with a run a week it goes through the
+    points; from 12 runs on the points are small, behind the line, and the PH vs competitors chart does the same), the three shares as teal lines told apart by marker, dash and the name at their end, the baseline as a dashed vertical
     line, and each search and AI work live date (below) on or after the baseline
     as a flagged vertical marker, hover for the tickets; a group with one run
     shows its single point and "Baseline only".
@@ -9544,7 +10452,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     tag field, so the title prefix is the marker). Per ticket: the title (a link
     to the card), the industries and topics its title names ("All" when none:
     site-wide work), its column (Backlog, Ready for Testing, Approved, Deployed)
-    and the day it went live (`mergedAt`, UTC; with no `mergedAt`, the day it
+    and the Sydney day it went live (`liveOn`, from `mergedAt`; with no `mergedAt`, the day it
     entered Deployed, `statusEnteredAt`), and what it is aimed at. An archived ticket is listed only
     if it went live; live tickets first, newest first, then Approved, Ready for
     Testing, Backlog (`workFromItems`). A live date is drawn on the trend chart
@@ -9575,7 +10483,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     integrations seen as weaker), `[vendor-size]` (a small vendor against larger,
     venture-backed SaaS vendors). `OBJECTION_TAGS` in `visibility-core.js` holds
     them; `record_visibility_check` describes them; `MCP.md` → "Search & AI
-    visibility over MCP" is the guidance the weekly check follows. No tag or
+    visibility over MCP" is the guidance the check follows. No tag or
     guidance names a vendor. Nothing counts them yet.
   - **Editing:** editors get **Add question** (the three focus groups only,
     defaulting to the open tab, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
@@ -9585,11 +10493,11 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     panel carries an Inactive pill. Viewers see neither (`[data-editor-only]`,
     the conversion-funnel section's edit grant).
   - **MCP, per engine (23 Dec 2026):** `get_visibility_summary` returns `engines` per
-    group, `[{surface, name, latestRun, named, cited, trend, vendorRuns}]`, the five
-    in order and then any other engine with an answer (`latestRun` null for one no
-    run has reached); a question's `latest` rows carry `sourceLabels`.
+    group, `[{surface, name, route, setUp, note, model, latestRun, named, cited, trend, daily, vendorRuns}]`, one entry per
+    way each was read: Google's, ChatGPT, Perplexity, Copilot, then any other engine with an answer (`latestRun` null for one no
+    run has reached); a question's `latest` rows carry `sourceLabels` and `route`.
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
-    `record_visibility_check` (editor), `set_visibility_check_schedule` (admin; see
+    `record_visibility_check` and `ask_visibility_engine` (editor), `set_visibility_check_schedule` (admin; see
     "The weekly visibility check"): `MCP.md` → "Search & AI visibility over
     MCP". With no `industry`, `get_visibility_summary` returns the three focus
     groups only, in tab order (any other group when asked for by its slug), and
@@ -10154,6 +11062,57 @@ extends Code Mode and the per-source searches; it replaces none of them.
   writes them. `contextSecrets` is closed to every client.
 - **CTX-24** No function log line holds a record's text or a query. A
   trigger failure is logged with the record's path only.
+
+## Capability register (30 Dec 2026, ticket `E3rvDXWRIill46CFC5X6`)
+
+One always-current list of what is really delivered, one line per capability, per
+project, so a conversation with an agent starts from what exists and nothing already
+built is proposed again. `functions/capability-register.js`; agents and Aidan read it with
+`get_capability_register`: [`MCP.md`](./MCP.md) → "Capability register".
+
+- **CAP-1 A line**: the capability; its status (delivered, in progress, planned); the day
+  it went live and the day it was last updated (Sydney time); the tickets behind it,
+  newest first; its help article and its documentation page. A project's release is on
+  the project. A delivered capability with no article or page says `missing`.
+- **CAP-2 Status comes from the board, never from a model.** Delivered: on main with its
+  deploy succeeded, or shipped with no deployment needed. A merge whose own deploy did not
+  succeed is in progress until a later deploy of the project succeeds. In progress: being
+  built, in testing, or approved. Planned: in Backlog. A ticket archived without going
+  live is not on the register. A delivered capability with open tickets stays delivered,
+  with the count of what is under way.
+- **CAP-3 Which capability a ticket belongs to** is the one thing a model decides, once
+  per ticket and kept for good. A bug never makes a capability of its own. Tests and
+  housekeeping belong to none. At most 40 per project; past that a new one joins "Other
+  changes".
+- **CAP-4 Outside the release path.** `updateCapabilityRegister` runs on the
+  automation's `systemStatus/pipeline` write, every few minutes. No deploy, train or
+  workflow step calls it or waits for it, and it stands back while a merged ticket's
+  deploy is running. An update with something new takes a minute or two; the first one,
+  over every ticket ever shipped, takes a few runs and says how many are left
+  (`stillSorting`). Every ticket is read again once a day.
+- **CAP-5 A failed update** is written on the register (`updateFailed`: when and why) with
+  the time of the last good one, and the last good lines stay. The next change retries
+  it, and so does ten minutes. A ticket whose record cannot be read is named and holds up
+  nothing else.
+- **CAP-6 Links are never guessed.** They come only from a record that ties the page to
+  the capability: the go-live documentation page `capability-<slug>` with the
+  capability's own slug, the release audit's list naming the articles for that page, an
+  article filed from one of its tickets (`sourceItemId`), or the project's own page with
+  exactly its name. Unpublished and hidden pages do not count. They are checked at each
+  update, so at least daily.
+- **CAP-7 Size.** The whole register is one call of at most 16,000 characters. When it
+  would be longer, the capabilities with the fewest tickets keep their name and lose
+  their detail; `projectId` or `keyword` returns every matching line in full.
+- **CAP-8 Who sees what.** A member sees the projects they belong to. Someone who does
+  not see every ticket gets no ticket titles. No browser client reads the collection but
+  an admin's, and none writes it.
+- **CAP-9 Check it first.** The server instructions, `create_backlog_item`, the build
+  Routine and the plugin's console skill all say to check it before raising a ticket.
+  Aidan reads it first when asked what is delivered.
+
+Stored in `capabilityRegister/{projectId}` (`capabilities: {<slug>: {name, help, doc}}`,
+`ticketsJson`) and `systemStatus/capabilityRegister` (the update's state). There is no
+console page for it. Tests: `test/capability-register.test.js`.
 
 ## Support Inbox (14 Nov 2026)
 
@@ -11665,7 +12624,7 @@ Personalisation Hub named and cited in AI answers).
   them) open the section too and turn into `#question-bank`.
 - "The bank" below is its stored set of questions.
 
-**What waits is listed every week** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE): the weekly
+**What waits is listed with every check** (23 Dec 2026, ticket VKGPBGfTuJgegLosCpiE): the
 search and AI visibility check's comment names every question proposed, or with a change
 waiting, for more than seven days, and why. See "The weekly fixes ticket".
 
@@ -11689,6 +12648,20 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   do not count: omni-channel, omni channel and omnichannel are the same, as are
   click-and-collect and click and collect. On a change, this is checked when
   the question, the status or the parent changes.
+- **A competitor's question sits on its own comparison page** (Rob, 29 Dec 2026, ticket
+  q7L6Cy5Gm5tngSw6Ri1B). `RIVAL_PAGES` (`site-questions-core.js`) lists each competitor that has
+  a comparison page, its names and that page; a new comparison page adds a line.
+  - Refused: a question or answer naming one of them on any page that is not a comparison page
+    (`isComparisonPage`: `<vendor>-alternative(s)`, `<vendor>-vs-<vendor>`, `best-…`), so a new
+    feature or industry page is covered without a list; and a question naming one competitor on
+    another competitor's page. The message names the right page. It covers adding, rewording,
+    moving and approving or publishing. Retiring, withdrawing, reordering and moving to the
+    right page always work.
+  - A new question that names one competitor, with no page given, is proposed on its page.
+    The weekly "Answer Engine fixes" brief gives that page as the owner page too.
+  - Salesforce is also named as a system the platform connects to, so an answer may name it
+    anywhere (`integration`); a question may not. Criteo is not listed: it may be a partner.
+  - The website's own pages are checked by `ph-website/tools/features-competitors.mjs`.
 - **Near-duplicates:** a question sharing at least `NEAR_DUPLICATE_THRESHOLD`
   (0.6) of its words with another is saved with `flag.nearDuplicates`, for a
   person to mark as a variant or reword. The measure is the Jaccard similarity
@@ -11712,7 +12685,7 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   (WordPress page id or null), order (1-999 on that page), status (proposed,
   approved, published, retired), source {kind: visibility (ref: a visibility
   question id) | search-query (ref: the search from the Monday rankings check)
-  | existing-page (ref: the page), ref}, slugs (the industry or topic slugs it
+  | existing-page (ref: the page) | release (ref: the release id), ref}, slugs (the industry or topic slugs it
   serves), parentId, section ("faq" or "key-facts" for imported questions, else
   ""), flag, createdAt, updatedAt, createdByEmail, updatedByEmail}`. Members
   read it. Only the server writes it (the MCP tools and the page's own endpoints, admin SDK),
@@ -11738,9 +12711,10 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   `site-questions-import.json` in functions/ from the live pages (`--check` compares
   it with the site). The import is the only writer of published entries that is
   not refused for equal questions: the duplicate report shows what it found.
-- **Fed by search:** the weekly rankings run adds `get_visibility_summary`'s
+- **Fed by search:** the weekly "Answer Engine fixes" build adds `get_visibility_summary`'s
   `absentQuestions` (source visibility) and new buyer questions (source
-  search-query) with `upsert_site_question`, as proposed.
+  search-query) with `upsert_site_question`, as proposed. The visibility check itself only
+  measures (27 Dec 2026).
 - **The page (`#question-bank`, 22 Dec 2026, ticket YXo5CdmxpcsFtLGyk5gn; until
   then a read-only section of Promote › Conversion Funnel).** Rob, 22 Dec 2026: the
   questions get their own section to view and manage every one, see which page it
@@ -12035,6 +13009,10 @@ Ticket yYzYdxqAdI5KTdqZXs3C. Opening the console with no address
 address, `#board`, so a reload on the board stays on the board; Agent Board in
 the sidebar and the Dashboard's Agent board tile both go there.
 
+First on the page, above the tiles, is the **Company brief** (its own section below). It is
+in Sydney time, unlike the tiles, because it is one brief for everyone; its panel says so. It
+loads by itself, so a slow or failed read never holds the tiles back.
+
 Last on the page, below the tiles, is **Needs attention** (see "Needs
 attention" above): it is shown here and on no other page. It sits in normal
 flow after the tile sections, so it never covers or holds back the tiles
@@ -12176,6 +13154,47 @@ Rules:
   automation writes cards every few minutes), and only the figures that moved
   change. The tiles are rebuilt only when the set the viewer may see changes.
 
+### Company brief: the daily 5:00am summary (30 Dec 2026)
+
+Ticket vBrNRAbbORadifxK5f79. `functions/company-brief.js`; tests `test/company-brief.test.js`.
+
+- **BRIEF-1 When.** Once per Sydney day, by the first call at or after 5:00am. The calls are
+  the automation's `systemStatus/pipeline` write (`writeCompanyBrief`) and the hourly
+  `aceToGa4` one: there is no Cloud Scheduler, so it can be some minutes late, and the time
+  shown is the time it was written. A day's brief is never rewritten.
+- **BRIEF-2 Window.** From the previous good brief to this one, so a failed day is covered by
+  the next. The first ever looks back 24 hours. Every ticket in the window is read; there is
+  no cap.
+- **BRIEF-3 Composed, not written.** No model is called. Each line comes from a record.
+- **BRIEF-4 One outcome per ticket.** Shipped, merged with its deploy not finished, ready to
+  test, approved, in build, sent back, new, closed, or discussed (a person commented).
+  Comments by the automation and by build or review sessions count for nothing, so a ticket
+  with only those is not in the brief. Shipped is the capability register's rule: merged and
+  its deploy succeeded, or nothing to deploy. A merge whose deploy is not settled is looked at
+  again for 7 days. Flaky-test repairs and weekly runs are counted, not named.
+- **BRIEF-5 Sections.** Shipped (by project, plus completed staff tasks); Working on now
+  (each enabled member's In Progress tasks and their agents' builds, and who has neither);
+  Waiting on the account owner (Needs attention's entries for them, and staff tasks they are
+  to test), with what is blocked; Staff backlog over 7 days; the current release (Staff
+  Kanban's own); Leads (new, moved, and open with no activity for 14 days, as
+  `leads_summary`); Concepts with new activity.
+- **BRIEF-6 Backlog age.** Strictly more than 7 x 24 hours since it was created, epics and
+  archived projects left out: KB-DASH-1's rule. That module is browser code, so the server
+  has its own copy of the comparison; change both together.
+- **BRIEF-7 Short.** At most 230 words. Counts always stand; names are added in turn while
+  they fit, and `+n` says how many are not named.
+- **BRIEF-8 Who sees what.** `companyBriefs/{day}` holds rows, and no browser can read it. The
+  server counts and words them per reader: sections by their assigned role's permissions (a
+  role that cannot be found shows none), then projects, tickets and concepts by membership.
+  An earlier brief is cut by what the reader may open now. The Dashboard
+  (`/mcp/company-brief`) and MCP (`get_company_brief`, `company_brief`) give the same answer.
+- **BRIEF-9 Failure.** The last good brief stays, with a notice naming its day and when
+  today's failed; the reason is in the function's log. It is retried every 10 minutes for the
+  rest of the day, and an admin has **Try again now** in the notice. With no brief and no
+  recorded failure an hour after 5:00am, the notice says it is late.
+- **BRIEF-10 Documentation.** The first brief that succeeds writes the page "The daily company
+  brief" in Support › Documentation (Engineering Process) once; after that the team edits it.
+
 ### Dashboard v2: responsive grid, pinned summary panels (19 Nov 2026)
 
 Ticket GUI9xPe3CJY3LyMws88m. Layout, interaction and look; what each tile
@@ -12296,6 +13315,9 @@ Confluence (see `README.md` → "Documentation").
   fields (SEO & agents, Hide from website, live link) are not offered, and no
   product/program is required.
 - Outdated documents are kept in Archive, never deleted.
+- Every section and document shows Platform, Internal operations or Unassigned, and the
+  area list filters by it (28 Dec 2026). A section's area is set under Edit section and
+  reaches everything under it. See "Release go-live and Complete project".
 - Agents reach every document read-only over MCP (20 Nov 2026):
   `search_console` with source `documentation` searches them on the same
   index, ranking (BM25 plus vectors) and caches as every other source, and a

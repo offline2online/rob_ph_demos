@@ -7,6 +7,11 @@ export const DOC_TYPE_LABEL = { faq: "FAQ", "how-to": "How-to", reference: "Refe
 export const DOC_SECTION_ICONS = ["menu_book", "map", "integration_instructions", "article", "install_desktop", "storage", "build", "security", "monitoring", "api", "description", "folder", "inventory_2", "rocket_launch", "insights", "support_agent"];
 
 // Pure helpers, exported for tests.
+// `laterPages` (functions/go-live.js): the pages of later releases that changed what
+// this one describes, as the reader's links.
+export function laterPagesOf(a) {
+  return (a && Array.isArray(a.laterPages) ? a.laterPages : []).filter((p) => p && p.id && p.title).map((p) => ({ id: String(p.id), title: String(p.title), label: String(p.label || "") }));
+}
 export function childrenOf(cats, parentId) {
   return cats.filter((c) => (c.parentId || null) === (parentId || null)).slice().sort(byOrder);
 }

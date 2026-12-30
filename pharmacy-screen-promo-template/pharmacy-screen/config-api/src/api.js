@@ -155,7 +155,7 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", "/api/admin/pharmacies/{id}/content/{promotionId}", (r) => svc.setPharmacyContent(r.actor, r.params.id, r.params.promotionId, r.json(), v(r)), STORE);
   // Active / Inactive per promotion for this pharmacy: administrators only (a location switches its own local promos).
   route("PUT", "/api/admin/pharmacies/{id}/promotions/{promotionId}/state", (r) => svc.setPromotionState(r.actor, r.params.id, r.params.promotionId, r.json()));
-  // The templates a location makes itself, its local promos (src/own-templates.js): the first active one is what
+  // The templates a location makes itself, its local promos (src/own-templates.js): the active one is what
   // promo=local-promo plays there. A store user reads and changes only their own location's; an administrator any.
   const OWN = "/api/admin/pharmacies/{id}/templates";
   route("GET", OWN, ({ actor, params: p }) => own.list(actor, p.id), STORE);
@@ -165,12 +165,15 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("DELETE", `${OWN}/{templateId}`, (r) => own.remove(r.actor, r.params.id, r.params.templateId, v(r)), STORE);
   route("POST", `${OWN}/{templateId}/duplicate`, ({ actor, params: p }) => created(own.duplicate(actor, p.id, p.templateId)), STORE);
   route("PUT", `${OWN}/{templateId}/state`, ({ actor, params: p, json }) => own.setState(actor, p.id, p.templateId, json()), STORE);
-  route("PUT", "/api/admin/pharmacies/{id}/template-order", ({ actor, params: p, json }) => own.reorder(actor, p.id, json()), STORE);
+  // There is no order any more (30 Dec 2026). A page still open from before is answered with the list as it is.
+  route("PUT", "/api/admin/pharmacies/{id}/template-order", ({ actor, params: p }) => own.list(actor, p.id), STORE);
   route("POST", "/api/admin/pharmacies/{id}/template-images", ({ actor, params: p, body }) => created(own.upload(actor, p.id, body)), { store: true, raw: true });
-  // What a location's previews need (src/details.js): head office for any location, a store user for its own.
-  route("PUT", "/api/admin/pharmacies/{id}/details", ({ actor, params: p, json }) => svc.setPharmacyDetails(actor, p.id, json()), STORE);
-  route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body), { store: true, raw: true });
-  route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id), STORE);
+  // A location's details (src/details.js). A store user always saves its location's own, which only the previews on its
+  // page show; so does anyone with ?for=previews, which that page sends. Without it an administrator saves head office's.
+  const previews = (r) => ({ previews: r.query.for === "previews" });
+  route("PUT", "/api/admin/pharmacies/{id}/details", (r) => svc.setPharmacyDetails(r.actor, r.params.id, r.json(), previews(r)), STORE);
+  route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body, previews(r)), { store: true, raw: true });
+  route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id, previews(r)), STORE);
 
   route("GET", "/api/admin/promotions", () => svc.listPromotions(), STORE);
   route("POST", "/api/admin/promotions", ({ actor, json }) => created(svc.createPromotion(actor, json())));

@@ -38,7 +38,7 @@ const draw = (design, orientation, store = {}) => page.evaluate(async ([design_,
 
 test('every layout holds the longest copy it accepts, both ways up', async () => {
   const COPY = { short: () => 'Hi', words: (n) => 'Longer wording here '.repeat(20).slice(0, n).trim(), one: (n) => 'W'.repeat(n) };
-  for (const l of LAYOUTS.filter((x) => !x.sale)) for (const orientation of ['portrait', 'landscape']) for (const image of l.image === 'optional' ? [true, false] : [true]) for (const logo of [null, IMAGE.url]) for (const [kind, copy] of Object.entries(COPY)) {
+  for (const l of LAYOUTS.filter((x) => !x.sale && !x.free)) for (const orientation of ['portrait', 'landscape']) for (const image of l.image === 'optional' ? [true, false] : [true]) for (const logo of [null, IMAGE.url]) for (const [kind, copy] of Object.entries(COPY)) {
     const design = { layout: l.id, images: { portrait: image ? { ...IMAGE, crop: null } : null, landscape: null }, ...(l.service ? { service: { id: 's', icon: 'dentistry', label: 'x' } } : {}), text: Object.fromEntries(l.blocks.map((b) => [b.id, { text: copy(b.max) }])) };
     const r = await draw(design, orientation, { logo });
     const what = `${l.id} ${orientation} ${kind}${image ? ' image' : ''}${logo ? ' logo' : ''}`;

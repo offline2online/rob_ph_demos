@@ -662,6 +662,10 @@ function kanbanTools(h) {
   };
   // email → the full name (first name, last name) the board shows. Callers
   // keep it in a variable called `first` from when it gave first names.
+  // A comment's reactions (KB-MOD-3b), the kinds somebody has given: [{ kind, count, who: [{ email, name }] }].
+  const reactionsOf = (reactions, name) => core.REACTIONS
+    .map((r) => ({ kind: r.key, who: core.reactionPeople(reactions, r.key).map((email) => ({ email, name: name(email) })) }))
+    .filter((r) => r.who.length).map(({ kind, who }) => ({ kind, count: who.length, who }));
   async function fullNamer() {
     const ppl = await people();
     const map = new Map(ppl.map((p) => [p.email, fullOf(p)]));
@@ -1205,7 +1209,7 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_get_task",
-      description: "Staff Kanban: one ticket in full — standing (where it stands, in one or two lines), description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none). dependencies lists every blocks / is blocked by link (Staff Kanban or Agent Board) with its board, column and whether it is delivered; locked is true while an open blocker holds it out of In Progress and later columns. A comment marked shortened has its full text in the ticket's agent context: get_ticket_context with the key as itemId, which is also where an agent starts work on the ticket.",
+      description: "Staff Kanban: one ticket in full — standing (where it stands, in one or two lines), description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments (each with its reactions: kind like or rocket, count, and who gave it) and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none). dependencies lists every blocks / is blocked by link (Staff Kanban or Agent Board) with its board, column and whether it is delivered; locked is true while an open blocker holds it out of In Progress and later columns. A comment marked shortened has its full text in the ticket's agent context: get_ticket_context with the key as itemId, which is also where an agent starts work on the ticket.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { key: KEY }, required: ["key"], additionalProperties: false },
       async run(args) {
@@ -1262,7 +1266,7 @@ function kanbanTools(h) {
           level, levelName: core.levelName(level, t.type), children: kids, childrenOmitted: kidDocs && kidDocs.length > EPIC_CHILDREN ? "more than " + EPIC_CHILDREN : undefined, created: iso(t.createdAt), createdBy: t.createdBy || null, updated: iso(t.updatedAt),
           agentRollup,
           commentsOmitted: Math.max(0, nCs - cs.docs.length), activityOmitted: Math.max(0, nAct - act.docs.length),
-          comments: cs.docs.map((d) => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((c) => ({ id: c.id, author: c.author, at: iso(c.at), edited: c.editedAt ? iso(c.editedAt) : null, text: c.text, ...(c.contextId ? { shortened: true } : {}) })),
+          comments: cs.docs.map((d) => Object.assign({ id: d.id }, d.data())).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((c) => ({ id: c.id, author: c.author, at: iso(c.at), edited: c.editedAt ? iso(c.editedAt) : null, text: c.text, reactions: reactionsOf(c.reactions, first), ...(c.contextId ? { shortened: true } : {}) })),
           activity: act.docs.map((d) => d.data()).sort((a, b) => String(iso(a.at)).localeCompare(String(iso(b.at)))).map((a) => ({ who: a.who, at: iso(a.at), text: a.text })),
         }));
       },

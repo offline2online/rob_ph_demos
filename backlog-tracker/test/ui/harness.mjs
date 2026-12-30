@@ -143,10 +143,18 @@ export async function startHarness() {
           }
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ hasRoutineBinding: routineBound, boundAt: null, bootstrapPrompt: "Fetch backlog-tracker/ROUTINE_INSTRUCTIONS.md and follow it.", routinesUrl: "https://claude.ai/code/routines" }) });
         }
+        // The Dashboard's company brief (functions/company-brief.js composes it): none yet, unless a scenario answers it.
+        if (url.pathname === "/mcp/company-brief") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ found: false, message: "There is no brief yet. One is written every day at 5:00am Sydney time.", days: [] }) });
         if (url.pathname.startsWith("/mcp/site-questions/")) {
           const action = url.pathname.split("/").pop(), a = (seed.questionAnswer || {})[action] || {};
           questionCalls.push({ action, body: JSON.parse(route.request().postData() || "{}") });
           return route.fulfill({ status: a.status || 200, contentType: "application/json", body: JSON.stringify(a.body || { waiting: true, check: "needs-review", live: true }) });
+        }
+        // Release go-live and Complete project (functions/go-live.js): seed.goLiveAnswer[action] is {status, body}.
+        if (url.pathname.startsWith("/mcp/go-live/")) {
+          const action = url.pathname.split("/").pop(), a = (seed.goLiveAnswer || {})[action] || {};
+          questionCalls.push({ action: `go-live/${action}`, body: JSON.parse(route.request().postData() || "{}") });
+          return route.fulfill({ status: a.status || 200, contentType: "application/json", body: JSON.stringify(a.body || {}) });
         }
         if (url.pathname.startsWith("/mcp/") && !url.pathname.startsWith("/mcp/kanban/")) {
           // /mcp/claims/sync is the background membership check.

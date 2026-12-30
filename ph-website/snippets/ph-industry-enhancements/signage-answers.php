@@ -3,12 +3,13 @@
  * Retail digital signage answers on /digital-signage/ (page 7020): one answer-first section per buyer question, with the source of
  * every statement (ticket T39NSNVCakiai4z6cL8I; ph-website/README.md -> "Retail digital signage answers").
  *
- * The visible sections live in Elementor: tools/signage-answers-pages.mjs builds them from sa_content() and inserts them into the
+ * The visible sections live in Elementor: tools/signage-answers-pages.mjs builds them from sa_content(), in the layouts of answer-layouts.php
+ * (ticket XB84WtQed68HSlhf2WU6: the security question straight after the hero, the others low on the page), and inserts them into the
  * page's own data. Nothing here prints into the page. The only thing this file does on the site is add what the page now answers to
  * its own line in /llms.txt, once the page carries the sections. The ?format=md twin is made from the rendered page.
  *
- * Each section's question and answer are also a question bank entry (Support > Question bank), which puts them in the page's FAQ and
- * its FAQPage once approved. Change a question there first, then here (tests/signage-answers.test.php holds the text and its sources).
+ * Each section's question and answer are also a question bank entry (Support > Question bank), which puts them in the page's FAQPage once
+ * approved. The FAQ list leaves out a question the page already shows as a section (sa_asked(), used by faq-answers.php), so it is there once. Change a question there first, then here (tests/signage-answers.test.php holds the text and its sources).
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
 
@@ -21,14 +22,23 @@ require_once __DIR__ . '/security-claim.php'; // the one wording of the security
 const SA_PAGE_ID = 7020;
 const SA_URL     = 'https://personalisationhub.com/digital-signage/';
 /** The CSS ids of the bands, in page order. */
-const SA_BANDS = array( 'ph-ds-security', 'ph-ds-answers', 'ph-ds-ai', 'ph-ds-compare' );
+const SA_BANDS = array( 'ph-ds-security', 'ph-ds-answers', 'ph-ds-ai' );
 /**
- * A band the page no longer has, by CSS id, with the headings it had (ticket PxgoOzIQBmniZYthvrew): a question about one industry belongs on that
- * industry's page. The two are Answer Engine entries of /industries/grocery/ and /industries/convenience/ and print there (faq-answers.php).
+ * The bands the page no longer has, by CSS id, each with the headings it had.
+ *
+ * ph-ds-compare (ticket q7L6Cy5Gm5tngSw6Ri1B) compared one competitor. A question, table or section that names a competitor belongs on that
+ * competitor's own page (comparison.php, alternatives.php), never on a feature or industry page: tests/features-competitors.test.mjs fails.
+ * ph-ds-questions (same ticket) repeated each question that has its full answer lower on the page. Each question is on the page once.
+ *
+ * ph-ds-formats (ticket PxgoOzIQBmniZYthvrew): a question about one industry belongs on that industry's page. The two are Answer Engine entries of /industries/grocery/ and /industries/convenience/ and print there (faq-answers.php).
  * Never add a question that names one industry here: tests/features-industry-questions.test.mjs fails. The band ph-ds-industries links to every
  * industry page.
  */
-const SA_GONE = array( 'ph-ds-formats' => array( 'Which digital signage software suits supermarkets?', 'How do convenience stores use digital signage?' ) );
+const SA_GONE = array(
+	'ph-ds-formats'   => array( 'Which digital signage software suits supermarkets?', 'How do convenience stores use digital signage?' ),
+	'ph-ds-questions' => array( 'What retailers ask about digital signage', 'What should retailers look for in digital signage software?', 'How does personalised in-store digital signage work?', 'How does AI digital signage work in retail stores?', 'When is a plain digital signage CMS enough?' ),
+	'ph-ds-compare'   => array( 'When is a plain digital signage CMS enough?' ),
+);
 
 /** Help Centre articles the statements rest on, read on 22 December 2026: key => [ url, title ]. */
 function sa_help() {
@@ -57,7 +67,7 @@ function sa_help() {
  * The sections. Each: band (CSS id), targets (the visibility question ids it aims at), question (the H2), answer (40 to 60 words),
  * check (the "What to check" list; the security section has points and risks (the cited incidents, each with its source, one paragraph each) instead of a checklist and a table), cols and rows (the table; the first cell is the row heading), src (sa_help() keys for the answer),
  * row_src (the same for each row; 'page:<path>' is one of our own published pages), and links (text => path), shown under the table.
- * The last section is the comparison: its rows also carry vs_src, the vendor's own pages behind the vendor cell.
+ * No section names or compares another vendor (SA_GONE).
  */
 function sa_content() {
 	return array(
@@ -77,15 +87,15 @@ function sa_content() {
 				array( 'Your data.', 'Personalisation Hub itself holds none of your store, campaign or customer data. Campaign briefs, copy and brand guidelines go to the AI models you choose.', array( 'security' ) ),
 			),
 			// The risk is real; this is not a case for self-hosting, and says so. Two incidents: one on an installation the customer ran, one on
-			// a vendor's own cloud (ticket 4K05gst1iXwOxwt6tQ3J). The second names no vendor and gives no count: its source confirms none.
+			// vendors' platforms (ticket 4K05gst1iXwOxwt6tQ3J). The second names no vendor; its one count is the platforms invidis reported (ticket lDcDckf8DU99xkke2FFd).
 			'risks'    => array( array(
 				'text'  => 'The risk is real. In April 2025, attackers got into a Canadian digital signage network through phishing and changed the content on hundreds of screens. A user account was hacked, not the signage software, and the customer ran that installation itself. So where you host is one part of the answer: protect every account and restrict access too.',
 				'label' => 'invidis, April 2025',
 				'url'   => 'https://invidis.com/news/2025/04/canada-serious-digital-signage-hack/',
 			), array(
-				'text'  => 'In December 2026, attackers broke into the cloud platform of a major digital signage provider and pushed unauthorised software to customers\' players. Screens went blank, and customer contact details were accessed.',
+				'text'  => 'In December 2026, a single attacker broke into at least six CMS platforms within a week, as reported by invidis. In a later report, invidis said player fleets were hijacked across multiple platforms, and screens were used to mine cryptocurrency and take part in denial-of-service attacks. On one platform, unauthorised software was pushed to customers\' players, screens went blank and customer contact details were accessed.',
 				'label' => 'invidis, December 2026',
-				'url'   => 'https://invidis.com/news/2026/12/cms-yodeck-recovers-after-serious-security-incident/',
+				'url'   => 'https://invidis.com/news/2026/12/breaking-cms-providers-under-attack-digital-signage-industry-on-alert/',
 			) ),
 			'src'      => array( 'security', 'aws' ),
 			'links'    => array( 'Self-hosted digital signage for retail chains' => '/self-hosted-digital-signage/', 'Where your data is stored and how the platform is secured' => '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
@@ -112,7 +122,8 @@ function sa_content() {
 			),
 			'src'      => array( 'about', 'segments', 'insights' ),
 			'row_src'  => array( array( 'security', 'aws', 'ip' ), array( 'about', 'enable' ), array( 'segments', 'schedule' ), array( 'about' ), array( 'insights' ), array( 'page:/digital-signage/', 'trial' ) ),
-			'links'    => array(),
+			// The guide only: this page cites security incidents, so it never names the vendors of the signage alternatives pages (ticket e2bjXjHtFzeMNnhZG7Rd).
+			'links'    => array( 'Best digital signage software for retail' => '/best-digital-signage-software-for-retail/' ),
 		),
 		array(
 			'band'     => 'ph-ds-answers',
@@ -157,37 +168,6 @@ function sa_content() {
 			'row_src'  => array( array( 'industry', 'uses' ), array( 'industry', 'segments' ), array( 'vision', 'insights' ), array( 'industry', 'insights' ) ),
 			'links'    => array( 'AI agents for retail personalisation' => '/ai-agents/' ),
 		),
-		array(
-			'band'     => 'ph-ds-compare',
-			'n'        => 5, // its number when the page went live with it: part of its element ids, so it stays when a section above it goes
-			'targets'  => array( 'retail-digital-signage-01' ),
-			'question' => 'When is a plain digital signage CMS enough?',
-			'answer'   => 'A plain digital signage CMS is enough when you only need to schedule your own content across screens and have no advertising to sell. Choose a personalisation and retail media platform when screens should respond to live store and shopper data, when suppliers will book screen time, or when you want to compare playback with sales.',
-			'check'    => array(
-				'Will anyone outside your team pay for screen time?',
-				'Should two stores, or two shoppers, ever see different content?',
-				'Is your store and customer data allowed to leave your own cloud?',
-			),
-			'cols'     => array( 'Compare', 'Personalisation Hub: personalisation and retail media platform', 'Fusion Signage: digital signage CMS' ),
-			'rows'     => array(
-				array( SEC_ROW, sec_cell( 'your' ), 'Cloud-based: "access your account from anywhere, anytime". It lists SOC 2 Type II and ISO 27001.' ),
-				array( 'Built for', 'Campaigns that change by store, conditions and shopper, and selling screen time to brands.', 'Designing, scheduling and managing content across screens.' ),
-				array( 'Personalisation at the screen', 'The screen plays the version that fits the moment: the store, the local conditions, or a loyalty member who has checked in.', 'Scheduling and dayparting, which "updates content based on the time of day". Audience-based personalisation: Not stated on Fusion Signage\'s site.' ),
-				array( 'Advertiser self-service', 'Brands and suppliers choose stores, screens and dates, upload their creative and book campaigns themselves.', 'Not stated on Fusion Signage\'s site.' ),
-				array( 'Hardware', 'Runs on any digital signage hardware, including screens you already have.', 'Hardware-agnostic: "Use a screen you already have". Runs on common media players and smart screens.' ),
-				array( 'Pricing', 'USD 99 per display per month, on top of the Base Platform Licence of USD 5,000 per instance per month.', 'Licences are "generally per screen or media player", with prices listed on its site.' ),
-				array( 'Free trial', '30 days, on AWS Marketplace.', '21 days, with no credit card required.' ),
-			),
-			'src'      => array( 'about', 'uses', 'insights' ),
-			'row_src'  => array( array( 'security', 'aws', 'ip' ), array( 'about', 'uses' ), array( 'segments', 'visitor' ), array( 'page:/industries/grocery/' ), array( 'about' ), array( 'page:/digital-signage/' ), array( 'trial' ) ),
-			// Fusion Signage's own pages, as read for cmp_fusion_content() (comparison.php); the cells repeat what is recorded there.
-			'vs_src'   => array( array( '/features', '/' ), array( '/features' ), array( '/features' ), array( '/', '/features', '/solutions/retail' ), array( '/features' ), array( '/' ), array( '/solutions/retail' ) ),
-			'vs_show'  => array( 0 ), // rows whose vendor sources are visible links in the cell
-			'vs_site'  => 'https://fusionsignage.com.au',
-			'note'     => 'Fusion Signage facts checked 16 December 2026 on fusionsignage.com.au.',
-			// The guide only: this page cites security incidents, so it never names the vendors of the signage alternatives pages (ticket e2bjXjHtFzeMNnhZG7Rd).
-			'links'    => array( 'Personalisation Hub vs Fusion Signage in full' => '/fusion-signage-alternative/', 'Best digital signage software for retail' => '/best-digital-signage-software-for-retail/' ),
-		),
 	);
 }
 
@@ -211,6 +191,22 @@ function sa_page_edit() {
 			'new' => $def . 'Hacked screens are a real risk for retailers, so Personalisation Hub runs in your own AWS account, inside your own security perimeter, on the screens you already have, with AI agents that create the campaigns.',
 		),
 		'merged' => array( '91d1387' => 'Your Data Never Leaves Your Building', '5e33615' => 'Fully Contained in Your Own VPC' ),
+		// "Digital Signage by Industry" (legacy-copy-v5.php wrote it on 15 Dec 2026): the same heading, line, links and words as link tiles since
+		// ticket XB84WtQed68HSlhf2WU6. Each: label, address, text, icon (ANS_ICONS).
+		'industries' => array(
+			'heading' => 'Digital Signage by Industry',
+			'intro'   => 'The same platform runs the screens in every kind of store. Pick your industry to see how it works there.',
+			'items'   => array(
+				array( 'Grocery and supermarket digital signage', 'https://personalisationhub.com/industries/grocery/', 'offers in the aisle and at the deli counter, driven by your loyalty data.', 'shopping_cart' ),
+				array( 'Fuel and convenience digital signage', 'https://personalisationhub.com/industries/convenience/', 'pump, forecourt and counter screens that turn a fuel stop into a basket.', 'local_gas_station' ),
+				array( 'Pharmacy digital signage', 'https://personalisationhub.com/industries/pharmacy/', 'health and wellness campaigns at the counter and while customers wait.', 'local_pharmacy' ),
+				array( 'Telco retail digital signage', 'https://personalisationhub.com/industries/telco/', 'device and plan offers that match why each customer came in.', 'mobile' ),
+				array( 'Pub and hospitality digital signage', 'https://personalisationhub.com/industries/hospitality/', 'menus, specials and events on the screens in every venue.', 'sports_bar' ),
+				array( 'Fashion and department store digital signage', 'https://personalisationhub.com/industries/fashion/', 'collections and offers by store, season and shopper.', 'checkroom' ),
+				array( 'Quick service restaurant digital signage', 'https://personalisationhub.com/industries/qsr/', 'menu boards and order-ready screens tied to the order queue.', 'restaurant' ),
+				array( 'Bank branch digital signage', 'https://personalisationhub.com/industries/banking/', 'product messages in the branch, matched to the reason for the visit.', 'account_balance' ),
+			),
+		),
 		// With the first of them gone, the two sections above it swap sides so text and picture still alternate down the page (desktop only).
 		'sides'  => array( '5b2e9ef' => 'row-reverse', '3c70cfd' => 'row' ),
 		'summaries' => array(
@@ -260,6 +256,11 @@ function sa_has_bands( $data ) {
 
 function sa_live() {
 	return 'publish' === get_post_status( SA_PAGE_ID ) && sa_has_bands( get_post_meta( SA_PAGE_ID, '_elementor_data', true ) );
+}
+
+/** The questions a page shows as its own sections: /digital-signage/ once it carries the bands; none for any other page. */
+function sa_asked( $page_id ) {
+	return SA_PAGE_ID === (int) $page_id && sa_live() ? array_column( sa_content(), 'question' ) : array();
 }
 
 if ( function_exists( 'add_filter' ) && ! defined( 'PH_SA_TEST' ) ) {

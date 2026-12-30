@@ -4,16 +4,18 @@
 // A template is data, never HTML: {name, design: {layout, showLogo, images, service, text}} as the config API returns it
 // (config-api/src/own-templates.js; images carry their url, width and height). Its text is plain and escaped here.
 // A layout added later is one more entry in PANELS and OWN_BLOCKS, and in the config API's list. A Sales promo
-// ({layout: 'sales-promo', sale}) has neither: it plays the Sales Promos design.
+// ({layout: 'sales-promo', sale}) has neither: it plays the Sales Promos design. Nor has the free design
+// ({layout: 'free', background, lines, logo, image, order}): js/free-design.js lays it out and draws it.
 
 import { esc, fill, applyStoreName, applyTokens, timeTokens, cleanTokens } from './tokens.js';
 import { fmtShort } from './hours.js';
+import { NAME, charsOf, freeHtml, freeFonts, measureText, inkOf, keepLogoIn, auditFree } from './free-design.js';
 
-/** The promo ID that plays a location's highest-priority active local promo: the one the config API publishes for it. */
+/** The promo ID that plays a location's active local promo: the one the config API publishes for it. */
 export const LOCAL_PROMO_ID = 'local-promo';
 
-/** How long each template plays, in seconds. */
-export const OWN_SECONDS = 10;
+/** How long each template plays, in seconds (a Sales promo: its own two scenes, below). */
+export const OWN_SECONDS = 8;
 
 // Where each layout's brand panel sits, [left, top, width, height] on the 1080x1920 / 1920x1080 screen; the image has
 // the rest. null: no panel, the image fills the screen.
@@ -60,7 +62,6 @@ export function effectTiming(sequence, lengths) {
   moving.forEach((b, i) => { out[b.id] = { at, dur: durs[i] * k }; at += durs[i] * k; });
   return out;
 }
-const charsOf = (text) => (typeof Intl !== 'undefined' && Intl.Segmenter ? [...new Intl.Segmenter().segment(text)].map((x) => x.segment) : [...text]);
 /** Typewriter: each character in its own element, all laid out from the start, so typing only shows them and no line moves. */
 function layType(block, { at, dur }) {
   const chars = charsOf(block.textContent);
@@ -121,7 +122,8 @@ function imageHtml(design, orientation, url) {
   return `<div class="ow-img" style="${px({ left: box[0], top: box[1], width: bw, height: bh })}">${layers}</div>`;
 }
 
-// A Sales promo plays the Sales Promos design (js/render.js renderSale): its two scenes and the 0.65 s between them make 10 s.
+// A Sales promo plays the Sales Promos design (js/render.js renderSale): its two scenes and the 0.65 s between them make
+// 10 s, its own length whatever OWN_SECONDS is.
 const SALE_SCENES = { s1: 3.5, s2: 5.85 };
 
 /** A location's own template as something the render engine plays (js/render.js renderScene, sequence). */
@@ -130,27 +132,27 @@ export function ownPlay({ id, name, design }) {
   return design.sale ? { ...play, base: 'sale', content: { sale: { ...design.sale, ...SALE_SCENES } } } : { ...play, base: 'own', content: design };
 }
 
-/** The address of the image a design shows in this orientation (the other way up's when it has none of its own), or ''. */
-export function ownImageUrl(design, orientation) {
-  const images = (design && design.images) || {}, im = images[orientation] || images[orientation === 'landscape' ? 'portrait' : 'landscape'];
-  return (im && im.url) || '';
+const isFree = (design) => !!design && design.layout === 'free';
+/** The addresses of the images a design draws in this orientation, one for each layer that draws one: a free design's
+ *  background, image and own logo; else its one image (the other way up's, in two layers, when it has none of its own). */
+export function ownImageUrls(design, orientation) {
+  if (isFree(design)) return [design.background.image, design.image, design.logo.show && design.logo.image].filter(Boolean).map((x) => x.url);
+  const images = (design && design.images) || {}, own = images[orientation], other = images[orientation === 'landscape' ? 'portrait' : 'landscape'];
+  return own ? [own.url] : other ? [other.url, other.url] : [];
 }
 
-/** Start loading it: an element for each layer imageHtml draws, to hand to renderOwn as `opts.images`. */
-export function loadOwnImages(design, orientation) {
-  const url = ownImageUrl(design, orientation);
-  if (!url) return [];
-  return Array.from({ length: design.images[orientation] ? 1 : 2 }, () => Object.assign(new Image(), { src: url }));
-}
+/** Start loading them: an element for each, to hand to renderOwn as `opts.images`. */
+export const loadOwnImages = (design, orientation) => ownImageUrls(design, orientation).map((src) => Object.assign(new Image(), { src }));
+const OWN_IMAGES = '.ow-img img,.fr img';
 
 /** New markup asks for its images again, and some browsers then show nothing until they are in: put elements that
  *  already hold the same image in their place. */
 function reuseImages(el, loaded) {
-  for (const x of el.querySelectorAll('.ow-img img')) {
+  for (const x of el.querySelectorAll(OWN_IMAGES)) {
     const i = loaded.findIndex((y) => y.getAttribute('src') === x.getAttribute('src'));
     if (i < 0) continue;
     const [im] = loaded.splice(i, 1);
-    for (const a of ['class', 'alt', 'style']) im.setAttribute(a, x.getAttribute(a));
+    for (const a of ['class', 'alt', 'style']) if (x.hasAttribute(a)) im.setAttribute(a, x.getAttribute(a)); else im.removeAttribute(a);
     x.replaceWith(im);
   }
 }
@@ -162,12 +164,16 @@ export function renderOwn(el, opts, u) {
   const land = orientation === 'landscape', [W, H] = sizeOf(orientation);
   const state = u.storeStateFor(s, opts.now, opts.today);
   // ${Suburb} (blanked with its comma when the store has none), the store's data, today's times and any token set by
-  // hand; one that has no value shows as nothing.
+  // hand; one that has no value shows as nothing. Only the admin's previews keep some as written (s.asWritten,
+  // admin/js/model.js previewStore): a screen never has any.
   const data = { ...cleanTokens(s.tokens), Phone: s.phone || '', State: s.state || '', StoreCode: s.storeCode || '' };
-  const T = (t) => timeTokens(applyTokens(applyStoreName(fill(t, s.suburb), s.name), data), fmtShort(state.closeTime, true), fmtShort(state.openTime, true)).replace(/\$\{\w+\}/g, '').trim();
+  const T = (t) => timeTokens(applyTokens(applyStoreName(fill(t, s.suburb), s.name), data), fmtShort(state.closeTime, true), fmtShort(state.openTime, true)).replace(/\$\{(\w+)\}/g, (m, k) => ((s.asWritten || []).includes(k) ? m : '')).trim();
 
+  if (isFree(d)) return drawFree(el, opts, u, { T, land, W, H, state });
   const logo = d.showLogo !== false && u.safeUrl(s.logo);
-  const logoHtml = logo ? `<div class="ow-logo"><img src="${esc(logo)}" alt="${esc(s.name)}"></div>` : '';
+  // Where a logo goes: said in a preview only, as the screen's own designs do (js/render.js logoHtml).
+  const place = !logo && s.asWritten && d.showLogo !== false ? `<div class="s-mark">${esc(s.label || 'Pharmacy')} logo</div>` : '';
+  const logoHtml = logo || place ? `<div class="ow-logo">${place || `<img src="${esc(logo)}" alt="${esc(s.name)}">`}</div>` : '';
   const image = imageHtml(d, orientation, u.safeUrl);
   let panel = PANELS[d.layout] && PANELS[d.layout][orientation];
   // A service with no image has the whole screen.
@@ -181,33 +187,60 @@ export function renderOwn(el, opts, u) {
     ? `<div class="ow-panel${image ? '' : ' full'}" style="${px({ left: panel[0], top: panel[1], width: panel[2], height: panel[3] })}">${logoHtml}${icon}<div class="ow-copy"><div class="ow-in">${copy}</div></div></div>`
     : logoHtml);
 
-  const cls = `screen own${land ? ' land' : ''}`;
-  const entering = el.classList.contains('enter');
+  put(el, opts, u, { cls: `screen own${land ? ' land' : ''}`, markup,
+    drawn: () => { for (const b of el.querySelectorAll('[data-fx=typewriter]')) layType(b, timing[b.dataset.block]); },
+    // Played again: new copy elements, so their effects start over; the images are left as they are.
+    again: () => { const inner = el.querySelector('.ow-in'); if (inner) inner.replaceWith(inner.cloneNode(true)); } });
+  return { G: { W, H, inside: () => true }, fit: fitOwn(el), state, ready: imagesIn(el) };
+}
+const drawn = new WeakMap();
+const imagesIn = (el) => Promise.all([...el.querySelectorAll('img')].map((x) => (x.decode ? x.decode().catch(() => {}) : null)));
+
+/** Put a template's markup in place, or keep what is there when it is the same: then `again()` starts its effects over
+ *  when it is played again. drawn(): called on new markup. */
+function put(el, opts, u, { cls, markup, drawn: isNew = () => {}, again }) {
+  const { brand } = opts.store, p = brand.p, entering = el.classList.contains('enter');
   el.removeAttribute('style');
-  const p = s.brand.p;
-  for (const [k, v] of Object.entries({ '--s-p': p, '--s-p2': u.boost(p, 1.8), '--s-p3': u.tileTop(p), '--s-p4': u.boost(p, 1.15), '--s-a': s.brand.a })) el.style.setProperty(k, v);
+  for (const [k, v] of Object.entries({ '--s-p': p, '--s-p2': u.boost(p, 1.8), '--s-p3': u.tileTop(p), '--s-p4': u.boost(p, 1.15), '--s-a': brand.a })) el.style.setProperty(k, v);
   // The same picture again (the loop's next pass, a redraw): its elements are kept, so an image never blinks.
   const key = `${cls}\n${markup}`;
   const kept = drawn.get(el);
   const same = kept && kept.key === key && kept.first === el.firstElementChild;
   if (!same) {
-    const loaded = [...(opts.images || []), ...el.querySelectorAll('.ow-img img')];
-    el.innerHTML = markup;
+    const loaded = [...(opts.images || []), ...el.querySelectorAll(OWN_IMAGES)];
+    names += 1;
+    el.innerHTML = markup.split(NAME).join(`fr${names}`);
     reuseImages(el, loaded);
-    for (const b of el.querySelectorAll('[data-fx=typewriter]')) layType(b, timing[b.dataset.block]);
+    isNew();
     drawn.set(el, { key, first: el.firstElementChild });
-  } else if (opts.enter) {
-    // Played again: new copy elements, so their effects start over; the images are left as they are.
-    const inner = el.querySelector('.ow-in');
-    if (inner) inner.replaceWith(inner.cloneNode(true));
-  }
+  } else if (opts.enter) again();
   // A redraw with nothing changed lets effects under way finish; any other shows the copy as it ends.
   el.className = cls + (opts.enter || (same && entering) ? ' enter' : '');
-  const G = { W, H, inside: () => true };
-  const images = [...el.querySelectorAll('img')].map((x) => (x.decode ? x.decode().catch(() => {}) : null));
-  return { G, fit: fitOwn(el), state, ready: Promise.all(images) };
 }
-const drawn = new WeakMap();
+let names = 0; // see js/free-design.js NAME
+
+/** A free design (js/free-design.js). T: the words of a line, escaped, with its tokens filled. */
+function drawFree(el, opts, u, { T, land, W, H, state }) {
+  const { store: s, play } = opts, d = play.content, L = d.logo;
+  const plain = (t) => T(t).replace(/&(lt|gt|quot|amp);/g, (m, k) => ({ lt: '<', gt: '>', quot: '"', amp: '&' }[k]));
+  const texts = new Map(d.lines.map((l) => [l.id, plain(l.text)]).filter(([, t]) => t));
+  const own = L.show && L.image && u.safeUrl(L.image.url), src = own || (L.show && u.safeUrl(s.logo));
+  // Auto: only the store's logo, made for its primary colour, gets a panel, on a background too light for white.
+  const panel = L.panel === 'on' || (L.panel === 'auto' && !own && inkOf(d.background) !== '#ffffff');
+  // Where a logo goes: said in a preview only, as in the other layouts.
+  const logo = src ? { src, own: !!own, aspect: own ? L.image.width / L.image.height : 0, panel, alt: s.name } : L.show && s.asWritten ? { mark: `${s.label || 'Pharmacy'} logo`, aspect: 0 } : null;
+  const { html, fit } = freeHtml(d, { land, texts, logo, primary: s.brand.p, url: u.safeUrl, measure: measureText });
+  put(el, opts, u, { cls: `screen own free${land ? ' land' : ''}`, markup: html,
+    // Played again: every animation is taken off and put back, so it starts over on the same elements.
+    again: () => { el.classList.remove('enter'); el.classList.add('fr-off'); void el.offsetWidth; } });
+  keepLogoIn(el, W);
+  const root = el.firstElementChild, current = () => el.firstElementChild === root;
+  let ready = imagesIn(el).then(() => { if (current()) keepLogoIn(el, W); });
+  // Its lines are measured in the screen's font: worked out again if that was not in yet.
+  const font = opts.fontAsked ? null : freeFonts(texts);
+  if (font) ready = Promise.all([ready, font]).then(() => { if (!current()) return null; const r = drawFree(el, { ...opts, images: [], fontAsked: true }, u, { T, land, W, H, state }); Object.assign(fit, r.fit); return r.ready; });
+  return { G: { W, H, inside: () => true }, fit, state, ready };
+}
 
 // ---------- copy that shrinks to fit ----------
 const copyFits = (copy, inner) => inner.offsetHeight <= copy.clientHeight + 1 && [...inner.children].every((x) => x.scrollWidth <= copy.clientWidth + 1);
@@ -230,6 +263,7 @@ export function fitOwn(el) {
 
 /** What is wrong with the template on screen, for the overflow audit (js/fit-text.js auditScene). */
 export function auditOwn(el) {
+  if (el.querySelector('.fr')) return auditFree(el);
   const copy = el.querySelector('.ow-copy'), inner = copy && copy.querySelector('.ow-in');
   return inner && !copyFits(copy, inner) ? ['own template copy leaves its area'] : [];
 }

@@ -41,7 +41,7 @@ Saving, replacing and removing the token need the admin role and are audit-logge
 | Store data poll (Location API through the proxy) | Every 20 s, one request in flight; at once when the page is shown again or the network returns | `pharmacy-screen/js/live-data.js` `STORE_POLL_MS` |
 | Config poll (published screen config) | Every 15 s, one request in flight, answered `304` with no body while nothing changed | `live-data.js` `CONFIG_POLL_MS` |
 | Config poll on `promo=local-promo` | Every 10 s, so that with the 5 s public config cache a change to a local promo shows within 15 s | `live-data.js` `LOCAL_PROMO_POLL_MS` |
-| Local promos | At most 20 a location, 10 s each; the highest-priority active one plays, never in turns | `config-api/src/own-templates.js`, `js/render.js` `localPromoPlay` |
+| Local promos | At most 20 a location, 8 s each (a Sales promo 10 s); one is active at a time, and it plays | `config-api/src/own-templates.js`, `js/render.js` `localPromoPlay` |
 | Request timeout per server (screen) | 8 s | `live-data.js` |
 | "Last 30 minutes" bar state | 30 minutes before close | `pharmacy-screen/js/hours.js` `LAST_MINUTES` |
 | Screen update check (service worker) | Every 30 minutes, and on every page load | `pharmacy-screen/js/player.js` |
@@ -175,6 +175,7 @@ Function settings are written by the deploy; you only set them yourself to run a
 | `PS_DEV_VIEWER_TOKEN` | `config-api` dev server: a signed-in non-admin | `dev-viewer` |
 | `PS_DEV_API_DELAY_MS` | Local dev server and the browser tests that use it: every API answer arrives this many milliseconds late, as on a slow connection (the tests must pass with `150`) | 0 |
 | `CHROMIUM_PATH` | Browser tests, the copy-fit audit and the dev server's Download MP4: Chromium binary | Playwright's own |
+| `BROWSER_CLOCK` | The admin's browser tests (`admin/test/clock.mjs`): the browser's date and time, as ISO 8601, to show that no test depends on the day or the hour | The real one |
 | `API_DELAY_MS` | The Templates page's browser test (`admin/test/library.e2e.mjs`): holds back every admin API answer by this many milliseconds, to show that no test depends on timing | `0` |
 | `PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS` | Local promo browser test only, which sets it itself: lets Playwright answer the service worker's requests | `1` |
 | `FFMPEG_PATH` | The dev server's Download MP4 and `test/e2e/video.test.mjs`: ffmpeg binary (the cloud workers use `ffmpeg-static`) | `ffmpeg` on the `PATH`, else the npm build in `pharmacy-screen/tools/.ffmpeg/` (`tools/ffmpeg-bin.mjs`) |
@@ -205,14 +206,14 @@ https://<site>/pharmacy-screen.html?device=${UniqueDeviceID}&promo=<promo id>
 | `scene` | Hold on scene *n* (0-based) instead of playing the promotion | Plays the promotion (once, then holds its last scene; `loop=1` loops) | `scene=2` | No, testing only |
 | `now` | Pretend the store's local time is this (`<day>-<HH:MM>`), for the "Open today" bar | Real time in `store_timezone` | `now=fri-18:45` | No, testing only |
 | `date` | Pretend the store's date is this (`YYYY-MM-DD`, or `MM-DD` for this year), for which special opening hours apply (with `now=`, the time comes from `now=` and the weekday from the date; it does not affect Sales Promos) | Today in `store_timezone` | `date=2026-12-20` | No, testing only |
-| `capture` | Flag: Download MP4's frame capture (`config-api/src/video/`). The page draws the first scene and waits, with no service worker, no polling after the first data and no clock ticks, until the renderer calls `window.pharmacyScreen.capture()`, which plays one loop from the first scene (as `loop=1`) under the renderer's stepped 25 fps clock. The renderer hands the page the pharmacy's own settings as its store data, so there is no `device` | Off | `capture=1` | No, the video worker only |
+| `capture` | Flag: Download MP4's frame capture (`config-api/src/video/`). The page draws the first scene and waits, with no service worker, no polling after the first data and no clock ticks, until the renderer calls `window.pharmacyScreen.capture()`, which plays one loop from the first scene (as `loop=1`) under the renderer's stepped 25 fps clock. The renderer hands the page head office's details of the pharmacy as its store data, so there is no `device` | Off | `capture=1` | No, the video worker only |
 | `nosw` | Flag: don't keep the screen on the device (no service worker) | Off | `nosw=1` | No |
 | `sw` | Flag: use the service worker on `localhost` too (off there by default) | Off on localhost | `sw=1` | No, local testing only |
 
 A flag is on when present with any value except `0`, `false`, `no` or `off`.
 
-**`promo=local-promo`** is the reserved code of the Local promo campaign: it plays the location's highest-priority active local
-promo, or its branded Fallback when none is active. One URL for every location, playback duration 11 seconds
+**`promo=local-promo`** is the reserved code of the Local promo campaign: it plays the location's active local
+promo, or its branded Fallback when none is active. One URL for every location, playback duration 9 seconds
 ([DEPLOYMENT.md](DEPLOYMENT.md) → "Set up the Local promo campaign").
 
 ### Admin page (`admin/`)
@@ -222,7 +223,7 @@ Typed into the editor's link to open one location's own page
 
 | Parameter | Meaning |
 |---|---|
-| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that location's own page (Local promos, then Morning and Afternoon), locked to that pharmacy, with the editor behind Edit; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
+| `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that location's own page (Local promos, then head office's default and seasonal promos), locked to that pharmacy, with the editor behind Edit; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
 | `storeCode` | Same as `store`; `store` wins if both are set |
 
 Set by the identity provider when it sends a signer-in back to the editor (AWS, OIDC authorization code + PKCE);
@@ -240,8 +241,9 @@ never typed by a person.
 |---|---|---|
 | `promo` | `GET /api/screens/{storeCode}` | Only that promotion (404 `unknown-promo` if there is none) |
 | `expectedVersion` | Admin updates and deletes | The record version you edited (same as `If-Match`); a newer save answers 409 `version-conflict` |
+| `for` | `PUT /api/admin/pharmacies/{id}/details`, `PUT` and `DELETE …/logo` | `previews`: save the location's own details, which only the previews on its page show, as that page does. Without it an administrator saves head office's; a store user always saves its own |
 | `limit` | `GET /api/admin/audit` | Entries to return, 1–500 (default 100), newest first |
-| `entity` | `GET /api/admin/audit` | Only this entity type (`pharmacy`, `promotion`, `template`, `service`, `brandCampaign`) |
+| `entity` | `GET /api/admin/audit` | Only this entity type: `pharmacy`, `promotion`, `template`, `service`, `own-template` (a location's own templates), `transactionApiSettings`, or `promoPerformance` (history the seed moved or removed). Older entries (up to 28 Dec 2026) can also be `brandCampaign`, `schedule` or `schedule-set`; nothing writes these any more |
 | `entityId` | `GET /api/admin/audit` | Only this record |
 | `storeCode` | `GET /api/admin/promo-totals` | Logged history (until 28 Dec 2026): totals for one store code, or `all` (the default): every store for HQ, a store user's own stores only |
 | `byStore` | `GET /api/admin/promo-totals` | `1` adds each store's own rows with any activity to date (`byStore`). |

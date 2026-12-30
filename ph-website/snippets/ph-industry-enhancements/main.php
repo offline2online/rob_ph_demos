@@ -5,7 +5,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.52';
+const PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 = '1.9.55';
 require_once __DIR__ . '/redirects.php';
 require_once __DIR__ . '/telco-lead.php';
 require_once __DIR__ . '/pharmacy-lead.php';
@@ -34,6 +34,7 @@ require_once __DIR__ . '/legacy-copy-v3.php';
 require_once __DIR__ . '/legacy-copy-v4.php';
 require_once __DIR__ . '/legacy-copy-v5.php';
 require_once __DIR__ . '/legacy-logos.php';
+require_once __DIR__ . '/features-menu.php';
 
 const KEYS = [ 'industries', 'convenience', 'hospitality', 'telco', 'pharmacy', 'retail-media', 'grocery', 'fashion', 'qsr', 'banking' ];
 
@@ -70,6 +71,7 @@ function page_url( $key ) {
 }
 
 require_once __DIR__ . '/industry-answers.php';
+require_once __DIR__ . '/answer-layouts.php';
 require_once __DIR__ . '/ai-hygiene.php';
 require_once __DIR__ . '/ai-surface.php';
 require_once __DIR__ . '/seo-hygiene.php';
@@ -82,6 +84,9 @@ add_action( 'wp_enqueue_scripts', function () {
 	if ( '' === $key ) {
 		// Run Your Own RMN and the White Label page show the answer-first blocks (industry-answers.php): their styles only.
 		if ( '' !== ind_answers_current_key() ) {
+			wp_enqueue_style( 'ph-ind-enhance-10063', angie_cs_get_snippet_asset_url( __FILE__, 'enhance.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
+		} elseif ( is_singular() && ans_in( get_post_meta( get_queried_object_id(), '_elementor_data', true ) ) ) {
+			// Any other page whose Elementor data holds one of the question layouts (answer-layouts.php).
 			wp_enqueue_style( 'ph-ind-enhance-10063', angie_cs_get_snippet_asset_url( __FILE__, 'enhance.css' ), [], PH_INDUSTRY_ENHANCEMENTS_ASSETS_VERSION_10063 );
 		}
 		return;

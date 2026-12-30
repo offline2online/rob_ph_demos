@@ -95,7 +95,7 @@ function seedQuestions() {
   for (const [id, industry] of QUESTIONS) put(`visibilityQuestions/${id}`, { industry, text: id, active: true });
   put("visibilityQuestions/grocery-01", { industry: "grocery", text: "old", active: false });
 }
-const row = (runDate, surface, questionId, over = {}) => put(`visibilityChecks/${runDate}_${surface}_${questionId}`, { runDate, surface, questionId, industry: QUESTIONS.find((q) => q[0] === questionId)[1], siteRank: surface === "web-search" ? "none" : null, named: surface === "web-search" ? null : false, cited: surface === "web-search" ? null : false, ...over });
+const row = (runDate, surface, questionId, over = {}) => put(`visibilityChecks/${runDate}_${surface}_${questionId}`, { runDate, surface, questionId, industry: QUESTIONS.find((q) => q[0] === questionId)[1], siteRank: surface === "web-search" ? "none" : null, named: surface === "web-search" ? null : false, cited: surface === "web-search" ? null : false, ...(["chatgpt", "perplexity"].includes(surface) ? { route: "api", model: "m" } : {}), ...over });
 // functions/index.js under stubbed Firebase SDKs (as in notify-fanout.test.js).
 function loadIndex() {
   const Module = require("module");
@@ -152,7 +152,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
   await test("the first sweep creates one catch-up run; a second creates nothing", async () => {
     const id = await firstRun();
     assert.strictEqual(id, "weekly-visibility-catch-up");
-    assert.match(card(id).title, /^Weekly search and AI visibility check: catch-up, 22 Dec 2026$/);
+    assert.match(card(id).title, /^Search and AI visibility check: catch-up, 22 Dec 2026$/);
     assert.ok(Date.parse(card(id).scheduledBuildAt) - NOW <= 30 * 60e3);
     assert.strictEqual(await auto.sweepWeeklyVisibility(NOW + 60e3), null);
     assert.deepStrictEqual(ids(), [id]);
@@ -218,8 +218,8 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
       assert.match(lastNote(id), /refused by the network settings\. \(retail-media-01, /);
       await auto.sweepWeeklyVisibility(DAY_BEFORE); // the next run's ticket, made a day before it, still says so
       const n = { id: "n", ...card("weekly-visibility-2026-12-28") };
-      assert.match(n.startNotice.text, /weekly visibility check was missed\. Latest reason: nothing could be checked/);
-      assert.match(cardState(n, { id: "p" }, DAY_BEFORE + HOUR).line || JSON.stringify(cardState(n, { id: "p" }, DAY_BEFORE + HOUR)), /Last weekly check was missed/);
+      assert.match(n.startNotice.text, /The last visibility check was missed\. Latest reason: nothing could be checked/);
+      assert.match(cardState(n, { id: "p" }, DAY_BEFORE + HOUR).line || JSON.stringify(cardState(n, { id: "p" }, DAY_BEFORE + HOUR)), /Last scheduled run was missed/);
     }
   });
   await test("an error, a stall, a drop, a long block and an archive each leave next week's ticket, flagged", async () => {
@@ -368,7 +368,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     await auto.sweepWeeklyVisibility(NOW + 100e3);
     assert.deepStrictEqual(upcoming(), []);
     assert.deepStrictEqual([card(up).status, card(up).weeklyCheck.state, card(up).scheduledBuildAt], ["archived", "cancelled", null]);
-    assert.match(lastNote(up), /withdrawn: a scheduled run gets its ticket only 24 hours before it starts\. It will be made again 24 hours before the run starts \(Fri 25 Dec 2026, 7:15 am AEDT\)\. This is not a missed week\./);
+    assert.match(lastNote(up), /withdrawn: a scheduled run gets its ticket only 24 hours before it starts\. It will be made again 24 hours before the run starts \(Fri 25 Dec 2026, 7:15 am AEDT\)\. This is not a missed run\./);
     assert.strictEqual(st.formatSydney(Date.parse(series().nextRunAt)), "Fri 25 Dec 2026, 7:15 am AEDT");
     assert.strictEqual(series().nextItemId, null);
     assert.ok(!series().runs.some((r) => r.itemId === up), "a withdrawn ticket is not a run");
@@ -398,7 +398,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     };
     const up = await early();
     assert.deepStrictEqual([card(up).status, card(up).weeklyCheck.state], ["archived", "cancelled"]);
-    assert.match(lastNote(up), /withdrawn.*\(Mon 28 Dec 2026, 6:40 am AEDT\)\. This is not a missed week\./);
+    assert.match(lastNote(up), /withdrawn.*\(Mon 28 Dec 2026, 6:40 am AEDT\)\. This is not a missed run\./);
     assert.deepStrictEqual([Date.parse(series().nextRunAt), series().nextItemId], [MONDAY, null]);
     const rows = st.scheduleRows(w.PROJECT_ID, ids().map((x) => ({ id: x, ...card(x) })).filter((c) => c.status !== "archived"), [{ id: "weekly-visibility", ...series() }], NOW + HOUR);
     assert.deepStrictEqual([rows.length, rows[0].nextAt, rows[0].itemId], [1, MONDAY, null], "the panel still shows the next run, with no ticket");
@@ -528,7 +528,7 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     assert.deepStrictEqual([auto.fireRetryDue(item, NOW), auto.rebuildRequestOutcome(item, NOW)], [true, "retry"]);
     const held = { ...item, scheduledBuildAt: at };
     assert.deepStrictEqual([auto.fireRetryDue(held, NOW), auto.rebuildRequestOutcome(held, NOW)], [false, "clear"]);
-    assert.match(fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8"), /isAutomaticBuildRequest\(after\)\) items = items\.filter\(\(i\) => !scheduleTime\.scheduleWaiting\(i\)\)/);
+    assert.match(fs.readFileSync(path.join(__dirname, "../functions/index.js"), "utf8"), /isAutomaticBuildRequest\(after\)\) items = items\.filter\(\(i\) => !scheduleTime\.scheduleWaiting\(i\) && !scheduleTime\.awaitsReadyForDev\(i\)\)/);
   });
   await test("an extra run that fails is not called a missed week", () => {
     const none = { checkedAny: false, surfaces: [], missed: [], runDate: null };
@@ -638,19 +638,26 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     const id = await firstRun();
     row("2026-12-22", "web-search", "retail-media-01"); row("2026-12-22", "google-ai-overview", "retail-media-01");
     row("2026-12-22", "chatgpt", "retail-media-01", { named: true }); row("2026-12-22", "chatgpt", "retail-media-12");
-    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unreachedEngines: [{ surface: "chatgpt", reason: "It asked to sign in." }, { surface: "copilot", reason: "copilot.microsoft.com is refused by the network settings" }] }) });
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unreachedEngines: [{ surface: "chatgpt", reason: "It asked to sign in." }, { surface: "perplexity", reason: "api.perplexity.ai is refused by the network settings" }] }) });
     await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
     assert.strictEqual(card(id).weeklyCheck.state, "completed");
     const text = lastNote(id);
     assert.match(text, /- Retail media: .*; named 0 of 1; cited 0 of 1\./, "Google's shares, without ChatGPT's");
     assert.match(text, /- ChatGPT, 2 of 3 questions checked: Retail media named 1 of 2, cited 0 of 2\. The others: It asked to sign in\./);
-    assert.match(text, /- Copilot, not checked: copilot\.microsoft\.com is refused by the network settings\./);
-    assert.match(text, /- Perplexity, not checked: The run gave no reason\./);
+    assert.match(text, /- Perplexity, not checked: api\.perplexity\.ai is refused by the network settings\./);
     assert.strictEqual(card(id).weeklyCheck.result.missedCount, 4, "only Google's two are required");
-    assert.deepStrictEqual(w.SURFACES, ["web-search", "google-ai-overview"]);
-    assert.deepStrictEqual(w.AI_ENGINES, ["chatgpt", "perplexity", "gemini", "copilot"]);
+    assert.match(text, /- Copilot, not set up: no official route\./);
+    assert.deepStrictEqual(w.SURFACES, ["google-web", "google-ai-overview"]);
+    assert.deepStrictEqual(w.AI_ENGINES, ["chatgpt", "perplexity"]);
     const run = w.fireText({ item: { id, title: "t", weeklyCheck: {} }, projectId: "p", projectName: "P", buildAttemptId: "a", now: NOW });
-    assert.match(run, /"chatgpt", "perplexity", "gemini", "copilot"/);
+    assert.match(run, /surfaces "chatgpt" and "perplexity"/);
+    assert.doesNotMatch(run, /gemini/i);
+    assert.match(run, /ask_visibility_engine tool only: \{runDate "\d{4}-\d\d-\d\d"/);
+    assert.match(run, /This session holds no key: never look for one/);
+    assert.doesNotMatch(run, /_API_KEY|Bearer|\[ -n/, "the session is told of no variable and no header");
+    assert.match(run, /robot check, stop there and report it: never solve it, avoid it/);
+    assert.match(run, /Copilot has no official route: do not ask it/);
+    assert.match(run, /change nothing on the website, propose no question/);
     assert.match(run, /weeklyCheck\.unreachedEngines/);
   });
   await test("a run that reached only another AI engine keeps its rows, says so, and is not a completed week", async () => {
@@ -692,6 +699,120 @@ const done = (at, weeklyCheck) => ({ buildSession: { status: "done", finishedAt:
     const full = { checkedAny: true, missed: [] }, archived = w.runOutcome({ status: "archived", weeklyCheck: {} }, NOW);
     assert.strictEqual(w.finalOutcome(archived, full).action, "missed");
     assert.strictEqual(w.finalOutcome({ action: "missed", reason: "r", unlessGoogle: true }, { checkedAny: false, engineAny: true, missed: [] }).action, "missed");
+  });
+  // ── Every day, overnight (JxluuzDsK8nwNt897Cnh) ──
+  const DAILY = { ...w.DEFAULTS, unit: "day", every: 1, time: "00:30" };
+  await test("daily: the same Sydney time every night, across both changes of the clocks", () => {
+    const nights = (from, n) => { const out = []; let at = Date.parse(from); for (let i = 0; i < n; i++) { at = w.nextStart(DAILY, at); out.push(st.formatSydney(at)); } return out; };
+    // The clocks go back at 3:00 am on Sun 4 Apr 2027 and forward at 2:00 am on Sun 3 Oct 2027.
+    assert.deepStrictEqual(nights("2027-04-02T00:00:00Z", 4), ["Sat 3 Apr 2027, 12:30 am AEDT", "Sun 4 Apr 2027, 12:30 am AEDT", "Mon 5 Apr 2027, 12:30 am AEST", "Tue 6 Apr 2027, 12:30 am AEST"]);
+    assert.deepStrictEqual(nights("2027-10-01T00:00:00Z", 4), ["Sat 2 Oct 2027, 12:30 am AEST", "Sun 3 Oct 2027, 12:30 am AEST", "Mon 4 Oct 2027, 12:30 am AEDT", "Tue 5 Oct 2027, 12:30 am AEDT"]);
+    for (const [night, end] of [["Sun 4 Apr 2027", "2027-04-03T13:30:00Z"], ["Sun 3 Oct 2027", "2027-10-02T14:30:00Z"]]) assert.match(st.formatSydney(st.nightEnd(Date.parse(end))), new RegExp(`^${night}, 6:00 am`));
+    assert.strictEqual(w.settingsFrom({ frequency: { unit: "day", time: "09:00" } }).time, "00:30", "never a daytime run every day");
+    assert.strictEqual(w.settingsText(DAILY), "Every day, 12:30 am, Sydney time");
+  });
+  const NIGHT = Date.parse("2026-12-22T13:30:00Z"); // Wed 23 Dec 2026, 12:30 am in Sydney
+  const SIX = Date.parse("2026-12-22T19:00:00Z"); // 6:00 am that day
+  // The check set to every day at 11:00 am, with its first night's ticket.
+  async function daily() {
+    docs.clear(); seedQuestions();
+    put("projects/oTcLAbnhUUO2S7NkbsuV", { name: "P" });
+    put("scheduleSeries/weekly-visibility", { ...w.seriesFrom(null, NOW), frequency: { every: 1, weekday: "monday", time: "00:30", unit: "day" } });
+    return auto.sweepWeeklyVisibility(NOW);
+  }
+  const googleRows = (day) => { for (const [q] of QUESTIONS) for (const s of ["google-web", "google-ai-overview"]) row(day, s, q); };
+  await test("daily: one upcoming ticket for tonight, no catch-up run in the day; closed, the next night's comes at once", async () => {
+    const id = await daily();
+    assert.strictEqual(id, "weekly-visibility-2026-12-23");
+    assert.strictEqual(Date.parse(card(id).scheduledBuildAt), NIGHT);
+    assert.deepStrictEqual([card(id).weeklyCheck.daily, Date.parse(card(id).weeklyCheck.deadlineAt)], [true, SIX]);
+    await auto.sweepScheduledBuilds(NIGHT + 60e3);
+    patch(id, { ...fired(NIGHT + 120e3) });
+    googleRows("2026-12-23"); row("2026-12-23", "chatgpt", "retail-media-01"); row("2026-12-23", "perplexity", "retail-media-01");
+    patch(id, { buildSession: { status: "done", finishedAt: new Date(NIGHT + 3 * HOUR) }, weeklyCheck: { ...card(id).weeklyCheck, dueAt: new Date(NIGHT), deadlineAt: new Date(SIX), startedAt: new Date(NIGHT + 120e3) } });
+    await auto.sweepWeeklyVisibility(NIGHT + 3 * HOUR + 60e3);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed");
+    assert.match(lastNote(id), /^Daily check of 2026-12-23 finished\. Google web search: 3 of 3 questions checked/);
+    assert.deepStrictEqual(upcoming(), ["weekly-visibility-2026-12-24"], "one a night, never two");
+    assert.strictEqual(st.formatSydney(Date.parse(card("weekly-visibility-2026-12-24").scheduledBuildAt)), "Thu 24 Dec 2026, 12:30 am AEDT");
+  });
+  await test("daily: not started by 6:00 am is missed and never starts in working hours; one still going then is closed with what it saved", async () => {
+    let id = await daily();
+    // Nothing ran the scheduler all night: at 9:00 am it clears the start instead of firing it, and the sweep records the miss.
+    await auto.sweepScheduledBuilds(SIX + 3 * HOUR);
+    assert.ok(!card(id).rebuildRequestedAt, "no build was asked for");
+    assert.match(lastNote(id), /was not reached by Wed 23 Dec 2026, 6:00 am AEDT, so this overnight run was not started/);
+    await auto.sweepWeeklyVisibility(SIX + 3 * HOUR + 1000);
+    assert.deepStrictEqual([card(id).weeklyCheck.state, card(id).weeklyCheck.missedReason], ["missed", "the run did not start by Wed 23 Dec 2026, 6:00 am AEDT"]);
+    assert.match(lastNote(id), /^Last night's check was missed: the run did not start by/);
+    assert.deepStrictEqual(upcoming(), ["weekly-visibility-2026-12-24"]);
+    // Started, and silent or held by a usage limit at 6:00 am: never started again in the day.
+    id = await daily();
+    await auto.sweepScheduledBuilds(NIGHT + 60e3);
+    patch(id, { ...fired(NIGHT + 120e3), weeklyCheck: { ...card(id).weeklyCheck, dueAt: new Date(NIGHT), deadlineAt: new Date(SIX), startedAt: new Date(NIGHT + 120e3) } });
+    const item = { id, ...card(id) };
+    assert.deepStrictEqual([await auto.waitsForTrain(item, {}, SIX - 1000), await auto.waitsForTrain(item, {}, SIX + 1000)], [false, true]);
+    await auto.sweepWeeklyVisibility(SIX - 1000);
+    assert.strictEqual(card(id).status, "backlog", "still its night");
+    googleRows("2026-12-23");
+    await auto.sweepWeeklyVisibility(SIX + 1000);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed", "Google was read in full");
+    assert.match(lastNote(id), /although the run started but did not finish by Wed 23 Dec 2026, 6:00 am AEDT\./);
+    // Its own fire text says when to stop.
+    assert.match(w.fireText({ item, projectId: "p", projectName: "P", buildAttemptId: "a", now: NIGHT }), /This run is over at Wed 23 Dec 2026, 6:00 am AEDT\./);
+    // Run now is a person's choice, at any time of the day: the usual 24 hours.
+    const extra = w.ticketFor({ at: NOW, extraFor: 1, now: NOW, settings: DAILY }).fields;
+    assert.strictEqual(extra.weeklyCheck.deadlineAt, undefined);
+  });
+  await test("weekly to daily moves the upcoming ticket to the night; back to weekly, one run a week again", async () => {
+    await upcomingMonday(); // Monday 6:40 am, a day before it
+    change({ frequency: { every: 1, weekday: "monday", time: "00:30", unit: "day" } });
+    await auto.sweepWeeklyVisibility(DAY_BEFORE + 60e3);
+    let c = card("weekly-visibility-2026-12-28");
+    assert.deepStrictEqual([st.formatSydney(Date.parse(c.scheduledBuildAt)), c.weeklyCheck.daily, st.formatSydney(Date.parse(c.weeklyCheck.deadlineAt))], ["Mon 28 Dec 2026, 12:30 am AEDT", true, "Mon 28 Dec 2026, 6:00 am AEDT"]);
+    change({ frequency: { every: 1, weekday: "monday", time: "06:40", unit: "week" } });
+    await auto.sweepWeeklyVisibility(DAY_BEFORE + 120e3);
+    c = card("weekly-visibility-2026-12-28");
+    assert.deepStrictEqual([Date.parse(c.scheduledBuildAt), c.weeklyCheck.daily, c.weeklyCheck.deadlineAt], [MONDAY, false, null]);
+    assert.strictEqual(upcoming().length, 1);
+    assert.strictEqual(w.nextStart(w.settingsFrom(series()), MONDAY), MONDAY + 7 * DAY);
+  });
+  await test("the server's own record says why an engine did not answer, though the session reported nothing", async () => {
+    const id = await firstRun();
+    googleRows("2026-12-22"); row("2026-12-22", "perplexity", "retail-media-01");
+    const text = (s) => ({ stringValue: s });
+    docs.set("visibilityEngineAsks/2026-12-22_chatgpt", { engineReason: text("Not set up. Add the key in Settings → Integrations & MCP") });
+    docs.set("visibilityEngineAsks/2026-12-22_perplexity", { engineReason: text(""), failed: { mapValue: { fields: { "retail-media-12": text("HTTP 503 from api.perplexity.ai"), "retail-media-01": text("answered since") } } } });
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, asDates(card(id)).weeklyCheck) });
+    await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
+    for (const k of ["chatgpt", "perplexity"]) docs.delete(`visibilityEngineAsks/2026-12-22_${k}`);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed");
+    assert.deepStrictEqual(card(id).weeklyCheck.needsLook, [{ surface: "chatgpt", reason: "Not set up. Add the key in Settings → Integrations & MCP" }]);
+    assert.match(lastNote(id), /- ChatGPT, not checked: Not set up\. Add the key in Settings → Integrations & MCP\./);
+    assert.match(lastNote(id), /- Perplexity, 1 of 3 questions checked.* The others: HTTP 503 from api\.perplexity\.ai \(1 question\)\./);
+  });
+  await test("never silently empty: an engine with no rows makes the first such run one to look at, naming it and the exact reason", async () => {
+    const id = await firstRun();
+    googleRows("2026-12-22"); row("2026-12-22", "perplexity", "retail-media-01");
+    // ChatGPT's website read by hand that day is not the run's reading.
+    row("2026-12-22", "chatgpt", "retail-media-01", { route: "site-signed-out", model: undefined });
+    patch(id, { ...fired(NOW + HOUR), ...done(NOW + 2 * HOUR, { ...asDates(card(id)).weeklyCheck, unreachedEngines: [{ surface: "chatgpt", reason: "Not set up. Add the key in Settings → Integrations & MCP" }] }) });
+    await auto.sweepWeeklyVisibility(NOW + 2 * HOUR + 1000);
+    assert.strictEqual(card(id).weeklyCheck.state, "completed", "a good Google run stays a completed one");
+    assert.deepStrictEqual(card(id).weeklyCheck.needsLook, [{ surface: "chatgpt", reason: "Not set up. Add the key in Settings → Integrations & MCP" }]);
+    const look = "ChatGPT: no rows. Not set up. Add the key in Settings → Integrations & MCP";
+    assert.strictEqual(series().runs[0].look, look);
+    const [r] = st.scheduleRows(w.PROJECT_ID, [], [{ id: "weekly-visibility", ...series() }], NOW + 3 * HOUR);
+    assert.deepStrictEqual([r.warn, st.runShown(r.lastRun), st.RUN_STATE_TEXT[st.runShown(r.lastRun)]], [true, "look", "Needs a look"]);
+    const { taskOut } = require("../functions/scheduled-tasks");
+    const out = taskOut("weekly-visibility", series());
+    assert.deepStrictEqual([out.needsLook, out.lastRun.state, out.lastRun.needsLook], [true, "completed", [look]]);
+    // One Google surface empty is named too; with everything read there is nothing to look at.
+    const q = [{ id: "a", industry: "retail-media", active: true }], checks = (...s) => s.map((surface) => ({ runDate: "2026-12-22", surface, questionId: "a", route: ["chatgpt", "perplexity"].includes(surface) ? "api" : "site-signed-out" }));
+    const result = (list) => w.runResult({ card: { weeklyCheck: { startedAt: NOW, unchecked: [{ questionId: "a", surface: "google-web", reason: "Robot check." }] } }, questions: q, checks: list }).needsLook;
+    assert.deepStrictEqual(result(checks("google-ai-overview", "chatgpt", "perplexity")), [{ surface: "google-web", reason: "Robot check." }]);
+    assert.deepStrictEqual(result(checks("web-search", "google-ai-overview", "chatgpt", "perplexity")), [], "the older name of Google's web results counts");
+    assert.deepStrictEqual(result(checks("google-web", "google-ai-overview")).map((x) => [x.surface, x.reason]), [["chatgpt", "The run gave no reason."], ["perplexity", "The run gave no reason."]], "a session that says nothing is told on as well");
   });
   await test("the routine instructions hold the section the run text names", () => {
     const md = fs.readFileSync(path.join(__dirname, "../ROUTINE_INSTRUCTIONS.md"), "utf8");

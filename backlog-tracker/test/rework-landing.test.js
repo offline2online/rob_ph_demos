@@ -2,8 +2,8 @@
 // REAL processApplyPatch against a throwaway git repo and origin, a fake `gh`
 // and an in-memory Firestore. A second arrivalFields spread in its card write
 // once made every landing read "rebuilt"; only the write itself shows that.
-// Plus the boardApi proxy, which bypasses the rules: it refuses a review
-// kick-back without a cause too. No network or credentials.
+// Plus the boardApi proxy, which bypasses the rules: it refuses a
+// send-back without a cause too. No network or credentials.
 //
 // Run with:  node test/rework-landing.test.js
 "use strict";
@@ -119,7 +119,7 @@ async function test(name, fn) {
   });
   process.chdir(home);
 
-  await test("boardApi refuses a review kick-back without a cause, naming the five, and passes the rest on", async () => {
+  await test("boardApi refuses any send-back without a cause, naming them, and passes the rest on", async () => {
     const boardApi = loadBoardApi();
     const docs = "/v1/projects/backlog-tracker-e4ed2/databases/(default)/documents";
     const call = async (method, p, body) => {
@@ -132,7 +132,7 @@ async function test(name, fn) {
     const reason = (r) => ({ fields: fields({ lastFailureReason: r }) });
     const commit = (r) => ({ writes: [{ update: { name: `${docs.slice(4)}/backlogItems/c1`, ...reason(r) } }] });
     const { CAUSE_KEYS } = require("../functions/rework-log.js");
-    for (const r of [{ action: "review-kickback", text: "x" }, { action: "review-kickback", cause: "bad" }]) {
+    for (const r of [{ action: "review-kickback", text: "x" }, { action: "review-kickback", cause: "bad" }, { action: "failed-testing" }, { text: "x" }]) {
       for (const [method, p, body] of [["PATCH", "/backlogItems/c1", reason(r)], ["POST", ":commit", commit(r)]]) {
         const got = await call(method, p, body);
         assert.deepStrictEqual([got.status, got.sent], [400, 0], `${method} ${JSON.stringify(r)}`);
@@ -140,8 +140,47 @@ async function test(name, fn) {
       }
     }
     const ok = { action: "review-kickback", cause: "docs-wrong" };
-    for (const [method, p, body] of [["PATCH", "/backlogItems/c1", reason(ok)], ["POST", ":commit", commit(ok)], ["PATCH", "/backlogItems/c1", reason({ action: "failed-testing" })], ["PATCH", "/backlogItems/c1", reason(null)], ["GET", "/backlogItems/c1", undefined]]) {
+    for (const [method, p, body] of [["PATCH", "/backlogItems/c1", reason(ok)], ["POST", ":commit", commit(ok)], ["PATCH", "/backlogItems/c1", reason({ action: "failed-testing", cause: "ticket-unclear" })], ["PATCH", "/backlogItems/c1", reason(null)], ["GET", "/backlogItems/c1", undefined]]) {
       assert.deepStrictEqual(await call(method, p, body).then((g) => [g.status, g.sent]), [200, 1], `${method} ${p}`);
+    }
+    // Sent back with no reason at all: where the ticket is now decides.
+    let was = "ready-for-testing", reads = [], sent = 0;
+    const move = async (method, p, body) => {
+      reads = []; sent = 0;
+      let status = 200, error;
+      global.fetch = async (url, o = {}) => {
+        if (o.method) { sent++; return reply(200); }
+        reads.push(String(url).split("/documents")[1]);
+        return was === 404 || was === 500 ? reply(was) : reply(200, { fields: was ? { status: { stringValue: was } } : {} });
+      };
+      const res = { status(s) { status = s; return res; }, set() { return res; }, json(b) { error = b.error; return res; }, send() { return res; } };
+      await boardApi({ method, url: docs + p, body, get: (h) => (h === "x-board-key" ? "k" : "") }, res);
+      return { status, sent, reads, error };
+    };
+    const to = (status, more = {}) => ({ fields: fields({ status, revertRequested: true, ...more }) });
+    const mask = (...f) => `/backlogItems/c1?${f.map((x) => `updateMask.fieldPaths=${x}`).join("&")}`;
+    const viaCommit = (d, ...f) => ({ writes: [{ update: { name: `${docs.slice(4)}/backlogItems/c1`, ...d }, updateMask: { fieldPaths: f } }] });
+    const cause = { lastFailureReason: { cause: "code-wrong", text: "x" } };
+    for (was of ["ready-for-testing", "ready-to-publish"]) {
+      for (const [method, p, body] of [
+        ["PATCH", mask("status", "revertRequested"), to("backlog")],
+        ["POST", ":commit", viaCommit(to("backlog"), "status", "revertRequested")],
+        ["PATCH", mask("status"), { fields: {} }],
+        ["PATCH", mask("status"), to("backlog", cause)], // the cause is not in the mask, so it is not written
+      ]) {
+        const got = await move(method, p, body);
+        assert.deepStrictEqual([got.status, got.sent, got.reads], [400, 0, ["/backlogItems/c1?mask.fieldPaths=status"]], `${was} ${method} ${p}`);
+        assert.match(got.error, /ticket-unclear/);
+      }
+      const named = await move("PATCH", mask("status", "lastFailureReason"), to("backlog", cause));
+      assert.deepStrictEqual([named.status, named.sent, named.reads.length], [200, 1, 0], "with a cause it goes through, unread");
+    }
+    for (was of ["backlog", "published-live", 404]) assert.deepStrictEqual(await move("PATCH", mask("status"), to("backlog")).then((g) => [g.status, g.sent]), [200, 1], `from ${was} it is no send-back`);
+    was = 500;
+    assert.deepStrictEqual(await move("PATCH", mask("status"), to("backlog")).then((g) => [g.status, g.sent]), [502, 0], "not passed on when that could not be read");
+    was = "ready-for-testing";
+    for (const [p, body] of [[mask("status"), to("ready-to-publish")], [mask("testSummary"), to("backlog")], ["/backlogItems/c1/context/state", to("backlog")]]) {
+      assert.deepStrictEqual(await move("PATCH", p, body).then((g) => [g.status, g.sent, g.reads.length]), [200, 1, 0], p);
     }
   });
 

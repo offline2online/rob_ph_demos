@@ -1,8 +1,8 @@
 "use strict";
-// ── Media Studio provider keys (Settings → Integrations & MCP) ────────────
-// Admins paste the API keys Media Studio (media-studio/ in the repo) uses —
-// Gemini (Nano Banana Pro + Veo 3.1), LTX 2.5 and an optional WordPress
-// application password — into the console. They are:
+// ── API keys (Settings → Integrations & MCP) ──────────────────────────────
+// Admins paste the API keys the console and Media Studio (media-studio/ in the
+// repo) use into the console: Gemini, LTX 2.5, OpenAI, Perplexity and the others
+// in PROVIDERS. They are:
 //
 //   • encrypted before they are stored: AES-256-GCM, a fresh 96-bit IV per
 //     write, the provider id bound in as additional authenticated data (a
@@ -12,7 +12,8 @@
 //     to every client in both directions;
 //   • write-only from the browser: the console sees "set, ends …a1b2, by,
 //     when" and never the value;
-//   • decrypted only for GET /v1/runtime, which answers the board automation
+//   • decrypted only by the server functions that use them, and for GET
+//     /v1/runtime (never a provider marked runtime: false), which answers the board automation
 //     credential (X-Board-Key = BOARD_API_KEY, the GitHub secret the
 //     media-studio.yml workflow already has) and logs every read.
 //
@@ -34,17 +35,24 @@ const PROVIDERS = {
   ltx: { label: "LTX 2.5 (Lightricks)", env: "LTX_API_KEY", min: 16, max: 400 },
   wordpress: { label: "WordPress media library (application password)", env: "WP_AUTH", min: 8, max: 300 },
   // Not a Media Studio key: Promote › Leads reads it (functions/lead-enrich.js) for the tech-stack lookup.
-  builtwith: { label: "BuiltWith — technology lookup for lead enrichment", env: "BUILTWITH_API_KEY", min: 16, max: 200 },
+  builtwith: { label: "BuiltWith — technology lookup for lead enrichment", env: "BUILTWITH_API_KEY", min: 16, max: 200, group: "other" },
   // Not a Media Studio key: a fine-grained, read-only GitHub token for the
   // offline2online/diagrams repository, read by drawio-doc.js to keep the
   // Documentation page "Personalisation Hub Core Platform Architecture" in step
   // with architectural_diagram.drawio.
-  githubdiagrams: { label: "GitHub read-only token — architecture diagrams (offline2online/diagrams)", env: "DIAGRAMS_GITHUB_TOKEN", min: 20, max: 255 },
+  githubdiagrams: { label: "GitHub read-only token — architecture diagrams (offline2online/diagrams)", env: "DIAGRAMS_GITHUB_TOKEN", min: 20, max: 255, group: "other" },
   // Not a Media Studio key: the question bank's one-way sync to personalisationhub.com
   // (site-questions-sync.js) signs in with it. Only the ph-mcp user is accepted, its site is fixed,
   // and it is never handed out by /v1/runtime (runtime: false): only the sync's own functions read it.
-  phwordpress: { label: "PH website sync — ph-mcp on personalisationhub.com (application password)", env: "PH_WP_MCP_AUTH", min: 8, max: 300, runtime: false },
+  phwordpress: { label: "PH website sync — ph-mcp on personalisationhub.com (application password)", env: "PH_WP_MCP_AUTH", min: 8, max: 300, runtime: false, group: "other" },
+  // The search and AI visibility check's keys (ticket dtRDQrIm0xaHm5CU4dxj): only ask_visibility_engine
+  // (visibility.js, visibility-engines.js) decrypts them, on the server. /v1/runtime never hands them out
+  // (runtime: false), and an environment variable of either name is read by nothing.
+  openai: { label: "OpenAI (ChatGPT, for the visibility check)", env: "OPENAI_API_KEY", min: 20, max: 400, runtime: false, group: "search" },
+  perplexity: { label: "Perplexity (for the visibility check)", env: "PERPLEXITY_API_KEY", min: 20, max: 400, runtime: false, group: "search" },
 };
+// The one instruction every "no key" message gives.
+const ADD_KEY_TEXT = "Add the key in Settings → Integrations & MCP";
 const COLLECTION = "mediaProviderKeys";
 const AUDIT = "mediaKeyAudit";
 const ROLE_RANK = { viewer: 1, editor: 2, admin: 3 };
@@ -131,7 +139,7 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
     try { decoded = await verifyIdToken(idToken); } catch { return { ok: false, status: 401, error: "invalid sign-in" }; }
     const user = await resolveConsoleUser(decoded.email);
     if (!user) return { ok: false, status: 403, error: "not on the console user list" };
-    if ((ROLE_RANK[user.role] || 0) < ROLE_RANK.admin) return { ok: false, status: 403, error: "only an admin can manage Media Studio keys" };
+    if ((ROLE_RANK[user.role] || 0) < ROLE_RANK.admin) return { ok: false, status: 403, error: "only an admin can manage API keys" };
     return { ok: true, user };
   }
 
@@ -158,7 +166,7 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
       providers: Object.entries(PROVIDERS).map(([id, spec]) => {
         const d = docs[id];
         return {
-          id, label: spec.label, env: spec.env,
+          id, label: spec.label, env: spec.env, group: spec.group || "media",
           set: Boolean(d && d.box),
           hint: d && d.box ? d.hint : null,
           siteUrl: id === "wordpress" ? (d && d.siteUrl) || null : undefined,
@@ -209,6 +217,14 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
         if (!r.ok) return { ok: false, message: `Unexpected answer from GitHub (HTTP ${r.status})` };
         return { ok: true, message: "Token can read offline2online/diagrams; the architecture page syncs within 10 minutes" };
       }
+      if (provider === "openai" || provider === "perplexity") {
+        // A free read that needs the key. Perplexity's list of models is public, so it would accept any key: its
+        // check lists the account's own files. Only the status is shown: a refusal's text can quote part of the key.
+        const name = provider === "openai" ? "OpenAI" : "Perplexity";
+        const r = await fetchImpl(provider === "openai" ? "https://api.openai.com/v1/models" : "https://api.perplexity.ai/v1/files", { headers: { Authorization: `Bearer ${value}` }, redirect: "error", signal: AbortSignal.timeout(20000) });
+        if (r.status === 401 || r.status === 403) return { ok: false, message: `${name} rejected the key (HTTP ${r.status})` };
+        return r.ok ? { ok: true, message: `Key accepted by ${name}` } : { ok: false, message: `Unexpected answer from ${name} (HTTP ${r.status})` };
+      }
       if (provider === "phwordpress") {
         const r = await fetchImpl("https://personalisationhub.com/wp-json/wp/v2/users/me?context=edit", { headers: { Authorization: `Basic ${wpBasic(value)}` } });
         if (!r.ok) return { ok: false, message: `personalisationhub.com refused it (HTTP ${r.status})` };
@@ -227,6 +243,7 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
         return { ok: canUpload, message: canUpload ? `Signed in as ${me.slug || me.name || "user"}` : `${me.slug || "That user"} can't upload files` };
       }
     } catch (err) {
+      if (PROVIDERS[provider].group === "search") return { ok: false, message: "Couldn't reach the provider: try again in a minute" };
       return { ok: false, message: `Couldn't reach the provider: ${String(err.message || err).slice(0, 120)}` };
     }
     return { ok: false, message: "unknown provider" };
@@ -325,4 +342,14 @@ function createMediaKeysApi({ db, verifyIdToken, resolveConsoleUser, encKey, boa
   return { handle, status };
 }
 
-module.exports = { createMediaKeysApi, encrypt, decrypt, keyBytes, keyId, PROVIDERS, COLLECTION, AUDIT, normaliseSiteUrl, wpBasic, validateValue };
+// One stored key, for the server's own functions: {value}, or {problem: "missing" | "unreadable"}.
+async function readKey(db, encKeyValue, provider) {
+  const snap = await db.collection(COLLECTION).doc(provider).get();
+  const box = snap.exists ? (snap.data() || {}).box : null;
+  if (!box) return { problem: "missing" };
+  const key = keyBytes(encKeyValue);
+  if (!key) return { problem: "unreadable" };
+  try { return { value: decrypt(key, provider, box) }; } catch { return { problem: "unreadable" }; }
+}
+
+module.exports = { createMediaKeysApi, readKey, ADD_KEY_TEXT, encrypt, decrypt, keyBytes, keyId, PROVIDERS, COLLECTION, AUDIT, normaliseSiteUrl, wpBasic, validateValue };

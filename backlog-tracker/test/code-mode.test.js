@@ -182,8 +182,9 @@ function seed() {
     assert.match(r.text, /20 KB returned value/);
     // 31 tools since PH Agent Context added documents, critiques, search, topic context, Support threads and run history (21 before, under 12,000);
     // the documentation library's two read tools (20 Nov 2026) made it 33, under 19,000;
-    // get_pipeline_health's reworkLast7Days (23 Dec 2026), under 19,200.
-    assert.ok(r.text.length < 19200, `the description is compact (${r.text.length} chars)`);
+    // get_pipeline_health's reworkLast7Days (23 Dec 2026), under 19,200;
+    // its flowLast7Days (27 Dec 2026), under 19,400.
+    assert.ok(r.text.length < 19400, `the description is compact (${r.text.length} chars)`);
   });
 
   // ── run_script ─────────────────────────────────────────────────────────
@@ -480,7 +481,7 @@ function seed() {
   // ── Insight library ────────────────────────────────────────────────────
   await test("list_insights: every insight with a one-line description and its parameters", async () => {
     const r = await tool(kit, "list_insights");
-    assert.deepStrictEqual(r.json.insights.map((i) => i.name), ["pipeline_status", "what_changed", "project_status", "concept_status", "leads_summary", "release_status", "topic_context"]);
+    assert.deepStrictEqual(r.json.insights.map((i) => i.name), ["pipeline_status", "what_changed", "project_status", "concept_status", "leads_summary", "release_status", "topic_context", "company_brief"]);
     for (const i of r.json.insights) {
       assert.ok(i.description && !i.description.includes("\n") && i.version >= 1);
       for (const p of i.params) assert.ok(p.name && p.type && p.description && typeof p.required === "boolean");

@@ -139,6 +139,17 @@ UI (Playwright) cases get **one retry inside the run**; nothing else retries.
 - `ui/harness.mjs` waits for the console to have started (`appRendered`)
   before `open()` returns, so a case's first selector never races the
   sign-in stub and `app.js`.
+- A case that presses with `page.mouse` points with `locator.hover()` and
+  waits until the element matches `:hover`; it never measures the element with
+  `boundingBox()` first. The board still redraws after `open()` returns, and a
+  card that is hidden or just replaced has no box ("Cannot read properties of
+  null (reading 'x')", `ui/delete-icons.test.mjs`).
+- A case that presses a button by keyboard checks that the key reached that
+  button, and presses again only when it did not (`press` in
+  `ui/delete-icons.test.mjs`). An open Staff Kanban ticket reads its child
+  tickets and then draws them again, which can replace the button between
+  `focus()` and Enter: the key went to the page and nothing happened ("child
+  ticket of an epic", "timed out waiting for the error").
 - A touch pick-up (`pickUp` in `kanban-staff-board/test/lib/driver.mjs`)
   holds the finger down until the board has started the drag
   (`body.kb-drag-active`), not for a fixed time:
@@ -200,13 +211,18 @@ CI runs the console tests as five parallel jobs (`rules`, `offline`,
 `ci-coverage.test.js` fails when a test file is run by two jobs or a job has
 no `timeout-minutes`.
 
-`ui-touch` runs as three parts and `ui-kanban` as four, side by side, so the
-run takes about as long as its slowest part instead of 28 minutes.
-`UI_SHARD=i/n` makes `ui/run-ui.mjs` run every n-th file of its list;
+`ui-console` and `ui-touch` run as three parts and `ui-kanban` as four, side
+by side, so the run takes about as long as its slowest part (in one job each,
+`ui-kanban` took 28 minutes and `ui-console` 20 to 24). A `ui-console` part should end in 12 minutes or less; when one does
+not, add a part (the matrix and both `/3`) instead of raising the limit.
+`UI_SHARD=i/n` makes `ui/run-ui.mjs` run every n-th file of its list, except
+`console-click.test.mjs` (`CASE_SHARDED`), which every part runs and which
+takes every n-th scenario-and-width itself
+(`UI_SHARD=0/3 node ui/console-click.test.mjs --list` prints them);
 `KB_SHARD=i/n` makes the Staff Kanban suite run every n-th profile of the
 viewport matrix. Unset (locally) both run everything. The minified build is
 tested by one part only (the one whose profiles are all Firefox and WebKit, which this workflow does not install). `ui-shards.test.js` checks the parts cover every
-file and profile exactly once and that the workflow's matrix matches its
+file, console scenario and profile exactly once and that the workflow's matrix matches its
 `i/n`. To reproduce one part locally:
 `KB_SHARD=2/4 npm run test:ui:kanban:matrix`.
 
@@ -244,9 +260,9 @@ one of the scripts below, or list it in `EXCLUDED` with a reason.
 | --- | --- | --- |
 | Run MCP server tests | `test:mcp` | mcp-server, intake |
 | Run MCP client integration test | `test:client` | mcp-client |
-| Run MCP App view test (job `ui-console`) | `test:mcp-app` | mcp-app-view, faq-editor-load |
+| Run MCP App view test (job `ui-console`, three parts) | `test:mcp-app` | mcp-app-view, faq-editor-load |
 | Run console start-up smoke test (job `offline`) | `test:app-boots:unit` | app-boots, header-phase, build-batches, ticket-intake (`test:build-batches`), follow-up (Failed testing's two outcomes), ui-retry. Locally `test:app-boots` runs these and then `test:ui` |
-| Run console click-through suites (job `ui-console`) | `test:ui:console` | mobile-shell, mobile-theme, console-click, delete-icons, ticket-detail-overflow, apple-redesign, leads-apple, support-inbox |
+| Run console click-through suites (job `ui-console`, three parts) | `test:ui:console` | mobile-shell, mobile-theme, console-click, delete-icons, ticket-detail-overflow, apple-redesign, leads-apple, support-inbox |
 | Run touch and small UI suites (job `ui-touch`) | `test:ui:touch` | support-touch, webkit-ipad, nav-rotation, nav-touch, stale-page, page-load-error, new-item-voice, avatars, whiteboard, whiteboard-tablet, media-keys |
 | Run Staff Kanban console suite (job `ui-kanban`, four parts) | `test:ui:kanban:matrix`, then `test:ui:kanban:minified` in one part (`test:ui:kanban` runs both) | staff-kanban, minified |
 | Run sign-in wall tests | `test:auth-gate` | auth-gate |

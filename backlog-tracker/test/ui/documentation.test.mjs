@@ -139,6 +139,48 @@ try {
       assert.strictEqual(await page.textContent("#fa-title"), "Edit article");
     });
   }
+  // Areas (EW55WT89EMmXn8Bzf0Az): Platform and Internal operations, shown and filtered; an
+  // approved page's new text and the later release's page that changed it.
+  const areaSeed = seedFor("editor");
+  areaSeed.docs = { ...docs,
+    docCategories: { ...docs.docCategories, plat: { name: "Platform", icon: "rocket_launch", order: 5, area: "Platform" }, r9: { name: "Release 9.0", icon: "folder", parentId: "plat", order: 0 }, int: { name: "Internal operations", icon: "folder", order: 6, area: "Internal operations" } },
+    docArticles: { ...docs.docArticles,
+      "golive-release-r9-api": { title: "API and integration", categoryId: "r9", slug: "api9", status: "published", order: 0, bodyMd: "<p>Old text.</p>", goLive: { runId: "release-r9", key: "api" }, pendingRevision: { title: "API and integration", summary: "", bodyMd: "<p>New text.</p>" }, laterPages: [{ id: "golive-release-r10-api", title: "API changes", label: "Release 10.0" }] },
+      i1: { title: "Rota overview", categoryId: "int", slug: "rota", status: "published", order: 0, bodyMd: "<p>x</p>" } } };
+  for (const width of [390, 1280]) await run(`areas @${width}px`, { seed: areaSeed, width, height: 900, hash: "#documentation" }, async (page) => {
+    await until(() => page.locator("#doc-tree .doc-tree-row").count(), "the section tree", 15000);
+    const tree = () => page.locator("#doc-tree > .doc-tree-node .faq-tree-name").allTextContents();
+    assert.strictEqual((await page.textContent("#doc-heading-area")).trim(), "Unassigned");
+    await page.selectOption("#doc-area-filter", "Internal operations");
+    assert.deepStrictEqual(await tree(), ["Internal operations"]);
+    assert.match(await page.textContent("#doc-list"), /Internal operations[\s\S]*Rota overview/);
+    await page.selectOption("#doc-area-filter", "Platform");
+    assert.deepStrictEqual((await tree())[0], "Platform");
+    await page.click('#doc-tree [data-doc-cat="r9"]');
+    assert.strictEqual((await page.textContent("#doc-heading-area")).trim(), "Platform", "from the section above");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll");
+    await page.click('[data-doc-open="golive-release-r9-api"]');
+    await until(() => page.evaluate(() => document.getElementById("doc-reader-body").textContent.includes("Old text.")), "the approved text");
+    assert.match(await page.textContent("#doc-reader-later"), /Changed later: API changes \(Release 10\.0\)/);
+    await page.click("[data-doc-new]");
+    assert.ok((await page.textContent("#doc-reader-body")).includes("New text."));
+  });
+  // The one Approve for a release's documentation, linked from its Staff Kanban ticket.
+  for (const [owner, width] of [[true, 390], [true, 1280], [false, 1280]]) {
+    const seed = { user: { email: "rob@ph.example", role: "admin", ...(owner ? { claims: { owner: true } } : {}) }, goLiveAnswer: { approve: { body: { approved: true, pages: 2 } } }, docs: { ...docs,
+      goLiveRuns: { "release-r9": { name: "Release 9.0", status: "awaiting-approval", attempt: "a1", gaps: ["No upgrade path is recorded."], nameWarnings: [], pages: [{ key: "api", docId: "golive-release-r9-api", title: "API and integration", change: "new" }, { key: "security", docId: "golive-release-r9-security", title: "Security", change: "updated" }] } } } };
+    await run(`approval, ${owner ? "account owner" : "another admin"} @${width}px`, { seed, width, height: 900, hash: "#doc-approval/release-r9" }, async (page, o) => {
+      await until(() => page.locator("#doc-approval [data-gl-page]").count(), "the pages", 15000);
+      assert.match(await page.innerText("#doc-approval"), /Release 9\.0 · 2 pages[\s\S]*Security\s*Updated[\s\S]*No upgrade path is recorded/i);
+      assert.strictEqual(await page.getAttribute("#doc-approval [data-gl-page]", "href"), "#doc/golive-release-r9-api");
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no sideways scroll");
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/approval-${owner}-${width}.png` });
+      if (!owner) { assert.strictEqual(await page.locator("[data-gl-approve]").count(), 0); return; }
+      await page.click("[data-gl-approve]");
+      await until(() => page.evaluate(() => /Approved\./.test(document.getElementById("doc-approval").innerText)), "approved");
+      assert.deepStrictEqual(o.questionCalls.map((x) => [x.action, x.body]), [["go-live/approve", { runId: "release-r9", attempt: "a1" }]]);
+    });
+  }
   await run("cold load straight into a document", { seed: seedFor("editor"), width: 1280, height: 900, hash: "#doc/d3" }, async (page) => {
     await until(() => page.evaluate(() => !document.getElementById("doc-reader-page").hidden && document.getElementById("doc-reader-title").textContent === "Appendix A - IP white-listing"), "the document", 15000);
     assert.strictEqual(await page.textContent("#doc-reader-path"), "Architecture & Solution Design › Solution Design Document › Appendices");

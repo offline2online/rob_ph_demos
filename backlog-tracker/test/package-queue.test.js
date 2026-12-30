@@ -45,6 +45,25 @@ const bl = (id, extra = {}) => ({ id, status: "backlog", ...extra });
     assert.deepStrictEqual(r.fire, ["d"]);
   });
 
+  await test("a queue mark nobody has clicked on (crossProject, not requested) defers nothing: the batch still waits", () => {
+    const run = (more) => nextQueueStep(q(["p1", ["c"], "running"]).map((p) => ({ ...p, startedAt: 1000 })), { c: bl("c", { queuedAfter: { itemId: "z", title: "Z", crossProject: true, ...more } }) }, 5000).queue[0].status;
+    assert.deepStrictEqual([run({}), run({ requested: null }), run({ requested: true })], ["running", "running", "done"]);
+  });
+
+  await test("a ticket given a time after its package was sent is left to its schedule, and once due with auto-build off to a person", () => {
+    const at = "2026-12-29T01:00:00Z", t = Date.parse(at);
+    const timed = bl("a", { scheduledBuildAt: at }), ready = (when) => bl("a", { scheduledRun: { state: "ready", at, settledAt: when } });
+    const queue = (status) => q(["p1", ["a", "b"], status]).map((p) => ({ ...p, queuedAt: t, ...(status === "running" ? { startedAt: t } : {}) }));
+    for (const a of [timed, ready("2026-12-29T01:05:00Z")]) {
+      assert.deepStrictEqual(nextQueueStep(queue("queued"), { a, b: bl("b") }, t + 1000).fire, ["b"]);
+      const r = nextQueueStep(queue("running"), { a, b: { id: "b", status: "ready-for-testing" } }, t + 1000);
+      assert.deepStrictEqual([r.queue[0].status, r.queue[0].note], ["done", "1 ticket(s) have a scheduled time and were left to it"], "and the batch does not wait for it");
+    }
+    assert.deepStrictEqual((({ queue: [p], fire }) => [p.status, p.note, fire])(nextQueueStep(queue("queued"), { a: timed }, t + 1000)), ["done", "Left to its scheduled time", null]);
+    // Sent by a person while it already waited for Ready for Dev: that is the click.
+    assert.deepStrictEqual(nextQueueStep(queue("queued"), { a: ready("2026-12-29T00:55:00Z"), b: bl("b") }, t + 1000).fire, ["a", "b"]);
+  });
+
   await test("a failing batch does not block the rest", () => {
     const queue = q(["p1", ["a"], "running"], ["p2", ["c"], "queued"], ["p3", ["d"], "queued"]); queue[0].startedAt = 1000;
     const r = nextQueueStep(queue, { a: bl("a", { buildSession: { status: "error" } }), c: bl("c"), d: bl("d") }, 5000);

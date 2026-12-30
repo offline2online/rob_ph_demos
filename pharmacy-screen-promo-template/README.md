@@ -9,7 +9,7 @@ The default promotions, in the editor's tab order: **Sales Promos** (`promo=sale
 wording only, each pharmacy's own copy), Morning, Afternoon, Closed (opening hours) and the six day templates, each its own promotion with its own code: Christmas (`christmas`), New
 Year's (`new-years`), Australia Day (`australia-day`), Valentine's Day (`valentines-day`), Easter (`easter`) and Anzac Day
 (`anzac-day`). The campaign URL names exactly which one plays; Personalisation Hub's campaign schedules decide when.
-A location also makes its own **local promos** (`promo=local-promo`) and its own version of Morning and Afternoon.
+A location also makes its own **local promos** (`promo=local-promo`) and its own version of head office's templates.
 See [docs/USER-GUIDE.md](docs/USER-GUIDE.md) and [pharmacy-screen/README.md](pharmacy-screen/README.md).
 
 ## Handover package
@@ -111,11 +111,11 @@ unchanged: Personalisation Hub decides when a promotion plays; the download is j
 - **What it shows**: exactly what `pharmacy-screen.html` shows for that pharmacy, promotion and orientation: one
   full loop from the first scene (as `loop=1`), with all animation and the template's background, logo, colours and
   copy as saved.
-- **The pharmacy's own details, not the sample hours**: the video is made from the real screen page with the
-  pharmacy's own settings (Settings → Pharmacy details, or Pharmacy settings on the store's page) as its store data:
-  name, opening hours, suburb, colours and logo. The button is disabled, with a tooltip saying what to do, for the
-  master template (pick a pharmacy) and for a pharmacy with a required field empty (it names them). The "Open
-  today" bar shows the store's state at the time the video is made. Special opening hours are not in it.
+- **Head office's details of the pharmacy**: the video is made from the real screen page with Settings → Pharmacy details as
+  its store data: name, suburb, phone, colours and logo. The button is disabled, with a tooltip saying what to do, for the
+  master template (pick a pharmacy) and for a pharmacy with one of them empty, as a video can't fill it in later (it names them).
+- **Never opening hours**: they come from Personalisation Hub on the screen. A design that shows them (Closed, one with the
+  "Open today" bar, a local promo with `${CloseTime}` or `${OpenTime}`) has no video; the button is disabled and says why.
 - **Saved version**: the editor saves as it goes; Download MP4 first sends any edit still waiting, and makes
   nothing if a save failed. Its tooltip says it uses the saved version.
 - **File name**: `<pharmacy-name>-<promotion>-<portrait|landscape>-<seconds>s_android.mp4`, lower case and

@@ -750,6 +750,12 @@ ok( 0 === $sfg_rc, 'sourced-figures.test.php: ' . implode( ' ', $sfg_out ) );
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/legacy-copy-v5.test.php' ) . ' 2>&1', $lc5_out, $lc5_rc );
 ok( 0 === $lc5_rc, 'legacy-copy-v5.test.php: ' . implode( ' ', $lc5_out ) );
 
+/* The header's Features menu order (29 Dec 2026, cMypD18FkGaFv2rhqgQB): the one-time migration, and the check that reads a served page; no WordPress, no network */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/features-menu.test.php' ) . ' 2>&1', $fmn_out, $fmn_rc );
+ok( 0 === $fmn_rc, 'features-menu.test.php: ' . implode( ' ', $fmn_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/features-menu.test.mjs' ) . ' 2>&1', $fmj_out, $fmj_rc );
+ok( 0 === $fmj_rc, 'features-menu.test.mjs: ' . implode( ' ', $fmj_out ) );
+
 /* Retail digital signage answers on /digital-signage/ (22 Dec 2026, T39NSNVCakiai4z6cL8I): the text and its sources, and the Elementor edit; no WordPress, no network */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/signage-answers.test.php' ) . ' 2>&1', $sga_out, $sga_rc );
 ok( 0 === $sga_rc, 'signage-answers.test.php: ' . implode( ' ', $sga_out ) );
@@ -819,6 +825,12 @@ ok( 0 === $hqa_rc, 'hospitality-qr-answer.test.mjs: ' . implode( ' ', $hqa_out )
 /* No features page asks or answers a question about one industry (25 Dec 2026, ticket PxgoOzIQBmniZYthvrew): own process, no WordPress */
 exec( 'node ' . escapeshellarg( __DIR__ . '/features-industry-questions.test.mjs' ) . ' 2>&1', $fiq_out, $fiq_rc );
 ok( 0 === $fiq_rc, 'features-industry-questions.test.mjs: ' . implode( ' ', $fiq_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/features-competitors.test.mjs' ) . ' 2>&1', $fco_out, $fco_rc );
+ok( 0 === $fco_rc, 'features-competitors.test.mjs: ' . implode( ' ', $fco_out ) );
+
+/* The question layouts for the top half of a page, their review page and the check that enforces them (28 Dec 2026, ticket 4D9SNyNGOEJFy1ouasHn): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/answer-layouts.test.mjs' ) . ' 2>&1', $anl_out, $anl_rc );
+ok( 0 === $anl_rc, 'answer-layouts.test.mjs: ' . implode( ' ', $anl_out ) );
 
 fwrite( STDOUT, $fails ? "ph-website: $fails of $n checks FAILED\n" : "ph-website: all $n checks passed\n" );
 exit( $fails ? 1 : 0 );

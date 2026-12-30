@@ -35,7 +35,7 @@ async function test(name, fn) {
 const WORDS = ["Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"];
 // A proposed question with no source, or one naming a competitor; then its fact check.
 async function hold(i, { competitor = false, check = true } = {}) {
-  const r = await bank.saveQuestion({ question: `Can ${WORDS[i]} stores use ${WORDS[i]} screens?`, answer: competitor ? "Yes, unlike Broadsign." : "Yes.", ownerPath: "/", ownerPageId: 2389, source: { kind: "search-query", ref: "x" }, ...(competitor ? { sources: [{ kind: "help-article", url: HELP }] } : {}), why: "Win a search", runId: "w1" }, SAM);
+  const r = await bank.saveQuestion({ question: `Can ${WORDS[i]} stores use ${WORDS[i]} screens?`, answer: competitor ? "Yes, unlike Broadsign." : "Yes.", ownerPath: competitor ? "/broadsign-alternative/" : "/", ownerPageId: competitor ? 10927 : 2389, source: { kind: "search-query", ref: "x" }, ...(competitor ? { sources: [{ kind: "help-article", url: HELP }] } : {}), why: "Win a search", runId: "w1" }, SAM);
   assert.ok(!r.error, r.error);
   if (check) await checkIt(r.id);
   return r.id;

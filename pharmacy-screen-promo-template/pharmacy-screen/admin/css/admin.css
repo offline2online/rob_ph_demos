@@ -100,7 +100,8 @@ button.text{border-color:transparent;background:none;color:var(--primary);paddin
 .infowrap .ms{font-size:16px;cursor:help;color:var(--muted);border-radius:50%}
 .infowrap .ms:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
 .infotip{position:absolute;right:0;bottom:calc(100% + 8px);z-index:15;width:max-content;max-width:min(280px,80vw);background:rgba(0,0,0,.85);color:#fff;border-radius:6px;padding:6px 8px;font:14px/1.5714 Roboto,"Helvetica Neue",Helvetica,Arial,sans-serif;white-space:normal;overflow-wrap:break-word;box-shadow:0 6px 16px rgba(0,0,0,.08),0 3px 6px -4px rgba(0,0,0,.12),0 9px 28px 8px rgba(0,0,0,.05);opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .15s,transform .15s}
-.infowrap:hover .infotip,.infowrap .ms:focus-visible+.infotip{opacity:1;transform:none}
+/* :focus, not only :focus-visible: a tap opens it, and it stays open until a tap elsewhere. */
+.infowrap:hover .infotip,.infowrap .ms:focus+.infotip{opacity:1;transform:none}
 .meta-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:10px 12px;align-items:end}
 @container edcol (max-width:700px){.meta-row{grid-template-columns:minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.7fr)}}
 @container (max-width:480px){.meta-row{grid-template-columns:minmax(0,1fr)}}
@@ -301,26 +302,15 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .slpct{display:flex;align-items:center;gap:6px;color:var(--text,#333)}
 .slpct input{flex:1;min-width:0}
 .slot input[readonly],.meta-row input[readonly]{background:var(--panel);color:var(--muted)}
-/* What a location's previews need (js/details-form.js): Settings, and Pharmacy settings on the store's page. */
-.df,.df div.f,.df-hours{grid-template-columns:minmax(0,1fr)}
+/* A location's details (js/details-form.js): head office's Settings, and the location's own. */
+.df,.df div.f{grid-template-columns:minmax(0,1fr)}
 .df{display:grid;gap:12px;min-width:0;container-type:inline-size}
 .df .grid2{align-items:start}
-.df .req{color:var(--err);font-style:normal}
 .df .hint.warn,.ow-bar .hint.warn{color:var(--warn)}
-.df-hours{display:grid;gap:4px;color:var(--text)}
-.df-day{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;min-height:32px}
-.df-day .chk{flex:0 0 104px}
-.df-times{display:none;max-width:100%;min-width:0;align-items:center;gap:8px;font-size:13px}
-.df-times input{flex:0 1 120px;min-width:0;width:120px}
-.df-day.open .df-times{display:flex}
-.df-day.open .df-closed{display:none}
+.df-hq{justify-self:start}
+.store .df-hq{min-height:44px}
 .df .ow-bar .hint:first-child{flex:1 1 auto}
 .df .ow-bar .err{flex:1 1 100%;order:-1}
-/* No preview until those are filled in: which are missing takes its place; the scenes, seconds and URL stay. */
-.pv-missing{display:grid;justify-items:center;gap:8px;text-align:center;border:1px dashed var(--border);border-radius:8px;background:var(--panel);padding:32px 16px;min-width:0;overflow-wrap:anywhere}
-.pv-missing .ms{font-size:24px;color:var(--muted)}
-.pv-missing b{font-weight:500}
-.nopv :is(#orTabs,.stage,#playBtn,.pvnote,#rpBtn){display:none!important}
 /* A phone-width editor column: the Pharmacies picker takes its own line and Add pharmacy / Reset / Delete go under it,
    so the bar never runs past its card (it did at 390px). */
 @container edcol (max-width:520px){.toolbar.phbar{flex-wrap:wrap}.toolbar.phbar .pick{flex:1 1 100%}}
@@ -329,7 +319,13 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
    are at least 44 px. Explanations live in the info tooltip. */
 .titlebar{position:relative}
 .titlebar>.infowrap{position:static}
+/* The 44px target reaches past the 16px icon on every side, so the bar is no taller, and stops at the 12px gaps. */
+.titlebar>.infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:-14px -12px}
 .titlebar>.infowrap .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
+/* Settings, at the end of a location's title bar: its 44px reach past the line, so the bar is no taller. */
+#stSet{margin:-8px 0 -8px auto;min-height:44px;padding:0 16px;font-weight:500}
+@container frame (max-width:600px){#stSet:not([hidden]){order:1}#stSet:not([hidden])~*,.titlebar:has(#stSet:not([hidden]))>.savest{order:2}}
+@container frame (max-width:360px){#stSet{padding:0 11px}#stSet .tlb{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}}
 .perf-back{min-height:44px;padding:0 8px 0 4px;margin-left:-4px}
 /* On a phone the back link and the save status share the first line and the title has its own, so the status appearing
    never adds a line and moves the page under the finger. */
@@ -348,7 +344,6 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pf-menu [role=menuitem]:hover:not([disabled]){background:var(--primary-tint);color:var(--primary)}
 .pf-menu [role=menuitem] .ms{font-size:18px}
 /* A row's Active / Inactive switch: the whole button is the 44 px target. */
-.pf-own{border:1px solid var(--border);border-radius:8px;min-width:0}
 .pr-switch{border:0;background:none;min-height:44px;padding:0 4px;gap:8px;color:var(--text);white-space:nowrap}
 .pr-switch:hover{color:var(--text)}
 .pr-switch .ph-switch{display:block;min-height:44px;pointer-events:none}
@@ -357,7 +352,7 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .pr-switch:hover .ph-switch::before{opacity:.85}
 .pr-stl{min-width:56px;text-align:left}
 
-/* ---- Templates (js/library.js): the page an administrator lands on ----
+/* ---- The cards (js/cards.js) of Templates and of a location's Display Promotions ----
    Portrait cards, five or six across in HQ Admin's frame on a laptop and two on a phone. The preview is the screen's own
    1080x1920 drawing, scaled to the card and shown whole. A menu or tooltip opens over the next card, so the cards
    themselves never clip. */
@@ -370,12 +365,12 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-stage{position:relative;aspect-ratio:9/16;overflow:hidden;border-radius:7px 7px 0 0;background:var(--panel)}
 .tl-stage>*{position:absolute;left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;pointer-events:none}
 /* Without the day designs' black backing, which shows as a hairline along the edge at some card widths. */
-.tl-list .tl-stage>.occasion{background:none}
+.tl-stage>.occasion{background:none}
 .tl-none{display:grid;place-content:center;justify-items:center;gap:32px;padding:0 64px;color:var(--muted);font-size:96px;line-height:1.2;text-align:center;overflow-wrap:anywhere}
 .tl-none .ms{font-size:240px}
 .tl-body{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;min-width:0;padding:4px 4px 8px 12px;border-top:1px solid var(--divider)}
 .tl-top{display:flex;align-items:center;gap:4px;min-width:0}
-.tl-top h2{flex:1;min-width:0;margin:0;font:inherit}
+.tl-top :is(h2,h3){flex:1;min-width:0;margin:0;font:inherit}
 .tl-name{width:100%;min-height:44px;padding:0;border:0;background:none;text-align:left;font-weight:500}
 .tl-name>span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;min-width:0;overflow:hidden;overflow-wrap:anywhere;line-height:20px}
 .tl-card .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
@@ -384,8 +379,8 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-url{position:relative;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 4px;margin-top:8px;padding-right:8px;cursor:default}
 .tl-copy{min-height:44px;padding:4px 10px;white-space:nowrap}
 .tl-url .pbdur .ms{font-size:16px}
-.tl-url .infowrap{position:static}
-.tl-url .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
+:is(.tl-url,.pr-h) .infowrap{position:static}
+:is(.tl-url,.pr-h) .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:0 -12px 0 -14px}
 .tl-url .infotip{left:-4px;right:0;width:auto;max-width:none;bottom:calc(100% + 4px)}
 .tl-local{cursor:default}
 .tl-local:hover{border-color:var(--border)}
@@ -434,9 +429,6 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .sc{position:relative;min-width:0;grid-template-columns:minmax(0,1fr)}
 .sc[hidden]{display:none}
 .sc-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.sc-head h2{margin:0;justify-content:flex-start}
-.sc-head .infowrap{position:static}
-.sc-head .infotip{left:12px;right:auto;top:48px;bottom:auto;max-width:min(360px,calc(100% - 24px));letter-spacing:0;text-transform:none;font-weight:400;white-space:normal}
 .sc-dlg{container-type:inline-size;border:none;border-radius:8px;padding:0;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 48px);background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
 .sc-dlg::backdrop{background:rgba(0,0,0,.45)}
 .sc-dlg .dlg-f>.hint{margin-right:auto}
@@ -444,62 +436,61 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .sc-dlg .bad{border-color:var(--err)}
 .sc-dlg .grid2[hidden]{display:none}
 @container (min-width:320px){.sc-dlg .grid2:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}}
-/* The store's page (index.html #stView): Local promos, then Morning and Afternoon, then its settings. */
+/* A location's Display Promotions (index.html #stView): the cards of its local promos (own-templates.js), then head
+   office's templates (store-page.js), in one grid whose headings start a new row; and its Settings. */
 .st[hidden]{display:none}
-.st>.card{width:100%;max-width:900px;margin:0 auto}
-.st>.card+.card{margin-top:16px}
-.st>.st-missing{max-width:900px;margin:0 auto 16px}
-.st>.pf-err{max-width:900px;margin:16px auto 0}
-.sc-head .infowrap .ms{padding:14px;margin:-14px}
-.st-cards{container:stc/inline-size;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px}
-.st-card{display:flex;align-items:center;align-content:flex-start;flex-wrap:wrap;gap:12px;min-width:0;border:1px solid var(--border);border-radius:8px;padding:12px 4px 12px 12px}
-.st-card>.inh-alert{flex:1 1 100%;min-width:0;margin-right:8px;font-size:12px}
-.st-card>.inh-alert>span:not(.ms){min-width:min(180px,100%);overflow-wrap:anywhere}
-.st-type{flex:0 1 200px}
-.st-card .thumb{width:90px}
-.st-tx{flex:1 1 0;min-width:0;display:grid;gap:6px;justify-items:start}
-.st-tx h3{margin:0;font-size:14px;font-weight:500;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.st-card .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
-/* A still of the screen (thumb.js), scaled down by --th: its icon until it is drawn. */
-.thumb{position:relative;flex:none;width:45px;aspect-ratio:9/16;border-radius:4px;overflow:hidden;display:grid;place-items:center;background:var(--panel);box-shadow:inset 0 0 0 1px var(--border);color:var(--muted);user-select:none}
-.thumb>.ms{font-size:20px}
-.thumb>.screen{position:absolute;left:0;top:0;transform-origin:0 0;transform:scale(var(--th));visibility:hidden;pointer-events:none}
-.thumb.in>.screen{visibility:visible}
-.thumb>.screen *,.thumb>.screen *::before,.thumb>.screen *::after{animation:none!important;transition:none!important}
-/* Local promos (own-templates.js): the list, the layout picker, and the form with its crop frames and save bar. */
-#owNew{min-height:44px;padding:0 16px;font-weight:500}
-.ow-empty{display:grid;justify-items:center;gap:8px;padding:24px 12px;text-align:center;border:1px dashed var(--border);border-radius:8px}
-.ow-empty[hidden]{display:none}
-.ow-empty>.ms{font-size:32px;color:var(--muted)}
-.ow-empty #owNew{margin-top:8px}
-.ow-list{container:owl/inline-size;touch-action:pan-y}
-.ow-row{position:relative;display:grid;grid-template-columns:44px 18px auto minmax(0,1fr) auto 44px;grid-template-areas:"drag no thumb text state more";align-items:center;gap:0 10px;padding:8px 4px 8px 0;min-width:0;background:var(--bg)}
-.ow-row:first-child{border-radius:8px 8px 0 0}.ow-row:last-child{border-radius:0 0 8px 8px}
-.ow-row+.ow-row{border-top:1px solid var(--divider)}
-.ow-row.dragging{z-index:6;box-shadow:0 6px 16px rgba(0,0,0,.16);cursor:grabbing}
-.ow-row.before{box-shadow:inset 0 3px 0 var(--primary)}
-.ow-row.after{box-shadow:inset 0 -3px 0 var(--primary)}
-.ow-drag{grid-area:drag;display:grid;place-items:center;min-height:56px;color:var(--muted);cursor:grab;touch-action:none;user-select:none}
-.ow-no{grid-area:no;font-weight:500;text-align:center;font-variant-numeric:tabular-nums}
-.ow-row>.thumb{grid-area:thumb}
-.ow-tx{grid-area:text;min-width:0;display:grid;gap:2px}
-.ow-row>.pr-switch{grid-area:state}
-.ow-row>.pf-more{grid-area:more}
-.ow-open{width:100%;min-width:0;min-height:44px;justify-content:flex-start;border:0;background:none;padding:0;font-weight:500}
-.ow-nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ow-sub{display:flex;align-items:center;gap:4px 8px;flex-wrap:wrap;min-width:0}
-.ow-first{border-color:var(--primary);color:var(--primary);background:var(--primary-tint);white-space:nowrap}
-.ow-row .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
-@container owl (max-width:520px){
-  .ow-row{grid-template-columns:44px 18px auto minmax(0,1fr) 44px;grid-template-areas:"drag no thumb text more" "drag no thumb state state";gap:0 6px}
-  .ow-row>.pr-switch{justify-self:start}
-  .ow-nm{white-space:normal;text-align:left;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}
-@container owl (max-width:260px){
-  .ow-row{grid-template-columns:44px 12px auto minmax(0,1fr) 44px;gap:0 4px}
-  .ow-row>.thumb{width:36px}
-  .ow-row .pr-switch{padding:0;gap:6px}.ow-row .pr-stl{min-width:0;font-size:13px}
-  .ow-first{padding:2px 6px}}
-@container stc (max-width:260px){.st-card{gap:8px}.st-card .thumb{width:64px}.st-tx>.pill{white-space:nowrap}}
+.st>.pf-err{margin-bottom:16px}
+.st>.card{max-width:900px}
+.st-type{max-width:320px}
+.st-note{align-items:flex-start;flex-wrap:nowrap;padding:12px}
+.st-note>span:not(.ms){min-width:0}
+/* A field's label with its info tooltip (Business type, Logo). In a location's own Settings the icon is a 44px target,
+   which ends where the field starts. */
+.f-h{position:relative;display:flex;gap:4px;line-height:20px}
+.f-h .infowrap{position:static;height:20px;align-items:center}
+.f-h .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
+.store .f-h .infowrap{height:auto;align-items:flex-start}
+.store .f-h .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:-12px -12px -4px -14px}
+.tl-run,#stCards{display:contents}
+#stOwn #owGrid{margin-top:8px}
+.pr-h{position:relative;grid-column:1/-1;display:flex;align-items:center;gap:8px;min-width:0;min-height:24px}
+.pr-h h2{margin:0;font-size:16px;font-weight:500;line-height:24px}
+#owGrid .pr-h:not(.pr-local){margin-top:16px}
+/* No local promo yet: New local promo and the default promos are one row, with no heading. */
+#owGrid.none :is(.pr-local,.pr-default){display:none}
+.pr-h .infowrap .ms{margin-block:-10px}
+.pr-h .infotip{left:0;right:auto;top:calc(100% + 4px);bottom:auto;max-width:min(360px,100%)}
+/* Stills: a sale's cards float and pulse on a screen, not here. */
+#owGrid .tl-stage *,#owGrid .tl-stage *::before,#owGrid .tl-stage *::after{animation:none!important;transition:none!important}
+.tl-note{position:relative;display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0;min-height:24px;padding-right:8px;cursor:default}
+.tl-note .pill{white-space:nowrap}
+.st-on::before{content:"";width:8px;height:8px;border-radius:9999px;background:var(--ok)}
+.st-own{border-color:var(--primary)}
+.tl-body>.inh-alert{margin:8px 8px 0 0;font-size:12px;padding:8px;cursor:default}
+.tl-body>.inh-alert>span{flex:1 1 100%;min-width:0;overflow-wrap:anywhere}
+.tl-body>.inh-alert button{min-height:44px;padding:4px 8px;font-size:13px;text-align:left}
+/* Local promos: the active one's card, its switch, New local promo (a card on the page, a button in head office's editor),
+   and what a switch did, at the foot of the frame while it is news. */
+#owNew{min-height:44px;font-weight:500}
+#owNew.primary{padding:0 16px}
+.ow-card.on{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+.ow-card .tl-body{grid-template-rows:auto 1fr;align-content:stretch}
+.ow-foot{align-self:end;min-width:0;cursor:default}
+.ow-foot .pr-switch{padding:0}
+.ow-none{grid-template-rows:none;align-content:center;justify-items:center;gap:8px;min-height:240px;padding:12px;border:1px dashed var(--primary);font:inherit;text-align:center;white-space:normal}
+.ow-none .ms{font-size:32px;color:var(--primary)}
+.ow-none b{font-weight:500}
+.ow-none .hint{font-weight:400}
+.ow-none:disabled{border-color:var(--border);cursor:not-allowed}
+.ow-toast{position:sticky;bottom:16px;z-index:25;display:grid;justify-items:center;align-content:end;height:0;pointer-events:none}
+.ow-toast>span{max-width:100%;padding:8px 16px;border-radius:8px;background:rgba(0,0,0,.85);color:#fff;overflow-wrap:anywhere;opacity:0;transition:opacity .2s}
+.ow-toast.on>span{opacity:1}
+/* Where the logo goes, in a preview of a local promo (../js/own-templates.js). */
+.ow-logo .s-mark{width:360px;height:120px;font-size:30px}
+.full .ow-logo .s-mark{width:480px;height:180px;font-size:36px}
+.land .full .ow-logo .s-mark{height:130px}
+/* The page draws two across on a phone, as Templates does: under 160px of card, the switch's label is smaller. */
+@container frame (max-width:360px){.ow-foot .pr-switch{gap:6px}.ow-foot .pr-stl{min-width:0;font-size:13px}}
 /* Opened for one store (editor.js applyLock), on a tablet or a phone: everything pressed is at least 44 px. */
 .store :is(button,select,input:not([type=checkbox],[type=range])){min-height:44px}
 .store .sect .restore button.text{min-height:44px}
@@ -515,12 +506,11 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 #ownForm .slbrand button{min-width:44px;min-height:44px;justify-content:center}
 #ownForm .slbrand .del{color:var(--err)}
 #owsPast{color:var(--warn)}
-.ow-layout{justify-content:flex-start;text-align:left;gap:12px;min-height:60px;padding:8px 12px;border-radius:8px}
-.ow-layout>.ms{font-size:24px;color:var(--primary);flex:none}
-.ow-layout .svct span{white-space:normal}
 .ow-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 #ownForm .req{color:var(--err);font-style:normal}
 #ownForm .slot-h .infowrap{position:static}
+/* In a location's editor, the info icons under the preview and beside Image are 44px targets too. */
+.store :is(.pvnote,#ownForm .slot-h) .infowrap .ms{display:grid;place-items:center;width:44px;height:44px;margin:-14px -4px -14px -14px}
 #ownForm .slot{position:relative}
 #ownForm .slot-h .infotip{left:12px;right:auto;top:40px;bottom:auto;max-width:min(360px,calc(100% - 24px));font-weight:400;white-space:normal}
 .ow-block{display:grid;gap:8px;min-width:0}
@@ -548,3 +538,100 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 /* the save bar never covers the field being typed in */
 #ownForm input,#ownForm select{scroll-margin-bottom:80px}
 #ownForm,#ownCard[hidden]+#ownForm[hidden]+.card{margin-top:0}
+
+/* ---- The local promo editor (index.html #promoEd, js/promo-editor.js) ----
+   Its bar and its preview stay in view; the controls scroll beside the preview, or under it in a frame too narrow for
+   both. Everything pressed is at least 44px. Its icons keep their box while the icon font is on its way. */
+.pe{--pe-bar:60px;font-size:16px}
+.pe .ms{flex:none;width:1em;overflow:hidden}
+.pe :is(button,input){min-height:44px}
+.pe button{justify-content:center;white-space:nowrap;padding:0 14px;font-size:16px}
+.pe input:not([type=range],[type=color]){font-size:16px}
+.pe .hint{font-size:14px}#peLen{white-space:nowrap}
+.pe button[aria-pressed=true],.pe [aria-expanded=true]{background:var(--primary-tint);border-color:var(--primary);color:var(--pe-on)}
+.pe{--pe-on:#0f7a99}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .pe{--pe-on:#5cc3df}}
+:root[data-theme="dark"] .pe{--pe-on:#5cc3df}
+.pe .pe-ic{flex:none;width:44px;padding:0}
+.pe-ic{position:relative}
+.pe button[aria-disabled=true]{opacity:.5;cursor:default}
+.pe-head{position:sticky;top:0;z-index:12;display:flex;align-items:center;gap:8px;height:var(--pe-bar);background:var(--bg);border-bottom:1px solid var(--divider)}
+#peName{flex:1 1 0;background:transparent;padding:0 8px;border-color:transparent;font-size:18px;font-weight:700;text-overflow:ellipsis}
+#peName:is(:hover,:focus){border-color:var(--border)}
+.pe>.pf-err{position:sticky;top:var(--pe-bar);z-index:12;margin-top:8px;background:var(--bg)}
+.pe-cols{display:grid;grid-template-columns:minmax(240px,1fr) minmax(0,min(460px,56cqi));gap:28px;align-items:start;padding-top:16px}
+.pe-pv{position:sticky;top:calc(var(--pe-bar) + 16px);z-index:11;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:12px;padding:16px;border-radius:8px;background:var(--panel)}
+.pe-box{position:relative;display:grid;justify-items:center;width:100%}
+.pe-stage{position:relative;width:min(100%,calc(min(68vh,660px)*.5625));aspect-ratio:9/16;overflow:hidden;border-radius:8px;user-select:none;-webkit-user-select:none}
+.pe-stage.land{width:100%;aspect-ratio:16/9}
+.pe-stage>.screen{position:absolute;left:0;top:0;transform-origin:0 0}
+/* Dragging one must not scroll the page; the rest of the preview still does. */
+.pe-stage [data-el]{touch-action:none;cursor:move}
+.pe-ask{opacity:.5}
+.pe-sel{position:absolute;border:2px dashed #38b0cf;box-shadow:0 0 0 1px rgba(255,255,255,.6),inset 0 0 0 1px rgba(255,255,255,.6);border-radius:4px;pointer-events:none}
+.pe-hand{position:absolute;display:grid;gap:4px}
+.pe-hand button{box-shadow:0 2px 8px rgba(0,0,0,.2)}
+.pe-hand button:disabled{opacity:1;color:var(--muted)}
+.pe-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.pe-pv .pe-row{justify-content:center}
+.pe-seg{display:inline-flex;max-width:100%;border:1px solid var(--border);border-radius:6px;overflow:hidden;background:var(--field)}
+.pe-seg button{border:0;border-radius:0;padding:0 12px;min-width:44px}
+.pe-seg button:focus-visible{outline-offset:-2px}
+.pe-ctl{display:grid;grid-template-columns:minmax(0,1fr)}
+.pe-ctl section{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:12px;padding-bottom:20px;margin-bottom:20px;border-bottom:1px solid var(--divider)}
+.pe-ctl section:last-child{border:0;margin:0}
+.pe-ctl .pr-h{min-height:44px;width:100%}
+.pe-ctl .pr-h .infotip{z-index:16}
+.pe-h{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;width:100%}
+.pe-h .pr-h{flex:1 1 auto;width:auto;position:static}
+/* A control that gets the focus is scrolled clear of the bar (and, on a phone, of the preview). */
+.pe-ctl :is(button,input,.infowrap .ms){scroll-margin:calc(var(--pe-bar) + 16px) 0 24px}
+.pe-el{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;width:100%;padding:10px;border:1px solid var(--border);border-radius:8px}
+.pe-el:focus-within{border-color:var(--primary)}
+.pe-el>label{font-size:14px;color:var(--muted)}
+.pe-icons{display:flex;flex-wrap:wrap;gap:4px}
+.pe-icons .pe-ic:not([aria-expanded=true],[aria-pressed=true],:hover){border-color:transparent;background:none}
+.pe-icons .pe-ic>i{position:absolute;left:11px;right:11px;bottom:5px;height:4px;border:1px solid rgba(0,0,0,.25);border-radius:2px}
+.pe-icons .pf-more,.pe-end{margin-left:auto}
+.pe-icons .pf-dots{min-height:44px;width:44px;border-color:transparent;background:none}
+.pe-icons .pf-menu button{white-space:nowrap}
+.pe-panel{display:grid;grid-template-columns:minmax(0,1fr);justify-items:start;gap:10px;padding-top:10px;border-top:1px solid var(--divider)}
+.pe-panel>b{font-size:14px;font-weight:500}
+.pe-panel .pe-row>.hint:first-child{width:72px}
+.pe-fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(74px,1fr));gap:6px;width:100%}
+.pe-fx button{flex-direction:column;gap:2px;height:66px;padding:0;font-size:13px}
+.pe-fx b{font:800 20px/1.2 var(--screen)}
+@media (prefers-reduced-motion:no-preference){
+  .pe-fx button:is(:hover,:focus-visible) .fade{animation:fIn .9s both}
+  .pe-fx button:is(:hover,:focus-visible) .slide{animation:peUp .6s both}
+  .pe-fx button:is(:hover,:focus-visible) .pop{animation:frPop .5s cubic-bezier(.3,1.5,.5,1) both}
+  .pe-fx button:is(:hover,:focus-visible) .typewriter{animation:peType .6s steps(2) both}}
+@keyframes peUp{from{opacity:0;transform:translateY(14px)}}
+@keyframes peType{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+.pe-slide{display:flex;align-items:center;gap:8px;width:100%;font-size:14px}
+.pe-slide output{flex:none;min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.pe input[type=range]{flex:1;width:0;padding:0;border:0;background:none;accent-color:var(--primary);cursor:pointer}
+.pe input[type=color]{flex:none;width:52px;height:44px;padding:4px;cursor:pointer}
+.pe input[type=color].on,.pe .pe-sw[aria-pressed=true],.pe .pe-looks [aria-pressed=true]{outline:3px solid var(--primary);outline-offset:2px}
+.pe-nine{display:grid;grid-template-columns:repeat(3,56px);gap:4px}
+.pe-nine button{padding:7px}
+.pe-nine i{width:16px;height:5px;border-radius:2px;background:currentColor}
+.pe .pe-nine .top{align-items:flex-start}.pe .pe-nine .bottom{align-items:flex-end}
+.pe .pe-nine .left{justify-content:flex-start}.pe .pe-nine .right{justify-content:flex-end}
+.pe .pe-sw{width:44px;padding:0;border-color:rgba(0,0,0,.25)}
+.pe-looks{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:8px;width:100%}
+.pe-looks button{height:48px;padding:0;border-color:rgba(0,0,0,.2);border-radius:8px}
+.pe .dlmsg{text-align:center}
+@container frame (max-width:640px){
+  .pe-cols{grid-template-columns:minmax(0,1fr);gap:16px;padding-top:8px}
+  .pe-pv{top:var(--pe-bar);gap:8px;padding:8px;border-radius:0 0 8px 8px;box-shadow:0 1px 0 var(--border)}
+  .pe-stage{width:min(100%,calc(38vh*.5625))}
+  .pe-stage.land{width:min(100%,60vh)}
+  .pe-head{gap:4px}
+  .pe-ctl :is(button,input,.infowrap .ms){scroll-margin-top:calc(var(--pe-bar) + var(--pe-pv,300px) + 16px)}}
+@container frame (max-width:360px){
+  .pe-pv{padding:8px 4px}
+  .pe-pv .pe-row{gap:6px;flex-wrap:nowrap}
+  .pe-pv .pe-row button{padding:0 9px;font-size:14px;gap:4px}
+  .pe-panel .pe-row>.hint:first-child{width:100%}
+  #peSave{padding:0 12px}#peName{padding:0 4px}}

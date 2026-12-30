@@ -13,11 +13,12 @@
 // (LEASE_MS) so a worker that died cannot block renders for ever. The worker (Firebase: a Cloud Tasks queue function,
 // config-api/index.js; AWS: its own Lambda, aws/lambda/video-worker.js) runs runVideoJob() below.
 //
-// The video is made from the real screen page with the location's own settings (../details.js) as its store data, so its
-// name, opening hours and suburb are the ones its previews show; a location with a required field missing cannot be
-// exported (the button says which). It uses what is saved: the editor asks for unsaved changes to be saved first.
+// The video is made from the real screen page with head office's details of the location (../details.js) as its store data;
+// a location with one missing cannot be exported (the button says which). Nor can a design that shows opening hours
+// (showsHours): they come from Personalisation Hub on the screen, and a video must never carry sample ones. It uses what is
+// saved: the editor asks for unsaved changes to be saved first.
 //
-// No public address serves those settings, nor a template a location made itself that is Inactive, so the job (server only)
+// No public address serves those details, nor a template a location made itself that is Inactive, so the job (server only)
 // carries both as they were saved and the renderer hands them to the page it opens (render.js, js/player.js).
 
 const { ApiError, bad } = require("../validate");
@@ -32,6 +33,19 @@ const LOCK_ID = "render";
 // is never still rendering. The editor stops waiting after the same time.
 const LEASE_MS = 20 * 60 * 1000;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** Whether a design shows the store's opening hours: the opening hours card, the Open today bar unless it is hidden, or a
+ *  local promo with today's times in its copy. `design`: a template as published (../publish.js resolveTemplate) with its
+ *  `content`, or a local promo's design. admin/js/model.js showsHours() is the editor's. */
+function showsHours({ template, content, design }) {
+  const has = (html, ...slots) => slots.some((x) => html.includes(`\${${x}}`));
+  if (design) return [...Object.values(design.text || {}), ...(design.lines || [])].some((b) => has(String((b && b.text) || ""), "CloseTime", "OpenTime"));
+  const html = template.html || "";
+  if (template.kind === "opening-hours") return !html || has(html, "HoursCard");
+  if (template.kind !== "promotion-scenes") return false;
+  const c = content || {}, bar = !Array.isArray(c.slots) || !c.footer || c.footer.show !== false;
+  return has(html, "OpenToday") || (bar && (!html || has(html, "Footer")));
+}
 
 /** The job as the editor sees it: nothing about who asked or where the file is stored. */
 function publicJob(id, j) {
@@ -69,6 +83,8 @@ function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () =>
     const ph = await svc.getPharmacy(body.pharmacyId, actor);
     const template = body.templateId === undefined ? null : await own.get(actor, ph.id, body.templateId);
     const promo = template || (await svc.getPromotion(body.promotionId));
+    const plays = template ? null : (await svc.getScreenConfig(ph.storeCode, promo.promoId)).promotions[promo.promoId];
+    if (showsHours(template ? { design: template.design } : plays)) throw new ApiError(409, "hours-from-ph", "This design shows opening hours. On the screen they come from Personalisation Hub, so it has no video.");
     const missing = missingFields(ph);
     if (missing.length) throw new ApiError(409, "details-missing", `Add this pharmacy's ${listOf(missing)} in Settings first.`, { missing: missing.map((f) => f.id) });
     const q = new URLSearchParams({ ...(template ? {} : { promo: promo.promoId }), orientation, capture: "1" });
@@ -166,4 +182,4 @@ async function runVideoJob(jobId, { store, render, upload, now = () => Date.now(
   }
 }
 
-module.exports = { createVideoJobs, runVideoJob, publicJob, JOBS, LOCKS, LEASE_MS, MAX_SECONDS };
+module.exports = { createVideoJobs, runVideoJob, publicJob, showsHours, JOBS, LOCKS, LEASE_MS, MAX_SECONDS };

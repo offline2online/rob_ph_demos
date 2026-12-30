@@ -43,6 +43,7 @@ const crypto = require("crypto");
 const core = require("./site-questions-core");
 const { isOpusModelId, isFableModelId } = require("./model-suggest");
 const { VIS_INDUSTRIES } = require("./visibility-core");
+const sourceGuard = require("./source-guard");
 const IMPORT = require("./site-questions-import.json");
 const FACT_CHECK = require("./site-questions-factcheck.json");
 
@@ -196,6 +197,19 @@ function outcomeOf(e, blockers = []) {
   return { status: e.status, live: core.PUSHED_STATUSES.includes(e.status), waiting, check: g ? g.state : "", hash: g ? g.hash : core.textHash(e), holds: g ? g.holds : [], next };
 }
 
+// Internal content never enters the Answer Engine (source-guard.js): checked when a text is saved
+// and again before anything is published. `q`: what would be stored. "" when it may.
+async function internalRefusal(store, q) {
+  const why = sourceGuard.questionReason(await sourceGuard.loadContext(store), q);
+  return why ? sourceGuard.refusal("This question", why) : "";
+}
+async function storedRefusal(store, id) {
+  const snap = await store.collection(COLLECTION).doc(String(id || "-")).get();
+  if (!snap.exists) return "";
+  const d = snap.data() || {}, c = core.candidateOf(core.normaliseEntry(snap.id || String(id), d));
+  return internalRefusal(store, { ...c, sourceProjectId: d.sourceProjectId });
+}
+
 const STALE = "The text has changed since it was shown: read it again.";
 
 // Add or change a question. `baseHash` (the page's) refuses a change made to a text that has moved on. -> {error} | {id, created, entry, nearDuplicates, outcome}
@@ -204,10 +218,16 @@ async function saveQuestion(args, by, store = db()) {
   const all = await loadAll(store);
   const known = a.id ? all.find((x) => x.id === String(a.id)) : null;
   if (a.id && !known) return { error: `No question "${a.id}" in the Answer Engine.` };
-  const { id: _i, why: _w, runId: _r, model: _m, withdraw: _d, baseHash, ...input } = a;
+  const { id: _i, why: _w, runId: _r, model: _m, withdraw: _d, baseHash, sourceProjectId, ...input } = a;
+  if (a.withdraw !== true) {
+    const stored = known && !sourceProjectId ? ((await store.collection(COLLECTION).doc(known.id).get()).data() || {}).sourceProjectId : null;
+    const refused = await internalRefusal(store, { ...(known ? core.candidateOf(known) : {}), ...input, sourceProjectId: sourceProjectId || stored });
+    if (refused) return { error: refused };
+  }
+  const linked = sourceProjectId ? { sourceProjectId: String(sourceProjectId) } : {};
   const { author, missing } = authorFrom(a, by);
   if (!known) {
-    if (!Object.prototype.hasOwnProperty.call(a, "source")) return { error: "source is required for a new question: {kind: visibility | search-query | existing-page, ref}." };
+    if (!Object.prototype.hasOwnProperty.call(a, "source")) return { error: "source is required for a new question: {kind: visibility | search-query | existing-page | release, ref}." };
     const r = core.entryFromInput(input, null, all);
     if (r.errors.length) return { error: r.errors.join(" ") };
     if (missing.length) return { error: `A new question needs ${missing.join(" and ")}.` };
@@ -217,7 +237,7 @@ async function saveQuestion(args, by, store = db()) {
     if (elsewhere.length) p.set.verdicts = core.storedVerdicts({ verdicts: elsewhere });
     await store.runTransaction(async (tx) => {
       const seq = addEvents(tx, store, id, [{ event: "created", after: p.after, why: author.why, by, agent: agentOf(author), hash: core.textHash(r.fields) }]);
-      tx.set(store.collection(COLLECTION).doc(id), { ...p.set, ...seq, createdAt: FieldValue.serverTimestamp(), createdByEmail: by, ...stampOf(by) });
+      tx.set(store.collection(COLLECTION).doc(id), { ...p.set, ...linked, ...seq, createdAt: FieldValue.serverTimestamp(), createdByEmail: by, ...stampOf(by) });
     });
     const entry = core.normaliseEntry(id, JSON.parse(JSON.stringify(p.set)));
     return { id, created: true, entry, nearDuplicates: r.nearDuplicates, all, outcome: outcomeOf(entry) };
@@ -245,7 +265,7 @@ async function saveQuestion(args, by, store = db()) {
     const judged = { ...e, verdicts: [...e.verdicts, ...core.verdictsElsewhere(hash, e, rest)] };
     const pub = publishIfClear(judged, p.set, rest, by);
     const changed = Object.keys(p.after).length ? [{ event: p.offPage ? "take-off-requested" : pub.entry.pending && core.PUSHED_STATUSES.includes(e.status) ? "change-proposed" : "changed", before: p.before, after: p.after, why: author.why, by, agent: agentOf(author), hash }] : [];
-    return { set: { ...pub.set, ...stampOf(by) }, events: [...changed, ...pub.events], entry: pub.entry, near: r.nearDuplicates, blockers: pub.blockers };
+    return { set: { ...pub.set, ...linked, ...stampOf(by) }, events: [...changed, ...pub.events], entry: pub.entry, near: r.nearDuplicates, blockers: pub.blockers };
   });
   if (out.error) return out;
   return { id: known.id, created: false, entry: out.entry, nearDuplicates: out.near, all, outcome: outcomeOf(out.entry, out.blockers) };
@@ -279,6 +299,7 @@ async function retireQuestion(args, by, store = db()) {
 // publish the change when that clears it. -> {error} | {id, published, outcome, review}
 async function reviewQuestion(args, by, store = db()) {
   const a = args || {};
+  if (a.result === "pass") { const refused = await storedRefusal(store, a.id); if (refused) return { error: refused }; }
   const all = await loadAll(store);
   const out = await mutate(store, String(a.id || ""), (e) => {
     const r = core.reviewFromInput(a, e, { isTopModel });
@@ -301,6 +322,7 @@ async function decideQuestion(args, by, store = db(), bank = null) {
   const decision = String(a.decision || ""), comment = need(a.comment, core.GATE_LIMITS.comment);
   if (!["approved", "rejected"].includes(decision)) return { error: "decision is approved or rejected." };
   if (decision === "rejected" && !comment) return { error: "A rejected change needs a comment for the agent." };
+  if (decision === "approved") { const refused = await storedRefusal(store, a.id); if (refused) return { error: refused }; }
   const all = bank || await loadAll(store);
   const out = await mutate(store, String(a.id || ""), (e) => {
     const now = core.gateOf(e), g = core.isWaiting(e) || (e.status !== "retired" && now.review) ? now : null;
@@ -479,7 +501,7 @@ function siteQuestionTools(h) {
   return [
     {
       name: "list_site_questions",
-      description: "The Answer Engine (formerly the Question bank), Support › Answer Engine: the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, rejected (sent back by Rob), needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
+      description: "The Answer Engine (formerly the Question bank), Support › Answer Engine: the master copy of every question answered on personalisationhub.com, each with exactly one owner page. Filter by page (its questions in the page's order), status (proposed, approved, published, retired; retired entries are left out unless asked for) slug (an industry or topic slug the question serves), industry and check (needs-review: the reviewer's queue, a waiting change or a live question whose exact text has no fact check; held: waits for Rob; failed: back to the agent; waiting: any change not published yet; passed, no-source, competitor). question, answer and status are the LIVE version while a change waits. Each entry: id, question, answer (plain text; links written [text](/path/)), links, ownerPath, ownerPageId (WordPress page id), order, status, source {kind: visibility | search-query | existing-page | release, ref}, slugs, parentId (the owner question a variant narrows), flag (near-duplicates found on its last write), industry (an industry slug or all-industries), sources [{kind, url, title, publisher}], review (the last fact check), marks (why a live question needs attention: failed, rejected (sent back by Rob), needs-rob, unchecked, no-source, competitor), waiting (the text to check or approve: question, answer, sources, retire, hash, state, holds, review, author), approval, updatedAt, updatedByEmail.",
       scope: "board.read",
       inputSchema: {
         type: "object",
@@ -508,7 +530,7 @@ function siteQuestionTools(h) {
     },
     {
       name: "upsert_site_question",
-      description: `Add a question (no id) to the Answer Engine (formerly the Question bank), or change one (id). Each question has exactly one owner page: a question whose normalised text (case, punctuation, s/z spelling, contractions, hyphens, stop words and plurals ignored) equals another approved or published question is refused and nothing is written; update that one, or word yours as a narrower variant of it. A near-duplicate (word overlap of ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more, or a short question's words all in the other) is saved and flagged for a person to mark as a variant (parentId) or reword. A variant (parentId) has its own owner page, its answer links to its parent's owner page as [text](/parent-path/), and it does not repeat its parent's question. A new question always starts as proposed, whatever its source: the weekly rankings run adds get_visibility_summary's absentQuestions as source {kind: "visibility", ref: <visibility question id>} and new buyer questions as {kind: "search-query", ref: <the search>}. Status then only moves forward (proposed, approved, published); an approved or published question needs ownerPath. Answers are plain text; write a link as [text](/path/) or [text](https://...). Nothing is published on your word: a new question, or a changed question, answer or source, needs why and runId, and is published only after the top Claude model passes that exact text in another run (record_site_question_review). Until then a live question keeps its live version. A change that names a competitor or has no source is held for Rob even after a pass, so give sources. A text that failed, or that Rob sent back, stays refused whoever checks it again or types it again: change it. Taking a live question off its page (ownerPageId null, or a page that is not synced) waits for a check like a retirement, needs why and runId, and is a call of its own. A status you ask for before the pass is applied when it clears. The answer says where the change stands (check, hash, next). withdraw: true drops a waiting change.`,
+      description: `Add a question (no id) to the Answer Engine (formerly the Question bank), or change one (id). Each question has exactly one owner page: a question whose normalised text (case, punctuation, s/z spelling, contractions, hyphens, stop words and plurals ignored) equals another approved or published question is refused and nothing is written; update that one, or word yours as a narrower variant of it. A near-duplicate (word overlap of ${core.NEAR_DUPLICATE_THRESHOLD * 100}% or more, or a short question's words all in the other) is saved and flagged for a person to mark as a variant (parentId) or reword. A variant (parentId) has its own owner page, its answer links to its parent's owner page as [text](/parent-path/), and it does not repeat its parent's question. A new question always starts as proposed, whatever its source: the weekly rankings run adds get_visibility_summary's absentQuestions as source {kind: "visibility", ref: <visibility question id>} and new buyer questions as {kind: "search-query", ref: <the search>}. Status then only moves forward (proposed, approved, published); an approved or published question needs ownerPath. A question or answer that names a competitor with a comparison page (Broadsign, onQ Digital, Fusion Signage, Engagis, OptiSigns, ...) is refused on any page that is not a comparison page, so never put it on a feature or industry page: its owner is that competitor's page, e.g. /fusion-signage-alternative/, also the default when a new question names one competitor and gives no ownerPath. Answers are plain text; write a link as [text](/path/) or [text](https://...). Nothing is published on your word: a new question, or a changed question, answer or source, needs why and runId, and is published only after the top Claude model passes that exact text in another run (record_site_question_review). Until then a live question keeps its live version. A change that names a competitor or has no source is held for Rob even after a pass, so give sources. A text that failed, or that Rob sent back, stays refused whoever checks it again or types it again: change it. Taking a live question off its page (ownerPageId null, or a page that is not synced) waits for a check like a retirement, needs why and runId, and is a call of its own. A status you ask for before the pass is applied when it clears. The answer says where the change stands (check, hash, next). withdraw: true drops a waiting change.`,
       scope: "board.write",
       inputSchema: {
         type: "object",
@@ -522,7 +544,7 @@ function siteQuestionTools(h) {
           status: { type: "string", enum: ["proposed", "approved", "published"], description: "Only on a change: forward only. A new question is always proposed." },
           source: {
             type: "object", description: "On a new question only.",
-            properties: { kind: { type: "string", enum: core.SOURCE_KINDS }, ref: { type: "string", description: "The visibility question id, or the search query; for existing-page, the page." } },
+            properties: { kind: { type: "string", enum: core.SOURCE_KINDS }, ref: { type: "string", description: "The visibility question id, or the search query; for existing-page, the page; for release, the release id." } },
             required: ["kind"], additionalProperties: false,
           },
           sources: {
@@ -534,6 +556,7 @@ function siteQuestionTools(h) {
             },
           },
           industry: { type: "string", enum: INDUSTRY_ARG, description: "Default: its industry page's, or the one industry in slugs, else all-industries." },
+          sourceProjectId: { type: "string", description: "The project the answer's facts come from, if one (list_projects). Only a Platform project: Internal operations content, or a project with no type, is refused." },
           why: { type: "string", maxLength: core.GATE_LIMITS.why, description: "What this change is for, e.g. the visibility question it aims to win. Kept in the history." },
           runId: RUN_ARG,
           model: MODEL_ARG,

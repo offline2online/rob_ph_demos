@@ -21,7 +21,7 @@
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Kantumruy+Pro:wght@400;600&display=swap">
   <!-- Roboto: the platform's type (ph-designer), for Aidan's chat panel. -->
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap">
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0..1,0&icon_names=accessibility,account_circle,add,add_a_photo,add_business,add_photo_alternate,ads_click,anchor,apartment,api,archive,arrow_back,arrow_downward,arrow_drop_down,arrow_forward,arrow_upward,article,attach_file,attachment,auto_awesome,auto_fix_high,automation,autorenew,badge,block,bolt,bookmark,brush,bug_report,build,business,call_split,campaign,cancel,cards,category,center_focus_strong,chat_bubble,check_box,check_circle,checklist,chevron_right,class,clear,close,cloud,code,comment,construction,contacts,content_copy,content_cut,contract,crop,dashboard,deck,delete,delete_sweep,description,details,devices,do_not_disturb_on,docs,done,download,draft,drafts,drag_handle,draw,drive_file_move,edit,edit_note,email,error,event,event_available,expand,expand_less,expand_more,fact_check,filter,filter_alt,fit_screen,flag,folder,folder_copy,folder_shared,forum,function,functions,gavel,grocery,group,groups,handshake,healing,help,help_center,history,hourglass_empty,hourglass_top,how_to_reg,iframe,image,inbox,info,ink_eraser,input,insights,install_desktop,integration_instructions,inventory_2,ios_share,keyboard_arrow_down,keyboard_arrow_up,keyboard_double_arrow_down,keyboard_double_arrow_up,label,language,left_panel_close,left_panel_open,license,light,lightbulb,link,link_off,list,list_alt,local_offer,lock,lock_open,logout,loop,mail,manage_accounts,map,mark_email_unread,menu,menu_book,merge_type,message,mic,monitoring,more_horiz,more_vert,mouse,move,movie,navigation,note,notes,notifications,open_in_new,paid,palette,pan_tool,password,payments,pending,pending_actions,people,person,person_add,photo,picture_as_pdf,preview,priority,progress_activity,psychology,public,publish,queue,quiz,radio,radio_button_unchecked,refresh,remove,replay,report,resize,right_panel_close,right_panel_open,rocket_launch,routine,rule,save,schedule,screenshot,script,search,security,select,send,settings,share,smart_toy,smartphone,source,sprint,star,start,stop,storage,store,storefront,subdirectory_arrow_right,subject,support,support_agent,swap_horiz,sync,sync_problem,tab,table,table_chart,target,task,task_alt,title,toolbar,tooltip,touch_app,train,travel_explore,trending_up,try,tune,tv,unarchive,undo,unfold_more,unpublished,update,upload,view_agenda,view_kanban,visibility,visibility_off,volume_off,volume_up,warning,width&display=block">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@24,400,0..1,0&icon_names=accessibility,account_circle,add,add_a_photo,add_business,add_photo_alternate,ads_click,anchor,apartment,api,archive,arrow_back,arrow_downward,arrow_drop_down,arrow_forward,arrow_upward,article,attach_file,attachment,auto_awesome,auto_fix_high,automation,autorenew,badge,block,bolt,bookmark,brush,bug_report,build,business,call_split,campaign,cancel,cards,category,center_focus_strong,chat_bubble,check_box,check_circle,checklist,chevron_right,class,clear,close,cloud,code,comment,construction,contacts,content_copy,content_cut,contract,crop,dashboard,deck,delete,delete_sweep,description,details,devices,do_not_disturb_on,docs,done,download,draft,drafts,drag_handle,draw,drive_file_move,edit,edit_note,email,error,event,event_available,expand,expand_less,expand_more,fact_check,filter,filter_alt,fit_screen,flag,folder,folder_copy,folder_shared,forum,function,functions,gavel,grocery,group,groups,handshake,healing,help,help_center,history,hourglass_empty,hourglass_top,how_to_reg,iframe,image,inbox,info,ink_eraser,input,insights,install_desktop,integration_instructions,inventory_2,ios_share,keyboard_arrow_down,keyboard_arrow_up,keyboard_double_arrow_down,keyboard_double_arrow_up,label,language,left_panel_close,left_panel_open,license,light,lightbulb,link,link_off,list,list_alt,local_offer,lock,lock_open,logout,loop,mail,manage_accounts,map,mark_email_unread,menu,menu_book,merge_type,message,mic,monitoring,more_horiz,more_vert,mouse,move,movie,navigation,note,notes,notifications,open_in_new,paid,palette,pan_tool,password,payments,pending,pending_actions,people,person,person_add,photo,picture_as_pdf,preview,priority,progress_activity,psychology,public,publish,queue,quiz,radio,radio_button_unchecked,refresh,remove,replay,report,resize,right_panel_close,right_panel_open,rocket,rocket_launch,routine,rule,save,schedule,screenshot,script,search,security,select,send,settings,share,smart_toy,smartphone,source,sprint,star,start,stop,storage,store,storefront,subdirectory_arrow_right,subject,summarize,support,support_agent,swap_horiz,switch,sync,sync_problem,tab,table,table_chart,target,task,task_alt,thumb_up,title,toolbar,tooltip,touch_app,train,travel_explore,trending_up,try,tune,tv,unarchive,undo,unfold_more,unpublished,update,upload,view_agenda,view_kanban,visibility,visibility_off,volume_off,volume_up,warning,width&display=block">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/apple.css">
   <link rel="stylesheet" href="css/kanban.css">
@@ -52,6 +52,9 @@
   <link rel="modulepreload" href="js/follow-up.js">
   <link rel="modulepreload" href="js/card-test-status.js">
   <link rel="modulepreload" href="js/train-overlap.js">
+  <link rel="modulepreload" href="js/code-owners.js">
+  <link rel="modulepreload" href="js/ownership-view.js">
+  <link rel="modulepreload" href="js/slice-view.js">
   <link rel="modulepreload" href="js/firebase-config.js">
   <link rel="modulepreload" href="js/version.js">
   <!-- …and every other module app.js and the page's own scripts import, so none
@@ -68,6 +71,7 @@
   <link rel="modulepreload" href="js/docs-markdown.js">
   <link rel="modulepreload" href="js/documentation-core.js">
   <link rel="modulepreload" href="js/entity-type.js">
+  <link rel="modulepreload" href="js/go-live-core.js">
   <link rel="modulepreload" href="js/membership.js">
   <link rel="modulepreload" href="js/board-grouping.js">
   <link rel="modulepreload" href="js/brand-kit.js">
@@ -90,6 +94,10 @@
   <link rel="modulepreload" href="js/quill-loader.js">
   <link rel="modulepreload" href="js/rejection-summary.js">
   <link rel="modulepreload" href="js/rework-log.js">
+  <link rel="modulepreload" href="js/flow-metrics.js">
+  <link rel="modulepreload" href="js/flow-view.js">
+  <link rel="modulepreload" href="js/step-results.js">
+  <link rel="modulepreload" href="js/step-results-view.js">
   <link rel="modulepreload" href="js/ticket-context-view.js">
   <link rel="modulepreload" href="js/release-audit.js">
   <link rel="modulepreload" href="js/release-groups.js">
@@ -782,6 +790,10 @@
           <button type="button" class="btn-ghost" id="ei-schedule-clear">Clear</button>
         </div>
         <p class="field-hint" id="ei-schedule-hint" aria-live="polite"></p>
+        <div class="switch-field" id="ei-auto-build-row">
+          <div class="switch-row"><label for="ei-auto-build">Auto-build when the time comes</label><input type="checkbox" role="switch" id="ei-auto-build" aria-describedby="ei-auto-build-hint"></div>
+          <p class="field-hint" id="ei-auto-build-hint">On: the build starts by itself at that time. Off: the ticket appears in Backlog then and waits for Ready for Dev.</p>
+        </div>
         <label class="field-label" for="ei-deps-search">Builds after</label>
         <div class="ei-deps-chips" id="ei-deps-chips"></div>
         <input type="text" id="ei-deps-value" hidden tabindex="-1" aria-hidden="true">
@@ -792,7 +804,7 @@
         <label class="field-label" for="ei-targets-input">Target questions</label>
         <input type="text" id="ei-targets-input" class="ei-deps-search" maxlength="3000" placeholder="retail-media-11, retail-media-20" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="ei-targets-error ei-targets-hint">
         <p class="field-hint ei-deps-error" id="ei-targets-error" role="alert" hidden></p>
-        <p class="field-hint" id="ei-targets-hint">Ids of the Search &amp; AI visibility questions this website change targets. The weekly check reports each one before and after it goes live.</p>
+        <p class="field-hint" id="ei-targets-hint">Ids of the Search &amp; AI visibility questions this website change targets. Each check reports each one before and after it goes live.</p>
         <label class="np-interface-toggle">
           <input type="checkbox" id="ei-po-test-checkbox">
           Needs product owner test
@@ -836,6 +848,8 @@
           <h3>Comments</h3>
           <div id="ei-standing"></div>
           <div id="ei-rejection-summary"></div>
+          <div id="ei-steps"></div>
+          <div id="ei-flow"></div>
           <div id="ei-notes-list" class="ei-notes-list"></div>
           <div class="desc-wrap">
             <textarea id="ei-comment-input" rows="2" maxlength="1000" placeholder="Add a comment for more context, or tap the mic and just talk..."></textarea>
@@ -877,6 +891,8 @@
              the Edit item modal's own comments block. -->
         <div id="qc-standing"></div>
         <div id="qc-rejection-summary"></div>
+        <div id="qc-steps"></div>
+        <div id="qc-flow"></div>
         <div id="qc-notes-list" class="ei-notes-list qc-notes-list"></div>
         <div class="desc-wrap" id="qc-composer">
           <textarea id="qc-comment-input" rows="4" maxlength="1000" placeholder="Add a comment for more context, or tap the mic and just talk..."></textarea>
@@ -968,6 +984,7 @@
 
       <div class="docs-tabs" id="docs-tabs" role="tablist" aria-label="Project documentation">
         <button type="button" role="tab" class="docs-tab active" data-tab="general" aria-selected="true"><span class="material-symbols-outlined">tune</span>General</button>
+        <button type="button" role="tab" class="docs-tab" data-tab="ownership" aria-selected="false"><span class="material-symbols-outlined">folder_shared</span>Ownership</button>
         <button type="button" role="tab" class="docs-tab" data-tab="readme" aria-selected="false"><span class="material-symbols-outlined">menu_book</span>README</button>
         <button type="button" role="tab" class="docs-tab" data-tab="requirements" aria-selected="false"><span class="material-symbols-outlined">fact_check</span>Requirements</button>
         <button type="button" role="tab" class="docs-tab" data-tab="documents" aria-selected="false"><span class="material-symbols-outlined">description</span>Documents</button>
@@ -998,7 +1015,7 @@
           <h3>Release</h3>
           <button type="button" class="btn-ghost" id="docs-open-releases-btn">Manage releases</button>
         </div>
-        <p class="field-hint">The release this project ships in. When set, approved FAQ updates from this project's tickets wait for the release to be marked live, then go live together. Create a release on the Releases page first.</p>
+        <p class="field-hint">The release this project ships in. A Platform project becomes Released when its release goes live. Create a release on the Releases page first.</p>
         <select id="docs-release-select"></select>
       </div>
 
@@ -1024,13 +1041,11 @@
         </div>
       </div>
 
-      <div class="docs-block" data-docs-tab="general">
-        <h3>Owned paths</h3>
-        <p class="field-hint">Repo-relative prefixes this project owns, one per line (a folder ends with <code>/</code>). A ticket on another project that changes a file here gets a &ldquo;Changes this project&rsquo;s files&rdquo; warning, so its tester knows this project&rsquo;s train will need main merged in. Leave empty for the default: the repo folder.</p>
-        <textarea id="docs-owned-paths-input" rows="4" placeholder="e.g. dsp-integration/"></textarea>
-        <div class="form-row" style="justify-content:flex-end;">
-          <button type="button" class="btn-primary" id="docs-owned-paths-save">Save owned paths</button>
-        </div>
+      <div class="docs-block" data-docs-tab="ownership">
+        <h3>Ownership</h3>
+        <p class="field-hint">Which paths this project owns, which it shares and with whom. Read from the code owners file in the repo, so it is changed there, not here. A ticket that needs another project&rsquo;s file is split when it is filed.</p>
+        <p><span id="docs-ownership-summary"></span> <span id="docs-ownership-unowned"></span> <a class="link-btn" href="#doc/ph-code-ownership">Every project&rsquo;s paths</a></p>
+        <div id="docs-ownership-list"></div>
       </div>
 
       <div class="docs-block" data-docs-tab="general">
@@ -1175,6 +1190,18 @@
       <div id="testing-loops-grid"></div>
     </section>
 
+    <section class="archive-page" id="flow-page" hidden>
+      <div class="page-header">
+        <h2>Flow <span class="material-symbols-outlined page-header-info" title="How long tickets take from Ready for Dev to Ready for Testing, against the 1 hour target, and where the time goes. The last 7 days, archived tickets included. Read-only. All times are Sydney time." aria-label="About this page">info</span></h2>
+        <label class="flow-project-label" for="flow-project">Project</label>
+        <select id="flow-project" class="flow-project"></select>
+      </div>
+      <div id="flow-body"></div>
+      <div id="flow-missed-title"></div>
+      <div id="flow-missed-grid"></div>
+      <div id="flow-tail"></div>
+    </section>
+
     <section class="archive-page" id="builds-by-model-page" hidden>
       <div class="page-header">
         <h2>Builds by model — <span id="builds-by-model-project-name"></span> <span class="material-symbols-outlined page-header-info" title="Tickets built in the last 30 days, grouped by the Claude model that built them. Testing rounds are arrivals in Ready for Testing; rebuilds are send-backs plus automatic rebuilds after a refused patch. Use it to judge whether the automatic Standard / Advanced choice is right." aria-label="About this report">info</span></h2>
@@ -1185,9 +1212,14 @@
 
     <section class="archive-page" id="archived-projects-page" hidden>
       <div class="page-header">
-        <h2>Archived projects</h2>
+        <h2>Past projects<button type="button" class="info-tip" data-tip="Released: a Platform project whose release went live. Completed: an Internal operations project that is finished. Archived: a project that was dropped, with no documentation. Every ticket is kept, and reopening never deletes documentation." aria-label="About past projects">i</button></h2>
         <span class="page-header-count" id="archived-projects-count">0 projects</span>
       </div>
+      <h3>Released projects</h3>
+      <div id="released-projects-grid"></div>
+      <h3>Completed projects</h3>
+      <div id="completed-projects-grid"></div>
+      <h3>Archived projects</h3>
       <div id="archived-projects-grid"></div>
     </section>
 
@@ -1985,9 +2017,9 @@
             <div class="docs-block">
               <div class="docs-block-header">
                 <h3>Projects <span class="page-header-count" id="settings-projects-count"></span>
-                  <span class="info-tip" tabindex="0" role="note" aria-label="About projects" data-tip="Every project on the board, with its type and the repository folder its work lands in. Archived projects can be restored from the archive."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
+                  <span class="info-tip" tabindex="0" role="note" aria-label="About projects" data-tip="Every project on the board, with its type and the repository folder its work lands in. Past projects holds the Released, Completed and Archived ones."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
                 </h3>
-                <button type="button" class="btn-ghost" id="fa-open-archived-projects-btn">View archived projects</button>
+                <button type="button" class="btn-ghost" id="fa-open-archived-projects-btn">Past projects</button>
               </div>
               <div id="settings-projects-grid"></div>
             </div>
@@ -2014,7 +2046,7 @@
             <div class="docs-block">
               <div class="docs-block-header">
                 <h3>Releases <span class="page-header-count" id="settings-releases-count"></span>
-                  <span class="info-tip" tabindex="0" role="note" aria-label="About releases" data-tip="A release groups projects that go live together. Open the release manager to create or edit a release and mark it live."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
+                  <span class="info-tip" tabindex="0" role="note" aria-label="About releases" data-tip="A release groups projects that go live together. Open the release manager to create or edit a release and take it live."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
                 </h3>
                 <button type="button" class="btn-primary" id="settings-manage-releases-btn">Manage releases</button>
               </div>
@@ -2143,13 +2175,13 @@
               <div class="mcp-connections" id="mcp-connections"></div>
             </div>
 
-            <!-- Media Studio provider keys (functions/media-keys.js). Write-only:
+            <!-- API keys, in groups (functions/media-keys.js). Write-only:
                  the server encrypts each key (AES-256-GCM) before storing it and
                  only ever sends back "set, ends …a1b2, by, when". -->
             <div class="docs-block" data-admin-only id="media-keys-block">
               <div class="docs-block-header">
-                <h3>Media Studio API keys
-                  <span class="info-tip" tabindex="0" role="note" aria-label="About Media Studio API keys" data-tip="The keys Media Studio uses to make images (Nano Banana Pro) and video (Veo 3.1, LTX 2.5) for the website and blog, and to upload them to WordPress. Each key is encrypted before it is stored and can't be read back here, by anyone. Media Studio's workflow fetches them when it runs."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
+                <h3>API keys
+                  <span class="info-tip" tabindex="0" role="note" aria-label="About API keys" data-tip="Search &amp; AI: the keys the visibility check uses to ask ChatGPT and Perplexity. Media Studio: the keys that make images and video for the website and blog, and upload them to WordPress. Each key is encrypted before it is stored and can't be read back here, by anyone."><span class="material-symbols-outlined" aria-hidden="true">info</span></span>
                 </h3>
               </div>
               <p class="field-hint" style="margin-top:4px;">Encrypted before they are saved. Saved keys show only their last four characters; to change one, paste the new key and save.</p>
@@ -2244,7 +2276,7 @@
          website-only fields hidden. -->
     <section class="faq-admin-page documentation-page" id="documentation-page" hidden>
       <div class="page-header">
-        <h2>Documentation<button type="button" class="info-tip" data-tip="The team's internal product and technical documentation, for members only. Nothing here is on the website. Documents use the same editor and properties as the Help Centre. Archive holds documents kept for the record that no longer describe the platform as it is today." aria-label="About Documentation">i</button></h2>
+        <h2>Documentation<button type="button" class="info-tip" data-tip="The team's internal product and technical documentation, for members only. Nothing here is on the website. Documents use the same editor and properties as the Help Centre. Platform holds one section per release and Internal operations one per finished project; internal pages are never used for the Help Centre. Archive holds documents kept for the record that no longer describe the platform as it is today." aria-label="About Documentation">i</button></h2>
         <span class="page-header-count" id="doc-count" role="status"></span>
       </div>
       <div class="docs-block faq-browser doc-browser">
@@ -2260,6 +2292,7 @@
             <div class="faq-cat-heading-group">
               <span class="material-symbols-outlined faq-cat-heading-icon" id="doc-heading-icon" hidden>folder</span>
               <h3 id="doc-heading">Documents</h3>
+              <span id="doc-heading-area"></span>
               <button type="button" class="icon-btn" id="doc-cat-edit-btn" title="Edit this section" aria-label="Edit this section" data-editor-only hidden><span class="material-symbols-outlined" aria-hidden="true">edit</span></button>
               <button type="button" class="icon-btn" id="doc-cat-delete-btn" title="Delete this section" aria-label="Delete this section" data-editor-only hidden><span class="material-symbols-outlined" aria-hidden="true">delete</span></button>
             </div>
@@ -2268,6 +2301,12 @@
           <p class="faq-cat-heading-desc" id="doc-heading-desc" hidden></p>
           <p class="field-hint doc-breadcrumb" id="doc-breadcrumb" hidden></p>
           <div class="fa-filter-row">
+            <select id="doc-area-filter" aria-label="Filter by area">
+              <option value="all">All areas</option>
+              <option value="Platform">Platform</option>
+              <option value="Internal operations">Internal operations</option>
+              <option value="unassigned">Unassigned</option>
+            </select>
             <select id="doc-status-filter" aria-label="Filter documents">
               <option value="all">All</option>
               <option value="needs-review">Needs review</option>
@@ -2280,6 +2319,19 @@
           <p class="empty-hint" id="doc-empty" hidden>Nothing here yet.</p>
         </div>
       </div>
+    </section>
+
+    <!-- The approval of a release's or project's documentation
+         (#doc-approval/<runId>): its pages and one Approve. Drawn by
+         js/go-live-review.js. -->
+    <section class="faq-admin-page doc-reader-page" id="doc-approval-page" hidden>
+      <div class="doc-reader-bar">
+        <button type="button" class="doc-reader-back" id="doc-approval-back"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span><span>Documentation</span></button>
+      </div>
+      <article class="doc-reader">
+        <h2>Documentation to approve<button type="button" class="info-tip" data-tip="Open a page to read it. Approve publishes every page in Documentation at once, for the team only. Nothing goes to the Help Centre or the website." aria-label="About this approval">i</button></h2>
+        <div class="kb-qr" id="doc-approval"></div>
+      </article>
     </section>
 
     <!-- A document opened from Documentation (#doc/<id>): read-only, the whole
@@ -2298,6 +2350,7 @@
         <p class="doc-reader-summary" id="doc-reader-summary" hidden></p>
         <div class="fa-body-viewer doc-reader-body" id="doc-reader-body"></div>
         <p class="field-hint doc-reader-source" id="doc-reader-source" hidden></p>
+        <p class="field-hint" id="doc-reader-later" hidden></p>
       </article>
       <p class="empty-hint" id="doc-reader-missing" hidden>This document isn't in Documentation any more.</p>
     </section>
@@ -2307,7 +2360,11 @@
         <h2>FAQ Management</h2>
         <span class="page-header-count" id="faq-admin-count">0 published</span>
         <span class="page-header-count faq-wp-sync" id="faq-wp-sync" role="status">Last WordPress sync: checking…</span>
+        <span class="page-header-count" id="faq-internal-scan" role="status"></span>
+        <button type="button" class="btn-ghost" id="faq-internal-check" data-admin-only title="Check every published article for internal content">Check now</button>
       </div>
+
+      <div class="docs-block" id="faq-internal-found" hidden></div>
 
       <!-- Two panes: the structure on the left, the articles of whatever is
            selected on the right. This replaced a flat filtered list plus a
@@ -2586,14 +2643,13 @@
 
     <!-- Releases page — every release, newest first, from the nav drawer's
          "Releases" item (app.js openReleasesPage). Any signed-in member can
-         read it; creating a release and marking one live are editor-only,
-         same [data-editor-only] convention as the Skills page above. -->
+         read it; creating a release is editor-only ([data-editor-only], as on
+         the Skills page above) and Go live is an admin's ([data-admin-only]). -->
     <section class="archive-page" id="releases-page" hidden>
       <div class="page-header">
-        <h2>Releases</h2>
+        <h2>Releases<button type="button" class="info-tip" data-tip="A release bundles projects and roadmap concepts. Go live marks it Live on AWS Marketplace, which can't be undone, writes the documentation of its Platform projects as one set under Documentation. Its projects become Released once the pages are saved as drafts; one Staff Kanban ticket asks the account owner to approve them. Then the help articles and FAQs are written from it, and one approval puts them on the website." aria-label="About releases">i</button></h2>
         <span class="page-header-count" id="releases-count">0 releases</span>
       </div>
-      <p class="field-hint">A release bundles projects (and roadmap concepts). Marking a release <strong>Live on AWS Marketplace</strong> can't be undone, and starts an audit of the whole Help Centre against what shipped: proposed updates, new articles and articles to retire come back as one batch to review under <strong>Audit</strong>.</p>
       <div class="form-row" style="justify-content:flex-end;margin-bottom:12px;">
         <button type="button" class="btn-primary" id="releases-add-btn" data-editor-only>+ New release</button>
       </div>
@@ -2601,22 +2657,28 @@
     </section>
 
     <!-- Release audit (app.js openReleaseAuditPage, #releases/<id>/audit) —
-         the Help Centre changes the audit Routine proposed for one release,
-         as a single batch, plus the audit's log. -->
+         where the release stands from Go live to the website, the help
+         articles and questions written for it as a single batch with one
+         Approve, what they cover, and the log. -->
     <section class="archive-page" id="release-audit-page" hidden>
       <div class="page-header">
         <h2 id="ra-title">Release audit</h2>
         <span class="page-header-count" id="ra-count"></span>
       </div>
       <div class="form-row" style="margin-bottom:12px;">
-        <button type="button" class="btn-secondary" id="ra-back">&larr; Releases</button>
+        <button type="button" class="btn-outline" id="ra-back">&larr; Releases</button>
       </div>
-      <div id="ra-status" class="field-hint"></div>
-      <div class="form-row" id="ra-bulk" style="margin:12px 0;gap:8px;" data-editor-only>
-        <button type="button" class="btn-primary" id="ra-approve-selected">Approve selected</button>
-        <button type="button" class="btn-secondary" id="ra-reject-selected">Reject selected</button>
+      <div id="ra-stages"></div>
+      <div class="form-row" style="margin-bottom:12px;">
+        <button type="button" class="btn-outline" id="ra-start" data-admin-only hidden>Write the help articles</button>
+      </div>
+      <div id="ra-status" class="ra-note"></div>
+      <div id="ra-approval"></div>
+      <div class="form-row" id="ra-bulk" style="margin:12px 0;gap:8px;" data-editor-only hidden>
+        <button type="button" class="btn-outline" id="ra-reject-selected">Reject selected</button>
       </div>
       <div id="ra-batch"></div>
+      <div id="ra-coverage"></div>
       <h3>Audit log</h3>
       <div id="ra-log"></div>
     </section>

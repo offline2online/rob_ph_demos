@@ -1,20 +1,23 @@
-// A location's local promos, the templates it makes itself (REQUIREMENTS.md items 48, 50 and 52, docs/USER-GUIDE.md →
-// "Local promos"): the list in priority order, with the Active / Inactive switch, the order (dragging, or Move up and Move
-// down) and Edit, Duplicate, Rename and Delete under three dots; New local promo; and the form that fills one in. The
-// page's own preview shows the one being filled in as it is, saved or not (editor.js asks for play()).
+// A location's local promos, the templates it makes itself (REQUIREMENTS.md items 48, 50, 52, 54 and 55, docs/USER-GUIDE.md →
+// "Local promos"): a card each (js/cards.js), newest first, with the Active / Inactive switch (one is active at a time) and
+// Edit, Duplicate, Rename and Delete under three dots; and New local promo, which opens the promo editor
+// (js/promo-editor.js, a page of its own in `editor`). One made before that editor, in one of the four older layouts, has the
+// form here instead: the page's own preview shows it as it is, saved or not (editor.js asks for play()).
 //
-//   createOwnTemplates({ card, form, api, info, services, store, onChange }) -> { refresh, redraw, reset, leave, open, play, saved }
+//   createOwnTemplates({ card, form, editor, page, api, info, services, store, onChange }) -> { refresh, redraw, reset, leave, open, free, play, saved }
 //
+// page: {after} when `card` is the location's Display Promotions page: New local promo is a card, the first, and the cards
+//   in `after` (head office's templates, js/store-page.js) follow in the same grid; null for a section of head office's editor.
 // info(): null for nothing to show (the master template, an unsaved location), else {pharmacyId}.
 // services(): the service library of the location's business type, grouped: [{category, services}].
-// store(): the location as the render engine reads it (js/render.js storeModel), for the list's previews; null for none
-//   (a required field of its settings is empty).
+// store(): the location as the render engine reads it (js/model.js previewStore), for the cards' previews.
 // onChange(what): 'draft' when the one on the preview changed, 'effect' when a text effect or its order did (the preview
-// plays again from the start), 'open' when the form opened or closed.
+// plays again from the start), 'open' when the form or the promo editor opened or closed.
 // The layouts, their text blocks and limits come from the server with the list, which decides what may be saved.
 //
-// A switch or a new order shows at once and is saved in turn, one write after another. When the server refuses one, the
-// list is read again, so it shows what is saved, with a message.
+// A switch shows at once and is saved in turn, one write after another. When one is not saved (the server
+// refused it, or could not be reached) it is taken off the list at once, with a message, and the list is read again, as
+// soon as it can be: the answer may have been lost after the server saved it.
 
 import { esc } from '../../js/tokens.js';
 import { saleFooter, saleDatePassed, saleValue, cleanYmd, SALE_MAX_BRANDS, SALE_MAX_BRAND_LENGTH } from '../../js/render.js';
@@ -22,14 +25,13 @@ import { ownPlay, ownImageBox, coverRect, cropView, cropFor, EFFECTS, blockSeque
 import { pt, bindPlainText } from './rich-text.js';
 import { openPicker, closePicker } from './icon-picker.js';
 import { prepareImage } from './image-prep.js';
-import { createMenus, menuHtml } from './menus.js';
-import { drawThumb } from './thumb.js';
+import { createMenus } from './menus.js';
+import { createPromoEditor } from './promo-editor.js';
+import { cardHtml, groupHtml, replaceCards, actOf, drawStill } from './cards.js';
 
 const SIDES = [['portrait', 'Portrait', 'stay_current_portrait'], ['landscape', 'Landscape', 'stay_current_landscape']];
 const LAYOUT_ICON = { 'full-image': 'image', 'image-headline': 'art_track', 'service-spotlight': 'medical_services', 'sales-promo': 'sell' };
 const iconOf = (t) => LAYOUT_ICON[t.design.layout] || 'dashboard';
-/** What a new Sales promo starts with: the design's own words, and nothing about whose sale it is, how much or until when. */
-const newSale = () => ({ headline1: 'BIG BRAND', headline2: 'SALE', brands: [''], lead: 'UP TO', value: null, suffix: 'OFF', caption: '', endDate: '', panelLabel: 'SALE FINISHES' });
 const MAX_ZOOM = 4;
 const clone = (v) => JSON.parse(JSON.stringify(v));
 /** A copy of a design with every text block's effect and order written out (a template saved before effects has neither). */
@@ -39,22 +41,18 @@ function withEffects(design) {
   return d;
 }
 
-export function createOwnTemplates({ card, form, api, info, services, store, onChange }) {
-  const L = { key: '', data: null, error: '' }; // data: the server's list, with changes still being saved in it
+export function createOwnTemplates({ card, form, editor, page, api, info, services, store, onChange }) {
+  const L = { key: '', data: null, error: '', first: null }; // data: the server's list as last known to be saved, and `pending`, the changes on their way to it; first: its first read
   let seq = 0;
   let E = null; // the form: {pharmacyId, id, version, active, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
   const $ = (id) => document.getElementById(id);
 
-  card.innerHTML = `<div class="sc-head"><h2 class="sect" id="owH">Local promos <span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About local promos" aria-describedby="owTip">info</span><span class="infotip" id="owTip" role="tooltip">Promos made for this location only, highest priority first. The Active one nearest the top plays first. Your screens show it only while your Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments. Personalisation Hub then decides when it plays. Each lasts 10 seconds.</span></span></h2>
-      <button type="button" class="primary" id="owNew"><span class="ms">add</span>New local promo</button></div>
-    <span class="hint" id="owCount" role="status"></span>
-    <div class="ow-empty" id="owEmpty" hidden><span class="ms" aria-hidden="true">campaign</span><b>No local promos yet</b><span class="hint">Make one from a photo, a service or a sale.</span></div>
-    <div class="pf-own ow-list" id="owList" hidden></div>
-    <span class="hint err" id="owErr" role="alert" hidden></span>
-    <span class="pf-sr" id="owLive" aria-live="polite"></span>
-    <dialog id="owPick" class="sc-dlg" aria-labelledby="owPickT"><div class="dlg-h"><h2 id="owPickT">New local promo</h2></div>
-      <div class="dlg-b" id="owLayouts" role="group" aria-label="Pick a layout"></div>
-      <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button></div></dialog>
+  const head = groupHtml('owH', 'Local promos', 'Made for this location only. One can be active at a time: switching one on switches the other off.', 'pr-local');
+  const add = page ? '<button type="button" class="tl-card ow-none" id="owNew" disabled><span class="ms" aria-hidden="true">add</span><b>New local promo</b><span class="hint" id="owCount" role="status"></span></button>'
+    : '<button type="button" class="primary" id="owNew" disabled><span class="ms">add</span>New local promo</button>';
+  card.innerHTML = `${page ? '' : `<div class="sc-head">${head}${add}</div><span class="hint" id="owCount" role="status"></span>`}
+    <div class="pf-err" id="owErr" role="alert" hidden></div>
+    <div class="tl-list none" id="owGrid">${page ? head + add : ''}<div class="tl-run" id="owList"></div></div>
     <dialog id="owName" class="sc-dlg" aria-labelledby="owNameT"><form id="owNameForm" novalidate><div class="dlg-h"><h2 id="owNameT">Rename local promo</h2></div>
       <div class="dlg-b"><label class="f"><span><i class="req">*</i> Name</span><input id="owNameIn" maxlength="80" autocomplete="off"></label><span class="hint err" id="owNameErr" role="alert" hidden></span></div>
       <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="owNameOk">Rename</button></div></form></dialog>
@@ -67,6 +65,10 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
   guard.innerHTML = `<div class="dlg-h"><h2 id="owLeaveT">Discard your changes?</h2></div><div class="dlg-b"><span>This local promo has changes that are not saved.</span></div>
     <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Keep editing</button><button type="button" class="primary danger" id="owLeaveOk">Discard</button></div>`;
   document.body.append(guard);
+  if (page) $('owGrid').append(page.after);
+  // What a switch did, at the foot of the frame while it is news; it stays for a screen reader to find.
+  const toast = Object.assign(document.createElement('div'), { className: 'ow-toast', innerHTML: '<span id="owLive" role="status"></span>' });
+  card.parentElement.append(toast);
   for (const d of [...card.querySelectorAll('dialog'), guard]) d.querySelector('[data-close]').onclick = () => d.close();
 
   const say = (el, m) => { el.textContent = m || ''; el.hidden = !m; };
@@ -74,167 +76,126 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
   const here = (key) => key === L.key && !!info();
 
   // ── the list ─────────────────────────────────────────────────────────
-  const menus = createMenus(card);
-  const shown = () => (L.data ? L.data.templates : []);
-  let html = '', drag = null; // drag: the row being moved, {id, row, y, to}
-  function rowHtml(t, i, list, first, full) {
-    const nm = esc(t.name), kind = esc(layoutOf(t.design.layout).name);
-    return `<div class="ow-row" data-id="${esc(t.id)}" role="listitem" aria-label="Priority ${i + 1}: ${nm}">
-        <span class="ow-drag" title="Drag to change the order" aria-hidden="true"><span class="ms">drag_indicator</span></span>
-        <span class="ow-no" aria-hidden="true">${i + 1}</span>
-        <div class="thumb" aria-hidden="true"></div>
-        <div class="ow-tx"><button type="button" class="ow-open" data-act="edit"><span class="ow-nm">${nm}</span></button>
-          <span class="ow-sub"><span class="hint">${kind}</span>${t === first ? '<span class="pill ow-first">Plays first</span>' : ''}</span></div>
-        <button type="button" role="switch" class="pr-switch" aria-checked="${t.active === true}" aria-label="${nm} active"><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${t.active ? 'Active' : 'Inactive'}</span></button>
-        ${menuHtml(`owm-${esc(t.id)}`, `More actions for ${nm}`, [['edit', 'edit_square', 'Edit'], ['duplicate', 'content_copy', 'Duplicate', full], ['rename', 'edit_note', 'Rename'], ['up', 'arrow_upward', 'Move up', !i], ['down', 'arrow_downward', 'Move down', i === list.length - 1], ['delete', 'delete', 'Delete']])}
-      </div>`;
+  const menus = createMenus($('owList'));
+  /** The promos as the cards show them: what is saved, with the changes still being saved made to it. */
+  const shown = () => (L.data ? L.data.pending.reduce((list, apply) => apply(list), L.data.templates) : []);
+  let html = '';
+  function promoHtml(t, full) {
+    return cardHtml({ id: t.id, at: `ow-${t.id}`, name: t.name, cls: t.active ? 'ow-card on' : 'ow-card', h: 'h3',
+      items: [['edit', 'edit_square', 'Edit'], ['duplicate', 'content_copy', 'Duplicate', full], ['rename', 'edit_note', 'Rename'], ['delete', 'delete', 'Delete']],
+      under: `<div class="ow-foot" data-keep><button type="button" role="switch" class="pr-switch" aria-checked="${t.active === true}" aria-label="${esc(t.name)} active"><span class="ph-switch" aria-hidden="true"></span><span class="pr-stl">${t.active ? 'Active' : 'Inactive'}</span></button></div>` });
   }
   function draw() {
     const i = info(), d = L.data;
-    card.hidden = !i || !!E;
+    card.hidden = !i || !!E || free.active;
     form.hidden = !i || !E;
-    if (!i || drag) return; // a row being moved is drawn when it is let go
+    if (!i) return;
     const list = shown(), n = list.length, full = !!d && n >= d.limit;
-    const empty = !!d && !n;
-    $('owEmpty').hidden = !empty;
-    (empty ? $('owEmpty') : card.querySelector('.sc-head')).append($('owNew')); // one button, where it is looked for
-    $('owNew').hidden = !d;
     $('owNew').disabled = !d || full;
-    $('owCount').hidden = empty || (!d && !!L.error);
-    $('owCount').innerHTML = d ? `<b>${n}</b> of ${d.limit} local promos${full ? '. Delete one to make room for another.' : ''}` : 'Loading…';
+    const count = d ? `<b>${n}</b> of ${d.limit} local promos${full ? '. Delete one to make room for another.' : ''}` : L.error ? '' : 'Loading…';
+    $('owCount').innerHTML = !page || !d || full ? count : 'Your own words, colours and images.';
     say($('owErr'), L.error);
-    $('owList').hidden = !n;
-    const next = list.map((t, at) => rowHtml(t, at, list, list.find((x) => x.active), full)).join('');
-    if (next !== html) {
-      // Redrawn: the previews move with their rows, and the focus stays on the control it was on.
-      const was = document.activeElement && $('owList').contains(document.activeElement) ? document.activeElement : null;
-      const back = was && [was.closest('.ow-row').dataset.id, was.closest('.pf-more') ? '.pf-dots' : was.matches('.pr-switch') ? '.pr-switch' : '.ow-open'];
-      const thumbs = new Map([...$('owList').querySelectorAll('.ow-row')].map((r) => [r.dataset.id, r.querySelector('.thumb')]));
-      menus.close();
-      $('owList').innerHTML = html = next;
-      for (const r of $('owList').children) { const t = thumbs.get(r.dataset.id); if (t) r.querySelector('.thumb').replaceWith(t); }
-      const row = back && rowOf(back[0]);
-      if (row) row.querySelector(back[1]).focus({ preventScroll: true });
-    }
-    if (!card.offsetParent) return; // drawn while its page is hidden: redraw() when it shows
-    const s = n ? store() : null;
+    $('owGrid').classList.toggle('none', !n); // on the page: no headings but Seasonal promos
+    $('owGrid').hidden = !page && !n; // in the editor the count says it: the templates below stay where they are
+    const next = list.map((t) => promoHtml(t, full)).join('');
+    if (next !== html) { menus.close(); replaceCards($('owList'), html = next); }
+    if (!n || !card.offsetParent) return; // drawn while its page is hidden: redraw() when it shows
+    const s = store();
     for (const t of list) {
-      drawThumb(rowOf(t.id).querySelector('.thumb'), { icon: iconOf(t), key: JSON.stringify([t.design, s && [s.name, s.suburb, s.phone, s.state, s.brand, s.logo, s.tokens], fonts]),
-        store: () => s, play: s && (() => ownPlay(t)) });
+      drawStill(cardOf(t.id).querySelector('.tl-stage'), { near: true, icon: iconOf(t), name: t.name, key: JSON.stringify([t.name, t.design, { ...s, content: 0, localPromo: 0 }, fonts]), store: () => s, play: () => ownPlay(t) });
     }
   }
-  const rowOf = (id) => $('owList').querySelector(`.ow-row[data-id="${CSS.escape(id)}"]`);
+  const cardOf = (id) => $('owList').querySelector(`.ow-card[data-id="${CSS.escape(id)}"]`);
   // Copy is fitted in the screen's own fonts: drawn again once they are in.
   let fonts = 0;
   document.fonts.addEventListener('loadingdone', () => { fonts++; if (!card.hidden) draw(); });
 
-  /** Load the location on screen; `force` reads it again. */
+  /** Load the location on screen; `force` reads it again. Resolves once there is a list, or a message, to show. */
   async function refresh(force = false) {
     const i = info(), key = i ? i.pharmacyId : '';
-    if (key === L.key && !force) { draw(); return; }
-    if (key !== L.key) Object.assign(L, { key, data: null, error: '' });
+    if (key === L.key && !force) { draw(); await L.first; return; }
+    if (key !== L.key) Object.assign(L, { key, data: null, error: '', first: null });
     draw();
-    if (i) await read(key);
+    if (!i) return;
+    const reading = read(key);
+    if (!L.first) L.first = reading;
+    await reading;
   }
   /** Read the list. An answer that something changed after, here or by opening another location, is dropped. */
   async function read(key, message = '') {
-    const n = ++seq;
+    const n = ++seq, late = () => n !== seq || (!!L.data && L.data.pending.length > 0);
     try {
       const d = await api.listOwnTemplates(key);
-      if (n !== seq || writing) return;
-      L.data = d; L.error = message;
+      if (late()) return;
+      L.data = { ...d, pending: [] }; L.error = message;
     } catch (e) {
-      if (n !== seq || writing) return;
+      if (late()) return;
       L.error = message || e.message;
     }
     draw();
   }
 
-  // ── the switch and the order ─────────────────────────────────────────
-  let chain = Promise.resolve(), writing = 0, refused = '';
-  /** Show a change at once and save it after the ones before it. failed: what to say when the server refuses it. */
-  function change(run, failed, done) {
-    const key = L.key;
+  // ── the switch ───────────────────────────────────────────────────────
+  let chain = Promise.resolve();
+  /**
+   * Show a change at once and save it after the ones before it. apply(list): the list with the change made, and nothing
+   * else, so one that is not saved leaves nothing behind in the ones after it. run(key): save it. failed: what to say when it is not saved; done(answer): when it is.
+   */
+  function change(apply, run, failed, done) {
+    const key = L.key, d = L.data; // another location may be open when its turn comes
     seq++; // a read under way is older than this
     L.error = '';
-    writing++;
+    d.pending.push(apply);
     draw();
     chain = chain.then(async () => {
-      let message = '';
-      try { await run(key); } catch (e) { message = `${failed} ${e.message || ''}`.trim(); }
-      writing--;
-      if (!here(key)) { refused = ''; return; }
-      if (message) refused = message; else announce(done);
-      if (writing || !refused) return;
-      const why = refused;
-      refused = '';
-      await read(key, why); // back to what is saved
+      let message = '', answer = null;
+      try {
+        answer = await run(key);
+        d.templates = apply(d.templates);
+        if (answer.activeName !== ((d.templates.find((x) => x.active) || {}).name || null)) d.unsure = true; // someone else switched one meanwhile
+      } catch (e) { message = `${failed} ${e.message || ''}`.trim(); }
+      d.pending.shift(); // changes are saved in turn: it is the first
+      if (!here(key)) return;
+      if (message) { d.unsure = true; L.error = message; draw(); } else announce(done(answer));
+      if (!d.pending.length && (d.unsure || d !== L.data)) await read(key, L.error);
     });
   }
-  function announce(message) { $('owLive').textContent = ''; setTimeout(() => { $('owLive').textContent = message; }, 30); }
+  // unsure: something was not saved and the list has not been read since. With no network that read failed too.
+  addEventListener('online', () => { if (L.data && L.data.unsure && here(L.key)) read(L.key, L.error); });
+  let news = 0;
+  function announce(message) {
+    $('owLive').textContent = '';
+    clearTimeout(news);
+    setTimeout(() => { $('owLive').textContent = message; toast.classList.add('on'); }, 30);
+    news = setTimeout(() => toast.classList.remove('on'), 6000);
+  }
+  /** Switch one on, which switches the other off (the server does both in one write), or off. */
   function setState(t, active) {
-    L.data.templates = shown().map((x) => (x === t ? { ...t, active } : x));
-    change((key) => api.setOwnTemplateState(key, t.id, active), `${t.name} was not switched ${active ? 'on' : 'off'}.`, `${t.name} is ${active ? 'Active' : 'Inactive'}.`);
+    change((list) => list.map((x) => (x.id === t.id ? { ...x, active } : active ? { ...x, active: false } : x)), (key) => api.setOwnTemplateState(key, t.id, active),
+      `${t.name} was not switched ${active ? 'on' : 'off'}.`,
+      ({ switchedOff, activeName }) => (active ? `${t.name} is active.${switchedOff ? ` ${switchedOff} is switched off.` : ''}` : `${t.name} is switched off. ${activeName ? `${activeName} is active.` : 'No local promo is active.'}`));
   }
-  /** Put a promo at place `to` (0 is the highest priority). */
-  function move(id, to) {
-    const list = [...shown()], at = list.findIndex((x) => x.id === id);
-    if (at < 0 || to < 0 || to >= list.length || to === at) return;
-    const [t] = list.splice(at, 1);
-    list.splice(to, 0, t);
-    L.data.templates = list;
-    // The order as it is when its turn comes: a copy made meanwhile is in it.
-    change((key) => api.orderOwnTemplates(key, shown().map((x) => x.id)), 'The new order was not saved.', `${t.name} is now priority ${to + 1}.`);
-  }
-  $('owList').addEventListener('pointerdown', (e) => {
-    if (!e.target.closest('.ow-drag') || e.button || shown().length < 2) return;
-    e.preventDefault();
-    menus.close();
-    const row = e.target.closest('.ow-row');
-    drag = { id: row.dataset.id, row, y: e.clientY, to: -1 };
-    row.setPointerCapture(e.pointerId);
-    row.classList.add('dragging');
-  });
-  $('owList').addEventListener('pointermove', (e) => {
-    if (!drag) return;
-    drag.row.style.transform = `translateY(${e.clientY - drag.y}px)`;
-    const others = [...$('owList').children].filter((r) => r !== drag.row);
-    const at = others.findIndex((r) => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
-    drag.to = at < 0 ? others.length : at;
-    others.forEach((r, i) => { r.classList.toggle('before', i === drag.to); r.classList.toggle('after', drag.to === others.length && i === others.length - 1); });
-  });
-  const drop = (keep) => {
-    if (!drag) return;
-    const { id, row, to } = drag;
-    drag = null;
-    row.classList.remove('dragging'); row.style.transform = '';
-    for (const r of $('owList').children) r.classList.remove('before', 'after');
-    if (keep && to >= 0) move(id, to);
-    draw();
-  };
-  $('owList').addEventListener('pointerup', () => drop(true));
-  $('owList').addEventListener('pointercancel', () => drop(false));
-  document.addEventListener('keydown', (e) => { if (drag && e.key === 'Escape') drop(false); });
 
-  $('owList').onclick = (e) => {
-    const row = e.target.closest('.ow-row'), act = e.target.closest('[data-act]'), sw = e.target.closest('.pr-switch');
-    const at = row ? shown().findIndex((x) => x.id === row.dataset.id) : -1, t = shown()[at];
-    if (!t || !(act || sw)) return;
-    if (sw) { setState(t, !t.active); return; }
+  $('owList').addEventListener('click', (e) => {
+    const c = e.target.closest('.ow-card'), t = c && shown().find((x) => x.id === c.dataset.id);
+    if (!t) return;
+    if (e.target.closest('.pr-switch')) { setState(t, !t.active); return; }
+    const act = actOf(e);
+    if (!act) return;
     menus.close(true);
-    ({ edit: () => start(t), rename: () => askName(t), duplicate: () => duplicate(t), delete: () => askDelete(t), up: () => move(t.id, at - 1), down: () => move(t.id, at + 1) })[act.dataset.act]();
-  };
+    ({ edit: () => start(t), rename: () => askName(t), duplicate: () => duplicate(t), delete: () => askDelete(t) })[act]();
+  });
 
-  /** Take a saved template into the list. */
+  /** Take a saved template into the list: a new one is the first. */
   function take(t) {
     seq++;
-    const at = L.data.templates.findIndex((x) => x.id === t.id);
-    if (at < 0) L.data.templates.push(t); else L.data.templates[at] = t;
+    const all = L.data.templates;
+    L.data.templates = all.some((x) => x.id === t.id) ? all.map((x) => (x.id === t.id ? t : t.active ? { ...x, active: false } : x)) : [t, ...all];
   }
 
   function duplicate(t) {
     const key = L.key;
-    chain = chain.then(async () => { // after the switches and orders before it
+    chain = chain.then(async () => { // after the switches before it
       try {
         const copy = await api.duplicateOwnTemplate(key, t.id);
         if (!here(key)) return;
@@ -270,26 +231,35 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
     return () => { L.data.templates = L.data.templates.filter((x) => x.id !== id); };
   });
 
-  $('owNew').onclick = () => {
-    $('owLayouts').innerHTML = L.data.layouts.map((l) => `<button type="button" class="ow-layout" data-l="${esc(l.id)}"><span class="ms" aria-hidden="true">${LAYOUT_ICON[l.id] || 'dashboard'}</span><span class="svct"><b>${esc(l.name)}</b><span>${esc(l.about)}</span></span></button>`).join('');
-    $('owPick').showModal();
-  };
-  $('owLayouts').onclick = (e) => {
-    const b = e.target.closest('[data-l]');
-    if (!b) return;
-    $('owPick').close();
-    const l = layoutOf(b.dataset.l);
-    start({ id: null, name: '', design: { layout: l.id, showLogo: true, images: { portrait: null, landscape: null }, ...(l.service ? { service: null } : {}), ...(l.sale ? { sale: newSale() } : {}), text: Object.fromEntries(l.blocks.map((x) => [x.id, { text: '' }])) } });
-  };
+  $('owNew').onclick = () => openFree(null);
 
-  // ── the form ─────────────────────────────────────────────────────────
+  // ── the promo editor (the free design, every new one's) ──────────────
+  let opened = null; // the id of the one in it; null for a new one until it is saved
+  const free = createPromoEditor({
+    root: editor,
+    api: { ...api, createOwnTemplate: async (...a) => { await chain; return api.createOwnTemplate(...a); }, updateOwnTemplate: async (...a) => { await chain; return api.updateOwnTemplate(...a); } }, // after the switches before it
+    onChange: () => onChange('draft'),
+    onBack: async () => { if (await leave()) close(); },
+    onSaved: (t, isNew, name) => {
+      if (t) { take(t); opened = t.id; }
+      close();
+      announce(`${name} is saved.${isNew ? ' Switch it on when you are ready.' : ''}`);
+    },
+  });
+  function openFree(t) {
+    opened = t && t.id;
+    free.open({ pharmacyId: L.key, template: t, seconds: L.data.seconds, store: store(), show: () => { draw(); onChange('open'); scrollTo(0, 0); } });
+  }
+
+  // ── the form (the four older layouts) ─────────────────────────────────────────────────────────
   const stateOf = () => JSON.stringify([E.name, E.design]);
   const dirty = () => !!E && stateOf() !== E.base;
   /** Something would be lost by leaving: changes not saved, or an image still on its way. */
-  const unsaved = () => dirty() || (!!E && E.busy.size > 0);
+  const unsaved = () => dirty() || (!!E && E.busy.size > 0) || free.unsaved;
   addEventListener('beforeunload', (e) => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
   function start(t) {
+    if (t.design.layout === 'free') { openFree(t); return; }
     E = { pharmacyId: L.key, id: t.id, version: t.version, active: !!t.active, name: t.name, design: withEffects(t.design), busy: new Set(), saving: false, errors: {} };
     E.base = stateOf();
     drawForm(); draw();
@@ -298,16 +268,14 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
     $('owfName').focus();
   }
   function close(focus = true) {
-    if (!E) return;
-    const id = E.id;
-    E = null;
-    closePicker();
-    form.innerHTML = '';
+    if (!E && !free.active) return;
+    const id = E ? E.id : opened;
+    if (E) { E = null; closePicker(); form.innerHTML = ''; } else free.close();
     onChange('open'); // before the list is drawn: the page it is on may have been hidden
     draw();
     if (!focus) return;
-    const row = id && card.querySelector(`.ow-row[data-id="${CSS.escape(id)}"] .ow-open`);
-    (row || $('owNew')).focus();
+    const at = id && cardOf(id);
+    (at ? at.querySelector('.tl-name') : $('owNew')).focus();
   }
   /** Ask before unsaved changes are lost: true to go on. */
   let leaving = null;
@@ -346,7 +314,7 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
   function drawForm() {
     const l = layoutOf(E.design.layout), d = E.design;
     const svc = l.service ? serviceField() : '';
-    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>Local promos</button><span class="pill">${E.active ? 'Active' : 'Inactive'}</span></div>
+    form.innerHTML = `<div class="ow-top"><button type="button" class="text" id="owfBack"><span class="ms">arrow_back</span>${page ? 'Display Promotions' : 'Local promos'}</button><span class="pill">${E.active ? 'Active' : 'Inactive'}</span></div>
       <div class="sect"><span>${esc(l.name)}</span></div>
       <label class="f"><span><i class="req">*</i> Name</span><input id="owfName" maxlength="80" autocomplete="off" value="${esc(E.name)}"></label>
       ${svc}
@@ -378,7 +346,7 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
       if (!(await leave())) return;
       const [name, design] = JSON.parse(E.base);
       Object.assign(E, { name, design, errors: {}, busy: new Set() }); // a new set: an upload under way is dropped (upload())
-      if (E.id) { drawForm(); changed(); } else close();
+      drawForm(); changed();
     };
     $('owfSave').onclick = save;
   }
@@ -409,7 +377,7 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
     at.saving = true; say($('owfErr'), ''); drawBar();
     try {
       await chain; // a switch just before: the answer below has it
-      const t = at.id ? await api.updateOwnTemplate(at.pharmacyId, at.id, body, at.version) : await api.createOwnTemplate(at.pharmacyId, body);
+      const t = await api.updateOwnTemplate(at.pharmacyId, at.id, body, at.version);
       if (L.key === at.pharmacyId) take(t);
       Object.assign(at, { id: t.id, version: t.version, active: t.active, saving: false });
       if (E !== at) return;
@@ -562,12 +530,14 @@ export function createOwnTemplates({ card, form, api, info, services, store, onC
     refresh, reset, leave,
     /** Draw the list again: its page is shown, or what the previews show about the location changed. */
     redraw: draw,
-    get open() { return !!E; },
+    get open() { return !!E || free.active; },
+    /** The promo editor while it is open, else null: {orientation, more} (js/promo-editor.js). */
+    get free() { return free.active ? free : null; },
     /** Whether the open template has copy whose effects can be played again. */
     get effects() { return !!E && blockSequence(E.design).length > 0; },
     /** What the preview plays while the form is open. */
-    play: () => ownPlay({ id: E.id, name: E.name, design: E.design.sale ? { ...E.design, sale: shownSale(E.design.sale) } : E.design }),
+    play: () => (free.active ? free.play() : ownPlay({ id: E.id, name: E.name, design: E.design.sale ? { ...E.design, sale: shownSale(E.design.sale) } : E.design })),
     /** The template as saved, for Download MP4; null while there is something to save. */
-    get saved() { return E && E.id && !dirty() && !E.busy.size ? { id: E.id, name: E.name } : null; },
+    get saved() { return free.active ? free.saved : E && !dirty() && !E.busy.size ? { id: E.id, name: E.name } : null; },
   };
 }

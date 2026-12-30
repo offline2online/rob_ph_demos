@@ -1,5 +1,5 @@
-// A location's local promos (js/own-templates.js), making and editing one, end to end: the real editor in Chromium against the real
-// config API, in memory (admin/tools/dev-server.mjs).
+// A location's local promos (js/own-templates.js), editing one made in one of the four older layouts, end to end: the real editor in
+// Chromium against the real config API, in memory (admin/tools/dev-server.mjs). New ones: promo-editor.e2e.mjs.
 //
 //   cd pharmacy-screen-promo-template/pharmacy-screen/admin && npm run test:own
 
@@ -7,6 +7,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { startDevServer } from '../tools/dev-server.mjs';
+import { withClock } from './clock.mjs';
 import { MAX_FILE_BYTES } from '../js/image-prep.js';
 
 const require = createRequire(import.meta.url);
@@ -25,7 +26,7 @@ const at = (id) => `/api/admin/pharmacies/${id}/templates`;
 before(async () => {
   dev = await startDevServer({ quiet: true });
   assert.equal((await api('PUT', '/api/settings/ph-api', { body: { baseUrls: ['https://ph-primary.example'], token: 'ph-own-test-Zq7W1234' } })).status, 200);
-  browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  browser = withClock(await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}));
 });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
 
@@ -63,23 +64,32 @@ async function open(token = 'dev-store', { viewport = { width: 1280, height: 100
   return { ctx, page, errors };
 }
 const file = (name, buffer, mimeType = 'image/png') => ({ name, mimeType, buffer });
-const begin = async (page, layout, name) => { await page.click('#owNew'); await page.click(`[data-l=${layout}]`); await page.fill('#owfName', name); };
+/** One made before the promo editor: only the API makes them now. `design` adds to the layout and an image for `side`. Call it before open(). */
+async function older(layout, name, { id = STORE, side = 'portrait', picture = png(40, 30), ...design } = {}) {
+  const r = await fetch(`${dev.base}/api/admin/pharmacies/${id}/template-images`, { method: 'POST', headers: { Authorization: 'Bearer dev-admin' }, body: picture });
+  const t = await api('POST', at(id), { body: { name, design: { layout, images: { [side]: { imageId: (await r.json()).imageId } }, ...design } } });
+  assert.equal(t.status, 201, JSON.stringify(t.body));
+}
+const HEADLINE = { text: { headline: { text: 'Hello' }, offer: { text: 'Book today' } } };
+const edit = async (page, name) => { await page.click(`.ow-card .tl-name:has(span:text-is("${name}"))`); await page.waitForSelector('#owfName'); };
 const add = async (page, side, f) => { await page.setInputFiles(`#owfF-${side}`, f); await page.waitForSelector(`#owfS-${side} img`); };
 /** The preview and the buttons beside it are drawn once a frame: two frames on, they show what was just done. */
 const frames = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
 const save = async (page) => { await page.click('#owfSave'); await page.waitForFunction(() => document.getElementById('owfState').textContent === 'No changes to save.'); await frames(page); };
 const turn = async (page, o) => { await page.click(`#orTabs [data-or=${o}]`); await page.waitForFunction((x) => document.getElementById('screen').classList.contains('land') === (x === 'landscape'), o); };
-const names = (page) => page.$$eval('.ow-nm', (e) => e.map((x) => x.textContent));
-const menu = async (page, name, act) => { await page.click(`.ow-row:has(.ow-nm:text-is("${name}")) .pf-dots`); await page.click(`.ow-row:has(.ow-nm:text-is("${name}")) [role=menuitem][data-act=${act}]`); };
+const names = (page) => page.$$eval('.ow-card .tl-name span', (e) => e.map((x) => x.textContent));
+const menu = async (page, name, act) => { await page.click(`.ow-card:has(.tl-name span:text-is("${name}")) .pf-dots`); await page.click(`.ow-card:has(.tl-name span:text-is("${name}")) [role=menuitem][data-act=${act}]`); };
 /** The preview's pictures: [class, drawn proportions / the file's own], and whether they reach every edge of their box. */
 const pictures = (page) => page.$$eval('#screen .ow-img img', (list) => list.map((im) => {
   const b = im.getBoundingClientRect(), p = im.parentElement.getBoundingClientRect(), e = 1;
   return { cls: im.className, stretch: +((im.offsetWidth / im.offsetHeight) / (im.naturalWidth / im.naturalHeight)).toFixed(2), fills: b.left <= p.left + e && b.top <= p.top + e && b.right >= p.right - e && b.bottom >= p.bottom - e, inside: b.left >= p.left - e && b.top >= p.top - e && b.right <= p.right + e && b.bottom <= p.bottom + e };
 }));
 
-test('a store user makes a Full-screen image template from one photo; nothing is stretched either way up', async () => {
+test('a store user changes the photo of a Full-screen image template; nothing is stretched either way up', async () => {
+  await older('full-image', 'Poster');
   const { ctx, page, errors } = await open();
-  await begin(page, 'full-image', 'Poster');
+  await edit(page, 'Poster');
+  await page.click('#owfS-portrait [data-rm]');
   await turn(page, 'portrait');
   assert.equal(await page.isVisible('.promo-mod'), false, 'the form takes the place of the promotions');
   await page.click('#owfSave');
@@ -114,14 +124,14 @@ test('a store user makes a Full-screen image template from one photo; nothing is
   assert.equal(await page.locator('#screen .ow-logo').count(), 1);
   await page.uncheck('#owfLogo');
   await page.waitForFunction(() => !document.querySelector('#screen .ow-logo'));
-  assert.match(await page.textContent('#tlTime'), /\/ 10\.0s · 1 scene$/);
+  assert.match(await page.textContent('#tlTime'), /\/ 8\.0s · 1 scene$/);
   await save(page);
   await page.click('#owfBack');
   assert.deepEqual(await names(page), ['Poster']);
   assert.equal(await page.evaluate(() => window.pharmacyAdmin.view), 'store');
 
   // Opened again it is as it was saved.
-  await page.click('.ow-open');
+  await page.click('.ow-card .tl-name');
   assert.equal(await page.isChecked('#owfLogo'), false);
   assert.equal(await page.inputValue('#owfS-portrait input[type=range]'), '2');
   assert.deepEqual(errors, []);
@@ -129,9 +139,9 @@ test('a store user makes a Full-screen image template from one photo; nothing is
 });
 
 test('a very long headline shrinks and stays in its area; tokens show the location\'s own values', async () => {
+  await older('image-headline', 'Long', { picture: jpeg, ...HEADLINE });
   const { ctx, page } = await open();
-  await begin(page, 'image-headline', 'Long');
-  await add(page, 'portrait', file('a.jpg', jpeg, 'image/jpeg'));
+  await edit(page, 'Long');
   await page.fill('#owf-headline', 'Hello ${Suburb} from ${StoreName}');
   await page.fill('#owf-offer', 'Call ${Phone}');
   await page.waitForFunction(() => /^Hello .* from .*Pharmacy$/.test(document.querySelector('#screen .ow-h')?.textContent) && /\d/.test(document.querySelector('#screen .ow-o')?.textContent));
@@ -151,8 +161,10 @@ test('a very long headline shrinks and stays in its area; tokens show the locati
 
 test('Service spotlight offers the location\'s own type of services and fills them in', async () => {
   assert.equal((await api('PATCH', `/api/admin/pharmacies/${OTHER}`, { body: { businessType: 'dentist', confirmServices: true } })).status, 200);
+  const first = (await api('GET', '/api/admin/services')).body.find((s) => s.businessType === 'dentist' && s.label !== 'Check-up and clean');
+  await older('service-spotlight', 'Check-ups', { id: OTHER, images: {}, service: { id: first.id }, text: { headline: { text: first.label } } });
   const { ctx, page } = await open('dev-admin', { pharmacy: OTHER });
-  await begin(page, 'service-spotlight', 'Check-ups');
+  await edit(page, 'Check-ups');
   const offered = await page.$$eval('#owfSvc option:not([disabled])', (o) => o.map((x) => x.textContent));
   const dental = (await api('GET', '/api/admin/services')).body.filter((s) => s.businessType === 'dentist').map((s) => s.label);
   assert.deepEqual([...offered].sort(), dental.sort());
@@ -168,17 +180,16 @@ test('Service spotlight offers the location\'s own type of services and fills th
 });
 
 test('each text block has an effect and a place in the order; changing one plays the preview again', async () => {
+  await older('full-image', 'No copy');
+  await older('image-headline', 'Moves', HEADLINE);
   const { ctx, page, errors } = await open('dev-admin', { pharmacy: STORE });
-  await begin(page, 'full-image', 'No copy');
+  await edit(page, 'No copy');
   assert.equal(await page.isVisible('#rpBtn'), false, 'a layout with no text has nothing to replay');
-  await page.click('#owfCancel');
-  await page.click('#owLeaveOk');
-  await begin(page, 'image-headline', 'Moves');
+  await page.click('#owfBack');
+  await edit(page, 'Moves');
   assert.deepEqual(await page.$$eval('#owfFx-headline option', (o) => o.map((x) => x.textContent)), ['None', 'Fade', 'Slide in', 'Pop', 'Typewriter']);
   assert.equal(await page.inputValue('#owfFx-headline'), 'fade');
-  await add(page, 'portrait', file('a.png', png(40, 30)));
   await page.fill('#owf-headline', 'Hello ${Suburb}');
-  await page.fill('#owf-offer', 'Book today');
   /** The blocks on the preview in the order they start, with their effects. */
   const order = () => page.$$eval('#screen [data-fx]', (l) => l.map((x) => [parseFloat(x.style.getPropertyValue('--at')), x.dataset.block, x.dataset.fx]).sort((a, b) => a[0] - b[0]).map((x) => `${x[1]} ${x[2]}`));
   /** Do something 1.5 s into the preview and see it start again, effects under way. */
@@ -202,7 +213,7 @@ test('each text block has an effect and a place in the order; changing one plays
   assert.deepEqual(Object.entries(text).map(([k, b]) => [k, b.effect, b.order]), [['headline', 'typewriter', 2], ['offer', 'pop', 1], ['smallPrint', 'none', 3]]);
   await page.click('#owfBack');
   assert.equal(await page.isVisible('#rpBtn'), false);
-  await page.click('.ow-row:has(.ow-nm:text-is("Moves")) .ow-open');
+  await page.click('.ow-card .tl-name:has(span:text-is("Moves"))');
   assert.deepEqual([await page.inputValue('#owfFx-headline'), await page.inputValue('#owfFx-offer'), await page.textContent('#owfState')], ['typewriter', 'pop', 'No changes to save.']);
   // An effect or an order alone is a change like any other: every way out asks first, and Keep editing keeps it.
   for (const [change, value, picked] of [['#owfFx-offer', 'slide', 'slide'], ['#owfOr-offer', '2', '2']]) {
@@ -225,8 +236,10 @@ test('each text block has an effect and a place in the order; changing one plays
 });
 
 test('a file that is not an image, and one that is too large, are refused with a clear message', async () => {
+  await older('full-image', 'Refused');
   const { ctx, page } = await open();
-  await begin(page, 'full-image', 'Refused');
+  await edit(page, 'Refused');
+  await page.click('#owfS-portrait [data-rm]');
   const refused = async (f, re) => {
     await page.setInputFiles('#owfF-portrait', f);
     await page.waitForFunction((s) => new RegExp(s).test(document.querySelector('#owfS-portrait .err').textContent), re);
@@ -242,10 +255,11 @@ test('a file that is not an image, and one that is too large, are refused with a
 });
 
 test('rename, duplicate and delete; delete and unsaved changes ask first', async () => {
+  const start = (await api('GET', at(STORE))).body.templates.length;
+  await older('full-image', 'Theirs', { side: 'landscape' });
   const { ctx, page } = await open('dev-admin', { pharmacy: STORE });
-  const start = (await names(page)).length;
-  await begin(page, 'full-image', 'Mine');
-  await add(page, 'landscape', file('a.png', png(40, 30)));
+  await edit(page, 'Theirs');
+  await page.fill('#owfName', 'Mine');
   await page.click('#owfBack');
   await page.click('#owLeave [data-close]');
   assert.equal(await page.inputValue('#owfName'), 'Mine');
@@ -263,20 +277,20 @@ test('rename, duplicate and delete; delete and unsaved changes ask first', async
   assert.equal(await page.textContent('#owNameErr'), 'Enter a name');
   await page.fill('#owNameIn', 'Ours');
   await page.click('#owNameOk');
-  await page.waitForSelector('.ow-nm:text-is("Ours")');
+  await page.waitForSelector('.ow-card .tl-name span:text-is("Ours")');
   await menu(page, 'Ours', 'duplicate');
-  await page.waitForSelector('.ow-nm:text-is("Ours (copy)")');
+  await page.waitForSelector('.ow-card .tl-name span:text-is("Ours (copy)")');
   await menu(page, 'Ours', 'delete');
   assert.equal(await page.textContent('#owDelT'), 'Delete Ours?');
   await page.click('#owDel [data-close]');
   assert.equal((await names(page)).length, start + 2);
   await menu(page, 'Ours', 'delete');
   await page.click('#owDelOk');
-  await page.waitForFunction(() => ![...document.querySelectorAll('.ow-nm')].some((e) => e.textContent === 'Ours'));
+  await page.waitForFunction(() => ![...document.querySelectorAll('.ow-card .tl-name span')].some((e) => e.textContent === 'Ours'));
   assert.equal((await names(page)).length, start + 1);
 
   // Changes thrown away on purpose.
-  await page.click('.ow-row:has(.ow-nm:text-is("Ours (copy)")) .ow-open');
+  await page.click('.ow-card .tl-name:has(span:text-is("Ours (copy)"))');
   await page.fill('#owfName', 'Not kept');
   await page.click('#owfBack');
   await page.click('#owLeaveOk');
@@ -284,28 +298,17 @@ test('rename, duplicate and delete; delete and unsaved changes ask first', async
   await ctx.close();
 });
 
-test('Cancel asks first: Keep editing keeps the form, Discard closes a new template and puts a saved one back', async () => {
+test('Cancel asks first: Keep editing keeps the form, Discard puts back what is saved', async () => {
+  await older('image-headline', 'Kept', { text: { headline: { text: 'As saved' }, offer: { text: '20% off' } } });
   const { ctx, page, errors } = await open();
-  const start = await names(page), form = async () => [await page.inputValue('#owfName'), await page.inputValue('#owf-headline')];
+  const form = async () => [await page.inputValue('#owfName'), await page.inputValue('#owf-headline')];
   const cancel = async (answer) => {
     await page.click('#owfCancel');
     await page.waitForSelector('#owLeave[open]');
     await page.click(answer);
     await page.waitForSelector('#owLeave:not([open])', { state: 'attached' });
   };
-  await begin(page, 'image-headline', 'Cancelled');
-  await page.fill('#owf-headline', 'Typed, not saved');
-  await cancel('#owLeave [data-close]');
-  assert.deepEqual(await form(), ['Cancelled', 'Typed, not saved']);
-  await cancel('#owLeaveOk');
-  await page.waitForSelector('#owfName', { state: 'detached' });
-  assert.deepEqual(await names(page), start);
-
-  await begin(page, 'image-headline', 'Kept');
-  await add(page, 'portrait', file('a.png', png(40, 30)));
-  await page.fill('#owf-headline', 'As saved');
-  await page.fill('#owf-offer', '20% off');
-  await save(page);
+  await edit(page, 'Kept');
   await page.fill('#owfName', 'Changed');
   await page.fill('#owf-headline', 'Changed too');
   await cancel('#owLeave [data-close]');
@@ -319,6 +322,7 @@ test('Cancel asks first: Keep editing keeps the form, Discard closes a new templ
 });
 
 test('an image still uploading is unsaved work too, and one that arrives after Cancel is dropped', async () => {
+  await older('full-image', 'Pictures', { side: 'landscape' });
   const { ctx, page, errors } = await open();
   // Every upload's answer waits here until the test lets it through.
   const held = [];
@@ -331,9 +335,10 @@ test('an image still uploading is unsaved work too, and one that arrives after C
   const arrive = async (n) => { const got = page.waitForResponse('**/template-images'); held[n](); await (await got).finished(); await frames(page); };
   const uploading = () => page.textContent('#owfState');
 
-  // A new template whose only change is the upload: leaving asks, and Keep editing gets the image.
-  await page.click('#owNew');
-  await page.click('[data-l=full-image]');
+  // The only change is the upload: leaving asks, and Keep editing gets the image.
+  await edit(page, 'Pictures');
+  await page.click('#owfS-landscape [data-rm]');
+  await page.fill('#owfName', 'Pictures');
   await page.setInputFiles('#owfF-portrait', file('a.png', png(40, 30)));
   await until(1);
   assert.equal(await uploading(), 'Uploading…');
@@ -366,12 +371,14 @@ test('an image still uploading is unsaved work too, and one that arrives after C
 });
 
 for (const delay of [0, 150]) test(`Add location, a Business type change, Reset and Delete ask before they throw an unsaved template away${delay ? ` (every answer ${delay} ms late)` : ''}`, async () => {
+  await older('image-headline', 'Half', HEADLINE);
   const { ctx, page, errors } = await open('dev-admin', { pharmacy: STORE, delay });
   const cur = () => page.evaluate(() => { const c = window.pharmacyAdmin.state.cur; return [c.id, c.businessType || 'pharmacy']; });
   const saved = async () => { const { businessType, content } = (await api('GET', `/api/admin/pharmacies/${STORE}`)).body; return { businessType, content }; };
   const was = await cur(), before = await saved();
   assert.equal(was[0], STORE);
-  await begin(page, 'image-headline', 'Half done');
+  await edit(page, 'Half');
+  await page.fill('#owfName', 'Half done');
   await page.fill('#owf-headline', 'Typed, not saved');
   await page.click('#setBtn');
 
@@ -423,7 +430,8 @@ for (const delay of [0, 150]) test(`Add location, a Business type change, Reset 
   await page.waitForFunction(() => !document.getElementById('sType').disabled);
   await page.click('#setBtn');
   await page.waitForSelector('#owNew:not([disabled])');
-  await begin(page, 'full-image', 'Another');
+  await edit(page, 'Half');
+  await page.fill('#owfName', 'Another');
   await page.click('#setBtn');
   await add();
   await page.click('#owLeaveOk');
@@ -435,18 +443,17 @@ for (const delay of [0, 150]) test(`Add location, a Business type change, Reset 
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.id);
   await page.click('#setBtn');
   await page.waitForSelector('#owNew:not([disabled])');
-  assert.equal(await page.isVisible('#owEmpty'), true);
+  assert.equal(await page.textContent('#owCount'), '0 of 20 local promos');
   assert.equal((await api('PATCH', `/api/admin/pharmacies/${STORE}`, { body: { businessType: 'pharmacy', confirmServices: true } })).status, 200);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
 
-for (const delay of [0, 150]) test(`a new one is Inactive; one switched on reads Active and saving it changes what the screens play${delay ? ` (every answer ${delay} ms late)` : ''}`, async () => {
+for (const delay of [0, 150]) test(`one switched on while its form is open can still be saved, and saving it changes what the screens play${delay ? ` (every answer ${delay} ms late)` : ''}`, async () => {
+  const name = `Promo ${delay}`, state = `.ow-card:has(.tl-name span:text-is("${name}")) .pr-stl`;
+  await older('full-image', name);
   const { ctx, page, errors } = await open('dev-store', { delay });
-  const name = `Promo ${delay}`, state = `.ow-row:has(.ow-nm:text-is("${name}")) .pr-stl`;
-  await begin(page, 'full-image', name);
-  await add(page, 'portrait', file('photo.png', png(90, 160)));
-  await save(page);
+  await edit(page, name);
   assert.equal(await page.textContent('.ow-top .pill'), 'Inactive');
   const { id, storeCode } = await page.evaluate(() => window.pharmacyAdmin.state.cur);
   const call = async (method, path, body) => { const r = await fetch(dev.base + path, { method, headers: { authorization: 'Bearer dev-store', 'content-type': 'application/json' }, body: body && JSON.stringify(body) }); assert.equal(r.status, 200, `${method} ${path}`); return r.json(); };
@@ -461,7 +468,7 @@ for (const delay of [0, 150]) test(`a new one is Inactive; one switched on reads
   assert.equal(await page.textContent(state), 'Active');
   await menu(page, name, 'delete');
   await page.click('#owDelOk');
-  await page.waitForFunction((n) => ![...document.querySelectorAll('.ow-nm')].some((x) => x.textContent === n), name);
+  await page.waitForFunction((n) => ![...document.querySelectorAll('.ow-card .tl-name span')].some((x) => x.textContent === n), name);
   assert.ok(!('localPromo' in (await call('GET', `/api/screens/${storeCode}`))));
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -473,8 +480,8 @@ test('another store\'s user cannot reach them; an administrator can, and not on 
   assert.equal((await api('GET', at(OTHER), { token: 'dev-store' })).status, 403);
   assert.equal((await api('GET', at(STORE), { token: 'dev-viewer' })).status, 403);
   const { ctx, page } = await open('dev-admin', { pharmacy: STORE });
-  await page.waitForFunction((n) => document.querySelectorAll('.ow-row').length === n, mine.length);
-  await page.click('.ow-open');
+  await page.waitForFunction((n) => document.querySelectorAll('.ow-card').length === n, mine.length);
+  await edit(page, 'Moves');
   await page.fill('#owfName', 'By head office');
   await page.selectOption('#pvSel', '__master');
   await page.click('#owLeave [data-close]');
@@ -489,9 +496,27 @@ test('another store\'s user cannot reach them; an administrator can, and not on 
 test('nothing runs past the frame, from a phone to a wide screen', async () => {
   for (const width of [390, 760, 1163]) {
     const { ctx, page } = await open('dev-store', { viewport: { width, height: 900 } });
-    await page.click('.ow-row:has(.ow-nm:text-is("Moves")) .ow-open');
+    await page.click('.ow-card .tl-name:has(span:text-is("Moves"))');
     await page.waitForSelector('#owfS-landscape');
     for (const sel of ['#ownForm', '.controls', 'body']) assert.ok(await page.$eval(sel, (e) => e.scrollWidth <= e.clientWidth + 1), `${sel} at ${width}`);
     await ctx.close();
   }
+});
+
+test('a large picture made ready to send keeps what is transparent when that is asked for', async () => {
+  const { ctx, page } = await open();
+  const r = await page.evaluate(async () => {
+    const { prepareImage } = await import('./js/image-prep.js');
+    const c = Object.assign(document.createElement('canvas'), { width: 4200, height: 2400 }), x = c.getContext('2d');
+    // Noise, so that it is large in every format; its left half is clear.
+    const d = x.createImageData(2100, 2400);
+    for (let i = 0; i < d.data.length; i += 4) { d.data[i] = Math.random() * 256; d.data[i + 1] = Math.random() * 256; d.data[i + 2] = Math.random() * 256; d.data[i + 3] = 255; }
+    x.putImageData(d, 2100, 0);
+    const file = new File([await new Promise((ok) => c.toBlob(ok))], 'cut-out.png'), out = await prepareImage(file, { clear: true });
+    const im = await createImageBitmap(out), k = Object.assign(document.createElement('canvas'), { width: im.width, height: im.height }).getContext('2d');
+    k.drawImage(im, 0, 0);
+    return { type: out.type, small: out.size <= 4 * 1024 * 1024 && file.size > 4 * 1024 * 1024, alpha: [k.getImageData(10, 10, 1, 1).data[3], k.getImageData(im.width - 10, 10, 1, 1).data[3]] };
+  });
+  assert.deepEqual([r.type !== 'image/jpeg', r.small, r.alpha], [true, true, [0, 255]]);
+  await ctx.close();
 });

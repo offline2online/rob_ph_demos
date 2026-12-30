@@ -41,7 +41,7 @@ const SCRIPT_TOOLS = [
     returns: "ItemSummary & { desc: string; previewUrl: string | null; testVersion: string | null; lastFailureReason: { category: string | null; summary: string | null; text: string; at: string | null } | null; train: { deployBranch: string | null; deployCommit: string | null; mergeCommit: string | null; prNumber: number | null; deployConclusion: string | null; deployRuns: Array<{ workflow: string | null; dispatchedAt: string | null; conclusion: string | null }> | null }; notes: Array<{ author: string; text: string; at: string | null }> }",
     note: "One ticket in full, with every comment (notes)." },
   { name: "get_pipeline_health", args: "{ projectId?: string }",
-    returns: "{ generatedAt: string; trains: Array<{ projectId: string; project: string; state: string; line: string; waitingOn: string | null; stuckReason: string | null; ageHours: number; overdue: boolean; onTrain: number }>; needsAttention: Array<{ kind: string; id: string; projectId: string; project: string; title: string; line: string; waitingOn: string | null; since: string | null; ageHours: number; overdue: boolean; nextAction: string | null }>; reworkLast7Days: { byCause: Array<{ cause: string | null; sendBacks: number; hours: number }>; total: { sendBacks: number; hours: number } }; truncated?: boolean }",
+    returns: "{ generatedAt: string; trains: Array<{ projectId: string; project: string; state: string; line: string; waitingOn: string | null; stuckReason: string | null; ageHours: number; overdue: boolean; onTrain: number }>; needsAttention: Array<{ kind: string; id: string; projectId: string; project: string; title: string; line: string; waitingOn: string | null; since: string | null; ageHours: number; overdue: boolean; nextAction: string | null }>; reworkLast7Days: { byCause: Array<{ cause: string | null; sendBacks: number; hours: number }>; total: { sendBacks: number; hours: number } }; flowLast7Days: { targetMinutes: number; medianMinutes: number | null; p90Minutes: number | null; missedTarget: number; slowestStage: string | null }; truncated?: boolean }",
     note: "Each project's train in one line, and everything waiting on a person." },
   // Project documents: list or search them, then read one a section at a time
   { name: "list_project_documents", args: "{ projectId: string; query?: string /* 2-200 characters */; offset?: number }",
@@ -106,6 +106,8 @@ const SCRIPT_TOOLS = [
   { name: "get_topic_context", args: "{ topic?: string /* free text, or a project, concept or lead by id or name */; projectId?: string; conceptId?: string; leadId?: string; refresh?: boolean }",
     returns: "{ topic: string; kind: \"project\" | \"concept\" | \"lead\" | \"text\"; entity: { id: string; name: string; url: string | null } | null; summary: string; counts: Record<string, number>; records: Record<string, Capped & { label: string }>; open: Capped; blockers: Capped; decisions: Capped; changes: Capped & { since: string | null }; related: Capped; omitted: number; builtAt: string; cache: { tier: \"hot\" | \"warm\" | \"rebuilt\" | \"cold\"; hit: boolean; ageMs: number } }",
     note: "Everything on one topic as a compact, cached pack (under 20 KB). Return the parts you need, or the whole pack and nothing else." },
+  { name: "get_company_brief", args: "{ date?: string }",
+    returns: "{ text?: string; sections?: object[]; days: string[] }" },
   // Support Inbox (read-only; addresses removed)
   { name: "list_support_threads", args: "{ query?: string; status?: string; open?: boolean; since?: string; limit?: number /* max 50, default 20 */ }",
     returns: "{ matched: number; returned: number; threads: Array<{ id: string; key: string | null; subject: string; status: string | null; category: string | null; open: boolean; needsHuman: boolean; aidan: { status: string; kind: string } | null; updatedAt: string | null; url: string | null; snippet?: string }> }" },
@@ -181,7 +183,7 @@ function describeText(names) {
 // ── Insight library ──────────────────────────────────────────────────────
 // One file per insight in ./insights. To add one: add the file, add its name
 // here, add a test to test/code-mode.test.js. See MCP.md → "Code Mode".
-const INSIGHT_NAMES = ["pipeline_status", "what_changed", "project_status", "concept_status", "leads_summary", "release_status", "topic_context"];
+const INSIGHT_NAMES = ["pipeline_status", "what_changed", "project_status", "concept_status", "leads_summary", "release_status", "topic_context", "company_brief"];
 const INSIGHTS = new Map(INSIGHT_NAMES.map((name) => {
   const def = require(`./insights/${name}.js`);
   if (def.name !== name) throw new Error(`insights/${name}.js exports name "${def.name}"`);
@@ -422,7 +424,7 @@ function codeModeTools(deps) {
     },
     {
       name: "get_insight",
-      description: `One compact, ready-to-say summary in a single call: ${INSIGHT_NAMES.join(", ")}. Use this for "where are we", "what changed", "how is project X / concept Y / release Z", "how are leads". Project, concept and release parameters take an id or a name (matched case-insensitively, so a spoken name works). list_insights gives each one's parameters.`,
+      description: `One compact, ready-to-say summary in a single call: ${INSIGHT_NAMES.join(", ")}. For "where do things stand" or "what should we focus on" start with company_brief. Use this for "where are we", "what changed", "how is project X / concept Y / release Z", "how are leads". Project, concept and release parameters take an id or a name (matched case-insensitively, so a spoken name works). list_insights gives each one's parameters.`,
       scope: "board.read",
       inputSchema: {
         type: "object",

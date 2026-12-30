@@ -61,6 +61,7 @@ const statsCheck = require("./stats-check-sweep");
 const { syncProjectDocs, syncAllProjectDocs, resolveRepoFolder } = require("./docs-sync-lib");
 const { syncMirroredInterfaces } = require("./interface-mirror-lib");
 const { hasIntakePlaceholder } = require("../functions/intake");
+const { stepResultsRefusal } = require("../functions/step-results");
 const { previewLinkRefusal } = require("../functions/preview-links");
 // Build order (ZE8h8cfaezOb0eTsRjSH): dependency waits, deadlocks and lanes.
 const buildOrder = require("../functions/build-order");
@@ -84,11 +85,21 @@ const routineStarts = require("../functions/routine-starts");
 const contractReview = require("../functions/contract-review");
 // Late arrivals, the deploy queue, shared files between trains (wPoSOXfp8Em06Vzp3Cz7).
 const deployQueue = require("../functions/deploy-queue");
+// Who owns which path (2WFBsUXFivYcDuOvTRXA): the build backstop, the record a
+// release updates, and the other trains synced when one lands.
+const ownership = require("../functions/ownership");
+const pipelineFiled = require("../functions/pipeline-filed");
+const ownershipSteps = require("./ownership-automation").createOwnershipSteps({
+  allProjects: () => allProjectsForOverlap(), appendNote, patchItem, createItem, runQuery, getProject, patchProject, patchTrainProjects, trainProjectsById,
+  getDocOrNull, patchDocFields, getDeployQueue, deploySessionWorking, syncTrainWithMain, trainFilesVsMain, trainConflictKey, remoteBranchExists,
+  dispatchTrainTests, commitOnTrain, scrubSecrets: (t) => scrubSecrets(t),
+});
 const cardState = require("../functions/card-state");
 // Scheduled builds in Sydney time (k7mrKaRaW5T22u1jhZoG).
 const scheduleTime = require("../functions/schedule-time");
 // The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY).
 const weekly = require("../functions/weekly-visibility");
+const flowReview = require("../functions/flow-review");
 const visibilityCore = require("../functions/visibility-core");
 // The weekly blog post (lwxXgb1dPU9d3v2Yifrj): the same kind of series, on PH Website.
 const weeklyBlog = require("../functions/weekly-blog");
@@ -620,6 +631,13 @@ async function getProject(projectId) {
   const json = await res.json();
   return withGroup({ id: projectId, ...fdoc(json.fields) });
 }
+// null: there is no such project. Any other failure throws.
+async function getProjectOrNull(projectId) {
+  try { return await getProject(projectId); } catch (err) {
+    if (/ failed: 404\b/.test(err.message)) return null;
+    throw err;
+  }
+}
 
 // ── Release groups ─────────────────────────────────────────────────────────
 // A project in a release group (projects/{id}.releaseGroupId, listed back in
@@ -946,7 +964,9 @@ function rerunPending(card, shas) {
   const tt = card && card.trainTest;
   if (!keys.length || !tt || !Array.isArray(tt.workflows)) return false;
   const owned = [...new Set([card.deployCommit, ...(shas || [])].filter(Boolean))];
-  return tt.workflows.some((w) => w.state === "failed" && Number(w.attempt || 1) < 2
+  // A failure whose re-run was cancelled is re-run again until the limit.
+  if (tt.workflows.some((w) => w.state === "failed" && w.cancelledAttempt && w.cancelledAttempt <= RETEST_MAX)) return true;
+  return tt.workflows.some((w) => w.state === "failed" && !w.cancelledAttempt && Number(w.attempt || 1) < 2
     && owned.some((sha) => keys.some((k) => k === `${w.workflow}@${sha}:rerun` || k.startsWith(`${w.workflow}@${sha}:rerun:`))));
 }
 
@@ -1159,6 +1179,15 @@ function queueBuildRequest(project, itemId, { retry = false } = {}) {
   if (!retry) entry.fresh.add(itemId);
   pendingBuildRequests.set(project.id, entry);
 }
+// Takes back a request made earlier in this run. A project left with none is dropped: an empty
+// list must never reach the board, where no names means the whole Backlog.
+function dropBuildRequest(projectId, itemId) {
+  const entry = pendingBuildRequests.get(projectId);
+  if (!entry) return;
+  entry.ids.delete(itemId);
+  entry.fresh.delete(itemId);
+  if (!entry.ids.size) pendingBuildRequests.delete(projectId);
+}
 function buildRequestFields(project, ids) {
   const at = new Date();
   return {
@@ -1208,6 +1237,10 @@ function escalationBlock(why, used, nowIso = new Date().toISOString()) {
 // Returns { action: "rebuild" | "defer" | "escalate", fields, sentence }:
 // the fields to write on the card and the sentence its note ends with.
 function selfHealPlan(item, project, why, { ignoreLock = false, nowIso } = {}) {
+  // A late patch of a ticket that has a scheduled time, or came due with auto-build off: not rebuilt here.
+  if (scheduleTime.notForAutomation(item)) {
+    return { action: "schedule", fields: {}, sentence: scheduleTime.waitsForPerson(item) ? "It is not rebuilt by itself: it waits for Ready for Dev." : "It is rebuilt at its scheduled time." };
+  }
   const used = Number(item && item.autoRebuilds) || 0;
   if (!project || used >= MAX_AUTO_REBUILDS) {
     return {
@@ -1251,9 +1284,20 @@ async function fixesRelease(item, project) {
   return cardState.passesTrainLock(item, project, await trainForFix(item, project));
 }
 // Does the closing release hold this ticket's build? Not one that fixes that release.
+// A docs drift ticket nobody has sent is also held by the release it was filed from.
 async function heldByRelease(item, project) {
-  return !!(project && project.trainLocked) && !(await fixesRelease(item, project));
+  if (!!(project && project.trainLocked) && !(await fixesRelease(item, project))) return true;
+  return !!(item && item.buildAfterTrain) && filingReleaseCloses(await filingProject(item, project));
 }
+// The project whose Deploy session filed this docs drift ticket: its own, or for a part
+// intake moved to another project, the one it was split from. null: not such a ticket,
+// or that project is gone. Throws when it cannot be read.
+async function filingProject(item, project) {
+  const id = pipelineFiled.awaitsFirstStart(item) ? item.pipelineFiled.projectId : null;
+  return !id ? null : project && project.id === id ? project : getProjectOrNull(id);
+}
+// Its Deploy to Main has not ended: neither merged, nor refused and unlocked.
+const filingReleaseCloses = (p, now = Date.now()) => !!p && (!!p.trainLocked || cardState.deployInFlight(p, now));
 
 // ── A question never strands a ticket (30 Oct 2026) ───────────────────────
 // A build that stops on a question flags the card waiting-on-input and waits
@@ -1361,22 +1405,24 @@ async function sweepAutoAnswers(now = Date.now()) {
     ] } },
   });
   for (const item of blocked) {
+    if (scheduleTime.waitsForPerson(item)) continue; // auto-build off: a person answers it, and starts it
     const plan = autoAnswerPlan(item, now);
     if (!plan) continue;
     try {
       if (plan.stampOnly) { await patchItem(item.id, plan.fields); continue; }
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
-      const held = await heldByRelease(item, project);
+      const scheduled = scheduleTime.notForAutomation(item); // the answer is taken, and its schedule starts it
+      const held = !scheduled && await heldByRelease(item, project);
       const notes = await appendNote(item, plan.text);
       const stamp = new Date(now).toISOString();
       if (held) {
         await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, buildAfterTrain: true, notes, updatedAt: stamp });
       } else {
         await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp });
-        queueBuildRequest(project, item.id);
+        if (!scheduled) queueBuildRequest(project, item.id);
       }
-      console.log(`[auto-answer] ${item.id}: question unanswered — senior agent's answer accepted, rebuild ${held ? "deferred until the train merges" : "requested"}`);
+      console.log(`[auto-answer] ${item.id}: question unanswered — senior agent's answer accepted, rebuild ${scheduled ? "left to its schedule" : held ? "deferred until the train merges" : "requested"}`);
     } catch (err) {
       console.error(`[auto-answer] ${item.id}: ${err.message}`);
     }
@@ -1414,12 +1460,13 @@ async function sweepToolsRetries(now = Date.now()) {
     try {
       const project = await getProject(item.projectId).catch(() => null);
       const plan = toolsRetryPlan(item, project);
-      if (!plan || !project) continue;
-      const held = await heldByRelease(item, project);
+      if (!plan || !project || scheduleTime.waitsForPerson(item)) continue;
+      const scheduled = scheduleTime.notForAutomation(item); // the flag goes, and its schedule starts it
+      const held = !scheduled && await heldByRelease(item, project);
       const notes = await appendNote(item, plan.text);
       const stamp = new Date(now).toISOString();
       await patchItem(item.id, { ...plan.fields, blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(held ? { buildAfterTrain: true } : {}) });
-      if (!held) queueBuildRequest(project, item.id);
+      if (!held && !scheduled) queueBuildRequest(project, item.id);
       console.log(`[tools] ${item.id}: retried once on the project's own Routine`);
     } catch (err) {
       console.error(`[tools] ${item.id}: ${err.message}`);
@@ -1451,8 +1498,9 @@ async function putUsageCap(id, cap) {
   if (!res.ok) throw new Error(`PATCH ${USAGE_LIMITS_DOC} failed: ${res.status} ${await res.text()}`);
 }
 // A closing release holds a build's restart, but not a weekly check run: it changes data, not code.
-// Nor one that fixes the release itself.
-const waitsForTrain = async (item, project) => !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) && await heldByRelease(item, project);
+// Nor one that fixes the release itself. A daily check whose night is over is never started again: its own
+// sweep closes it (JxluuzDsK8nwNt897Cnh).
+const waitsForTrain = async (item, project, now = Date.now()) => weekly.nightOver(item, now) || !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) && await heldByRelease(item, project);
 async function sweepUsageLimits(now = Date.now()) {
   const caps = await getUsageCaps();
   const save = async (id, cap) => { if (cap) caps[id] = cap; else delete caps[id]; await putUsageCap(id, cap); };
@@ -1495,9 +1543,11 @@ async function sweepUsageLimits(now = Date.now()) {
         await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), usageLimit: item.usageLimit, updatedAt: new Date(now).toISOString() });
         continue;
       }
-      const waits = await waitsForTrain(item, project);
+      // The limit is recorded; a ticket with a time of its own, or waiting for a person, is not started here.
+      const left = scheduleTime.notForAutomation(item);
+      const waits = !left && await waitsForTrain(item, project);
       await patchItem(item.id, { usageReportSeenAt: new Date(limit.at), ...(waits ? { buildAfterTrain: true } : {}), updatedAt: new Date(now).toISOString() });
-      if (!waits) queueBuildRequest(project, item.id);
+      if (!waits && !left) queueBuildRequest(project, item.id);
       console.log(`[usage-limit] ${item.id}: its session reported a limit (${limit.models.join(", ")})`);
     } catch (err) {
       console.error(`[usage-limit] ${item.id}: ${err.message}`);
@@ -1521,7 +1571,7 @@ async function sweepUsageLimits(now = Date.now()) {
       const since = timeMs(item.usageLimit.since);
       // Settled otherwise, given a time of its own (its schedule starts it), or put
       // back from the archive long after: no build.
-      if (item.patchReady || scheduleTime.scheduleWaiting(item) || (item.blocked && item.blocked.reason) || now - since > 14 * 24 * 60 * 60 * 1000) { await patchItem(item.id, { usageLimit: null }); continue; }
+      if (item.patchReady || scheduleTime.notForAutomation(item) || (item.blocked && item.blocked.reason) || now - since > 14 * 24 * 60 * 60 * 1000) { await patchItem(item.id, { usageLimit: null }); continue; }
       if (usageLimits.ms(item.buildSession && item.buildSession.heartbeatAt) > since && usageLimits.probeOutcome({ probe: { itemId: item.id, at: item.usageLimit.since } }, item, now) === "lifted") {
         await patchItem(item.id, { usageLimit: null }); // the test build is running
         continue;
@@ -1590,14 +1640,15 @@ async function sweepOldFlags(now = Date.now()) {
   });
   for (const item of backlog) {
     const plan = oldFlagPlan(item, now);
-    if (!plan) continue;
+    if (!plan || scheduleTime.waitsForPerson(item)) continue;
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project) continue;
       const notes = await appendNote(item, plan.text);
-      const held = await heldByRelease(item, project);
+      const scheduled = scheduleTime.notForAutomation(item); // the flag goes, and its schedule starts it
+      const held = !scheduled && await heldByRelease(item, project);
       await patchItem(item.id, { ...plan.fields, notes, updatedAt: new Date(now).toISOString(), ...(held ? { buildAfterTrain: true } : {}) });
-      if (!held) queueBuildRequest(project, item.id);
+      if (!held && !scheduled) queueBuildRequest(project, item.id);
       console.log(`[old-flag] ${item.id}: cleared and queued again`);
     } catch (err) {
       console.error(`[old-flag] ${item.id}: ${err.message}`);
@@ -1638,6 +1689,7 @@ async function sweepModelSuggestions() {
 
 async function flushBuildRequests() {
   for (const [projectId, { project, ids, fresh }] of pendingBuildRequests) {
+    if (!ids.size) continue; // no names would read as "the whole Backlog"
     // Stamped before the project write that makes the function fire, so the
     // session (or error) it records on the card is always newer than this.
     const requestedAt = new Date();
@@ -1688,8 +1740,9 @@ function rebuildRequestOutcome(item, now = Date.now()) {
   const fire = item.lastFire;
   const started = !!(fire && fire.sessionId && timeMs(fire.at) >= requested);
   if (item.status !== "backlog" || item.patchReady || started) return "clear";
-  if (scheduleTime.scheduleWaiting(item)) return "clear"; // given a time since, or paused: its schedule starts it
+  if (scheduleTime.scheduleWaiting(item) || scheduleTime.awaitsReadyForDev(item)) return "clear"; // given a time since, or paused: its schedule starts it, or a person
   if (item.usageLimit) return "clear"; // stopped by a usage limit: sweepUsageLimits starts it, with no retries used
+  if (item.startHold) return "clear"; // its Routine does not start: planStartHolds decides the next try
   if (now - requested < REBUILD_NEVER_STARTED_MS) return "wait";
   const blocked = !!(item.blocked && item.blocked.reason);
   return !blocked && (Number(item.rebuildStartRetries) || 0) < REBUILD_START_RETRIES ? "retry" : "note";
@@ -1726,8 +1779,8 @@ function ceilingBlock(text, nowIso = new Date().toISOString()) {
 // the time to try again; the sweep re-requests it once that time has passed.
 function fireRetryDue(item, now = Date.now()) {
   const f = item && item.lastFire;
-  return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady && !scheduleTime.scheduleWaiting(item) &&
-    !item.usageLimit && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
+  return !!f && f.status === "retrying" && item.status === "backlog" && !item.patchReady && !scheduleTime.notForAutomation(item) &&
+    !item.usageLimit && !item.startHold && !(item.blocked && item.blocked.reason) && timeMs(f.nextAttemptAt) <= now;
 }
 async function sweepRebuildRequests() {
   const marked = await runQuery({
@@ -1793,30 +1846,95 @@ async function sweepRebuildRequests() {
 // longer needs one: it left Backlog, has a patch, or its project is gone).
 // A ticket that fixes a ticket on the closing train (`trainItems`) builds now: that
 // is how a correction the Deploy session files starts with no click.
-function deferredBuildOutcome(item, project, trainItems = []) {
+// A docs drift ticket the Deploy session filed (functions/pipeline-filed.js) waits here
+// too, until the release it came from (`filing`, its project) is no longer closing: merged,
+// or refused and unlocked. It keeps its hold while a ticket it depends on is in Backlog
+// (`depsLanded`), and loses it when another rule decides when it starts.
+// So does any held ticket a person has started meanwhile: its session is at work, or it has
+// its place in the queue. Asked for again, that build would read as one that never started.
+function deferredBuildOutcome(item, project, trainItems = [], { filing = null, depsLanded = true, now = Date.now() } = {}) {
   // A built patch held for the next release (deployQueue.lateArrivalAction):
   // processApplyPatch lands it once the train has merged and clears the flag
   // itself, so the sweep leaves it alone rather than clearing the hold.
   if (item && item.status === "backlog" && item.patchReady && project) return "wait";
   if (!item || item.status !== "backlog" || item.patchReady || !project) return "clear";
+  if (scheduleTime.notForAutomation(item)) return "clear"; // given a time: its schedule starts it, or a person does
+  const filed = pipelineFiled.awaitsFirstStart(item);
+  if (filed && pipelineFiled.hasOwnRule(item)) return "clear";
   if (item.blocked && item.blocked.reason) return "wait";
+  if (item.queuedAfter && item.queuedAfter.requested) return "clear"; // sweepBuildQueue starts it
+  // Held after its session started (its flag was cleared while the release was closing): the
+  // hold stands, for when that session ends without a patch.
+  if (sessionAtWork(item, now)) return timeMs(item.blockedClearedAt) > timeMs(item.lastFire.at) ? "wait" : "clear";
+  if (filed && (!depsLanded || filingReleaseCloses(filing, now))) return "wait";
   return project.trainLocked && !cardState.passesTrainLock(item, project, trainItems) ? "wait" : "build";
 }
+// Started, not finished and not gone quiet (sweepSilentBuildSessions has those). It has finished
+// when it reported, handed over its patch (one that was refused keeps its attempt's id), or the
+// ticket was sent back since: a hold set after that is for the next build.
+function sessionAtWork(item, now = Date.now()) {
+  const fire = item.lastFire, session = item.buildSession || {};
+  if (!fire || fire.status !== "started" || !fire.sessionId) return false;
+  if (item.patchAttemptId && item.patchAttemptId === currentAttemptId(item)) return false;
+  const since = [session.reportedAt, session.finishedAt, item.statusEnteredAt, item.lastFailureReason && item.lastFailureReason.at];
+  if (since.some((at) => timeMs(at) >= timeMs(fire.at))) return false;
+  const quiet = silentBuildSession(item, now, BUILD_SESSION_RETRIES);
+  return !quiet || quiet.action === "ceiling"; // the ceiling: still beating after 3 hours
+}
+// What deferredBuildOutcome needs to know about a docs drift ticket. Throws when something
+// cannot be read, so the ticket keeps its hold and is looked at again on the next run.
+async function driftContext(item, project) {
+  if (!pipelineFiled.awaitsFirstStart(item)) return {};
+  const deps = Array.isArray(item.dependsOnItemIds) ? item.dependsOnItemIds : [];
+  const statusById = {};
+  for (const id of deps) statusById[id] = ((await getDependency(id)) || {}).status;
+  return { filing: await filingProject(item, project), depsLanded: dependenciesLanded(deps, statusById) };
+}
+// Docs drift tickets nobody marked (filed before 30 Dec 2026, or by a session that forgot)
+// get the mark and the hold, so the step below starts them like the others.
+async function adoptDriftTickets(now = new Date()) {
+  const backlog = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
+  });
+  for (const item of backlog) {
+    const fields = pipelineFiled.adoptFields(item, now);
+    if (!fields) continue;
+    try {
+      await patchItem(item.id, fields);
+      console.log(`[deferred-build] ${item.id}: a docs drift ticket nobody has sent — it starts by itself`);
+    } catch (err) {
+      console.error(`[deferred-build] ${item.id}: ${err.message}`);
+    }
+  }
+}
 async function sweepDeferredBuilds() {
+  try { await adoptDriftTickets(); } catch (err) { console.error(`[deferred-build] unmarked docs drift tickets not read: ${err.message}`); }
   const held = await runQuery({
     from: [{ collectionId: "backlogItems" }],
     where: { fieldFilter: { field: { fieldPath: "buildAfterTrain" }, op: "EQUAL", value: { booleanValue: true } } },
   });
   const projects = new Map();
   for (const item of held) {
-    if (!projects.has(item.projectId)) projects.set(item.projectId, await getProject(item.projectId).catch(() => null));
-    const project = projects.get(item.projectId);
     try {
-      const outcome = deferredBuildOutcome(item, project, project && project.trainLocked ? await trainForFix(item, project) : []);
+      // One that could not be read is tried again next run: only a project that is gone drops the hold.
+      if (!projects.has(item.projectId)) projects.set(item.projectId, await getProjectOrNull(item.projectId));
+      const project = projects.get(item.projectId);
+      const filed = pipelineFiled.awaitsFirstStart(item);
+      const outcome = deferredBuildOutcome(item, project, project && project.trainLocked ? await trainForFix(item, project) : [], await driftContext(item, project));
       if (outcome === "wait") continue;
       if (outcome === "build") {
-        const notes = await appendNote(item, project.trainLocked ? "This ticket fixes the release that is closing, so it is not held.\nNext: its build starts now, and it lands on that release." : `The release this ticket was waiting on has merged, so its build was started automatically; this card will say when it starts.`);
-        await patchItem(item.id, { buildAfterTrain: false, notes, updatedAt: new Date().toISOString() });
+        if (filed && pipelineFiled.causedByDriftOnly(await Promise.all(pipelineFiled.causeIds(item).map(getItem)))) {
+          const notes = await appendNote(item, pipelineFiled.LOOP_NOTE);
+          await patchItem(item.id, { buildAfterTrain: false, notes, updatedAt: new Date().toISOString() });
+          console.log(`[deferred-build] ${item.id}: filed from a release of docs corrections only — left for a person`);
+          continue;
+        }
+        const notes = await appendNote(item, project.trainLocked ? "This ticket fixes the release that is closing, so it is not held.\nNext: its build starts now, and it lands on that release." :
+          filed ? pipelineFiled.STARTED_NOTE : `The release this ticket was waiting on has merged, so its build was started automatically; this card will say when it starts.`);
+        // rebuildRequestedAt in the same write: if this job stops before it asks for
+        // the build, sweepRebuildRequests sees the request and asks again.
+        await patchItem(item.id, { buildAfterTrain: false, rebuildRequestedAt: new Date(), notes, updatedAt: new Date().toISOString() });
         queueBuildRequest(project, item.id);
         console.log(`[deferred-build] ${item.id}: ${project.trainLocked ? "fixes the closing release" : "train merged"} — build requested`);
       } else {
@@ -1842,7 +1960,7 @@ async function sweepUnbuiltReports(now = Date.now()) {
   });
   for (const item of done) {
     const next = unbuiltReportAction(item, now);
-    if (!next) continue;
+    if (!next || scheduleTime.notForAutomation(item)) continue; // built at its time, with any reply, or started by a person
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (next.action === "rebuild" && project && !(await heldByRelease(item, project))) {
@@ -1907,8 +2025,20 @@ async function sweepSilentBuildSessions(now = Date.now()) {
     ] } },
   });
   for (const item of started) {
+    if (item.startHold) continue; // its Routine does not start: one ticket at a time (planStartHolds)
+    if (scheduleTime.awaitsReadyForDev(item)) continue; // auto-build off, and due since: a person starts it
     const next = silentBuildSession(item, now, BUILD_SESSION_RETRIES);
     if (!next) continue;
+    // Given a time while an earlier build ran, and that build has died: closed, not started again, so
+    // that its schedule does the rest. (The board's own check and blog runs keep their own retries.)
+    if (scheduleTime.notForAutomation(item) && !scheduleTime.builtInRun(item)) {
+      if (next.action === "ceiling") continue; // still reporting
+      try {
+        await patchItem(item.id, { "lastFire.status": "failed", "lastFire.error": "The build session stopped reporting.", updatedAt: new Date().toISOString() });
+        console.log(`[silent-build] ${item.id}: ${next.kind} — left to its schedule`);
+      } catch (err) { console.error(`[silent-build] ${item.id}: ${err.message}`); }
+      continue;
+    }
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (next.action === "ceiling") {
@@ -1981,7 +2111,8 @@ async function sweepRoutineStarts(now = Date.now()) {
     from: [{ collectionId }], ...(fields ? { select: selectFields(fields) } : {}),
     where: { fieldFilter: { field: { fieldPath }, op: "GREATER_THAN", value: { timestampValue: new Date(now - routineStarts.LOOK_BACK_MS).toISOString() } } },
   });
-  const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt"]);
+  const cards = await firedSince("backlogItems", "lastFire.at", ["status", "patchReady", "blocked", "usageLimit", "lastFire", "buildAttemptId", "buildSession", "preflight", "projectId", "ownerEmail", "scheduledBuildAt",
+    "startHold", "buildAfterTrain", "revertRequested", "rebuildRequestedAt", "title", "desc", "model", "scheduledRun"]);
   const projects = await firedSince("projects", "deployRoutine.firedAt", ["name", "deployRoutine", "deploySilence", "deployNotifyRequestedByEmail"]);
   const events = [
     ...cards.filter((i) => !i.scheduledBuildAt).map((i) => routineStarts.buildStartEvent(i, now)),
@@ -2008,7 +2139,13 @@ async function sweepRoutineStarts(now = Date.now()) {
     }
   }
   records = routineStarts.describe(records, { caps, projectNames, now });
-  if (routineStarts.sameRecords(records, before)) return records;
+  // The list under Needs attention is kept even when the held tickets cannot be read.
+  const holds = await planStartHolds(records, cards, now).catch((err) => { console.error(`[start-hold] not decided this run: ${err.message}`); return null; });
+  if (!routineStarts.sameRecords(records, before)) await putRoutineStarts(records, before);
+  if (holds) await applyStartHolds(holds, now);
+  return records;
+}
+async function putRoutineStarts(records, before) {
   const put = await fetch(`${FIRESTORE_BASE}/${ROUTINE_STARTS_DOC}?updateMask.fieldPaths=routines`, {
     method: "PATCH", headers: await firestoreHeaders(),
     body: JSON.stringify({ fields: { routines: tv(routineStarts.store(records)) } }),
@@ -2016,7 +2153,65 @@ async function sweepRoutineStarts(now = Date.now()) {
   if (!put.ok) throw new Error(`PATCH ${ROUTINE_STARTS_DOC} failed: ${put.status} ${await put.text()}`);
   for (const [id, r] of Object.entries(records)) if (routineStarts.isOpen(r) && !routineStarts.isOpen(before[id])) console.log(`[routine-starts] ${id}: sessions are not starting (${r.tries} tries)`);
   for (const id of Object.keys(before)) if (routineStarts.isOpen(before[id]) && !routineStarts.isOpen(records[id])) console.log(`[routine-starts] ${id}: cleared`);
-  return records;
+}
+
+// ── Tickets held while their Routine does not start (jUQnp7cYd87YmNPZBYnM) ─
+// routineStarts.holdPlan decides. A held ticket (backlogItems.startHold) is left
+// alone by the sweeps that retry builds: one of them is tried every 10 minutes,
+// and the first session that starts releases the rest in build order. The try is
+// put on the record (probeAt) before it is asked for, so a run that stops half way
+// waits its 10 minutes rather than trying twice.
+async function planStartHolds(records, cards, now) {
+  const held = await runQuery({
+    from: [{ collectionId: "backlogItems" }],
+    where: { fieldFilter: { field: { fieldPath: "startHold.since" }, op: "GREATER_THAN", value: { timestampValue: "2000-01-01T00:00:00Z" } } },
+  });
+  const requested = (id) => [...pendingBuildRequests.values()].some((e) => e.ids.has(id));
+  const plan = routineStarts.holdPlan({ records, cards, held, now, asked: (c) => requested(c.id) || alreadyAskedAgain(c) });
+  plan.fire = [];
+  for (const probe of plan.probes) {
+    for (const t of probe.tries) {
+      const project = await getProject(t.card.projectId).catch(() => null);
+      if (!project || await waitsForTrain(t.card, project)) continue;
+      records[probe.id].probeAt = now;
+      plan.fire.push({ ...t, project });
+      break;
+    }
+  }
+  return plan;
+}
+async function applyStartHolds(plan, now) {
+  const stamp = new Date(now).toISOString();
+  const each = async (list, act) => {
+    for (const x of list) {
+      const id = (x.card || x).id;
+      try { await act(x, id); } catch (err) { console.error(`[start-hold] ${id}: ${err.message}`); }
+    }
+  };
+  await each(plan.clear, (card, id) => patchItem(id, { startHold: null }));
+  await each(plan.hold, async ({ card, startHold }, id) => {
+    if (card.startHold) return patchItem(id, { startHold }); // only its cause changed
+    const item = await getItem(id);
+    if (!item) return;
+    const notes = await appendNote(item, "Build sessions do not start, so this ticket is held.\nNext: it starts by itself when they do. Nothing to answer.", { key: notStartingNoteKey(item) });
+    await patchItem(id, { startHold, startRetryAt: null, rebuildRequestedAt: null, rebuildStartRetries: 0, notes, updatedAt: stamp });
+    console.log(`[start-hold] ${id}: held, ${startHold.routine} does not start`);
+  });
+  await each(plan.release, async ({ card, fallback }, id) => {
+    const project = await getProject(card.projectId).catch(() => null);
+    if (!project) return;
+    const free = { startHold: null, startRetryAt: null, noStartRounds: 0, ...((card.startNotice || {}).kind === "no-model" ? { startNotice: null } : {}), modelFallback: fallback, updatedAt: stamp };
+    if (await waitsForTrain(card, project)) { await patchItem(id, { ...free, buildAfterTrain: true }); return; }
+    const notes = await appendNote(card, "Build sessions start again.\nNext: this ticket's build starts now.", { key: notStartingNoteKey(card) });
+    await patchItem(id, { ...free, notes });
+    queueBuildRequest(project, id);
+    console.log(`[start-hold] ${id}: released`);
+  });
+  await each(plan.fire, async ({ card, fallback, project }, id) => {
+    await patchItem(id, { modelFallback: fallback, updatedAt: stamp });
+    queueBuildRequest(project, id);
+    console.log(`[start-hold] ${id}: tried, to see whether sessions start again`);
+  });
 }
 
 // A Fable ticket whose build found no Fable reports "fable-unavailable"
@@ -2034,7 +2229,7 @@ async function sweepModelWaits(now = Date.now()) {
   });
   for (const item of errored) {
     const plan = buildPreflight.fableWaitPlan(item, now);
-    if (!plan || !plan.due) continue;
+    if (!plan || !plan.due || scheduleTime.notForAutomation(item)) continue; // tried again at its time, or by a person
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project || (project.trainLocked && !(await fixesRelease(item, project)))) continue;
@@ -2053,14 +2248,15 @@ async function sweepModelWaits(now = Date.now()) {
       { fieldFilter: { field: { fieldPath: "blocked.reason" }, op: "EQUAL", value: { stringValue: "model-unavailable" } } },
     ] } },
   });
-  for (const item of flagged) {
+  for (const item of flagged.filter((i) => !scheduleTime.waitsForPerson(i))) {
     try {
       const project = await getProject(item.projectId).catch(() => null);
       if (!project || (project.trainLocked && !(await fixesRelease(item, project)))) continue;
       const notes = await appendNote(item, "The \"model-unavailable\" flag was cleared: a model no longer holds a ticket. The advisor pre-flight picks the model for its next build, and falls back to the next best one if that does not start (video and animation work waits for Fable).");
+      const scheduled = scheduleTime.notForAutomation(item);
       await patchItem(item.id, { blocked: null, notes, updatedAt: new Date().toISOString() });
-      queueBuildRequest(project, item.id);
-      console.log(`[model-wait] ${item.id}: model-unavailable flag cleared — build requested`);
+      if (!scheduled) queueBuildRequest(project, item.id);
+      console.log(`[model-wait] ${item.id}: model-unavailable flag cleared — ${scheduled ? "left to its schedule" : "build requested"}`);
     } catch (err) {
       console.error(`[model-wait] ${item.id}: ${err.message}`);
     }
@@ -2081,6 +2277,19 @@ async function sweepModelWaits(now = Date.now()) {
 // or a run of a paused series (scheduleSeries/{id}), keeps its time and waits.
 // What became of the schedule is kept on the card (scheduledRun): the clock icon
 // and the Scheduled panel read it after scheduledBuildAt is cleared.
+// With "Auto-build when the time comes" off (autoBuild false, FpAd4zxDPrnhHclHrkre) a due
+// ticket is not started: its schedule is cleared, so it is back in the Backlog column, and a
+// person clicks Ready for Dev. The setting goes with the schedule it belonged to.
+// What an earlier click or fire may have left on such a ticket that another sweep would start it
+// from: taken off, so only a person's click starts it. Ready for Dev puts back a hold it still needs.
+function waitsForPersonPatch(item) {
+  return {
+    ...(item.blocked && item.blocked.reason === DEPENDENCY_REASON ? { blocked: null, blockedClearedAt: new Date().toISOString() } : {}),
+    ...(item.queuedAfter ? { queuedAfter: null } : {}), ...(item.buildAfterTrain ? { buildAfterTrain: false } : {}),
+    ...(item.rebuildRequestedAt ? { rebuildRequestedAt: null } : {}), ...(item.usageLimit ? { usageLimit: null } : {}), ...(item.startHold ? { startHold: null } : {}),
+    ...(item.lastFire && item.lastFire.status === "retrying" ? { "lastFire.status": "failed" } : {}),
+  };
+}
 async function sweepScheduledBuilds(now = Date.now()) {
   const scheduled = await runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -2110,16 +2319,18 @@ async function sweepScheduledBuilds(now = Date.now()) {
       const notes = await appendNote(item, plan.reason);
       // A weekly check run keeps the time it was really due: its 24 hours count from it.
       const due = weekly.isWeekly(item) || weeklyBlog.isBlog(item) ? { "weeklyCheck.dueAt": new Date(item.scheduledBuildAt) } : {};
-      const run = plan.action === "fire" ? "started" : plan.missed ? "missed" : null;
+      const run = plan.action === "fire" ? "started" : plan.action === "ready" ? "ready" : plan.missed ? "missed" : null;
       const scheduledRun = run && !weekly.isWeekly(item) && !weeklyBlog.isBlog(item) ? { scheduledRun: { state: run, at: new Date(scheduleTime.toMs(item.scheduledBuildAt)), by: item.scheduledBuildBy || null, settledAt: new Date(now), reason: run === "missed" ? plan.reason : null } } : {};
       // rebuildRequestedAt in the same write: if this job stops before it asks for
       // the build, sweepRebuildRequests sees the request and asks again.
-      await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
+      await patchItem(item.id, { scheduledBuildAt: null, schedulePaused: false, autoBuild: null, ...due, ...(plan.action === "fire" ? { rebuildRequestedAt: new Date() } : {}), ...(plan.action === "ready" ? waitsForPersonPatch(item) : {}), ...scheduledRun, notes, updatedAt: new Date().toISOString() });
+      // A build another step of this same run asked for is not sent either.
+      if (plan.action === "ready") dropBuildRequest(item.projectId, item.id);
       if (plan.action === "fire" && project) {
         queueBuildRequest(project, item.id);
         console.log(`[schedule] ${item.id}: started on schedule`);
       } else {
-        console.log(`[schedule] ${item.id}: schedule cleared — ${plan.reason}`);
+        console.log(`[schedule] ${item.id}: ${plan.action === "ready" ? "due, waiting for Ready for Dev" : `schedule cleared — ${plan.reason}`}`);
       }
     } catch (err) {
       console.error(`[schedule] ${item.id}: ${err.message}`);
@@ -2127,8 +2338,8 @@ async function sweepScheduledBuilds(now = Date.now()) {
   }
 }
 
-// ── The weekly search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ───────
-// One ticket a week that runs a check and closes itself; the rules are in
+// ── The search and AI visibility check (mtJeb2vTSrLvt3oFeniY) ──────────────
+// One ticket a week, or a night (JxluuzDsK8nwNt897Cnh), that runs a check and closes itself; the rules are in
 // functions/weekly-visibility.js. Every run of this job: settle what ended
 // (finished, failed, stalled, dropped or archived), then make sure the next run is
 // planned: a time on the series record, and a ticket from 24 hours before its start
@@ -2172,23 +2383,28 @@ async function settleWeeklyRun(card, outcome, now, lastClosedAt = 0) {
   // A run that broke or stalled may have saved rows first, so those are counted too.
   if (action === "finish" || weekly.hasStarted(card)) {
     const { questions, checks } = await loadVisibility();
-    result = weekly.runResult({ card, questions, checks, lastClosedAt });
+    // Why an engine asked by the server did not answer (functions/visibility.js → ask_visibility_engine).
+    const asks = {}, runDate = weekly.runDateOf(card);
+    if (runDate) for (const s of weekly.AI_ENGINES) asks[s] = await getDocOrNull(`visibilityEngineAsks/${runDate}_${s}`);
+    result = weekly.runResult({ card, questions, checks, lastClosedAt, asks });
     const final = weekly.finalOutcome(outcome, result);
     action = final.action;
     const after = [
       ...(final.endedEarly ? [`Google was checked in full, so this run counts, although ${final.endedEarly.replace(/\.$/, "")}.`] : []),
       ...(await more(questions, checks, result.checkedAny ? result.runDate : null)),
     ];
-    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra, after);
+    text = weekly.resultComment(result, questions, checks, action === "missed" ? reason : null, !!card.weeklyCheck.extra, after, !!card.weeklyCheck.daily);
     if (result.checkedAny) await saveGapAlerts(questions, checks, now);
     if (action === "finish" && !result.checkedAny) reason = `${result.engineAny ? "Google could not be checked" : "nothing could be checked"}. ${result.missed.length ? result.missed[0].reason : "There are no active questions."}`;
   }
-  if (text == null) text = [weekly.missedText(reason, !!card.weeklyCheck.extra), ...(await more([], [], null))].join("\n");
+  if (text == null) text = [weekly.missedText(reason, !!card.weeklyCheck.extra, !!card.weeklyCheck.daily), ...(await more([], [], null))].join("\n");
   const completed = action === "finish" && result.checkedAny;
+  // Each surface with no rows, on the first run it happens in. A missed run's own reason already says it for Google.
+  const needsLook = result ? result.needsLook.filter((x) => completed || !weekly.SURFACES.includes(x.surface)) : [];
   const ended = {
     state: completed ? "completed" : "missed", settledAt: stamp,
     missedReason: completed ? null : reason,
-    ...(result ? { runDate: result.runDate, result: { surfaces: result.surfaces, missedCount: result.missed.length, notShownCount: result.notShown.length } } : {}),
+    ...(result ? { runDate: result.runDate, needsLook, result: { surfaces: result.surfaces, engines: result.engines.filter((e) => e.checked).map(({ surface, checked, of }) => ({ surface, checked, of })), missedCount: result.missed.length, notShownCount: result.notShown.length } } : {}),
   };
   const notes = await appendNote(card, text);
   await patchItem(card.id, {
@@ -2211,6 +2427,8 @@ async function sweepWeeklyVisibility(now = Date.now()) {
     series = await getDocOrNull(seriesPath);
     if (!series) throw new Error("the series record could not be read back");
   }
+  const words = weekly.seriesText(series);
+  if (words.name) { await patchDocFields(seriesPath, words); Object.assign(series, words); }
   const settings = weekly.settingsFrom(series);
   const cards = await runQuery({
     from: [{ collectionId: "backlogItems" }],
@@ -2242,9 +2460,10 @@ async function sweepWeeklyVisibility(now = Date.now()) {
     h.card.scheduledBuildAt = h.at;
   }
   for (const m of plan.move) {
-    const notes = await appendNote(m.card, `${m.resumed ? "The weekly check was resumed after this run's time had passed" : "The weekly check's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
-    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at) }), title: weekly.titleFor(m.at, !!m.card.weeklyCheck.catchUp), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
-    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at } });
+    const notes = await appendNote(m.card, `${m.resumed ? "The visibility check was resumed after this run's time had passed" : "The visibility check's time was changed"}: this run now starts ${scheduleTime.formatSydney(m.at)}.`);
+    const cadence = weekly.cadenceOf(m.at, settings);
+    await patchItem(m.card.id, { ...weeklyPatch({ at: new Date(m.at), ...cadence }), title: weekly.titleFor(m.at, !!m.card.weeklyCheck.catchUp), scheduledBuildAt: new Date(m.at), notes, updatedAt: new Date(now).toISOString() });
+    Object.assign(m.card, { scheduledBuildAt: m.at, weeklyCheck: { ...m.card.weeklyCheck, at: m.at, ...cadence } });
   }
   // Run now: before the next-run step, so it never stands in for the scheduled run.
   const asked = weekly.runNowPlan(cards, series, now);
@@ -2278,6 +2497,16 @@ async function sweepScheduledTasks(now = Date.now()) {
     try { await sweepScheduledTask(series, now); } catch (err) { console.error(`[scheduled-task] ${series.id}: ${err.message}`); }
   }
 }
+// The weekly flow review (ZLGjnoYj8TVAQkIzn6Qz) is a task like those, made once here so it is
+// in the Scheduled panel from the release that ships it. A record that exists, a removed one
+// too, is left as it is.
+async function sweepFlowReviewSeries(now = Date.now()) {
+  const path = `scheduleSeries/${flowReview.SERIES_ID}`;
+  if (await getDocOrNull(path) || !(await getDocOrNull(`projects/${flowReview.PROJECT_ID}`))) return false;
+  const made = await createItem(flowReview.SERIES_ID, flowReview.series(now), "scheduleSeries");
+  if (made) console.log(`[flow-review] ${flowReview.NAME}: added to the schedule`);
+  return made;
+}
 async function sweepScheduledTask(series, now) {
   const seriesPath = `scheduleSeries/${series.id}`;
   const stamp = new Date(now);
@@ -2294,14 +2523,21 @@ async function sweepScheduledTask(series, now) {
     await patchItem(t.id, { scheduledBuildAt: null, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
     Object.assign(t, { scheduledBuildAt: null, status: "archived" });
   }
+  // The task's auto-build setting changed: its upcoming ticket follows, unless a person set the ticket's own.
+  if (plan.autoBuild != null) {
+    const t = plan.upcoming;
+    const set = { autoBuild: plan.autoBuild, autoBuildFromTask: plan.autoBuild };
+    await patchItem(t.id, { ...set, updatedAt: stamp.toISOString() });
+    Object.assign(t, set);
+  }
   if (plan.skip) {
     const t = plan.skip;
     const at = new Date(scheduleTime.toMs(t.scheduledBuildAt));
-    const notes = await appendNote(t, scheduledTasks.SKIP_REASON);
-    const scheduledRun = { state: "missed", at, by: t.scheduledBuildBy || null, settledAt: stamp, reason: scheduledTasks.SKIP_REASON };
+    const notes = await appendNote(t, plan.skipReason);
+    const scheduledRun = { state: "missed", at, by: t.scheduledBuildBy || null, settledAt: stamp, reason: plan.skipReason };
     await patchItem(t.id, { scheduledBuildAt: null, scheduledRun, status: "archived", archivedAt: stamp, notes, updatedAt: stamp.toISOString() });
     Object.assign(t, { scheduledBuildAt: null, scheduledRun, status: "archived" });
-    console.log(`[scheduled-task] ${series.id}: ${t.id} skipped, the run before it is still being built`);
+    console.log(`[scheduled-task] ${series.id}: ${t.id} skipped: ${plan.skipReason}`);
   }
   if (plan.move) {
     const t = plan.upcoming;
@@ -2349,7 +2585,8 @@ async function sweepScheduledTask(series, now) {
 }
 
 // ── "Answer Engine fixes: week of <date>" (VKGPBGfTuJgegLosCpiE) ───────────
-// After a weekly check closes with results: one build ticket in PH Website, due the same morning.
+// Once a week, on its own day and time: one build ticket in PH Website, from every check since the last one
+// (JxluuzDsK8nwNt897Cnh: the check may run every day, the fixes never do).
 // The rules and the brief are in functions/answer-engine-fixes.js. The series record names the last
 // check it took up (lastCheckItemId), so a pass that stops half way is finished by the next one and
 // a check is never taken up twice; the ticket's id is its check's date and the write is create-only.
@@ -2362,42 +2599,46 @@ async function sweepAnswerEngineFixes(checkCards, now) {
     series = await getDocOrNull(seriesPath);
     if (!series) throw new Error("the series record could not be read back");
   }
+  const save = async (fields) => { await patchDocFields(seriesPath, fields); Object.assign(series, fields); };
+  const words = answerFixes.recordText(series);
+  if (words.name) await save(words);
   const tickets = await runQuery({
     from: [{ collectionId: "backlogItems" }],
     where: { fieldFilter: { field: { fieldPath: "scheduleSeriesId" }, op: "EQUAL", value: { stringValue: answerFixes.SERIES_ID } } },
   });
-  const plan = answerFixes.sweepPlan(tickets, series, now);
+  const plan = answerFixes.sweepPlan(tickets, series, now, checkCards);
+  const { weekday, time } = plan.settings, planKey = `${weekday} ${time}`;
   if (plan.cancel) {
     const notes = await appendNote(plan.upcoming, "Answer Engine fixes was switched off, so this ticket was archived before it started.");
     await patchItem(plan.upcoming.id, { scheduledBuildAt: null, status: "archived", archivedAt: new Date(now), notes, updatedAt: new Date(now).toISOString() });
     Object.assign(plan.upcoming, { scheduledBuildAt: null, status: "archived" });
   } else if (plan.move) {
-    const notes = await appendNote(plan.upcoming, `${plan.resumed ? "Answer Engine fixes was resumed after this ticket's time had passed" : "The time of Answer Engine fixes was changed"}: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.`);
+    const notes = await appendNote(plan.upcoming, plan.runNow ? `Run now was clicked: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.` : `${plan.resumed ? "Answer Engine fixes was resumed after this ticket's time had passed" : "The time of Answer Engine fixes was changed"}: this ticket now starts ${scheduleTime.formatSydney(plan.move)}.`);
     await patchItem(plan.upcoming.id, { scheduledBuildAt: new Date(plan.move), notes, updatedAt: new Date(now).toISOString() });
-    await patchDocFields(seriesPath, { plannedAt: new Date(plan.move) });
+    await save({ plannedAt: new Date(plan.move), plannedFor: planKey });
     plan.upcoming.scheduledBuildAt = plan.move;
   }
-  // The latest check closed with results since this began, not taken up yet.
-  const closed = checkCards.filter((c) => c.weeklyCheck.state === "completed" && timeMs(c.weeklyCheck.settledAt) >= (timeMs(series.createdAt) || 0) - 1)
-    .sort((a, b) => timeMs(b.weeklyCheck.settledAt) - timeMs(a.weeklyCheck.settledAt))[0];
-  if (closed && closed.id !== series.lastCheckItemId) {
-    const why = !plan.settings.enabled ? "switched off" : plan.settings.paused ? "paused" : plan.upcoming && !plan.cancel ? `${plan.upcoming.id} is already upcoming` : now - timeMs(closed.weeklyCheck.settledAt) > scheduleTime.SCHEDULE_STALE_MS ? "the check closed over 24 hours ago" : "";
-    let made = null;
-    if (!why) {
-      const { questions, checks } = await loadVisibility();
-      const { work, entryDocs } = await loadFixesContext();
-      const next = answerFixes.ticketFor({ runDate: closed.weeklyCheck.runDate, time: plan.settings.time, questions, checks, entries: entryDocs.map((d) => siteQuestionsCore.normaliseEntry(d.id, d)), work, now });
-      if (next) {
-        // The planned time first: if this stops here, the ticket is made by the next pass.
-        await patchDocFields(seriesPath, { plannedAt: next.fields.scheduledBuildAt });
-        if (await createItem(next.id, next.fields)) made = next;
-      }
-      if (made) tickets.push({ id: made.id, ...made.fields });
-      console.log(`[answer-engine-fixes] ${closed.id}: ${made ? `created ${made.id}, starts ${scheduleTime.formatSydney(made.at)}` : next ? `${next.id} already exists` : "no question needs a fix"}`);
-    } else console.log(`[answer-engine-fixes] ${closed.id}: no ticket, ${why}`);
-    await patchDocFields(seriesPath, { lastCheckItemId: closed.id });
+  if (plan.make) {
+    const { check, at, extra } = plan.make, runDate = check.weeklyCheck.runDate;
+    const { questions, checks } = await loadVisibility();
+    const { work, entryDocs } = await loadFixesContext();
+    const next = answerFixes.ticketFor({ runDate, since: answerFixes.lastRunDateOf(tickets, series), time, at, questions, checks, entries: entryDocs.map((d) => siteQuestionsCore.normaliseEntry(d.id, d)), work, now });
+    const made = next && await createItem(next.id, next.fields) ? next : null;
+    if (made) tickets.push({ id: made.id, ...made.fields });
+    console.log(`[answer-engine-fixes] ${check.id}: ${made ? `created ${made.id}, starts ${scheduleTime.formatSydney(made.at)}` : next ? `${next.id} already exists` : "no question needs a fix"}`);
+    // Taken up. A scheduled one also uses up its week: the later of the day it was planned for and today's.
+    const day = scheduleTime.sydneyDay(Math.max(now, at));
+    await save({ lastCheckItemId: check.id, lastRunDate: runDate, ...(extra ? {} : { lastPlanDay: day, plannedAt: new Date(at), plannedFor: planKey }) });
   }
-  await syncSeries(seriesPath, series, answerFixes.seriesState(tickets, series, now), now);
+  if (plan.runNow) {
+    if (!plan.make && !plan.upcoming) console.log("[answer-engine-fixes] run now: no check with results since the last ticket, nothing created");
+    await save({ runNowHandledAt: new Date(plan.runNow) });
+  }
+  // The next start, on the record until its ticket is made. The start of a ticket still waiting stays there: it is how a change of time finds it.
+  const after = answerFixes.sweepPlan(tickets, series, now, checkCards);
+  if (after.plan && (timeMs(series.plannedAt) !== after.plan.at || series.plannedFor !== after.plan.key)) await save({ plannedAt: new Date(after.plan.at), plannedFor: after.plan.key });
+  if (Boolean(series.waitsForCheck) !== after.waits) await save({ waitsForCheck: after.waits });
+  await syncSeries(seriesPath, series, answerFixes.seriesState(tickets, series, now, after), now);
 }
 // The four fixes made before tickets had the field, once; a ticket that already has targets keeps them.
 async function setFirstFixTargets() {
@@ -2442,7 +2683,7 @@ async function saveGapAlerts(questions, checks, now) {
 // Writes the automation's half of the record only when it changed, or to say a
 // person's change has been taken up (syncedAt; it never touches updatedAt).
 async function syncSeries(seriesPath, series, state, now) {
-  const plain = (s) => JSON.stringify([s.nextItemId || null, timeMs(s.nextRunAt) || 0, (s.runs || []).map((r) => [r.itemId, r.title, r.state, timeMs(r.at) || 0, r.reason || "", r.summary || ""])]);
+  const plain = (s) => JSON.stringify([s.nextItemId || null, timeMs(s.nextRunAt) || 0, (s.runs || []).map((r) => [r.itemId, r.title, r.state, timeMs(r.at) || 0, r.reason || "", r.summary || "", r.look || ""])]);
   if (plain(state) === plain(series) && timeMs(series.syncedAt) >= timeMs(series.updatedAt)) return;
   // The moment of the change this pass read, not this pass's clock: a change made since still shows as pending.
   await patchDocFields(seriesPath, { ...state, syncedAt: new Date(Math.max(timeMs(series.updatedAt) || 0, timeMs(series.syncedAt) || 0)) });
@@ -2661,6 +2902,64 @@ function dependencyMigration(item, titleById) {
     blocked: { reason: DEPENDENCY_REASON, note: dependencyNote(ids.map((id) => titleById[id] || "another ticket")), setBy: "dependency-migration", setAt: new Date().toISOString() },
   };
 }
+// ── A place behind another project's ticket (2WFBsUXFivYcDuOvTRXA) ─────────
+// Three writers share backlogItems.queuedAfter for a ticket the ownership check
+// queued behind another project's (crossProject): the Ready for Dev click, a
+// dependency release (sweepDependencyWaits, releaseDependents) and
+// sweepBuildQueue. The rule all of them keep: the mark goes only when the ticket
+// ahead has left Backlog and no earlier open ticket heads for the same paths, or
+// when a build that was asked for and is waiting on nothing else is let go.
+//
+// What the next-in-line lookup reads: once per sweep, and only when a mark moves.
+function queueLookup(backlog = null) {
+  let loaded = null;
+  return () => loaded || (loaded = (async () => ({
+    backlog: backlog || await runQuery({ from: [{ collectionId: "backlogItems" }], where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } } }),
+    projects: await allProjectsForOverlap(),
+    files: ownership.fileIndex(((await getDocOrNull("systemStatus/ownership").catch(() => null)) || {}).files || []),
+  }))());
+}
+// The ticket ahead (`goneId`) has left Backlog: the next earlier open ticket for
+// the same paths, as intake would find it, or null.
+// `carry`: the ticket ahead is still in Backlog (stuck, or the three hours are up),
+// so the wait is counted from when it began, not from now.
+async function nextQueuePlace(w, goneId, lookup, { carry = false, requested = !!w.queuedAfter.requested, skipStuck = true, nowMs = Date.now() } = {}) {
+  const { backlog, projects, files } = await lookup();
+  return ownership.placeInLine(w, backlog, { projects, files, gone: [goneId], requested, at: carry && requested ? w.queuedAfter.at : null, skipStuck, nowMs });
+}
+// A dependency wait has ended on ticket `w`. Does it still have a place behind
+// another project's ticket?
+//   → null: it had none, release it as before
+//   → { queuedAfter: mark }: still queued, so no build is requested; the three
+//     hours a queued ticket waits at most start now
+//   → { queuedAfter: null }: the ticket ahead has gone and nothing else is ahead
+async function placeAfterDependency(w, lookup) {
+  const q = w.queuedAfter;
+  if (!q || !q.itemId || !q.crossProject) return null;
+  const pred = await getItem(q.itemId).catch(() => undefined); // unread: treated as still open
+  const at = new Date();
+  if (pred === undefined || !buildOrder.leftBacklog(pred)) return { queuedAfter: { ...q, requested: true, at } };
+  const next = await nextQueuePlace(w, q.itemId, lookup, { requested: true });
+  return { queuedAfter: next ? { ...next, requested: true, at } : null };
+}
+// Not "Released: " or "Queue: ": the flow page reads those as a build starting.
+const stillQueuedNote = (mark) => `No longer waiting for its dependency. Queued: builds after "${mark.title || "another ticket"}"${mark.projectName ? ` (${mark.projectName})` : ""}.\nNext: it builds by itself when that ticket has landed.`;
+
+// A ticket with a scheduled time is not started by what it waited for: the hold goes (left on, it
+// would keep the build from starting at that time) and its schedule does the rest. Its
+// dependsOnItemIds and its place in the queue stay. With auto-build off nothing is said: the one
+// comment comes at its time. False when it has no scheduled time and
+// does not wait for a person's Ready for Dev (a click that was held is no longer waiting for one). A question is never taken off
+// here: only a wait for another ticket (dependencyIdsOf).
+async function releaseToSchedule(w) {
+  if (!scheduleTime.notForAutomation(w)) return false;
+  const stamp = new Date().toISOString();
+  const notes = !scheduleTime.waitsForPerson(w) ? await appendNote(w, "No longer waiting for another ticket.\nNext: it starts at its scheduled time.", { key: "schedule-wait" }) : null;
+  await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, ...(notes ? { notes } : {}), updatedAt: stamp });
+  console.log(`[dependency] ${w.id}: released, left to its schedule`);
+  return true;
+}
+
 // Every run: release a waiter whose dependencies have all left Backlog (or
 // will never land: deleted, archived), say so when one waits behind a ticket
 // that is itself blocked on a person ("Waiting for X, which is blocked: …"),
@@ -2689,6 +2988,7 @@ async function sweepDependencyWaits() {
     return b && b.blocked && b.blocked.reason === DEPENDENCY_REASON && Array.isArray(b.dependsOnItemIds) ? b.dependsOnItemIds : [];
   };
   const titleOf = (id) => ((docCache[id] || backlogById.get(id) || {}).title) || "another ticket";
+  const lookup = queueLookup(backlog);
   const cycled = new Set();
   for (const w of backlog) {
     const ids = dependencyIdsOf(w);
@@ -2698,6 +2998,8 @@ async function sweepDependencyWaits() {
       for (const id of ids) depsById[id] = await look(id);
       const statusById = Object.fromEntries(Object.entries(depsById).map(([id, d]) => [id, d ? d.status : null]));
       const stamp = new Date().toISOString();
+      // With auto-build off, a flag that is not a hold for another ticket is a person's: never read as a wait.
+      if (w.blocked.reason !== DEPENDENCY_REASON && scheduleTime.waitsForPerson(w)) continue;
       if (w.blocked.reason !== DEPENDENCY_REASON && !dependenciesLanded(ids, statusById)) {
         const m = dependencyMigration(w, Object.fromEntries(ids.map((id) => [id, titleOf(id)])));
         await patchItem(w.id, { ...m, updatedAt: stamp });
@@ -2731,10 +3033,19 @@ async function sweepDependencyWaits() {
       }
       // release
       const project = await getProject(w.projectId).catch(() => null);
-      if (!project) continue;
+      if (!project || await releaseToSchedule(w)) continue;
+      // Also queued behind another project's ticket: the block goes, the place
+      // stays, and sweepBuildQueue starts the build when that ticket settles.
+      const place = await placeAfterDependency(w, lookup);
+      if (place && place.queuedAfter) {
+        const notes = await appendNote(w, stillQueuedNote(place.queuedAfter), { key: "build-queue" });
+        await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, queuedAfter: place.queuedAfter, notes, updatedAt: stamp });
+        console.log(`[dependency] ${w.id}: released by sweep, still queued behind ${place.queuedAfter.itemId}`);
+        continue;
+      }
       const held = await heldByRelease(w, project);
       const notes = await appendNote(w, plan.note || `Released: everything this ticket was waiting for has landed (${ids.map(titleOf).join("; ")}), so it is no longer blocked.`);
-      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(held ? { buildAfterTrain: true } : {}) });
+      await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, notes, updatedAt: stamp, ...(place ? { queuedAfter: null } : {}), ...(held ? { buildAfterTrain: true } : w.buildAfterTrain ? { buildAfterTrain: false } : {}) });
       if (!held) queueBuildRequest(project, w.id);
       console.log(`[dependency] ${w.id}: released by sweep`);
     } catch (err) {
@@ -2817,6 +3128,7 @@ async function releaseDependents(landed) {
     if (!projects.has(id)) projects.set(id, await getProject(id).catch(() => null));
     return projects.get(id);
   };
+  const lookup = queueLookup();
   for (const [projectId, { ids, project }] of landed) {
     projects.set(projectId, project);
     for (const landedId of ids) {
@@ -2848,13 +3160,23 @@ async function releaseDependents(landed) {
         if (!wProject) continue;
         const wasBlocked = !!(w.blocked && w.blocked.reason);
         if (!wasBlocked) continue; // never held (it fired after its dependency landed): nothing to release
+        if (await releaseToSchedule(w)) continue;
+        // Also queued behind another project's ticket: as in sweepDependencyWaits.
+        const place = await placeAfterDependency(w, lookup);
+        if (place && place.queuedAfter) {
+          const stamp = new Date().toISOString();
+          const queuedNotes = await appendNote(w, stillQueuedNote(place.queuedAfter), { key: "build-queue" });
+          await patchItem(w.id, { blocked: null, blockedClearedAt: stamp, queuedAfter: place.queuedAfter, notes: queuedNotes, updatedAt: stamp });
+          console.log(`[parallel] ${w.id}: released (waited on ${deps.join(", ")}), still queued behind ${place.queuedAfter.itemId}`);
+          continue;
+        }
         const locked = await heldByRelease(w, wProject);
         const notes = await appendNote(w,
           `Released: ${titles.join("; ")} ${deps.length === 1 ? "has" : "have"} reached Ready for Testing, so this ticket is no longer blocked. ` +
           (locked
             ? `This project's train is closing (an approval locked it), so the build starts by itself as soon as that train has merged.`
             : `A build was requested for it automatically; this card will say when it starts.`));
-        await patchItem(w.id, { blocked: null, blockedClearedAt: new Date().toISOString(), notes, updatedAt: new Date().toISOString(), ...(locked ? { buildAfterTrain: true } : {}) });
+        await patchItem(w.id, { blocked: null, blockedClearedAt: new Date().toISOString(), notes, updatedAt: new Date().toISOString(), ...(place ? { queuedAfter: null } : {}), ...(locked ? { buildAfterTrain: true } : w.buildAfterTrain ? { buildAfterTrain: false } : {}) });
         if (!locked) queueBuildRequest(wProject, w.id);
         console.log(`[parallel] ${w.id}: released (waited on ${deps.join(", ")})${locked ? " — train locked, not rebuilt" : ""}`);
       }
@@ -2877,6 +3199,7 @@ async function sweepBuildQueue(nowMs = Date.now()) {
     where: { fieldFilter: { field: { fieldPath: "status" }, op: "EQUAL", value: { stringValue: "backlog" } } },
   });
   const byId = new Map(backlog.map((b) => [b.id, b]));
+  const lookup = queueLookup(backlog);
   for (const w of backlog.filter((x) => x.queuedAfter && x.queuedAfter.itemId)) {
     try {
       const predId = w.queuedAfter.itemId;
@@ -2887,8 +3210,32 @@ async function sweepBuildQueue(nowMs = Date.now()) {
       const plan = buildOrder.queueReleasePlan(w, pred, nowMs, { releaseFix });
       if (!plan.release) continue;
       const stamp = new Date().toISOString();
-      if (w.blocked && w.blocked.reason) {
-        // Held for something else meanwhile: just drop the queue marker.
+      const cross = !!w.queuedAfter.crossProject;
+      const gone = buildOrder.leftBacklog(pred);
+      const held = !!(w.blocked && w.blocked.reason);
+      const scheduled = scheduleTime.notForAutomation(w);
+      // Held on a dependency as well: its place stays while the ticket ahead is
+      // still in Backlog, however slow or stuck. Nothing waits on the queue yet;
+      // the three hours start when the dependency lands.
+      const heldOnDependency = cross && held && w.blocked.reason === DEPENDENCY_REASON;
+      if (heldOnDependency && !gone) continue;
+      // Three in a line: whenever the ticket ahead no longer holds it (it left
+      // Backlog, or is stuck there), the place moves to the next earlier open
+      // ticket for the same paths that does, if there is one. A same-area mark gets
+      // the same walk: the click may have written it over a place behind another
+      // project's ticket that was stuck then and is moving now. Not a fix for the
+      // closing release, which waits for nothing else.
+      const next = cross ? await nextQueuePlace(w, predId, lookup, { carry: !gone, nowMs, skipStuck: !heldOnDependency })
+        : releaseFix ? null : await nextQueuePlace(w, predId, lookup, { carry: !gone, nowMs, requested: true });
+      if (next) {
+        const notes = held || scheduled || !next.requested ? null : await appendNote(w, `Still queued: ${gone ? plan.why : `"${(pred && pred.title) || "the ticket ahead"}" is not moving`}, and "${next.title}"${next.projectName ? ` (${next.projectName})` : ""} is ahead for the same files.\nNext: it builds by itself when that ticket has landed.`, { key: "build-queue" });
+        await patchItem(w.id, { queuedAfter: next, updatedAt: stamp, ...(notes ? { notes } : {}) });
+        console.log(`[build-queue] ${w.id}: now behind ${next.itemId} (${plan.why})`);
+        continue;
+      }
+      if (held || scheduled || (cross && !w.queuedAfter.requested)) {
+        // Held for something else meanwhile, given a time of its own (its schedule
+        // starts it), or marked at intake and never sent to build: just drop the queue marker.
         await patchItem(w.id, { queuedAfter: null, updatedAt: stamp });
         continue;
       }
@@ -3974,7 +4321,7 @@ const CONSOLE_TEST_WORKFLOW = TRAIN_TEST_WORKFLOWS[0].workflow;
 // starts nothing either: it held each DSP deploy ~16 minutes for the console
 // and Staff Kanban suites on 23 Oct 2026, testing nothing they read.
 function trainTestsFor(paths) {
-  const changed = (paths || []).filter((p) => typeof p === "string" && !isGeneratedOutput(p) && p !== VERSION_JS);
+  const changed = (paths || []).filter((p) => typeof p === "string" && !isGeneratedOutput(p) && p !== VERSION_JS && !ownership.GENERATED_FILES.includes(p));
   // A board-docs.json (any project's) is checked by the console tests: its
   // validator lives in test:train-lock, and a bad manifest must not reach main.
   const manifestChanged = changed.some((p) => p.split("/").pop() === "board-docs.json");
@@ -4025,25 +4372,27 @@ function worstTrainTestState(states) {
   return TRAIN_TEST_WORST_FIRST.find((s) => list.includes(s));
 }
 
-// One workflow's state from its runs on the card's own commit (newest first),
+// One workflow's state from its runs on the card's own commit (decidingRun),
 // or null when there is no real run yet (none, or all held as action_required).
 function trainTestRunState(runs) {
-  const r = newestRealRun(runs);
+  const r = decidingRun(runs);
   if (!r) return null;
   const status = String(r.status || "").toLowerCase();
   const attempt = Number(r.attempt || r.run_attempt || 1);
-  if (status === "queued" || status === "in_progress") return { state: "running", runUrl: r.url || "", attempt };
+  if (["queued", "in_progress", "pending"].includes(status)) return { state: "running", runUrl: r.url || "", attempt };
   const concl = String(r.conclusion || "").toLowerCase();
   if (concl === "success") return { state: "passed", runUrl: r.url || "", attempt };
-  if (["failure", "timed_out", "startup_failure"].includes(concl)) return { state: "failed", runUrl: r.url || "", attempt };
+  if (["failure", "timed_out", "startup_failure"].includes(concl)) return { state: "failed", runUrl: r.url || "", attempt, ...(r.cancelledAttempt ? { cancelledAttempt: r.cancelledAttempt } : {}) };
   return { state: "not-run", runUrl: r.url || "", attempt };
 }
 
 // `attempt` is the run attempt the state describes: a "failed" at attempt 1
-// may still be re-run by the automation (handOffWaitingOn).
-function trainTestEntry(t, state, runUrl, sinceIso, attempt) {
+// may still be re-run by the automation (handOffWaitingOn), and so may one
+// whose re-run was cancelled (`cancelledAttempt`).
+function trainTestEntry(t, state, runUrl, sinceIso, attempt, cancelledAttempt) {
   const e = { workflow: t.workflow, label: t.label, state, runUrl: runUrl || "", since: sinceIso };
   if (attempt) e.attempt = attempt;
+  if (cancelledAttempt) e.cancelledAttempt = cancelledAttempt;
   return e;
 }
 
@@ -4077,17 +4426,22 @@ function nextCardTrainTest(card, runsByWorkflow, nowMs, backfillPaths) {
   const recSince = rec && rec.since ? rec.since : nowIso;
   const sinceMs = Date.parse(recSince);
   const workflows = trainTestWorkflowsFor(card, backfillPaths).map((t) => {
-    const found = trainTestRunState((runsByWorkflow || {})[t.workflow]);
-    const state = found ? found.state : (Number.isFinite(sinceMs) && nowMs - sinceMs >= TRAIN_TEST_START_GRACE_MS ? "not-run" : "starting");
+    let found = trainTestRunState((runsByWorkflow || {})[t.workflow]);
+    // Just started again (retestUnrunWorkflows): GitHub may not list the new run yet.
+    const restart = retestRecord(card, t.workflow);
+    const restarting = !!restart.atMs && nowMs - restart.atMs < TRAIN_TEST_START_GRACE_MS && (!found || found.state === "not-run");
+    if (restarting) found = null;
+    const state = restarting ? "starting" : found ? found.state : (Number.isFinite(sinceMs) && nowMs - sinceMs >= TRAIN_TEST_START_GRACE_MS ? "not-run" : "starting");
     const prev = old.get(t.workflow);
     const runUrl = found ? found.runUrl : "";
     const attempt = found ? found.attempt : 0;
+    const cancelledAttempt = (found && found.cancelledAttempt) || 0;
     const same = prev && prev.state === state && (prev.runUrl || "") === runUrl && (prev.attempt || 0) === attempt;
-    return trainTestEntry(t, state, runUrl, same && prev.since ? prev.since : nowIso, attempt);
+    return trainTestEntry(t, state, runUrl, same && prev.since ? prev.since : nowIso, attempt, cancelledAttempt);
   });
   const state = worstTrainTestState(workflows.map((w) => w.state));
   if (rec && rec.state === state && rec.workflows.length === workflows.length
-    && workflows.every((w) => { const p = old.get(w.workflow); return p && p.state === w.state && (p.runUrl || "") === w.runUrl && (p.attempt || 0) === (w.attempt || 0); })) return undefined;
+    && workflows.every((w) => { const p = old.get(w.workflow); return p && p.state === w.state && (p.runUrl || "") === w.runUrl && (p.attempt || 0) === (w.attempt || 0) && (p.cancelledAttempt || 0) === (w.cancelledAttempt || 0); })) return undefined;
   return { sha: card.deployCommit, state, workflows, since: recSince, updatedAt: nowIso };
 }
 
@@ -4102,9 +4456,74 @@ function memoByKey(fetcher) {
 }
 
 // Runs of one workflow on one commit, newest first. Throws on a gh failure.
-function fetchWorkflowRunsOnSha(workflow, sha) {
-  return JSON.parse(run("gh", ["api", `repos/${REPO}/actions/workflows/${workflow}/runs?head_sha=${sha}&per_page=10`,
-    "-q", "[.workflow_runs[] | {id, attempt: .run_attempt, headSha: .head_sha, status, conclusion, url: .html_url}]"]) || "[]");
+const RUN_FIELDS_JQ = "{id, attempt: .run_attempt, headSha: .head_sha, status, conclusion, url: .html_url, startedAt: .run_started_at}";
+function fetchWorkflowRunsOnSha(workflow, sha, gh = (args) => run("gh", args)) {
+  const runs = JSON.parse(gh(["api", `repos/${REPO}/actions/workflows/${workflow}/runs?head_sha=${sha}&per_page=10`,
+    "-q", `[.workflow_runs[] | ${RUN_FIELDS_JQ}]`]) || "[]");
+  return withEarlierAttempts(runs, (id, n) => JSON.parse(gh(["api", `repos/${REPO}/actions/runs/${id}/attempts/${n}`, "-q", RUN_FIELDS_JQ]) || "null"));
+}
+
+// GitHub lists only a run's latest attempt, so a re-run that is going or was
+// cancelled hides the result of the attempt before it. For each such run on
+// attempt 2 or later, the newest earlier attempt that reached a result is read:
+//   cancelled: that attempt stands in for the run; `cancelledAttempt` is the
+//              attempt that was cancelled (trainRunVerdict counts it);
+//   going:     the run stays going, and when that attempt failed,
+//              `failedAttemptAt` says when it started (decidingRun reads it).
+// A re-run that started before the newest pass on the commit is not read: it
+// cannot change the answer. One that can't be read beside a pass counts as
+// going until the next sweep reads it: a pass is never trusted over a result
+// nobody could see. Pure but for `fetchAttempt`.
+function withEarlierAttempts(runs, fetchAttempt) {
+  const list = runs || [];
+  const startOf = (r) => Date.parse((r && r.startedAt) || "");
+  const passes = list.filter((r) => runOutcome(r) === "passed").map(startOf);
+  return list.map((r) => {
+    const latest = Number((r && r.attempt) || 1);
+    const outcome = runOutcome(r);
+    if (latest < 2 || !(outcome === "running" || (outcome === "none" && isRealRun(r)))) return r;
+    if (passes.some((p) => p >= startOf(r))) return r;
+    for (let n = latest - 1; n >= 1; n--) {
+      let a = null;
+      try { a = fetchAttempt(r.id, n); } catch (err) {
+        if (/HTTP 404/.test(String((err && err.message) || "") + String((err && err.stderr) || ""))) continue; // no such attempt any more: it hides nothing
+        return passes.length ? { ...r, status: "in_progress", conclusion: null, failedAttemptAt: r.startedAt || "" } : r;
+      }
+      const was = a ? runOutcome(a) : "none";
+      if (was !== "passed" && was !== "failed") continue;
+      if (outcome === "none") return { ...r, ...a, id: r.id, headSha: r.headSha, attempt: n, cancelledAttempt: latest };
+      return was === "failed" ? { ...r, failedAttemptAt: a.startedAt || "" } : r;
+    }
+    return r;
+  });
+}
+
+// The run that speaks for a train's head, for the readers that list runs by
+// branch (trainTestsRed, the deploy gate, the Staff Kanban loop). A restarted
+// run is on a train-retest/<sha> branch, so the runs on the commit itself are
+// always read too, even when the branch's own run passed: a later run there
+// may have failed, and these readers must agree with the card. A pass on the
+// branch while those (on the head, or on the commit that speaks for it) can't
+// be read counts as still going until the next sweep reads them. Throws only if the branch list can't be read.
+function readHeadRun(workflow, branch, head, gh = (args) => run("gh", args)) {
+  const listed = JSON.parse(gh(["run", "list", "--repo", REPO, "--workflow", workflow, "--branch", branch,
+    "--limit", "10", "--json", "databaseId,attempt,headSha,status,conclusion,url,startedAt"]) || "[]").map((r) => ({ ...r, id: r.databaseId }));
+  let best = gateRunFor(listed, head);
+  const unread = new Set();
+  for (const sha of new Set([head, best && best.headSha].filter(Boolean))) {
+    try {
+      const onSha = fetchWorkflowRunsOnSha(workflow, sha, gh);
+      if (!Array.isArray(onSha) || !onSha.length) continue;
+      const ids = new Set(onSha.map((r) => String(r.id)));
+      best = gateRunFor([...onSha, ...listed.filter((r) => !ids.has(String(r.id)))], head);
+      if (sha === head && best && best.headSha === head) break;
+    } catch (err) {
+      unread.add(sha);
+      console.log(`[train-tests] couldn't read ${workflow} on ${String(sha).slice(0, 7)} (${scrubSecrets(err.message)})`);
+    }
+  }
+  if (best && (unread.has(best.headSha) || unread.has(head)) && runOutcome(best) === "passed") return { ...best, status: "in_progress", conclusion: null };
+  return best;
 }
 function fetchCommitFiles(sha) {
   return JSON.parse(run("gh", ["api", `repos/${REPO}/commits/${sha}`, "-q", "[.files[].filename]"]) || "[]");
@@ -4146,7 +4565,7 @@ async function evidenceRunsFor(workflow, card, commits, runsFor, opts = {}) {
   if (!onlyStaleEvidence(commits, card.deployCommit)) return [];
   const rejudged = rejudgeShaOf(card, commits);
   if (rejudged && rejudged !== "none") {
-    const real = newestRealRun(await runsFor(workflow, rejudged));
+    const real = decidingRun(await runsFor(workflow, rejudged));
     if (real) return [real];
   }
   if (!opts.borrow) return [];
@@ -4154,8 +4573,8 @@ async function evidenceRunsFor(workflow, card, commits, runsFor, opts = {}) {
   // reverted change. Never the culprit's evidence — a failure up there is not
   // this ticket's.
   for (const sha of borrowableShas(commits, card.deployCommit)) {
-    const real = newestRealRun(await runsFor(workflow, sha));
-    if (real) return [real];
+    const real = decidingRun(await runsFor(workflow, sha));
+    if (real && runOutcome(real) !== "none") return [real];
   }
   return [];
 }
@@ -4172,10 +4591,32 @@ async function laterPassFor(workflow, card, commits, runsFor) {
   if (at < 0) return null;
   for (let i = list.length - 1; i > at; i--) {
     if (staleAt(list, i)) continue;
-    const real = newestRealRun(await runsFor(workflow, list[i].sha));
-    if (real) return trainRunVerdict(real) === "passed" ? real : null;
+    const real = decidingRun(await runsFor(workflow, list[i].sha));
+    if (real && runOutcome(real) !== "none") return trainRunVerdict(real) === "passed" ? real : null;
   }
   return null;
+}
+
+// Does a card that read "passed" have to be read again? See recordCardTrainTests.
+// Yes when its own evidence is now a failure (or that failure's re-run), on
+// whichever commit that evidence is, unless a run further up the train than the
+// failure passed: the culprit scan's "fixed further up the train"
+// (pickRedCulprit), so the chip and the scan agree. A pass on a commit that a
+// revert made stale fixes nothing any more, and an old red is not brought back
+// by a ticket that has only just landed.
+async function passReopened(card, commits, runsFor) {
+  const at = (sha) => commits.findIndex((c) => c && c.sha === sha);
+  for (const t of trainTestWorkflowsFor(card)) {
+    const real = decidingRun(await evidenceRunsFor(t.workflow, card, commits, runsFor));
+    if (!real || !(runOutcome(real) === "failed" || (isLiveRun(real) && typeof real.failedAttemptAt === "string"))) continue;
+    const from = at(real.headSha) >= 0 ? at(real.headSha) : at(card.deployCommit); // a re-test commit is off the train: place it at its card
+    let fixed = false;
+    for (let i = commits.length - 1; i > from && !fixed; i--) {
+      fixed = !staleAt(commits, i) && runOutcome(decidingRun(await runsFor(t.workflow, commits[i].sha))) === "passed";
+    }
+    if (!fixed) return true;
+  }
+  return false;
 }
 
 // Once per sweep, just before ejectRedCulprits: keep every train card's
@@ -4196,19 +4637,26 @@ async function recordCardTrainTests(runsFor = memoByKey(fetchWorkflowRunsOnSha),
       }
       const commits = card.deployBranch ? commitsByBranch.get(card.deployBranch) : null;
       const rec = card.trainTest && card.trainTest.sha === card.deployCommit ? card.trainTest : null;
-      if (rec && (rec.state === "passed" || rec.state === "not-applicable")) continue; // settled
+      if (rec && rec.state === "not-applicable") continue; // settled
+      // Settled too, unless a later run failed: a pass is reopened only by a
+      // failure newer than it (or that failure's re-run) on the card's own
+      // evidence, never by a run going, cancelled, stale or missing. The reads
+      // are shared with ejectRedCulprits (same sweep, same memo).
+      if (rec && rec.state === "passed" && !(commits && await passReopened(card, commits, runsFor))) continue;
       const files = rec ? null : await filesFor(card.deployCommit);
       const runsByWorkflow = {};
       for (const t of trainTestWorkflowsFor(card, files)) {
         runsByWorkflow[t.workflow] = commits ? await evidenceRunsFor(t.workflow, card, commits, runsFor, { borrow: true }) : await runsFor(t.workflow, card.deployCommit);
-        if (commits && ["failed", "rerun"].includes(trainRunVerdict(newestRealRun(runsByWorkflow[t.workflow])))) {
+        if (commits && ["failed", "rerun"].includes(trainRunVerdict(decidingRun(runsByWorkflow[t.workflow])))) {
           const fixed = await laterPassFor(t.workflow, card, commits, runsFor);
           if (fixed) runsByWorkflow[t.workflow] = [fixed];
         }
       }
       const next = nextCardTrainTest(card, runsByWorkflow, Date.now(), files);
       if (next) await patchItem(card.id, { trainTest: next });
-      await retestUnrunWorkflows(card, next || rec, gh);
+      const fresh = evidenceCandidates(commits, card.deployCommit).filter((c) => !c.stale).map((c) => c.sha);
+      const testSha = !fresh.length || fresh.includes(card.deployCommit) ? card.deployCommit : fresh[fresh.length - 1];
+      await retestUnrunWorkflows(card, next || rec, gh, { runsFor, testSha });
     } catch (err) {
       console.log(`[card-tests] ${card.id}: couldn't record its test state (${scrubSecrets(err.message)})`);
     }
@@ -4291,47 +4739,99 @@ async function sweepAutoApprovals(filesFor = memoByKey(fetchCommitFiles)) {
 // itself) or never started read "not-run" for good: nothing re-ran it, the
 // culprit scan stopped at it, and a person had to approve it "with tests
 // acknowledged" (s8kRVURn, 23 Oct 2026: 2h51m). Each workflow is started
-// again once on the card's own commit, through a throwaway
-// train-retest/<sha> branch like the check on main; the branch is deleted
-// once that run has a result. Pure part: which workflows to start / clean up.
+// again on the card's own commit, through a throwaway train-retest/<sha>
+// branch like the check on main; the branch is deleted once there is a result.
+// A restart can be cancelled too (s05W1NfP, 29 Dec 2026), so it is tried up to
+// RETEST_MAX times, never while another run is going on that commit, and then
+// the card says once what to do. One key per workflow on trainTestReruns,
+// replaced in place so the 20-key limit never drops the count:
+//   <workflow>@<sha>:retest:<n>:<ms>  started again n times, last at ms
+//   <workflow>@<sha>:retested         it reached a result
+//   <workflow>@<sha>:retest-spent     gave up, and the card says so
+//   <workflow>@<sha>:retest-spent:done  a result came after that (a person's
+//                                     re-run): branch deleted, never told twice
+// A bare `:retest` (before 30 Dec 2026) is one restart.
+const RETEST_MAX = 3;
 const retestRef = (sha) => `train-retest/${String(sha).slice(0, 12)}`;
-function retestPlan(card, trainTest) {
-  const keys = (card && card.trainTestReruns) || [];
-  const sha = card && card.deployCommit;
-  const out = { start: [], cleanup: [] };
-  if (!sha || !trainTest || trainTest.sha !== sha || !Array.isArray(trainTest.workflows)) return out;
-  for (const w of trainTest.workflows) {
-    const started = keys.includes(`${w.workflow}@${sha}:retest`);
-    if (w.state === "not-run" && !started && !keys.includes(`${w.workflow}@${sha}:retested`)) out.start.push(w);
-    else if (started && (w.state === "passed" || w.state === "failed")) out.cleanup.push(w);
+const isRetestKey = (k, workflow, sha) => k.startsWith(`${workflow}@${sha}:retest`);
+function retestRecord(card, workflow) {
+  const out = { count: 0, atMs: 0, done: false, spent: false };
+  for (const k of (card && card.trainTestReruns) || []) {
+    if (!isRetestKey(k, workflow, card.deployCommit)) continue;
+    const [kind, n, ms] = k.slice(`${workflow}@${card.deployCommit}:`.length).split(":");
+    if (kind === "retested") out.done = true;
+    else if (kind === "retest-spent") { out.spent = true; out.done = n === "done"; }
+    else { out.count = Number(n) || 1; out.atMs = Number(ms) || 0; }
   }
   return out;
 }
-async function retestUnrunWorkflows(card, trainTest, gh = (args) => run("gh", args)) {
-  const plan = retestPlan(card, trainTest);
-  if (!plan.start.length && !plan.cleanup.length) return;
+// Pure: which workflows to start, clean up after, or give up on.
+function retestPlan(card, trainTest, nowMs = Date.now()) {
+  const sha = card && card.deployCommit;
+  const out = { start: [], cleanup: [], giveUp: [] };
+  if (!sha || !trainTest || trainTest.sha !== sha || !Array.isArray(trainTest.workflows)) return out;
+  for (const w of trainTest.workflows) {
+    const rec = retestRecord(card, w.workflow);
+    if (w.state === "not-run" && !rec.spent) {
+      if (rec.atMs && nowMs - rec.atMs < TRAIN_TEST_START_GRACE_MS) continue; // just started again
+      (rec.done || rec.count >= RETEST_MAX ? out.giveUp : out.start).push(w);
+    } else if ((rec.count || (rec.spent && !rec.done)) && (w.state === "passed" || w.state === "failed")) out.cleanup.push(w);
+  }
+  return out;
+}
+const retestSpentNote = (label) =>
+  `Tests never finished: ${label} kept being cancelled.\nNext: open "Tests not run" on this card and choose Re-run all jobs on GitHub.`;
+
+// `testSha`: the commit to test, where a revert after the card's own commit has
+// made that one stale (a run on it could not speak for the card).
+async function retestUnrunWorkflows(card, trainTest, gh = (args) => run("gh", args), { runsFor = null, nowMs = Date.now(), testSha = card.deployCommit } = {}) {
+  const plan = retestPlan(card, trainTest, nowMs);
+  if (!plan.start.length && !plan.cleanup.length && !plan.giveUp.length) return;
   const sha = card.deployCommit;
   let keys = card.trainTestReruns || [];
   let notes = null;
-  for (const w of plan.start) {
-    if (!dispatchOnSha(w.workflow, sha, gh, retestRef(sha))) continue;
-    keys = withKey(keys, `${w.workflow}@${sha}:retest`);
-    notes = await appendNote(card, `The ${w.label || w.workflow} never reached a result on this ticket's commit ${sha.slice(0, 7)} (cancelled or never started), so it was started again. Nothing to do.`);
-    console.log(`[card-tests] ${card.id}: ${w.workflow} never ran to a result on ${sha.slice(0, 7)} — started it again`);
+  const restarted = new Set();
+  const setKey = (w, kind) => { keys = withKey(keys.filter((k) => !isRetestKey(k, w.workflow, sha)), `${w.workflow}@${sha}:${kind}`); };
+  for (const w of [...plan.start, ...plan.giveUp]) {
+    // Never beside a run already going on this commit: the two would share its
+    // concurrency group, and one would cancel the other.
+    if (runsFor && (await runsFor(w.workflow, testSha)).some(isLiveRun)) continue;
+    if (plan.giveUp.includes(w)) {
+      setKey(w, "retest-spent");
+      notes = await appendNote(card, retestSpentNote(w.label || w.workflow));
+      console.log(`[card-tests] ${card.id}: ${w.workflow} never ran to a result on ${sha.slice(0, 7)} after ${RETEST_MAX} restarts — the card says what to do`);
+      continue;
+    }
+    const n = retestRecord(card, w.workflow).count + 1;
+    const started = dispatchOnSha(w.workflow, testSha, gh, retestRef(testSha));
+    // A start GitHub refused counts too, or a refusal would repeat for ever.
+    setKey(w, `retest:${n}:${nowMs}`);
+    restarted.add(w.workflow);
+    if (started && n === 1) notes = await appendNote(card, `The ${w.label || w.workflow} never reached a result on this ticket's commit ${sha.slice(0, 7)} (cancelled or never started), so it was started again. Nothing to do.`);
+    console.log(`[card-tests] ${card.id}: ${w.workflow} never ran to a result on ${sha.slice(0, 7)} — ${started ? "started it again" : "couldn't start it again"} (${n} of ${RETEST_MAX})`);
   }
-  for (const w of plan.cleanup) {
-    keys = withKey(keys.filter((k) => k !== `${w.workflow}@${sha}:retest`), `${w.workflow}@${sha}:retested`);
+  for (const w of plan.cleanup) setKey(w, retestRecord(card, w.workflow).spent ? "retest-spent:done" : "retested");
+  if (plan.cleanup.length && !keys.some((k) => k.includes(`@${sha}:retest`) && !/:(retested|retest-spent:done)$/.test(k))) {
+    for (const x of new Set([sha, testSha])) {
+      try { gh(["api", "-X", "DELETE", `repos/${REPO}/git/refs/heads/${retestRef(x)}`]); } catch { /* already gone */ }
+    }
   }
-  if (plan.cleanup.length && !keys.some((k) => k.endsWith(`@${sha}:retest`))) {
-    try { gh(["api", "-X", "DELETE", `repos/${REPO}/git/refs/heads/${retestRef(sha)}`]); } catch { /* already gone */ }
-  }
+  const before = card.trainTestReruns || [];
+  if (!notes && !restarted.size && keys.length === before.length && keys.every((k, i) => k === before[i])) return;
   card.trainTestReruns = keys;
-  await patchItem(card.id, { trainTestReruns: keys, ...(notes ? { notes, updatedAt: new Date().toISOString() } : {}) });
+  const fields = { trainTestReruns: keys, ...(notes ? { notes } : {}), ...(notes || restarted.size ? { updatedAt: new Date(nowMs).toISOString() } : {}) };
+  if (restarted.size) {
+    // The card reads "starting" at once, not "not run" until the next sweep.
+    const nowIso = new Date(nowMs).toISOString();
+    const workflows = trainTest.workflows.map((w) => (restarted.has(w.workflow) ? trainTestEntry(w, "starting", "", nowIso) : w));
+    fields.trainTest = { ...trainTest, workflows, state: worstTrainTestState(workflows.map((w) => w.state)), updatedAt: nowIso };
+  }
+  await patchItem(card.id, fields);
 }
 
 // Which of a train's Ready for Testing cards to tell about a failed run.
 // Pure, for test/train-tests.test.js.
-//   testRun: newest run on the branch, { headSha, status, conclusion, url } or null
+//   testRun: the run that speaks for the head (readHeadRun), { headSha, status, conclusion, url } or null
 //   head:    the commit that run has to have tested to still count — the
 //            branch's head, or (see testedHeadOf) the last commit before a
 //            prototype rebuild that changed only generated output
@@ -4360,7 +4860,7 @@ function testedHeadOf(runSha, head, changedSince) {
 }
 
 // What projects/{id}.trainTestsRed should become after reading one test
-// workflow's newest run. Pure, for test/train-tests.test.js. The field is a
+// workflow's deciding run (readHeadRun). Pure, for test/train-tests.test.js. The field is a
 // map keyed by workflow (a project can be red on two at once), each entry
 // { sha, url, at }. Returns the new map, or undefined for "no change": a
 // failed run on the tested commit sets the entry, a passed one clears it,
@@ -4399,6 +4899,52 @@ function nextTrainTestsRed(current, workflow, testRun, tested, nowIso) {
 function newestRealRun(runs) {
   return (runs || []).find((r) => r && String(r.conclusion || "").toLowerCase() !== "action_required"
     && !["waiting", "requested", "pending"].includes(String(r.status || "").toLowerCase())) || null;
+}
+const isRealRun = (r) => !!newestRealRun([r]);
+// Going, or queued behind another run of its concurrency group ("pending").
+const isLiveRun = (r) => !!r && (String(r.status || "").toLowerCase() === "pending" || (isRealRun(r) && String(r.status || "").toLowerCase() !== "completed"));
+// passed, failed, running, or none (cancelled, skipped: it tested nothing).
+function runOutcome(r) {
+  if (isLiveRun(r)) return "running";
+  if (!r || !isRealRun(r)) return "none";
+  const concl = String(r.conclusion || "").toLowerCase();
+  if (concl === "success") return "passed";
+  return ["failure", "timed_out", "startup_failure"].includes(concl) ? "failed" : "none";
+}
+
+// ── The one run that speaks for a commit ───────────────────────────────────
+// Everything that judges a train reads a workflow's runs through this, so the
+// card, trainTestsRed, the deploy gate and the culprit scan always agree. The
+// newest CREATED run used to speak, whatever it was: on 29 Dec 2026 a run that
+// passed on its second attempt was hidden by a later, cancelled one, and a
+// tested ticket read "Tests not run" (s05W1NfPTGO04C51kJq9). Now, among the
+// runs on the newest listed commit:
+//   1. the newest result decides if it is a pass, unless a failure newer than
+//      it is being re-run (withEarlierAttempts: `failedAttemptAt`): then wait
+//      for that re-run. A run going for the first time never hides a pass.
+//      Newest is by when the attempt started (a re-run keeps its old place in
+//      GitHub's list), or the list's own order when a start time is missing;
+//   2. else a run still going: wait for it;
+//   3. else the failure: a cancelled run never hides it;
+//   4. else the newest run, which tested nothing.
+// A pass on another commit never counts. Pure, for test/card-test-status.test.js.
+function decidingRun(runs) {
+  const known = (runs || []).filter((r) => isRealRun(r) || isLiveRun(r));
+  if (!known.length) return null;
+  const same = known.filter((r) => r.headSha === known[0].headSha);
+  const startOf = (r) => Date.parse(r.startedAt || "");
+  if (same.every((r) => Number.isFinite(startOf(r)))) same.sort((a, b) => startOf(b) - startOf(a));
+  const result = same.find((r) => ["passed", "failed"].includes(runOutcome(r)));
+  if (result && runOutcome(result) === "passed") {
+    const passedAt = startOf(result);
+    const rerunOfNewerFailure = same.find((r) => {
+      if (!isLiveRun(r) || typeof r.failedAttemptAt !== "string") return false;
+      const failedAt = Date.parse(r.failedAttemptAt);
+      return Number.isFinite(failedAt) && Number.isFinite(passedAt) ? failedAt > passedAt : true; // no start time: wait
+    });
+    return rerunOfNewerFailure || result;
+  }
+  return same.find(isLiveRun) || result || same[0];
 }
 
 // ── Each ticket is judged on a run that did not contain a reverted ticket ───
@@ -4466,15 +5012,19 @@ function borrowableShas(commits, cardSha) {
   return out;
 }
 
-// The run that judges a card: the newest real run on the newest non-stale
-// candidate that has one, or null. `runsBySha`: { [sha]: runs, newest first }.
+// The run that judges a card: the deciding run on the newest non-stale
+// candidate that has one, or null. A candidate whose runs were all cancelled
+// speaks only when no other has a result: a restart runs on the card's own
+// commit. `runsBySha`: { [sha]: runs, newest first }.
 function cardEvidenceRun(commits, cardSha, runsBySha, opts = {}) {
   const candidates = evidenceCandidates(commits, cardSha, opts).filter((c) => !c.stale);
+  let untested = null;
   for (let i = candidates.length - 1; i >= 0; i--) {
-    const real = newestRealRun((runsBySha || {})[candidates[i].sha]);
-    if (real) return real;
+    const real = decidingRun((runsBySha || {})[candidates[i].sha]);
+    if (real && runOutcome(real) !== "none") return real;
+    untested = untested || real;
   }
-  return null;
+  return untested;
 }
 
 // ── A ticket left with no verdict by a revert is tested again on its own ────
@@ -4529,7 +5079,7 @@ function rejudgeShaOf(card, commits) {
 // carries the approved deploy through with nobody clicking again.
 //
 // Pure, for test/train-tests.test.js. `checks`: one entry per required
-// workflow, { workflow, label, run: newest run or null, speaksForHead }
+// workflow, { workflow, label, run: the deciding run or null, speaksForHead }
 // where speaksForHead says that run tested the head being shipped (itself,
 // or the commit before a prototype rebuild — testedHeadOf). Returns
 // { state: "green" | "pending" | "missing" | "red", workflows: [...] } —
@@ -4555,22 +5105,18 @@ function trainTestGate(checks) {
   return { state, workflows };
 }
 
-// Reads the gate for a train that checkoutTrain() has fetched. Never throws:
-// anything it can't read counts as "missing", and missing tests are started.
-// The run that speaks for the head in the deploy gate. A run still going on
-// the head commit does not hide one of the same workflow on the same commit
-// that already passed: the deploy dispatches its own run while the PR's run
-// tests the very same code (PR #474, 26 Oct 2026: held ~15 minutes on the
-// duplicate after the PR's run had passed). The newest completed run on the
-// head decides, so a later failure still wins. Pure, for test/self-heal.test.js.
+// The run that speaks for a train's head: the deciding run on the head commit
+// itself, else (a generated-only head) on the newest listed commit, which
+// testedHeadOf then judges. A run still going on the head does not hide one
+// that already passed there: the deploy dispatches its own run while the PR's
+// run tests the very same code (PR #474, 26 Oct 2026: held ~15 minutes on the
+// duplicate). Pure, for test/self-heal.test.js.
 function gateRunFor(runs, head) {
-  const real = (runs || []).filter((r) => newestRealRun([r]));
-  const newest = real[0] || null;
-  if (!newest || !head || newest.headSha !== head || String(newest.status).toLowerCase() === "completed") return newest;
-  const decided = real.find((r) => r.headSha === head && String(r.status).toLowerCase() === "completed");
-  return decided && String(decided.conclusion).toLowerCase() === "success" ? decided : newest;
+  return decidingRun((runs || []).filter((r) => r && r.headSha === head)) || decidingRun(runs);
 }
 
+// Reads the gate for a train that checkoutTrain() has fetched. Never throws:
+// anything it can't read counts as "missing", and missing tests are started.
 function readTrainTestGate(deployBranch) {
   let paths = [];
   try {
@@ -4585,8 +5131,7 @@ function readTrainTestGate(deployBranch) {
     let testRun = null;
     let speaksForHead = false;
     try {
-      testRun = gateRunFor(JSON.parse(run("gh", ["run", "list", "--repo", REPO, "--workflow", t.workflow, "--branch", deployBranch,
-        "--limit", "10", "--json", "headSha,status,conclusion,url"]) || "[]"), head);
+      testRun = readHeadRun(t.workflow, deployBranch, head);
       if (testRun && testRun.headSha === head) speaksForHead = true;
       else if (testRun && testRun.headSha) {
         let ancestor = false;
@@ -4630,7 +5175,7 @@ function readTrainTestGate(deployBranch) {
 // Pure, for test/train-tests.test.js.
 //   order: the train's commits, oldest first
 //   cards: the train's cards ({ id, status, deployCommit })
-//   runs:  { [sha]: newest real run on that commit ({ status, conclusion }) }
+//   runs:  { [sha]: the deciding run on that commit ({ status, conclusion }) }
 //   opts.deployParkedRed: the approved deploy is parked red (see above)
 //   opts.skip: Set of deployCommits with no verdict that can't hold the scan
 //              (the workflow doesn't run for them, or no re-test is possible)
@@ -4710,6 +5255,10 @@ function provenGreenMain(commits, cards, runs, culprit) {
 //   running: not finished   passed: success
 //   rerun:   red on attempt 1   failed: red on attempt 2 or later
 //   none:    cancelled, skipped, anything else (no verdict)
+// A failure whose re-run was cancelled (withEarlierAttempts) has not been
+// settled, whichever attempt failed: it is re-run again, up to RETEST_MAX
+// re-runs of that run in all, then it stands (rerunsSpent says when that is no
+// reason to send the ticket back).
 // Pure, for test/train-rerun.test.js.
 function trainRunVerdict(r) {
   if (!r) return "none";
@@ -4717,8 +5266,21 @@ function trainRunVerdict(r) {
   const concl = String(r.conclusion).toLowerCase();
   if (concl === "success") return "passed";
   if (!["failure", "timed_out", "startup_failure"].includes(concl)) return "none";
+  if (r.cancelledAttempt) return r.cancelledAttempt > RETEST_MAX ? "failed" : "rerun";
   return Number(r.attempt || r.run_attempt || 1) >= 2 ? "failed" : "rerun";
 }
+
+// The run's re-runs were cancelled and nothing proves the failure is the
+// ticket's: no finished re-run confirmed it, or it was kept on the train as an
+// unrelated test (keepAndTestAgain). It keeps the train red, but the ticket is
+// not sent back for it: the card says once what to do (rerunsSpentNote). Pure.
+function rerunsSpent(card, workflow, r) {
+  if (!card || !r || !r.cancelledAttempt) return false;
+  const kept = `${rerunKey(workflow, card.deployCommit, "triage")}:${r.id}:`;
+  return Number(r.attempt || 1) < 2 || (card.trainTestReruns || []).some((k) => k.startsWith(kept));
+}
+const rerunsSpentNote = (label) =>
+  `Tests failed (${label}); the re-run was cancelled.\nNext: open "Tests failed" on this card and re-run the jobs, or use Failed testing.`;
 
 // What to do about the run that judges a card: rerun, eject or wait.
 function culpritAction(r) {
@@ -4752,7 +5314,12 @@ const rerunRunKey = (workflow, sha, kind, runId) => `${rerunKey(workflow, sha, k
 
 // The automation has already re-run this run (new per-run key), or re-ran
 // some run on this commit before keys named the run (old key). Pure.
+// `rerunIdOf` is what that key names: the run, plus the attempt when its
+// re-run was cancelled and it is being re-run again.
+const rerunIdOf = (r) => (r.cancelledAttempt ? `${r.id}:${r.cancelledAttempt}` : r.id);
 const alreadyRerun = (card, workflow, sha, runId) => {
+  // `<runId>:<attempt>`: that attempt was cancelled, and only its own key counts.
+  if (String(runId).includes(":")) return ((card && card.trainTestReruns) || []).includes(rerunRunKey(workflow, sha, "rerun", runId));
   const keys = (card && card.trainTestReruns) || [];
   return keys.includes(rerunRunKey(workflow, sha, "rerun", runId)) || keys.includes(rerunKey(workflow, sha, "rerun"));
 };
@@ -4761,9 +5328,9 @@ const alreadyRerun = (card, workflow, sha, runId) => {
 // a note names what failed, not only a run URL.
 const failedCase = (summary) => (summary ? ` (${summary})` : "");
 
-const rerunNote = (label, sha, url, summary = "") =>
+const rerunNote = (label, sha, url, summary = "", cancelledAttempt = 0) =>
   `The ${label} failed on this ticket's own commit ${sha.slice(0, 7)}${failedCase(summary)} (${url || "no link"}). ` +
-  `Re-running it once to rule out a flaky test before anything is sent back. Nothing to do yet.`;
+  (cancelledAttempt ? `The re-run was cancelled, so it is started again. Nothing to do yet.` : `Re-running it once to rule out a flaky test before anything is sent back. Nothing to do yet.`);
 
 // The card that owns a run's head commit: its deployCommit, its newest
 // deployCommits entry, or (as recordCardTrainTests judges it) a later
@@ -4783,7 +5350,7 @@ function flakyPassKey(card, workflow, r) {
   if (trainRunVerdict(r) !== "passed" || Number(r.attempt || 1) < 2 || !r.headSha) return null;
   const keys = card.trainTestReruns || [];
   const perRun = rerunRunKey(workflow, r.headSha, "rerun", r.id);
-  if (keys.includes(perRun)) {
+  if (keys.some((k) => k === perRun || k.startsWith(`${perRun}:`))) { // `:<n>`: its re-run was cancelled and started again
     const flaky = rerunRunKey(workflow, r.headSha, "flaky", r.id);
     return keys.includes(flaky) ? null : flaky;
   }
@@ -4804,6 +5371,7 @@ const toldAbout = (card, workflow, sha) => (card.testsFailedShas || []).includes
 //   ownerId: the `Backlog item:` trailer of the commit, for when no card on
 //            the train holds it (null for a merge of main or a revert)
 //   afterRerun: the run was re-run and failed again
+//   spent:   its re-runs were cancelled and it is not sent back (rerunsSpent)
 //   summary: the failing case, from the run's log (failureSummaryOf)
 //   branch, spell: name the red spell (trainRedSpell.since); with them each
 //            bystander's note is keyed, so it gets one note per spell
@@ -4813,7 +5381,7 @@ const toldAbout = (card, workflow, sha) => (card.testsFailedShas || []).includes
 // itself, and its note says so (Flow 6/9: on 14 Nov 2026 the owner was told
 // "If this ticket's change caused it, use Failed testing" while the train sat
 // held).
-function trainFailureNotes({ workflow, label, sha, url, cards, ownerId = null, afterRerun = false, summary = "", branch = null, spell = null, runId = null }) {
+function trainFailureNotes({ workflow, label, sha, url, cards, ownerId = null, afterRerun = false, summary = "", branch = null, spell = null, runId = null, spent = false }) {
   const owns = (c) => c.deployCommit === sha || (c.deployCommits || []).includes(sha);
   const owner = (cards || []).find(owns) || (ownerId ? (cards || []).find((c) => c.id === ownerId) : null);
   if (!owner && ownerId) return [];
@@ -4827,7 +5395,7 @@ function trainFailureNotes({ workflow, label, sha, url, cards, ownerId = null, a
     let key = spellKey;
     if (owner && c.id === owner.id) {
       key = noteKeys.trainTest(c.deployCommit || sha, workflow, runId);
-      text = `The ${label} FAILED on this ticket's own commit ${s7}${again}${what}: ${url}. Deploy to Main is withheld until it is green. ` +
+      text = spent ? rerunsSpentNote(label) : `The ${label} FAILED on this ticket's own commit ${s7}${again}${what}: ${url}. Deploy to Main is withheld until it is green. ` +
         `The automation checks that the failure is this ticket's (the tickets before it, and main without it) and then sends it back by itself, with the failing test as the rebuild's brief. Nothing to do.`;
     } else if (owner) {
       text = `The train is red: ${label} failed at ${s7}, ${owner.title || "a ticket"} (${owner.id})'s commit, not this ticket's change${what}. Deploy to Main is withheld until it is green. Nothing to do on this ticket; this note is updated when the train is green again.`;
@@ -4871,7 +5439,7 @@ const baseKeyPrefix = (workflow, sha) => `${workflow}@${sha}:base:`;
 // What to do about a culprit whose own run failed for good, from the run on
 // the main commit it contained. Pure, for test/train-base-check.test.js.
 //   baseSha: that main commit ("" when GitHub couldn't say)
-//   baseRun: the newest real run of the workflow on baseSha, or null
+//   baseRun: the deciding run of the workflow on baseSha, or null
 //   keys:    the culprit's trainTestReruns (a dispatch is `<wf>@<sha>:base:<ms>`)
 // Returns { act } — eject, hold (main is red too), wait, dispatch (start the
 // run on main) or rerun-base (main red on attempt 1: re-run it once) — and
@@ -4906,8 +5474,8 @@ function baseCheckAction({ workflow, baseSha, baseRun, keys, nowMs }) {
 // Pure, for test/train-base-check.test.js.
 //   red:      the gate's red workflows ([{ workflow }])
 //   onBase:   { [workflow]: trainRunVerdict on the main commit the train contains }
-//   onMain:   { [workflow]: { verdict, onTrain } } for the newest real run on
-//             main; onTrain says the train already contains that commit
+//   onMain:   { [workflow]: { verdict, onTrain } } for the newest run with a
+//             verdict on main (decidedMainRun); onTrain says the train already contains that commit
 //   mainHead: main's tip now      resyncedTo: the main tip last taken for this
 // Returns { mainRed, resync } — resync is the main tip to take, or null.
 function heldDeployMainPlan({ red, onBase, onMain, mainHead, resyncedTo }) {
@@ -5211,7 +5779,7 @@ async function mainIsAlsoRed(t, culprit, r, branch, runsFor, gh, ghLog) {
   const keys = culprit.trainTestReruns || [];
   const evidenceSha = r.headSha || culprit.deployCommit;
   const baseSha = mainBaseOf(evidenceSha, gh);
-  const baseRun = baseSha ? newestRealRun(await runsFor(t.workflow, baseSha)) : null;
+  const baseRun = baseSha ? decidingRun(await runsFor(t.workflow, baseSha)) : null;
   const step = baseCheckAction({ workflow: t.workflow, baseSha, baseRun, keys, nowMs: Date.now() });
   const save = async (fields) => { await patchItem(culprit.id, { ...fields, updatedAt: new Date().toISOString() }); };
   if (step.act === "eject") {
@@ -5249,7 +5817,7 @@ async function mainIsAlsoRed(t, culprit, r, branch, runsFor, gh, ghLog) {
   const head = mainHeadSha(gh);
   const resyncKey = `${t.workflow}@${head}:resync`;
   if (head && head !== baseSha && !(culprit.trainTestReruns || []).includes(resyncKey)
-    && trainRunVerdict(newestRealRun(await runsFor(t.workflow, head))) === "passed") {
+    && trainRunVerdict(decidingRun(await runsFor(t.workflow, head))) === "passed") {
     culprit.trainTestReruns = withKey(culprit.trainTestReruns, resyncKey);
     let text;
     try {
@@ -5288,7 +5856,7 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
       for (const t of TRAIN_TEST_WORKFLOWS) {
         const runs = {};
         for (const c of trainCards) {
-          const real = newestRealRun(await evidenceRunsFor(t.workflow, c, commits, runsFor));
+          const real = decidingRun(await evidenceRunsFor(t.workflow, c, commits, runsFor));
           if (real) runs[c.deployCommit] = real;
         }
         const projectId = (trainCards.find((c) => c.projectId) || {}).projectId || null;
@@ -5341,24 +5909,37 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
         const culprit = scan.culprit;
         if (!culprit) continue;
         const r = runs[culprit.deployCommit];
-        // Kept on the train for an unrelated test, and that run is starting again.
-        if ((culprit.trainTestReruns || []).includes(`${rerunKey(t.workflow, culprit.deployCommit, "triage")}:${r.id}:${Number(r.attempt || 1)}`)) continue;
+        // Kept on the train for an unrelated test, and that run is starting
+        // again. Not when that re-run was cancelled: nothing is starting then.
+        if (!r.cancelledAttempt && (culprit.trainTestReruns || []).includes(`${rerunKey(t.workflow, culprit.deployCommit, "triage")}:${r.id}:${Number(r.attempt || 1)}`)) continue;
         const action = culpritAction(r);
         const reSha = r.headSha || culprit.deployCommit;
-        const reKey = rerunRunKey(t.workflow, reSha, "rerun", r.id);
+        const reKey = rerunRunKey(t.workflow, reSha, "rerun", rerunIdOf(r));
+        const spentKey = rerunRunKey(t.workflow, reSha, "rerun-spent", r.id);
         let rerunCouldNotStart = false;
         if (action === "rerun") {
-          if (alreadyRerun(culprit, t.workflow, reSha, r.id)) break; // already re-run; GitHub still shows attempt 1 — wait
+          if (alreadyRerun(culprit, t.workflow, reSha, rerunIdOf(r))) break; // already re-run; GitHub still shows attempt 1 — wait
           if (rerunTrainRun(r.id, gh)) {
-            const notes = await appendNote(culprit, rerunNote(t.label, culprit.deployCommit, r.url, failureSummaryOf(r.id, ghLog)), { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r && r.id) });
+            const notes = await appendNote(culprit, rerunNote(t.label, culprit.deployCommit, r.url, failureSummaryOf(r.id, ghLog), r.cancelledAttempt), { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r && r.id) });
             culprit.notes = notes;
-            culprit.trainTestReruns = withKey(culprit.trainTestReruns, reKey);
+            culprit.trainTestReruns = withKey((culprit.trainTestReruns || []).filter((k) => k !== spentKey), reKey);
             await patchItem(culprit.id, { notes, trainTestReruns: culprit.trainTestReruns, updatedAt: new Date().toISOString() });
             console.log(`[train-rerun] ${branch}: ${t.workflow} red at ${culprit.deployCommit.slice(0, 7)} (${culprit.id}) — re-running once before acting`);
             break; // this branch waits for the re-run
           }
           rerunCouldNotStart = true; // fall through: send it back as before
         } else if (action === "wait") {
+          continue;
+        }
+        // Every re-run was cancelled (or this one would not start, and the next
+        // sweep tries again): said once, and the ticket stays where it is.
+        if (rerunsSpent(culprit, t.workflow, r)) {
+          if (!(culprit.trainTestReruns || []).includes(spentKey)) {
+            culprit.notes = await appendNote(culprit, rerunsSpentNote(t.label), { key: noteKeys.trainTest(culprit.deployCommit, t.workflow, r.id) });
+            culprit.trainTestReruns = withKey(culprit.trainTestReruns, spentKey);
+            await patchItem(culprit.id, { notes: culprit.notes, trainTestReruns: culprit.trainTestReruns, updatedAt: new Date().toISOString() });
+            console.log(`[train-rerun] ${branch}: ${t.workflow} red at ${reSha.slice(0, 7)} (${culprit.id}), its re-run cancelled ${rerunCouldNotStart ? "and refused" : `at attempt ${r.cancelledAttempt}`} — not sent back, the card says what to do`);
+          }
           continue;
         }
         // The ticket before it passed this workflow on the same main: main is
@@ -5377,7 +5958,7 @@ async function ejectRedCulprits(runsFor = memoByKey(fetchWorkflowRunsOnSha), fil
           base.why === "base-green" ? " and main without it passes"
             : base.why === "train-green" ? `, on the same main (${proven.card.id}'s run passed just before it)`
               : base.why === "base-never-ran" ? " (main without it could not be tested)" : ""}: ${r.url || ""}${
-          rerunCouldNotStart ? " (the re-run could not start, so this is the first run's result)" : " (it failed again when re-run)"}`;
+          rerunCouldNotStart && !r.cancelledAttempt ? " (the re-run could not start, so this is the first run's result)" : " (it failed again when re-run)"}`;
         // The send-back is recorded now. What happens next is the advisor's
         // decision (handleSendBack), which this same run asks for. No project:
         // nothing to rebuild onto, so nothing to decide either.
@@ -5480,7 +6061,7 @@ async function rejudgeCards(branch, t, cards, commits, runsFor, gh) {
           } else {
             sha = "none";
           }
-        } else if (Date.now() - Number(started.split(":").pop()) > REJUDGE_START_GRACE_MS && !newestRealRun(await runsFor(t.workflow, sha))) {
+        } else if (Date.now() - Number(started.split(":").pop()) > REJUDGE_START_GRACE_MS && !decidingRun(await runsFor(t.workflow, sha))) {
           sha = "none"; // dispatched, never ran
         }
         if (sha === "none") keys = withKey(keys.filter((k) => !k.startsWith(`${key}=`)), `${key}=none`);
@@ -5574,6 +6155,15 @@ async function processKanbanE2eHeal() {
   }
 }
 
+// What the heal loop makes of the head's run. "rerun" is a re-run still to
+// come; a failure no finished re-run confirmed raises no fix ticket either:
+// its card says what to do (rerunsSpent). Pure.
+function healVerdict(r) {
+  const v = trainRunVerdict(r);
+  const unconfirmed = !!(r && r.cancelledAttempt) && Number(r.attempt || 1) < 2;
+  return v === "passed" ? "passed" : v === "failed" && !unconfirmed ? "failed" : "running";
+}
+
 async function healBranch(branch, branchCards, workflows) {
   let head;
   try { run("git", ["fetch", "origin", branch, "main", "--quiet"]); head = run("git", ["rev-parse", `origin/${branch}`]).trim(); }
@@ -5593,13 +6183,11 @@ async function healBranch(branch, branchCards, workflows) {
   for (const t of needed) {
     let r = null;
     try {
-      r = newestRealRun(JSON.parse(run("gh", ["run", "list", "--repo", REPO, "--workflow", t.workflow, "--branch", branch,
-        "--limit", "10", "--json", "databaseId,attempt,headSha,status,conclusion,url"]) || "[]").map((x) => ({ ...x, id: x.databaseId })));
+      r = readHeadRun(t.workflow, branch, head);
     } catch (err) { console.log(`[kanban-e2e] ${branch}: couldn't read ${t.workflow} (${scrubSecrets(err.message)})`); }
     let verdict = "running";
     if (r && r.headSha === head) {
-      const v = trainRunVerdict(r);
-      verdict = v === "passed" ? "passed" : v === "failed" ? "failed" : "running"; // "rerun" = the single re-run is pending
+      verdict = healVerdict(r);
     }
     verdicts.push({ workflow: t.workflow, label: t.label, verdict });
     if (verdict === "failed") failedRuns.push({ t, run: r });
@@ -5714,9 +6302,7 @@ async function reportTrainTestResults() {
     };
     for (const t of TRAIN_TEST_WORKFLOWS) {
       try {
-        const testRun = newestRealRun(JSON.parse(run("gh", ["run", "list", "--repo", REPO, "--workflow", t.workflow, "--branch", branch,
-          "--limit", "10", "--json", "databaseId,attempt,headSha,status,conclusion,url"]) || "[]")
-          .map((r) => ({ ...r, id: r.databaseId })));
+        const testRun = readHeadRun(t.workflow, branch, head);
         if (!testRun) continue;
         // A first failure on a run that still speaks for the head is re-run
         // once (below, after the staleness check) and treated as still
@@ -5732,15 +6318,16 @@ async function reportTrainTestResults() {
         const tested = testedHeadOf(testRun.headSha, head, changedSince);
         if (trainRunVerdict(testRun) === "rerun" && tested === testRun.headSha) {
           const owner = await ownerOfTestedRun(branch, trainCards, testRun.headSha);
-          if (owner && alreadyRerun(owner, t.workflow, testRun.headSha, testRun.id)) continue; // re-run already started; GitHub still shows attempt 1
+          if (owner && alreadyRerun(owner, t.workflow, testRun.headSha, rerunIdOf(testRun))) continue; // re-run already started; GitHub still shows attempt 1
           if (rerunTrainRun(testRun.id)) {
             console.log(`[train-tests] ${branch}: ${t.workflow} red on ${String(testRun.headSha).slice(0, 7)} — re-running once before reporting`);
             if (!owner) {
               console.log(`[train-tests] ${branch}: no train card owns ${String(testRun.headSha).slice(0, 7)}, so the re-run of ${t.workflow} is on no card`);
             } else {
-              const key = rerunRunKey(t.workflow, testRun.headSha, "rerun", testRun.id);
-              owner.trainTestReruns = withKey(owner.trainTestReruns, key);
-              owner.notes = await appendNote(owner, rerunNote(t.label, testRun.headSha, testRun.url, failureSummaryOf(testRun.id)),
+              const key = rerunRunKey(t.workflow, testRun.headSha, "rerun", rerunIdOf(testRun));
+              const spentKey = rerunRunKey(t.workflow, testRun.headSha, "rerun-spent", testRun.id);
+              owner.trainTestReruns = withKey((owner.trainTestReruns || []).filter((k) => k !== spentKey), key);
+              owner.notes = await appendNote(owner, rerunNote(t.label, testRun.headSha, testRun.url, failureSummaryOf(testRun.id), testRun.cancelledAttempt),
                 { key: noteKeys.trainTest(owner.deployCommit || testRun.headSha, t.workflow, testRun.id) });
               await patchItem(owner.id, { notes: owner.notes, trainTestReruns: owner.trainTestReruns, updatedAt: new Date().toISOString() });
             }
@@ -5768,7 +6355,7 @@ async function reportTrainTestResults() {
             spellChanged = true;
           }
           notes_ = trainFailureNotes({ workflow: t.workflow, label: t.label, sha: tested, url: testRun.url, cards: trainCards, ownerId, afterRerun,
-            summary: failureSummaryOf(testRun.id), branch, spell: spell && spell.since, runId: testRun.id });
+            summary: failureSummaryOf(testRun.id), branch, spell: spell && spell.since, runId: testRun.id, spent: rerunsSpent(owner, t.workflow, testRun) });
         }
         for (const n of notes_) {
           const card = trainCards.find((c) => c.id === n.id);
@@ -6029,6 +6616,13 @@ function tryAutoResolveTrainMergeConflict(conflicted) {
     notes.push(v.detail);
     conflicted = conflicted.filter((p) => p !== VERSION_JS);
     if (!conflicted.length) return { resolved: true, detail: v.detail };
+  }
+  // The ownership record: both sides added lines (scripts/ownership-automation.js).
+  const recorded = ownershipSteps.resolveRecordConflict(conflicted);
+  if (recorded.length) {
+    notes.push(`conflicted on the ownership record (${recorded.join(", ")}): merged line by line and regenerated`);
+    conflicted = conflicted.filter((p) => !recorded.includes(p));
+    if (!conflicted.length) return { resolved: true, detail: notes.join("; ") };
   }
   const pkg = conflicted.filter(isPackageJsonPath);
   if (pkg.length) {
@@ -6744,7 +7338,7 @@ function trainTipsConflict(branchA, branchB) {
 }
 
 async function allProjectsForOverlap() {
-  const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(["name", "deployBranch", "repoFolder", "ownedPaths", "archived", "releaseGroupId"]) });
+  const projects = await runQuery({ from: [{ collectionId: "projects" }], select: selectFields(["name", "deployBranch", "repoFolder", "ownedPaths", "archived", "releaseGroupId", "finalised"]) });
   // Each project as its train sees it: a grouped project builds on its group's branch.
   const out = [];
   for (const p of projects) out.push(p && p.releaseGroupId ? await withGroup(p) : p);
@@ -7064,6 +7658,20 @@ async function processApplyPatch(item) {
     return;
   }
 
+  // First-pass quality (AgNn0g84LnDjT35oudKF): the build proves every numbered Test
+  // step itself, so a patch with a step that failed, or has no result, does not land.
+  // The advisor putting the same change back built nothing, so it has none to give.
+  const stepsRefusal = reland ? null : stepResultsRefusal(item);
+  if (stepsRefusal) {
+    console.log(`[apply-patch] ${item.id}: refusing — ${stepsRefusal.line}`);
+    const project = await getProject(item.projectId).catch(() => null);
+    const plan = selfHealPlan(item, project, stepsRefusal.why, { ignoreLock: await fixesRelease(item, project) });
+    const notes = await appendNote(item, `${stepsRefusal.why} ${plan.sentence}`);
+    await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: stepsRefusal.cause, line: stepsRefusal.line }), ...plan.fields });
+    if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+    return;
+  }
+
   // Preview links on PH Website tickets (73agiaIxnNmO4OGchNw4): a PH Website
   // patch lands only with at least one working preview link (a WordPress
   // draft the session checked) or a stated reason there is nothing to preview
@@ -7098,7 +7706,7 @@ async function processApplyPatch(item) {
     const notes = await appendNote(item, modelRefusal.why);
     await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: "Built on a model this ticket may not use" }) });
     const project = await getProject(item.projectId).catch(() => null);
-    if (modelRefusal.requeue && project && (!project.trainLocked || await fixesRelease(item, project))) queueBuildRequest(project, item.id);
+    if (modelRefusal.requeue && project && !scheduleTime.notForAutomation(item) && (!project.trainLocked || await fixesRelease(item, project))) queueBuildRequest(project, item.id);
     return;
   }
   const fallbackNote = advancedFallbackNote(item);
@@ -7299,6 +7907,7 @@ async function processApplyPatch(item) {
   // replaying a stale commit.
   let sha = null;
   let changedPaths = [];
+  let landedPaths = []; // the same with both sides of a rename (ownershipSteps.stagedPaths)
   let testVersion = null;
   let docsImpactWaivers = [];
   let attempt = 0;
@@ -7348,6 +7957,31 @@ async function processApplyPatch(item) {
     testVersion = readAppVersion();
     run("git", ["add", "-A"]);
     changedPaths = stagedChangedPaths();
+
+    // The backstop (2WFBsUXFivYcDuOvTRXA): intake is a prediction. A patch that
+    // changes a file another project owns and does not share stops here, and that
+    // part becomes a ticket there, which this one waits for. What the advisor puts
+    // back unchanged landed once already, so it is not judged again.
+    if (!reland) {
+      const stray = await ownershipSteps.strayIn(project, ownershipSteps.stagedPaths());
+      if (stray) {
+        await ownershipSteps.refile(item, project, stray, headSha());
+        discardWorkingTree();
+        return;
+      }
+      const badRecord = ownershipSteps.keepInStep(changedPaths);
+      if (badRecord) {
+        discardWorkingTree();
+        const plan = selfHealPlan(item, project, "Not built: the ownership record it hands over cannot be read.", { ignoreLock: await fixesRelease(item, project) });
+        console.log(`[apply-patch] ${item.id}: ${badRecord}`);
+        const notes = await appendNote(item, `Not built: its ownership record has a mistake (${badRecord}). ${plan.sentence}`);
+        await patchItem(item.id, { patchReady: false, patchAttempts: 0, updatedAt: new Date().toISOString(), notes, ...testRounds.refusedBuild(item, { cause: "packaging-wrong", line: badRecord }), ...plan.fields });
+        if (plan.action === "rebuild") queueBuildRequest(project, item.id);
+        return;
+      }
+      changedPaths = stagedChangedPaths();
+    }
+    landedPaths = ownershipSteps.stagedPaths();
 
     // Put back "with identical added and removed lines", or not at all.
     if (reland && reland.exact) {
@@ -7590,6 +8224,8 @@ async function processApplyPatch(item) {
     revertBlockedBy: [],
     sharedWith: overlap.sharedWith,
     foreignPaths: overlap.foreignPaths,
+    // What it really touched; the release records it (ownershipSteps.recordOnTrain).
+    landedPaths: [...new Set([...(Array.isArray(item.landedPaths) ? item.landedPaths : []), ...landedPaths])].slice(0, 500),
     buildAfterTrain: false,
     ...spentFix,
     // This build was the review an upstream contract change asked for.
@@ -8078,8 +8714,9 @@ async function rebuildSentBack(item, project, fields = {}) {
   // A fix sent back is that release's fix again, so the closing release still does not hold it.
   fields = { ...fields, ...fixAgain(item) };
   const back = { ...item, ...fields, status: "backlog" };
-  const defer = !!(project && project.trainLocked) && !(await fixesRelease(back, project));
-  if (project && !defer) queueBuildRequest(project, item.id);
+  const scheduled = scheduleTime.notForAutomation(back); // given a time since: its schedule starts it, or a person
+  const defer = !scheduled && !!(project && project.trainLocked) && !(await fixesRelease(back, project));
+  if (project && !defer && !scheduled) queueBuildRequest(project, item.id);
   let deferNotes = null;
   if (defer && cardState.isReleaseFix(back, await trainForFix(back, project))) deferNotes = await appendNote(item, "This ticket fixes the release that is closing.\nNext: its rebuild starts as soon as the deploy has stopped.");
   else if (defer) deferNotes = await appendNote(item, `This project's release is closing (a ticket on its train is approved), so it ships without this ticket, and this ticket's rebuild starts by itself as soon as that train has merged.`);
@@ -8087,7 +8724,7 @@ async function rebuildSentBack(item, project, fields = {}) {
     ...fields, rebuildAfterRevert: false, updatedAt: new Date().toISOString(),
     ...(defer ? { buildAfterTrain: true, notes: deferNotes } : {}),
   });
-  console.log(`[rebuild] ${item.id}: ${defer ? "deferred until the closing train merges" : "queued after the send-back"}`);
+  console.log(`[rebuild] ${item.id}: ${scheduled ? "left to its schedule" : defer ? "deferred until the closing train merges" : "queued after the send-back"}`);
 }
 
 // ── The advisor takes every send-back first (ugWwh1Mvgc0QqSA56lRn) ─────────
@@ -8876,7 +9513,10 @@ function isInfraCheck(c) {
 }
 function trainChecksState(rollup, required = REQUIRED_TRAIN_CHECKS) {
   const listAll = Array.isArray(rollup) ? rollup : [];
-  const infra = listAll.filter(isInfraCheck);
+  // A cancelled check says nothing once another run of the same check on this
+  // head passed or is going (decidingRun's rule, for the PR's checks).
+  const sameCheck = (a, b) => (a.name || a.context) === (b.name || b.context) && (a.workflowName || "") === (b.workflowName || "");
+  const infra = listAll.filter((c) => isInfraCheck(c) && !listAll.some((o) => o !== c && !isInfraCheck(o) && sameCheck(o, c)));
   const list = listAll.filter((c) => !isInfraCheck(c));
   const all = rollupState(list);
   if (all === "failure") return "failure";
@@ -9250,6 +9890,8 @@ async function finishTrain(project, deployBranch, prNumber, trainItems, { touche
   }
   if (held.length) followUpReasons.push(`${project.id}: ${held.length} patch(es) held for the next release can land now`);
   if (queueAfter && queueAfter.entries.length) followUpReasons.push(`${project.id}: merged — the deploy queue moves on`);
+  // The other open trains take this release now, not at their own deploy.
+  await ownershipSteps.syncOpenTrains(project, deployBranch);
 }
 
 // Uses up the Deploy to Main click(s) this run acts on: each member project's
@@ -9764,6 +10406,7 @@ async function processDeployTrain(project, opts = {}) {
   } else {
     console.log(`[deploy-train] ${project.id}: couldn't read a bumpable APP_VERSION off main — deploying without a version bump`);
   }
+  await ownershipSteps.recordOnTrain(project, onTrain);
   pushTrain(deployBranch);
   // The exact commit that has to pass CI and be merged. GitHub takes a few
   // seconds to register a push on the PR; until it does, `gh pr view` still
@@ -9776,7 +10419,7 @@ async function processDeployTrain(project, opts = {}) {
   let gateTested = [];
   try {
     const since = pushedHead === gate.head ? [] : run("git", ["diff", "--name-only", gate.head, pushedHead]).split("\n").filter(Boolean);
-    if (since.every((p) => p === VERSION_JS)) gateTested = (gate.tested || []).map((w) => workflowDisplayName(w));
+    if (since.every((p) => p === VERSION_JS || ownership.isRecordFile(p))) gateTested = (gate.tested || []).map((w) => workflowDisplayName(w));
   } catch (err) {
     console.log(`[deploy-train] ${project.id}: couldn't compare the gate's head with the pushed head (${scrubSecrets(err.message)}) — waiting for every PR check`);
   }
@@ -11080,6 +11723,7 @@ function trainConflictKey(deployBranch) {
 // new tips) if it still conflicts. Nothing changed, nothing is retried.
 async function resumeConflictedTrain(project) {
   const deployBranch = project.deployBranch;
+  if (deployBranch && ownershipSteps.parkedBySync(project)) { await ownershipSteps.retryParked(project); return; }
   if (!deployBranch || !project.trainLocked) return;
   const key = trainConflictKey(deployBranch);
   if (!key || key === project.trainConflictAt) return;
@@ -11340,6 +11984,11 @@ async function main() {
   }
   // Before the scheduler, as the weekly check is: it makes and moves the run tickets that step starts.
   try {
+    await sweepFlowReviewSeries();
+  } catch (err) {
+    console.error(`[flow-review] sweep failed: ${err.message}`);
+  }
+  try {
     await sweepScheduledTasks();
   } catch (err) {
     console.error(`[scheduled-task] sweep failed: ${err.message}`);
@@ -11531,6 +12180,7 @@ async function main() {
   dispatchFollowUpRun();
 
   await syncDocsWhenMainMoves();
+  await ownershipSteps.publishWhenMainMoves();
 
   await recordPipelineHealth("success");
 
@@ -11564,7 +12214,7 @@ module.exports = {
   // test/stats-check-sweep.test.js — the statistics page's weekly source check
   weeklyStatsCheck,
   // test/self-heal.test.js — rebuild, wait for the release, or ask a person
-  dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue, getDependency,
+  dependencyIdsOf, dependencyMigration, dependencyNote, DEPENDENCY_REASON, sweepDependencyWaits, releaseDependents, sweepBuildQueue, stillQueuedNote, getDependency,
   // test/contract-review.test.js — contract-change review flags
   contractChangeOf, flagContractDependents,
   patchFilesFromCommit,
@@ -11573,13 +12223,13 @@ module.exports = {
   // test/triage-flow.test.js — the advisor takes every send-back first
   handleSendBack, landPatch, sweepHeldLandings,
   // test/fact-check-flow.test.js — statements checked before testing; one refused ticket never holds the release
-  readSource, flushFactChecks, sweepDeployRefusals, fixesRelease, waitsForTrain, rebuildSentBack, sweepDeferredBuilds, noTicketRefused, builtOnRefused,
+  readSource, flushFactChecks, sweepDeployRefusals, fixesRelease, waitsForTrain, rebuildSentBack, sweepDeferredBuilds, adoptDriftTickets, noTicketRefused, builtOnRefused,
   flushTriageRequests, requestAutoReviews,
   patchRefProblem,
   mergePackageJsonPatch, isTestOnlyChange, autoApprovePlan, autoConfirmNoChangePlan, sweepAutoApprovals,
-  autoAnswerPlan, sweepAutoAnswers, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
+  autoAnswerPlan, sweepAutoAnswers, sweepToolsRetries, sweepUnbuiltReports, MAX_AUTO_ANSWERS, selfHealPlan, escalationBlock, ceilingBlock,
   // test/usage-limits.test.js
-  sweepUsageLimits, sweepRoutineStarts, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
+  sweepUsageLimits, sweepRoutineStarts, sweepRebuildRequests, sweepOldFlags, oldFlagPlan, alreadyAskedAgain, MAX_AUTO_REBUILDS, latePatchFromDuplicateSession, deferredBuildOutcome, provenGreenMain,
   resolveRevertDocConflict, tryAutoResolveRevertConflict, processRevertFromTrain, staleRevertRequest, sameProjectIds, blockerLabels,
   // test/release-groups.test.js — projects in one deployable share one train
   // test/wordpress-handover.test.js — PH Website hand-over waits on the WordPress step
@@ -11614,6 +12264,8 @@ module.exports = {
   syncTrainWithMain, rebasePatchFilesOnto, unionMergeConflicts, unionInsertedLines, unionInsertedListNames, unionMergeNote, UNION_MARKER_SIZE,
   // test/docs-sync.test.js, test/docs-sync-all.test.js
   syncDocsAfterMerge, gitDocsIo, syncDocsWhenMainMoves,
+  // test/ownership-automation.test.js — the backstop, the record and the other trains
+  ownershipSteps,
   // test/train-checks.test.js — a train merges only once e2e-quick passed
   trainChecksState, rollupState, REQUIRED_TRAIN_CHECKS, approveHeldRuns, withoutGateTestedChecks, workflowDisplayName,
   // test/train-resume.test.js — GitHub-side cancellations re-run; red trains resume when green
@@ -11621,7 +12273,7 @@ module.exports = {
   // test/train-tests.test.js — console tests run on each train push
   TRAIN_TEST_WORKFLOWS, trainTestFailureTargets, touchesConsoleTests,
   // test/train-rerun.test.js — a failed train test is re-run once before anyone acts on it
-  trainRunVerdict, culpritAction, rerunTrainRun, trainFailureNotes, flakyPassKey, flakyNote, ejectRedCulprits,
+  trainRunVerdict, culpritAction, rerunTrainRun, trainRunsRerunThisSweep, rerunsSpent, trainFailureNotes, flakyPassKey, flakyNote, ejectRedCulprits,
   // test/train-base-check.test.js — a ticket is never sent back for a failure main already has
   baseCheckingNote, heldForMainNote, baseCheckAction, failureSummaryFromLog, isMainMergeCommit, BASE_CHECK_GIVE_UP_MS, baseCheckRef, heldForMain,
   // …and train-base/* branches are deleted once they are done with
@@ -11631,8 +12283,8 @@ module.exports = {
   // ...and an approved deploy held red by main resumes once main is fixed
   heldDeployMainPlan, heldDeployMainRedNote, decidedMainRun,
   reportTrainTestResults, trainRunOwner, alreadyRerun, rerunRunKey, fdoc,
-  processKanbanE2eHeal, healBranch,
-  trainTestsFor, testedHeadOf, nextTrainTestsRed, trainTestGate, newestRealRun, pickRedCulprit,
+  processKanbanE2eHeal, healBranch, healVerdict,
+  trainTestsFor, testedHeadOf, nextTrainTestsRed, trainTestGate, newestRealRun, decidingRun, withEarlierAttempts, readHeadRun, retestRecord, RETEST_MAX, pickRedCulprit,
   // test/train-eject-after-revert.test.js — a ticket is judged on a run that did not contain a reverted ticket
   afterRevertDispatches, cardEvidenceRun, evidenceCandidates, onlyStaleEvidence, borrowableShas,
   // test/card-test-status.test.js — each train card's own test result
@@ -11644,7 +12296,7 @@ module.exports = {
   sweepScheduledBuilds, sweepWeeklyVisibility, sweepWeeklyBlog,
   silentBuildSessionAction, BUILD_SESSION_SILENT_MS, BUILD_SESSION_RETRIES, sweepSilentBuildSessions, sweepModelWaits, processApplyPatch,
   // test/scheduled-tasks.test.js — recurring tasks made over MCP
-  sweepScheduledTasks,
+  sweepScheduledTasks, sweepFlowReviewSeries,
   // test/train-follow-up.test.js — a train waiting on CI starts its own next run
   followUpDue, FOLLOW_UP_MAX_WAIT_MS, dispatchFollowUpRun, followUpReasons,
   // test/preview-build-state.test.js — "Rebuilding test link…" until the bundle includes the ticket

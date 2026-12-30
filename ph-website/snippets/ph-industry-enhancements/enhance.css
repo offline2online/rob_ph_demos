@@ -103,13 +103,8 @@
 .ph-ind-def .ph-ind-def-s{margin:0;font-size:18px;line-height:1.55;color:inherit}
 .ph-ind-def .ph-ind-updated{margin:8px 0 0;font-size:14px;line-height:1.4;color:inherit;opacity:.75}
 .ph-ind-def .ph-ind-for{margin:8px 0 0;font-size:16px;line-height:1.5;color:inherit}
-.ph-ind-def .ph-ind-for a,.ph-ind-howto a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.ph-ind-def .ph-ind-for a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .ph-ind-def .ph-ind-for a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
-.ph-ind-howto{max-width:44em;margin:32px 0 0;font-family:"Kantumruy Pro",system-ui,sans-serif;text-align:left;color:inherit}
-.ph-ind-howto .ph-ind-howto-h{margin:0 0 16px;font-size:28px;font-weight:700;line-height:1.25;text-transform:none;color:inherit}
-.ph-ind-howto .ph-ind-steps{margin:0;padding:0 0 0 1.4em;list-style:decimal}
-.ph-ind-howto .ph-ind-steps li{margin:0 0 10px;padding-left:4px;font-size:18px;line-height:1.55}
-.ph-ind-howto .ph-ind-steps li::marker{color:var(--ph-ind-a,#179BC2);font-weight:700}
 .ph-ind-faq{max-width:960px;margin:0 auto;border-top:1px solid rgba(127,135,155,.35);font-family:"Kantumruy Pro",system-ui,sans-serif;text-align:left}
 .ph-ind-faq .ph-ind-faq-i{border-bottom:1px solid rgba(127,135,155,.35)}
 .ph-ind-faq .ph-ind-faq-q{display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:56px;padding:16px 4px;cursor:pointer;list-style:none;font-size:20px;font-weight:600;line-height:1.35;color:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
@@ -125,7 +120,7 @@
 .ph-ind-faq .ph-ind-faq-a p.ph-ind-faq-link{margin:12px 0 0}
 .ph-ind-faq .ph-ind-faq-a a{color:inherit;text-decoration:underline;text-underline-offset:3px}
 .ph-ind-faq .ph-ind-faq-a a:focus-visible{outline:3px solid var(--ph-ind-a,#179BC2);outline-offset:2px}
-@media (max-width:767px){.ph-ind-def .ph-ind-def-s{font-size:16px}.ph-ind-howto{margin-top:24px}.ph-ind-howto .ph-ind-howto-h{font-size:24px}.ph-ind-howto .ph-ind-steps li{font-size:16px}.ph-ind-faq .ph-ind-faq-q{font-size:18px}.ph-ind-faq .ph-ind-faq-a{padding:0 4px 20px}.ph-ind-faq .ph-ind-faq-a p{font-size:16px}}
+@media (max-width:767px){.ph-ind-def .ph-ind-def-s{font-size:16px}.ph-ind-faq .ph-ind-faq-q{font-size:18px}.ph-ind-faq .ph-ind-faq-a{padding:0 4px 20px}.ph-ind-faq .ph-ind-faq-a p{font-size:16px}}
 @media (prefers-reduced-motion:reduce){.ph-ind-faq .ph-ind-faq-x::before,.ph-ind-faq .ph-ind-faq-x::after{transition:none}}
 /* White Label page (industry-answers.php, 1.9.49, ticket caZ3r0V9DylWxr6e9Xn6): one small pointer line under the hero buttons, the
    Build / Join / White label table (scrolls sideways inside its band on a phone) and "Last updated" at the end of the page. */
@@ -158,3 +153,109 @@
    line (Run Your Own RMN, Retail Media), keeps the line's own font, size, weight, case, line height and colour, and is underlined. */
 .elementor .ph-ind-pointer-line a,.ph-ind-pointer-line.ph-ind-pointer-line a,#ph-ind-pointer-line a{font-family:inherit;font-size:inherit;font-weight:inherit;font-style:inherit;line-height:inherit;letter-spacing:inherit;text-transform:none;color:inherit;text-decoration:underline;text-underline-offset:3px}
 .elementor .ph-ind-pointer-line a:hover,.ph-ind-pointer-line.ph-ind-pointer-line a:hover{text-decoration-thickness:2px}
+/* Questions in the top half of a page (answer-layouts.php, 1.9.53, ticket 4D9SNyNGOEJFy1ouasHn): split, answer tiles and step tiles. The
+   numbers are the industry pages' own (ph-ind-sec, ph-ind-wrap, ph-ind-h2, ph-ind-sub, ph-ind-step-alt, ph-ind-num): those are Elementor
+   classes that only the industry pages load, so they are repeated here. ".ph-ans.ph-ans" outranks the site kit's h2, p, a and li styles.
+   README -> "Questions in the top half of a page". */
+.ph-ans.ph-ans{--ph-ans-w:1160px;--ph-ans-pad:40px;--ph-ans-c:#B85F08;--ph-ans-n:#FE9226;--ph-ans-tint:#FFF1E2;box-sizing:border-box;width:100%;margin:0;padding:104px 0;background:#FFFFFF;color:#1C2540;font-family:"Kantumruy Pro",system-ui,sans-serif;font-size:18px;font-weight:400;line-height:1.5;letter-spacing:.24px;text-align:left;text-transform:none;scroll-margin-top:114px}
+.ph-ans.ph-ans-t-pink{--ph-ans-c:#C43D82;--ph-ans-n:#EF60A7;--ph-ans-tint:#FDEAF3}
+.ph-ans.ph-ans-t-green{--ph-ans-c:#3B8F1C;--ph-ans-n:#60D838;--ph-ans-tint:#E9FAE3}
+.ph-ans.ph-ans-t-blue{--ph-ans-c:#0F7A9A;--ph-ans-n:#179BC2;--ph-ans-tint:#E3F4F9}
+.ph-ans.ph-ans-w1216{--ph-ans-w:1216px}
+.ph-ans.ph-ans-w1280{--ph-ans-w:1280px}
+.ph-ans.ph-ans-paper{background:#F5F7FB}
+.ph-ans *{box-sizing:border-box}
+.ph-ans .ph-ans-wrap{max-width:calc(var(--ph-ans-w) + 2*var(--ph-ans-pad));margin:0 auto;padding:0 var(--ph-ans-pad)}
+.ph-ans.ph-ans .ph-ans-eyebrow{margin:0 0 18px;font:600 13px/1.3 "Kantumruy Pro",system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:var(--ph-ans-c)}
+.ph-ans.ph-ans .ph-ans-h{margin:0;font:700 46px/1.06 "Kantumruy Pro",system-ui,sans-serif;letter-spacing:-.03em;text-transform:none;text-align:left;color:#1C2540;overflow-wrap:break-word}
+.ph-ans .ph-ans-head{max-width:780px;margin:0 0 52px}
+.ph-ans .ph-ans-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 56px;align-items:center}
+.ph-ans.ph-ans-flip .ph-ans-media{order:-1}
+.ph-ans .ph-ans-media img{display:block;width:100%;height:auto;aspect-ratio:4/3;object-fit:cover;border:0;border-radius:20px}
+.ph-ans .ph-ans-media svg{display:block;width:100%;height:auto}
+.ph-ans .ph-ans-below{margin-top:52px}
+.ph-ans.ph-ans .ph-ans-body :is(p,li){font-family:inherit;font-size:17px;font-weight:400;line-height:1.55;letter-spacing:inherit;color:#5A6479}
+.ph-ans.ph-ans .ph-ans-body p{margin:16px 0 0}
+.ph-ans.ph-ans .ph-ans-body :is(ul,ol){margin:16px 0 0;padding:0 0 0 1.3em}
+.ph-ans.ph-ans .ph-ans-body li{margin:0 0 8px}
+.ph-ans.ph-ans .ph-ans-body li::marker{color:var(--ph-ans-c)}
+.ph-ans.ph-ans .ph-ans-body strong{font-weight:600;color:#1C2540}
+.ph-ans.ph-ans :is(.ph-ans-body,.ph-ans-text) a{font:inherit;letter-spacing:inherit;color:inherit;text-transform:none;text-decoration:underline;text-underline-offset:3px}
+.ph-ans .ph-ans-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin:0;padding:0;list-style:none;counter-reset:ph-ans}
+.ph-ans .ph-ans-g2{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ph-ans :is(.ph-ans-g3,.ph-ans-g6,.ph-ans-g9){grid-template-columns:repeat(3,minmax(0,1fr))}
+.ph-ans .ph-ans-g5{grid-template-columns:repeat(5,minmax(0,1fr))}
+.ph-ans.ph-ans .ph-ans-card{display:flex;flex-direction:column;gap:12px;min-width:0;margin:0;padding:26px;border:1px solid #DCE1EB;border-radius:20px;background:#F5F7FB;scroll-margin-top:114px}
+.ph-ans.ph-ans-paper .ph-ans-card{background:#FFFFFF}
+.ph-ans .ph-ans-ic{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--ph-ans-tint);color:var(--ph-ans-c)}
+.ph-ans .ph-ans-ic svg{display:block;width:24px;height:24px}
+.ph-ans.ph-ans .ph-ans-card-h{display:block;margin:0;font:700 17px/1.3 "Kantumruy Pro",system-ui,sans-serif;letter-spacing:-.01em;text-transform:none;text-align:left;color:#1C2540;overflow-wrap:break-word}
+.ph-ans.ph-ans .ph-ans-card :is(.ph-ans-body p,.ph-ans-body li,.ph-ans-text){font-size:15.5px;font-weight:400;line-height:1.55;color:#5A6479}
+.ph-ans.ph-ans .ph-ans-card>.ph-ans-body>:first-child{margin-top:0}
+.ph-ans.ph-ans-steps .ph-ans-card{counter-increment:ph-ans}
+.ph-ans.ph-ans-steps .ph-ans-card::before{content:counter(ph-ans);display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--ph-ans-n);color:#0F1424;font:700 14px/1 "Kantumruy Pro",system-ui,sans-serif}
+.ph-ans.ph-ans .ph-ans-more{display:inline-flex;align-items:center;align-self:flex-start;gap:6px;min-height:44px;margin:auto 0 -10px;font:600 14px/1.4 "Kantumruy Pro",system-ui,sans-serif;letter-spacing:.24px;text-transform:none;text-decoration:none;color:var(--ph-ans-c);cursor:pointer;list-style:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.ph-ans .ph-ans-more::before{content:"Read the full answer"}
+.ph-ans .ph-ans-more::after{content:"";width:7px;height:7px;margin-top:-4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.ph-ans .ph-ans-more::-webkit-details-marker{display:none}
+.ph-ans .ph-ans-more:hover::before{text-decoration:underline;text-underline-offset:3px}
+.ph-ans :is(a,summary):focus-visible{outline:3px solid var(--ph-ans-n);outline-offset:2px;border-radius:4px}
+.ph-ans .ph-ans-full{margin-top:auto}
+.ph-ans .ph-ans-full[open]{margin-top:0}
+.ph-ans .ph-ans-full[open] .ph-ans-more::after{margin-top:4px;transform:rotate(225deg)}
+@media (max-width:1024px){.ph-ans.ph-ans{padding:80px 0}.ph-ans.ph-ans .ph-ans-h{font-size:38px}.ph-ans .ph-ans-grid.ph-ans-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ph-ans .ph-ans-grid>.ph-ans-card:last-child:nth-child(odd){grid-column:1/-1}}
+@media (max-width:767px){.ph-ans.ph-ans{--ph-ans-pad:20px;padding:64px 0}.ph-ans.ph-ans .ph-ans-h{font-size:30px}.ph-ans .ph-ans-head{margin-bottom:36px}.ph-ans .ph-ans-row,.ph-ans .ph-ans-grid.ph-ans-grid{grid-template-columns:minmax(0,1fr)}.ph-ans .ph-ans-media{order:-1}.ph-ans .ph-ans-below{margin-top:36px}}
+/* The parts under or beside a question (answer-layouts.php, 1.9.54, ticket XB84WtQed68HSlhf2WU6): an icon list, link tiles and a table with
+   the look of .ph-ind-compare-t. */
+.ph-ans.ph-ans .ph-ans-points{gap:16px}
+.ph-ans.ph-ans .ph-ans-points .ph-ans-card{padding:20px}
+@media (min-width:1025px){.ph-ans.ph-ans .ph-ans-points{grid-template-columns:repeat(12,minmax(0,1fr))}.ph-ans.ph-ans .ph-ans-points .ph-ans-card{grid-column:span 4}.ph-ans.ph-ans .ph-ans-n7 .ph-ans-card:nth-child(-n+4),.ph-ans.ph-ans .ph-ans-n4 .ph-ans-card{grid-column:span 3}}
+.ph-ans .ph-ans-points .ph-ans-ic{flex:none}
+.ph-ans .ph-ans-points .ph-ans-card-h{margin-bottom:4px}
+.ph-ans.ph-ans-links .ph-ans-card{position:relative;transition:border-color .15s}
+.ph-ans.ph-ans-links .ph-ans-card:hover{border-color:var(--ph-ans-n)}
+.ph-ans.ph-ans .ph-ans-link{color:var(--ph-ans-c);text-decoration:none}
+.ph-ans .ph-ans-link::after{content:"";position:absolute;inset:0;border-radius:20px}
+.ph-ans .ph-ans-link:hover{text-decoration:underline;text-underline-offset:3px}
+.ph-ans .ph-ans-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:pre}
+.ph-ans .ph-ans-notes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 56px;margin-top:20px}
+.ph-ans .ph-ans-scroll{overflow-x:auto;border:1px solid rgba(127,135,155,.35);border-radius:8px;background:#FFFFFF}
+.ph-ans .ph-ans-scroll:focus-visible{outline:3px solid var(--ph-ans-n);outline-offset:2px}
+.ph-ans.ph-ans .ph-ans-table{width:100%;margin:0;border:0;border-collapse:collapse;font-size:16px;line-height:1.5}
+.ph-ans.ph-ans .ph-ans-table :is(th,td){padding:14px 16px;border:0;border-bottom:1px solid rgba(127,135,155,.25);background:#FFFFFF;color:#1C2540;font-size:16px;font-weight:400;line-height:1.5;text-align:left;text-transform:none;vertical-align:top}
+.ph-ans.ph-ans .ph-ans-table :is(th,td)+:is(th,td){border-left:1px solid rgba(127,135,155,.25)}
+.ph-ans.ph-ans .ph-ans-table tbody tr:last-child>*{border-bottom:0}
+.ph-ans.ph-ans .ph-ans-table thead th{font-weight:700}
+.ph-ans.ph-ans .ph-ans-table tbody th{width:20%;font-weight:600}
+.ph-ans.ph-ans .ph-ans-table .ph-ans-us{background:#ECF6FA}
+.ph-ans.ph-ans .ph-ans-table thead .ph-ans-us{color:#0F7A9A}
+.ph-ans .ph-ans-src{display:block;margin-top:6px;font-size:14px;color:#5A6479}
+.ph-ans.ph-ans .ph-ans-src a{font:inherit;color:inherit;text-transform:none;text-decoration:underline;overflow-wrap:anywhere}
+.ph-ans.ph-ans .ph-ans-body .ph-ans-fine{font-size:14px}
+@media (max-width:1024px){.ph-ans.ph-ans .ph-ans-points .ph-ans-card{flex-direction:row;gap:16px}}
+@media (max-width:767px){.ph-ans .ph-ans-notes{grid-template-columns:minmax(0,1fr)}
+.ph-ans .ph-ans-scroll{border:0;border-radius:0;background:none}
+.ph-ans.ph-ans .ph-ans-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ph-ans.ph-ans .ph-ans-table :is(tbody,tr,th,td),.ph-ans.ph-ans .ph-ans-table{display:block;width:auto}
+.ph-ans.ph-ans .ph-ans-table tr{overflow:hidden;margin:0 0 12px;border:1px solid rgba(127,135,155,.35);border-radius:8px}
+.ph-ans.ph-ans .ph-ans-table :is(th,td)+:is(th,td){border-left:0}
+.ph-ans.ph-ans .ph-ans-table tr>:last-child{border-bottom:0}
+.ph-ans.ph-ans .ph-ans-table tbody th{width:auto;font-weight:700}
+.ph-ans .ph-ans-table td::before{content:attr(data-label);display:block;margin:0 0 4px;font-size:14px;font-weight:600;color:#5A6479}}
+/* end of the parts */
+/* The how-to steps on the three retail media pages (industry-answers.php, 1.9.55, ticket u7ejVOHRq0KHR9sTPVck). Run Your Own RMN (w1216) and
+   the White Label page (w1260) are not industry pages: these two widths carry their page's own side padding and H2. The section is as wide
+   as the window, so its Elementor containers give up their own width and padding; the table sits under the steps, so its container is empty. */
+#ph-ind-howto:has(>[data-phind]){display:block;max-width:none;margin:0;padding:0}
+#ph-ind-compare:not(:has(*)){display:none}
+#ph-ind-howto .ph-ans-h{text-wrap:balance;scroll-margin-top:140px}
+.ph-ans.ph-ans-w1216{--ph-ans-pad:32px}
+.ph-ans.ph-ans-w1260{--ph-ans-pad:90px;padding:80px 0}
+.ph-ans.ph-ans-w1260 .ph-ans-wrap{max-width:none}
+.ph-ans.ph-ans:is(.ph-ans-w1216,.ph-ans-w1260) .ph-ans-h{font-size:40px;font-weight:600;line-height:1.1;letter-spacing:.24px;text-transform:capitalize;color:#181A1F}
+.ph-ans.ph-ans-w1260 .ph-ind-compare{max-width:none;margin:80px 0 0;padding:0}
+.ph-ans.ph-ans.ph-ans-w1260 .ph-ind-compare-h{margin:0 0 32px;max-width:780px}
+.ph-ans.ph-ans-w1260 .ph-ind-compare-t{margin:0}
+@media (min-width:1025px) and (max-width:1199px){.ph-ans.ph-ans-w1260 .ph-ans-g5{grid-template-columns:repeat(2,minmax(0,1fr))}.ph-ans.ph-ans-w1260 .ph-ans-g5>:last-child{grid-column:1/-1}}
+@media (max-width:1024px){.ph-ans.ph-ans-w1260{--ph-ans-pad:30px}.ph-ans.ph-ans.ph-ans-w1216 .ph-ans-h{font-size:34px}}
+@media (max-width:767px){.ph-ans.ph-ans-w1216{--ph-ans-pad:16px}.ph-ans.ph-ans-w1260{padding:64px 0}.ph-ans.ph-ans.ph-ans-w1216 .ph-ans-h{font-size:28px}.ph-ans.ph-ans.ph-ans-w1260 .ph-ans-h{font-size:30px;line-height:1.2}.ph-ans.ph-ans-w1260 .ph-ind-compare{margin-top:48px}.ph-ans.ph-ans.ph-ans-w1260 .ph-ind-compare-h{margin-bottom:24px}}

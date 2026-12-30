@@ -12,8 +12,7 @@ are cut and what they are called is declared in
 `backlog-tracker/board-docs.json` and checked by
 `backlog-tracker/test/bt-handover-docs.test.js`.
 
-The board holds at most 20,000 characters per document, so a longer file
-is copied in parts, cut at its headings.
+A file over 20,000 characters is copied in parts, cut at its headings.
 
 ## Reading order
 
@@ -65,9 +64,11 @@ Every copy, by the exact name the console lists it under:
 - 6 — Brand market: Thailand · `backlog-tracker/promote/markets/thailand.md`
 - 6 — Brand market: United States · `backlog-tracker/promote/markets/united-states.md`
 - 6 — Brand partner: miPharmacy · `backlog-tracker/promote/partners/mipharmacy.md`
+- 7 — Code ownership · `backlog-tracker/OWNERSHIP.md`
 
 Where to begin, by role:
 
+- **Before raising a ticket**: `get_capability_register` (what exists).
 - **Anyone new**: this file, then the Requirements block for what the
   console is for, then the README's "Deployment" section.
 - **Connecting an agent over MCP**: "2 — Console MCP guide (01/11)" to connect,
@@ -126,7 +127,7 @@ Functions) unless a file is named.
    release group, every member project's tickets on the shared train; one
    PR and one version bump for the group).
    `notifyOnProjectReadyToDeploy()` fires the Deploy Routine, which verifies
-   the train. (The help centre is no longer reviewed per deploy: marking a release Live on AWS Marketplace starts a Release Audit.)
+   the train. (Help articles are written per release, once it is live and its documentation is approved.)
 10. **Merge**: `processDeployTrain()` merges the train PR once its checks
     pass and `finishTrain()` flips the cards to Merged to Main, resets the
     branch to main and dispatches the deploy when the train touched
@@ -162,9 +163,8 @@ the Routine's behaviour:
   intake sections first", "For each Backlog item found"): one session owns one
   ticket, reads at a pinned `patchBaseSha` and hands back a patch.
 - **Deploy** ("The Notify Claude — Deploy flow"): verifies the approved train.
-- **Release Audit** ("The 'Release Audit' flow"): fired when a release is marked
-  Live on AWS Marketplace; audits the whole help centre and parks proposed
-  updates, new drafts and retire flags for a person to approve.
+- **Release Audit** ("The 'Release Audit' flow"): fired when a live release's
+  documentation is approved; proposes its help articles and FAQs for one approval.
 - **Review Batch** ("The Review Batch flow"): the code-review gate between
   Ready for Testing and approval; it writes `reviewStatus` on each ticket.
 - **Run E2E** ("The Run E2E flow"): runs the end-to-end journeys and reports.

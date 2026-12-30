@@ -1,10 +1,10 @@
-// functions/media-keys.js — Media Studio provider keys, stored encrypted.
+// functions/media-keys.js — API keys (Search & AI, Media Studio, others), stored encrypted.
 // No Firebase, no network: Firestore, ID-token checks and fetch are stubbed.
 // Run: node test/media-keys.test.js
 "use strict";
 const assert = require("assert");
 const crypto = require("crypto");
-const { createMediaKeysApi, encrypt, decrypt, keyId, normaliseSiteUrl, wpBasic } = require("../functions/media-keys");
+const { createMediaKeysApi, encrypt, decrypt, keyId, normaliseSiteUrl, wpBasic, PROVIDERS } = require("../functions/media-keys");
 
 const KEY_A = crypto.randomBytes(32).toString("base64");
 const KEY_B = crypto.randomBytes(32).toString("base64");
@@ -27,7 +27,7 @@ function fakeDb() {
   return { collection: col, state };
 }
 
-const USERS = { "owner@example.com": { email: "owner@example.com", role: "admin" }, "ed@x.example": { email: "ed@x.example", role: "editor" } };
+const USERS = { "owner@example.com": { email: "owner@example.com", role: "admin" }, "ed@x.example": { email: "ed@x.example", role: "editor" }, "vi@x.example": { email: "vi@x.example", role: "viewer" } };
 function makeApi({ db = fakeDb(), enc = KEY_A, fetch } = {}) {
   let encValue = enc;
   const api = createMediaKeysApi({
@@ -157,6 +157,38 @@ check("test: Gemini lists models with the stored key; LTX empty job; WordPress u
   assert.strictEqual((await call(api, "DELETE", "/v1/keys/ltx", admin)).statusCode, 200);
   assert.strictEqual(db.state.mediaProviderKeys.ltx, undefined);
 });
+
+for (const [id, value, list] of [["openai", "sk-proj-abcdefghij0123456789WXYZ", "https://api.openai.com/v1/models"], ["perplexity", "pplx-abcdefghij0123456789WXYZ", "https://api.perplexity.ai/v1/files"]]) {
+  check(`${id}: admins only, encrypted, last four characters, audited, tested, and never from /v1/runtime`, async () => {
+    let answer = () => new Response("{}", { status: 200 });
+    const seen = [];
+    const { api, db } = makeApi({ fetch: async (url, opts) => { seen.push({ url, opts }); return answer(); } });
+    const admin = { token: "owner@example.com" };
+    const listed = async () => (await call(api, "GET", "/v1/status", admin)).body.providers.find((p) => p.id === id);
+    assert.deepStrictEqual([(await listed()).set, (await listed()).group], [false, "search"]);
+    for (const [method, path] of [["POST", ""], ["POST", "/test"], ["DELETE", ""]]) {
+      for (const token of ["ed@x.example", "vi@x.example"]) assert.strictEqual((await call(api, method, `/v1/keys/${id}${path}`, { token, body: { value } })).statusCode, 403);
+      assert.strictEqual((await call(api, method, `/v1/keys/${id}${path}`, { body: { value } })).statusCode, 401);
+    }
+    for (const bad of ["short", `${value} x`]) assert.strictEqual((await call(api, "POST", `/v1/keys/${id}`, { ...admin, body: { value: bad } })).statusCode, 400);
+    assert.strictEqual((await call(api, "POST", `/v1/keys/${id}/test`, admin)).statusCode, 404, "nothing saved yet");
+    assert.strictEqual((await call(api, "POST", `/v1/keys/${id}`, { ...admin, body: { value } })).body.hint, "…WXYZ");
+    const ok = await call(api, "POST", `/v1/keys/${id}/test`, admin);
+    assert.deepStrictEqual([ok.body.ok, seen[0].url, seen[0].opts.headers.Authorization], [true, list, `Bearer ${value}`]);
+    answer = () => new Response(JSON.stringify({ error: { message: `Incorrect API key provided: ${value}` } }), { status: 401 });
+    const bad = await call(api, "POST", `/v1/keys/${id}/test`, admin);
+    assert.deepStrictEqual([bad.body.ok, /rejected the key \(HTTP 401\)/.test(bad.body.message)], [false, true]);
+    answer = () => { throw new Error(`failed with Bearer ${value}`); };
+    await call(api, "POST", `/v1/keys/${id}/test`, admin);
+    assert.deepStrictEqual([(await listed()).hint, (await listed()).set], ["…WXYZ", true]);
+    const run = await call(api, "GET", "/v1/runtime", { board: BOARD });
+    assert.deepStrictEqual([run.statusCode, run.body], [200, { env: {}, problems: [] }]);
+    assert.strictEqual(PROVIDERS[id].runtime, false);
+    assert.strictEqual((await call(api, "DELETE", `/v1/keys/${id}`, admin)).statusCode, 200);
+    assert.deepStrictEqual(Object.values(db.state.mediaKeyAudit).filter((a) => a.provider === id).map((a) => a.action), ["set", "test", "test", "test", "delete"]);
+    assert.ok(!JSON.stringify([db.state, bad.body, run.body]).includes(value.slice(0, 12)));
+  });
+}
 
 (async () => {
   let failed = 0;
