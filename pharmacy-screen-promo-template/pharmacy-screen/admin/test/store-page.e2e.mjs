@@ -1,7 +1,6 @@
-// A location's own page (REQUIREMENTS.md items 52 and 54), where a store user and an administrator's ?store= link land:
-// a card for each local promo in priority order, with the switch, dragging and Move up / Move down, then Morning and
-// Afternoon; and Settings. The real editor in
-// Chromium against the real config API, in memory, with every answer 150 ms late, so nothing here depends on timing.
+// A location's own page (REQUIREMENTS.md items 52, 54 and 55), where a store user and an administrator's ?store= link land:
+// New local promo and a card for each local promo, one active at a time, then the default promos and the seasonal ones;
+// and Settings. The real editor in Chromium against the real config API, in memory, with every answer 150 ms late, so nothing here depends on timing.
 //
 //   npm run test:store
 
@@ -16,7 +15,8 @@ const { chromium } = require('playwright');
 const { png } = require('../../config-api/test/images.js');
 const STORE = 'seed-pharmacy-vic-mp-003', // the seed's id for VIC-MP-004, dev-store's own store
   OTHER = 'seed-pharmacy-vic-mp-001', LATE = 150;
-const MORNING = 'seed-promotion-morning', AFTERNOON = 'seed-promotion-afternoon';
+const MORNING = 'seed-promotion-morning', CLOSED = 'seed-promotion-closed', SALE = 'seed-promotion-sale', CHRISTMAS = 'seed-promotion-christmas';
+const DEFAULTS = ['Good morning', 'Good afternoon', "Sorry, we're closed", 'Big Brand Sale'], SEASONAL = ['Christmas', "New Year's", 'Australia Day', "Valentine's Day", 'Easter', 'Anzac Day'];
 let dev, browser;
 
 const api = async (method, path, { token = 'dev-admin', body } = {}) => {
@@ -35,11 +35,11 @@ before(async () => {
 });
 after(async () => { if (browser) await browser.close(); if (dev) await dev.close(); });
 
-/** The location with just these promos: [[name, active]]. */
+/** The location with just these promos, [name, active], as the page lists them: the last one made first. */
 async function promos(...list) {
   for (const t of await saved()) assert.equal((await api('DELETE', `${at}/templates/${t.id}`)).status, 200);
   const image = async () => (await api('POST', `${at}/template-images`, { body: png(90, 160) })).body.imageId;
-  for (const [name, active] of list) {
+  for (const [name, active] of list.reverse()) {
     const t = await api('POST', `${at}/templates`, { body: { name, design: { layout: 'full-image', images: { portrait: { imageId: await image() } } } } });
     assert.equal(t.status, 201);
     if (active) assert.equal((await api('PUT', `${at}/templates/${t.body.id}/state`, { body: { active } })).status, 200);
@@ -73,55 +73,110 @@ async function open({ token = 'dev-store', viewport = { width: 1024, height: 100
 }
 const row = (page, name) => page.locator('.ow-card', { has: page.locator(`.tl-name span:text-is("${name}")`) });
 const menu = async (page, name, act) => { await row(page, name).locator('.pf-dots').click(); await row(page, name).locator(`[role=menuitem][data-act=${act}]`).click(); };
-/** The list as it reads: ["1 Name Active, Plays first", …]. */
-const rows = (page) => page.$$eval('.ow-card', (l) => l.map((r) => `${r.querySelector('.ow-no').lastChild.textContent} ${r.querySelector('.tl-name').textContent} ${r.querySelector('.pr-stl').textContent}${r.querySelector('.ow-first') ? `, ${r.querySelector('.ow-first').textContent}` : ''}`));
+/** The local promos as they read: ["Name Active", …]. */
+const rows = (page) => page.$$eval('.ow-card', (l) => l.map((r) => `${r.querySelector('.tl-name').textContent} ${r.querySelector('.pr-stl').textContent}`));
 const said = (page, text) => page.waitForFunction((t) => document.getElementById('owLive').textContent.includes(t), text);
-/** Every preview on the page is drawn: something is on it, whole, and it is the size of its box. */
+/** Every preview on the page is drawn as its card comes near the view: something is on it, whole, and it is the size of its box. */
 const drawn = async (page) => {
-  await page.waitForFunction(() => { const l = [...document.querySelectorAll('#stView .tl-card:not(.ow-none) .tl-stage')]; return l.length && l.every((t) => t.querySelector('.screen') && !t.querySelector('.tl-none')); });
-  assert.deepEqual(await page.$$eval('#stView .tl-card:not(.ow-none) .tl-stage', (l) => l.map((t) => { const s = t.querySelector('.screen').getBoundingClientRect(), b = t.getBoundingClientRect(); return Math.abs(s.width - b.width) <= 1 && Math.abs(s.height - b.height) <= 1 && Math.abs(b.height / b.width - 16 / 9) < 0.01 && t.querySelector('.screen').childElementCount > 0; }).filter((x) => !x)), []);
+  const stages = page.locator('#stView .tl-card:not(.ow-none) .tl-stage'), n = await stages.count();
+  assert.ok(n);
+  assert.deepEqual(await stages.evaluateAll((l) => l.filter((t) => !t.childElementCount).length), 0, 'none is blank, drawn yet or not');
+  for (let i = 0; i < n; i++) {
+    await stages.nth(i).evaluate((t) => t.scrollIntoView({ block: 'center' }));
+    await page.waitForFunction((k) => { const t = document.querySelectorAll('#stView .tl-card:not(.ow-none) .tl-stage')[k]; return t.querySelector('.screen') && !t.querySelector('.tl-none'); }, i);
+  }
+  await page.evaluate(() => scrollTo(0, 0));
+  assert.deepEqual(await stages.evaluateAll((l) => l.map((t) => { const s = t.querySelector('.screen').getBoundingClientRect(), b = t.getBoundingClientRect(); return Math.abs(s.width - b.width) <= 1 && Math.abs(s.height - b.height) <= 1 && Math.abs(b.height / b.width - 16 / 9) < 0.01 && t.querySelector('.screen').childElementCount > 0; }).filter((x) => !x)), []);
 };
+/** The page's cards and visible headings, a line for each row of the grid. */
+const grid = (page) => page.evaluate(() => {
+  const lines = new Map();
+  for (const e of document.querySelectorAll('#owGrid :is(.pr-h,.tl-card)')) {
+    if (!e.offsetParent) continue;
+    const top = Math.round(e.getBoundingClientRect().top + scrollY);
+    lines.set(top, [...(lines.get(top) || []), e.querySelector('.tl-name, :scope > h2, :scope > b').textContent]);
+  }
+  return [...lines.keys()].sort((x, y) => x - y).map((k) => lines.get(k));
+});
+const stCard = (page, name) => page.locator('.st-card', { has: page.locator(`.tl-name span:text-is("${name}")`) });
 const settings = async (page) => { await page.click('#stSet'); await page.waitForFunction(() => window.pharmacyAdmin.view === 'settings'); };
 const toCards = async (page) => { await page.click('#ovBack'); await page.waitForFunction(() => window.pharmacyAdmin.view === 'store'); };
-const editCard = async (page, name) => { const c = page.locator('.st-card', { has: page.locator(`.tl-name span:text-is("${name}")`) }); await c.locator('.pf-dots').click(); await c.locator('[role=menuitem][data-act=edit]').click(); };
+const editCard = async (page, name) => { const c = stCard(page, name); await c.locator('.pf-dots').click(); await c.locator('[role=menuitem][data-act=edit]').click(); };
 const flush = async (page) => { await page.evaluate(() => window.pharmacyAdmin.flush()); await page.waitForFunction(() => !window.pharmacyAdmin.pending()); };
 
-test('a store user lands on its promo cards, like Templates: local promos, then Morning and Afternoon, and nothing to fill in', async () => {
+test('no local promo yet: New local promo and the four default promos in one row, then Seasonal promos; nothing to fill in', async () => {
   await promos();
   for (const [token, path] of [['dev-store', '/admin/'], ['dev-admin', '/admin/?store=VIC-MP-004']]) {
-    const { page, close } = await open({ token, path });
+    const { page, close } = await open({ token, path, viewport: { width: 1210, height: 900 } });
     assert.equal(await page.textContent('#pageTitle'), 'Display Promotions', token);
-    assert.deepEqual(await page.$$eval('#stView .ov-acts button', (b) => b.map((x) => x.lastChild.textContent)), ['Settings', 'New local promo']);
-    // None of its own yet: a dashed card first, the size of the others.
-    assert.deepEqual(await page.$$eval('#owGrid .tl-card', (c) => c.map((x) => (x.querySelector('.tl-name') || x.querySelector('b')).textContent)), ['New local promo', 'Morning', 'Afternoon']);
+    assert.deepEqual(await page.$$eval('#titlebar button', (b) => b.filter((x) => x.offsetParent).map((x) => x.lastChild.textContent)), ['Settings']);
+    assert.deepEqual(await grid(page), [['New local promo', ...DEFAULTS], ['Seasonal promos'], SEASONAL.slice(0, 5), SEASONAL.slice(5)]);
     const [a, b] = await page.$$eval('#owGrid .tl-card', (c) => c.map((x) => { const r = x.getBoundingClientRect(); return [r.width, r.height].map(Math.round); }));
-    assert.deepEqual(a, b);
-    assert.equal(await page.$eval('#owNone', (e) => getComputedStyle(e).borderTopStyle), 'dashed');
-    // No form, warning, list of gaps or required mark; no switch or URL on Morning and Afternoon, no other template, and
-    // no claim that anything is playing.
-    assert.equal(await page.locator('#stView :is(input,select,.req,.inh-alert,.warn,[role=alert]):visible, #stCards [role=switch]').count(), 0);
+    assert.deepEqual(a, b, 'the dashed card is the size of the others');
+    assert.equal(await page.$eval('#owNew', (e) => getComputedStyle(e).borderTopStyle), 'dashed');
+    // Active is a label on the default promos only; no switch anywhere.
+    assert.deepEqual(await page.$$eval('.st-card', (c) => c.map((x) => [...x.querySelectorAll('.pill')].map((p) => p.textContent).join())), [...DEFAULTS.map(() => 'Active,HQ default'), ...SEASONAL.map(() => 'HQ default')]);
+    assert.equal(await page.locator('#stView [role=switch]').count(), 0);
+    assert.equal(await page.locator('#stView :is(input,select,.req,.inh-alert,.warn,[role=alert]):visible').count(), 0);
     const text = await page.$eval('#stView', (v) => { const c = v.cloneNode(true); c.querySelectorAll('.tl-stage, #stSettings').forEach((x) => x.remove()); return c.textContent; });
-    assert.doesNotMatch(text, /missing|required|incomplete|Closed|Seasonal|Christmas|Sales Promos|promo=|Playback|Copy URL|now playing|is playing/i);
-    assert.match(await page.textContent('#owTip'), /Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments/);
-    assert.match(await page.textContent('#ovTip'), /\$\{Suburb\} are filled in automatically on the screen/);
+    assert.doesNotMatch(text, /missing|required|incomplete|promo=|Playback|Copy URL|now playing|is playing|priority|Plays first/i);
+    assert.equal(await page.textContent('#owH-t'), 'Made for this location only. One can be active at a time: switching one on switches the other off.');
+    assert.equal(await page.textContent('#stDef-t'), 'Head office makes these and they are on for every location. Edit one to make your own version for this location only.');
+    assert.equal(await page.textContent('#stSea-t'), 'Head office makes these, and Personalisation Hub plays each one in its season. Edit one to make your own version for this location only.');
+    assert.match(await page.textContent('#ovTip'), /Local promo segment is on: turn it on in Retail Admin, under Store Info, Store Segments.*\$\{Suburb\} are filled in automatically on the screen/);
     for (const id of ['#tlView', '#app', '#ovBack', '#toolbar', '#stSettings']) assert.equal(await page.isHidden(id), true, id);
     await drawn(page);
-    // The dashed card and the button ask the same; anywhere on Morning's card opens it.
-    for (const b of ['#owNone', '#owNew']) { await page.click(b); await page.click('#owPick [data-close]'); }
-    await page.locator('.st-card .tl-stage').first().click();
-    await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor');
-    assert.equal(await page.textContent('#pageTitle'), 'Morning and Afternoon');
-    await toCards(page);
-    assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Morning', 'back on its card');
+    await page.click('#owNew'); await page.click('#owPick [data-close]');
+    // Anywhere on a card opens the editor on that template, and nothing else.
+    for (const name of [DEFAULTS[0], 'Anzac Day']) {
+      await stCard(page, name).locator('.tl-stage').click();
+      await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor');
+      assert.equal(await page.textContent('#pageTitle'), name);
+      assert.equal(await page.isHidden('#dpTabs'), true);
+      assert.equal(await page.isHidden('#stSet'), true);
+      await toCards(page);
+      assert.equal(await page.evaluate(() => document.activeElement.textContent), name, 'back on its card');
+    }
     await close();
   }
+});
+
+test('with local promos: they are a group of their own, newest first, and the default promos move down; a template head office adds comes last', async () => {
+  await promos(['B'], ['A']);
+  const added = await api('POST', '/api/admin/promotions', { body: { name: "Mother's Day", promoId: 'mothers-day', from: MORNING } });
+  assert.equal(added.status, 201);
+  const { page, close } = await open({ viewport: { width: 1210, height: 900 } });
+  const groups = (...own) => [['Local promos'], ['New local promo', ...own], ['Default promos'], DEFAULTS, ['Seasonal promos'], SEASONAL.slice(0, 5), [SEASONAL[5], "Mother's Day"]];
+  assert.deepEqual(await grid(page), groups('B', 'A'));
+  await menu(page, 'A', 'duplicate');
+  await row(page, 'A (copy)').waitFor();
+  assert.deepEqual(await grid(page), groups('A (copy)', 'B', 'A'));
+  await drawn(page);
+  // The last one deleted: one row again.
+  for (const name of ['A (copy)', 'B', 'A']) { await menu(page, name, 'delete'); await page.click('#owDelOk'); await row(page, name).waitFor({ state: 'detached' }); }
+  assert.deepEqual((await grid(page))[0], ['New local promo', ...DEFAULTS]);
+  assert.equal((await api('DELETE', `/api/admin/promotions/${added.body.id}`)).status, 200);
+  await close();
+});
+
+test('a preview is drawn when its card comes near the view, and shows its icon and name until then', async () => {
+  await promos(['A']);
+  const { page, close } = await open({ viewport: { width: 390, height: 700 } });
+  const state = () => page.$$eval('#stView .tl-stage', (l) => l.map((t) => (t.querySelector('.screen') ? 'drawn' : t.querySelector('.tl-none').textContent.length > 3 ? 'waiting' : 'blank')));
+  const first = await state();
+  assert.ok(!first.includes('blank'), first.join());
+  assert.deepEqual([first[0], first.at(-1)], ['drawn', 'waiting']);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForFunction(() => [...document.querySelectorAll('#stView .tl-stage')].at(-1).querySelector('.screen'));
+  await drawn(page);
+  await close();
 });
 
 test('its page has the same cards, grid and header as Templates', async () => {
   await promos(['A']);
   const look = (page, list) => page.evaluate((l) => {
-    const c = document.querySelector(`${l} .tl-card`), css = (e, ...k) => k.map((x) => getComputedStyle(e)[x]);
-    return [css(document.querySelector(l), 'display', 'gap'), getComputedStyle(document.querySelector(l)).gridTemplateColumns.split(' ').length, Math.round(c.getBoundingClientRect().width), css(c, 'border', 'borderRadius'), css(c.querySelector('.tl-name'), 'font', 'minHeight'), css(document.getElementById('pageTitle'), 'font'), Math.round(c.getBoundingClientRect().top)];
+    const c = document.querySelector(`${l} .tl-card:not(.ow-none)`), css = (e, ...k) => k.map((x) => getComputedStyle(e)[x]);
+    return [css(document.querySelector(l), 'display', 'gap'), getComputedStyle(document.querySelector(l)).gridTemplateColumns.split(' ').length, Math.round(c.getBoundingClientRect().width), css(c, 'border', 'borderRadius'), css(c.querySelector('.tl-name'), 'font', 'minHeight'), css(document.getElementById('pageTitle'), 'font')];
   }, list);
   for (const width of [1400, 954, 390]) {
     const store = await open({ viewport: { width, height: 900 } }), hq = await browser.newContext({ viewport: { width, height: 900 } }), page = await hq.newPage();
@@ -129,9 +184,8 @@ test('its page has the same cards, grid and header as Templates', async () => {
     await page.fill('#gateTokenIn', 'dev-admin');
     await page.click('#gateToken button[type=submit]');
     await page.waitForFunction(() => window.pharmacyAdmin && window.pharmacyAdmin.ready);
-    for (const p of [store.page, page]) await p.evaluate(() => document.fonts.ready);
+    for (const p of [store.page, page]) { await p.mouse.move(0, 0); await p.evaluate(() => document.fonts.ready); }
     const [a, b] = [await look(store.page, '#owGrid'), await look(page, '#tlList')];
-    if (width === 390) { a.pop(); b.pop(); } // the buttons take a line more under the count's tooltip
     assert.deepEqual(a, b, `${width}px`);
     await hq.close();
     await store.close();
@@ -173,7 +227,7 @@ test('the site root with ?store= (the PH Experience URL) keeps its query through
   }
 });
 
-test('one of each kind: each starts Inactive at the bottom; a Sales promo shows the location\'s own brands and offer', async () => {
+test('one of each kind: each starts Inactive, the first in the list; a Sales promo shows the location\'s own brands and offer', async () => {
   await promos();
   const { page, close } = await open();
   await page.click('#owNew');
@@ -216,17 +270,17 @@ test('one of each kind: each starts Inactive at the bottom; a Sales promo shows 
     await page.waitForFunction(() => /COLGATE · ORAL-B/.test(document.getElementById('screen').textContent));
     assert.match(await page.textContent('#screen'), /Saturday 31st January/);
   });
-  assert.deepEqual(await rows(page), ['1 Poster Inactive', '2 Offer Inactive', '3 Service Inactive', '4 Sale Inactive']);
+  assert.deepEqual(await rows(page), ['Sale Inactive', 'Service Inactive', 'Offer Inactive', 'Poster Inactive']);
   await drawn(page);
   assert.match(await row(page, 'Sale').locator('.tl-stage').textContent(), /COLGATE.*ORAL-B/);
   // The frame gets narrow, and wide again: the previews keep to their boxes.
   for (const width of [320, 1024]) {
     await page.setViewportSize({ width, height: 1000 });
-    await page.waitForFunction(() => [...document.querySelectorAll('#stView .tl-stage')].every((t) => Math.abs(t.querySelector('.screen').getBoundingClientRect().width - t.getBoundingClientRect().width) <= 1));
+    await page.waitForFunction(() => [...document.querySelectorAll('#stView .tl-stage')].every((t) => Math.abs(t.querySelector('.screen, .tl-none').getBoundingClientRect().width - t.getBoundingClientRect().width) <= 1));
   }
   // Switched on it is what the campaign plays, with the location's own copy.
   await row(page, 'Sale').locator('.pr-switch').click();
-  await said(page, 'Sale is Active');
+  await said(page, 'Sale is active.');
   const { brands, value } = (await onScreen()).localPromo.design.sale;
   assert.deepEqual([brands, value], [['COLGATE', 'ORAL-B'], 25]);
   const screen = await page.context().newPage();
@@ -240,93 +294,75 @@ test('one of each kind: each starts Inactive at the bottom; a Sales promo shows 
   await close();
 });
 
-test('the switch: the highest Active one reads Plays first, at once and after a reload; a refused change is put back', async () => {
-  await promos(['A'], ['B'], ['C']);
+test('the switch: one is active at a time, at once, on the screens and after a reload; the message names both', async () => {
+  await promos(['Flu shots'], ['Sun care'], ['C']);
   const { page, close } = await open();
-  await row(page, 'A').locator('.pr-switch').click();
-  await row(page, 'B').locator('.pr-switch').click(); // before the first has answered
-  const on = ['1 A Active, Plays first', '2 B Active', '3 C Inactive'];
-  assert.deepEqual(await rows(page), on, 'shown at once');
-  await said(page, 'B is Active');
-  assert.equal(await row(page, 'B').locator('.pr-switch').evaluate((b) => b === document.activeElement), true, 'the focus stays');
-  assert.deepEqual(await rows(page), on);
-  assert.deepEqual((await saved()).map((t) => t.active), [true, true, false]);
-  await row(page, 'A').locator('.pr-switch').click();
-  assert.deepEqual(await rows(page), ['1 A Inactive', '2 B Active, Plays first', '3 C Inactive']);
-  await said(page, 'A is Inactive');
+  const flip = (name) => row(page, name).locator('.pr-switch').click();
+  const on = async (name) => {
+    assert.deepEqual(await rows(page), ['Flu shots', 'Sun care', 'C'].map((n) => `${n} ${n === name ? 'Active' : 'Inactive'}`));
+    assert.deepEqual(await page.$$eval('.ow-card.on .tl-name', (l) => l.map((x) => x.textContent)), name ? [name] : [], 'its card is outlined');
+  };
+  await flip('Sun care');
+  await on('Sun care');
+  await said(page, 'Sun care is active.');
+  assert.equal(await page.textContent('#owLive'), 'Sun care is active.');
+  await flip('Flu shots');
+  await on('Flu shots'); // at once
+  await said(page, 'Flu shots is active. Sun care is switched off.');
+  const seen = await page.$eval('#owLive', (e) => { const r = e.getBoundingClientRect(); return e.parentElement.classList.contains('on') && r.top >= 0 && r.bottom <= innerHeight; });
+  assert.equal(seen, true, 'the message is in view');
+  assert.equal(await row(page, 'Flu shots').locator('.pr-switch').evaluate((b) => b === document.activeElement), true, 'the focus stays');
+  assert.deepEqual((await saved()).map((t) => [t.name, t.active]), [['Flu shots', true], ['Sun care', false], ['C', false]]);
+  assert.equal((await onScreen()).localPromo.id, (await saved())[0].id);
+  // Two in a row, before the first has answered.
+  await flip('Sun care'); await flip('C');
+  await on('C');
+  await said(page, 'C is active. Sun care is switched off.');
   await page.reload();
   await page.waitForSelector('.ow-card');
-  assert.deepEqual(await rows(page), ['1 A Inactive', '2 B Active, Plays first', '3 C Inactive']);
+  await on('C');
+  assert.equal((await onScreen()).localPromo.id, (await saved())[2].id);
 
+  // Off: none is active, and the screen plays the Fallback.
+  await flip('C');
+  await on(null);
+  await said(page, 'C is switched off. No local promo is active.');
+  assert.ok(!('localPromo' in (await onScreen())));
+  const screen = await page.context().newPage();
+  await screen.goto(`${dev.base}/pharmacy-screen.html?device=DEVICE-VIC-MP-004&promo=local-promo`);
+  await screen.waitForFunction(() => window.pharmacyScreen && window.pharmacyScreen.ready);
+  assert.equal(await screen.evaluate(() => window.pharmacyScreen.info.occasion), 'fallback');
+  await screen.close();
+
+  await page.bringToFront();
+  await flip('Flu shots');
+  await said(page, 'Flu shots is active.');
   await page.route('**/state', (r) => r.fulfill({ status: 409, contentType: 'application/json', body: '{"error":{"code":"template-incomplete","message":"C is not complete."}}' }));
-  await row(page, 'C').locator('.pr-switch').click();
+  await flip('C');
   await page.waitForSelector('#owErr:not([hidden])');
   assert.equal(await page.textContent('#owErr'), 'C was not switched on. C is not complete.');
-  assert.deepEqual(await rows(page), ['1 A Inactive', '2 B Active, Plays first', '3 C Inactive']);
+  await on('Flu shots');
   await close();
 });
 
-test('the order: dragging, and Move up and Move down, save at once and hold; a refused order is put back with a message', async () => {
-  await promos(['A', true], ['B', true], ['C', true]);
+test('someone else switched another on meanwhile: the message says which is active, and the cards follow', async () => {
+  await promos(['A', true], ['B']);
   const { page, close } = await open();
-  const drag = async (name, over, part) => {
-    const a = await row(page, name).locator('.ow-drag').boundingBox(), b = await row(page, over).boundingBox();
-    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(b.x + b.width * part, b.y + b.height / 2, { steps: 5 });
-    await page.mouse.up();
-  };
-  const order = async () => (await rows(page)).map((r) => r.split(' ')[1]).join('');
-  await drag('C', 'A', 0.2);
-  assert.deepEqual(await rows(page), ['1 C Active, Plays first', '2 A Active', '3 B Active'], 'shown at once');
-  await said(page, 'C is now priority 1');
-  assert.deepEqual((await saved()).map((t) => t.name), ['C', 'A', 'B']);
-  assert.equal((await onScreen()).localPromo.id, (await saved())[0].id);
-  await page.reload();
-  await page.waitForSelector('.ow-card');
-  assert.equal(await order(), 'CAB');
-  await drag('C', 'B', 0.8);
-  assert.equal(await order(), 'ABC');
-  await drag('A', 'A', 0.9); // let go where it was
-  assert.equal(await order(), 'ABC');
-  await said(page, 'C is now priority 3');
-
-  // By keyboard, several in a row without waiting.
-  assert.deepEqual([await row(page, 'A').locator('[data-act=up]').isDisabled(), await row(page, 'C').locator('[data-act=down]').isDisabled()], [true, true]);
-  await row(page, 'C').locator('.pf-dots').focus();
-  await page.keyboard.press('Enter');
-  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown'); // Edit, Duplicate, Rename, Move up
-  await page.keyboard.press('Enter');
-  assert.equal(await order(), 'ACB');
-  assert.equal(await row(page, 'C').locator('.pf-dots').evaluate((b) => b === document.activeElement), true, 'the focus goes with it');
-  await menu(page, 'C', 'up');
-  await menu(page, 'A', 'down');
-  assert.equal(await order(), 'CBA');
-  await said(page, 'A is now priority 3');
-  assert.deepEqual((await saved()).map((t) => t.name), ['C', 'B', 'A']);
-
-  // Someone else deleted one meanwhile: refused, and the list is what is saved now.
-  assert.equal((await api('DELETE', `${at}/templates/${(await saved())[1].id}`)).status, 200);
-  await menu(page, 'A', 'up');
-  await page.waitForSelector('#owErr:not([hidden])');
-  assert.match(await page.textContent('#owErr'), /^The new order was not saved\. /);
-  await row(page, 'B').waitFor({ state: 'detached' }); // it was the order before at once, and is now what was read again
-  assert.equal(await order(), 'CA');
-  assert.match(await page.textContent('#owErr'), /^The new order was not saved\. /);
-  // It works again from there, and the message goes.
-  await menu(page, 'A', 'up');
-  await said(page, 'A is now priority 1');
-  assert.equal(await page.isHidden('#owErr'), true);
+  assert.equal((await api('PUT', `${at}/templates/${(await saved())[1].id}/state`, { body: { active: true } })).status, 200);
+  await row(page, 'A').locator('.pr-switch').click();
+  await said(page, 'A is switched off. B is active.');
+  await page.waitForFunction(() => document.querySelectorAll('.ow-card .pr-switch')[1].getAttribute('aria-checked') === 'true');
+  assert.deepEqual(await rows(page), ['A Inactive', 'B Active']);
   await close();
 });
 
 const NO_NETWORK = 'The server could not be reached. Check your connection and try again.';
 const failed = (page, text) => page.waitForFunction((t) => { const e = document.getElementById('owErr'); return !e.hidden && e.textContent === t; }, text);
 
-test('with no network a new order and a switch go back at once, with the message, and are not saved by a later change', async () => {
+test('with no network both switches go back at once, with the message, and are not saved by a later change', async () => {
   // The store's own page, and head office's editor at the same location.
   for (const hq of [false, true]) {
-    await promos(['A', true], ['B', true], ['C', true]);
+    await promos(['A', true], ['B'], ['C']);
     const { page, offline, close } = await open(hq ? { token: 'dev-admin', path: '/admin/?store=VIC-MP-004' } : {});
     if (hq) {
       await page.goto(`${dev.base}/admin/`); // still signed in
@@ -335,11 +371,12 @@ test('with no network a new order and a switch go back at once, with the message
       await page.waitForFunction((id) => window.pharmacyAdmin.state.cur.id === id, STORE);
       await page.click('#setBtn');
       await page.waitForSelector('#ownCard .ow-card');
+      assert.deepEqual([await page.textContent('#owH'), await page.textContent('#owCount'), await page.isVisible('#ownCard #owNew')], ['Local promos', '3 of 20 local promos', true]);
     }
-    const as = ['1 A Active, Plays first', '2 B Active', '3 C Active'];
+    const as = ['A Active', 'B Inactive', 'C Inactive'];
     await offline(true);
-    await menu(page, 'B', 'up');
-    await failed(page, `The new order was not saved. ${NO_NETWORK}`);
+    await row(page, 'B').locator('.pr-switch').click();
+    await failed(page, `B was not switched on. ${NO_NETWORK}`);
     assert.deepEqual(await rows(page), as);
     await row(page, 'A').locator('.pr-switch').click();
     await failed(page, `A was not switched off. ${NO_NETWORK}`);
@@ -350,12 +387,12 @@ test('with no network a new order and a switch go back at once, with the message
     assert.deepEqual(await rows(page), as);
 
     await offline(false);
-    await menu(page, 'C', 'up');
-    await said(page, 'C is now priority 2');
+    await row(page, 'C').locator('.pr-switch').click();
+    await said(page, 'C is active. A is switched off.');
     assert.equal(await page.isHidden('#owErr'), true);
-    const now = ['1 A Active, Plays first', '2 C Active', '3 B Active'];
+    const now = ['A Inactive', 'B Inactive', 'C Active'];
     assert.deepEqual(await rows(page), now);
-    assert.deepEqual((await saved()).map((t) => [t.name, t.active]), [['A', true], ['C', true], ['B', true]]);
+    assert.deepEqual((await saved()).map((t) => t.active), [false, false, true]);
     if (!hq) {
       await page.reload();
       await page.waitForSelector('.ow-card');
@@ -365,70 +402,49 @@ test('with no network a new order and a switch go back at once, with the message
   }
 });
 
-test('several changes in a row: only the one that could not be saved goes back, whichever it was', async () => {
-  const run = async (lost, act, want, error) => {
-    await promos(['A', true], ['B', true], ['C', true]);
+test('several switches in a row: only the one that could not be saved goes back, whichever it was', async () => {
+  for (const [lost, want, error] of [[1, 'C', 'B was not switched on.'], [2, 'C', 'B was not switched off.'], [3, null, 'C was not switched on.']]) {
+    await promos(['A', true], ['B'], ['C']);
     const { page, close } = await open();
     let n = 0, go;
     const all = new Promise((r) => { go = r; }); // nothing is answered until every change is made
     // Reads fail as well, so what the cards go back to is the page's own.
-    await page.route(/\/(templates|template-order|state)$/, async (r) => { const lose = r.request().method() === 'GET' || ++n === lost; await all; return lose ? r.abort() : r.fallback(); });
-    await act(page);
+    await page.route(/\/(templates|state)$/, async (r) => { const lose = r.request().method() === 'GET' || ++n === lost; await all; return lose ? r.abort() : r.fallback(); });
+    for (const name of ['B', 'B', 'C']) await row(page, name).locator('.pr-switch').click(); // B on, B off, C on
     go();
     await failed(page, `${error} ${NO_NETWORK}`);
     for (let i = 0; i < 100 && n < 3; i++) await page.waitForTimeout(20);
     await page.waitForTimeout(LATE * 2);
     assert.equal(n, 3, 'each was sent');
-    assert.deepEqual(await rows(page), want);
-    assert.deepEqual((await saved()).map((t, i) => `${i + 1} ${t.name} ${t.active ? 'Active' : 'Inactive'}`), want.map((w) => w.replace(', Plays first', '')));
+    const cards = ['A', 'B', 'C'].map((x) => `${x} ${x === want ? 'Active' : 'Inactive'}`);
+    assert.deepEqual(await rows(page), cards, `lost: ${lost}`);
+    assert.deepEqual((await saved()).map((t) => `${t.name} ${t.active ? 'Active' : 'Inactive'}`), cards);
     assert.equal(await page.textContent('#owErr'), `${error} ${NO_NETWORK}`, 'the message stays when the ones after it are saved');
     await close();
-  };
-  const act = async (page) => {
-    await menu(page, 'C', 'up'); // A C B
-    await row(page, 'A').locator('.pr-switch').click();
-    await menu(page, 'B', 'up'); // to priority 2: A B C again
-  };
-  await run(1, act, ['1 A Inactive', '2 B Active, Plays first', '3 C Active'], 'The new order was not saved.');
-  await run(2, act, ['1 A Active, Plays first', '2 B Active', '3 C Active'], 'A was not switched off.');
-  await run(3, act, ['1 A Inactive', '2 C Active, Plays first', '3 B Active'], 'The new order was not saved.');
+  }
 });
 
 test('saved, but the answer was lost with the network: the cards show it once the network is back', async () => {
-  await promos(['A', true], ['B', true]);
+  await promos(['A', true], ['B']);
   const { page, offline, close } = await open();
   await page.route('**/state', async (r) => { await r.fetch(); await offline(true); await r.abort(); });
-  await row(page, 'A').locator('.pr-switch').click();
-  await failed(page, `A was not switched off. ${NO_NETWORK}`);
-  assert.deepEqual(await rows(page), ['1 A Active, Plays first', '2 B Active']);
+  await row(page, 'B').locator('.pr-switch').click();
+  await failed(page, `B was not switched on. ${NO_NETWORK}`);
+  assert.deepEqual(await rows(page), ['A Active', 'B Inactive']);
   assert.deepEqual((await saved()).map((t) => t.active), [false, true]);
   await offline(false);
   await page.waitForFunction(() => document.querySelector('.ow-card .pr-switch').getAttribute('aria-checked') === 'false');
-  assert.deepEqual(await rows(page), ['1 A Inactive', '2 B Active, Plays first']);
+  assert.deepEqual(await rows(page), ['A Inactive', 'B Active']);
   await close();
 });
 
-test('on a phone: Move up by touch, and dragging by the handle', async () => {
-  await promos(['A', true], ['B', true], ['C', true]);
+test('on a phone: two cards across, and the switch by touch', async () => {
+  await promos(['A', true], ['B']);
   const { page, close } = await open({ viewport: { width: 390, height: 844 }, touch: true });
-  await row(page, 'C').locator('.pf-dots').tap();
-  await row(page, 'C').locator('[data-act=up]').tap();
-  assert.deepEqual((await rows(page)).map((r) => r.split(' ')[1]), ['A', 'C', 'B']);
-  await said(page, 'C is now priority 2');
-  const cdp = await page.context().newCDPSession(page);
-  // B is in the second row, a screen's height down: held near the top edge, the page scrolls to where A is.
-  await row(page, 'B').locator('.ow-drag').scrollIntoViewIfNeeded();
-  const a = await row(page, 'B').locator('.ow-drag').boundingBox(), from = await page.evaluate(() => scrollY);
-  assert.ok(from > 0, 'the page is scrolled');
-  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
-  await touch('touchStart', a.x + a.width / 2, a.y + a.height / 2);
-  for (const y of [a.y * 0.6, a.y * 0.3, 30]) await touch('touchMove', 40, y);
-  await page.waitForFunction(() => scrollY === 0);
-  await touch('touchMove', 40, 200);
-  await page.waitForFunction(() => !document.querySelector('.ow-card').classList.contains('dragging') && document.querySelector('.ow-card').classList.contains('before'));
-  await touch('touchEnd');
-  await said(page, 'B is now priority 1');
-  assert.deepEqual((await saved()).map((t) => t.name), ['B', 'A', 'C']);
+  assert.deepEqual((await grid(page)).slice(0, 5), [['Local promos'], ['New local promo', 'A'], ['B'], ['Default promos'], DEFAULTS.slice(0, 2)]);
+  await row(page, 'B').locator('.pr-switch').tap();
+  await said(page, 'B is active. A is switched off.');
+  assert.deepEqual(await rows(page), ['A Inactive', 'B Active']);
   await close();
 });
 
@@ -437,7 +453,10 @@ test('duplicate, rename and delete; at 20 it says so; another person\'s promo sh
   const { page, close } = await open();
   await menu(page, 'A', 'duplicate');
   await row(page, 'A (copy)').waitFor();
-  assert.deepEqual(await rows(page), ['1 A Active, Plays first', '2 A (copy) Inactive']);
+  assert.deepEqual(await rows(page), ['A (copy) Inactive', 'A Active']);
+  await row(page, 'A').locator('.pf-dots').click();
+  assert.deepEqual(await row(page, 'A').locator('[role=menuitem]').evaluateAll((l) => l.map((x) => x.lastChild.textContent)), ['Edit', 'Duplicate', 'Rename', 'Delete']);
+  await page.keyboard.press('Escape');
   await menu(page, 'A (copy)', 'rename');
   await page.fill('#owNameIn', 'B');
   await page.click('#owNameOk');
@@ -445,7 +464,7 @@ test('duplicate, rename and delete; at 20 it says so; another person\'s promo sh
   await menu(page, 'A', 'delete');
   await page.click('#owDelOk');
   await row(page, 'A').waitFor({ state: 'detached' });
-  assert.deepEqual(await rows(page), ['1 B Inactive']);
+  assert.deepEqual(await rows(page), ['B Inactive']);
   const { id } = (await saved())[0];
   for (let i = 0; i < 19; i++) assert.equal((await api('POST', `${at}/templates/${id}/duplicate`)).status, 201);
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
@@ -466,16 +485,15 @@ test('a picture that cannot be loaded leaves its icon on the preview, never a bl
   await close();
 });
 
-test('Morning: a service from the catalogue reaches that location\'s screen only; what it leaves alone follows HQ; it can go back', async () => {
+test('Good morning: a service from the catalogue reaches that location\'s screen only; what it leaves alone follows HQ; it can go back', async () => {
   const slots = async (code, promo = 'morning') => (await onScreen(code)).promotions[promo].content.slots.map((x) => x.label);
   const hq = await slots('VIC-MP-001'), was = (await api('GET', `/api/admin/promotions/${MORNING}`)).body;
-  // Head office set something up for this location on another template: it is never touched from here.
+  // The location's own version of another template: it is never touched from this one.
   assert.equal((await api('PATCH', at, { body: { detached: { 'seed-promotion-closed': ['headlines'] } } })).status, 200);
   const { page, close } = await open();
-  await editCard(page, 'Morning');
-  assert.equal(await page.textContent('#pageTitle'), 'Morning and Afternoon');
+  await editCard(page, 'Good morning');
+  assert.equal(await page.textContent('#pageTitle'), 'Good morning');
   assert.equal(await page.isVisible('#stView'), false);
-  assert.deepEqual(await page.$$eval('#dpTabs button', (b) => b.map((x) => x.lastChild.textContent)), ['Morning', 'Afternoon']);
   assert.doesNotMatch(await page.innerText('#contentView'), /Schedules|Annual|Activate on display/);
   await page.click('.inh[data-sec=slots] .inh-act');
   await flush(page);
@@ -494,7 +512,7 @@ test('Morning: a service from the catalogue reaches that location\'s screen only
   assert.deepEqual(await slots('VIC-MP-001'), hq);
   await page.click('#ovBack');
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'store');
-  assert.deepEqual(await page.$$eval('.st-card .pill', (p) => p.map((x) => x.textContent)), ['Your version', 'HQ default']);
+  assert.deepEqual(await pills(page), ['Your version', 'HQ default', 'Your version', 'HQ default'], 'and what it had of Closed');
   await page.waitForFunction((t) => document.querySelector('.st-card .tl-stage').textContent.includes(t), pick.label);
 
   // Head office changes Morning: the location keeps its services and takes the rest; so does its page when it comes back.
@@ -505,11 +523,11 @@ test('Morning: a service from the catalogue reaches that location\'s screen only
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await page.waitForFunction(() => /From head office/.test(document.querySelector('.st-card .tl-stage').textContent));
 
-  await editCard(page, 'Morning');
+  await editCard(page, 'Good morning');
   await page.click('.inh[data-sec=slots] .inh-act');
   await flush(page);
   assert.deepEqual(await slots('VIC-MP-004'), [hq[2]]);
-  // Restore to default, for the lot.
+  // Restore to default, for all of it.
   await page.click('.inh[data-sec=greeting] .inh-act');
   await page.fill('#dit', 'Ours');
   await flush(page);
@@ -519,13 +537,14 @@ test('Morning: a service from the catalogue reaches that location\'s screen only
   assert.equal((await onScreen()).promotions.morning.content.introTitle, 'From head office');
   assert.deepEqual((await api('GET', at)).body.detached['seed-promotion-closed'], ['headlines']);
   assert.equal((await api('PATCH', `/api/admin/promotions/${MORNING}`, { body: { master: was.master } })).status, 200);
+  await asSeeded();
   await close();
 });
 
 test('a dentist is offered dental services only', async () => {
   assert.equal((await api('PATCH', `/api/admin/pharmacies/${OTHER}`, { body: { businessType: 'dentist', confirmServices: true } })).status, 200);
   const { page, close } = await open({ token: 'dev-admin', path: '/admin/?store=VIC-MP-001' });
-  await editCard(page, 'Afternoon');
+  await editCard(page, 'Good afternoon');
   await page.click('.inh[data-sec=slots] .inh-act');
   await flush(page);
   await page.click('#slotList .slot[data-i="2"] .del');
@@ -543,14 +562,14 @@ const typeOf = async (id = STORE) => (await api('GET', `/api/admin/pharmacies/${
 const asSeeded = async () => assert.equal((await api('PATCH', at, { body: { businessType: 'pharmacy', confirmServices: true, detached: {} } })).status, 200);
 const settled = (page, type) => page.waitForFunction((t) => { const s = document.getElementById('stType'); return !s.disabled && s.value === t && !document.getElementById('typeDlg').open; }, type);
 const pick = async (page, type) => { await page.focus('#stType'); await page.selectOption('#stType', type); await page.waitForSelector('#typeDlg[open]'); };
-const pills = (page) => page.$$eval('.st-card .pill', (p) => p.map((x) => x.textContent));
+/** HQ default or Your version, on the four default promos. */
+const pills = (page) => page.$$eval('.st-card .pill:last-of-type', (p) => p.slice(0, 4).map((x) => x.textContent));
 const cardShows = (page, n, text) => page.waitForFunction(([i, t]) => document.querySelectorAll('.st-card .tl-stage')[i].textContent.includes(t), [n, text]);
 
 test('a store user changes its business type: the HQ default, the services, the wording and HQ Admin follow; no other location does', async () => {
   await promos(); await asSeeded();
   const other = await onScreen('VIC-MP-001'), library = (await api('GET', '/api/admin/services')).body;
   const { page, close } = await open();
-  assert.match(await page.textContent('.st-card .infotip'), /only this pharmacy's screens/);
   await settings(page);
   assert.equal(await page.$eval('#stSettings', (s) => s.querySelector('select, input').id), 'stType', 'Business type is first');
   assert.deepEqual(await page.$$eval('#stType option', (o) => o.map((x) => x.textContent)), ['Pharmacy', 'Dentist', 'Medical centre']);
@@ -559,7 +578,7 @@ test('a store user changes its business type: the HQ default, the services, the 
   for (const [type, name, noun, first] of [['dentist', 'Dentist', 'practice', 'Check-up and clean'], ['medical-centre', 'Medical centre', 'medical centre', 'GP appointments']]) {
     const was = await typeOf();
     await pick(page, type);
-    assert.match(await page.textContent('#typeDlg'), new RegExp(`Change .* to ${name}\\?.* services are in use in Morning, Afternoon: .*The rest switches to the ${name} HQ default`, 's'));
+    assert.match(await page.textContent('#typeDlg'), new RegExp(`Change .* to ${name}\\?.* services are in use in Good morning, Good afternoon: .*The rest switches to the ${name} HQ default`, 's'));
     await page.click('#typeCancel');
     await settled(page, was);
     assert.equal(await typeOf(), was, 'Cancel changes nothing');
@@ -570,9 +589,8 @@ test('a store user changes its business type: the HQ default, the services, the 
     assert.equal(await page.evaluate(() => document.activeElement.id || document.activeElement.outerHTML.slice(0, 200)), 'stType', 'the focus stays');
     await toCards(page);
     await cardShows(page, 0, first);
-    assert.deepEqual(await pills(page), ['HQ default', 'HQ default']);
+    assert.deepEqual(await pills(page), Array(4).fill('HQ default'));
     assert.equal(await page.locator('.st-card .inh-alert').count(), 0);
-    assert.match(await page.textContent('.st-card .infotip'), new RegExp(`only this ${noun}'s screens`));
 
     // Only its services: in Service spotlight, and in Morning, where two of them are saved.
     const mine = library.filter((s) => s.businessType === type).map((s) => s.id).sort();
@@ -580,7 +598,7 @@ test('a store user changes its business type: the HQ default, the services, the 
     await page.click('[data-l=service-spotlight]');
     assert.deepEqual((await page.$$eval('#owfSvc option:not([disabled])', (o) => o.map((x) => x.value))).sort(), mine);
     await page.click('#owfBack');
-    await editCard(page, 'Morning');
+    await editCard(page, 'Good morning');
     assert.match(await page.getAttribute('.inh[data-sec=greeting] .help', 'title'), new RegExp(`for this ${noun}`));
     await page.click('.inh[data-sec=slots] .inh-act');
     await flush(page);
@@ -649,9 +667,9 @@ test('its own pharmacy services: named before the change, kept after it, and eas
   await settled(page, 'dentist');
   assert.deepEqual((await onScreen()).promotions.morning.content.slots.map((s) => s.label), ['Flu vaccine']);
   await toCards(page);
-  assert.deepEqual(await pills(page), ['Your version', 'HQ default']);
+  assert.deepEqual(await pills(page), ['Your version', ...Array(3).fill('HQ default')]);
   await cardShows(page, 1, 'Emergency appointments');
-  assert.deepEqual(await page.$$eval('.st-card', (c) => c.map((x) => !!x.querySelector('.inh-alert'))), [true, false]);
+  assert.deepEqual(await page.$$eval('.st-card', (c) => c.slice(0, 3).map((x) => !!x.querySelector('.inh-alert'))), [true, false, false]);
   assert.match(await page.textContent('.st-card .inh-alert'), /services from your old business type: Flu vaccine\./);
   for (const width of [1210, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
@@ -660,9 +678,9 @@ test('its own pharmacy services: named before the change, kept after it, and eas
   }
   // Use the HQ default says what goes; Cancel keeps it.
   await page.click('.st-card .inh-alert button');
-  assert.match(await page.textContent('#typeDlg'), /Use the HQ default for Morning\?.*Everything you changed in Morning is discarded/s);
+  assert.match(await page.textContent('#typeDlg'), /Use the HQ default for Good morning\?.*Everything you changed in Good morning is discarded/s);
   await page.click('#typeCancel');
-  assert.deepEqual(await pills(page), ['Your version', 'HQ default']);
+  assert.deepEqual(await pills(page), ['Your version', ...Array(3).fill('HQ default')]);
   await page.locator('.st-card').first().locator('.pf-dots').click();
   await page.click('.st-card [role=menuitem][data-act=default]');
   await page.click('#typeOk');
@@ -687,7 +705,7 @@ test('a change of business type that is refused is put back; an edit that could 
   down = false;
   await toCards(page);
   // An edit to Morning is refused, and so is reading the location again: it is on this page only.
-  await editCard(page, 'Morning');
+  await editCard(page, 'Good morning');
   await page.click('.inh[data-sec=greeting] .inh-act');
   await flush(page);
   down = true;
@@ -699,7 +717,7 @@ test('a change of business type that is refused is put back; an edit that could 
   down = false;
   await page.click('#stSet');
   await pick(page, 'dentist');
-  assert.match(await page.textContent('#typeDlg'), /Discard your changes\?.*Your last changes to Morning could not be saved/s);
+  assert.match(await page.textContent('#typeDlg'), /Discard your changes\?.*Your last changes to Good morning could not be saved/s);
   await page.click('#typeCancel');
   await settled(page, 'pharmacy');
   assert.equal(await page.evaluate((id) => window.pharmacyAdmin.state.cur.content[id].introTitle, MORNING), 'Only here');
@@ -727,17 +745,134 @@ test('a half-finished promo asks before it is left', async () => {
   await page.click('#owfBack');
   await page.click('#owLeaveOk');
   await page.waitForFunction(() => window.pharmacyAdmin.view === 'store');
-  assert.deepEqual(await rows(page), ['1 A Inactive']);
+  assert.deepEqual(await rows(page), ['A Inactive']);
   await close();
 });
 
-test('the server: another location is refused, and so is any head office template but Morning and Afternoon', async () => {
+const editor = async (page, name) => { await editCard(page, name); await page.waitForFunction(() => window.pharmacyAdmin.view === 'editor'); };
+/** A headline typed over the one that is there. */
+const type = async (page, id, text) => { await page.click(id); await page.keyboard.press('Control+A'); await page.keyboard.type(text); await flush(page); };
+
+test('Closed and the sale: its own version is on its own screens only, and the HQ default puts each back; head office\'s next change follows', async () => {
+  await promos(); await asSeeded();
+  const other = await onScreen('VIC-MP-001'), hq = await onScreen(), sale = (await api('GET', `/api/admin/promotions/${SALE}`)).body;
+  const { page, close } = await open();
+  await editor(page, "Sorry, we're closed");
+  assert.equal(await page.isDisabled('#restoreBtn'), true);
+  assert.equal(await page.locator('.dur:visible').count(), 0, 'no seconds on screen');
+  await page.click('.inh[data-sec=headlines] .inh-act');
+  await flush(page);
+  await type(page, '#ch0', 'Back tomorrow');
+  await toCards(page);
+  // A sale has no sections: opened and left alone it still follows head office; its first change makes it all its own.
+  await editor(page, 'Big Brand Sale');
+  assert.deepEqual([await page.locator('#dpBody .inh').count(), await page.isDisabled('#restoreBtn'), await page.inputValue('#slEnd')], [0, true, sale.master.sale.endDate]);
+  await toCards(page);
+  assert.deepEqual(await pills(page), ['HQ default', 'HQ default', 'Your version', 'HQ default']);
+  await editor(page, 'Big Brand Sale');
+  await page.fill('#slEnd', '2037-01-31');
+  await flush(page);
+  assert.equal(await page.isDisabled('#restoreBtn'), false);
+  await toCards(page);
+  assert.deepEqual(await pills(page), ['HQ default', 'HQ default', 'Your version', 'Your version']);
+  await page.waitForFunction(() => /Back tomorrow/.test(document.querySelectorAll('.st-card .tl-stage')[2].textContent));
+  const mine = (await onScreen()).promotions;
+  assert.match(mine.closed.content.headlines[0], /Back tomorrow/);
+  assert.deepEqual([mine.sale.content.sale.endDate, mine.sale.content.sale.brands], ['2037-01-31', sale.master.sale.brands]);
+  assert.deepEqual(await onScreen('VIC-MP-001'), other);
+
+  // Head office changes the sale: this location keeps its version, another follows.
+  const master = { sale: { ...sale.master.sale, value: 55 } };
+  assert.equal((await api('PATCH', `/api/admin/promotions/${SALE}`, { body: { master } })).status, 200);
+  assert.deepEqual([(await onScreen()).promotions.sale.content.sale.value, (await onScreen('VIC-MP-001')).promotions.sale.content.sale.value], [sale.master.sale.value, 55]);
+  await page.reload();
+  await page.waitForSelector('.st-card');
+  assert.deepEqual(await pills(page), ['HQ default', 'HQ default', 'Your version', 'Your version']);
+  for (const name of ['Big Brand Sale', "Sorry, we're closed"]) {
+    await stCard(page, name).locator('.pf-dots').click();
+    await stCard(page, name).locator('[data-act=default]').click();
+    assert.match(await page.textContent('#typeDlg'), new RegExp(`Use the HQ default for ${name}\\?`));
+    await page.click('#typeOk');
+    await page.waitForFunction((n) => ![...document.querySelectorAll('.st-card')].some((c) => c.querySelector('.tl-name').textContent === n && /Your version/.test(c.textContent)), name);
+    await flush(page);
+    assert.equal(await stCard(page, name).locator('[data-act=default]').count(), 0);
+  }
+  const back = (await onScreen()).promotions;
+  assert.deepEqual([back.closed, back.sale.content.sale.value], [hq.promotions.closed, 55]);
+  // It follows head office again, on the page too, and after a look in the editor.
+  await page.waitForFunction(() => /55/.test(document.querySelectorAll('.st-card .tl-stage')[3].textContent));
+  assert.equal((await api('PATCH', `/api/admin/promotions/${SALE}`, { body: { master: sale.master } })).status, 200);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForFunction((v) => document.querySelectorAll('.st-card .tl-stage')[3].textContent.includes(`${v}%`), sale.master.sale.value);
+  // Restore to default, in the editor.
+  await editor(page, 'Big Brand Sale');
+  await page.fill('#slH1', 'OURS');
+  await flush(page);
+  await page.click('#restoreBtn'); await page.click('#restoreBtn');
+  await flush(page);
+  assert.equal(await page.inputValue('#slH1'), sale.master.sale.headline1);
+  assert.deepEqual((await onScreen()).promotions, hq.promotions);
+  await close();
+});
+
+test('Christmas: its first line is its own; head office\'s next change reaches another location, not this one', async () => {
+  await promos(); await asSeeded();
+  const was = (await api('GET', `/api/admin/promotions/${CHRISTMAS}`)).body, line = async (code) => (await onScreen(code)).promotions.christmas.content.beats[0].text;
+  const { page, close } = await open();
+  await editor(page, 'Christmas');
+  await page.click('.inh[data-sec=beats] .inh-act');
+  await flush(page);
+  await type(page, '#o0text', 'Happy Christmas from us');
+  await toCards(page);
+  assert.equal(await stCard(page, 'Christmas').locator('.pill').textContent(), 'Your version');
+  const beats = was.master.beats.map((b, i) => (i ? b : { ...b, text: 'Season\'s greetings' }));
+  assert.equal((await api('PATCH', `/api/admin/promotions/${CHRISTMAS}`, { body: { master: { beats } } })).status, 200);
+  assert.match(await line('VIC-MP-004'), /Happy Christmas from us/);
+  assert.equal(await line('VIC-MP-001'), 'Season\'s greetings');
+  assert.equal((await api('PATCH', `/api/admin/promotions/${CHRISTMAS}`, { body: { master: was.master } })).status, 200);
+  await asSeeded();
+  await close();
+});
+
+test('Closed shows the sample opening hours, closed, whatever the time and whatever its own hours are', async () => {
+  await promos(); await asSeeded();
+  const own = (await api('GET', at)).body.details.hours;
+  assert.equal((await api('PUT', `${at}/details`, { body: { hours: { mon: { open: '06:15', close: '22:45' } } } })).status, 200);
+  const seen = new Set();
+  for (const date of ['2027-01-06T04:00:00Z', '2027-01-06T10:00:00Z', '2027-01-10T01:00:00Z']) { // a Wednesday afternoon and evening, a Sunday
+    const { page, close } = await open({ date });
+    const card = stCard(page, "Sorry, we're closed").locator('.tl-stage');
+    await card.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => document.querySelectorAll('.st-card .tl-stage')[2].querySelector('.s-card'));
+    seen.add(await card.locator('.s-card').textContent());
+    await editor(page, "Sorry, we're closed");
+    await page.waitForSelector('#screen .s-card');
+    seen.add(await page.textContent('#screen .s-card'));
+    assert.equal(await page.textContent('#pvData'), 'Sample opening hours');
+    await toCards(page);
+    await editor(page, 'Good morning');
+    await page.waitForFunction(() => document.getElementById('pvData').textContent === 'Own opening hours');
+    await close();
+  }
+  assert.equal(seen.size, 1, [...seen].join('\n'));
+  assert.match([...seen][0], /Closed now.*Monday9.00am – 5.30pm.*SundayClosed/is);
+  assert.equal((await api('PUT', `${at}/details`, { body: { hours: own } })).status, 200);
+});
+
+test('the server: another location, the master and head office\'s own things are refused; a scene\'s seconds stay', async () => {
+  await asSeeded();
   const as = (method, path, body) => api(method, path, { token: 'dev-store', body });
   const other = `/api/admin/pharmacies/${OTHER}`;
-  for (const [method, path, body] of [['GET', `${other}/templates`], ['PUT', `${other}/template-order`, { order: [] }], ['PUT', `${other}/content/${MORNING}`, {}], ['PATCH', other, { detached: {} }], ['PATCH', other, { businessType: 'dentist', confirmServices: true }],
-    ['PUT', `${at}/content/seed-promotion-christmas`, {}], ['PUT', `${at}/content/seed-promotion-sale`, {}], ['PATCH', at, { detached: { 'seed-promotion-closed': [] } }], ['PUT', `${at}/promotions/${AFTERNOON}/state`, { active: false }]]) {
+  for (const [method, path, body] of [['GET', `${other}/templates`], ['PUT', `${other}/template-order`, { order: [] }], ['PUT', `${other}/content/${MORNING}`, {}], ['PUT', `${other}/content/${SALE}`, {}], ['PATCH', other, { detached: {} }], ['PATCH', other, { businessType: 'dentist', confirmServices: true }],
+    ['PATCH', `/api/admin/promotions/${CLOSED}`, { master: {} }], ['DELETE', `/api/admin/promotions/${CHRISTMAS}`], ['PATCH', '/api/admin/templates/builtin-opening-hours', { html: 'x' }], ['PUT', `${at}/promotions/${MORNING}/state`, { active: false }]]) {
     assert.equal((await as(method, path, body)).status, 403, `${method} ${path}`);
   }
+  const master = (await api('GET', `/api/admin/promotions/${SALE}`)).body.master.sale;
+  const r = await as('PUT', `${at}/content/${SALE}`, { sale: { ...master, value: 12, s1: 60, s2: 60 } });
+  assert.equal(r.status, 200);
+  const plays = (await onScreen()).promotions.sale.content.sale;
+  assert.deepEqual([plays.value, plays.s1, plays.s2], [12, master.s1, master.s2]);
+  assert.equal((await as('PUT', `${at}/content/${SALE}`, {})).status, 200);
 });
 
 // The Retail Admin content frame: a laptop with its menu open, a tablet both ways up, and phones.
@@ -754,10 +889,10 @@ for (const width of [1210, 954, 768, 512, 390, 320]) test(`layout at ${width}px:
       if (r.height < 43.5 || r.width < 43.5) problems.push(`${what_}: ${b.id || b.className || b.textContent} is ${Math.round(r.width)}x${Math.round(r.height)}`);
       if (!b.closest('.tabs') && (r.left < -0.5 || r.right > innerWidth + 0.5)) problems.push(`${what_}: ${b.id || b.className} runs past the frame`);
     }
-    for (const c of document.querySelectorAll('.ow-card .ow-foot,.tl-card .tl-top')) {
+    for (const c of document.querySelectorAll('.ow-card .ow-foot,.tl-card :is(.tl-top,.tl-note),.pr-h,#titlebar')) {
       const parts = [...c.children].filter(seen).map((p) => [p, p.getBoundingClientRect()]);
       const own = c.getBoundingClientRect();
-      parts.forEach(([a, x]) => { if (x.right > own.right + 0.5 || a.scrollWidth > a.clientWidth + 1) problems.push(`${what_}: ${a.className} runs past its row`); });
+      parts.forEach(([a, x]) => { if (x.right > own.right + 0.5 || (!a.matches('.infowrap') && a.scrollWidth > a.clientWidth + 1)) problems.push(`${what_}: ${a.className} runs past its row`); });
       parts.forEach(([a, x], i) => parts.slice(i + 1).forEach(([b, y]) => { if (x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) problems.push(`${what_}: ${a.className} overlaps ${b.className}`); }));
     }
     return problems;
@@ -766,11 +901,12 @@ for (const width of [1210, 954, 768, 512, 390, 320]) test(`layout at ${width}px:
   await row(page, 'B').locator('.pf-dots').click();
   assert.deepEqual(await check('menu'), []);
   await page.keyboard.press('Escape');
-  await editCard(page, 'Morning');
+  await editCard(page, 'Good morning');
   for (const sec of ['greeting', 'slots']) { await page.click(`.inh[data-sec=${sec}] .inh-act`); await flush(page); }
-  assert.deepEqual(await check('Morning'), []);
+  assert.deepEqual(await check('Good morning'), []);
   for (const sec of ['greeting', 'slots']) { await page.click(`.inh[data-sec=${sec}] .inh-act`); await flush(page); }
   await page.click('#ovBack');
+  for (const name of ["Sorry, we're closed", 'Big Brand Sale', 'Christmas']) { await editor(page, name); assert.deepEqual(await check(name), []); await toCards(page); }
   await page.click('#owNew');
   assert.deepEqual(await check('layouts'), []);
   await page.click('[data-l=sales-promo]');

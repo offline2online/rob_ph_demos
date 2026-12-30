@@ -271,10 +271,20 @@ test('pharmacy view: storeFromQuery reads ?store= or ?storeCode=, normalised lik
   assert.equal(M.storeFromQuery('?code=abc&state=x'), null);
 });
 
-test('the store page: Morning, then Afternoon, and no other head office template', () => {
-  const ids = (list) => M.storePromotions(list.map((promoId) => ({ promoId }))).map((p) => p.promoId);
-  assert.deepEqual(ids(['afternoon', 'christmas', 'closed', 'morning', 'sale', 'morning-2']), ['morning', 'afternoon']);
-  assert.deepEqual([ids(['sale']), M.storePromotions(null)], [[], []]);
+test('the store page: the four default promos, the day templates in calendar order, then what head office added; codes stay', () => {
+  const list = ['mothers-day', 'anzac-day', 'afternoon', 'christmas', 'closed', 'easter', 'morning', 'sale', 'valentines-day', 'new-years', 'australia-day'].map((promoId) => ({ promoId, name: `HQ ${promoId}` }));
+  const page = M.storePromotions(list);
+  assert.deepEqual(page.map((p) => p.promoId), ['morning', 'afternoon', 'closed', 'sale', 'christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day', 'mothers-day']);
+  assert.deepEqual(page.slice(0, 5).map((p) => p.name), ['Good morning', 'Good afternoon', "Sorry, we're closed", 'Big Brand Sale', 'HQ christmas']);
+  assert.deepEqual(page.map(M.isDefaultPromo), [true, true, true, true, ...Array(7).fill(false)]);
+  assert.deepEqual([page[0].hqName, list[6].name], ['HQ morning', 'HQ morning'], 'head office\'s records are left alone');
+  assert.deepEqual([M.storePromotions([{ promoId: 'sale' }]).length, M.storePromotions(null)], [1, []]);
+});
+
+test('a new location gets no copy of a sale that has a master: it follows head office\'s', () => {
+  const list = [{ id: 's', promoId: 'sale', templateId: M.BUILTIN_SALE, master: { sale: { value: 30 } } }, { id: 'm', promoId: 'morning', templateId: M.BUILTIN_SCENES }];
+  assert.deepEqual(Object.keys(M.newPharmacyContent(list, templates)), ['m']);
+  assert.deepEqual(Object.keys(M.newPharmacyContent([{ ...list[0], master: undefined }], templates)), ['s']);
 });
 
 test('a preview shows a detail that is filled in, and the token as written for one that is not; a master template has none', async () => {
@@ -361,6 +371,9 @@ test('who saved a field last and when; the pill says whose opening hours show', 
   assert.equal(D.savedText(ph, 'state', 'pharmacy', now), '', 'saved before this was recorded');
   assert.equal(M.previewDataLabel(FULL).label, 'Own opening hours');
   for (const none of [{ isMaster: true }, { ...FULL, details: { suburb: 'Brighton' } }, { ...FULL, details: undefined }]) assert.equal(M.previewDataLabel(none).label, 'Sample opening hours');
+  // Closed on a location's own page: the sample hours, whatever it has.
+  assert.equal(M.previewDataLabel(FULL, true).label, 'Sample opening hours');
+  assert.notDeepEqual(M.previewStore(FULL, { promotions, templates, label: '', sampleHours: true }).store.sessions, M.previewStore(FULL, { promotions, templates, label: '' }).store.sessions);
   for (const x of [FULL, { isMaster: true }]) assert.match(M.previewDataLabel(x).tip, /words such as \$\{Suburb\} are filled in automatically/);
 });
 

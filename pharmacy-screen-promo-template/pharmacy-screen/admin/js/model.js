@@ -132,10 +132,11 @@ export function ensureContent(content, base, occasion) {
   return c;
 }
 
-/** Content for every promotion of a new pharmacy, keyed by promotion record id. */
+/** Content for every promotion of a new pharmacy, keyed by promotion record id. Not of a sale with a master: any copy of
+ *  its own would stop it following head office's (sectionsForBase). */
 export function newPharmacyContent(promotions, templates, rec) {
   const out = {};
-  for (const p of promotions || []) out[p.id] = newContentFor(p, baseOfTemplate(templates, p.templateId), rec);
+  for (const p of promotions || []) if (baseOfTemplate(templates, p.templateId) !== 'sale' || !masterFor(p, rec)) out[p.id] = newContentFor(p, baseOfTemplate(templates, p.templateId), rec);
   return out;
 }
 
@@ -258,19 +259,21 @@ export function tokensAsWritten(ph) {
   return [...(ownName(ph) ? [] : ['StoreName']), ...Object.keys(PREVIEW_TOKENS).filter((t) => !set[t] && !valueOf(ph, PREVIEW_TOKENS[t]))];
 }
 
-/** `ph` (a location's record, saved or not, or a master template) as the render engine reads it: {cfg, store}. */
-export function previewStore(ph, { promotions, templates, label }) {
+/** `ph` (a location's record, saved or not, or a master template) as the render engine reads it: {cfg, store}.
+ *  sampleHours: with the sample opening hours, also when it has its own. */
+export function previewStore(ph, { promotions, templates, label, sampleHours = false }) {
   const written = tokensAsWritten(ph), storeCode = ph.storeCode || 'NEW';
   const tokens = { ...ph.tokens, ...Object.fromEntries(written.map((t) => [t, `\${${t}}`])) };
-  const rec = { ...ph, storeCode, tokens, name: ownName(ph) || '${StoreName}', businessLabel: label, details: { ...ph.details, hours: hasHours(ph) ? ph.details.hours : SAMPLE_HOURS } };
+  const rec = { ...ph, storeCode, tokens, name: ownName(ph) || '${StoreName}', businessLabel: label, details: { ...ph.details, hours: hasHours(ph) && !sampleHours ? ph.details.hours : SAMPLE_HOURS } };
   const cfg = renderConfig({ pharmacies: [rec], promotions, templates });
   return { cfg, store: { ...storeModel(campaignOf(rec), cfg), asWritten: written } };
 }
 
-/** The pill under the preview of `ph` and its tooltip: whose opening hours show, and what happens to the tokens. */
-export function previewDataLabel(ph) {
+/** The pill under the preview of `ph` and its tooltip: whose opening hours show (sampleHours: as in previewStore), and
+ *  what happens to the tokens. */
+export function previewDataLabel(ph, sampleHours = false) {
   const screens = 'On a screen, opening hours and words such as ${Suburb} are filled in automatically with the store\'s own details from Personalisation Hub.';
-  return hasHours(ph) ? { label: 'Own opening hours', tip: `The preview uses this pharmacy's details from Settings. ${screens}` }
+  return hasHours(ph) && !sampleHours ? { label: 'Own opening hours', tip: `The preview uses this pharmacy's details from Settings. ${screens}` }
     : { label: 'Sample opening hours', tip: `The preview uses sample opening hours: Monday to Friday 9:00 am to 5:30 pm, Saturday 9:00 am to 1:00 pm. ${screens}` };
 }
 
@@ -289,10 +292,15 @@ export function codeError(code, promotions) {
 
 export const normStoreCode = (v) => String(v || '').toUpperCase().replace(/\s+/g, '');
 
-/** The head office templates a location edits its own version of, in the store's page (config-api/src/service.js
- *  STORE_USER_PROMO_IDS refuses a store user any other). */
-const STORE_PROMO_IDS = ['morning', 'afternoon'];
-export const storePromotions = (promotions) => STORE_PROMO_IDS.map((id) => (promotions || []).find((p) => p.promoId === id)).filter(Boolean);
+/** The default promos of a location's page, in order, with the names it shows. The codes stay. */
+const STORE_DEFAULTS = { morning: 'Good morning', afternoon: 'Good afternoon', closed: "Sorry, we're closed", [SALE_PROMO_ID]: 'Big Brand Sale' };
+export const isDefaultPromo = (p) => Object.hasOwn(STORE_DEFAULTS, p.promoId);
+/** Head office's templates as a location's page shows them: the default promos, then the day templates and any that head
+ *  office has added. Copies: `name` is the one on the card, `hqName` head office's. */
+export function storePromotions(promotions) {
+  const all = orderPromotions(promotions).map((p) => ({ ...p, hqName: p.name, name: STORE_DEFAULTS[p.promoId] || p.name }));
+  return [...Object.keys(STORE_DEFAULTS).map((id) => all.find((p) => p.promoId === id)).filter(Boolean), ...all.filter((p) => !isDefaultPromo(p))];
+}
 
 /** The store code an `admin/?store=<code>` (or `?storeCode=<code>`) link opens the editor locked to (the pharmacy
  *  view), normalised like a typed store code; `store` wins if both are set. Null when the link has neither. */
@@ -375,7 +383,7 @@ export const playbackSeconds = (total) => Math.ceil(Math.round(((+total || 0) + 
 /** The setup tooltip beside "Playback duration". */
 export const playbackHelp = (n, what = 'promotion') => `To run this ${what}, open the campaign's Creative tab, turn on Experience URL and paste this URL in. Set the playback duration to ${n} seconds, which is one second longer than the ${what} so the last scene finishes. Then save and activate the campaign to put it live.`;
 /** The same beside the Local promo campaign's URL (docs/DEPLOYMENT.md → "Set up the Local promo campaign"). */
-export const localPromoHelp = (n) => `Each location's own top active promo plays. Locations make, order and switch on their promos themselves. One campaign serves them all: open its Creative tab, turn on Experience URL, paste this URL in, set the playback duration to ${n} seconds and target the Local promo store segment.`;
+export const localPromoHelp = (n) => `Each location's own active promo plays. Locations make and switch on their promos themselves. One campaign serves them all: open its Creative tab, turn on Experience URL, paste this URL in, set the playback duration to ${n} seconds and target the Local promo store segment.`;
 /** Scene durations are 1-60 seconds; anything else falls back to the default. */
 export const clampDur = (v) => { const n = parseFloat(v); return Number.isFinite(n) && n > 0 ? Math.max(1, Math.min(60, n)) : undefined; };
 

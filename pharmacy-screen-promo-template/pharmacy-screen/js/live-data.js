@@ -15,7 +15,7 @@
 // CDN life (5 s); a change in PH's Location API within STORE_POLL_MS plus the proxy's cache (15 s).
 export const STORE_POLL_MS = 20000;
 export const CONFIG_POLL_MS = 15000;
-// A local promo switched, reordered or edited reaches the screen within 15 s, the CDN's 5 s included.
+// A local promo switched or edited reaches the screen within 15 s, the CDN's 5 s included.
 export const LOCAL_PROMO_POLL_MS = 10000;
 export const REQUEST_TIMEOUT_MS = 8000;
 export const CACHE_PREFIX = 'pharmacy-screen:last:';
