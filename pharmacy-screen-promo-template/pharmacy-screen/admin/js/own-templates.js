@@ -27,6 +27,7 @@ import { openPicker, closePicker } from './icon-picker.js';
 import { prepareImage } from './image-prep.js';
 import { createMenus } from './menus.js';
 import { createPromoEditor } from './promo-editor.js';
+import { LOCAL_SEGMENT } from './model.js';
 import { cardHtml, groupHtml, replaceCards, actOf, drawStill } from './cards.js';
 
 const SIDES = [['portrait', 'Portrait', 'stay_current_portrait'], ['landscape', 'Landscape', 'stay_current_landscape']];
@@ -47,7 +48,7 @@ export function createOwnTemplates({ card, form, editor, page, api, info, servic
   let E = null; // the form: {pharmacyId, id, version, active, name, design, base (what is saved, as JSON), busy: Set, saving, errors}
   const $ = (id) => document.getElementById(id);
 
-  const head = groupHtml('owH', 'Local promos', 'Made for this location only. One can be active at a time: switching one on switches the other off.', 'pr-local');
+  const head = groupHtml('owH', 'Local promos', `Made for this location only. One can be active at a time: switching one on switches the other off. The active one plays only while ${LOCAL_SEGMENT} is added and saved in Retail Admin, under Store Info, Store Segments.`, 'pr-local');
   const add = page ? '<button type="button" class="tl-card ow-none" id="owNew" disabled><span class="ms" aria-hidden="true">add</span><b>New local promo</b><span class="hint" id="owCount" role="status"></span></button>'
     : '<button type="button" class="primary" id="owNew" disabled><span class="ms">add</span>New local promo</button>';
   card.innerHTML = `${page ? '' : `<div class="sc-head">${head}${add}</div><span class="hint" id="owCount" role="status"></span>`}
