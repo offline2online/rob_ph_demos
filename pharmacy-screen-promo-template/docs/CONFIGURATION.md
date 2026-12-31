@@ -240,7 +240,7 @@ never typed by a person.
 
 | Parameter | Endpoint | Meaning |
 |---|---|---|
-| `promo` | `GET /api/screens/{storeCode}` | Only that promotion (404 `unknown-promo` if there is none) |
+| `promo` | `GET /api/screens/{storeCode}` | Only that promotion. One that is not for the location's business type answers 200 with `promotions: {}` and its code in `fallbackFor` ([DATA-CONTRACT.md](DATA-CONTRACT.md) → "Which types a template is for"); a code nobody has, 404 `unknown-promo` |
 | `expectedVersion` | Admin updates and deletes | The record version you edited (same as `If-Match`); a newer save answers 409 `version-conflict` |
 | `for` | `PUT /api/admin/pharmacies/{id}/details`, `PUT` and `DELETE …/logo` | `previews`: save the location's own details, which only the previews on its page show, as that page does. Without it an administrator saves head office's; a store user always saves its own |
 | `limit` | `GET /api/admin/audit` | Entries to return, 1–500 (default 100), newest first |

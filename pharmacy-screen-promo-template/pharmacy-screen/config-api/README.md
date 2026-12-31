@@ -170,8 +170,10 @@ and only the parts of the file that draw the picture are stored (`src/image.js`)
 ### Published screen config
 
 Rebuilt in the same transaction as every write that affects it (a pharmacy
-edit republishes that pharmacy; a promotion or template edit republishes all;
-a store code change or delete removes the old document). Copied field by
+edit republishes that pharmacy; a promotion or template edit republishes all,
+except that a promotion edit that changes only `availableTo` republishes just
+the locations of the business types added or taken away; a store code change
+or delete removes the old document). Copied field by
 field (`src/publish.js`), so nothing else on the records can reach it:
 
 ```json
@@ -195,6 +197,10 @@ field (`src/publish.js`), so nothing else on the records can reach it:
 ```
 
 `tokens` (the pharmacy's hand-set token values) is there only when it has any.
+So is `fallbackFor` (`["sale"]`): the codes of the promotions that are not for
+the location's business type. They are left out of `promotions`, and a screen
+given one of them plays the location's Fallback
+([DATA-CONTRACT.md](../../docs/DATA-CONTRACT.md) → "Which types a template is for").
 
 A built-in's `html`/`css` are empty: the screen renders built-ins with its
 own engine.
@@ -203,9 +209,9 @@ own engine.
 
 Base path `/api` (a request to the function URL without `/api` is routed the
 same). JSON in and out; errors are `{"error": {"code", "message"}}` with
-400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only`,
-404 `not-found` / `unknown-promo`, 405, 409 `duplicate-store-code` /
-`duplicate-promo-id` / `version-conflict`, 413 `too-large`, 415
+400 `invalid-request`, 401 `unauthenticated`, 403 `forbidden` / `read-only` /
+`template-not-available`, 404 `not-found` / `unknown-promo`, 405, 409 `duplicate-store-code` /
+`duplicate-promo-id` / `version-conflict` / `template-not-available`, 413 `too-large`, 415
 `unsupported-media-type`.
 
 ### Public (no sign-in, CORS `*`, cached 5 s)
@@ -214,7 +220,7 @@ same). JSON in and out; errors are `{"error": {"code", "message"}}` with
 | --- | --- | --- |
 | GET | `/api/health` | `{ok: true}` |
 | GET | `/api/screens/{storeCode}` | published config for one pharmacy |
-| GET | `/api/screens/{storeCode}?promo=<promoId>` | the same, with only that promotion (404 `unknown-promo` if none) |
+| GET | `/api/screens/{storeCode}?promo=<promoId>` | the same, with only that promotion. One that is not for the location's business type: 200 with `promotions: {}` and its code in `fallbackFor`. A code nobody has: 404 `unknown-promo` |
 
 The screen gets its store code from the Location API (via the proxy) by
 device, then reads its config here — the campaign URL never carries a store
@@ -226,9 +232,9 @@ code.
 | --- | --- | --- |
 | GET | `/api/admin/me` | who you are |
 | GET, POST | `/api/admin/pharmacies` | list (without `content`) / create |
-| GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete. A store user, at their own location (403 otherwise): read, and `PATCH` with `detached` only (`businessType` is an administrator's: 403). A new location needs `storeCode` and `businessType`; its own details and logo are in the rows below |
+| GET, PATCH, PUT, DELETE | `/api/admin/pharmacies/{id}` | read / update (fields sent are changed) / delete. A store user, at their own location (403 otherwise): read, and `PATCH` with `detached` only (`businessType` is an administrator's: 403; a changed entry for a promotion that is not for its business type: 403 `template-not-available`). A new location needs `storeCode` and `businessType`; its own details and logo are in the rows below |
 | PUT | `/api/admin/pharmacies/{id}/details` | its details: any of `name`, `suburb`, `phone`, `primary`, `accent`; only the ones sent change, blank clears one, no version check (the last save wins) → the record. Head office's; for a store user (its own location only, 403 otherwise), and with `?for=previews`, the location's own (`preview`), which publishes nothing. `address`, `state` and `hours` from an older page are ignored |
-| PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content. A store user: at their own location only (403 otherwise), and the scenes' seconds they send are replaced by the ones it plays now (`src/inherit.js` `keepSeconds`); with `PATCH …/{id}` `{detached}` they choose which sections are their own |
+| PUT | `/api/admin/pharmacies/{id}/content/{promotionId}` | set one promotion's content. A store user: at their own location only (403 otherwise), not for a promotion that is not for its business type (403 `template-not-available`, nothing saved), and the scenes' seconds they send are replaced by the ones it plays now (`src/inherit.js` `keepSeconds`); with `PATCH …/{id}` `{detached}` they choose which sections are their own |
 | PUT | `/api/admin/pharmacies/{id}/promotions/{promotionId}/state` | administrators only: `{active: true\|false}` marks one of the pharmacy's promotions Active or Inactive → the pharmacy record with `promotionStates[<promotionId>] = {active, since, by}` and its new `version`. No `If-Match`; the same state again is a no-op (no audit entry). Audit-logged with `promotionState: {before, after}`; not published to screens. A promotion created over the API carries `startsInactive: true` (Inactive until a pharmacy switches it on) |
 | GET, POST | `/api/admin/pharmacies/{id}/templates` | store users (their own pharmacy; 403 for another) and HQ: the templates that location made itself, with the layouts and limits / create `{name, design}` ([DATA-CONTRACT.md](../../docs/DATA-CONTRACT.md) → "A location's own templates") |
 | GET, PATCH, DELETE | `…/templates/{templateId}`; POST `…/duplicate` | store users (own pharmacy) and HQ: read / change / delete / copy one; `If-Match` with its version |
@@ -238,7 +244,7 @@ code.
 | PUT, DELETE | `/api/admin/pharmacies/{id}/logo` | upload (raw image body, `Content-Type: image/png` or `image/webp`) / remove, head office's or the location's own as in `/details`. A store user: its own location only |
 | GET, POST | `/api/admin/promotions` | list / create `{name, promoId, templateId, master?}`, or `{name, promoId, from}` to start as a copy of promotion `from`: its design (one with HTML of its own is copied too), `master` and every business type's master (`service.js` → `copyOf`). Both take `availableTo`, the business types it is for. A store user is given only the ones for its location's type |
 | GET, PATCH, PUT, DELETE | `/api/admin/promotions/{id}` | read / update / delete |
-| GET, POST | `/api/admin/templates` | list (built-ins first) / create a custom `{name, kind, html?, css?}` |
+| GET, POST | `/api/admin/templates` | list (built-ins first) / create a custom `{name, kind, html?, css?}`. A store user is not given a design that only promotions hidden from it (not for its location's business type) use |
 | GET, PATCH, PUT, DELETE | `/api/admin/templates/{id}` | read / update / delete (custom only; delete falls back) |
 | POST | `/api/admin/templates/{id}/clone` | clone a built-in or custom `{name?}` (not a day template: 400) |
 | PUT, DELETE | `/api/admin/templates/{id}/backgrounds/{portrait\|landscape}` | upload (raw image body) / remove |
@@ -258,7 +264,7 @@ code.
 | DELETE | `/api/admin/settings/transaction-api/token` | Remove the token (audit-logged) |
 | POST | `/api/admin/settings/transaction-api/test` | Test connection: the API's ping, then an empty batch with the token → `{ok, step, message}` |
 | POST | `/api/admin/settings/transaction-api/send-pending` | Send every sale still waiting now → `{sent, failed, pending, settings}` |
-| POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation}`, or `{pharmacyId, templateId, orientation}` for one of the location's own templates → `201 {id, status: "queued", …}`. `409 hours-from-ph` when the design shows opening hours, `409 details-missing` when one of head office's details is empty (`details.missing` lists them), `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
+| POST | `/api/admin/videos` | Download MP4: `{pharmacyId, promotionId, orientation}`, or `{pharmacyId, templateId, orientation}` for one of the location's own templates → `201 {id, status: "queued", …}`. `409 template-not-available` when the promotion is not for the location's business type, `409 hours-from-ph` when the design shows opening hours, `409 details-missing` when one of head office's details is empty (`details.missing` lists them), `429 video-busy` while another video is being made, `503` when this deployment has no worker (`PS_SCREEN_PAGE_URL` and a dispatcher) |
 | GET | `/api/admin/videos/{id}` | `{id, status, progress, orientation, seconds, fileName, url, error}`: `url` (a download link that expires after an hour) once `done`, `error` (a plain message) once `failed` |
 
 Rules the API enforces:
