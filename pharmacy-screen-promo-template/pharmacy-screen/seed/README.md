@@ -40,8 +40,8 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   Logos are uploaded like an admin upload.
 - **Idempotent.** Records are created under fixed ids (`seed-pharmacy-vic-mp-001`, `seed-promotion-morning`,
   `seed-service-vacc`). A record with that id, or with the same natural key (store code, promo ID, service
-  label), counts as already there and is left exactly as it is: a re-run makes no duplicates and writes
-  nothing, not even an audit entry.
+  label), counts as already there and is left exactly as it is: a re-run makes no duplicates and, once the
+  one-off updates below are done, writes nothing, not even an audit entry.
 - **A default promotion added after launch reaches existing stores.** When a run creates a default promotion
   (Sales Promos, on a store seeded before it existed), each pharmacy the seed made (fixed id) gets its fixture
   content for that promotion if it has none; nothing else on it changes, and hand-made pharmacies are left as
@@ -126,8 +126,12 @@ For a local API already holding the seed: `cd ../config-api && npm run dev:seed`
   master existed) gets it on a plain re-run; a master edited in the editor is kept unless `--reset`, and a
   promotion made by hand is left as it is.
 - **Business types.** A service is found again by its fixed id, else by its label within its type. A store seeded before
-  business types gains the 24 dentist and medical centre services and nothing else changes. The masters of those types
-  are in code until head office saves one, so the seed writes none; `--reset` removes saved ones.
+  business types gains the 24 dentist and medical centre services, and its other services stay as they are. The masters of
+  those types are in code until head office saves one, so the seed writes none; `--reset` removes saved ones.
+  A run, plain or `--reset`, ends by publishing once more every location, hand-made ones too, whose published screen config
+  still has a template that is not for its business type (REQUIREMENTS.md item 61; for example Big Brand Sale at a dentist
+  set up before templates had business types). Nothing else on the location changes: its record and its own version of the
+  template are kept, and there is no audit entry. The summary lists the store codes. The next run publishes none again.
 - Pharmacy content is keyed by promo ID in the fixtures and stored under each promotion's record id, as the
   API stores it.
 
