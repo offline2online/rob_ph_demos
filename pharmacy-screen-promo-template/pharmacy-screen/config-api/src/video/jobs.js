@@ -84,6 +84,7 @@ function createVideoJobs({ store, svc, own, screenPageUrl, dispatch, now = () =>
     const template = body.templateId === undefined ? null : await own.get(actor, ph.id, body.templateId);
     const promo = template || (await svc.getPromotion(body.promotionId));
     const plays = template ? null : (await svc.getScreenConfig(ph.storeCode, promo.promoId)).promotions[promo.promoId];
+    if (!template && !plays) throw new ApiError(409, "template-not-available", "This template is not available for this location's business type, so it has no video.");
     if (showsHours(template ? { design: template.design } : plays)) throw new ApiError(409, "hours-from-ph", "This design shows opening hours. On the screen they come from Personalisation Hub, so it has no video.");
     const missing = missingFields(ph);
     if (missing.length) throw new ApiError(409, "details-missing", `Add this pharmacy's ${listOf(missing)} in Settings first.`, { missing: missing.map((f) => f.id) });

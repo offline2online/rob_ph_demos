@@ -43,6 +43,21 @@ test('`occasions`, `fallback`, a made-up code and none at all are errors, never 
   }
 });
 
+test('a template that is not for the location\'s business type plays its Fallback; an unknown code is still an error', () => {
+  const sale = { id: 'rec-sale', promoId: 'sale', name: 'Sales Promos', templateId: 'builtin-sale' }, gone = { id: 'rec-w', promoId: 'winter', name: 'Winter', templateId: 'builtin-promotion-scenes', availableTo: ['pharmacy', 'medical-centre'] };
+  const at = (ph) => { const cfg = publish(ph, [sale, gone]); return [cfg, storeModel(campaign('VIC-MP-001'), cfg)]; };
+  const [cfg, store] = at({ businessType: 'dentist' });
+  assert.deepEqual(cfg.promotions.map((p) => p.promoId).filter((c) => !DAY_CODES.includes(c)), []);
+  for (const code of ['sale', 'winter']) {
+    const play = resolvePromotion(cfg, store, code);
+    assert.deepEqual([play.base, play.occasion, play.promoId, play.content.beats[1].text], ['occasion', 'fallback', code, 'for supporting your local dental practice']);
+  }
+  assert.throws(() => resolvePromotion(cfg, store, 'nope'), (e) => e.code === 'unknown-promo');
+  assert.equal(resolvePromotion(cfg, store, 'christmas').occasion, 'christmas');
+  assert.equal(resolvePromotion(...at({ businessType: 'medical-centre' }), 'winter').base, 'scenes');
+  assert.equal(resolvePromotion(...at({}), 'sale').base, 'sale');
+});
+
 test('the store\'s date in its time zone, and the date= test parameter', () => {
   // 13:30 UTC on 14 Dec is already 15 Dec in Melbourne (UTC+11).
   assert.deepEqual(storeDate('Australia/Melbourne', new Date('2026-12-14T13:30:00Z')), { y: 2026, m: 12, d: 15 });

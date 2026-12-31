@@ -10,7 +10,7 @@
 
 const { BUILTIN_BY_ID, builtInFor } = require("./builtins");
 const { effectiveContent } = require("./inherit");
-const { masterFor, typeIdOf, typeOf, fallbackCopy, DEFAULT_TYPE } = require("./business-types");
+const { masterFor, typeIdOf, typeOf, fallbackCopy, isAvailable, DEFAULT_TYPE } = require("./business-types");
 const { localPromoOf } = require("./own-templates");
 
 const PUBLISHED_SCHEMA_VERSION = 1;
@@ -64,12 +64,15 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt, own = n
   const templatesById = new Map(templates.map((t) => [t.id, t]));
   const content = pharmacy.content || {};
   const detached = pharmacy.detached || {};
-  const promos = {};
+  const promos = {}, fallbackFor = [];
   for (const p of [...promotions].sort((a, b) => a.promoId.localeCompare(b.promoId))) {
     // A day template plays only under its own code, or the code of a copy head office made of it: the old Seasonal promotion, until the seed has split it
     // (../../seed/split-seasonal.js), is an unknown code to a screen, never one of the designs.
     const t = BUILTIN_BY_ID.get(p.templateId);
     if (p.templateId.startsWith("builtin-occasion-") && !(t && t.occasion === p.promoId) && !p.basedOn) continue;
+    // Not for this location's business type (REQUIREMENTS.md item 61): only its code is published, so a screen that is
+    // sent its campaign plays the location's Fallback (js/render.js resolvePromotion).
+    if (!isAvailable(p, typeIdOf(pharmacy))) { fallbackFor.push(p.promoId); continue; }
     promos[p.promoId] = {
       promoId: p.promoId,
       name: p.name,
@@ -93,6 +96,7 @@ function buildScreenConfig(pharmacy, promotions, templates, publishedAt, own = n
     ...(tokensOf(pharmacy) ? { tokens: tokensOf(pharmacy) } : {}),
     ...fallbackOf(pharmacy),
     promotions: promos,
+    ...(fallbackFor.length ? { fallbackFor } : {}),
     ...(localPromo ? { localPromo } : {}),
     publishedAt,
   };

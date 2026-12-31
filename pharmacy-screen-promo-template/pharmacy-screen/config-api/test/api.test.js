@@ -53,6 +53,7 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
 const PNG2 = Buffer.concat([PNG, Buffer.from("2")]);
 
 const beaumaris = {
+  businessType: "pharmacy",
   storeCode: "vic-mp-001",
   name: "Beaumaris Pharmacy",
   colours: { primary: "#0A7D5A", accent: "#f2a900" },

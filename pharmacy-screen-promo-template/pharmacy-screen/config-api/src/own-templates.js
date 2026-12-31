@@ -323,7 +323,7 @@ function createOwnTemplates({ store, blobs, svc, now = () => new Date().toISOStr
     let gone = [];
     const result = await store.transaction(async (tx) => {
       const pharmacy = await tx.get("pharmacies", pharmacyId);
-      if (!pharmacy) throw new ApiError(404, "not-found", `Pharmacy ${pharmacyId} does not exist`);
+      if (!pharmacy) throw new ApiError(404, "not-found", `Location ${pharmacyId} does not exist`);
       const [stored, screen] = await Promise.all([tx.get(COLLECTION, pharmacyId), tx.get("screens", pharmacy.storeCode)]);
       const rec = { templates: [], media: {}, ...stored };
       const had = usedImages(rec.templates), active = activeOf(rec.templates);

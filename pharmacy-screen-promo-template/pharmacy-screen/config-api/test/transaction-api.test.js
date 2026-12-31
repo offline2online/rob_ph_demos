@@ -100,7 +100,7 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0), withSecretStore 
     responses.push(JSON.stringify(out));
     return out;
   };
-  await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } });
+  await call("POST", "/api/admin/pharmacies", { body: { businessType: "pharmacy", storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } });
   const legacy = createLegacyWrites({ store, now });
   const lamisil = await legacy.addCampaign({ brand: "Lamisil", campaign: "Tinea and fungal nail treatment", sku: "LAM-TINEA-15G", rrp: 19.99, category: "Antifungals" });
   const OCEAN = { uid: "ph-store-7", admin: false, stores: ["VIC-MP-004"] };

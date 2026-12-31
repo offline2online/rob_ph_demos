@@ -1,20 +1,22 @@
 // Templates: head office's landing page (REQUIREMENTS.md item 51, docs/USER-GUIDE.md → "Templates"). One card per
 // template: a still preview in portrait (what most screens are), its name and code, Copy URL with the campaign's playback duration beside it, and, under the
-// three dots, Edit, Duplicate and Delete (not on a built-in). New template starts one from any other, or from a layout.
+// three dots, Edit, Available to (which business types it is for; its card names them unless it is for all), Duplicate and
+// Delete (not on a built-in). New template starts one from any other, or from a layout.
 // Last comes the Local promo card: the one campaign that plays each location's own promo. Only its URL is used here.
 //
 // Nothing here says a template is active or playing: Personalisation Hub Core decides which one plays, and when. On this
 // page they are called templates; in the API each is a promotion (its code is the promoId).
 //
 //   GET    /api/admin/promotions, /api/admin/templates   (via onLoad)
-//   POST   /api/admin/promotions                         {name, promoId, from} or {name, promoId, templateId, master}
+//   POST   /api/admin/promotions                         {name, promoId, availableTo, from} or {name, promoId, availableTo, templateId, master}
+//   PATCH  /api/admin/promotions/{id}                    {availableTo}
 //   DELETE /api/admin/promotions/{id}
 
 import { esc } from '../../js/tokens.js';
 import { LOCAL_PROMO_ID, OWN_SECONDS } from '../../js/own-templates.js';
 import { createMenus } from './menus.js';
 import { cardHtml, actOf, drawStill, keepFitted } from './cards.js';
-import { slug, codeError, canDeletePromotion, playbackHelp, playbackSeconds, localPromoHelp } from './model.js';
+import { slug, codeError, canDeletePromotion, typesShown, playbackHelp, playbackSeconds, localPromoHelp } from './model.js';
 
 /** Searching by name starts to help once there are more templates than this. */
 const SEARCH_OVER = 12;
@@ -25,18 +27,20 @@ const LOCAL = { id: LOCAL_PROMO_ID, name: 'Local promo', promoId: LOCAL_PROMO_ID
  * @param {object} o
  * @param {() => object[]} o.templates    the templates (promotion records), in the order to show them
  * @param {() => object[]} o.layouts      the designs a new template can start from: {id, name}
+ * @param {() => {id: string, name: string}[]} o.types  the business types
  * @param {(t: object) => {store: object, play: object}} o.previewOf  what the render engine draws for one
  * @param {(t: object) => number} o.secondsOf   the campaign's playback duration, in seconds
  * @param {(t: object) => string} o.urlOf       its campaign URL
  * @param {(t: object) => string} o.iconOf      its Material Symbol, shown if its preview can't be drawn
  * @param {() => Promise<() => void>} o.onLoad  read everything again; the answer puts it in place
- * @param {(body: {name: string, code: string, from?: string, layout?: string}) => Promise<object>} o.onCreate
+ * @param {(body: {name: string, code: string, availableTo: string[], from?: string, layout?: string}) => Promise<object>} o.onCreate
+ * @param {(t: object, availableTo: string[]) => Promise<void>} o.onAvailable
  * @param {(t: object) => Promise<void>} o.onDelete
  * @param {(id: string) => void} o.onEdit
  * @param {() => void} o.onSettings
  * @param {(text: string) => Promise<boolean>} o.copyText  false when the browser refused
  */
-export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf, iconOf, onLoad, onCreate, onDelete, onEdit, onSettings, copyText }) {
+export function createLibrary({ templates, layouts, types, previewOf, secondsOf, urlOf, iconOf, onLoad, onCreate, onAvailable, onDelete, onEdit, onSettings, copyText }) {
   const $ = (id) => document.getElementById(id);
   const root = $('tlView'), list = $('tlList');
   let ready = false, drawn = '', visit = 0; // visit: changes each time the page is left, so a late answer is dropped
@@ -63,9 +67,9 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
   }
 
   const templateHtml = (t, i) => {
-    const n = secondsOf(t), at = `tl-${i}`;
-    return cardHtml({ id: t.id, at, name: t.name, under: urlHtml(t, at, n, playbackHelp(n, 'template')),
-      items: [['edit', 'edit_square', 'Edit'], ['duplicate', 'content_copy', 'Duplicate'], ...(canDeletePromotion(t) ? [['delete', 'delete', 'Delete']] : [])] });
+    const n = secondsOf(t), at = `tl-${i}`, only = typesShown(types(), t);
+    return cardHtml({ id: t.id, at, name: t.name, under: (only.length ? `<div class="tl-types"><span class="pf-sr">Available to: </span><span class="pill">${esc(only.join(', '))}</span></div>` : '') + urlHtml(t, at, n, playbackHelp(n, 'template')),
+      items: [['edit', 'edit_square', 'Edit'], ['available', 'storefront', 'Available to'], ['duplicate', 'content_copy', 'Duplicate'], ...(canDeletePromotion(t) ? [['delete', 'delete', 'Delete']] : [])] });
   };
 
   function drawPreview(card) {
@@ -119,14 +123,55 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
     const card = e.target.closest('.tl-card'), t = card && byId(card.dataset.id), act = t && actOf(e);
     if (!act || (t === LOCAL && act === 'edit')) return;
     menus.close();
-    ({ edit: () => onEdit(t.id), copy: () => copy(card, t), duplicate: () => askNew(t), delete: () => askDelete(t) })[act]();
+    ({ edit: () => onEdit(t.id), copy: () => copy(card, t), available: () => askTypes(t), duplicate: () => askNew(t), delete: () => askDelete(t) })[act]();
   });
+
+  // ── Available to ─────────────────────────────────────────────────────
+
+  /** The tick boxes of a dialog (`box`, its message `err`): at least one business type. */
+  function typeBoxes(box, err) {
+    const all = () => [...box.querySelectorAll('input')], ids = () => all().filter((x) => x.checked).map((x) => x.value);
+    const check = () => {
+      const m = ids().length ? '' : 'Choose at least one business type.';
+      say(err, m);
+      for (const x of all()) x.setAttribute('aria-invalid', String(!!m));
+      return m;
+    };
+    box.addEventListener('change', check);
+    return { ids, check, focus: () => all()[0].focus(),
+      draw(on) { box.innerHTML = types().map((x) => `<label class="chk"><input type="checkbox" value="${esc(x.id)}" aria-describedby="${err.id}"${!on || on.includes(x.id) ? ' checked' : ''}>${esc(x.name)}</label>`).join(''); say(err, ''); } };
+  }
+  const avail = $('tlAvail'), availTypes = typeBoxes($('tlAvailTypes'), $('tlAvailTypesErr'));
+  let availOf = null;
+  function askTypes(t) {
+    availOf = t;
+    $('tlAvailT').textContent = t.name;
+    availTypes.draw(t.availableTo);
+    say($('tlAvailErr'), '');
+    avail.showModal();
+    availTypes.focus();
+  }
+  $('tlAvailForm').onsubmit = async (e) => {
+    e.preventDefault();
+    if (availTypes.check()) { availTypes.focus(); return; }
+    if ($('tlAvailOk').disabled) return;
+    const t = availOf, ids = availTypes.ids();
+    $('tlAvailOk').disabled = true;
+    say($('tlAvailErr'), '');
+    try {
+      if (ids.join() !== (t.availableTo || []).join()) await onAvailable(t, ids);
+      render();
+      avail.close();
+      announce(`${t.name} is available to ${types().filter((x) => ids.includes(x.id)).map((x) => x.name).join(', ')}.`);
+    } catch (err) { say($('tlAvailErr'), err.message); } finally { $('tlAvailOk').disabled = false; }
+  };
+  avail.addEventListener('close', () => { const c = availOf && cardOf(availOf.id); availOf = null; if (c) c.querySelector('.pf-dots').focus(); });
 
   // ── New template, Duplicate ──────────────────────────────────────────
 
-  const dlg = $('tlNew'), del = $('tlDel');
-  for (const d of [dlg, del]) d.querySelector('[data-close]').onclick = () => d.close();
-  let typedCode = false, opener = null;
+  const dlg = $('tlNew'), del = $('tlDel'), newTypes = typeBoxes($('tlNewTypes'), $('tlNewTypesErr'));
+  for (const d of [dlg, del, avail]) d.querySelector('[data-close]').onclick = () => d.close();
+  let typedCode = false, typedTypes = false, opener = null; // typed…: set by hand, so no longer suggested
   /** The code's message, under its field; `now`: also when nothing is typed yet (Create was pressed). */
   function checkCode(now) {
     const v = $('tlCode').value, m = v || now ? codeError(v, templates()) : '';
@@ -145,6 +190,7 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
     $('tlNewT').textContent = from ? `Duplicate ${from.name}` : 'New template';
     $('tlFrom').innerHTML = `<optgroup label="Templates">${templates().map((t) => opt('from', t, from && t.id === from.id)).join('')}</optgroup>`
       + `<optgroup label="Layouts">${layouts().map((l, i) => opt('layout', l, !from && !i)).join('')}</optgroup>`;
+    typedTypes = false; newTypes.draw(from && from.availableTo);
     $('tlFromRow').hidden = !!from; // a duplicate starts from the one it was asked on
     $('tlName').value = from ? `${from.name.slice(0, 113)} (copy)` : '';
     $('tlCode').value = slug($('tlName').value);
@@ -161,16 +207,22 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
   };
   // Emptied, it follows the name again.
   $('tlCode').oninput = () => { typedCode = !!$('tlCode').value; checkCode(); };
+  $('tlNewTypes').addEventListener('change', () => { typedTypes = true; });
+  // A copy starts with its original's business types, a layout with all of them.
+  $('tlFrom').onchange = () => { const [kind, id] = startFrom(); if (!typedTypes) newTypes.draw(kind === 'from' ? byId(id).availableTo : null); };
+  const startFrom = () => { const v = $('tlFrom').value, at = v.indexOf(':'); return [v.slice(0, at), v.slice(at + 1)]; };
   $('tlNewForm').onsubmit = async (e) => {
     e.preventDefault();
     const bad = [checkName() && 'tlName', checkCode(true) && 'tlCode'].filter(Boolean);
+    const noType = newTypes.check();
     if (bad.length) { $(bad[0]).focus(); return; }
+    if (noType) { newTypes.focus(); return; }
     if ($('tlCreate').disabled) return;
     $('tlCreate').disabled = true;
     say($('tlNewErr'), '');
     try {
-      const at = $('tlFrom').value.indexOf(':'), kind = $('tlFrom').value.slice(0, at);
-      const t = await onCreate({ name: $('tlName').value.trim(), code: $('tlCode').value, [kind]: $('tlFrom').value.slice(at + 1) });
+      const [kind, id] = startFrom();
+      const t = await onCreate({ name: $('tlName').value.trim(), code: $('tlCode').value, availableTo: newTypes.ids(), [kind]: id });
       opener = null;
       dlg.close();
       $('tlQ').value = '';
@@ -231,7 +283,7 @@ export function createLibrary({ templates, layouts, previewOf, secondsOf, urlOf,
       return;
     }
     // Nothing is redrawn under the person using it: an open menu or dialog, or a page that already shows the answer.
-    if (menus.open || dlg.open || del.open || stateKey() === drawn) return;
+    if (menus.open || dlg.open || del.open || avail.open || stateKey() === drawn) return;
     const card = document.activeElement && document.activeElement.closest('.tl-card'), id = card && card.dataset.id;
     const cls = id && ['tl-name', 'tl-copy', 'pf-dots'].find((c) => document.activeElement.classList.contains(c));
     render();

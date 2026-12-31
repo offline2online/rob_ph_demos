@@ -91,9 +91,9 @@ test('every template has a card: a drawn preview, its name and code, and nothing
   assert.equal(await page.locator('[role=switch]:visible, #stView:visible').count(), 0);
   // The three dots: a built-in has no Delete.
   await card(page, 'Christmas').locator('.pf-dots').click();
-  assert.deepEqual(await page.$$eval('.pf-menu:not([hidden]) [role=menuitem]', (b) => b.map((x) => x.lastChild.textContent)), ['Edit', 'Duplicate']);
+  assert.deepEqual(await page.$$eval('.pf-menu:not([hidden]) [role=menuitem]', (b) => b.map((x) => x.lastChild.textContent)), ['Edit', 'Available to', 'Duplicate']);
   await page.keyboard.press('ArrowDown');
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.act), 'duplicate');
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.act), 'available');
   await page.keyboard.press('Escape');
   assert.equal(await card(page, 'Christmas').locator('.pf-dots').evaluate((b) => b === document.activeElement), true);
   assert.deepEqual(errors, []);
@@ -331,6 +331,100 @@ test('Duplicate, then Delete: it asks first and warns, then the URL shows the er
   }
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+const ALL = ['pharmacy', 'dentist', 'medical-centre'];
+const types = (page, box) => page.$$eval(`${box} input`, (l) => l.filter((x) => x.checked).map((x) => x.value));
+const setTypes = async (code, availableTo) => assert.equal((await api('PATCH', `/api/admin/promotions/seed-promotion-${code}`, { body: { availableTo } })).status, 200);
+
+test('Available to: a card names the types unless it is all three; at least one stays ticked; by keyboard and by touch, at 390 px and on a tablet', async () => {
+  for (const [width, delay] of [[390, 0], [820, 150], [1163, 0]]) {
+    const { ctx, page, errors } = await open({ viewport: { width, height: 844 }, delay });
+    assert.deepEqual(await page.$$eval('.tl-card', (l) => l.filter((c) => c.querySelector('.tl-types')).map((c) => [c.querySelector('.tl-name').textContent, c.querySelector('.tl-types .pill').textContent])), [['Sales Promos', 'Pharmacy']]);
+    await menu(page, 'Easter', 'available');
+    assert.equal(await page.textContent('#tlAvailT'), 'Easter');
+    assert.deepEqual(await types(page, '#tlAvailTypes'), ALL);
+    assert.deepEqual(await page.$$eval('#tlAvailTypes label', (l) => l.map((x) => x.textContent)), ['Pharmacy', 'Dentist', 'Medical centre']);
+    const box = await page.evaluate(() => { const d = document.getElementById('tlAvail').getBoundingClientRect(), l = [...document.querySelectorAll('#tlAvailTypes label')].map((x) => x.getBoundingClientRect()); return { inside: d.left >= 0 && d.right <= innerWidth && l.every((r) => r.left >= d.left && r.right <= d.right), low: l.filter((r) => r.height < 43.5).length, over: l.some((a, i) => l.some((b, k) => k > i && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)) }; });
+    assert.deepEqual(box, { inside: true, low: 0, over: false }, `${width}px`);
+    // The keyboard: the focus starts on the first box; the last one can't go.
+    for (let i = 0; i < 3; i++) { await page.keyboard.press('Space'); if (i < 2) await page.keyboard.press('Tab'); }
+    assert.equal(await page.textContent('#tlAvailTypesErr'), 'Choose at least one business type.');
+    await page.keyboard.press('Enter');
+    assert.equal(await page.isVisible('#tlAvail'), true, 'refused');
+    assert.deepEqual((await api('GET', '/api/admin/promotions/seed-promotion-easter')).body.availableTo, ALL, 'nothing is saved');
+    assert.equal(await page.evaluate(() => document.activeElement.value), 'pharmacy', 'the focus is where one can be chosen');
+    for (const key of ['Tab', 'Tab', 'Space']) await page.keyboard.press(key); // Medical centre again
+    assert.equal(await page.isHidden('#tlAvailTypesErr'), true);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#tlAvail', { state: 'hidden' });
+    assert.equal(await card(page, 'Easter').locator('.tl-types .pill').textContent(), 'Medical centre');
+    assert.equal(await card(page, 'Easter').locator('.pf-dots').evaluate((b) => b === document.activeElement), true);
+    assert.deepEqual((await api('GET', '/api/admin/promotions/seed-promotion-easter')).body.availableTo, ['medical-centre']);
+    // It opens on a type it is for, whose templates alone are offered.
+    await card(page, 'Easter').locator('.tl-name').click();
+    await inEditor(page);
+    assert.deepEqual([await page.inputValue('#pvSel'), await page.$eval('#dpTabs [aria-selected=true]', (b) => b.dataset.dp)], ['__master:medical-centre', 'seed-promotion-easter']);
+    const tabs = () => page.$$eval('#dpTabs button', (l) => l.map((b) => b.dataset.dp.replace('seed-promotion-', '')));
+    assert.deepEqual([(await tabs()).includes('sale'), (await tabs()).includes('easter')], [false, true]);
+    await page.selectOption('#pvSel', '__master:dentist');
+    await page.waitForFunction(() => window.pharmacyAdmin.state.cur.businessType === 'dentist');
+    assert.deepEqual([(await tabs()).includes('sale'), (await tabs()).includes('easter')], [false, false]);
+    await page.selectOption('#pvSel', 'seed-pharmacy-vic-mp-001');
+    await page.waitForFunction(() => window.pharmacyAdmin.state.cur.id === 'seed-pharmacy-vic-mp-001');
+    assert.deepEqual([(await tabs()).includes('sale'), (await tabs()).includes('easter')], [true, false]);
+    await back(page);
+    await setTypes('easter', ALL);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('New template is for every type, a copy for its original\'s; what is ticked by hand stays', async () => {
+  const { ctx, page, errors } = await open();
+  await page.click('#tlAdd');
+  assert.deepEqual(await types(page, '#tlNewTypes'), ALL);
+  await page.selectOption('#tlFrom', { label: 'Sales Promos' });
+  assert.deepEqual(await types(page, '#tlNewTypes'), ['pharmacy']);
+  await page.selectOption('#tlFrom', { label: 'Opening hours' });
+  assert.deepEqual(await types(page, '#tlNewTypes'), ALL);
+  for (const id of ALL) await page.uncheck(`#tlNewTypes input[value=${id}]`);
+  await page.fill('#tlName', 'Smiles');
+  await page.click('#tlCreate');
+  assert.equal(await page.textContent('#tlNewTypesErr'), 'Choose at least one business type.');
+  assert.equal(await page.isVisible('#tlNew'), true);
+  await page.check('#tlNewTypes input[value=dentist]');
+  await page.selectOption('#tlFrom', { label: 'Sales Promos' });
+  assert.deepEqual(await types(page, '#tlNewTypes'), ['dentist'], 'chosen by hand');
+  await page.selectOption('#tlFrom', { label: 'Opening hours' });
+  await page.click('#tlCreate');
+  await card(page, 'Smiles').waitFor();
+  assert.equal(await card(page, 'Smiles').locator('.tl-types .pill').textContent(), 'Dentist');
+  await menu(page, 'Sales Promos', 'duplicate');
+  assert.deepEqual(await types(page, '#tlNewTypes'), ['pharmacy']);
+  await page.click('#tlCreate');
+  await card(page, 'Sales Promos (copy)').waitFor();
+  const all = (await api('GET', '/api/admin/promotions')).body;
+  assert.deepEqual(['smiles', 'sales-promos-copy'].map((c) => all.find((p) => p.promoId === c).availableTo), [['dentist'], ['pharmacy']]);
+  for (const code of ['smiles', 'sales-promos-copy']) await remove(code);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a dentist\'s screen sent Big Brand Sale plays its branded Fallback; its own templates play; an unknown code is still an error', async () => {
+  const at = '/api/admin/pharmacies/seed-pharmacy-vic-mp-003';
+  const store = (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'VIC-MP-004');
+  const url = (code) => `${dev.base}/pharmacy-screen.html?device=\${UniqueDeviceID}&promo=${code}`, on = (code) => plays(url(code), 'DEVICE-VIC-MP-004');
+  assert.equal((await on('sale')).info.base, 'sale');
+  assert.equal((await api('PATCH', at, { body: { businessType: 'dentist', confirmServices: true } })).status, 200);
+  const sale = await on('sale');
+  assert.deepEqual([store.id, sale.info.base, sale.info.occasion, sale.info.promo], ['seed-pharmacy-vic-mp-003', 'occasion', 'fallback', 'sale']);
+  assert.match(sale.text, /Thank you/);
+  assert.doesNotMatch(sale.text, /not found|pharmacist|% ?off/i);
+  assert.match((await on('morning')).text, /Good morning/);
+  const none = await on('nope');
+  assert.deepEqual([none.info, /Promotion not found/.test(none.text)], [null, true]);
+  assert.equal((await api('PATCH', at, { body: { businessType: 'pharmacy', confirmServices: true } })).status, 200);
 });
 
 test('more than 12 templates: a search by name; a template added elsewhere shows when the page comes back into view', async () => {

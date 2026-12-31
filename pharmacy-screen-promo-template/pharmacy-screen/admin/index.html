@@ -29,22 +29,30 @@
       <label class="f"><span><i class="req">*</i> Name</span><input id="tlName" maxlength="120" autocomplete="off" placeholder="e.g. Mother's Day" aria-describedby="tlNameErr"></label><span class="hint err" id="tlNameErr" role="alert" hidden></span>
       <label class="f"><span><i class="req">*</i> Code <span class="ms help" title="Goes in the campaign URL as promo=<code>: lower-case letters, digits and hyphens. It can't be changed later.">info</span></span><input id="tlCode" maxlength="60" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. mothers-day" aria-describedby="tlCodeErr"></label><span class="hint err" id="tlCodeErr" role="alert" hidden></span>
       <label class="f" id="tlFromRow"><span>Start from <span class="ms help" title="A template: starts with a copy of its design and wording. A layout: starts with sample wording. The two are separate afterwards.">info</span></span><select id="tlFrom"></select></label>
+      <fieldset class="tl-avail" aria-describedby="tlNewTypesErr"><legend><i class="req">*</i> Available to <span class="ms help" title="The business types whose locations get this template. Locations of any other type don't see it, and their screens show their Fallback if they are sent its campaign.">info</span></legend><div class="tl-boxes" id="tlNewTypes"></div></fieldset><span class="hint err" id="tlNewTypesErr" role="alert" hidden></span>
       <span class="hint err" id="tlNewErr" role="alert" hidden></span>
     </div>
     <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="tlCreate">Save</button></div></form></dialog>
+  <dialog id="tlAvail" class="sc-dlg" aria-labelledby="tlAvailT"><form id="tlAvailForm" novalidate>
+    <div class="dlg-h"><h2 id="tlAvailT"></h2></div>
+    <div class="dlg-b">
+      <fieldset class="tl-avail" aria-describedby="tlAvailTypesErr"><legend><i class="req">*</i> Available to <span class="ms help" title="The business types whose locations get this template. Locations of any other type don't see it, and their screens show their Fallback if they are sent its campaign. A location's own version is kept, and comes back if the template does.">info</span></legend><div class="tl-boxes" id="tlAvailTypes"></div></fieldset><span class="hint err" id="tlAvailTypesErr" role="alert" hidden></span>
+      <span class="hint err" id="tlAvailErr" role="alert" hidden></span>
+    </div>
+    <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="submit" class="primary" id="tlAvailOk">Save</button></div></form></dialog>
   <dialog id="tlDel" class="sc-dlg" aria-labelledby="tlDelT" aria-describedby="tlDelTx"><div class="dlg-h"><h2 id="tlDelT"></h2></div>
     <div class="dlg-b"><span id="tlDelTx">Campaigns using its URL will stop working: their screens will show an error. It is deleted for every location, and this can't be undone.</span><span class="hint err" id="tlDelErr" role="alert" hidden></span></div>
     <div class="dlg-f"><span class="hint"></span><button type="button" data-close>Cancel</button><button type="button" class="primary danger" id="tlDelOk">Delete</button></div></dialog>
 </section>
 
 <!-- A location's own page, where a store user and an administrator's ?store= link land: its local promos
-     (js/own-templates.js), then head office's templates (js/store-page.js), as cards like Templates'. Opening one shows the
+     (js/own-templates.js), then head office's templates (js/store-page.js) for its business type, as cards like Templates'. Opening one shows the
      editor below (#app); Settings (#stSet, in the title bar) has the business type and the location's details (js/details-form.js). -->
 <div id="stView" class="st" hidden>
   <div class="pf-err" id="stErr" role="alert" hidden></div>
   <div id="stPage"><section class="perf" id="stOwn" aria-labelledby="pageTitle"></section></div>
   <section class="card sc" id="stSettings" aria-labelledby="pageTitle" hidden>
-    <div class="f st-type"><div class="f-h"><label for="stType">Business type</label><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Business type" aria-describedby="stTypeTip">info</span><span class="infotip" id="stTypeTip" role="tooltip" >Sets which services you can pick for Good morning and Good afternoon.</span></span></div><select id="stType"></select></div>
+    <div class="f st-type"><div class="f-h"><span id="stTypeL">Business type</span><span class="infowrap"><span class="ms" tabindex="0" role="img" aria-label="About Business type" aria-describedby="stTypeTip">info</span><span class="infotip" id="stTypeTip" role="tooltip">Set by head office. It decides which templates and services you see. Contact your administrator to change it.</span></span></div><span class="st-typev" id="stType" role="group" aria-labelledby="stTypeL"></span></div>
     <div class="inh-alert st-note" role="note" id="stNote"><span class="ms" aria-hidden="true">info</span><span><b>The details below only change the previews here</b><br>Your screens use the details held in Personalisation Hub, including your opening hours. If something on a screen is wrong, contact your administrator.</span></div>
     <div id="stDetailsForm"></div>
   </section>
@@ -166,9 +174,9 @@
     </div>
     <div class="card" id="detailsCard" style="margin-top:16px">
       <div class="sect"><span data-say>Pharmacy details</span> <span class="ms help" data-say title="Optional. This pharmacy's screens take its name, suburb, phone, logo and opening hours from Personalisation Hub first. The name and logo here show on them when Personalisation Hub has none, and the colours always do. Download MP4 needs all of them. What this pharmacy fills in itself, in its own Settings, only changes the previews on its own page.">info</span></div>
-      <div class="grid2">
+      <div class="grid2" style="align-items:start">
         <label class="f"><span>Store code *</span><input id="sCode" placeholder="e.g. VIC-MP-006" autocapitalize="characters"></label>
-        <label class="f"><span>Business type <span class="ms help" title="Decides which master template and which services this location gets. Its own content is kept when it changes.">info</span></span><select id="sType"></select></label>
+        <label class="f"><span>Business type * <span class="ms help" title="Sets which templates and services this location gets. Only head office can change it.">info</span></span><select id="sType" aria-describedby="typeErr"></select><span class="hint err" id="typeErr" role="alert" hidden></span></label>
       </div>
       <span class="hint" id="codeErr" style="color:var(--err)" hidden></span>
       <div id="detailsForm"></div>

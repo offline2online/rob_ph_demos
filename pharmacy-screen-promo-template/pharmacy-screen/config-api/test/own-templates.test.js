@@ -40,7 +40,7 @@ async function setup() {
     return r.body;
   };
   const dentist = await made("/api/admin/pharmacies", { storeCode: "VIC-DN-001", name: "Bayside Dental", businessType: "dentist", colours, details: { address: "1 Bay Street", suburb: "Brighton", state: "Victoria", phone: "03 9000 0001", hours: { mon: { open: "09:00", close: "17:00" } } } });
-  const pharmacy = await made("/api/admin/pharmacies", { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours });
+  const pharmacy = await made("/api/admin/pharmacies", { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", businessType: "pharmacy", colours });
   const clean = await made("/api/admin/services", { label: "Check-up and clean", businessType: "dentist", icon: "dentistry", headline: "Check-up and clean" });
   const vaccines = await made("/api/admin/services", { label: "Vaccinations", icon: "vaccines" });
   const at = (ph = dentist) => `/api/admin/pharmacies/${ph.id}/templates`;

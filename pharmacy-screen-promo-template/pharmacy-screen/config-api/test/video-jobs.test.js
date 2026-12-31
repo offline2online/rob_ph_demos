@@ -34,7 +34,7 @@ async function setup({ video } = {}) {
     return { status: out.status, body: out.body };
   };
   const promo = (await call("POST", "/api/admin/promotions", { name: "Sales Promos copy", promoId: "summer", templateId: "builtin-promotion-scenes", master: { ...SCENES, footer: { show: false } } })).body;
-  const ph = (await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-009", name: "Brighton Pharmacy", colours: { primary: "#000000", accent: "#ffffff" }, details: DETAILS })).body;
+  const ph = (await call("POST", "/api/admin/pharmacies", { businessType: "pharmacy", storeCode: "VIC-MP-009", name: "Brighton Pharmacy", colours: { primary: "#000000", accent: "#ffffff" }, details: DETAILS })).body;
   await store.transaction(async (tx) => { const { id, ...rec } = ph; tx.set("pharmacies", id, { ...rec, logo: { path: "l.png", url: "https://media.example/l.png", contentType: "image/png" } }); });
   return { store, clock, dispatched, call, promo, ph };
 }
@@ -55,6 +55,14 @@ test("start: the job names the real screen page and carries head office's detail
   // What the editor reads back never shows who asked or the page it loads.
   const got = await call("GET", `/api/admin/videos/${r.body.id}`);
   assert.ok(!JSON.stringify(got.body).includes("9000 0006") && !JSON.stringify(got.body).includes("admin@example.com"));
+});
+
+test("a template that is not for the location's business type has no video, and the answer says why", async () => {
+  const { call, ph, promo, dispatched } = await setup();
+  assert.equal((await call("PATCH", `/api/admin/promotions/${promo.id}`, { availableTo: ["dentist"] })).status, 200);
+  const r = await call("POST", "/api/admin/videos", { pharmacyId: ph.id, promotionId: promo.id, orientation: "portrait" });
+  assert.deepEqual([r.status, r.body.error.code, dispatched.length], [409, "template-not-available", 0]);
+  assert.match(r.body.error.message, /not available for this location's business type/);
 });
 
 test("one at a time: a second start is 429 until the first ends, or its lease runs out", async () => {

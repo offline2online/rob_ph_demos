@@ -58,6 +58,14 @@ export const typeIdOf = (rec) => (rec && rec.businessType) || PHARMACY;
 export const typeOf = (types, rec) => (types || []).find((t) => t.id === typeIdOf(rec)) || { id: PHARMACY, name: 'Pharmacy', label: 'Pharmacy', noun: 'pharmacy' };
 /** The master template `rec` inherits for promotion `p`: its business type's (the API fills in each type's starting one). */
 export const masterFor = (p, rec) => (p ? (typeIdOf(rec) !== PHARMACY && p.typeMasters && p.typeMasters[typeIdOf(rec)]) || p.master : undefined);
+/** A location that is being added and has no business type yet: it has no templates, and no kind of business to name. */
+export const NO_TYPE = { id: '', name: '', label: 'Location', noun: 'location' };
+export const lacksType = (rec) => !!rec && rec.id === null && !rec.businessType;
+/** The promotions a location, or a type's master template, has: those for its business type (item 61). The API fills in
+ *  `availableTo` on every one; the server holds a store user to the same rule. */
+export const availableFor = (promotions, rec) => (lacksType(rec) ? [] : (promotions || []).filter((p) => !p.availableTo || p.availableTo.includes(typeIdOf(rec))));
+/** The names of the types template `p` is for, or [] when it is for all of `types`. */
+export const typesShown = (types, p) => (!p.availableTo || types.every((t) => p.availableTo.includes(t.id)) ? [] : types.filter((t) => p.availableTo.includes(t.id)).map((t) => t.name));
 /** The library services a location can add: its own business type's. */
 export const servicesFor = (services, rec) => (services || []).filter((s) => typeIdOf(s) === typeIdOf(rec));
 /** The names of the library services of another business type in `content`'s slots: what a location kept when its type
@@ -135,7 +143,7 @@ export function ensureContent(content, base, occasion) {
  *  its own would stop it following head office's (sectionsForBase). */
 export function newPharmacyContent(promotions, templates, rec) {
   const out = {};
-  for (const p of promotions || []) if (baseOfTemplate(templates, p.templateId) !== 'sale' || !masterFor(p, rec)) out[p.id] = newContentFor(p, baseOfTemplate(templates, p.templateId), rec);
+  for (const p of availableFor(promotions, rec)) if (baseOfTemplate(templates, p.templateId) !== 'sale' || !masterFor(p, rec)) out[p.id] = newContentFor(p, baseOfTemplate(templates, p.templateId), rec);
   return out;
 }
 
@@ -314,6 +322,12 @@ export function storeFromQuery(search) {
   return normStoreCode(q.get('store') || q.get('storeCode')) || null;
 }
 
+/** The code of the template an `admin/?store=<code>&promo=<code>` link names, or null. */
+export function promoFromQuery(search) {
+  const q = new URLSearchParams(search || '');
+  return (q.get('promo') || '').trim().toLowerCase() || null;
+}
+
 /** '' or why this store code can't be used. */
 export function storeCodeError(code, pharmacies, selfId) {
   if (!code) return 'Add a store code. The Location API returns it for this pharmacy’s screens.';
@@ -436,7 +450,7 @@ export function usedTokens(ph, promotions, templates) {
     if (!uses.has(name)) uses.set(name, []);
     if (promoName && !uses.get(name).includes(promoName)) uses.get(name).push(promoName);
   };
-  for (const p of orderPromotions(promotions)) {
+  for (const p of orderPromotions(availableFor(promotions, ph))) {
     const base = baseOfTemplate(templates, p.templateId);
     // What the screen plays (js/render.js resolvePromotion): the effective content, or the template's defaults
     // where it does not fit the template.

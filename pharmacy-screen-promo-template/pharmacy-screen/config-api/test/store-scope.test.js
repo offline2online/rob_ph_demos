@@ -36,8 +36,8 @@ async function setup() {
     }
     return api.handle({ method, path, headers: h, query, body: buf });
   };
-  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
-  const other = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: COLOURS } })).body;
+  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { businessType: "pharmacy", storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
+  const other = (await call("POST", "/api/admin/pharmacies", { body: { businessType: "pharmacy", storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: COLOURS } })).body;
   const promo = (await call("POST", "/api/admin/promotions", { body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes" } })).body;
   return { call, store, ocean, other, promo };
 }
@@ -151,10 +151,12 @@ test("what a location saves is its own, for its previews: head office's record a
   assert.equal((await call("GET", at(other))).body.version, other.version);
 });
 
-test("the business type a location sets still takes effect on its screens", async () => {
+test("a location's business type takes effect on its screens, set by an administrator only", async () => {
   const { call, ocean } = await setup();
   await call("PUT", `/api/admin/pharmacies/${ocean.id}/details`, { body: { name: "" } });
-  assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { as: "ocean", body: { businessType: "dentist" } })).status, 200, "a record with no name too");
+  assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { as: "ocean", body: { businessType: "dentist" } })).status, 403);
+  assert.equal((await call("GET", "/api/screens/VIC-MP-004")).body.businessLabel, undefined);
+  assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { businessType: "dentist" } })).status, 200, "a record with no name too");
   assert.equal((await call("GET", "/api/screens/VIC-MP-004")).body.businessLabel, "Practice");
   assert.equal((await call("PATCH", `/api/admin/pharmacies/${ocean.id}`, { body: { name: "" } })).status, 400);
 });
@@ -179,7 +181,7 @@ test("address, state and opening hours are no details: ignored when sent; what i
   assert.equal((await call("PUT", `${path}/details`, { body: RETIRED })).body.version, rec.version);
   assert.equal((await call("PATCH", path, { body: { details: { ...RETIRED, address: "1 New Street", suburb: "Patched" } } })).body.details.suburb, "Patched");
   assert.deepEqual((await raw()).details, { ...RETIRED, suburb: "Patched" });
-  const made = await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-077", name: "New", colours: COLOURS, details: { ...RETIRED, phone: "1" } } });
+  const made = await call("POST", "/api/admin/pharmacies", { body: { businessType: "pharmacy", storeCode: "VIC-MP-077", name: "New", colours: COLOURS, details: { ...RETIRED, phone: "1" } } });
   assert.deepEqual([made.status, made.body.details], [201, { phone: "1" }]);
   assert.deepEqual((await store.get("pharmacies", made.body.id)).details, { phone: "1" });
   for (const p of [path, "/api/admin/pharmacies", "/api/admin/audit", "/api/screens/VIC-MP-004"]) {

@@ -18,7 +18,7 @@ class ApiError extends Error {
 
 const bad = (message, details) => new ApiError(400, "invalid-request", message, details);
 const { SECTION_IDS } = require("./inherit");
-const { TYPE_IDS, DEFAULT_TYPE } = require("./business-types");
+const { TYPE_IDS, DEFAULT_TYPE, defaultAvailableTo } = require("./business-types");
 const { RESERVED_CODES } = require("./builtins");
 
 const STORE_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,31}$/;
@@ -191,7 +191,8 @@ function normaliseBusinessType(value) {
   return value;
 }
 
-function normalisePharmacy(input, stored = {}) {
+// `nameOptional`: a new location needs only its store code and business type (service.js createPharmacy).
+function normalisePharmacy(input, stored = {}, { nameOptional = false } = {}) {
   if (!isPlainObject(input)) throw bad("Request body must be a JSON object");
   const merged = { ...stored, ...input };
   const coloursIn = isPlainObject(merged.colours) ? { ...(stored.colours || {}), ...merged.colours } : merged.colours;
@@ -212,7 +213,7 @@ function normalisePharmacy(input, stored = {}) {
   return {
     storeCode: normaliseStoreCode(merged.storeCode),
     // Blank only where it was cleared (src/details.js); never sent blank here.
-    name: str(merged.name, "name", input.name === undefined && stored.storeCode ? { required: false, allowEmpty: true } : {}),
+    name: str(merged.name, "name", nameOptional || (input.name === undefined && stored.storeCode) ? { required: false, allowEmpty: true } : {}),
     // Only when it is not a Pharmacy, so every record from before business types keeps its shape.
     ...(businessType === DEFAULT_TYPE ? {} : { businessType }),
     colours: { primary: colour(coloursIn.primary, "colours.primary"), accent: colour(coloursIn.accent, "colours.accent") },
@@ -353,6 +354,14 @@ function normaliseDetached(value) {
   return out;
 }
 
+/** The business types a template is for (src/business-types.js), at least one: a clean list in the types' own order. */
+function normaliseAvailableTo(value) {
+  if (!Array.isArray(value)) throw bad("availableTo must be a list of business types");
+  for (const id of value) if (!TYPE_IDS.includes(id)) throw bad(`availableTo must hold only ${TYPE_IDS.join(", ")}`);
+  if (!value.length) throw bad("Choose at least one business type.");
+  return TYPE_IDS.filter((id) => value.includes(id));
+}
+
 function normalisePromotion(input, stored = {}) {
   if (!isPlainObject(input)) throw bad("Request body must be a JSON object");
   const merged = { ...stored, ...input };
@@ -365,14 +374,18 @@ function normalisePromotion(input, stored = {}) {
     if (type === DEFAULT_TYPE || !TYPE_IDS.includes(type)) throw bad(`typeMasters has an unknown business type "${type}" (${DEFAULT_TYPE}'s master is \`master\`)`);
     if (value !== null) typeMasters[type] = contentValue(value, `typeMasters.${type}`);
   }
+  const promoId = normalisePromoId(merged.promoId);
+  const availableTo = merged.availableTo === undefined ? null : normaliseAvailableTo(merged.availableTo);
   return {
     name: str(merged.name, "name"),
-    promoId: normalisePromoId(merged.promoId),
+    promoId,
     templateId: str(merged.templateId, "templateId", { max: 80 }),
     // The master template's content for this promotion (src/inherit.js);
     // left out until one is saved.
     ...(master ? { master } : {}),
     ...(Object.keys(typeMasters).length ? { typeMasters } : {}),
+    // Only when it differs from what a template has without it, so every record from before keeps its shape.
+    ...(availableTo && availableTo.join() !== defaultAvailableTo({ promoId }).join() ? { availableTo } : {}),
     // A promotion created after Active / Inactive shipped starts Inactive for every pharmacy (service.js
     // createPromotion); the launch promotions don't carry it, so they stay Active.
     // Taken only from what the service passes as stored, never from a request body.

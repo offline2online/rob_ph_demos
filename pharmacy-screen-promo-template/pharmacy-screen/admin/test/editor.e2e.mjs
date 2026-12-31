@@ -599,6 +599,7 @@ test('pharmacies: add (unique store code), logo upload and remove, delete', asyn
   await page.click('#addBtn');
   assert.equal(await page.isVisible('#settingsView'), true);
   await page.fill('#sName', 'Brighton Pharmacy');
+  await page.selectOption('#sType', 'pharmacy');
   await page.fill('#sCode', 'vic-mp-001');
   assert.match(await page.textContent('#codeErr'), /already used/);
   await page.fill('#sCode', 'vic mp 006');
@@ -638,6 +639,7 @@ test('edits made while a new pharmacy is being created are saved too, and the pi
   await page.click('#setBtn');
   await page.click('#addBtn');
   await page.fill('#sName', 'Hampton Pharmacy');
+  await page.selectOption('#sType', 'pharmacy');
   const posted = page.waitForRequest((r) => r.method() === 'POST' && /\/api\/admin\/pharmacies$/.test(r.url()));
   await page.fill('#sCode', 'VIC-MP-007');
   const req = await posted;
@@ -676,6 +678,7 @@ test('edits made while a new pharmacy is being created are saved too, and the pi
   });
   await page.click('#addBtn'); // still in Settings
   await page.fill('#sName', 'Sandringham Pharmacy');
+  await page.selectOption('#sType', 'pharmacy');
   const posted2 = page.waitForRequest((r) => r.method() === 'POST' && /\/api\/admin\/pharmacies$/.test(r.url()));
   await page.fill('#sCode', 'VIC-MP-008');
   await posted2;
@@ -768,6 +771,7 @@ test('master template: every pharmacy inherits it section by section; a section 
   assert.equal(await page.inputValue('#sCode'), 'VIC-MP-001');
   // A new pharmacy starts as the master.
   await page.click('#addBtn');
+  await page.selectOption('#sType', 'pharmacy');
   assert.equal(await page.inputValue('#dis'), 'Master again');
   assert.equal(await page.isDisabled('.inh[data-sec="greeting"] .inh-act'), true);
   // put the master back for the other tests
@@ -1665,7 +1669,7 @@ test('Business type: existing pharmacies are Pharmacy; a new dentist and medical
 });
 
 test('Business type: changing it asks first while its services are in use, and keeps the location\'s own content', async () => {
-  const { body: rec } = await api('POST', '/api/admin/pharmacies', { body: { storeCode: 'TYPE-E2E', name: 'Example Corner Store', colours: { primary: '#0a7d5a', accent: '#f2a900' } } });
+  const { body: rec } = await api('POST', '/api/admin/pharmacies', { body: { businessType: 'pharmacy', storeCode: 'TYPE-E2E', name: 'Example Corner Store', colours: { primary: '#0a7d5a', accent: '#f2a900' } } });
   const { ctx, page, errors } = await open();
   await pickPh(page, rec.id);
   await page.waitForFunction((id) => window.pharmacyAdmin.state.cur.id === id, rec.id);
@@ -1692,6 +1696,87 @@ test('Business type: changing it asks first while its services are in use, and k
   await ctx.close();
 });
 
+test('Add location: a store code and a business type, which is never assumed; the store code first, the name can follow', async () => {
+  const { ctx, page, errors } = await open();
+  let posts = 0;
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/admin\/pharmacies$/.test(r.url())) posts++; });
+  await page.click('#setBtn');
+  await page.click('#addBtn');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'sCode');
+  assert.deepEqual([await page.$eval('#sType', (s) => s.selectedOptions[0].textContent), await page.inputValue('#sType')], ['Choose a business type', '']);
+  assert.equal(await page.getAttribute('label:has(#sType) .help', 'title'), 'Sets which templates and services this location gets. Only head office can change it.');
+  assert.ok(await page.evaluate(() => { const a = document.getElementById('sCode').getBoundingClientRect(), b = document.getElementById('sType').getBoundingClientRect(); return Math.abs(a.top - b.top) < 2 && b.left > a.right; }), 'side by side');
+  await page.waitForFunction(() => /Choose a business type/i.test(document.getElementById('screen').textContent));
+  await page.fill('#sCode', 'DEN-ADD');
+  assert.equal(await page.textContent('#typeErr'), 'Choose a business type.');
+  assert.ok(await page.evaluate(() => { const [c, t, e] = ['sCode', 'sType', 'typeErr'].map((id) => document.getElementById(id).getBoundingClientRect()); return Math.abs(c.top - t.top) < 2 && Math.abs(c.height - t.height) < 2 && Math.abs(e.left - t.left) < 2; }), 'said under its own field');
+  await page.fill('#sName', 'Example Dental');
+  await settle(page);
+  await page.click('#setBtn'); // the promotions page has nothing to show yet
+  assert.match(await page.textContent('#dpBody'), /Choose a business type in Settings first/);
+  assert.equal(await page.locator('#dpTabs button').count(), 0);
+  await page.click('#setBtn');
+  await settle(page);
+  assert.equal(posts, 0, 'nothing is saved');
+  // One already in use is refused as before, whatever the type.
+  await page.fill('#sName', '');
+  await page.fill('#sCode', 'VIC-MP-001');
+  await page.selectOption('#sType', 'dentist');
+  assert.equal(await page.isHidden('#typeErr'), true);
+  assert.match(await page.textContent('#codeErr'), /already used/);
+  await settle(page);
+  assert.equal(posts, 0);
+  await page.fill('#sCode', 'DEN-ADD');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.id);
+  await settle(page);
+  const row = async () => (await api('GET', '/api/admin/pharmacies')).body.find((p) => p.storeCode === 'DEN-ADD');
+  assert.deepEqual([(await row()).businessType, (await row()).name, posts], ['dentist', '', 1]);
+  assert.deepEqual(await page.$$eval('#sType option', (o) => o.map((x) => x.textContent)), ['Pharmacy', 'Dentist', 'Medical centre']);
+  await page.fill('#sName', 'Example Dental');
+  await settle(page);
+  assert.equal((await row()).name, 'Example Dental');
+  assert.equal(Object.keys((await api('GET', `/api/admin/pharmacies/${(await row()).id}`)).body.content).includes('seed-promotion-sale'), false);
+  await page.click('#setBtn');
+  assert.deepEqual(await page.$$eval('#dpTabs button', (l) => l.map((b) => b.dataset.dp.replace('seed-promotion-', ''))), ['morning', 'afternoon', 'closed', 'christmas', 'new-years', 'australia-day', 'valentines-day', 'easter', 'anzac-day']);
+  assert.equal((await api('DELETE', `/api/admin/pharmacies/${(await row()).id}`)).status, 200);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Business type: a change that is refused is put back; an edit that could not be saved asks before it is lost', async () => {
+  const { body: rec } = await api('POST', '/api/admin/pharmacies', { body: { businessType: 'pharmacy', storeCode: 'TYPE-DOWN', name: 'Example Down', colours: { primary: '#0a7d5a', accent: '#f2a900' } } });
+  const { ctx, page, errors } = await open();
+  await pickPh(page, rec.id);
+  await page.waitForFunction((id) => window.pharmacyAdmin.state.cur.id === id, rec.id);
+  await page.click('#dpBody .inh-act[data-sec="greeting"]');
+  await settle(page);
+  let down = true;
+  await ctx.route(`**/api/admin/pharmacies/${rec.id}**`, (r) => (down && r.request().method() !== 'GET' ? r.abort() : r.fallback()));
+  await page.fill('#dit', 'Only here');
+  await settle(page);
+  const settled = (type) => page.waitForFunction((t) => { const s = document.getElementById('sType'); return !s.disabled && s.value === t && !document.getElementById('typeDlg').open; }, type);
+  await page.click('#setBtn');
+  const pick = async () => { await page.selectOption('#sType', 'dentist'); await page.waitForSelector('#typeDlg[open]'); };
+  await pick();
+  assert.match(await page.textContent('#typeDlg'), /Discard your changes\?.*Your last changes to Morning could not be saved/s);
+  await page.click('#typeCancel');
+  await settled('pharmacy');
+  assert.equal(await page.evaluate(() => window.pharmacyAdmin.state.cur.content['seed-promotion-morning'].introTitle), 'Only here');
+  await pick();
+  await page.click('#typeOk'); // discarded, and then the change itself does not get through
+  await page.waitForFunction(() => /Not saved/.test(document.getElementById('saveState').textContent));
+  await settled('pharmacy');
+  down = false;
+  await pick();
+  assert.match(await page.textContent('#typeTitle'), /to Dentist\?/);
+  await page.click('#typeOk');
+  await settled('dentist');
+  assert.equal((await api('GET', `/api/admin/pharmacies/${rec.id}`)).body.businessType, 'dentist');
+  assert.equal((await api('DELETE', `/api/admin/pharmacies/${rec.id}`)).status, 200);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('Business type: each type has its own master template', async () => {
   const { ctx, page, errors } = await open();
   await pickPh(page, '__master:medical-centre');
@@ -1703,6 +1788,14 @@ test('Business type: each type has its own master template', async () => {
   assert.equal(p.typeMasters['medical-centre'].introTitle, 'Edited for medical centres');
   assert.notEqual(p.master.introTitle, 'Edited for medical centres');
   assert.equal(p.typeMasters.dentist.introTitle, 'Three ways we can help');
+  // Big Brand Sale is for pharmacies until head office makes it available to another type.
+  assert.equal(await page.locator('#dpTabs button:has-text("Sales Promos")').count(), 0);
+  assert.equal((await api('PATCH', '/api/admin/promotions/seed-promotion-sale', { body: { availableTo: ['pharmacy', 'medical-centre'] } })).status, 200);
+  await page.click('#ovBack'); // Templates reads them again
+  await page.waitForFunction(() => window.pharmacyAdmin.view === 'library' && window.pharmacyAdmin.state.promotions.find((p) => p.promoId === 'sale').availableTo.length === 2);
+  await toEditor(page);
+  await pickPh(page, '__master:medical-centre');
+  await page.waitForFunction(() => window.pharmacyAdmin.state.cur.businessType === 'medical-centre');
   await page.click('#dpTabs button:has-text("Sales Promos")');
   await page.fill('#slB0', 'ONLY MEDICAL');
   await settle(page);

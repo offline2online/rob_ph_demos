@@ -424,3 +424,13 @@ test('otherTypeServices: what a location kept from its old business type, by id 
   assert.deepEqual(M.otherTypeServices(content, services, { businessType: 'medical-centre' }), ['Flu vaccine', 'Gum care']);
   assert.deepEqual(M.otherTypeServices({ headlines: [] }, services, {}), []);
 });
+
+test('availableFor: a location has its business type\'s templates; one being added has none until its type is chosen', () => {
+  const all = ['pharmacy', 'dentist', 'medical-centre'], types = all.map((id) => ({ id, name: id }));
+  const list = [{ id: 's', promoId: 'sale', templateId: M.BUILTIN_SALE, availableTo: ['pharmacy'] }, { id: 'm', promoId: 'morning', templateId: M.BUILTIN_SCENES, availableTo: all }, { id: 'd', promoId: 'd', templateId: M.BUILTIN_SCENES, availableTo: ['dentist'] }];
+  const ids = (rec) => M.availableFor(list, rec).map((p) => p.id);
+  assert.deepEqual([ids({ id: 'x' }), ids({ id: 'x', businessType: 'dentist' }), ids({ isMaster: true, businessType: 'medical-centre' }), ids({ id: null, businessType: '' }), ids({ id: null, businessType: 'dentist' })], [['s', 'm'], ['m', 'd'], ['m'], [], ['m', 'd']]);
+  assert.deepEqual(Object.keys(M.newPharmacyContent(list, [], { id: null, businessType: 'dentist' })), ['m', 'd']);
+  assert.deepEqual(M.newPharmacyContent(list, [], { id: null, businessType: '' }), {});
+  assert.deepEqual(list.map((p) => M.typesShown(types, p)), [['pharmacy'], [], ['dentist']]);
+});

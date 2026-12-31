@@ -10,7 +10,7 @@ import { cardHtml, groupHtml, replaceCards, actOf, drawStill } from './cards.js'
 /**
  * @param {object} o
  * @param {HTMLElement} o.root          where the cards go
- * @param {() => object[]} o.promotions head office's templates, in the order to show them
+ * @param {() => object[]} o.promotions head office's templates for the location's business type, in the order to show them
  * @param {(p: object) => boolean} o.isDefault  one of the default promos; the rest are seasonal
  * @param {(p: object) => boolean} o.isOwn  whether the location has its own version, of any part of it
  * @param {(p: object) => object} o.still   its preview: {play(), store(), icon, name, key} (js/cards.js)
@@ -19,9 +19,10 @@ import { cardHtml, groupHtml, replaceCards, actOf, drawStill } from './cards.js'
  * @param {(id: string) => void} o.onDefault  Use the HQ default: under the three dots, and beside those services
  */
 export function createStorePage({ root, promotions, isDefault, isOwn, still, oldServices, onEdit, onDefault }) {
+  // A heading shows only while there is a card under it.
   root.innerHTML = `${groupHtml('stDef', 'Default promos', 'Master templates managed by headquarters. Each local store can update them.', 'pr-default')}<div class="tl-run"></div>
     ${groupHtml('stSea', 'Seasonal promos', 'Master templates managed by headquarters. Each local store can update them, and activates or deactivates them by adding or removing the Show Seasonal Campaign store segment.', '', true)}<div class="tl-run"></div>`;
-  const menus = createMenus(root), runs = [...root.querySelectorAll('.tl-run')], last = ['', ''];
+  const menus = createMenus(root), runs = [...root.querySelectorAll('.tl-run')], heads = [...root.querySelectorAll('.pr-h')], last = ['', ''];
   root.addEventListener('click', (e) => {
     const card = e.target.closest('.st-card'), act = card && actOf(e);
     if (!act) return;
@@ -40,6 +41,7 @@ export function createStorePage({ root, promotions, isDefault, isOwn, still, old
       const all = promotions();
       [all.filter(isDefault), all.filter((p) => !isDefault(p))].forEach((list, i) => {
         const next = list.map(html).join('');
+        heads[i].hidden = !list.length;
         if (next !== last[i]) { menus.close(); replaceCards(runs[i], last[i] = next); }
       });
       for (const p of all) drawStill(cardOf(p.id).querySelector('.tl-stage'), { ...still(p), near: true });
