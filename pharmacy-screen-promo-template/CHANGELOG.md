@@ -75,6 +75,9 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 - **A local promo plays for 8 seconds, not 10**, saved ones included; a Sales promo keeps its two scenes in 10. The Local promo card's
   playback duration is 9 seconds. A campaign already set to 11 keeps working (the promo stays on the screen); set it to 9 to match.
+- **Shorter tooltips beside Local promos, Default promos and Seasonal promos (REQUIREMENTS.md item 60).** The first and the last name
+  their store segment, **Show Local Promo** and **Show Seasonal Campaign**, and link to Store Segments in Retail Admin. If the segment
+  was set up as Show local promos, rename it. No new setting, dependency, permission or migration; same on Firebase and AWS.
 - **A location is told how to turn its local promos on (REQUIREMENTS.md item 57).** The info tooltips beside Display Promotions and
   Local promos say it: in Retail Admin, open Store Info, then Store Segments, add **Show local promos** and save. That is now the
   segment's name everywhere; rename one set up as Local promo ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "Set up the Local promo campaign").

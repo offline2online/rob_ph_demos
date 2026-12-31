@@ -62,7 +62,7 @@ campaign URL plays both.
   Australia Day, Valentine's Day, Easter and Anzac Day) can't be deleted.
 - **Local promo**, the last card, has the URL and playback duration of the one campaign that plays each location's own
   active promo. There is nothing to edit here: locations make and switch on their promos themselves. Its info
-  tooltip says how to set the campaign up, with the **Show local promos** store segment as its target.
+  tooltip says how to set the campaign up, with the local promo store segment (**Show Local Promo**) as its target.
 - **Settings** opens the locations, their details and branding, and the Personalisation Hub API.
 - With more than 12 templates, **Search by name** shows at the top.
 
@@ -333,7 +333,7 @@ card each, as head office's Templates page does:
 - **Default promos**: Good morning, Good afternoon, Sorry, we're closed and Big Brand Sale. Head office makes them and they are
   on for every location, so they read **Active**. That is a label, not a switch.
 - **Seasonal promos**: Christmas, New Year's, Australia Day, Valentine's Day, Easter and Anzac Day, then any that head office has
-  added.
+  added. Add the **Show Seasonal Campaign** store segment to turn them on for your location, or remove it to turn them off.
 
 You can [make your own version](#head-offices-promos) of any default or seasonal promo, for your store only. Personalisation Hub
 decides when each one plays.
@@ -379,15 +379,15 @@ time**; its card is outlined.
 - A switch is saved at once. If it could not be saved, for example with no network, both switches go back and the page says
   why. Switch it again once you are connected: it is not saved later by itself.
 
-**Active** does not mean it is on your screens now: that also needs the **Show local promos** segment to be on for your location.
+**Active** does not mean it is on your screens now: that also needs the **Show Local Promo** segment to be on for your location.
 To turn it on:
 
 1. Here, switch the promo you want to **Active**. Without one, your screens show your Fallback.
-2. In Retail Admin, open **Store Info**, then **Store Segments**.
-3. Add **Show local promos** and save.
+2. In Retail Admin, open **Store Info**, then **Store Segments**. The info icons beside **Local promos** and **Seasonal promos**
+   have a link, **Go to Store Segments**.
+3. Add **Show Local Promo** and save.
 
-To stop showing local promos, remove **Show local promos** there and save. If it is not in the list, ask your administrator. The
-info icons beside **Display Promotions** and **Local promos** say how too.
+To stop showing local promos, remove **Show Local Promo** there and save. If it is not in the list, ask your administrator.
 
 To make one, click **New local promo**. The editor opens at once, in your store's colours with your logo, and plays in the preview.
 Type a heading and you can save; everything else is optional.
@@ -437,7 +437,7 @@ ever one, so they never take turns.
 
 - A change (a switch, an edit you saved, the active one deleted) is on the screens within 15 seconds.
 - With none Active, the screens show the location's Fallback ("Thank you").
-- When the campaign plays is set in Personalisation Hub: its schedule, and the location's **Show local promos** segment, which the
+- When the campaign plays is set in Personalisation Hub: its schedule, and the location's **Show Local Promo** segment, which the
   location adds in Retail Admin → Store Info → Store Segments. Local promos have no schedules here.
 - If the network drops, the same promo keeps playing.
 

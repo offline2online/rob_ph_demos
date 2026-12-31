@@ -102,6 +102,13 @@ button.text{border-color:transparent;background:none;color:var(--primary);paddin
 .infotip{position:absolute;right:0;bottom:calc(100% + 8px);z-index:15;width:max-content;max-width:min(280px,80vw);background:rgba(0,0,0,.85);color:#fff;border-radius:6px;padding:6px 8px;font:14px/1.5714 Roboto,"Helvetica Neue",Helvetica,Arial,sans-serif;white-space:normal;overflow-wrap:break-word;box-shadow:0 6px 16px rgba(0,0,0,.08),0 3px 6px -4px rgba(0,0,0,.12),0 9px 28px 8px rgba(0,0,0,.05);opacity:0;pointer-events:none;transform:translateY(4px);transition:opacity .15s,transform .15s}
 /* :focus, not only :focus-visible: a tap opens it, and it stays open until a tap elsewhere. */
 .infowrap:hover .infotip,.infowrap .ms:focus+.infotip{opacity:1;transform:none}
+/* One that ends with a link (js/cards.js) can be pointed at while it is open. It takes the focus when pressed (tabindex="-1"),
+   so it is still there when the tap ends, also in Safari, where a pressed link takes none. */
+.infowrap:focus-within .tip-link{opacity:1;transform:none}
+.infowrap:is(:hover,:focus-within) .tip-link{pointer-events:auto}
+.tip-link{outline:0}
+.tip-link a{display:flex;align-items:center;width:max-content;max-width:100%;min-height:44px;margin-bottom:-6px;color:#fff;font-weight:500;text-decoration:underline;text-underline-offset:2px}
+.tip-link a:focus-visible{outline:2px solid #fff;outline-offset:-4px;border-radius:6px}
 .meta-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:10px 12px;align-items:end}
 @container edcol (max-width:700px){.meta-row{grid-template-columns:minmax(0,.9fr) minmax(0,.8fr) minmax(0,1.7fr)}}
 @container (max-width:480px){.meta-row{grid-template-columns:minmax(0,1fr)}}

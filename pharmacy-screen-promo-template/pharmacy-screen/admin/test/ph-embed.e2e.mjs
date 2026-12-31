@@ -209,3 +209,27 @@ test('Retail Admin: a store user edits its own location\'s Morning, and only its
   assert.equal((await call('DELETE', '/api/admin/promotions/seed-promotion-morning')).status, 403);
   await ctx.close();
 });
+
+test('the links to Store Segments open in the whole Personalisation Hub window, not in the frame: a store user, and an administrator with ?store=', async () => {
+  const SEGMENTS = 'https://ph.mipharmacy.net/retail-admin-web/store-info/segments';
+  for (const [query, who] of [['as=store&store=VIC-MP-004', 'store user'], ['as=hq&store=VIC-MP-001', 'administrator']]) for (const tip of ['#owH-t', '#stSea-t']) {
+    const { ctx, page, frame } = await host(query, { editor: false });
+    await ctx.route(`${SEGMENTS}**`, (r) => r.fulfill({ contentType: 'text/html', body: '<h1>Store Segments</h1>' }));
+    // The heading Local promos shows once the location has one.
+    if (await frame.isHidden('#owH')) {
+      await frame.click('#owNew:not([disabled])');
+      await frame.fill('#peCtl input[data-line]', 'Flu shots');
+      await frame.click('#peSave');
+      await frame.waitForSelector('#owH', { state: 'visible' });
+    }
+    await frame.locator(`.infowrap:has(${tip}) .ms`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await frame.hover(`.infowrap:has(${tip}) .ms`);
+    await frame.waitForFunction((t) => getComputedStyle(document.querySelector(t)).opacity === '1', tip);
+    // As a person does it: from the icon down to the link, then a click.
+    const b = await frame.locator(`${tip} a`).boundingBox(), x = b.x + b.width / 2, y = b.y + b.height / 2;
+    await page.mouse.move(x, y, { steps: 8 });
+    await Promise.all([page.waitForURL(SEGMENTS), page.mouse.click(x, y)]);
+    assert.deepEqual([await page.textContent('h1'), page.frames().length], ['Store Segments', 1], who);
+    await ctx.close();
+  }
+});

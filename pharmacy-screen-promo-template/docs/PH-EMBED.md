@@ -77,6 +77,10 @@ it opens on **Templates** (every template, its campaign URL and Edit) since 28 D
 A store code in the URL that is not the user's own store shows "Access denied"; the server would refuse it in any
 case (`403`), because it filters and checks by the session, not by the URL.
 
+**Go to Store Segments**, in the info tooltips beside Local promos and Seasonal promos on a store's page, opens Retail Admin's
+Store Info → Store Segments in the whole window (`target="_top"`). An iframe with a `sandbox` attribute must include
+`allow-top-navigation-by-user-activation` for it to work.
+
 The editor can only be framed by PH (`Content-Security-Policy: frame-ancestors`, `firebase.json`).
 
 ## Switching it on
