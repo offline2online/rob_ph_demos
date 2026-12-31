@@ -28,7 +28,7 @@ const { createConfigService } = require(path.join(CONFIG_API, "src", "service"))
 const { BUILTIN_TEMPLATES } = require(path.join(CONFIG_API, "src", "builtins"));
 const { MEDIA_PREFIX } = require(path.join(CONFIG_API, "src", "adapters", "blobs"));
 const { normalisePharmacy, normalisePromotion, normaliseService } = require(path.join(CONFIG_API, "src", "validate"));
-const { typeIdOf, DEFAULT_TYPE } = require(path.join(CONFIG_API, "src", "business-types"));
+const { typeIdOf, isAvailable, DEFAULT_TYPE } = require(path.join(CONFIG_API, "src", "business-types"));
 const { splitSeasonal } = require("./split-seasonal");
 const { mergeCounts } = require(path.join(CONFIG_API, "src", "promo-performance"));
 
@@ -290,6 +290,7 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     services: { created: [], updated: [], unchanged: [] },
     templates: { builtIn: [] },
     history: { moved: [], removed: [] },
+    republished: [],
   };
 
   // Built-in templates: in code, never written. Check the store offers
@@ -470,6 +471,16 @@ async function seedConfig({ store, blobs, reset = false, fixtures = loadFixtures
     }
   }
 
+  // A location published before templates had business types (REQUIREMENTS.md item 61) may still be sent one that is not
+  // for its type: published again, once.
+  const promotions = await store.list("promotions");
+  for (const ph of await store.list("pharmacies")) {
+    const screen = await store.get("screens", ph.storeCode), hidden = promotions.filter((p) => !isAvailable(p, typeIdOf(ph)));
+    if (!screen || !hidden.some((p) => screen.promotions && screen.promotions[p.promoId])) continue;
+    await svc.write(SEED_ACTOR, () => ({ republish: [ph.id] }));
+    report.republished.push(ph.storeCode);
+  }
+
   return report;
 }
 
@@ -482,6 +493,7 @@ function summarise(report) {
     `  ${line("services", report.services)}`,
     `  templates: ${report.templates.builtIn.length} built-in (read-only, in code)`,
     ...(report.split && report.split.removed.length ? [`  Seasonal split: ${report.split.templates.length} templates added, own copy kept at ${report.split.pharmacies.length} locations`] : []),
+    ...(report.republished && report.republished.length ? [`  published again without the templates that are not for their business type: ${report.republished.join(", ")}`] : []),
     ...((report.history && report.history.moved) || []).map((h) => `  Promo Performance history: ${h.events} events moved from ${h.from} to ${h.to}`),
     ...((report.history && report.history.removed) || []).map((h) => `  Promo Performance history: ${h.events} events removed under ${h.storeCode}`),
   ].join("\n");

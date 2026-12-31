@@ -175,14 +175,14 @@ function createConfigApi({ store, blobs, auth, allowedOrigins = [], now, log = (
   route("PUT", "/api/admin/pharmacies/{id}/logo", (r) => svc.setLogo(r.actor, r.params.id, r.headers["content-type"], r.body, previews(r)), { store: true, raw: true });
   route("DELETE", "/api/admin/pharmacies/{id}/logo", (r) => svc.removeLogo(r.actor, r.params.id, previews(r)), STORE);
 
-  route("GET", "/api/admin/promotions", () => svc.listPromotions(), STORE);
+  route("GET", "/api/admin/promotions", ({ actor }) => svc.listPromotions(actor), STORE);
   route("POST", "/api/admin/promotions", ({ actor, json }) => created(svc.createPromotion(actor, json())));
   route("GET", "/api/admin/promotions/{id}", ({ params }) => svc.getPromotion(params.id));
   route("PATCH", "/api/admin/promotions/{id}", (r) => svc.updatePromotion(r.actor, r.params.id, r.json(), v(r)));
   route("PUT", "/api/admin/promotions/{id}", (r) => svc.updatePromotion(r.actor, r.params.id, r.json(), v(r)));
   route("DELETE", "/api/admin/promotions/{id}", (r) => svc.deletePromotion(r.actor, r.params.id, v(r)));
 
-  route("GET", "/api/admin/templates", () => svc.listTemplates(), STORE);
+  route("GET", "/api/admin/templates", ({ actor }) => svc.listTemplates(actor), STORE);
   route("POST", "/api/admin/templates", ({ actor, json }) => created(svc.createTemplate(actor, json())));
   route("GET", "/api/admin/templates/{id}", ({ params }) => svc.getTemplate(params.id));
   route("PATCH", "/api/admin/templates/{id}", (r) => svc.updateTemplate(r.actor, r.params.id, r.json(), v(r)));

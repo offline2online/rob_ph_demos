@@ -212,7 +212,7 @@ test("config API on Lambda: admin CRUD with an OIDC token, uploads to S3, public
 
     const promo = await configLambda.handler(event("POST", "/api/admin/promotions", { headers: { ...admin, "content-type": "application/json" }, body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes" } }));
     assert.equal(promo.statusCode, 201, promo.body);
-    const ph = await configLambda.handler(event("POST", "/api/admin/pharmacies", { headers: { ...admin, "content-type": "application/json" }, body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" } } }));
+    const ph = await configLambda.handler(event("POST", "/api/admin/pharmacies", { headers: { ...admin, "content-type": "application/json" }, body: { businessType: "pharmacy", storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" } } }));
     assert.equal(ph.statusCode, 201, ph.body);
     const id = JSON.parse(ph.body).id;
 
@@ -348,7 +348,7 @@ test("Download MP4 on Lambda: the config API invokes the worker asynchronously; 
   try {
     const admin = { authorization: `Bearer ${idp.sign({ "cognito:groups": ["admin"] })}`, "content-type": "application/json" };
     const promo = JSON.parse((await configLambda.handler(event("POST", "/api/admin/promotions", { headers: admin, body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes", master: { slots: [], footer: { show: false } } } }))).body);
-    const ph = JSON.parse((await configLambda.handler(event("POST", "/api/admin/pharmacies", { headers: admin, body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" }, details: { suburb: "Beaumaris", phone: "03 9589 2676" } } }))).body);
+    const ph = JSON.parse((await configLambda.handler(event("POST", "/api/admin/pharmacies", { headers: admin, body: { businessType: "pharmacy", storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" }, details: { suburb: "Beaumaris", phone: "03 9589 2676" } } }))).body);
     const logo = await configLambda.handler({ ...event("PUT", `/api/admin/pharmacies/${ph.id}/logo`, { headers: { ...admin, "content-type": "image/png" } }), body: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", isBase64Encoded: true });
     assert.equal(logo.statusCode, 200, logo.body);
     const start = await configLambda.handler(event("POST", "/api/admin/videos", { headers: admin, body: { pharmacyId: ph.id, promotionId: promo.id, orientation: "landscape" } }));
@@ -420,7 +420,7 @@ test("config API on Lambda: the Transaction API token is sealed with AWS KMS und
       return { status: r.statusCode, body: r.body ? JSON.parse(r.body) : null };
     };
     // A sale the last release logged and could not send yet: its tap event and its outbox row, in DynamoDB.
-    await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" } });
+    await call("POST", "/api/admin/pharmacies", { businessType: "pharmacy", storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: { primary: "#0a7d5a", accent: "#f2a900" } });
     const store = createDynamoStore({ client: ddb, table: "fake", root: "pharmacyScreen" });
     const legacy = createLegacyWrites({ store });
     const bc = await legacy.addCampaign({ brand: "Lamisil", campaign: "Tinea", sku: "LAM-15G", rrp: 19.99 });

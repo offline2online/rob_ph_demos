@@ -29,12 +29,12 @@ if (!process.env.FIRESTORE_EMULATOR_HOST) {
     api.handle({ method, path, headers: { authorization: "Bearer a", "content-type": "application/json" }, query: {}, body: body === undefined ? undefined : Buffer.from(JSON.stringify(body)) });
 
   test("CRUD, uniqueness, fallback and publishing on Firestore", async () => {
-    const ph = await call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-001", name: "Beaumaris", colours: { primary: "#000000", accent: "#ffffff" } });
+    const ph = await call("POST", "/api/admin/pharmacies", { businessType: "pharmacy", storeCode: "VIC-MP-001", name: "Beaumaris", colours: { primary: "#000000", accent: "#ffffff" } });
     assert.equal(ph.status, 201);
     const stored = await db.doc(`${root}/config/pharmacies/${ph.body.id}`).get();
     assert.equal(stored.data().storeCode, "VIC-MP-001");
 
-    const races = await Promise.all([1, 2, 3].map((n) => call("POST", "/api/admin/pharmacies", { storeCode: "VIC-MP-002", name: `R${n}`, colours: { primary: "#000000", accent: "#ffffff" } })));
+    const races = await Promise.all([1, 2, 3].map((n) => call("POST", "/api/admin/pharmacies", { businessType: "pharmacy", storeCode: "VIC-MP-002", name: `R${n}`, colours: { primary: "#000000", accent: "#ffffff" } })));
     assert.deepEqual(races.map((r) => r.status).sort(), [201, 409, 409]);
 
     const t = (await call("POST", "/api/admin/templates/builtin-opening-hours/clone", { name: "Hours" })).body;

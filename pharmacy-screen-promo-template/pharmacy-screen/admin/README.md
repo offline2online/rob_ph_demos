@@ -24,14 +24,14 @@ Spec: the project's requirements 7, 9-19, 51 (Templates), 52, 54 and 55 (the sto
 | + Add token | On the label row of every copy field, in the admin and pharmacy views (`rich-text.js`): the rich-text fields (each headline, the hours headlines, the day templates' Main lines, the Open today bar messages; `rt()`) and the plain ones (accent lines, Line 1 / Line 2, service chip labels, the day templates' Small line above / Line below; `pt()` / `bindPlainText()`): a menu of Store name, Suburb, Store code and Phone number (`ADD_TOKENS` in `js/tokens.js`; the store's data carries no "From Personalisation Hub" sub-line) that inserts `${Token}` at the caret (else at the end). Escape or a click elsewhere closes it. Under each copy field, the `${…}` tokens it uses as chips (`tokenChips`, any token name; hidden when none), updated as you type | the field's own save |
 | Settings → Tokens | Every `${…}` token the pharmacy's promotions use (its own copy, the master template's sections it inherits, the Open today bar, template HTML; layout slots and the live `${StoreName}` / `${CloseTime}` / `${OpenTime}` excluded; `${StoreName}` is shown beside the Pharmacy name label in Pharmacy details; on screens it is the Location API's store name, the Pharmacy name only when that is blank), with the promotions using each and an input to set its value by hand (blank = the store's data, shown as the placeholder). Data tokens first, then the others by name; a value no promotion uses any more is still listed so it can be cleared (`model.js` `usedTokens`) | `PATCH /api/admin/pharmacies/{id}` (`tokens`) |
 | Settings → Locations | Location picker, Add location, Reset (launch pharmacies: back to the seed content), Delete (click twice) | `/api/admin/pharmacies` |
-| Business type | `#sType` in Settings → details (administrators) and `#stType` on the store's page (a location sets its own), one value (`changeType`): Pharmacy, Dentist or Medical centre, from `GET /api/admin/business-types`. Decides the master template and the services offered (`masterFor`, `servicesFor` in `js/model.js`) and the wording (`say()` and `[data-say]`). On a saved location whose old services are in use it asks first (`#typeDlg`); an edit that could not be saved (`ph.unsaved`) asks too | `PATCH /api/admin/pharmacies/{id}` (`businessType`, `confirmServices`) |
+| Business type | `#sType` in Settings → details, administrators only (`changeType`): Pharmacy, Dentist or Medical centre, from `GET /api/admin/business-types`; a location being added has none until one is chosen (`lacksType`) and is not saved before. `#stType` on the store's page is the same, as text. Decides the templates (`availableFor`), the master template and the services offered (`masterFor`, `servicesFor` in `js/model.js`) and the wording (`say()` and `[data-say]`). On a saved location whose old services are in use it asks first (`#typeDlg`); an edit that could not be saved (`ph.unsaved`) asks too | `PATCH /api/admin/pharmacies/{id}` (`businessType`, `confirmServices`) |
 | Settings → Pharmacy details | Store code (unique, checked as you type and again by the API) and business type, then head office's details, all optional (`js/details-form.js`, `js/details.js`; REQUIREMENTS.md item 56): name, suburb, phone, primary and accent colours, logo (transparent PNG). Saved as typed, only the field that changed; under each, who saved it last (Head office or This pharmacy) and when. The same form, with Save changes and Cancel, is in **Settings** on the store's page (`#stSettings`), for the location's own details (`preview` on the record, sent with `?for=previews`) | `PUT …/{id}/details`, `PUT/DELETE …/{id}/logo`, `PATCH …/{id}` (`storeCode`) |
 | Settings → Personalisation Hub API | API base URL and write-only token (Save / Replace / Remove; only its last 4 characters are ever shown) | `/api/settings/ph-api` |
 
 **Templates** (`js/library.js`, REQUIREMENTS.md item 51): the page an administrator lands on (`openLibrary` in `editor.js`).
 One card (`.tl-card`, `js/cards.js`) per promotion record, in tab order. The preview is `renderScene` on the Pharmacy master's first scene,
 held still, in portrait at 1080x1920 scaled to the card (a 9:16 box, whatever the editor's orientation), redrawn when the fonts are in; a design that can't be drawn shows its icon and
-name. The seconds are the longest of the business types' masters (`masterSeconds`). The page is drawn from the editor's own
+name. The seconds are the longest of the masters of the business types it is for (`masterSeconds`); **Available to** sets those (`askTypes`). The page is drawn from the editor's own
 records and reads them again when it is shown after the editor or comes back into view (`refresh`); an answer that arrives
 after it was left is dropped, because the editor is then bound to those records. A card, or Edit, calls `editTemplate`: always
 the Pharmacy master of that template. **Settings** (`#tlSet`) calls `openSettings`, on the location last picked. New template
@@ -72,7 +72,7 @@ under the page's own names (`model.js` `storePromotions`; `hqName` is head offic
   section reads "HQ default" or "Your version", with **Edit** and **Use HQ default**; Add promotion is hidden at 3 slots
   (`PHARMACY_MAX_SLOTS`; an administrator's limit is 6); **Restore to default** (`restoreDefaults`, two clicks) gives back all
   of the template that is open and leaves the others alone.
-- **Settings** (`#stSettings`, `showStoreSettings`): the **Business type** (`#stType`), then the notice (`#stNote`) and the
+- **Settings** (`#stSettings`, `showStoreSettings`): the **Business type** (`#stType`, text: head office sets it), then the notice (`#stNote`) and the
   details form, for the location's own details, which only the previews on this page show (`withOwnDetails()` in `js/details.js`, `shownStore()` in `editor.js`). Going back with
   something unsaved asks first.
 - Coming back into view reads the promos, the location and the masters again (`refreshStore`), dropped when something changed
@@ -80,10 +80,12 @@ under the page's own names (`model.js` `storePromotions`; `hqName` is head offic
 - `body.store` makes everything pressed at least 44 px, info icons included (the drawing stays 16 px). Their tooltips open on a
   tap and close on a tap elsewhere; help here is never a `title`, which touch never shows.
 
+`&promo=<code>` in the link opens that template's editor, or a message when the location does not have it (`openAsked`).
+
 The link grants nothing: the server decides by the session. A store code in the URL that is not a store user's own shows
 "Access denied", and the API holds a store user to the routes marked `store` in `../config-api/src/api.js`, to its own
-location. There it may change the content of every head office template and which sections are its own (never the scenes'
-seconds), its local promos, its business type and its own details for its previews (`../config-api/src/service.js`)
+location. There it may change the content of every head office template for its business type and which sections are its own (never the
+scenes' seconds), its local promos and its own details for its previews (`../config-api/src/service.js`)
 ([docs/PH-EMBED.md](../../docs/PH-EMBED.md)). It never writes the remembered pharmacy. The OIDC sign-in keeps the page's query
 across the round trip (`auth.js`, `pending.back`).
 

@@ -63,7 +63,13 @@ addEventListener('beforeunload', (e) => { if (Save.pending()) { e.preventDefault
 
 // ───────────────────────── model helpers ─────────────────────────
 
-const promo = (id = S.dpTab) => S.promotions.find((p) => p.id === id) || S.promotions[0];
+/** The templates for what is open: a location's, or a master template's, business type (REQUIREMENTS.md item 61). */
+const shownPromos = () => M.availableFor(S.promotions, S.cur);
+/** Promotion `id`, whoever it is for; without one, the selected one of those shown (undefined when the business type has none). */
+const promo = (id) => { const list = id === undefined ? shownPromos() : S.promotions; return list.find((p) => p.id === (id ?? S.dpTab)) || (id === undefined ? list[0] : undefined); };
+/** Keep the selected one while it is among those shown, else the first of them. With none, as before a new location's
+ *  business type is chosen, it is kept for when there are. */
+const keepTab = () => { const list = shownPromos(); if (list.length && !list.some((p) => p.id === S.dpTab)) S.dpTab = list[0].id; };
 const baseOf = (id = S.dpTab) => (promo(id) ? M.baseOfTemplate(S.templates, promo(id).templateId) : 'scenes');
 const isHours = (id = S.dpTab) => baseOf(id) === 'hours';
 const isOcc = (id = S.dpTab) => baseOf(id) === 'occasion';
@@ -77,7 +83,7 @@ const tplRO = (T) => !!(T && T.builtIn) || !!S.lock;
 
 // The location's business type: `kind()` its {name, label, noun}; `say()` wording written for a pharmacy, in its words;
 // masterOf() the master template it inherits (in the master template view, the one being edited).
-const kind = () => M.typeOf(S.types, S.cur);
+const kind = () => (M.lacksType(S.cur) ? M.NO_TYPE : M.typeOf(S.types, S.cur));
 const say = (text, opts) => M.inType(text, kind(), opts);
 const masterOf = (p) => M.masterFor(p, S.cur);
 tokenWording.of = (text) => say(text, { label: true });
@@ -176,7 +182,14 @@ function fit() {
 new ResizeObserver(fit).observe($('stage'));
 
 function renderScreen(force) {
-  if (!S.cur || (!S.promotions.length && !ownOpen())) return;
+  if (!S.cur) return;
+  if (!shownPromos().length && !ownOpen()) {
+    model = null; lastKey = '';
+    const [title, why] = M.lacksType(S.cur) ? ['Choose a business type', "The preview shows that type's templates."] : ['No templates', `None is available for this ${kind().noun}.`];
+    if ($('screen').dataset.none !== title + orient) { renderMessage($('screen'), orient, title, why); $('screen').dataset.none = title + orient; fit(); renderSceneBtns(); }
+    return;
+  }
+  delete $('screen').dataset.none;
   // An occasion plays as one CSS loop: while playing it is drawn once (and again only when its copy, orientation or
   // promotion changes, restarting the loop and the timeline with it); paused, the selected beat is held still.
   const occLoop = !ownOpen() && isOcc() && playing;
@@ -285,7 +298,7 @@ function setOrient(o) {
   document.querySelector('.wrap').classList.toggle('isLand', o === 'landscape');
   renderUrl(); lastKey = '';
   // A promotion-scenes promotion's copy fields edit the wording of the orientation shown (landscape: in-store).
-  if (S.cur && S.promotions.length && !isHours() && !isOcc() && !isSale()) keepPlace('#dpBody', renderDp);
+  if (S.cur && shownPromos().length && !isHours() && !isOcc() && !isSale()) keepPlace('#dpBody', renderDp);
   requestAnimationFrame(() => { fit(); lastKey = ''; });
 }
 $('orTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) setOrient(b.dataset.or); };
@@ -327,7 +340,7 @@ function changed() {
   renderJson();
 }
 
-function renderUrl() { const t = urlText(); $('cpTip').textContent = t; $('cpField').value = t; }
+function renderUrl() { const t = urlText(); $('cpTip').textContent = t; $('cpField').value = t; $('cpRow').hidden = !!S.lock || ownOpen() || !promo(); }
 /** "Playback duration: Ns" beside Copy experience URL, and its setup tooltip (runs every frame; writes on change). */
 let pbLast = -1;
 function renderPlayback(tot) {
@@ -342,10 +355,10 @@ function urlText() { return M.templateUrl(screenPage(), promo() ? promo().promoI
 function renderJson() {
   if (!S.cur) return;
   const ph = { ...S.cur, storeCode: S.cur.storeCode };
-  const cfg = M.renderConfig({ pharmacies: [ph], promotions: S.promotions, templates: S.templates });
+  const cfg = M.renderConfig({ pharmacies: [ph], promotions: shownPromos(), templates: S.templates });
   const p = cfg.pharmacies[0];
   $('cfgJson').textContent = JSON.stringify({ storeCode: p.storeCode, name: p.name, colours: S.cur.colours, logo: p.logo,
-    promotions: S.promotions.map((x) => ({ name: x.name, promo: x.promoId, template: (tmpl(x.templateId) || {}).name, content: S.cur.content && S.cur.content[x.id] })) }, null, 2);
+    promotions: shownPromos().map((x) => ({ name: x.name, promo: x.promoId, template: (tmpl(x.templateId) || {}).name, content: S.cur.content && S.cur.content[x.id] })) }, null, 2);
 }
 
 // rich text (headlines, bar messages): rich-text.js. Every edit there is a content change.
@@ -373,7 +386,10 @@ function renderDp() {
   const bf = S.cur ? `${S.cur.id}|${S.dpTab}` : '';
   if (bf !== barFor) { barFor = bf; barState = null; lastKey = ''; }
   const B = $('dpBody');
-  if (!S.promotions.length) { B.innerHTML = '<span class="hint">No templates yet. Add one on the Templates page.</span>'; return; }
+  if (!shownPromos().length) {
+    B.innerHTML = `<span class="hint">${M.lacksType(S.cur) ? 'Choose a business type in Settings first.' : S.promotions.length ? `No template is available for a ${esc(kind().noun)}.` : 'No templates yet. Add one on the Templates page.'}</span>`;
+    return;
+  }
   const s = S.cur, d = content();
   if (isHours()) {
     // Each headline is a scene with its own seconds on screen (headlineDurs[i]; blank: the default).
@@ -524,7 +540,7 @@ function decorateSections(B) {
     wrap.dataset.sec = sec;
     wrap.innerHTML = `<div class="inh-bar"><span class="pill inh-pill"><span class="ms">${own ? 'edit_note' : 'account_tree'}</span>${S.lock ? (own ? 'Your version' : 'HQ default') : own ? 'Managed separately' : 'Inherited from master'}</span>
       <span class="ms help" title="${S.lock ? (own ? `${esc(name)} is ${say("this pharmacy's own")}. Changes head office makes no longer reach it.` : `${esc(name)} follows head office. Choose Edit to change it for ${say('this pharmacy')}.`) : own ? `${esc(name)} is ${say("this pharmacy's own")}. Changes to the master template no longer reach it.` : `${esc(name)} comes from the master template. Edit it there, or manage it separately for ${say('this pharmacy')}.`}">info</span>
-      <button type="button" class="text inh-act" data-sec="${sec}" data-own="${own ? 1 : 0}" ${canEdit ? '' : `disabled title="${say('Add the pharmacy name and store code first')}"`}><span class="ms">${own ? 'undo' : 'edit'}</span>${own ? (S.lock ? 'Use HQ default' : 'Revert to master') : S.lock ? 'Edit' : say('Edit for this pharmacy')}</button></div>`;
+      <button type="button" class="text inh-act" data-sec="${sec}" data-own="${own ? 1 : 0}" ${canEdit ? '' : `disabled title="Add the store code and business type first"`}><span class="ms">${own ? 'undo' : 'edit'}</span>${own ? (S.lock ? 'Use HQ default' : 'Revert to master') : S.lock ? 'Edit' : say('Edit for this pharmacy')}</button></div>`;
     if (own && S.note && S.note.promotionId === p.id && S.note.sec === sec) {
       wrap.insertAdjacentHTML('beforeend', `<div class="inh-alert" role="status"><span class="ms">info</span><span>${S.lock ? `<b>${esc(name)}</b> is now your version. Changes head office makes no longer reach it until you choose Use HQ default.` : `<b>${esc(name)}</b> is now managed separately for ${esc(S.cur.name)}. Changes to the master template no longer reach it until you revert it to the master.`}</span><button type="button" class="text inh-x" aria-label="Dismiss"><span class="ms">close</span></button></div>`);
     }
@@ -785,7 +801,7 @@ function selectPromo(id) {
 }
 $('dpTabs').onclick = (e) => { const b = e.target.closest('button'); if (b) selectPromo(b.dataset.dp); };
 function renderPromoTabs() {
-  $('dpTabs').innerHTML = S.promotions.map((x) => `<button role="tab" data-dp="${esc(x.id)}" aria-selected="${x.id === S.dpTab}" title="promo=${esc(x.promoId)}"><span class="ms" style="font-size:16px">${isHours(x.id) ? 'schedule' : isOcc(x.id) ? 'celebration' : isSale(x.id) ? 'sell' : 'campaign'}</span>${esc(x.name)}</button>`).join('');
+  $('dpTabs').innerHTML = shownPromos().map((x) => `<button role="tab" data-dp="${esc(x.id)}" aria-selected="${x.id === S.dpTab}" title="promo=${esc(x.promoId)}"><span class="ms" style="font-size:16px">${isHours(x.id) ? 'schedule' : isOcc(x.id) ? 'celebration' : isSale(x.id) ? 'sell' : 'campaign'}</span>${esc(x.name)}</button>`).join('');
   // A tab can change width after it is drawn, when its fonts come in: the selected one is brought back into view then too.
   tabSizes.disconnect();
   for (const el of [$('dpTabs'), ...$('dpTabs').children]) tabSizes.observe(el);
@@ -895,7 +911,7 @@ function showPmErr(msg) { $('pmErr').textContent = msg; $('pmErr').hidden = !msg
 async function reloadPromotions() {
   S.promotions = M.orderPromotions(await api.listPromotions());
   if (S.cur && S.cur.isMaster) Object.assign(S.cur.content, masterContent({ id: M.typeIdOf(S.cur) }));
-  if (!S.promotions.some((p) => p.id === S.dpTab)) S.dpTab = S.promotions[0] && S.promotions[0].id;
+  keepTab();
 }
 
 function savePromotion(p) {
@@ -1083,8 +1099,14 @@ function renderStoreSel() {
   delArm = false; $('delTx').textContent = 'Delete';
 }
 function detailsError() {
-  const msg = !S.cur.id && !S.cur.name.trim() ? say('Add a pharmacy name.') : say(M.storeCodeError(S.cur.storeCode, S.pharmacies, S.cur.id));
-  return msg;
+  return say(M.storeCodeError(S.cur.storeCode, S.pharmacies, S.cur.id));
+}
+/** A location that is being added has no business type until one is chosen: none is assumed. */
+function showTypeErr(on) {
+  $('typeErr').textContent = on ? 'Choose a business type.' : '';
+  $('typeErr').hidden = !on;
+  $('sType').setAttribute('aria-invalid', String(on));
+  $('sType').style.borderColor = on ? 'var(--err)' : '';
 }
 function showCodeErr(msg) { $('codeErr').textContent = msg; $('codeErr').hidden = !msg; $('sCode').style.borderColor = msg && /code/i.test(msg) ? 'var(--err)' : ''; }
 function syncListRow() {
@@ -1097,7 +1119,8 @@ function detailsChanged() {
   ver++; renderJson();
   const er = detailsError();
   showCodeErr(er);
-  if (er) return;
+  showTypeErr(M.lacksType(S.cur));
+  if (er || M.lacksType(S.cur)) return;
   if (!S.cur.id) {
     Save.later('ph:create', 'ph:create', createPharmacy, 700);
     return;
@@ -1196,6 +1219,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 let dlBusy = false, dlKey = '';
 function dlBlocked() {
   if (!S.cur || S.cur.isMaster || !S.cur.id) return say('Pick a pharmacy to download its video.');
+  if (!ownOpen() && !promo()) return 'There is no template to download.';
   if (ownOpen() && !own.saved) return 'Save this local promo first to download its video.';
   const shown = own && own.free ? own.play() : model && model.play;
   if (shown && M.showsHours(shown)) return `This ${ownOpen() ? 'local promo' : 'design'} shows opening hours. On the screen they come from Personalisation Hub, so it has no video.`;
@@ -1275,14 +1299,15 @@ async function downloadMp4() {
 }
 $('dlBtn').onclick = downloadMp4;
 
-// A new pharmacy is created once its name and store code are valid. The editor stays live while the create is
+// A new pharmacy is created once its store code is valid and its business type chosen; its name can follow. The
+// editor stays live while the create is
 // in flight, so the create posts a copy of the draft and, when it resolves, saves whatever was edited in the
 // meantime (details, and each promotion's content) on the new pharmacy's own chain. Those saves are queued
 // before the create's own write finishes, so the status pill reads "Saving…" until they land.
 async function createPharmacy() {
   const draft = S.cur;
-  if (draft.id || detailsError()) return;
-  const sent = M.clone({ businessType: M.typeIdOf(draft), storeCode: draft.storeCode, name: draft.name, colours: draft.colours, content: savedContent(draft), ...(draft.details ? { details: draft.details } : {}), ...(draft.tokens ? { tokens: draft.tokens } : {}) });
+  if (draft.id || M.lacksType(draft) || detailsError()) return;
+  const sent = M.clone({ businessType: draft.businessType, storeCode: draft.storeCode, name: draft.name, colours: draft.colours, content: savedContent(draft), ...(draft.details ? { details: draft.details } : {}), ...(draft.tokens ? { tokens: draft.tokens } : {}) });
   try {
     const rec = await api.createPharmacy(sent);
     draft.id = rec.id; draft.version = rec.version; draft.saved = rec.saved;
@@ -1307,13 +1332,14 @@ function saveEditsMadeDuring(ph, sent) {
 function bindVal(id, get, set) { const e = $(id); e.value = get() ?? ''; e.oninput = () => { set(e.value); detailsChanged(); }; }
 function loadStore() {
   const s = S.cur;
+  keepTab();
   if (own) own.reset();
   showMasterChrome(!!s.isMaster);
   if (!s.isMaster) loadDetails();
   renderType();
   $('sCode').readOnly = !!S.lock;
   bindVal('sCode', () => s.storeCode, (v) => { if (S.lock) return; s.storeCode = M.normStoreCode(v); $('sCode').value = s.storeCode; renderStoreSel(); });
-  showCodeErr(s.id ? '' : detailsError());
+  showCodeErr(s.id ? '' : detailsError()); showTypeErr(false);
   renderTokens(); renderDp(); renderUrl(); renderJson(); renderRestore();
   renderOwnTemplates();
   dlMsg(''); renderDl();
@@ -1322,12 +1348,12 @@ function loadStore() {
 // Tokens set by hand: every token this pharmacy's promotions and templates use (master template included), each
 // with a value that, when set, shows on its screens instead of the store's data.
 function renderTokens() {
-  const s = S.cur, list = M.usedTokens(s, S.promotions, S.templates);
+  const s = S.cur, list = M.usedTokens(s, S.promotions, S.templates); // of the templates it has
   $('tokEmpty').hidden = list.length > 0;
   $('tokList').innerHTML = list.map((t) => {
     const ph = t.data ? M.TOKEN_SOURCES[t.name] : 'Not set, shows nothing';
     const used = t.promotions.length ? `Used in ${t.promotions.join(', ')}` : 'Not used by any promotion';
-    return `<label class="f"><span>\${${esc(t.name)}}</span><input data-token="${esc(t.name)}" value="${esc(t.value)}" placeholder="${esc(ph)}" maxlength="200" autocomplete="off"${s.id ? '' : ` disabled title="${say('Add the pharmacy name and store code first')}"`}><span class="hint">${esc(used)}</span></label>`;
+    return `<label class="f"><span>\${${esc(t.name)}}</span><input data-token="${esc(t.name)}" value="${esc(t.value)}" placeholder="${esc(ph)}" maxlength="200" autocomplete="off"${s.id ? '' : ` disabled title="Add the store code and business type first"`}><span class="hint">${esc(used)}</span></label>`;
   }).join('');
   for (const e of $('tokList').querySelectorAll('input[data-token]')) e.oninput = () => {
     s.tokens = M.setToken(s, e.dataset.token, e.value);
@@ -1351,21 +1377,23 @@ async function selectPharmacy(id) {
   if (!S.lock) pref.set('pharmacy', id); // the pharmacy view never changes the admin view's remembered pharmacy
   renderStoreSel(); loadStore();
 }
-function newDraft(businessType = M.PHARMACY) {
-  // A new pharmacy starts with each promotion's master template and inherits every section of it.
-  return { id: null, businessType, storeCode: '', name: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: M.newPharmacyContent(S.promotions, S.templates, { businessType }) };
+/** A location to add. It has no business type, and so no templates, until one is chosen. */
+function newDraft(businessType = '') {
+  // It starts with the master template of each promotion for its type and inherits every section of it.
+  return { id: null, businessType, storeCode: '', name: '', colours: { primary: '#0f1050', accent: '#5ee6b0' }, logo: null, content: M.newPharmacyContent(S.promotions, S.templates, { id: null, businessType }) };
 }
 // ───────────────────────── Business type (REQUIREMENTS.md item 45) ─────────────────────────
-// It decides which master template and which library services the location gets. An administrator sets it in Settings →
-// the location's details (#sType), a location for itself in its own Settings (#stType): one value. On a saved location the server says when services of the old type are on its screens (409 services-in-use); the
+// It decides which templates (item 61), which master of each and which library services the location gets. Only an
+// administrator sets it, in Settings → the location's details (#sType); the location's own Settings says it (#stType).
+// On a saved location the server says when services of the old type are on its screens (409 services-in-use); the
 // change is then sent again only once the person confirms it. The location's own content is kept.
 
-/** The drop-downs, and the page's wording in the location's words ([data-say]: text and title written for a pharmacy). */
+/** The drop-down, the location's own Settings, and the page's wording in the location's words ([data-say]: text and title written for a pharmacy). */
 function renderType() {
-  for (const sel of [$('sType'), $('stType')]) {
-    sel.innerHTML = S.types.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
-    sel.value = M.typeIdOf(S.cur);
-  }
+  const none = M.lacksType(S.cur);
+  $('sType').innerHTML = `${none ? '<option value="" disabled>Choose a business type</option>' : ''}${S.types.map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}`;
+  $('sType').value = none ? '' : M.typeIdOf(S.cur);
+  $('stType').textContent = kind().name;
   for (const el of document.querySelectorAll('[data-say]')) {
     const src = el._say || (el._say = { text: el.childElementCount ? null : el.textContent, title: el.title });
     if (src.text !== null) el.textContent = say(src.text, { label: true });
@@ -1396,18 +1424,17 @@ function ask(title, lines, ok) {
   });
 }
 /** Services of the old type stay on, or leave, the location's screens. */
-const confirmType = (from, to, used) => ask(`Change ${shownStore().name || say('this pharmacy')} to ${to.name}?`, [
+const confirmType = (from, to, used) => ask(`Change ${S.cur.name || say('this pharmacy')} to ${to.name}?`, [
   `${from.name} services are in use in ${used.promotions.map((n) => (S.promotions.find((p) => p.hqName === n) || { name: n }).name).join(', ')}: ${used.services.join(', ')}.`,
-  S.lock ? `What you changed yourself is kept, so check it afterwards. The rest switches to the ${to.name} HQ default.`
-    : `Content managed separately here is kept, so check it afterwards. Sections inherited from master switch to the ${to.name} master template.`,
+  `Content managed separately here is kept, so check it afterwards. Sections inherited from master switch to the ${to.name} master template, and only templates available to ${to.name} show.`,
 ], 'Change type');
 
-let typeBusy = false; // a change is being asked about or saved: the store's page is not read again meanwhile
+let typeBusy = false; // a change is being asked about or saved: the location is not read again meanwhile
 async function changeType(sel) {
   if (typeBusy || !S.cur || S.cur.isMaster) return;
   let ph = S.cur;
   const next = sel.value, to = M.typeOf(S.types, { businessType: next });
-  if (next === M.typeIdOf(ph)) return;
+  if (!next || (next === M.typeIdOf(ph) && !M.lacksType(ph))) return;
   typeBusy = true;
   try {
     if (!(await ownLeave())) return;
@@ -1426,7 +1453,6 @@ async function changeType(sel) {
       await selectPharmacy(ph.id);
       ph = S.cur;
     }
-    if (S.lock) Save.clear(); // nothing is unsaved here now: an error from before is over
     try { await saveType(ph, next); } catch (err) {
       if (err.code !== 'services-in-use') throw err;
       if (await confirmType(kind(), to, err.details)) await saveType(ph, next, { confirmServices: true });
@@ -1434,12 +1460,11 @@ async function changeType(sel) {
   } catch (err) { Save.fail(err); } finally {
     typeBusy = false;
     sel.disabled = false;
-    renderType(); renderStoreSel(); drawStorePage();
+    renderType(); renderStoreSel();
     if (document.activeElement === document.body) sel.focus(); // disabled, it lost the focus
   }
 }
 $('sType').onchange = () => { if (!S.lock) changeType($('sType')); };
-$('stType').onchange = () => changeType($('stType'));
 
 let delArm = false;
 $('storeSel').onchange = $('pvSel').onchange = async (e) => {
@@ -1453,7 +1478,7 @@ $('addBtn').onclick = async () => {
   await Save.flush();
   S.cur = newDraft(); renderStoreSel(); loadStore();
   if ($('settingsView').hidden) $('setBtn').click();
-  details.focus('name');
+  $('sCode').focus();
 };
 $('delBtn').onclick = async () => {
   if (S.lock) return;
@@ -1682,6 +1707,7 @@ async function main() {
     applyLock();
     await openStore(mine.id);
     hideGate();
+    openAsked(M.promoFromQuery(location.search));
     return;
   }
   hideGate();
@@ -1727,8 +1753,11 @@ function masterPlay(p, type) {
   return { store, play: resolvePromotion(cfg, store, p.promoId) };
 }
 const pharmacyType = () => M.typeOf(S.types, null);
-/** One campaign plays at every location, so it lasts as long as the longest business type's. */
-const masterSeconds = (p) => M.playbackSeconds(Math.max(...(S.types.length ? S.types : [pharmacyType()]).map((type) => sequence(masterPlay(p, type).play).reduce((a, s) => a + s.t, 0))));
+/** The business types template `p` is for, and the one its card and its editor open on: Pharmacy when it is one. */
+const typesFor = (p) => { const list = S.types.filter((t) => M.availableFor([p], { businessType: t.id }).length); return list.length ? list : [pharmacyType()]; };
+const firstType = (p) => typesFor(p)[0];
+/** One campaign plays at every location it is for, so it lasts as long as the longest of those business types'. */
+const masterSeconds = (p) => M.playbackSeconds(Math.max(...typesFor(p).map((type) => sequence(masterPlay(p, type).play).reduce((a, s) => a + s.t, 0))));
 
 function openLibrary() {
   $('ovBack').lastElementChild.textContent = LIBRARY_PAGE.title;
@@ -1737,7 +1766,8 @@ function openLibrary() {
     templates: () => S.promotions,
     // The designs with editable HTML, and any made from them that no template uses.
     layouts: () => S.templates.filter((t) => !fixedDesign(t) && (t.builtIn || !S.promotions.some((p) => p.templateId === t.id))),
-    previewOf: (p) => masterPlay(p, pharmacyType()),
+    types: () => S.types,
+    previewOf: (p) => masterPlay(p, firstType(p)),
     secondsOf: masterSeconds,
     urlOf: (p) => M.templateUrl(screenPage(), p.promoId),
     iconOf: tabIcon,
@@ -1746,13 +1776,17 @@ function openLibrary() {
       const [pharmacies, promotions, templates] = await Promise.all([api.listPharmacies(), api.listPromotions(), api.listTemplates()]);
       return () => { S.pharmacies = pharmacies; S.templates = templates; S.promotions = M.orderPromotions(promotions); };
     },
-    onCreate: async ({ name, code, from, layout }) => {
+    onCreate: async ({ name, code, availableTo, from, layout }) => {
       const body = from ? { from } : { templateId: layout, master: M.newContentFor({ templateId: layout }, M.baseOfTemplate(S.templates, layout)) };
-      const rec = await api.createPromotion({ name, promoId: code, ...body });
+      const rec = await api.createPromotion({ name, promoId: code, availableTo, ...body });
       // A copy of a template with HTML of its own came with a design of its own.
       if (!S.templates.some((t) => t.id === rec.templateId)) S.templates = await api.listTemplates();
       S.promotions = M.orderPromotions([...S.promotions, rec]);
       return rec;
+    },
+    onAvailable: async (p, availableTo) => {
+      const rec = await api.updatePromotion(p.id, { availableTo }, p.version);
+      S.promotions = S.promotions.map((x) => (x.id === rec.id ? rec : x));
     },
     onDelete: async (p) => {
       await api.deletePromotion(p.id, p.version);
@@ -1775,7 +1809,7 @@ async function editTemplate(id) {
   editing = id;
   if (!$('settingsView').hidden) $('setBtn').click();
   S.dpTab = id;
-  try { await selectMaster(); } catch (e) { showLibrary(id); throw e; }
+  try { await selectMaster(masterId(firstType(promo(id)).id)); } catch (e) { showLibrary(id); throw e; }
   selectPromo(id);
   startPreview();
   scrollTo(0, 0);
@@ -1819,17 +1853,26 @@ let storePage = null;
 
 async function openStore(id) {
   S.promotions = M.storePromotions(S.promotions);
-  S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
+  S.dpTab = null; // the first of its own, once it is read
   await selectPharmacy(id);
   $('stSet').onclick = showStoreSettings;
   await renderOwnTemplates(); // its local promos are in: the other cards never move along after them
-  storePage = createStorePage({ root: stCards, promotions: () => S.promotions, isDefault: M.isDefaultPromo, isOwn, still: storeStill,
+  storePage = createStorePage({ root: stCards, promotions: shownPromos, isDefault: M.isDefaultPromo, isOwn, still: storeStill,
     oldServices: (p) => (baseOf(p.id) === 'scenes' ? M.otherTypeServices(content(p.id), S.services, S.cur) : []),
     onEdit: (promotionId) => { selectPromo(promotionId); showStoreEditor(promo().name); },
     onDefault: (promotionId) => storeDefault(promotionId).catch(Save.fail) });
   document.fonts.addEventListener('loadingdone', () => { fontsIn++; drawStorePage(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshStore(); });
   showStore();
+}
+/** A link that names a template (`&promo=<code>`) opens the editor on it. One that is not for this location's business type
+ *  is not opened, and neither is a code nobody uses: the answer is the same for both. */
+function openAsked(code) {
+  if (!code) return;
+  const p = shownPromos().find((x) => x.promoId === code);
+  if (p) { selectPromo(p.id); showStoreEditor(p.name); return; }
+  $('stErr').textContent = 'The template in this link is not available for your location. These are the ones you can use.';
+  $('stErr').hidden = false;
 }
 /** Use the HQ default on a card: the whole template, once the person has confirmed what they lose. */
 async function storeDefault(promotionId) {
@@ -1857,7 +1900,7 @@ function showStore() {
   drawStorePage();
   scrollTo(0, 0);
 }
-/** Settings, in place of the cards: the business type and the location's details. */
+/** Settings, in place of the cards: the business type, which only head office changes, and the location's details. */
 function showStoreSettings() {
   titleBar(STORE_SETTINGS());
   $('stPage').hidden = true;
@@ -1868,7 +1911,6 @@ function showStoreSettings() {
   refreshStore();
 }
 async function leaveStoreSettings() {
-  if (typeBusy) return;
   if (details.dirty && !(await ask('Discard your changes?', ['Some details are not saved yet.'], 'Discard'))) return;
   details.discard();
   showStore();
@@ -1888,17 +1930,17 @@ function showStoreEditor(title) {
  *  the page has been left, or something was changed on it, while it was being read. */
 let refreshes = 0;
 async function refreshStore() {
-  if ($('stView').hidden || typeBusy) return;
+  if ($('stView').hidden) return;
   const n = ++refreshes; // of two at once, the later one counts
   const ph = S.cur, was = ph.version;
   own.refresh(true);
   try {
     const [rec, promotions, templates] = await Promise.all([api.getPharmacy(ph.id), api.listPromotions(), api.listTemplates()]);
-    if (n !== refreshes || $('stView').hidden || typeBusy || S.cur !== ph || Save.pending() || ph.version !== was) return;
+    if (n !== refreshes || $('stView').hidden || S.cur !== ph || Save.pending() || ph.version !== was) return;
     S.promotions = M.storePromotions(promotions); S.templates = templates;
-    if (!S.promotions.some((p) => p.id === S.dpTab)) S.dpTab = S.promotions[0] ? S.promotions[0].id : null;
     S.cur = { ...rec, content: rec.content || {} };
     loadStore();
+    if (!$('stPage').hidden) titleBar(STORE_PAGE()); // head office may have changed its business type, which its words follow
     drawStorePage();
     $('stErr').hidden = true;
   } catch (e) {

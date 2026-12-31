@@ -7,9 +7,9 @@ uses your Personalisation Hub sign-in, and signing out of Personalisation Hub cl
 - **HQ Admin users with the `ADMIN` role are administrators**: they land on [Templates](#templates), every
   template there is, and open the full editor from there: everything in this guide.
 - **Retail Admin users are store users** for their own store: they land on [their display promotions](#your-display-promotions),
-  where they make local promos, make their own version of head office's templates, set their own location's
+  where they make local promos, make their own version of head office's templates for their
   [Business type](#business-type) and, if they like, fill in their own [details](#your-settings). They cannot see another
-  store, the master template or head office's Settings.
+  store, a template that is not for their business type, the master template or head office's Settings.
 - Anyone else, or the editor's address (`https://<site>/admin/`) opened outside Personalisation Hub, sees
   "Access denied".
 
@@ -51,11 +51,15 @@ campaign URL plays both.
   `${UniqueDeviceID}` in it as it is: Personalisation Hub fills it in for each screen. If your browser does not allow
   copying, the URL appears selected: press Ctrl+C, or Cmd+C on a Mac.
 - **The seconds beside it** are the campaign's playback duration. In the campaign's **Creative** tab, turn on **Experience
-  URL**, paste the URL in and set the playback duration to that number. It is long enough for every business type's master
-  template. A location that made its own version longer needs more: pick it in Promo preview in the editor to see its
+  URL**, paste the URL in and set the playback duration to that number. It is long enough for the master
+  template of every business type it is for. A location that made its own version longer needs more: pick it in Promo preview in the editor to see its
   own playback duration.
 - **Click the card**, or **Edit** under its three dots, to change its [master template](#master-template). Pick a business type
   or a location in **Promo preview** there. **← Templates** comes back.
+- **Available to** (three dots) says which business types the template is for: Pharmacy, Dentist, Medical centre, at least one.
+  Locations of another type don't see it, and a screen of theirs that is sent its campaign plays the location's "Thank you"
+  Fallback. A card names its types unless it is for all three. Sales Promos starts as Pharmacy only. A location's own version
+  is kept while the template is hidden from it, and comes back with it.
 - **Duplicate** (three dots) starts a new template as a copy of this one.
 - **Delete** (three dots) asks first. Campaigns using its URL stop working: their screens show "Promotion not found". Take it
   out of those campaigns first. The ten built-in templates (Sales Promos, Morning, Afternoon, Closed, Christmas, New Year's,
@@ -72,18 +76,20 @@ campaign URL plays both.
    as it can't be changed later. It is lower-case letters, digits and hyphens, and must not be in use.
 2. **Start from** any template, to begin with a copy of its design and wording, or from a layout, to begin with sample
    wording: **Promotion scenes** (a greeting, services and a close) or **Opening hours**.
-3. **Save**. Its card appears, and its URL works for every location, in each location's own colours and logo where the design
+3. **Available to** starts with all three business types, or, for a copy, with its original's. Untick the ones it is not for.
+4. **Save**. Its card appears, and its URL works for every location of those types, in each location's own colours and logo where the design
    shows them.
-4. Click the card and edit the wording. The template you started from does not change.
+5. Click the card and edit the wording. The template you started from does not change.
 
 ## Add a pharmacy
 
-1. Open **Settings** and click **Add location** in the *Pharmacies* section.
-2. Enter the **Pharmacy name** and the **Store code**. Screens show the store name from Personalisation Hub's
+1. Open **Settings** and click **Add location** in the *Locations* section.
+2. Enter the **Store code** and choose the **[Business type](#business-type)**, which decides the templates and services it gets.
+   Nothing is saved until both are given. Then add its name. Screens show the store name from Personalisation Hub's
    Location API as `${StoreName}`; the Pharmacy name is shown only when Personalisation Hub has no store name. The store code
    must be exactly the store's `store_code` in Personalisation Hub (e.g. `VIC-MP-006`): that is how a screen
    finds its pharmacy. It is checked as you type and must be unique.
-3. The pharmacy is created as soon as both are valid. Carry on editing; nothing is lost.
+3. The location is created as soon as the store code is valid and the business type is chosen. Carry on editing; nothing is lost.
 4. The rest of **Pharmacy details** is optional. The colours, and the logo until Personalisation Hub has one, show on its
    screens; the suburb and phone only in the previews here. Only Download MP4 needs all of it.
 5. In Personalisation Hub, register the pharmacy's screens to that store and add them to the campaign
@@ -116,24 +122,27 @@ Name, store code, logo and colours are always each pharmacy's own.
 
 ## Business type
 
-Each location is a **Pharmacy**, a **Dentist** or a **Medical centre**. A location sets its own on its
-[Display Promotions](#your-settings) page, under **Settings**; an administrator sets any location's in Settings → the location's
-details → **Business type**. Both show the same value. Existing pharmacies are Pharmacy. The type decides:
+Each location is a **Pharmacy**, a **Dentist** or a **Medical centre**. Only an administrator sets it: when adding the
+location, and afterwards in Settings → the location's details → **Business type**. The location sees it as text in its own
+[Settings](#your-settings). Existing pharmacies are Pharmacy. The type decides:
 
+- **Its templates.** It has only the ones [available to](#templates) its type. A dentist and a medical centre have no Big Brand Sale
+  (Sales Promos) unless you make it available to them.
 - **Its master template.** Promo preview lists **Master template** (pharmacies), **Master template · Dentist** and
   **Master template · Medical centre**. A new location starts with its type's Morning, Afternoon, Closed and day templates.
 - **Its services.** Add promotion, and an older Service spotlight local promo, list only that type's services.
 - **The wording** of its settings and its own page: Pharmacy, Practice or Medical centre.
 
-To add a dentist or medical centre: **Add location**, pick the Business type, then fill in its name and store code.
+To add a dentist or medical centre: **Add location**, type its store code, choose the Business type, then fill in its name.
 
 Changing the type of a location keeps its own content (everything marked "Managed separately" and its
 sale). Sections "Inherited from master" switch to the new type's master template. If services of the old type are
-on its screens you are asked first, with their names; check that content afterwards.
+on its screens you are asked first, with their names; check that content afterwards. Its own version of a template that is not
+for the new type is kept, and is there again if you change the type back.
 
 **The dentist and medical centre copy needs advertising review before go-live** (AHPRA for dental and medical services,
-TGA for therapeutic goods). Sales Promos starts with the same sale for every type: replace it before scheduling it
-for a dentist or medical centre.
+TGA for therapeutic goods). If you make Sales Promos available to dentists or medical centres, it starts with the
+pharmacies' sale: replace it in their master template before scheduling it.
 
 ## Branding and logo
 
@@ -330,12 +339,12 @@ A store's own page. In Retail Admin it is **Display Promotions** in the left-han
 card each, as head office's Templates page does:
 
 - **Local promos**: [the ones you make yourself](#local-promos), newest first. One is active at a time.
-- **Default promos**: Good morning, Good afternoon, Sorry, we're closed and Big Brand Sale. Head office makes them and they are
-  on for every location, so they read **Active**. That is a label, not a switch.
+- **Default promos**: Good morning, Good afternoon, Sorry, we're closed and, for a pharmacy, Big Brand Sale. Head office makes
+  them and they are always on, so they read **Active**. That is a label, not a switch.
 - **Seasonal promos**: Christmas, New Year's, Australia Day, Valentine's Day, Easter and Anzac Day, then any that head office has
   added. Add the **Show Seasonal Campaign** store segment to turn them on for your location, or remove it to turn them off.
 
-You can [make your own version](#head-offices-promos) of any default or seasonal promo, for your store only. Personalisation Hub
+You see the ones head office has made available to your kind of business. You can [make your own version](#head-offices-promos) of any default or seasonal promo, for your store only. Personalisation Hub
 decides when each one plays.
 
 - **Click a card** to open it. More is under its three dots.
@@ -348,13 +357,15 @@ An administrator sees the same page for a store with its code in the link: `http
 `?storeCode=`, or `https://<site>?store=VIC-MP-002`, the Experience URL in Personalisation Hub's CTA Settings). The link
 narrows what the page shows; it gives nobody access. A store user whose store it is not sees "Access denied"
 ([PH-EMBED.md](PH-EMBED.md)); a code no location has, or a link opened outside Personalisation Hub (it still reads
-`${StoreCode}`), shows "Location not found".
+`${StoreCode}`), shows "Location not found". `&promo=<code>` after the store code opens that template's editor, or says that it is not available
+for the location.
 
 ### Your settings
 
 Click **Settings** at the top of the page. **← Display Promotions** goes back; it asks first if something is not saved.
 
-**Business type** comes first: see [Business type](#business-type).
+**Business type** comes first. Head office sets it, and it decides which templates and services you see: contact your
+administrator to change it.
 
 **The details under it only change the previews here**: your name, suburb, phone, colours and logo. Your screens use the details
 held in Personalisation Hub, including your opening hours. If something on a screen is wrong, contact your administrator.
@@ -448,22 +459,19 @@ An administrator sets the campaign up once: [DEPLOYMENT.md](DEPLOYMENT.md) → "
 Head office makes the default and seasonal promos, and every location starts with the **HQ default**. To make your own version
 of one:
 
-1. For Good morning and Good afternoon, check your **Business type** in **Settings**: Pharmacy, Dentist or Medical centre. It
-   decides the services you can add and the HQ default. If services of the old type are on your screens, it asks first and
-   names them; **Cancel** changes nothing.
-2. Click the card.
-3. Each section says **HQ default** until you choose its **Edit**. It is then **Your version**, for your screens only.
+1. Click the card.
+2. Each section says **HQ default** until you choose its **Edit**. It is then **Your version**, for your screens only.
    **Big Brand Sale** has no sections: change anything (the brands, the offer, the end date) and the whole sale is yours.
-4. In the promotion slots of Good morning and Good afternoon, add services from your business type's catalogue (**Add
+3. In the promotion slots of Good morning and Good afternoon, add services from your business type's catalogue (**Add
    promotion**), remove them, and move them up or down. There can be at most 3. Every line can be edited, for landscape screens
    separately too.
-5. Changes save as you type and reach your screens within about 20 seconds. **← Display Promotions** goes back.
+4. Changes save as you type and reach your screens within about 20 seconds. **← Display Promotions** goes back.
 
 - **A section you leave alone keeps following head office**: when they change it, your screens change. So does a sale you have
   not changed.
 - **To go back**, choose **Use the HQ default** under the card's three dots (it asks first), or **Restore to default** at the top
   of the editor (click twice). **Use HQ default** on a section gives back that section.
-- **After a change of business type**, what you changed yourself is kept. A card that still shows services from your old
+- **When head office changes your business type**, what you changed yourself is kept. A card that still shows services from your old
   type says which, with **Use the HQ default**.
 - **Sorry, we're closed** shows sample opening hours here, at any time of day. Your screens show your store's own hours from
   Personalisation Hub.

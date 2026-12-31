@@ -314,11 +314,25 @@ below, which stays Pharmacy's; a type with none saved uses its starting master f
 return every type's filled in. Send one type to change it, or `null` for it to go back to its starting master. The
 location's sections resolve against its type's master. A change of `businessType` answers 409 `services-in-use`
 (`details: {services, promotions}`) while the old type's services are on its screens, until sent with
-`"confirmServices": true`. An administrator may change any location's; a store user its own location's, on the same
-`PATCH /api/admin/pharmacies/{id}` (403 for another location, or with any other detail in the body). Either is in the
+`"confirmServices": true`. Only an administrator changes it: `businessType` in a store user's
+`PATCH /api/admin/pharmacies/{id}` answers 403, whatever its value, and nothing is stored. `POST /api/admin/pharmacies`
+needs a `storeCode` and a `businessType` (400 without either; `pharmacy` has to be said); `name` may be left out. Every change is in the
 audit log (`changedFields: ["businessType", …]`, with who and the values before and after). Content sent with a newly added slot whose `svc` is another type's service answers 400.
 The published screen config carries `"businessLabel"` ("Practice", "Medical centre") for these types only, used for
-the logo placeholder. All dentist and medical centre copy needs advertising review before go-live (AHPRA, TGA).
+the logo placeholder.
+
+**Which types a template is for** (REQUIREMENTS.md item 61): a promotion's optional `"availableTo": ["pharmacy", "dentist",
+"medical-centre"]` lists the business types whose locations have it, at least one (400 for an empty list or an unknown type;
+administrators only). None stored means all of them, except for `sale`, which is `["pharmacy"]`; a list equal to that is stored
+as none, and every read has it filled in. `POST /api/admin/promotions` takes it too; with `from`, a copy has its original's
+unless one is sent. A change is audit-logged with `availableTo: {before, after}` and publishes only the locations of the types
+added or taken away. For a store user a template that is not for its location's type is in no answer (`GET` of promotions,
+templates and pharmacies, the location's own `content` and `detached` for it included), and `PUT …/content/<promotion id>` for
+it, or a changed `detached` entry, answers 403 `template-not-available`. What is stored stays, and is answered again when the
+template is available again. The published config leaves such templates out of `promotions` and lists their codes in
+`"fallbackFor": ["sale"]` (left out when there are none): a screen given one of those codes plays the location's Fallback, and
+`GET /api/screens/<store code>?promo=<that code>` answers 200 with `promotions: {}`. A video of one answers 409
+`template-not-available`. All dentist and medical centre copy needs advertising review before go-live (AHPRA, TGA).
 
 Master template: a promotion's optional `master` holds the default content (the same shape as one entry of
 `content` above) that every pharmacy inherits section by section; a pharmacy's optional
@@ -769,6 +783,7 @@ the config API's role may use the key only with that encryption context, so it c
 | PH does not know the device | `404 DEVICE_NOT_FOUND` | "Screen not set up" in the brand panel, with the device ID at the bottom (register the device in PH) |
 | The store has no config (no pharmacy with that store code) | `/api/screens/{code}` 404 | "Screen not set up" ("Store VIC-MP-00X has no screen content yet.") |
 | `promo=` names no promotion | | "Promotion not found" |
+| `promo=` a template that is not for the location's business type | config with the code in `fallbackFor` | The location's branded Fallback |
 | `promo=local-promo` and the location has no active local promo | config without `localPromo` | The location's branded Fallback |
 | Every server fails and nothing is cached | `502 UPSTREAM_UNAVAILABLE`, network errors | "Screen data could not load" with a red "Offline · retrying" badge; it keeps polling |
 | Every server fails but the screen has data | | The last good screen, unchanged (kept in memory and `localStorage`); the debug panel shows the failures |

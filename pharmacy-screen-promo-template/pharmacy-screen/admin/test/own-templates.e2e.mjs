@@ -439,6 +439,7 @@ for (const delay of [0, 150]) test(`Add location, a Business type change, Reset 
   assert.equal(await page.locator('#owfName').count(), 0);
   // The new location has its own templates as soon as it is saved.
   await page.fill('#sName', 'New location');
+  await page.selectOption('#sType', 'dentist');
   await page.fill('#sCode', `VIC-NW-00${delay ? 2 : 1}`);
   await page.waitForFunction(() => window.pharmacyAdmin.state.cur.id);
   await page.click('#setBtn');

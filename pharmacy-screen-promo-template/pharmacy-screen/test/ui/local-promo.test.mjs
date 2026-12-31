@@ -43,7 +43,7 @@ async function location({ names = 'ABC', active = names.slice(0, 1), serviceWork
     assert.ok(r.status < 300, `${method} ${url}: ${JSON.stringify(r.body)}`);
     return r.body;
   };
-  const ph = await call('POST', '/api/admin/pharmacies', { storeCode: 'VIC-MP-001', name: 'Beaumaris', colours: { primary: '#0a7d5a', accent: '#f2a900' } });
+  const ph = await call('POST', '/api/admin/pharmacies', { businessType: 'pharmacy', storeCode: 'VIC-MP-001', name: 'Beaumaris', colours: { primary: '#0a7d5a', accent: '#f2a900' } });
   await call('POST', '/api/admin/promotions', { name: 'Morning', promoId: 'morning', templateId: 'builtin-promotion-scenes' });
   const root = `/api/admin/pharmacies/${ph.id}`, ids = {};
   const image = (w = 9, h = 16) => call('POST', `${root}/template-images`, png(w, h));

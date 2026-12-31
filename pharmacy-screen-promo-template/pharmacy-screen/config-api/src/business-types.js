@@ -15,7 +15,7 @@
 // goods). It is neutral and factual on purpose: no testimonials, superiority, promised results, prices or offers.
 // The slots are the library's services (seed/fixtures/services.json; seed/test/seed.test.js checks the copy matches).
 
-const { BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND } = require("./builtins");
+const { BUILTIN_BY_ID, OCCASION_KIND, SALE_KIND, SALE_PROMO_ID } = require("./builtins");
 
 const DEFAULT_TYPE = "pharmacy";
 
@@ -129,4 +129,12 @@ function withTypeMasters(promotion) {
   return Object.keys(out).length ? { ...promotion, typeMasters: out } : promotion;
 }
 
-module.exports = { BUSINESS_TYPES, TYPE_IDS, DEFAULT_TYPE, typeIdOf, typeOf, fallbackCopy, masterFor, withTypeMasters };
+// ── which types a template is for (REQUIREMENTS.md item 61) ──
+// A promotion's optional `availableTo` lists the types whose locations have it. One with none stored is for every type,
+// except Big Brand Sale, whose brands and copy are a pharmacy's.
+const defaultAvailableTo = (promotion) => (promotion.promoId === SALE_PROMO_ID ? [DEFAULT_TYPE] : [...TYPE_IDS]);
+/** The ids of the types `promotion` is for, in the order of the list. */
+const availableTo = (promotion) => (Array.isArray(promotion.availableTo) ? TYPE_IDS.filter((id) => promotion.availableTo.includes(id)) : defaultAvailableTo(promotion));
+const isAvailable = (promotion, typeId) => availableTo(promotion).includes(typeId);
+
+module.exports = { BUSINESS_TYPES, TYPE_IDS, DEFAULT_TYPE, typeIdOf, typeOf, fallbackCopy, masterFor, withTypeMasters, defaultAvailableTo, availableTo, isAvailable };

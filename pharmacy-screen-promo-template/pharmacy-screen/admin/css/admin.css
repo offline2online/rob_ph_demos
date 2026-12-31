@@ -395,7 +395,14 @@ div.f{display:grid;gap:4px;font-size:12px;color:var(--muted);min-width:0}
 .tl-body .cpfield{width:calc(100% - 8px)}
 @container frame (max-width:480px){.tl-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
   .tl-card .pf-menu{min-width:140px}}
-#tlNew .ms.help{font-size:14px}
+:is(#tlNew,#tlAvail) .ms.help{font-size:14px}
+.tl-avail{min-width:0;margin:0;padding:0;border:0}
+.tl-avail legend{padding:0;font-size:12px;color:var(--muted)}
+.tl-boxes{display:flex;flex-wrap:wrap;gap:0 16px}
+.tl-boxes .chk{min-height:44px;font-size:14px;cursor:pointer}
+.tl-boxes input{width:16px;height:16px;margin:0;accent-color:var(--primary)}
+.tl-types{min-width:0;padding-right:8px;margin-bottom:8px}
+.tl-types .pill{max-width:100%;overflow-wrap:anywhere}
 
 #typeDlg{border:none;border-radius:8px;padding:0;width:min(440px,calc(100vw - 32px));background:var(--bg);color:var(--text);box-shadow:0 6px 16px rgba(0,0,0,.08),0 9px 28px 8px rgba(0,0,0,.05)}
 #typeDlg::backdrop{background:rgba(0,0,0,.45)}
@@ -449,6 +456,7 @@ button.primary.danger:hover{background:#ff7875;border-color:#ff7875}
 .st>.pf-err{margin-bottom:16px}
 .st>.card{max-width:900px}
 .st-type{max-width:320px}
+.st-typev{font-size:14px;line-height:22px;color:var(--text)}
 .st-note{align-items:flex-start;flex-wrap:nowrap;padding:12px}
 .st-note>span:not(.ms){min-width:0}
 /* A field's label with its info tooltip (Business type, Logo). In a location's own Settings the icon is a 44px target,

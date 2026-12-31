@@ -10,6 +10,14 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Added
 
+- **Head office sets which templates a location gets (REQUIREMENTS.md item 61).** Each head office template is **Available to**
+  Pharmacy, Dentist, Medical centre or any of them (Templates → three dots, and New template); a location's page, HQ Admin's Promo
+  preview and the published config have only the ones for its business type. Big Brand Sale (`sale`) starts as Pharmacy only,
+  everything else as all three. A screen sent a campaign that is not for its location's type plays the location's branded Fallback.
+  A location's own version of a hidden template is kept. New optional `availableTo` on a promotion and `fallbackFor` in the
+  published config; `admin/?store=<code>&promo=<code>` opens one template. No new setting, dependency or permission. **On AWS run
+  `npm run seed:aws` once after the upgrade**, as the Firebase deploy does by itself, so dentists and medical centres that are
+  already set up are published without Big Brand Sale.
 - **One simple editor for local promos (REQUIREMENTS.md item 59).** New local promo opens it at once, in the store's colours with its
   logo, in place of the layout picker and its forms. The preview is the screen's own engine; press or drag anything on it, or use the
   controls: text, logo, foreground image, background, each with its position, size and animation; undo, redo, by touch or keyboard
@@ -73,6 +81,9 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
 
 ### Changed
 
+- **Only an administrator sets a location's Business type (item 61).** A location's own Settings shows it as text, and
+  `businessType` from a store user answers 403. Adding a location needs a store code and a business type, which is never assumed:
+  `POST /api/admin/pharmacies` without one answers 400. The name can follow.
 - **A local promo plays for 8 seconds, not 10**, saved ones included; a Sales promo keeps its two scenes in 10. The Local promo card's
   playback duration is 9 seconds. A campaign already set to 11 keeps working (the promo stays on the screen); set it to 9 to match.
 - **Shorter tooltips beside Local promos, Default promos and Seasonal promos (REQUIREMENTS.md item 60).** The first and the last name

@@ -48,8 +48,8 @@ async function setup({ start = Date.UTC(2026, 11, 3, 23, 0, 0) } = {}) {
     }
     return api.handle({ method, path, headers: h, query, body: buf });
   };
-  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
-  const beau = (await call("POST", "/api/admin/pharmacies", { body: { storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: COLOURS } })).body;
+  const ocean = (await call("POST", "/api/admin/pharmacies", { body: { businessType: "pharmacy", storeCode: "VIC-MP-004", name: "Ocean Grove Terrace Pharmacy", colours: COLOURS } })).body;
+  const beau = (await call("POST", "/api/admin/pharmacies", { body: { businessType: "pharmacy", storeCode: "VIC-MP-001", name: "Beaumaris Pharmacy", colours: COLOURS } })).body;
   const morning = (await call("POST", "/api/admin/promotions", { body: { name: "Morning", promoId: "morning", templateId: "builtin-promotion-scenes" } })).body;
   const lamisil = await legacy.addCampaign({ brand: "Lamisil", campaign: "Tinea and fungal nail treatment", thumbnailLabel: "ASK US", thumbnailHeadline: "Treat tinea fast" });
   return { api, store, call, clock, log, undo, legacy, ocean, beau, morning, lamisil };

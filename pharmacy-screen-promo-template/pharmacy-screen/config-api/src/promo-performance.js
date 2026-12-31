@@ -240,7 +240,7 @@ function createPromoPerformance({ store, now = () => new Date().toISOString() })
 
   function assertStore(actor, storeCode) {
     // Same answer for another store as for one that does not exist, so codes cannot be probed.
-    if (narrowed(actor) && !(actor.stores || []).includes(storeCode)) throw forbidden("This pharmacy is not one of yours");
+    if (narrowed(actor) && !(actor.stores || []).includes(storeCode)) throw forbidden("This location is not one of yours");
   }
 
   function countsFor(c, key, today, weekStart) {

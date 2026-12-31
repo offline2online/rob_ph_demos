@@ -148,7 +148,7 @@ test("records made by hand with the same natural key are not duplicated or overw
   const { store, svc, seed } = setup();
   const actor = { uid: "u-admin", email: null, admin: true };
   await svc.createPromotion(actor, { name: "Mornings", promoId: "morning", templateId: "builtin-promotion-scenes" });
-  await svc.createPharmacy(actor, { storeCode: "VIC-MP-001", name: "Beaumaris (hand made)", colours: { primary: "#000000", accent: "#ffffff" } });
+  await svc.createPharmacy(actor, { businessType: "pharmacy", storeCode: "VIC-MP-001", name: "Beaumaris (hand made)", colours: { primary: "#000000", accent: "#ffffff" } });
   await svc.createService(actor, { label: "Blood pressure", headline: "Mine" });
   const report = await seed();
   assert.deepEqual(report.promotions.unchanged, ["morning"]);
@@ -269,6 +269,23 @@ test("copy edited under Seasonal is on the matching template: a location's its o
   const after = store.dump();
   await seed();
   assert.deepEqual(store.dump(), after);
+});
+
+test("a dentist published before templates had business types is published again, once, without Big Brand Sale", async () => {
+  const { store, svc, seed } = setup();
+  await seed();
+  await svc.createPharmacy(HQ, { storeCode: "DEN-001", name: "Dentist", businessType: "dentist", colours: { primary: "#111111", accent: "#222222" } });
+  const sale = (await svc.getScreenConfig("VIC-MP-001")).promotions.sale;
+  await store.transaction(async (tx) => {
+    const { fallbackFor, ...old } = await tx.get("screens", "DEN-001");
+    tx.set("screens", "DEN-001", { ...old, promotions: { ...old.promotions, sale } });
+  });
+  assert.deepEqual((await seed()).republished, ["DEN-001"], "the pharmacies are left alone");
+  const den = await svc.getScreenConfig("DEN-001");
+  assert.deepEqual([den.promotions.sale, den.fallbackFor], [undefined, ["sale"]]);
+  const after = store.dump();
+  assert.deepEqual((await seed()).republished, []);
+  assert.deepEqual(store.dump(), after, "nothing written the next time");
 });
 
 test("a run that stopped part-way finishes next time and writes over nothing", async () => {
@@ -406,7 +423,7 @@ test("an environment seeded before the five signed-up stores: retired stores rem
   const morningId = ids.promotion("morning");
   const og = await svc.getPharmacy(ids.pharmacy("vic-mp-003"));
   await svc.setPharmacyContent(actor, og.id, morningId, { ...og.content[morningId], greeting: "Ocean Grove edit" }, og.version);
-  await svc.createPharmacy(actor, { storeCode: "VIC-MP-010", name: "Hand Made Pharmacy", colours: { primary: "#000000", accent: "#ffffff" } });
+  await svc.createPharmacy(actor, { businessType: "pharmacy", storeCode: "VIC-MP-010", name: "Hand Made Pharmacy", colours: { primary: "#000000", accent: "#ffffff" } });
   const retiredLogo = (await svc.getPharmacy(ids.pharmacy("vic-mp-002"))).logo.path;
   const untouched = { b: await svc.getPharmacy(ids.pharmacy("vic-mp-001")), t: await svc.getPharmacy(ids.pharmacy("vic-mp-005")) };
 
@@ -558,7 +575,7 @@ test("K2: --reset with VIC-MP-004 held by a pharmacy the seed did not make: Ocea
   const { tap, log } = performance({ store, blobs, now });
   await tap("VIC-MP-003");
   await svc.deletePharmacy(ADMIN, ids.pharmacy("vic-mp-004"));
-  await svc.createPharmacy(ADMIN, { storeCode: "VIC-MP-004", name: "Hand Made Four", colours: { primary: "#000000", accent: "#ffffff" } });
+  await svc.createPharmacy(ADMIN, { businessType: "pharmacy", storeCode: "VIC-MP-004", name: "Hand Made Four", colours: { primary: "#000000", accent: "#ffffff" } });
   const og = await svc.getPharmacy(ids.pharmacy("vic-mp-003"));
   await svc.updatePharmacy(ADMIN, og.id, { name: "Ocean Grove (edited)" });
   const warnings = [];

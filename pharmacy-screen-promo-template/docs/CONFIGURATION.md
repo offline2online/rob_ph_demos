@@ -225,6 +225,7 @@ Typed into the editor's link to open one location's own page
 |---|---|
 | `store` | A pharmacy's store code (case and spaces ignored, like a typed store code). Opens that location's own page (Local promos, then head office's default and seasonal promos), locked to that pharmacy, with the editor behind Edit; an unknown code, or an unresolved `${StoreCode}`, shows "Location not found". Without it, the full admin view (Templates, for an administrator). Also accepted on the site root, `<site>?store=<code>`: the redirect to `/admin/` keeps the query string |
 | `storeCode` | Same as `store`; `store` wins if both are set |
+| `promo` | With `store`: a template's code. Opens that template's editor on the location's page; one that is not for the location's business type, or that nobody has, shows a message there instead |
 
 Set by the identity provider when it sends a signer-in back to the editor (AWS, OIDC authorization code + PKCE);
 never typed by a person.

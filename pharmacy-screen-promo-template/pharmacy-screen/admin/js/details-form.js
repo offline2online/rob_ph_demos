@@ -26,7 +26,7 @@ export function createDetailsForm({ root, own, noun, onEdit, onSave, onLogo }) {
   const token = own ? '' : ' <code class="tok" id="sNameTok" title="Copy shows this name where it has ${StoreName}. On screens it is the store name from Personalisation Hub, and this one only when it has none there.">${StoreName}</code>';
   root.classList.add('df');
   root.innerHTML = `<div class="grid2">
-      ${text('name', `<span data-say>Pharmacy name</span>${token}`, 'maxlength="120" placeholder="e.g. Brighton Pharmacy"')}
+      ${text('name', `<span data-say>Pharmacy name</span>${token}`, 'maxlength="120"')}
       ${text('suburb', 'Suburb', 'maxlength="80" placeholder="e.g. Brighton"')}
       ${text('phone', 'Phone', 'maxlength="40" inputmode="tel" placeholder="e.g. 03 9000 0000"')}
     </div>
@@ -39,7 +39,9 @@ export function createDetailsForm({ root, own, noun, onEdit, onSave, onLogo }) {
       <span class="hint err" id="logoErr" role="alert" hidden></span>${saved('logo')}</div>
     ${own ? `<div class="ow-bar"><span class="hint" id="dfState" role="status"></span><span class="hint err" id="dfErr" role="alert" hidden></span>
       <button type="button" id="dfCancel">Cancel</button><button type="button" class="primary" id="dfSave">Save changes</button></div>` : ''}`;
+  // The example in an empty field; the name's names the kind of business.
   const examples = Object.fromEntries(Object.entries(INPUT).map(([id, el]) => [id, $(el).placeholder]));
+  const example = (id) => (id !== 'name' ? examples[id] : `e.g. Brighton${noun() === 'location' ? '' : ` ${noun()[0].toUpperCase()}${noun().slice(1)}`}`);
 
   const say = (el, m) => { el.textContent = m || ''; el.hidden = !m; };
   /** What is stored for a field in this form: the location's own, or head office's. */
@@ -73,7 +75,7 @@ export function createDetailsForm({ root, own, noun, onEdit, onSave, onLogo }) {
     $('logoRm').hidden = !stored('logo');
     $('logoBtnTx').textContent = stored('logo') ? 'Replace logo' : 'Upload logo';
     $('logoBtn').disabled = !ph.id;
-    $('logoBtn').title = ph.id ? '' : 'Add the name and store code first';
+    $('logoBtn').title = ph.id ? '' : 'Add the store code and business type first';
   }
   /** Under each field who saved it, and in the bar whether there is something to save. */
   function marks() {
@@ -89,7 +91,7 @@ export function createDetailsForm({ root, own, noun, onEdit, onSave, onLogo }) {
   function fill() {
     if (!ph) return;
     for (const [id, el] of Object.entries(INPUT)) {
-      if (own && !isColour(id)) $(el).placeholder = hqValueOf(ph, id) || examples[id];
+      if (!isColour(id)) $(el).placeholder = (own && hqValueOf(ph, id)) || example(id);
       if (own || $(el) !== document.activeElement) { const v = shown(id); if ($(el).value !== v) $(el).value = v; }
     }
     drawLogo(); marks();

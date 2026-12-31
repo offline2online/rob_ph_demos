@@ -329,6 +329,7 @@ export function storeModel(campaignData, config) {
     label: ph.businessLabel || 'Pharmacy',
     logo: safeUrl(info.logo_url) || safeUrl(data.logo_url) || ph.logo || null,
     content: ph.content || {},
+    fallbackFor: ph.fallbackFor || [], // codes that play the Fallback here: not for its business type
     fallback: ph.fallback || null, // its own Fallback copy ({beats}), else the design's
     tokens,
   };
@@ -338,12 +339,13 @@ export function storeModel(campaignData, config) {
  * A promotion by its promo ID, with its template (custom or built-in) and this store's content for it.
  * opts.today: the store's date ({y, m, d}, hours.js storeDate()): the opening hours template lists the special hours
  * coming up from it (unset: the store's date now, as on the screen). An unknown promo ID is an error, never another
- * promotion.
+ * promotion. One that is not for this location's business type (store.fallbackFor) plays the location's Fallback.
  */
 export function resolvePromotion(config, store, promoId, opts = {}) {
   if (promoId === LOCAL_PROMO_ID) return localPromoPlay(store);
   const promos = (config && config.promotions) || [];
   const promo = promos.find((p) => promoIdOf(p) === String(promoId || ''));
+  if (!promo && (store.fallbackFor || []).includes(String(promoId))) return fallbackPlay(store, String(promoId));
   if (!promo) throw new ScreenError('unknown-promo', 'Promotion not found', promoId ? `No promotion has the promo ID "${promoId}".` : 'The screen URL has no promo ID.');
   const templates = BUILTIN_TEMPLATES.concat(((config && config.templates) || []).filter((t) => !t.builtin));
   const tid = promo.template || promo.tpl;
