@@ -50,7 +50,7 @@ import { SCHEDULE_TZ_LABEL, toMs as scheduleMs, toSydneyInputValue, validateNewS
 import { createSchedulePanel, scheduledButtonHTML, scheduledHash, scheduledRoute } from "./schedule-panel.js";
 import { renderMarkdown } from "./docs-markdown.js";
 import { previewLinksHTML } from "./preview-links.js";
-import { promotePageFromHash, promoteHash, isFunnelSubRoute, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
+import { promotePageFromHash, leadFromHash, promoteHash, isFunnelSubRoute, promoteDocsFor, PROMOTE_PAGES, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, promoteMarketFromHash, marketHash, marketsFrom } from "./promote-section.js";
 import { brandKitHtml, bindBrandKit } from "./brand-kit.js";
 import { supportRoute, supportHash } from "./support-core.js";
 import { questionBankRoute, questionBankHash, movedQuestionBankHash } from "./question-bank-route.js";
@@ -15827,6 +15827,14 @@ function applyRouteFromHash() {
     if (k === "support" && hash.includes("?")) supportSettingsReturn = hash.split("?")[1];
     if (faqSettingsPage.hidden) openFaqSettingsPage(k, um && um.tab);
     else if (k !== settingsPage || (um && um.tab !== umTab)) showSettingsPage(k, um && um.tab);
+  }
+  // One lead's address, "#promote/leads?lead=<id>": the Leads page with its summary open. The address
+  // becomes the page's own, so Back never opens the lead again.
+  else if (leadFromHash(hash)) {
+    const id = leadFromHash(hash);
+    setRouteHash("#promote/leads", { replace: true });
+    if (leadsPage.hidden) openPromotePage("leads");
+    if (!leadsPage.hidden) ensureLeadsUi().then((ui) => ui.showLead(id)).catch(() => { /* the page says it could not load */ });
   }
   else if (promotePageFromHash(hash)) { const k = promotePageFromHash(hash); const ps = promotePartnerFromHash(hash) || ""; const ms = promoteMarketFromHash(hash) || ""; if (promotePageKey !== k || promotePartnerSlug !== ps || promoteMarketSlug !== ms || (k === "leads" ? leadsPage.hidden : k === "prospects" ? prospectsPage.hidden : k === "conversion-funnel" ? funnelPage.hidden : k === "license-manager" ? licencesPage.hidden : promotePage.hidden)) openPromotePage(k, ps, ms); }
   else if (supportRoute(hash)) openSupportPage(supportRoute(hash));

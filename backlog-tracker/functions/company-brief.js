@@ -9,7 +9,8 @@
 //               writes it. It never throws: a failure is kept on systemStatus/companyBrief, the
 //               last brief stays, and it is tried again every 10 minutes until the day has one.
 //   read()      one day's brief as ONE caller may see it. The Dashboard (/mcp/company-brief)
-//               and MCP (get_company_brief, the company_brief insight) both answer with it.
+//               and MCP (get_company_brief, the company_brief insight) both answer with it;
+//               the Dashboard also asks for its cards, made from the same rows.
 //
 // No model writes any of it: every line is composed from the board's records, so nothing is made
 // up, and it can be cut to what each reader may see. What is stored is therefore ROWS (one per
@@ -232,8 +233,26 @@ const URL_OF = {
 };
 const OUTCOMES = [["testing", "ready to test"], ["approved", "approved"], ["building", "in build"], ["sentBack", "sent back"], ["new", "new"], ["merged", "merged, deploy not finished"], ["closed", "closed"], ["discussed", "discussed"]];
 
+// ── The Dashboard's cards (hxzF5iF1HJxe9cMNC7Yq) ─────────────────────────
+// The same rows and counts as the words, for drawing: read(…, { cards: true }) adds them for the
+// Dashboard only, so text and sections are the same for an agent as for the page. A card:
+//   { key, title, value, label, stats: [{n, label}], progress?: {done, total}, groups, empty? }
+// A group is { label, n?, chips | items, more, moreUrl? }. A chip with items opens them on the page.
+const CARD_ITEMS = 5; // names in one list; the words' own limit (WORDS_MAX) does not apply here
+const CARD_URL_OF = { lead: (r) => `#promote/leads?lead=${encodeURIComponent(r.id)}` };
+// badge(r): the short mark at the end of its row; note(r): the small line under its name.
+function named(all, { badge = null, note = null, moreUrl = "" } = {}) {
+  const items = all.slice(0, CARD_ITEMS).map((r) => {
+    const b = badge ? badge(r) : "", n = note ? note(r) : "";
+    return { id: r.id, title: r.t, url: (CARD_URL_OF[r.k] || URL_OF[r.k])(r), ...(b ? { badge: b } : {}), ...(n ? { note: n } : {}) };
+  });
+  const more = all.length - items.length;
+  return { items, more, ...(more && moreUrl ? { moreUrl } : {}) };
+}
+const stat = (n, label) => ({ n, label });
+
 // Each line: { label, text, all: the rows it may name, best first, max, meta }. compose() names as
-// many as fit in WORDS_MAX.
+// many as fit in WORDS_MAX. card is the section's card, kept out of `sections`.
 function sectionsOf(b, rows, may, scoped) {
   const of = (k) => rows.filter((r) => r.k === k);
   const line = (label, text, all = [], max = 3, meta = null) => ({ label, text, all, max, meta });
@@ -253,19 +272,32 @@ function sectionsOf(b, rows, may, scoped) {
     });
     if (done.length) lines.push(line("Staff tasks", `${done.length} completed`, done, 2));
     const total = [board ? `${plural(shipped.length, "ticket")} shipped, ${tickets.length} changed` : "", staff && done.length ? `${plural(done.length, "staff task")} completed` : ""].filter(Boolean).join("; ");
-    out.push({ key: "shipped", title: "Shipped", headline: total || "Nothing completed", ...(board ? { counts: { changed: tickets.length, shipped: shipped.length } } : {}), lines });
+    out.push({ key: "shipped", title: "Shipped", headline: total || "Nothing completed", ...(board ? { counts: { changed: tickets.length, shipped: shipped.length } } : {}), lines, card: {
+      value: board ? shipped.length : done.length, label: board ? `${shipped.length === 1 ? "ticket" : "tickets"} shipped` : `${done.length === 1 ? "staff task" : "staff tasks"} completed`,
+      stats: board ? [stat(tickets.length, "changed"), ...OUTCOMES.map(([o, words]) => stat(count(tickets, o), words)), stat(done.length, done.length === 1 ? "staff task completed" : "staff tasks completed")].filter((x) => x.n) : [],
+      groups: [{ label: "By project", chips: [...byProject.map(({ p, all }) => {
+        const ship = all.filter((t) => t.o === "shipped");
+        return { name: b.projects[p] || "No project", n: ship.length, stats: [stat(ship.length, "shipped"), ...OUTCOMES.map(([o, words]) => stat(count(all, o), words))].filter((x) => x.n), ...named(ship.filter((t) => !t.r)) };
+      }), ...(done.length ? [{ name: "Staff tasks", n: done.length, stats: [stat(done.length, "completed")], ...named(done) }] : [])] }].filter((g) => g.chips.length),
+      ...(tickets.length || done.length ? {} : { empty: "Nothing completed" }),
+    } });
 
     const known = new Set(b.people.map((x) => x.email));
     const doing = of("task").filter((t) => t.now), agents = of("agent");
-    const lines2 = [], idle = [];
+    const lines2 = [], idle = [], busy = [];
     for (const m of [...b.people, { email: "", name: "No owner" }]) {
       const mine = (r) => (m.email ? r.w === m.email : !known.has(r.w));
       const t = doing.filter(mine), a = agents.filter(mine);
       if (!t.length && !a.length) { if (m.email) idle.push(m.name); continue; }
       lines2.push(line(m.name, [t.length ? plural(t.length, "task") : "", a.length ? `agents on ${plural(a.length, "ticket")}` : ""].filter(Boolean).join(", "), [...t, ...a], 2));
+      busy.push({ name: m.name, n: t.length + a.length, stats: [stat(t.length, t.length === 1 ? "task" : "tasks"), stat(a.length, a.length === 1 ? "agent build" : "agent builds")].filter((x) => x.n), ...named([...t, ...a]) });
     }
     if (idle.length) lines2.push({ ...line("Nothing in progress", idle.join(", ")), idle: true });
-    out.push({ key: "working", title: "Working on now", headline: `${plural(doing.length, "staff task")}, ${plural(agents.length, "agent build")}${scoped ? " you can see" : ""}`, lines: lines2 });
+    out.push({ key: "working", title: "Working on now", headline: `${plural(doing.length, "staff task")}, ${plural(agents.length, "agent build")}${scoped ? " you can see" : ""}`, lines: lines2, card: {
+      value: doing.length + agents.length, label: `in progress${scoped ? " you can see" : ""}`, stats: [stat(doing.length, doing.length === 1 ? "staff task" : "staff tasks"), stat(agents.length, agents.length === 1 ? "agent build" : "agent builds")].filter((x) => x.n),
+      groups: [{ label: "By person", chips: busy }, { label: "Nothing in progress", chips: idle.map((name) => ({ name })) }].filter((g) => g.chips.length),
+      ...(busy.length ? {} : { empty: "Nothing in progress" }),
+    } });
 
     const waits = [...of("ticketWait"), ...of("trainWait"), ...of("routineWait")].sort((x, y) => (x.at || 0) - (y.at || 0));
     const own = waits.filter((r) => r.own), others = waits.filter((r) => !r.own);
@@ -281,26 +313,41 @@ function sectionsOf(b, rows, may, scoped) {
     const blocked = [...rest, ...others, ...flagged];
     if (blocked.length) lines3.push(line("Blocked", String(blocked.length), blocked, 3, (r) => (r.l ? why(r) : "flagged")));
     const n = own.length - rest.length + toTest.length;
-    out.push({ key: "waiting", title: `Waiting on ${b.ownerName}`, headline: `${n || "Nothing"} waiting, ${blocked.length} blocked`, lines: lines3 });
+    out.push({ key: "waiting", title: `Waiting on ${b.ownerName}`, headline: `${n || "Nothing"} waiting, ${blocked.length} blocked`, lines: lines3, card: {
+      value: n, label: "waiting", stats: [stat(blocked.length, "blocked")].filter((x) => x.n),
+      groups: [["To decide", of3("decision"), why], ["To test", of3("tester")], ["To deploy", of3("approver")], ["Staff tasks to test", toTest], ["Blocked", blocked, (r) => (r.l ? why(r) : "flagged")]]
+        .filter(([, all]) => all.length).map(([label, all, note]) => ({ label, n: all.length, ...named(all, { note }) })),
+      ...(n || blocked.length ? {} : { empty: "Nothing waiting" }),
+    } });
   }
 
   if (staff) {
     const old = of("task").filter((t) => t.old).sort((x, y) => y.old - x.old);
     const nameOf = (w) => (b.people.find((x) => x.email === w) || {}).name || (w ? w.split("@")[0] : "Unassigned");
     const who = [...new Set(old.map((t) => t.w))].map((w) => ({ w, n: old.filter((t) => t.w === w).length })).sort((x, y) => y.n - x.n || nameOf(x.w).localeCompare(nameOf(y.w)));
-    out.push({ key: "backlog", title: "Staff backlog over 7 days", headline: old.length ? plural(old.length, "task") : "None", lines: old.length ? [line("By person", who.map((x) => `${nameOf(x.w)} ${x.n}`).join(", ")), line("Oldest", "", old, 2, (t) => `${t.old} days`)] : [] });
+    out.push({ key: "backlog", title: "Staff backlog over 7 days", headline: old.length ? plural(old.length, "task") : "None", lines: old.length ? [line("By person", who.map((x) => `${nameOf(x.w)} ${x.n}`).join(", ")), line("Oldest", "", old, 2, (t) => `${t.old} days`)] : [], card: {
+      value: old.length, label: old.length === 1 ? "task" : "tasks", stats: [],
+      groups: old.length ? [{ label: "By person", chips: who.map((x) => ({ name: nameOf(x.w), n: x.n })) }, { label: "Oldest", ...named(old, { badge: (t) => `${t.old} days`, moreUrl: "#staff-kanban" }) }] : [],
+      ...(old.length ? {} : { empty: "Nothing over 7 days" }),
+    } });
   }
 
   if (staff && may("releases")) {
     const rel = b.release && of("task").filter((t) => t.rel);
-    if (!rel) out.push({ key: "release", title: "Release", headline: "No current release", lines: [] });
+    if (!rel) out.push({ key: "release", title: "Release", headline: "No current release", lines: [], card: { value: 0, label: "", stats: [], groups: [], empty: "No current release" } });
     else {
       const left = rel.filter((t) => t.rel !== "done"), projects = of("releaseProject");
-      const by = kanban.STATUSES.filter((s) => s.key !== "done").map((s) => [left.filter((t) => t.rel === s.key).length, s.label.toLowerCase()]).filter(([n]) => n).map(([n, l]) => `${n} ${l}`).join(", ");
+      const byStatus = kanban.STATUSES.filter((s) => s.key !== "done").map((s) => [left.filter((t) => t.rel === s.key).length, s.label.toLowerCase()]).filter(([n]) => n);
+      const by = byStatus.map(([n, l]) => `${n} ${l}`).join(", ");
+      const flaggedFirst = left.filter((t) => t.flag).concat(left.filter((t) => !t.flag));
       const lines = [];
       if (projects.length) lines.push(line("In it", projects.map((p) => p.t).join(", ")));
-      if (left.length) lines.push(line("Outstanding", by, left.filter((t) => t.flag).concat(left.filter((t) => !t.flag)), 1));
-      out.push({ key: "release", title: `Release: ${[b.release.name, b.release.version].filter(Boolean).join(" ")}`, headline: rel.length ? `${rel.length - left.length} of ${rel.length} done, ${left.length} outstanding` : "No staff tasks in it", lines });
+      if (left.length) lines.push(line("Outstanding", by, flaggedFirst, 1));
+      out.push({ key: "release", title: `Release: ${[b.release.name, b.release.version].filter(Boolean).join(" ")}`, headline: rel.length ? `${rel.length - left.length} of ${rel.length} done, ${left.length} outstanding` : "No staff tasks in it", lines, card: {
+        value: rel.length - left.length, label: `of ${rel.length} done`, stats: byStatus.map(([n, l]) => stat(n, l)), ...(rel.length ? { progress: { done: rel.length - left.length, total: rel.length } } : {}),
+        groups: [...(projects.length ? [{ label: "In it", chips: projects.map((p) => ({ name: p.t })) }] : []), ...(left.length ? [{ label: "Outstanding", n: left.length, ...named(flaggedFirst, { badge: (t) => (t.flag ? "flagged" : ""), moreUrl: "#staff-kanban" }) }] : [])],
+        ...(rel.length ? {} : { empty: "No staff tasks in it" }),
+      } });
     }
   }
 
@@ -310,12 +357,18 @@ function sectionsOf(b, rows, may, scoped) {
     if (fresh.length) lines.push(line("New", String(fresh.length), fresh, 2));
     if (moved.length) lines.push(line("Moved", String(moved.length), moved, 2, (l) => `to ${l.stage}`));
     if (stalled.length) lines.push(line("No activity for 14 days", String(stalled.length), stalled, 2, (l) => `${l.stalled} days`));
-    out.push({ key: "leads", title: "Leads", headline: `${fresh.length + moved.length ? `${fresh.length} new, ${moved.length} moved` : "No movement"}, ${stalled.length} stalled`, lines });
+    out.push({ key: "leads", title: "Leads", headline: `${fresh.length + moved.length ? `${fresh.length} new, ${moved.length} moved` : "No movement"}, ${stalled.length} stalled`, lines, card: {
+      value: fresh.length, label: fresh.length === 1 ? "new lead" : "new leads", stats: [stat(moved.length, "moved"), stat(stalled.length, "stalled")].filter((x) => x.n),
+      groups: [["New", fresh], ["Moved", moved, (l) => l.stage], ["No activity for 14 days", stalled, (l) => `${l.stalled} days`]].filter(([, some]) => some.length).map(([label, leadRows, badge]) => ({ label, n: leadRows.length, ...named(leadRows, { badge, moreUrl: "#promote/leads" }) })),
+      ...(all.length ? {} : { empty: "No movement" }),
+    } });
   }
 
   if (may("concepts")) {
     const all = of("concept");
-    out.push({ key: "concepts", title: "Concepts", headline: all.length ? `${all.length} with new activity` : "No new activity", lines: all.length ? [line("Active", "", all, 3, (c) => c.what)] : [] });
+    out.push({ key: "concepts", title: "Concepts", headline: all.length ? `${all.length} with new activity` : "No new activity", lines: all.length ? [line("Active", "", all, 3, (c) => c.what)] : [], card: {
+      value: all.length, label: "with new activity", stats: [], groups: all.length ? [{ label: "Active", ...named(all, { badge: (c) => c.what, moreUrl: "#concept-incubator" }) }] : [], ...(all.length ? {} : { empty: "No new activity" }),
+    } });
   }
   return out;
 }
@@ -327,10 +380,11 @@ const briefText = (sections) => sections.map((s) => [`${s.title}: ${s.headline}`
 const wordsIn = (text) => text.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;
 
 const NOT_INCLUDED = [["agent-board", "Agent Board tickets"], ["staff-kanban", "Staff Kanban"], ["releases", "Releases"], ["promote-leads", "Leads"], ["concepts", "Concepts"]];
-// A stored brief as one caller sees it. who: { scope, may }
-function compose(b, { scope = null, may = () => true } = {}) {
+// A stored brief as one caller sees it. who: { scope, may }; cards: with the Dashboard's cards.
+function compose(b, { scope = null, may = () => true, cards = false } = {}) {
   const rows = list(b.rows).filter(rowFilter(scope, may));
-  const sections = sectionsOf(b, rows, may, Boolean(scope));
+  const made = sectionsOf(b, rows, may, Boolean(scope));
+  const sections = made.map(({ card, ...s }) => s);
   for (const s of sections) s.lines = s.lines.map(({ all, max, meta, ...l }) => ({ ...l, items: [], more: 0, rest: { all, max, meta } }));
   // The counts always stand. Then every line names its first, then its second …, while they fit.
   // What shipped, who is on what and what waits come first when there is not room for all.
@@ -350,7 +404,7 @@ function compose(b, { scope = null, may = () => true } = {}) {
   const hidden = NOT_INCLUDED.filter(([k]) => !may(k)).map(([, name]) => name);
   return {
     day: b.day, generatedAt: b.windowEnd, generatedAtSydney: time.formatSydney(toMillis(b.windowEnd)), sinceSydney: time.formatSydney(toMillis(b.windowStart)),
-    text, sections, ...(hidden.length ? { notIncludedForYourRole: hidden } : {}),
+    text, sections, ...(cards ? { cards: made.map(({ key, title, card }) => ({ key, title, ...card })) } : {}), ...(hidden.length ? { notIncludedForYourRole: hidden } : {}),
     ...(scope ? { scope: "Only the projects, tickets and concepts you can open are counted." } : {}),
   };
 }
@@ -430,7 +484,7 @@ function createCompanyBrief({ db, ownerEmail = async () => "", refreshAliases = 
   }
 
   // { found, brief fields…, notice?, days } — days: the briefs kept, newest first.
-  async function read(session, { date = "" } = {}) {
+  async function read(session, { date = "", cards = false } = {}) {
     const at = now(), today = time.sydneyDay(at), ask = String(date || "").trim();
     const [days, status, scope, may] = await Promise.all([
       db.collection(COLLECTION).orderBy("day", "desc").select("day").limit(DAYS_LISTED).get().then((s) => s.docs.map((d) => d.id)),
@@ -450,7 +504,7 @@ function createCompanyBrief({ db, ownerEmail = async () => "", refreshAliases = 
       const message = ask ? `There is no brief for ${clip(ask, 40)}.${days.length ? ` The latest is ${days[0]}.` : ""}` : "There is no brief yet. One is written every day at 5:00am Sydney time.";
       return { found: false, message, ...(notice ? { notice } : {}), days };
     }
-    return { found: true, dayLabel: dayLabel(day), latest: day === days[0], ...compose(snap.data(), { scope, may }), ...(notice ? { notice } : {}), days };
+    return { found: true, dayLabel: dayLabel(day), latest: day === days[0], ...compose(snap.data(), { scope, may, cards }), ...(notice ? { notice } : {}), days };
   }
   return { runIfDue, read };
 }

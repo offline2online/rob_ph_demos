@@ -4634,9 +4634,11 @@ At the top of the Dashboard: one short summary of the whole company, written at 
 Sydney time every day and kept. `functions/company-brief.js` reads the board, stores rows in
 `companyBriefs/{day}` and composes them per reader, with no model; `functions/index.js` →
 `writeCompanyBrief` runs it, and `systemStatus/companyBrief` holds its last failure.
-`public/js/company-brief.js` draws it from `GET /mcp/company-brief` (an admin's `POST` retries
-a failed day), and agents get the same with `get_company_brief` or the `company_brief`
-insight. `functions/company-brief-doc.js` is its Support › Documentation page. Rules:
+`public/js/company-brief.js` draws it as one card per section from the `cards` of
+`GET /mcp/company-brief` (an admin's `POST` retries a failed day); `compose()` makes them
+beside `sections` and only for the Dashboard. A lead on a card opens
+`#promote/leads?lead=<id>` (`leadFromHash` in `promote-section.js`). Agents get the same
+counts in words with `get_company_brief` or the `company_brief` insight. `functions/company-brief-doc.js` is its Support › Documentation page. Rules:
 `REQUIREMENTS.md` → "Company brief". Tests: `node test/company-brief.test.js` and the
 Dashboard's company brief scenario in `test/ui/console-click.test.mjs`.
 

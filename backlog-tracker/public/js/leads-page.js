@@ -63,6 +63,7 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
   const board = $("leads-board");
   const backdrop = $("lead-backdrop");
   let leads = [];
+  let leadsLoaded = false, waitingLead = ""; // a lead asked for by its address before the leads were read
   let allLeads = []; // archived included: a company's archived lead is still its lead
   let members = [];
   let unsub = null;
@@ -95,8 +96,10 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
     unsub = onSnapshot(collection(db, "leads"), (snap) => {
       allLeads = snap.docs.map((d) => normaliseLead(d.id, d.data({ serverTimestamps: "estimate" })));
       leads = allLeads.filter((l) => !l.archived);
+      leadsLoaded = true;
       render();
       loadDetails();
+      if (waitingLead) { const id = waitingLead; waitingLead = ""; if (!board.closest("#leads-page")?.hidden) openSummary(id); }
     }, () => { board.innerHTML = ""; showBoardError("Leads could not be loaded. Reload the page to try again."); });
     getDocs(collection(db, "memberDirectory")).then((snap) => {
       members = snap.docs.map((d) => ({ email: d.id, ...d.data() })).filter((m) => !m.disabled);
@@ -776,6 +779,9 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
     sumBackdrop.hidden = false;
     $("lead-sum-close").focus();
   }
+  // "#promote/leads?lead=<id>" (app.js): its summary, once the leads are read. One that is archived
+  // or gone leaves the board as it is.
+  function showLead(id) { if (leadsLoaded) openSummary(id); else waitingLead = id; }
   function closeSummary(restoreFocus = true) {
     const id = summaryId;
     summaryId = null; sumBackdrop.hidden = true;
@@ -1204,5 +1210,5 @@ export function mountLeadsPage({ db, auth, canEdit, apiHeaders, alert: showAlert
   // Retry: sync again when rows are showing (the sync failed); a load that failed outright is loaded again.
   $("ace-retry").addEventListener("click", () => loadAce({ sync: !!aceRows }));
 
-  return { start, stop, render, stageLabel, roleLabel, open: openLead, openSummary };
+  return { start, stop, render, stageLabel, roleLabel, open: openLead, openSummary, showLead };
 }

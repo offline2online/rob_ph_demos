@@ -1,29 +1,64 @@
 // The daily company brief at the top of the Dashboard (vBrNRAbbORadifxK5f79). The server
 // composes it for the signed-in member (functions/company-brief.js, GET /mcp/company-brief), so
-// what is drawn here is what get_company_brief gives their agent: this file only lays it out.
+// the counts drawn here are those get_company_brief gives their agent. This file only lays them
+// out: one card per section (hxzF5iF1HJxe9cMNC7Yq), a figure first, and words only for names.
 // It loads on its own: the tiles never wait for it. Links are dashboard-page.js's own
 // [data-go] and [data-open-item].
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const icon = (name) => `<span class="material-symbols-outlined" aria-hidden="true">${name}</span>`;
 const INFO = "Written every day at 5:00am Sydney time from the board's records, across every project, everyone and their agents, since the brief before it. Each ticket counts once, by what came of it; automation comments are left out. You see only what your role and projects allow. Agents read the same brief with get_insight, company_brief.";
 
+const num = (v) => (typeof v === "number" ? v.toLocaleString("en-AU") : String(v == null ? "" : v));
+const ICONS = { shipped: "rocket_launch", working: "pending_actions", waiting: "person", backlog: "inventory_2", release: "local_offer", leads: "group", concepts: "lightbulb" };
+
+// One named record: the whole row is its link.
 const itemHtml = (i) => {
   const at = /^#item-(.+)$/.exec(i.url || "");
-  const link = at ? `<button type="button" class="link-btn dash-item" data-open-item="${esc(at[1])}">${esc(i.title)}</button>`
-    : `<a class="dash-go" href="${esc(i.url)}" data-go="${esc(i.url)}">${esc(i.title)}</a>`;
-  return `<li>${link}${i.note ? ` <span class="brief-note">${esc(i.note)}</span>` : ""}</li>`;
+  const inner = `<span class="brief-item-main"><span class="brief-item-title">${esc(i.title)}</span>${i.note ? `<span class="brief-note">${esc(i.note)}</span>` : ""}</span>${i.badge ? `<span class="brief-badge">${esc(i.badge)}</span>` : ""}`;
+  return `<li>${at ? `<button type="button" class="link-btn brief-item" data-open-item="${esc(at[1])}">${inner}</button>` : `<a class="brief-item" href="${esc(i.url)}" data-go="${esc(i.url)}">${inner}</a>`}</li>`;
 };
-export function briefSectionsHTML(sections) {
-  return (sections || []).map((s) => `<section class="brief-section" data-brief="${esc(s.key)}"><h4>${esc(s.title)}</h4><p class="brief-headline">${esc(s.headline)}</p>`
-    + (s.lines.length ? `<ul class="brief-lines">${s.lines.map((l) => `<li><strong>${esc(l.label)}</strong>${l.text ? ` <span>${esc(l.text)}</span>` : ""}`
-      + (l.items.length ? `<ul class="brief-items">${l.items.map(itemHtml).join("")}${l.more ? `<li class="brief-more">+${l.more}</li>` : ""}</ul>` : "") + `</li>`).join("")}</ul>` : "")
-    + `</section>`).join("");
+const listHtml = (g) => {
+  const more = g.more ? `<li class="brief-more">${g.moreUrl ? `<a class="dash-go" href="${esc(g.moreUrl)}" data-go="${esc(g.moreUrl)}">+${num(g.more)} more</a>` : `+${num(g.more)} more`}</li>` : "";
+  return (g.items || []).length || more ? `<ul class="brief-items">${(g.items || []).map(itemHtml).join("")}${more}</ul>` : "";
+};
+const statsHtml = (stats) => ((stats || []).length ? `<p class="brief-stats">${stats.map((x) => `<span><b>${num(x.n)}</b> ${esc(x.label)}</span>`).join("")}</p>` : "");
+const opens = (c) => !!((c.items || []).length || c.more || (c.stats || []).length);
+// Chips: a name and its count. One that has something behind it is a button that shows it below.
+function chipsHtml(key, g, gi, open) {
+  const id = `brief-chips-${key}-${gi}`, chosen = g.chips.findIndex((c) => c.name === open && opens(c));
+  const body = (c) => `<span>${esc(c.name)}</span>${c.n == null ? "" : `<b>${num(c.n)}</b>`}`;
+  return `<ul class="brief-chips">${g.chips.map((c, i) => `<li>${opens(c)
+    ? `<button type="button" class="brief-chip" id="${id}-${i}" data-brief-chip="${esc(c.name)}" aria-expanded="${i === chosen}" aria-controls="${id}-shown">${body(c)}</button>`
+    : `<span class="brief-chip${c.n == null ? " brief-chip-quiet" : ""}">${body(c)}</span>`}</li>`).join("")}</ul>`
+    + (g.chips.some(opens) ? `<div class="brief-shown" id="${id}-shown"${chosen < 0 ? " hidden" : ""}>${chosen < 0 ? "" : statsHtml(g.chips[chosen].stats) + listHtml(g.chips[chosen])}</div>` : "");
+}
+// open: card key -> the chip chosen in it; a card not in it shows its first.
+function cardHtml(c, open) {
+  const first = () => ((c.groups || []).flatMap((g) => g.chips || []).find(opens) || {}).name;
+  const chosen = open.has(c.key) ? open.get(c.key) : first();
+  const p = c.progress;
+  const figure = c.empty ? `<p class="brief-empty">${icon("check_circle")}${esc(c.empty)}</p>`
+    : `<p class="brief-figure"><span class="brief-value">${num(c.value)}</span> <span class="brief-label">${esc(c.label)}</span></p>`;
+  const bar = p ? `<div class="brief-progress" role="progressbar" aria-label="${esc(c.title)}" aria-valuemin="0" aria-valuemax="${p.total}" aria-valuenow="${p.done}" aria-valuetext="${num(p.done)} of ${num(p.total)} done"><span style="width:${(p.done / p.total) * 100}%"></span></div>` : "";
+  return `<section class="brief-section" data-brief="${esc(c.key)}" aria-labelledby="brief-h-${esc(c.key)}"><h4 id="brief-h-${esc(c.key)}">${icon(ICONS[c.key] || "summarize")}<span>${esc(c.title)}</span></h4>${figure}${bar}${statsHtml(c.stats)}`
+    + (c.groups || []).map((g, gi) => `<div class="brief-group"><h5>${esc(g.label)}${g.n == null ? "" : ` <b>${num(g.n)}</b>`}</h5>${g.text ? `<p class="brief-note">${esc(g.text)}</p>` : ""}${g.chips ? chipsHtml(c.key, g, gi, chosen) : listHtml(g)}</div>`).join("")
+    + `</section>`;
+}
+// A server from before the cards (a release updates the page and the server moments apart): the
+// same cards, plainer, from the sections.
+const cardsFromSections = (sections) => (sections || []).map((s) => {
+  const m = /^(\d+) (.+)$/.exec(s.headline || "");
+  return { key: s.key, title: s.title, ...(m ? { value: Number(m[1]), label: m[2] } : { empty: s.headline }), groups: (s.lines || []).map((l) => ({ label: l.label, text: l.text, items: (l.items || []).map(({ note, ...i }) => ({ ...i, badge: note })), more: l.more })) };
+});
+export function briefCardsHTML(d, open = new Map()) {
+  return (d.cards || cardsFromSections(d.sections)).map((c) => cardHtml(c, open)).join("");
 }
 
 // ctx: { root (the element to fill), apiHeaders(), isAdmin() }
 export function mountCompanyBrief(ctx) {
   const { root } = ctx;
   let data = null, day = "", error = "", busy = false, seq = 0, last = "";
+  const open = new Map(); // card key -> the chip chosen, "" when it was closed
   root.className = "brief";
   root.setAttribute("aria-label", "Company brief");
 
@@ -56,16 +91,18 @@ export function mountCompanyBrief(ctx) {
       + (d.found ? `<span class="brief-time">${esc(d.generatedAtSydney)}, Sydney time</span>` : "") + picker
       + `<button type="button" class="brief-info" aria-label="About the company brief" aria-describedby="brief-info-tip">${icon("info")}</button><span class="brief-info-tip" role="tooltip" id="brief-info-tip">${esc(INFO)}</span></div>`
       + notice + (error ? `<p class="brief-error">${icon("error")}${esc(error)}</p>` : "")
-      + (d.found ? `<div class="brief-body">${briefSectionsHTML(d.sections)}</div>` : data ? `<p class="dash-tip-empty">${esc(d.message)}</p>` : busy ? `<p class="dash-tip-empty">Loading…</p>` : "");
+      + (d.found ? `<div class="brief-body">${briefCardsHTML(d, open)}</div>` : data ? `<p class="dash-tip-empty">${esc(d.message)}</p>` : busy ? `<p class="dash-tip-empty">Loading…</p>` : "");
     if (html === last) return;
     const focus = root.contains(document.activeElement) ? document.activeElement.id : "";
     root.innerHTML = html; last = html;
     if (focus) root.querySelector(`#${focus}`)?.focus();
   }
-  root.addEventListener("change", (e) => { if (e.target.id === "brief-day") { day = e.target.value; load(); } });
+  root.addEventListener("change", (e) => { if (e.target.id === "brief-day") { day = e.target.value; open.clear(); load(); } });
   root.addEventListener("click", (e) => {
     const info = e.target.closest(".brief-info");
     root.classList.toggle("info-open", !!info && !root.classList.contains("info-open"));
+    const chip = e.target.closest("[data-brief-chip]");
+    if (chip) { open.set(chip.closest(".brief-section").dataset.brief, chip.getAttribute("aria-expanded") === "true" ? "" : chip.dataset.briefChip); draw(); }
     if (e.target.closest("#brief-retry")) { day = ""; load("POST"); }
   });
   root.addEventListener("keydown", (e) => { if (e.key === "Escape") root.classList.remove("info-open"); });
