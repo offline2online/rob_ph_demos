@@ -141,7 +141,7 @@ Owns and shares:
 | Path | Shared with |
 |---|---|
 | `kanban-staff-board/REQUIREMENTS.md` | Backlog Tracker & FAQs |
-| `backlog-tracker/test/ui/staff-kanban.test.mjs` | PH Website |
+| `backlog-tracker/test/ui/staff-kanban.test.mjs` | Backlog Tracker & FAQs, PH Website |
 | `backlog-tracker/test/kanban-rules.test.js` | Backlog Tracker & FAQs |
 
 ## Not owned yet (3)
