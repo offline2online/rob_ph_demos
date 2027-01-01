@@ -2,9 +2,8 @@
 // Days are the viewer's local days, so every instant here is built with the
 // local Date constructor, never a UTC string.
 import assert from "node:assert";
-import { localDayRange, fmtEffort, trend, deliveryPeriod, periodWindows, countChange, passChange, deliveryRange, fmtWait, deliveryKpi, flowKpi, firstTimePass, kanbanKpi, dashboardRelease, leadsKpi, leadSourceGroup, funnelKpi, needsPersonKpi, draftsKpi, resolvedKpi, isBuilding, isWebsiteLead, lastDays, dailyCounts, sparklinePoints, trendShort, tileStatus, rowEnd, drillRows, drillHash, parseDrill, kanbanDrillHash, KANBAN_COLUMNS, localIsoDay, DRILL_LISTS } from "../public/js/dashboard-core.js";
+import { localDayRange, trend, fmtWait, leadsKpi, leadSourceGroup, funnelKpi, needsPersonKpi, draftsKpi, resolvedKpi, isWebsiteLead, lastDays, dailyCounts, sparklinePoints, trendShort, tileStatus, rowEnd, drillRows, drillHash, parseDrill, DRILL_LISTS } from "../public/js/dashboard-core.js";
 import { normaliseTicket, queueCounts, INBOXES } from "../public/js/support-core.js";
-import { currentReleaseId, filterTasks, SHOW_COLUMNS } from "../public/js/kanban/kanban-core.js";
 
 const at = (d, h = 12, m = 0) => new Date(2026, 10, d, h, m).getTime(); // November 2026, local
 const NOW = at(17, 9, 30);
@@ -18,10 +17,6 @@ assert.strictEqual(localDayRange(2, NOW).day, "2026-11-15");
 assert.strictEqual(localDayRange(1, at(1, 0, 5)).day, "2026-10-31", "a month boundary");
 
 // ── Formatting ────────────────────────────────────────────────────────────
-assert.strictEqual(fmtEffort(24), "24h (3d)", "hours with days in brackets, 8h a day");
-assert.strictEqual(fmtEffort(20), "20h (2.5d)");
-assert.strictEqual(fmtEffort(0), "0h (0d)");
-assert.strictEqual(fmtEffort(7.3), "7.5h (0.9d)", "hours round to the half hour");
 assert.deepStrictEqual(trend(5, 3), { dir: "up", delta: 2, text: "+2 vs the day before" });
 assert.strictEqual(trend(1, 4).dir, "down");
 assert.strictEqual(trend(1, 4).text, "−3 vs the day before");
@@ -30,148 +25,6 @@ assert.strictEqual(trend(9, 4, "the 7 days before").text, "+5 vs the 7 days befo
 assert.strictEqual(fmtWait(3 * 3600000 + 5 * 60000), "3h");
 assert.strictEqual(fmtWait(50 * 3600000), "2d 2h");
 assert.strictEqual(fmtWait(30000), "just now");
-
-// ── Delivery ──────────────────────────────────────────────────────────────
-const projects = [{ id: "p1", name: "Backlog Tracker & FAQs" }, { id: "p2", name: "Display Types" }, { id: "p3", name: "Old project", archived: true }];
-const items = [
-  // Shipped yesterday: a in 2 days, passed first time; b in 4 days, sent back once.
-  { id: "a", projectId: "p1", status: "published-live", createdAt: at(14, 14), mergedAt: { seconds: at(16, 14) / 1000 }, testRound: 1, countedSendBacks: 0 },
-  { id: "b", projectId: "p1", status: "published-live", createdAt: at(12, 23, 59), mergedAt: new Date(at(16, 23, 59)).toISOString(), testRound: 2, countedSendBacks: 1 },
-  // The day before: 1 day; an older card with no rounds kept and no failure passes.
-  { id: "c", projectId: "p2", status: "published-live", createdAt: at(14, 10), mergedAt: at(15, 10) },
-  // Today: not yesterday, and not in the 7 days ending yesterday.
-  { id: "d", projectId: "p2", status: "published-live", createdAt: at(10, 8), mergedAt: at(17, 8) },
-  // Archived after shipping yesterday (merged by the statusEnteredAt fallback); failed once.
-  { id: "i", projectId: "p2", status: "archived", createdAt: at(13, 9), statusEnteredAt: at(16, 9), lastFailureReason: { text: "Broken" } },
-  // Shipped 8 days ago: outside the week.
-  { id: "j", projectId: "p1", status: "published-live", createdAt: at(1, 9), mergedAt: at(9, 9) },
-  { id: "e", projectId: "p2", status: "ready-for-testing", statusEnteredAt: at(16, 9), lastFire: { status: "started", at: at(16, 9) } },
-];
-const dk = deliveryKpi(items, projects, NOW);
-assert.strictEqual(dk.value, 3, "deployed yesterday: two live and one already archived");
-assert.strictEqual(dk.prev, 1);
-assert.strictEqual(dk.trend.dir, "up");
-assert.deepStrictEqual(dk.series, [0, 0, 0, 0, 0, 1, 3], "deployed per day, the last point is yesterday");
-assert.strictEqual(dk.shipped, 4, "a, b, c and i shipped in the last 7 days");
-assert.strictEqual(dk.leadTimeMs, ((at(16, 14) - at(14, 14)) + (at(16, 23, 59) - at(12, 23, 59)) + (at(15, 10) - at(14, 10)) + (at(16, 9) - at(13, 9))) / 4, "average Backlog to Live");
-assert.strictEqual(dk.firstPassPct, 50, "a and c passed first time; b was sent back, i failed testing");
-assert.ok(firstTimePass({ testRound: 1 }) && !firstTimePass({ testRound: 2 }) && !firstTimePass({ countedSendBacks: 1, testRound: 1 }) && firstTimePass({}) && !firstTimePass({ lastFailureReason: { text: "x" } }));
-const dp1 = dk.projects.find((p) => p.id === "p1");
-assert.deepStrictEqual([dp1.name, dp1.yesterday, dp1.week, dp1.firstPassPct], ["Backlog Tracker & FAQs", 2, 2, 50]);
-assert.strictEqual(dp1.leadTimeMs, 3 * 24 * 3600000, "p1: 2 days and 4 days");
-assert.deepStrictEqual(dk.projects.map((p) => p.id), ["p1", "p2"], "the project that shipped most yesterday comes first");
-assert.deepStrictEqual(deliveryKpi([], projects, NOW).projects, [], "a quiet week lists no project");
-assert.strictEqual(deliveryKpi([], projects, NOW).leadTimeMs, null);
-assert.ok(isBuilding({ status: "backlog", lastFire: { status: "started", at: at(17, 9) }, buildSession: { status: "running" } }));
-assert.ok(!isBuilding({ status: "backlog", lastFire: { status: "started", at: at(16, 9) }, buildSession: { status: "done", finishedAt: at(16, 10) } }), "a reported build is no longer in build");
-
-// ── Flow & blockers ───────────────────────────────────────────────────────
-{
-  const flow = [
-    { id: "f1", title: "Needs a logo", projectId: "p1", status: "backlog", blocked: { reason: "waiting-on-input", note: "Needs a logo file", setAt: at(15, 9, 30) } },
-    // A plain wait for another ticket releases itself: not stuck. Marked stuckOn, it is.
-    { id: "f2", title: "After the grid", projectId: "p1", status: "backlog", blocked: { reason: "waiting-on-dependency" } },
-    { id: "f3", title: "Loop", projectId: "p2", status: "backlog", blocked: { reason: "waiting-on-dependency", stuckOn: { itemId: "x" }, setAt: at(17, 8, 30) } },
-    // Sent back with Failed testing, not rebuilding: stuck since the failure.
-    { id: "f4", title: "Bad colours", projectId: "p2", status: "backlog", statusEnteredAt: at(16, 9, 30), lastFailureReason: { text: "Wrong blue", at: at(16, 9, 30) } },
-    // Failed, but rebuilding now / a patch waiting to land / failed long ago and moved since: not stuck.
-    { id: "f5", title: "Rebuilding", projectId: "p2", status: "backlog", statusEnteredAt: at(16, 9), lastFailureReason: { at: at(16, 9) }, lastFire: { status: "started", at: at(16, 10) } },
-    { id: "f6", title: "Patched", projectId: "p2", status: "backlog", statusEnteredAt: at(16, 9), lastFailureReason: { at: at(16, 9) }, patchReady: true },
-    { id: "f7", title: "Old failure", projectId: "p2", status: "backlog", statusEnteredAt: at(16, 9), lastFailureReason: { at: at(10, 9) } },
-    // Production order: the failure is written with the move, statusEnteredAt is stamped by a trigger
-    // afterwards (seconds later, ~40 s after a review kick-back's revert). Still stuck since the failure.
-    { id: "f12", title: "Sent back", projectId: "p1", status: "backlog", statusEnteredAt: new Date(at(16, 11) + 2500), lastFailureReason: { text: "Wrong copy", at: at(16, 11) } },
-    { id: "f13", title: "Kicked back", projectId: "p1", status: "backlog", statusEnteredAt: new Date(at(16, 11, 30) + 41000), lastFailureReason: { at: at(16, 11, 30) } },
-    // Failed, then moved to Backlog again well after (a later spell): not this failure.
-    { id: "f14", title: "Moved later", projectId: "p1", status: "backlog", statusEnteredAt: at(16, 12), lastFailureReason: { at: at(16, 11) } },
-    // Ready for Testing over 24 hours waits on a person; under 24 hours, approved, or live does not.
-    { id: "f8", title: "Waiting test", projectId: "p1", status: "ready-for-testing", statusEnteredAt: at(14, 9, 30) },
-    { id: "f9", title: "Fresh test", projectId: "p1", status: "ready-for-testing", statusEnteredAt: at(16, 12) },
-    { id: "f10", title: "Approved", projectId: "p1", status: "ready-to-publish", statusEnteredAt: at(10, 9) },
-    { id: "f11", title: "Shipped", projectId: "p1", status: "published-live", blocked: { reason: "waiting-on-input" } },
-  ];
-  const fk = flowKpi(flow, projects, NOW);
-  assert.deepStrictEqual(fk.stuck.map((s) => s.id), ["f8", "f1", "f4", "f12", "f13", "f3"], "stuck tickets, longest wait first");
-  assert.deepStrictEqual([fk.value, fk.blocked, fk.failed, fk.testing], [6, 2, 3, 1]);
-  assert.strictEqual(fk.stuck.find((s) => s.id === "f12").waitedMs, NOW - at(16, 11), "waits since the failure, not the stamp");
-  const f1 = fk.stuck.find((s) => s.id === "f1");
-  assert.deepStrictEqual([f1.project, f1.reason, f1.waitedMs], ["Backlog Tracker & FAQs", "Needs a logo file", 2 * 24 * 3600000]);
-  assert.strictEqual(fk.stuck.find((s) => s.id === "f4").reason, "Failed testing: Wrong blue");
-  assert.strictEqual(fk.stuck.find((s) => s.id === "f3").reason, "Stuck behind another ticket");
-  assert.strictEqual(tileStatus("flow", fk).level, "alert", "red at three or more stuck");
-  assert.strictEqual(tileStatus("flow", flowKpi(flow.slice(0, 1), projects, NOW)).level, "warn");
-  assert.strictEqual(tileStatus("flow", flowKpi([], projects, NOW)).level, "ok");
-  assert.deepStrictEqual([fk.retestedCount, fk.retested], [0, []], "nothing sent back: nothing retested");
-}
-// Retested tickets (0I93kb0fqXL4Qr4qyzwv): beside the stuck count, every
-// ticket not archived that went back through retesting, and how many times.
-{
-  const sb = (day, line, extra = {}) => ({ at: new Date(at(day)).toISOString(), by: "person", who: "tester@example.com", line, counted: true, ...extra });
-  const loops = [
-    { id: "r1", title: "Twice", projectId: "p1", status: "ready-for-testing", testRound: 3, sendBackCount: 2, countedSendBacks: 2, sendBacks: [sb(10, "a"), sb(12, "b")] },
-    { id: "r2", title: "Once", projectId: "p2", status: "published-live", testRound: 2, sendBackCount: 1, countedSendBacks: 1, sendBacks: [sb(11, "c")] },
-    { id: "r3", title: "Flaky only", projectId: "p1", status: "ready-for-testing", testRound: 1, sendBackCount: 1, countedSendBacks: 0, sendBacks: [sb(11, "d", { by: "tests", counted: false })] },
-    { id: "r4", title: "Archived", projectId: "p1", status: "archived", testRound: 2, sendBackCount: 1, countedSendBacks: 1, sendBacks: [sb(9, "e")] },
-    { id: "r5", title: "Never sent back", projectId: "p1", status: "ready-for-testing", testRound: 1, sendBackCount: 0, countedSendBacks: 0, sendBacks: [] },
-  ];
-  const rk = flowKpi(loops, projects, NOW);
-  assert.strictEqual(rk.retestedCount, 2, "counted send-backs only; archived left out");
-  assert.deepStrictEqual(rk.retested.map((r) => [r.id, r.times, r.round]), [["r1", 2, 3], ["r2", 1, 2]], "most retested first, times = counted send-backs");
-  assert.strictEqual(rk.retested[0].project, "Backlog Tracker & FAQs");
-  assert.strictEqual(rk.value, 0, "a retested ticket is not stuck by itself");
-  assert.strictEqual(tileStatus("flow", rk).level, "ok", "retested tickets leave the tile's colour alone");
-}
-
-// ── Staff Kanban ──────────────────────────────────────────────────────────
-// The console's releases say status "live"; Staff Kanban reads `released`.
-// The tile once took the live "September 2026" release (no open task) and was blank.
-const releases = [{ id: "r1", name: "September 2026", version: "4.2", status: "live" }, { id: "r2", name: "DSP Integration", version: "5.0", status: "draft" }, { id: "r3", name: "1.7", version: "5.1" }];
-assert.strictEqual(dashboardRelease({}, releases).id, "r2", "a live release (status \"live\") is never the current one");
-assert.strictEqual(dashboardRelease({ currentRelease: "r3" }, releases).id, "r3", "the release picked in Kanban settings");
-assert.strictEqual(dashboardRelease({}, [{ id: "x", released: true }]), null);
-assert.strictEqual(dashboardRelease({}, [{ id: "x", status: "live" }]), null);
-{
-  // Order and version disagree: the tile follows Staff Kanban's own rule (version first).
-  const mixed = [{ id: "a", name: "2.0.0", version: "2.0.0", order: 1 }, { id: "b", name: "1.9.0", version: "1.9.0", order: 2 }];
-  assert.strictEqual(dashboardRelease({}, mixed).id, "b", "the earliest open release by version, not by order");
-  assert.strictEqual(dashboardRelease({}, mixed).id, currentReleaseId({}, mixed), "the same release Staff Kanban treats as current");
-  assert.deepStrictEqual(dashboardRelease({ currentRelease: "gone" }, mixed), { id: "gone", name: "gone" }, "a picked release not in the list still shows its id");
-}
-const tasks = [
-  { key: "PH-1", release: "r2", project: "p1", status: "backlog", assignee: "ana@ph.example", estimate: 16, logged: 4, due: "2026-11-16" },
-  { key: "PH-2", release: "r2", project: "p1", status: "in-progress", assignee: "ana@ph.example", estimate: 8, due: "2026-11-17" },
-  { key: "PH-3", release: "r2", project: "p2", status: "ready-for-dev", assignee: "ben@ph.example", title: "Write the help text" },
-  { key: "PH-4", release: "r2", status: "ready-for-testing", assignee: "", estimate: 4 },
-  { key: "PH-8", release: "r2", status: "ready-for-testing", assignee: "Me@PH.example", estimate: 2 },
-  { key: "PH-9", release: "r2", status: "approved", assignee: "ben@ph.example", estimate: 1, logged: 1 },
-  { key: "PH-6", release: "r2", type: "epic", status: "backlog", estimate: 100 },
-  { key: "PH-7", release: "r9", status: "backlog", estimate: 100, assignee: "ana@ph.example" },
-  { key: "PH-10", release: "r2", project: "p3", status: "backlog", estimate: 50, assignee: "ana@ph.example" },
-];
-const releaseTasks = [...tasks.filter((x) => x.release === "r2"),
-  { key: "PH-5", release: "r2", status: "done", resolution: "completed", estimate: 40 },
-  { key: "PH-11", release: "r2", status: "done", resolution: "withdrawn" }];
-const names = { "ana@ph.example": "Ana", "ben@ph.example": "Ben", "me@ph.example": "Me" };
-const kb = kanbanKpi({ release: dashboardRelease({}, releases), open: tasks, releaseTasks, projects, me: "me@ph.example", now: NOW }, (e) => names[String(e).toLowerCase()]);
-assert.strictEqual(kb.value, 6, "the release's open tasks; epics, other releases and archived projects left out");
-assert.deepStrictEqual(kb.columns.map((c) => [c.label, c.count]), [["To do", 2], ["In progress", 1], ["Testing", 3]], "Backlog + Ready for Dev, In Progress, Testing + Approved");
-assert.strictEqual(kb.scopeLabel, "DSP Integration");
-assert.ok(!kb.allWork);
-assert.deepStrictEqual(kb.progress, { done: 1, total: 8, pct: 13 }, "done of every task in the release (PH-5 of 8); withdrawn tasks and epics left out");
-assert.deepStrictEqual(kb.flags, { overdue: 1, unassigned: 1, unestimated: 1, waitingOnMe: 1 }, "PH-1 overdue (due yesterday), PH-4 unassigned, PH-3 unestimated, PH-8 waiting on the viewer in Testing");
-assert.strictEqual(kb.hours, 12 + 8 + 0 + 4 + 2 + 0, "remaining = estimate − logged");
-assert.strictEqual(kb.effort, "26h (3.3d)");
-assert.deepStrictEqual(kb.people.map((p) => [p.name, p.hours, p.tasks]), [["Ana", 20, 2], ["Unassigned", 4, 1], ["Me", 2, 1], ["Ben", 0, 2]]);
-assert.deepStrictEqual(kb.people.find((p) => p.name === "Ben").unestimated, [{ key: "PH-3", title: "Write the help text" }]);
-assert.deepStrictEqual(tileStatus("kanban", kb), { level: "warn", reason: "1 overdue, 1 unassigned, 1 unestimated, 1 waiting on you in Testing" });
-{
-  // No release selected, or none of its tasks open: all open work, never blank.
-  const none = kanbanKpi({ release: null, open: tasks, projects, now: NOW });
-  assert.deepStrictEqual([none.value, none.scopeLabel, none.allWork, none.progress], [7, "All open work", true, null], "every open task across active projects");
-  const empty = kanbanKpi({ release: { id: "r3", name: "1.7" }, open: tasks, releaseTasks: [], projects, now: NOW });
-  assert.deepStrictEqual([empty.value, empty.scopeLabel], [7, "All open work"], "a release with nothing open falls back to all open work");
-  assert.strictEqual(tileStatus("kanban", kanbanKpi({ release: null, open: [{ key: "x", status: "backlog", assignee: "a", estimate: 1 }], now: NOW })).level, "ok");
-}
 
 // ── Leads ─────────────────────────────────────────────────────────────────
 const leads = [
@@ -377,7 +230,6 @@ assert.strictEqual(tileStatus("resolved", rs).level, "ok");
   assert.strictEqual(days[0].day, "2026-11-10", "the series starts 7 local days back");
   assert.strictEqual(days[6].day, "2026-11-16", "and ends yesterday, never today");
   assert.deepStrictEqual(dailyCounts([at(10, 1), at(16, 23, 59), at(16, 0, 1), at(17, 8), at(9, 12)], 7, NOW), [1, 0, 0, 0, 0, 0, 2], "counts per local day; today and older days are left out");
-  assert.deepStrictEqual(deliveryKpi(items, projects, NOW).series, [0, 0, 0, 0, 0, 1, 3], "deployed per day, the last point is the headline");
   assert.strictEqual(sparklinePoints([1]), "", "one point draws nothing");
   const pts = sparklinePoints([0, 5, 10], 96, 28, 2).split(" ").map((p) => p.split(",").map(Number));
   assert.deepStrictEqual(pts, [[2, 26], [48, 14], [94, 2]], "the lowest value at the bottom, the highest at the top, inside the padding");
@@ -386,75 +238,25 @@ assert.strictEqual(tileStatus("resolved", rs).level, "ok");
   assert.strictEqual(trendShort(trend(1, 4)), "−3");
   assert.strictEqual(trendShort(trend(2, 2)), "0");
   // rowEnd: the last tile on a tile's row, from the count, never measured.
-  assert.deepStrictEqual([0, 1, 2, 3, 4].map((i) => rowEnd(i, 3, 5)), [2, 2, 2, 4, 4], "three across: Agent, Kanban, Leads / Funnel, Support");
-  assert.deepStrictEqual([0, 3, 4].map((i) => rowEnd(i, 4, 5)), [3, 3, 4], "four across, Support alone on row 2");
+  assert.deepStrictEqual([0, 1, 2, 3, 4].map((i) => rowEnd(i, 3, 5)), [2, 2, 2, 4, 4], "three across: both External tiles and the first Support tile, then two");
+  assert.deepStrictEqual([0, 3, 4].map((i) => rowEnd(i, 4, 5)), [3, 3, 4], "four across, the last Support tile alone on row 2");
   assert.deepStrictEqual([0, 1, 2, 4].map((i) => rowEnd(i, 2, 5)), [1, 1, 3, 4], "two across on an iPad in portrait");
   assert.deepStrictEqual([0, 4].map((i) => rowEnd(i, 1, 5)), [0, 4], "one across on a phone");
   assert.strictEqual(rowEnd(1, 0, 5), 1, "an unreadable column count is one across");
   assert.strictEqual(rowEnd(0, 3, 0), -1, "no tiles, no row");
-  // Three across with eight tiles (Internal 3, External 2, Support 3): full rows of three, two on the last.
+  // Eight tiles: full rows of three, two on the last.
   assert.deepStrictEqual([0, 3, 5, 6, 7].map((i) => rowEnd(i, 3, 8)), [2, 5, 5, 7, 7]);
   assert.deepStrictEqual([0, 4, 7].map((i) => rowEnd(i, 4, 8)), [3, 7, 7], "four across: two full rows");
-  assert.strictEqual(tileStatus("delivery", deliveryKpi([], projects, NOW)).level, "ok", "a quiet day is not a fault");
   assert.strictEqual(tileStatus("funnel", { hasData: false }).level, "warn");
   const fs = funnelKpi([{ date: "2026-11-10", visits: 5 }, { date: "2026-11-15", visits: 7 }, { date: "2026-11-16", visits: 9, users: 8 }], [], NOW).series;
   assert.deepStrictEqual(fs, [5, 0, 0, 0, 0, 7, 8], "funnel visitors per day for the sparkline");
 }
 
-// ── Delivery: change against the previous period (7KcZdqFjytcmD9S85Fnq) ──
-{
-  const w1 = periodWindows(1, NOW), w7 = periodWindows(7, NOW);
-  assert.deepStrictEqual([w1.cur.from, w1.cur.to, w1.prev.from], [new Date(2026, 10, 16).getTime(), new Date(2026, 10, 17).getTime(), new Date(2026, 10, 15).getTime()], "yesterday against the day before");
-  assert.deepStrictEqual([w7.cur.from, w7.prev.from, w7.prev.to], [new Date(2026, 10, 10).getTime(), new Date(2026, 10, 3).getTime(), new Date(2026, 10, 10).getTime()], "the last 7 days against the 7 before");
-  assert.strictEqual(deliveryRange("nonsense").key, "yesterday", "Yesterday is the default range");
-  assert.deepStrictEqual(countChange(3, 2), { dir: "up", pct: 50, short: "+50%", text: "+50% vs the day before: 3 against 2" });
-  assert.strictEqual(countChange(1, 4, "the 7 days before").short, "−75%");
-  assert.strictEqual(countChange(1, 4).dir, "down");
-  assert.deepStrictEqual([countChange(2, 0).dir, countChange(2, 0).short], ["up", "New"], "from none: New, never ∞%");
-  assert.deepStrictEqual([countChange(0, 0).dir, countChange(0, 0).short], ["flat", "0%"]);
-  assert.deepStrictEqual([passChange(60, 48).dir, passChange(60, 48).short], ["up", "+12 pp"], "pass rate changes in percentage points");
-  assert.strictEqual(passChange(0, 50).short, "−50 pp", "a 0% rate is a rate");
-  assert.deepStrictEqual([passChange(null, 50).dir, passChange(null, 50).short], ["none", "—"], "no deployments: nothing to compare");
-  assert.strictEqual(passChange(50, null).dir, "none");
-
-  const py = deliveryPeriod(items, projects, "yesterday", NOW);
-  assert.deepStrictEqual([py.count, py.prevCount, py.countChange.short], [3, 1, "+200%"], "a, b and i yesterday; c the day before");
-  assert.deepStrictEqual([py.firstPassPct, py.prevFirstPassPct, py.passChange.short], [33, 100, "−67 pp"], "first-time pass over each period's own tickets");
-  assert.strictEqual(py.leadTimeMs, 3 * 24 * 3600000, "lead time over yesterday's tickets: 2, 4 and 3 days");
-  assert.deepStrictEqual(py.projects.map((p) => [p.id, p.count, p.prevCount, p.countChange.short, p.firstPassPct, p.passChange.short]),
-    [["p1", 2, 0, "New", 50, "—"], ["p2", 1, 1, "0%", 0, "−100 pp"]], "per project, most deployed first");
-  assert.strictEqual(deliveryKpi(items, projects, NOW).period.range, "yesterday", "deliveryKpi carries the period, Yesterday by default");
-
-  const pw = deliveryKpi(items, projects, NOW, "week").period;
-  assert.deepStrictEqual([pw.metric, pw.count, pw.prevCount, pw.countChange.short], ["Deployed in the last 7 days", 4, 1, "+300%"], "a, b, c and i against j; today's d in neither");
-  assert.deepStrictEqual([pw.firstPassPct, pw.prevFirstPassPct, pw.passChange.short, pw.passChange.dir], [50, 100, "−50 pp", "down"]);
-  assert.deepStrictEqual(pw.projects.map((p) => [p.id, p.count, p.prevCount, p.countChange.short]), [["p1", 2, 1, "+100%"], ["p2", 2, 0, "New"]]);
-  const quiet = deliveryPeriod([], projects, "week", NOW);
-  assert.deepStrictEqual([quiet.count, quiet.countChange.dir, quiet.passChange.short, quiet.projects.length], [0, "flat", "—", 0], "a quiet fortnight");
-}
-
 // ── Drill-downs: every count opens its own list (uAp6fukjDyNxKusotmcQ) ─────
 // Each list holds exactly the count the tile or its panel shows.
 {
-  const data = { items, projects, leads, support: tickets };
+  const data = { leads, support: tickets };
   const n = (list, params) => drillRows(list, params, data, NOW).rows.length;
-  const d = deliveryKpi(items, projects, NOW);
-  assert.strictEqual(n("delivery-yesterday"), d.value, "Deployed yesterday lists the tile's tickets");
-  assert.strictEqual(n("delivery-week"), d.shipped, "the panel's 7-day total");
-  for (const p of d.projects) {
-    assert.strictEqual(n("delivery-yesterday", { project: p.id }), p.yesterday, `${p.name}: yesterday`);
-    assert.strictEqual(n("delivery-week", { project: p.id }), p.week, `${p.name}: last 7 days`);
-  }
-  assert.ok(drillRows("delivery-week", {}, data, NOW).rows.every((r) => r.kind === "ticket" && r.id), "a delivery row is a ticket that opens");
-  for (const range of ["yesterday", "week"]) {
-    const per = deliveryKpi(items, projects, NOW, range).period;
-    const list = range === "week" ? "delivery-week" : "delivery-yesterday";
-    assert.strictEqual(n(list), per.count, `the Delivery figure for ${range}`);
-    for (const p of per.projects) assert.strictEqual(n(list, { project: p.id }), p.count, `${p.name}: ${range}`);
-  }
-  const f = flowKpi(items, projects, NOW);
-  assert.strictEqual(n("flow-stuck"), f.value, "Tickets stuck");
-  for (const kind of ["blocked", "failed", "testing"]) assert.strictEqual(n("flow-stuck", { kind }), f[kind], `stuck: ${kind}`);
   const l = leadsKpi(leads, NOW);
   assert.strictEqual(n("leads-new"), l.value, "New leads, 7 days");
   assert.strictEqual(n("leads-yesterday"), l.yesterday);
@@ -484,26 +286,13 @@ assert.strictEqual(tileStatus("resolved", rs).level, "ok");
   }
   assert.ok(drillRows("resolved-yesterday", {}, data, NOW).rows.every((x) => x.kind === "support"), "a Support row opens its ticket");
   // Addresses.
-  assert.strictEqual(drillHash("flow-stuck", { kind: "blocked", empty: "" }), "#dashboard?list=flow-stuck&kind=blocked");
+  assert.strictEqual(drillHash("leads-stage", { stage: "demo", empty: "" }), "#dashboard?list=leads-stage&stage=demo");
   assert.deepStrictEqual(parseDrill(drillHash("leads-new", { by: "source", group: "Partner & co" })), { list: "leads-new", params: { by: "source", group: "Partner & co" } }, "a group name survives the address");
   assert.strictEqual(parseDrill("#dashboard"), null, "the tiles themselves");
   assert.strictEqual(parseDrill("#dashboard?list=nope"), null, "an unknown list is the tiles");
+  // The lists of the tiles that are gone (bu63UpYxBWBmsU6ccXup): an old address opens the Dashboard.
+  for (const gone of ["delivery-yesterday", "delivery-week", "flow-stuck"]) assert.strictEqual(parseDrill(`#dashboard?list=${gone}&project=p1`), null, gone);
   assert.strictEqual(drillRows("nope", {}, data, NOW), null);
   assert.ok(Object.keys(DRILL_LISTS).every((k) => drillRows(k, {}, {}, NOW)), "every list draws from empty data");
-  assert.strictEqual(kanbanDrillHash({ show: "waiting", release: "r1" }), "#staff-kanban?show=waiting&release=r1");
-  assert.strictEqual(kanbanDrillHash({ show: "open", column: "todo", assignee: "none" }), "#staff-kanban?show=open&column=todo&assignee=none");
-  // Staff Kanban: the board's Dashboard filter (kanban-core matchesShow) shows the tile's own count.
-  assert.deepStrictEqual(SHOW_COLUMNS, KANBAN_COLUMNS, "the board and the tile mean the same columns");
-  const release = kb.allWork || !kb.release ? "" : kb.release.id;
-  const board = (o) => filterTasks(tasks, { release, me: "me@ph.example", today: localIsoDay(NOW), archived: new Set(["p3"]), ...o }).length;
-  assert.strictEqual(board({ show: "open" }), kb.value, "Open tasks");
-  for (const c of kb.columns) assert.strictEqual(board({ show: "open", column: c.key }), c.count, `column ${c.label}`);
-  assert.strictEqual(board({ show: "overdue" }), kb.flags.overdue, "overdue");
-  assert.strictEqual(board({ show: "unassigned" }), kb.flags.unassigned, "unassigned");
-  assert.strictEqual(board({ show: "unestimated" }), kb.flags.unestimated, "unestimated");
-  assert.strictEqual(board({ show: "waiting" }), kb.flags.waitingOnMe, "waiting on you");
-  assert.ok(kb.flags.waitingOnMe > 0 && kb.flags.overdue > 0, "the fixture exercises the flags");
-  for (const p of kb.people) assert.strictEqual(board({ show: "open", assignees: new Set([p.id || "none"]) }), p.tasks, `${p.name}'s open tasks`);
-  assert.strictEqual(board({}), filterTasks(tasks, { release }).length, "with no show, the board is unchanged");
 }
 console.log("dashboard.test.mjs: ok");

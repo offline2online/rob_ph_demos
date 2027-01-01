@@ -325,7 +325,9 @@ only (not done, not an epic, not an archived project's task), by the same rules
 the tile counts with (`matchesShow` in `kanban-core.js`): overdue is due before
 today, waiting is in Ready for Testing and assigned to the viewer. A chip in
 the filter bar ("Dashboard: Overdue") says which one is on, and its × (or
-**Clear filters**) removes it; the address keeps it until then.
+**Clear filters**) removes it; the address keeps it until then. The Dashboard's Staff Kanban
+tile, which these counts were on, was removed on 1 Jan 2027 (bu63UpYxBWBmsU6ccXup); the
+addresses still work.
 
 **KB-FLT-2 Keep position.** Changing any filter keeps the page's scroll
 position (and the phone's current column). A scroll the person makes straight
@@ -421,7 +423,8 @@ summary the console's Dashboard shows for Staff Kanban, in place of the
 estimates one, in the staff summary card's style (KB-LANE-2) but for all staff.
 The rules and the HTML are `backlogAge` and `backlogAgeHTML` in
 `backlog-tracker/public/js/kanban/kanban-backlog-age.js`; the Dashboard's own
-files belong to Backlog Tracker & FAQs, which calls them there.
+files belong to Backlog Tracker & FAQs. Not shown there: the Staff Kanban tile was removed
+before it was connected (bu63UpYxBWBmsU6ccXup), and the company brief has a backlog card.
 - **Scope**: every ticket in the Backlog column, whatever its release. Epics
   and an archived project's tickets are left out; an unassigned ticket counts
   under "Unassigned".
@@ -437,18 +440,19 @@ files belong to Backlog Tracker & FAQs, which calls them there.
 - **Empty**: "Nothing in Backlog.", with no table and no list.
 Tested by `backlog-tracker/test/kanban-backlog-age.test.mjs`.
 
-**KB-DASH-2 Team performance on the Dashboard (1 Jan 2027, 4KYJIIGfndDzP6f1c15D).** Selecting the Staff Kanban
-tile on the console's Dashboard shows this month's team performance (KB-PERF-1) at the top of its summary, above
-the summary that was there.
+**KB-DASH-2 Team performance on the Dashboard (1 Jan 2027, 4KYJIIGfndDzP6f1c15D).** Pressing the Shipped
+card of the company brief on the console's Dashboard opens a panel with this month's team performance (KB-PERF-1)
+first, above what shipped by project (moved there from the removed Staff Kanban tile, bu63UpYxBWBmsU6ccXup). A viewer
+without Staff Kanban does not get it, and nothing is read for them.
 - **Cards**, one per project (with its lead, or "No lead set") and one per person: rank, tickets passed, passed first
   time with a bar of its share of passed (a dash when none passed), Failed, Scope extended and the five reactions.
 - **Same numbers**: `perfSummary` and `byPerf` in `kanban-core.js`, so the counts, who is listed (everyone, at 0 too) and
   their order are the Team performance page's. The month is Australia/Sydney.
 - **Open Team performance** opens the page on that month. What the figures mean is in the info tooltip only.
 - **Read once** when the Dashboard opens or is refreshed, with no listener, as its other sources are. A failed read says so
-  and leaves the rest of the summary alone.
+  and leaves the rest of the panel alone.
 - **How**: `backlog-tracker/public/js/kanban/kanban-dash-perf.js`, handed to the Dashboard by `app.js` as
-  `panelExtras.kanban`. The Dashboard's own files belong to Backlog Tracker & FAQs, which gives the summary that slot.
+  `panelExtras.shipped`. The Dashboard's own files belong to Backlog Tracker & FAQs, which gives the panel that slot.
 Tested by `backlog-tracker/test/kanban-dash-perf.test.mjs` and KB-DASH-2 in `backlog-tracker/test/ui/staff-kanban.test.mjs`.
 
 ## 6. Tasks

@@ -1,17 +1,17 @@
-// Dashboard (#dashboard): the page the console opens on. Eight KPI tiles in
-// three sections (cMyA3FMlUUrSjGtPkLZC): Internal (Delivery, Flow & blockers,
-// Staff Kanban), External (Leads, Conversion funnel) and Support (Needs a
-// person, AI drafts to approve, Resolved & automation). Each is a headline
-// figure in the viewer's local time, with a sparkline where it has a daily
-// history, a trend arrow and a status colour. The rules live in
-// dashboard-core.js; this file reads the data and draws the tiles.
+// Dashboard (#dashboard): the page the console opens on. The company brief's
+// cards (company-brief.js), then five KPI tiles in two sections: External
+// (Leads, Conversion funnel) and Support (Needs a person, AI drafts to approve,
+// Resolved & automation). The brief covers the console's own work, so there is
+// no Internal section (bu63UpYxBWBmsU6ccXup). Each tile is a headline figure in
+// the viewer's local time, with a sparkline where it has a daily history, a
+// trend arrow and a status colour. The rules live in dashboard-core.js; this
+// file reads the data and draws the tiles.
 //
 // Every count is a drill-down (uAp6fukjDyNxKusotmcQ): a count on a tile or in
-// its panel opens the list behind it (dashboard-core.js drillRows /
-// kanbanDrillHash) instead of toggling the panel; the click is taken before the
-// tile's own. Staff Kanban and the Needs a person queue open filtered; the other
-// counts open the Dashboard's list view (#dashboard?list=…), whose rows open
-// each ticket. Clicking anywhere else on a tile still only pins its panel.
+// its panel opens the list behind it (dashboard-core.js drillRows)
+// instead of toggling the panel; the click is taken before the tile's own.
+// Needs a person opens its queue; the other counts open the Dashboard's list
+// view (#dashboard?list=…), whose Support rows open each ticket. Clicking anywhere else on a tile still only pins its panel.
 //
 // Dashboard v2 (GUI9xPe3CJY3LyMws88m): a tile never navigates. Clicking or
 // tapping it pins its summary panel open, inline and full width directly
@@ -22,37 +22,26 @@
 // is always full while tiles remain; each section's heading sits above its
 // first tile. Needs attention sits below the tiles.
 //
-// Delivery and Flow & blockers use the tickets app.js already holds. The
-// other sources (Staff Kanban, leads, funnelDaily, the Support Inbox) are read
-// once when the page opens (and again on Refresh, or when the page is reopened
+// The sources (leads, funnelDaily, the Support Inbox) are read once when the page opens (and again on Refresh, or when the page is reopened
 // after five minutes): no listeners, so a page nobody is looking at costs
 // nothing. A tile the viewer's role cannot open is not shown; a section with
 // no tile left is not shown either.
 
 import { mountCompanyBrief } from "./company-brief.js";
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, where } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js";
-import { deliveryKpi, DELIVERY_RANGES, deliveryRange, flowKpi, kanbanKpi, leadsKpi, funnelKpi, needsPersonKpi, draftsKpi, resolvedKpi, dashboardRelease, localDayRange, lastDays, sparklinePoints, trendShort, tileStatus, rowEnd, SERIES_DAYS, fmtCount, fmtEffort, fmtWait, fmtSpan, fmtDayLabel, drillHash, parseDrill, drillRows, kanbanDrillHash } from "./dashboard-core.js";
+import { leadsKpi, funnelKpi, needsPersonKpi, draftsKpi, resolvedKpi, localDayRange, lastDays, sparklinePoints, trendShort, tileStatus, rowEnd, SERIES_DAYS, fmtCount, fmtWait, fmtDayLabel, drillHash, parseDrill, drillRows } from "./dashboard-core.js";
 import { ingestStatusView, ingestFailureText, fmtUpdated } from "./funnel-core.js";
 import { normaliseTicket, confidenceBand, pct as confPct, INBOXES, inboxOf, supportHash } from "./support-core.js";
 
 const STALE_MS = 5 * 60 * 1000;
 const SUPPORT_LIMIT = 300;
 const SUPPORT_TIP_ROWS = 10;
-// The list the Flow & blockers panel's retested tickets open (app.js, Testing loops page).
-export const RETESTED_LIST = "#testing-loops?view=retested";
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-// key: tile id; src: the source it reads ("items" are the tickets app.js
-// already holds); section: permission section (permissions.js); target: where
+// key: tile id; src: the source it reads; section: permission section (permissions.js); target: where
 // the panel's "Open section" goes (the tile itself never navigates); info: the
 // tile's info tooltip, which is all the explanation a tile carries.
 export const TILES = [
-  { key: "delivery", group: "internal", src: "items", section: "agent-board", title: "Delivery", icon: "rocket_launch", target: "#board",
-    info: "Tickets deployed in the range chosen in its summary panel, Yesterday (your local day) or the last 7 days, against the previous period of the same length; the line shows the last 7 days. First-time pass is the share of those tickets that passed testing without being sent back, its change in percentage points; lead time is the average from Backlog to Live." },
-  { key: "flow", group: "internal", src: "items", section: "agent-board", title: "Flow & blockers", icon: "pending_actions", target: "#board",
-    info: "Tickets stuck now: blocked, sent back with Failed testing and not rebuilding yet, or waiting in Ready for Testing for more than 24 hours. Amber when one is stuck, red at three or more. Retested counts the tickets not archived that were sent back from testing at least once; the panel shows how many times each and opens their list." },
-  { key: "kanban", group: "internal", src: "kanban", section: "staff-kanban", title: "Staff Kanban", icon: "view_kanban", target: "#staff-kanban",
-    info: "Open tasks in the current release (the one picked in Kanban settings, else the earliest release not yet live), by column, with the release's progress. With no release, or none of its tasks open, it counts all open work. Amber when a task is overdue, unassigned, unestimated or waiting on you in Testing." },
   { key: "leads", group: "external", src: "leads", section: "promote-leads", title: "Leads", icon: "group", target: "#promote/leads",
     info: "New leads in the last 7 days, test and archived leads left out, against the 7 days before, with yesterday's count. The pipeline shows companies at each stage now and the share that got there from the stage before. Amber when a lead has had no activity for 7 days or has not been contacted." },
   { key: "funnel", group: "external", src: "funnel", section: "conversion-funnel", title: "Conversion funnel", icon: "filter_alt", target: "#promote/conversion-funnel",
@@ -65,16 +54,15 @@ export const TILES = [
     info: "Tickets resolved yesterday (your local day) in every inbox (Support Inbox, Hello and Aidan), against the day before, and the share the AI resolved with no person involved. The panel lists FAQ gaps: questions from the last 30 days the Help Centre couldn't answer. The filter in the summary narrows the tile to one inbox; the choice is kept until the page is reloaded." },
 ];
 export const GROUPS = [
-  { key: "internal", label: "Internal" },
   { key: "external", label: "External" },
   { key: "support", label: "Support" },
 ];
 
-// ctx: { root, db, items(), projects(), releases(), canView(section), go(hash), me?(), now?(), attention?, openItem?(id), hash?(), panelExtras? }
-// openItem(id): opens an Agent board ticket (a list row); hash(): the address now.
-// me(): the viewer's email, so Staff Kanban can flag Testing tasks waiting on them.
-// panelExtras: { <tile key>: { html(), refresh() } }, what a section adds at the top of its
-// tile's summary: html() is drawn with the panel, refresh() reads its data whenever the tiles'
+// ctx: { root, db, canView(section), go(hash), apiHeaders(), isAdmin(), now?(), attention?, openItem?(id), hash?(), panelExtras? }
+// openItem(id): opens an Agent board ticket (a row on a brief card); hash(): the address now.
+// panelExtras: { <brief card key>: { section, html(), refresh() } }, what a section adds to the
+// panel a company brief card opens (Shipped: team performance). It is there only for a viewer who
+// may open `section`. html() is drawn with the panel, refresh() reads its data whenever the tiles'
 // sources are read, and it asks for a redraw itself (the returned render()) when that is in.
 // html() runs on every redraw, so it only draws what refresh() has read.
 // attention: the Needs attention strip (app.js draws and wires it). It is kept
@@ -85,9 +73,8 @@ export function mountDashboard(ctx) {
   const attention = ctx.attention || null;
   const now = () => (ctx.now ? ctx.now() : Date.now());
   // Per source: { status: "idle" | "loading" | "ok" | "error", data, error }
-  const src = { kanban: { status: "idle" }, leads: { status: "idle" }, funnel: { status: "idle" }, support: { status: "idle" } };
+  const src = { leads: { status: "idle" }, funnel: { status: "idle" }, support: { status: "idle" } };
   let loadedAt = 0;
-  let members = null;
   // Per tile key: the parts render() last wrote ({ inner, busy, tip }). Compared
   // with the new ones, not with the DOM's serialisation, which can differ.
   let lastParts = new Map();
@@ -95,9 +82,6 @@ export function mountDashboard(ctx) {
   // redraws, so a board update never closes it.
   let pinned = null;
   let lastPanel = { key: null, body: null };
-  // The Delivery range (Yesterday or Last 7 days), remembered per viewer.
-  let deliveryRangeKey = "yesterday";
-  try { deliveryRangeKey = deliveryRange(localStorage.getItem("bt-dash-delivery-range")).key; } catch { /* storage blocked */ }
   // The inbox filter of each Support tile that has one (ZCNIxvtORgZN0csAlO44):
   // "" is every inbox. Kept while the page is open (closing the panel keeps
   // it), never saved, so a reload starts on All inboxes again.
@@ -114,7 +98,7 @@ export function mountDashboard(ctx) {
     <section class="dash-list" id="dash-list" aria-labelledby="dash-list-title" hidden></section>`;
   if (attention) root.querySelector("#dash-groups").after(attention);
   // The daily company brief, above the tiles, loaded by itself (company-brief.js).
-  const brief = mountCompanyBrief({ root: root.querySelector("#company-brief"), apiHeaders: ctx.apiHeaders, isAdmin: ctx.isAdmin });
+  const brief = mountCompanyBrief({ root: root.querySelector("#company-brief"), apiHeaders: ctx.apiHeaders, isAdmin: ctx.isAdmin, extra: extraHtml });
   // One summary panel, moved to sit under the pinned tile's row (placePanel).
   const panel = document.createElement("div");
   panel.className = "dash-panel";
@@ -131,7 +115,6 @@ export function mountDashboard(ctx) {
     if (!root.contains(e.target)) return;
     // A count: open its list. Taken before the tile's own click, so a count
     // inside a tile never toggles or closes the panel.
-    // (The panel's "Open list" buttons, .dash-tip-open[data-go], go the same way.)
     const goEl = e.target.closest("[data-go]");
     if (goEl && root.contains(goEl)) {
       if (goEl.tagName === "A" && (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1)) return; // a new tab
@@ -142,9 +125,7 @@ export function mountDashboard(ctx) {
     const info = e.target.closest(".dash-info");
     if (info) { toggleInfo(info.closest(".dash-tile-wrap")); return; }
     closeInfos();
-    if (e.target.closest(".dash-panel-close")) { unpin(true); return; }
-    const rangeBtn = e.target.closest("[data-delivery-range]");
-    if (rangeBtn) { setDeliveryRange(rangeBtn.dataset.deliveryRange); return; }
+    if (e.target.closest("#dash-panel .dash-panel-close")) { unpin(true); return; }
     const pick = e.target.closest("[data-dash-inbox]");
     if (pick && pinned in inboxFilter) {
       const key = pick.dataset.dashInbox;
@@ -169,18 +150,6 @@ export function mountDashboard(ctx) {
   const queuePlace = () => { if (placeQueued) return; placeQueued = true; requestAnimationFrame(() => { placeQueued = false; placePanel(); }); };
   window.addEventListener("resize", queuePlace);
 
-  // Switch the Delivery range: the tile and its panel follow, and the focus
-  // stays on the chosen option, which the redraw replaces.
-  function setDeliveryRange(key) {
-    const next = deliveryRange(key).key;
-    if (next === deliveryRangeKey) return;
-    deliveryRangeKey = next;
-    try { localStorage.setItem("bt-dash-delivery-range", next); } catch { /* storage blocked */ }
-    render();
-    const btn = panel.querySelector(`[data-delivery-range="${next}"]`);
-    if (btn) btn.focus();
-  }
-
   // Open section: a filtered Support tile opens that inbox's tab (Hello and
   // Aidan have no queues); All inboxes and Support Inbox open the queue.
   const targetOf = (t) => {
@@ -188,20 +157,6 @@ export function mountDashboard(ctx) {
     return key && key !== "support" ? supportHash({ inbox: key }) : t.target;
   };
   const allowed = (t) => { try { return !!ctx.canView(t.section); } catch { return false; } };
-
-  async function nameMap() {
-    if (members) return members;
-    try {
-      const snap = await getDocs(collection(ctx.db, "memberDirectory"));
-      members = new Map(snap.docs.map((d) => {
-        const m = d.data() || {};
-        const email = String(m.email || d.id).toLowerCase();
-        const name = String(m.displayName || "").trim() || [m.firstName, m.lastName].filter(Boolean).join(" ").trim() || email.split("@")[0];
-        return [email, name];
-      }));
-    } catch { members = new Map(); }
-    return members;
-  }
 
   async function load(key, fn) {
     src[key] = { status: "loading", data: src[key].data };
@@ -211,21 +166,6 @@ export function mountDashboard(ctx) {
     render();
   }
   const readers = {
-    async kanban() {
-      const settings = await getDoc(doc(ctx.db, "kanbanSettings", "main")).then((s) => (s.exists() ? s.data() : null)).catch(() => null);
-      const release = dashboardRelease(settings, ctx.releases());
-      const read = (q) => getDocs(q).then((snap) => snap.docs.map((d) => ({ key: d.id, ...d.data() })));
-      // Every open task (Staff Kanban's own "open" query), and the release's
-      // tasks, done ones included, for its progress. The light cards can lag
-      // the tickets until the server's backfill runs: then read the tickets.
-      const both = (name) => Promise.all([
-        read(query(collection(ctx.db, name), where("open", "==", true))),
-        release ? read(query(collection(ctx.db, name), where("release", "==", release.id))) : Promise.resolve([]),
-      ]);
-      let [open, releaseTasks] = await both("kanbanCards");
-      if (!open.length && !releaseTasks.length) [open, releaseTasks] = await both("kanbanTasks");
-      return { release, open, releaseTasks, names: await nameMap() };
-    },
     async leads() {
       const snap = await getDocs(collection(ctx.db, "leads"));
       return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -255,10 +195,9 @@ export function mountDashboard(ctx) {
     const visible = new Set(TILES.filter(allowed).map((t) => t.src));
     const jobs = [];
     if (visible.has("leads") || visible.has("funnel")) jobs.push(load("leads", readers.leads));
-    if (visible.has("kanban")) jobs.push(load("kanban", readers.kanban));
     if (visible.has("support")) jobs.push(load("support", readers.support));
     if (visible.has("funnel")) jobs.push(Promise.all(jobs.slice(0, 1)).then(() => load("funnel", readers.funnel)));
-    for (const t of TILES) { const more = allowed(t) && extraOf(t); if (more) jobs.push(refreshExtra(more)); }
+    for (const key of Object.keys(ctx.panelExtras || {})) { const more = extraOf(key); if (more) jobs.push(refreshExtra(more)); }
     render();
     return Promise.all(jobs);
   }
@@ -282,14 +221,6 @@ export function mountDashboard(ctx) {
     const days = lastDays(SERIES_DAYS, now()).map((r) => fmtDayLabel(r.from));
     return `Last ${series.length} days: ${series.map((v, i) => `${days[i] || ""} ${fmtCount(v)}`).join(", ")}`;
   };
-  // A change against the previous period (countChange / passChange in
-  // dashboard-core.js): an arrow and "+50%", "New" or "+12 pp", green when it
-  // went up, red when down; the full sentence for screen readers and on hover.
-  const changeHtml = (ch) => {
-    const name = ch.dir === "up" ? "arrow_upward" : ch.dir === "down" ? "arrow_downward" : "remove";
-    const cls = ch.dir === "none" ? "flat" : ch.dir;
-    return `<span class="dash-trend dash-trend-${cls} dash-change" data-dir="${ch.dir}" title="${esc(ch.text)}">${ch.dir === "none" ? "" : icon(name)}<span aria-hidden="true">${esc(ch.short)}</span><span class="visually-hidden">${esc(ch.text)}</span></span>`;
-  };
   const tipList = (rows, empty) => (rows.length ? `<ul class="dash-tip-list">${rows.join("")}</ul>` : `<p class="dash-tip-empty">${esc(empty)}</p>`);
   const pending = (s) => s.status === "idle" || (s.status === "loading" && !s.data);
 
@@ -300,69 +231,6 @@ export function mountDashboard(ctx) {
   const goLink = (hash, html, label) => `<a class="dash-go" href="${esc(hash)}" data-go="${esc(hash)}"${label ? ` title="${esc(label)}"` : ""}>${html}</a>`;
   function tileBody(t) {
     const n = now();
-    const count = (x, one, many = `${one}s`) => `${fmtCount(x)} ${x === 1 ? one : many}`;
-    const pct = (p) => (p == null ? "—" : `${p}%`);
-    if (t.key === "delivery") {
-      const k = deliveryKpi(ctx.items(), ctx.projects(), n, deliveryRangeKey);
-      const per = k.period;
-      // Each count opens its tickets (uAp6fukjDyNxKusotmcQ), for the range shown.
-      const dlist = per.range === "week" ? "delivery-week" : "delivery-yesterday";
-      const when = per.range === "week" ? "in the last 7 days" : "yesterday";
-      const switcher = `<div class="seg dash-range" role="group" aria-label="Delivery range">${DELIVERY_RANGES.map((r) => {
-        const on = r.key === per.range;
-        return `<button type="button" data-delivery-range="${r.key}" aria-pressed="${on}"${on ? ' class="active"' : ""}>${esc(r.label)}</button>`;
-      }).join("")}</div>`;
-      const rows = per.projects.map((p) => `<li data-project="${esc(p.id)}"><strong>${esc(p.name)}</strong><span class="dash-tip-grid dash-delivery-grid">`
-        + `<span>Tickets</span><b>${goLink(drillHash(dlist, { project: p.id }), fmtCount(p.count), `${p.name}: deployed ${when}`)}</b>${changeHtml(p.countChange)}`
-        + `<span>First-time pass</span><b>${pct(p.firstPassPct)}</b>${changeHtml(p.passChange)}`
-        + `<span>Lead time</span><b>${esc(fmtSpan(p.leadTimeMs))}</b><span></span></span></li>`);
-      return {
-        metric: per.metric, value: fmtCount(per.count), go: drillHash(dlist), change: per.countChange, series: k.series, status: tileStatus("delivery", k),
-        extra: `<span class="dash-sub">First-time pass <b>${pct(per.firstPassPct)}</b> ${changeHtml(per.passChange)}</span><span class="dash-sub">Lead time <b>${esc(fmtSpan(per.leadTimeMs))}</b></span>`,
-        tip: `<div class="dash-tip-wide">${switcher}</div><p class="dash-tip-title">By project · ${goLink(drillHash(dlist), count(per.count, "ticket"))} deployed ${when}, against ${esc(per.than)}</p>${tipList(rows, `Nothing deployed ${when} or in ${per.than}.`)}`,
-      };
-    }
-    if (t.key === "flow") {
-      const k = flowKpi(ctx.items(), ctx.projects(), n);
-      const parts = [[k.blocked, "blocked", "blocked"], [k.failed, "failed testing", "failed"], [k.testing, "waiting to test", "testing"]].filter(([x]) => x).map(([x, l, kind]) => `<span class="dash-sub">${goSpan(drillHash("flow-stuck", { kind }), `${x} ${l}`)}</span>`).join("");
-      const rows = k.stuck.map((s) => `<li><span class="dash-tip-row"><strong>${itemLink(s.id, s.title)}</strong><b>${esc(s.waitedMs == null ? "—" : fmtWait(s.waitedMs))}</b></span>`
-        + `<span class="dash-tip-meta">${esc(s.project)} · ${esc(s.reason)}</span></li>`);
-      // Retested tickets (0I93kb0fqXL4Qr4qyzwv): beside the stuck count, and
-      // listed in the panel with how many times each went back; "Open list"
-      // opens the same tickets as the Testing loops page's Retested view.
-      const retestRows = k.retested.map((r) => `<li><span class="dash-tip-row"><strong>${itemLink(r.id, r.title)}</strong><b>Retested ${r.times === 1 ? "once" : `${fmtCount(r.times)} times`}</b></span>`
-        + `<span class="dash-tip-meta">${esc(r.project)} · Round ${fmtCount(r.round)}</span></li>`);
-      const retestSub = `<span class="dash-sub">${goSpan(RETESTED_LIST, `${icon("replay")}<b>${fmtCount(k.retestedCount)}</b> retested`, "Tickets that went back through retesting")}</span>`;
-      return {
-        metric: "Tickets stuck", value: fmtCount(k.value), go: drillHash("flow-stuck"), status: tileStatus("flow", k), extra: (parts || `<span class="dash-sub">Nothing stuck</span>`) + retestSub,
-        tip: `<p class="dash-tip-title">${goLink(drillHash("flow-stuck"), `Stuck now (${k.value})`)}, longest wait first</p>${tipList(rows, "Nothing is blocked, failed or waiting over a day to be tested.")}`
-          + `<div class="dash-tip-head"><p class="dash-tip-title">${goLink(RETESTED_LIST, `Went back through retesting (${fmtCount(k.retestedCount)})`)}, most retested first</p>`
-          + `<button type="button" class="dash-tip-open" data-go="${RETESTED_LIST}">Open list${icon("arrow_forward")}</button></div>`
-          + tipList(retestRows, "No ticket has been sent back from testing."),
-      };
-    }
-    if (t.key === "kanban") {
-      const s = src.kanban;
-      if (pending(s)) return loadingBody("Open tasks");
-      if (s.status === "error") return errorBody("Open tasks", s.error);
-      const nameOf = (e) => (s.data.names && s.data.names.get(String(e).toLowerCase())) || String(e).split("@")[0];
-      const k = kanbanKpi({ release: s.data.release, open: s.data.open, releaseTasks: s.data.releaseTasks, projects: ctx.projects(), me: ctx.me ? ctx.me() : "", now: n }, nameOf);
-      const f = k.flags;
-      // The board filtered to the tile's own scope: its release, else all open work.
-      const kb = (o) => kanbanDrillHash({ ...o, release: k.allWork || !k.release ? "" : k.release.id });
-      const flags = [[f.overdue, "overdue", "overdue"], [f.unassigned, "unassigned", "unassigned"], [f.unestimated, "unestimated", "unestimated"], [f.waitingOnMe, "waiting on you", "waiting"]]
-        .filter(([x]) => x).map(([x, l, show]) => `<span class="dash-flag">${goSpan(kb({ show }), `${icon("warning")}${x} ${l}`)}</span>`).join("");
-      const rows = k.people.map((p) => `<li><span class="dash-tip-row"><strong>${esc(p.name)}</strong><b>${esc(fmtEffort(p.hours))}</b></span>`
-        + `<span class="dash-tip-meta">${goLink(kb({ show: "open", assignee: p.id || "none" }), count(p.tasks, "task"), `${p.name}: open tasks`)} open${p.overdue ? ` · ${goLink(kb({ show: "overdue", assignee: p.id || "none" }), `${p.overdue} overdue`, `${p.name}: overdue tasks`)}` : ""}</span>`
-        + (p.unestimated.length ? `<span class="dash-tip-warn">No estimate: ${p.unestimated.map((u) => (u.key ? goLink(`#staff-kanban/ticket/${encodeURIComponent(u.key)}`, esc(`${u.key}${u.title ? ` ${u.title}` : ""}`)) : esc(u.title))).join(", ")}</span>` : "")
-        + `</li>`);
-      return {
-        metric: "Open tasks", value: fmtCount(k.value), go: kb({ show: "open" }), status: tileStatus("kanban", k),
-        mini: `<span class="dash-cols">${k.columns.map((c) => goSpan(kb({ show: "open", column: c.key }), `<b>${fmtCount(c.count)}</b><span>${esc(c.label)}</span>`, `${c.label}: open tasks`).replace('class="dash-go"', 'class="dash-go dash-col"')).join("")}</span>`,
-        extra: `<span class="dash-sub">${esc(k.scopeLabel)}${k.progress ? ` · <b>${k.progress.pct}%</b> done` : ""}</span>${flags}`,
-        tip: `<p class="dash-tip-title">Workload by person · ${esc(k.scopeLabel)}${k.progress ? ` · ${k.progress.done} of ${k.progress.total} done (${k.progress.pct}%)` : ""} · ${esc(k.effort)} left</p>${tipList(rows, "No open tasks.")}`,
-      };
-    }
     if (t.key === "leads") {
       const s = src.leads;
       if (pending(s)) return loadingBody("New leads, 7 days");
@@ -478,8 +346,7 @@ export function mountDashboard(ctx) {
       return `<button type="button" class="dash-inbox-choice${on ? " active dash-inbox-on" : ""}" data-dash-inbox="${c.key}" aria-pressed="${on}">${esc(c.label)} <span class="dash-inbox-count">${fmtCount(c.n)}</span></button>`;
     }).join("")}</div>`;
   }
-  // A row's own ticket: an Agent board ticket opens its modal; a Support ticket its page.
-  const itemLink = (id, text) => `<button type="button" class="link-btn dash-item" data-open-item="${esc(id)}">${esc(text)}</button>`;
+  // A Support row opens its ticket's page.
   const supportLink = (id, text) => goLink(supportHash({ view: "ticket", ticketId: id }), esc(text));
   const waitRow = (w) => `<li><span class="dash-tip-row"><strong>${supportLink(w.id, w.customer)}</strong><b>${esc(fmtWait(w.waitedMs))}</b></span>${w.subject ? `<span class="dash-tip-meta">${esc(w.subject)}</span>` : ""}</li>`;
   // Lead → Closed Won: companies at each stage now, the conversion from the stage before under it.
@@ -495,10 +362,11 @@ export function mountDashboard(ctx) {
   function loadingBody(metric) { return { metric, value: "…", extra: "", tip: `<p class="dash-tip-empty">Loading…</p>`, loading: true }; }
   function errorBody(metric, message) { return { metric, value: "—", extra: `<span class="dash-flag">${icon("error")}Couldn't load</span>`, status: { level: "alert", reason: "Couldn't load" }, tip: `<p class="dash-tip-empty">Couldn't load: ${esc(message)}</p>` }; }
 
-  // What another section adds at the top of a tile's summary (ctx.panelExtras).
-  // One that fails is left out (a section shows its own error), so it never holds back the tiles.
-  const extraOf = (t) => (ctx.panelExtras && ctx.panelExtras[t.key]) || null;
-  const extraHtml = (t) => { const more = extraOf(t); try { return (more && more.html()) || ""; } catch { return ""; } };
+  // What another section adds to the panel a brief card opens (ctx.panelExtras), for a viewer who
+  // may open that section. One that fails is left out (a section shows its own error), so it never
+  // holds back the page. Declared as functions: the brief is mounted above.
+  function extraOf(key) { const more = ctx.panelExtras && ctx.panelExtras[key]; return more && allowed(more) ? more : null; }
+  function extraHtml(key) { const more = extraOf(key); try { return (more && more.html()) || ""; } catch { return ""; } }
   async function refreshExtra(more) { try { await more.refresh(); } catch { /* left out */ } }
 
   // A tile's parts: the button's contents, whether it is still loading, and
@@ -508,14 +376,14 @@ export function mountDashboard(ctx) {
     const st = b.status || null;
     const dot = st ? `<span class="dash-status" data-level="${st.level}" title="${esc(st.reason)}"></span><span class="visually-hidden">${esc(st.reason)}.</span>` : "";
     const value = b.go ? goSpan(b.go, b.value, `${t.title}: open the list`) : b.value;
-    const main = `<span class="dash-metric">${esc(b.metric)}</span><span class="dash-figure"><span class="dash-value">${value}</span>${b.trend ? trendHtml(b.trend) : b.change ? changeHtml(b.change) : ""}</span>`;
+    const main = `<span class="dash-metric">${esc(b.metric)}</span><span class="dash-figure"><span class="dash-value">${value}</span>${b.trend ? trendHtml(b.trend) : ""}</span>`;
     const spark = b.series ? sparkHtml(b.series) : "";
     const inner = `<span class="dash-tile-head"><span class="dash-tile-icon">${icon(t.icon)}</span><span class="dash-tile-title">${esc(t.title)}</span>${dot}</span>`
       + main
       + (b.mini ? `<span class="dash-mini">${b.mini}</span>` : "")
       + (spark ? `<span class="dash-spark-wrap">${spark}<span class="visually-hidden">${esc(seriesText(b.series))}</span></span>` : "")
       + (b.extra ? `<span class="dash-extra">${b.extra}</span>` : "");
-    return { inner, busy: !!b.loading, tip: extraHtml(t) + b.tip };
+    return { inner, busy: !!b.loading, tip: b.tip };
   }
   // heading: the section's heading when this is its first tile. Every tile has
   // the label slot (empty after the first) so the tiles of a row line up.
@@ -608,7 +476,7 @@ export function mountDashboard(ctx) {
     }
   }
 
-  // render() runs on every backlogItems snapshot (app.js renderNow), so it
+  // render() runs on every board redraw (app.js renderNow), so it
   // updates the tiles already on the page in place: replacing them would drop
   // the keyboard focus on a tile and close its panel every time the
   // automation writes a card. The page is rebuilt only when the set of
@@ -627,6 +495,7 @@ export function mountDashboard(ctx) {
     root.querySelector("#dash-list").hidden = !drill;
     if (drill) { renderList(drill); return; }
     lastList = "";
+    brief.render();
     const groups = GROUPS.map((g) => ({ g, tiles: TILES.filter((t) => t.group === g.key && allowed(t)) })).filter((x) => x.tiles.length);
     const host = root.querySelector("#dash-groups");
     if (pinned && !groups.some((x) => x.tiles.some((t) => t.key === pinned))) { pinned = null; panel.hidden = true; }
@@ -643,7 +512,9 @@ export function mountDashboard(ctx) {
     const written = new Map();
     const html = groups.map(({ g, tiles }) => `<section class="dash-group" data-group="${g.key}" aria-labelledby="dash-group-${g.key}">`
       + `<div class="dash-tiles">${tiles.map((t, i) => { const parts = tileParts(t); written.set(t.key, parts); return tileHtml(t, parts, i === 0 ? g : null); }).join("")}</div></section>`).join("");
-    host.innerHTML = html || `<p class="promote-empty">Your role doesn't include any of the sections this dashboard summarises.</p>`;
+    // No tile, but the brief has cards for them (agent-board, staff-kanban): nothing to say.
+    const briefed = ["agent-board", "staff-kanban"].some((section) => allowed({ section }));
+    host.innerHTML = html || (briefed ? "" : `<p class="promote-empty">Your role doesn't include any of the sections this dashboard summarises.</p>`);
     host.appendChild(panel);
     host.dataset.layout = layout;
     lastParts = written;
@@ -654,24 +525,23 @@ export function mountDashboard(ctx) {
   // ── A count's list (#dashboard?list=<key>&…) ────────────────────────────
   // The rows are dashboard-core.js drillRows(): the same rules the tile counts
   // with, read from the same sources, so the list has the count's number.
-  // Agent board tickets open their modal; Support tickets their page.
+  // Support tickets open their page.
   let lastList = "";
-  const LIST_TILE = (list) => (list.startsWith("delivery") ? "delivery" : list === "flow-stuck" ? "flow" : list.startsWith("leads") ? "leads"
-    : list.startsWith("funnel") ? "funnel" : list.startsWith("drafts") ? "drafts" : "resolved");
+  const LIST_TILE = (list) => (list.startsWith("leads") ? "leads" : list.startsWith("funnel") ? "funnel" : list.startsWith("drafts") ? "drafts" : "resolved");
   function renderList(drill) {
     const el = root.querySelector("#dash-list");
     const tile = TILES.find((t) => t.key === LIST_TILE(drill.list));
     const back = `<a class="dash-go dash-list-back" href="#dashboard" data-go="#dashboard">${icon("arrow_back")}Dashboard</a>`;
     let html;
-    const s = tile.src === "items" ? { status: "ok" } : src[tile.src === "funnel" ? "leads" : tile.src];
+    const s = src[tile.src === "funnel" ? "leads" : tile.src];
     if (!allowed(tile)) html = `${back}<p class="promote-empty">Your role doesn't include this list.</p>`;
     else if (pending(s) || (s.status === "loading" && !s.data)) html = `${back}<p class="dash-tip-empty">Loading…</p>`;
     else if (s.status === "error") html = `${back}<p class="dash-tip-empty">Couldn't load: ${esc(s.error)}</p>`;
     else {
-      const out = drillRows(drill.list, drill.params, { items: ctx.items(), projects: ctx.projects(), leads: src.leads.data || [], support: src.support.data || [] }, now());
+      const out = drillRows(drill.list, drill.params, { leads: src.leads.data || [], support: src.support.data || [] }, now());
       const noun = (n, kind) => (kind === "lead" ? (n === 1 ? "lead" : "leads") : (n === 1 ? "ticket" : "tickets"));
       const kind = drill.list.startsWith("leads") || drill.list.startsWith("funnel") ? "lead" : "ticket";
-      const row = (r) => `<li><span class="dash-tip-row"><strong>${r.kind === "ticket" ? itemLink(r.id, r.title) : r.kind === "support" ? supportLink(r.id, r.title) : esc(r.title)}</strong></span>`
+      const row = (r) => `<li><span class="dash-tip-row"><strong>${r.kind === "support" ? supportLink(r.id, r.title) : esc(r.title)}</strong></span>`
         + (r.meta ? `<span class="dash-tip-meta">${esc(r.meta)}</span>` : "") + `</li>`;
       html = `${back}<div class="dash-list-head"><span class="dash-tile-icon">${icon(tile.icon)}</span><h3 class="dash-list-title" id="dash-list-title">${esc(out.title)}</h3></div>`
         + `<p class="dash-list-count"><b>${fmtCount(out.rows.length)}</b> ${noun(out.rows.length, kind)}</p>`

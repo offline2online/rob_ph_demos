@@ -4590,17 +4590,10 @@ changed".
 
 ## Dashboard — the landing page (17 Nov 2026)
 
-The console opens on **Dashboard** (`#dashboard`): eight KPI tiles in three
-sections, all in the viewer's local time (19 Nov 2026, cMyA3FMlUUrSjGtPkLZC).
-Internal: **Delivery** (tickets deployed and first-time test pass rate for
-Yesterday or the last 7 days, picked in its panel, each with its change on the
-previous period of the same length — % for tickets, percentage points for the
-pass rate — in total and per project, plus average lead time Backlog to Live), **Flow &
-blockers** (tickets stuck now: blocked, failed testing and not rebuilding, or
-over 24 h in Ready for Testing) and **Staff Kanban** (open tasks of the
-current release by column, its % done, and overdue / unassigned / unestimated
-/ waiting-on-you flags; with no release open it counts all open work, so it is
-never blank). External: **Leads** (new leads in the last 7 days, yesterday's
+The console opens on **Dashboard** (`#dashboard`): the **company brief**'s four
+cards, then five KPI tiles in two sections, in the viewer's local time (19 Nov 2026,
+cMyA3FMlUUrSjGtPkLZC; the Internal tiles were removed on 1 Jan 2027, bu63UpYxBWBmsU6ccXup).
+External: **Leads** (new leads in the last 7 days, yesterday's
 count, the pipeline Lead to Closed Won with stage conversion, stale and
 not-contacted flags; test leads left out) and **Conversion funnel** (visitors
 over the last 7 days, visitor-to-lead %, a mini funnel to opportunities with
@@ -4610,8 +4603,8 @@ Hub questions only: not Aidan requests that came back to support@, nor mail
 not about PH), **AI drafts to approve** and
 **Resolved & automation** (resolved yesterday, % by the AI alone; the panel
 lists FAQ gaps). Those two cover every inbox, and each panel opens with an
-inbox filter (All inboxes, Support Inbox, Hello, Aidan; kept until a reload). Dashboard v2 (19 Nov 2026): the tiles of all
-three sections flow through one grid, each section's heading above its first
+inbox filter (All inboxes, Support Inbox, Hello, Aidan; kept until a reload). Dashboard v2 (19 Nov 2026): the tiles of both
+sections flow through one grid, each section's heading above its first
 tile, four across on a wide desktop, three on a laptop,
 two on an iPad in portrait and one on a phone; each tile is a headline figure,
 a 7-day sparkline where it has a daily history, a trend arrow and a green / amber /
@@ -4619,7 +4612,7 @@ red status dot, with its explanation in an info tooltip. A tile never
 navigates: a click or tap pins its summary panel open, full width under its
 row, until it is closed or another tile is chosen; the panel's "Open section"
 goes to the section. Every count on a tile or in its panel opens its own
-list (24 Nov 2026): Staff Kanban filtered (`#staff-kanban?show=…`), the
+list (24 Nov 2026): the
 Needs a person queue, or the Dashboard's list view (`#dashboard?list=…`), each with
 the count's own items. Below the tiles sits **Needs attention**, which is on the
 Dashboard only (not the Agent Board or any other page). The Agent Board's own address is now `#board`. Rules in
@@ -4634,10 +4627,12 @@ At the top of the Dashboard: one short summary of the whole company, written at 
 Sydney time every day and kept. `functions/company-brief.js` reads the board, stores rows in
 `companyBriefs/{day}` and composes them per reader, with no model; `functions/index.js` →
 `writeCompanyBrief` runs it, and `systemStatus/companyBrief` holds its last failure.
-`public/js/company-brief.js` draws it as one card per section from the `cards` of
+`public/js/company-brief.js` draws four cards (Shipped, Working on now, Staff backlog over 7 days, Release) from the `cards` of
 `GET /mcp/company-brief` (an admin's `POST` retries a failed day); `compose()` makes them
-beside `sections` and only for the Dashboard. A lead on a card opens
-`#promote/leads?lead=<id>` (`leadFromHash` in `promote-section.js`). Agents get the same
+beside `sections` and only for the Dashboard. Pressing Shipped opens a panel: this month's team
+performance (`kanban/kanban-dash-perf.js`, handed over in `app.js` as `panelExtras.shipped`, for
+viewers of Staff Kanban), then what shipped by project. `#promote/leads?lead=<id>` opens one lead
+(`leadFromHash` in `promote-section.js`). Agents get the same
 counts in words with `get_company_brief` or the `company_brief` insight. `functions/company-brief-doc.js` is its Support › Documentation page. Rules:
 `REQUIREMENTS.md` → "Company brief". Tests: `node test/company-brief.test.js` and the
 Dashboard's company brief scenario in `test/ui/console-click.test.mjs`.

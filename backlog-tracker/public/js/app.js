@@ -13721,30 +13721,27 @@ PROMOTE_PAGES.forEach((p) => {
 
 // ── Dashboard (#dashboard, dashboard-page.js) ─────────────────────────────
 // The page the console opens on (a load with no hash goes here, see the end of
-// this file): five KPI tiles for yesterday, each opening its section. Mounted
-// the first time it opens. Its Agent board tile reads the tickets this file
-// already holds, so it is redrawn with the board (renderNow) and when the
-// viewer's permissions arrive (recomputeAccess); the other tiles read their
+// this file): the company brief and the KPI tiles. Mounted the first time it
+// opens. It is redrawn with the board (renderNow), so a renamed project shows,
+// and when the viewer's permissions arrive (recomputeAccess); it reads its
 // collections once per open (dashboard-page.js).
 function ensureDashboardUi() {
   if (dashboardUi) return Promise.resolve(dashboardUi);
   if (!dashboardUiLoading) {
     dashboardUiLoading = Promise.all([import(`./dashboard-page.js${pageRetrySuffix("dashboard")}`), import(`./kanban/kanban-dash-perf.js${pageRetrySuffix("dashboard")}`)]).then(([{ mountDashboard }, { createDashPerf }]) => {
       dashboardUi = mountDashboard({
-        // This month's team performance, in the Staff Kanban tile's summary (KB-DASH-2).
-        panelExtras: { kanban: createDashPerf({
+        // This month's team performance (KB-DASH-2), in the panel the brief's Shipped card opens.
+        panelExtras: { shipped: { section: "staff-kanban", ...createDashPerf({
           db, fs: { collection, doc, getDoc, getDocs, query, where }, projects: () => projects, avatar: avatarHTML,
           me: () => { const u = auth.currentUser, row = u && getAvatarMember(u.email); return u ? { email: u.email, name: (row && [row.firstName, row.lastName].filter(Boolean).join(" ")) || u.displayName || "" } : {}; },
           changed: () => renderDashboardIfOpen(),
-        }) },
+        }) } },
         root: document.getElementById("dashboard-page"), db,
         attention: document.getElementById("needs-attention"),
-        items: () => items, projects: () => projects, releases: () => releases,
         canView: (key) => sectionAllowed(key),
-        me: () => normEmail(auth.currentUser && auth.currentUser.email),
         apiHeaders: consoleApiHeaders, isAdmin: () => currentConsoleRole() === "admin",
         go: (hash) => { setRouteHash(hash); applyRouteFromHash(); },
-        // A list row opens its Agent board ticket over the Dashboard.
+        // A ticket named on a brief card opens over the Dashboard.
         openItem: (id) => openEditItemModal(id),
       });
       return dashboardUi;
