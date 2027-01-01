@@ -6086,14 +6086,86 @@ const scenarios = [
       assert.match(await c.page.getAttribute('#funnel-cards [data-card="aiAgents"] .funnel-info', "title"), /Not set up yet/);
     },
   },
+  ...[false, true].map((owner) => ({
+    // VzZ2ZMXR3sqXVW71f6Ic: the fourth category. Nothing checked yet reads so and is no error; its competitors are queue
+    // specialists only, each with its own colour; a question naming one waits for the account owner, who alone confirms it.
+    name: `Conversion Funnel: Search & AI visibility - Virtual queue & appointments, ${owner ? "the owner confirms a waiting question" : "before and after its first check, and an editor's question that names a competitor waits"}`,
+    seed: () => {
+      const V = "virtual-queue-appointments";
+      const ai = (surface, n, otherVendors, more = {}) => [`2027-01-04_${surface}_${V}-0${n}${more.route ? "_api" : ""}`, { runDate: "2027-01-04", surface, questionId: `${V}-0${n}`, industry: V, siteRank: null, named: false, cited: false, otherVendors, citedSources: [], ...more }];
+      const s = seed({
+        visibilityQuestions: {
+          "retail-media-01": { industry: "retail-media", text: "Retail media network software for retailers", active: true, order: 1 },
+          ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`${V}-0${n}`, { industry: V, text: `Queue question ${n}`, active: true, order: n, source: "https://www.example.com/queues" }])),
+          [`${V}-11`]: { industry: V, text: "Qminder alternatives for retail", active: false, order: 11, confirm: "competitor" },
+          [`${V}-14`]: { industry: V, text: "QR code virtual queue for stores", active: false, order: 14, confirm: "no-source" },
+        },
+        visibilityChecks: owner ? Object.fromEntries([1, 2, 3, 4, 5].flatMap((n) => [ai("google-ai-overview", n, ["Qminder", "Salesforce", "Broadsign", "Booxi"]), ai("chatgpt", n, ["Waitwhile"], { named: true, route: "api", model: "m" })])) : {},
+      });
+      s.user = { email: owner ? "boss@ph.example" : "kit@ph.example", role: "admin", ...(owner ? { claims: { owner: true } } : {}) };
+      return s;
+    },
+    async run(c) {
+      const V = "virtual-queue-appointments", tab = `#funnel-vis [data-vis-tab="${V}"]`, shot = async (n) => { if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/queue-${n}-${c.width}.png`, fullPage: true }); };
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.click(tab, "the Virtual queue & appointments card");
+      await until(async () => (await visRows(c)).startsWith(V), "its questions", 8000);
+      assert.match(await c.text(tab), /Virtual queue & appointments\s*5 questions/, "the waiting ones are not counted");
+      const chip = '#funnel-vis [data-vis-show="confirm"]';
+      assert.match(await c.text(chip), /To confirm\s*2/);
+      const heads = await c.page.$$eval("#funnel-vis-grid [col-id^='v-'][role=columnheader]", (els) => els.map((e) => e.getAttribute("col-id")));
+      const colours = async () => c.page.$$eval(`#funnel-vis [data-vis-h2h="${V}"] [data-vis-vendor-line] .vis-leg`, (els) => els.map((e) => e.style.getPropertyValue("--vc")));
+      if (owner) {
+        assert.deepStrictEqual(heads, ["v-qminder", "v-qmatic", "v-waitwhile", "v-booxi"], "queue specialists only, whatever else the answers name");
+        const seen = await colours();
+        assert.deepStrictEqual([seen.length, new Set(seen).size], [5, 5], "Personalisation Hub and four competitors, a colour each");
+        assert.deepStrictEqual(await c.page.$$eval(`#funnel-vis [data-vis-engine-trends="${V}"] [data-vis-engine-card]`, (els) => els.map((e) => `${e.querySelector("h5").textContent}:${e.querySelector('[data-vis-engine-figure="named"] b')?.textContent || "none"}`)), ["Google AI Overview:0%", "ChatGPT:100%", "Perplexity:none", "Copilot:none"], "each engine on its own");
+        await shot("checked");
+      } else {
+        assert.deepStrictEqual(heads, ["v-qminder", "v-qmatic", "v-waitwhile"]);
+        assert.match(await c.text(tab), /Not checked yet/);
+        assert.match(await c.text(`#funnel-vis [data-vis-h2h="${V}"]`), /Not checked yet/);
+        await shot("empty");
+      }
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      await c.click(chip, "To confirm");
+      await until(async () => (await visRows(c)) === `${V}-11,${V}-14`, "the two that wait", 5000);
+      await c.visible(`#funnel-vis [data-vis-question="${V}-11"] [data-vis-confirm="competitor"]`, "its To confirm pill");
+      await shot("confirm");
+      await c.click(`#funnel-vis [data-vis-menu="${V}-11"]`, "its menu");
+      const acts = await c.page.$$eval("#funnel-vis-pop [data-vis-act]", (els) => els.map((e) => e.dataset.visAct));
+      const write = (path, ok) => until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith(path) && w.data && ok(w.data)), "the write", 5000);
+      if (owner) {
+        assert.deepStrictEqual(acts, ["edit", "confirm", "decline"]);
+        await c.click('#funnel-vis-pop [data-vis-act="confirm"]', "Confirm question");
+        await write(`visibilityQuestions/${V}-11`, (d) => d.active === true && d.confirm === null);
+        await until(async () => (await visRows(c)) === `${V}-14`, "only the other still waits", 5000);
+        await c.click(`#funnel-vis [data-vis-menu="${V}-14"]`, "the other's menu");
+        await c.click('#funnel-vis-pop [data-vis-act="decline"]', "Keep inactive");
+        await write(`visibilityQuestions/${V}-14`, (d) => d.active === false && d.confirm === null);
+        return;
+      }
+      assert.deepStrictEqual(acts, ["edit"], "an admin who is not the account owner cannot confirm or reactivate it");
+      await c.page.keyboard.press("Escape");
+      const add = async (text) => {
+        await c.click("#funnel-vis-add", "Add question");
+        await c.page.fill("#funnel-vis-form-text", text);
+        await c.click("#funnel-vis-form-save", "Save");
+        return (await write("visibilityQuestions/", (d) => d.text === text)).data;
+      };
+      const held = await add("Waitwhile vs Qmatic"), free = await add("Queue display screens for stores");
+      assert.deepStrictEqual([held.active, held.confirm, free.active, free.confirm], [false, "competitor", true, undefined]);
+    },
+  })),
   {
-    // iPMrZNcvSd43glBLa1e1, CmyZ9LwO1iig8O16FmhS: Conversion Funnel › Search & AI visibility shows the three focus groups only,
+    // iPMrZNcvSd43glBLa1e1, CmyZ9LwO1iig8O16FmhS: Conversion Funnel › Search & AI visibility shows the focus groups only,
     // one card each, which is its tab (Retail media first and selected). Selecting one shows its detail and sets the question
     // grid's Sector filter (fNGyjYNDMveisTEYYA2Z). The selected tab is in the
     // URL and survives a reload; the page's Industry filter selects a focus group's tab and is otherwise ignored; an
     // editor adds a question (the focus groups only, the open tab by default) and deactivates one. On a phone the cards
     // stack and the page does not scroll sideways.
-    name: "Conversion Funnel: Search & AI visibility - three focus tabs, a tab per group with its own panel, tab in the URL, the question grid and side panel, add and deactivate a question",
+    name: "Conversion Funnel: Search & AI visibility - four focus tabs, a tab per group with its own panel, tab in the URL, the question grid and side panel, add and deactivate a question",
     seed: () => seed({
       funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 }, t2: { date: "2026-11-02", source: "ga4-industry-users", industry: "Grocery", users: 20 }, t3: { date: "2026-11-02", source: "ga4-industry-users", industry: "Retail media", users: 30 } },
       visibilityQuestions: {
@@ -6119,7 +6191,7 @@ const scenarios = [
       await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
       assert.ok(await c.page.evaluate(() => document.getElementById("funnel-stages").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under the funnel");
       const tabs = () => c.page.$$eval("#funnel-vis [role=tablist] [role=tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector(".vis-card-title").textContent.trim()}=${e.getAttribute("aria-selected")}`));
-      assert.deepStrictEqual(await tabs(), ["retail-media=Retail media=true", "omnichannel-personalisation=Omni-channel personalisation=false", "retail-digital-signage=Digital signage for retail=false"], "three tabs, Retail media selected");
+      assert.deepStrictEqual(await tabs(), ["retail-media=Retail media=true", "omnichannel-personalisation=Omni-channel personalisation=false", "retail-digital-signage=Digital signage for retail=false", "virtual-queue-appointments=Virtual queue & appointments=false"], "four tabs, Retail media selected");
       const panel = () => c.page.$$eval("#funnel-vis [role=tabpanel] [data-vis-ind]", (els) => els.map((e) => e.dataset.visInd).join());
       assert.strictEqual(await panel(), "retail-media", "only Retail media's panel");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tile]", (els) => els.map((e) => e.dataset.visTile)), ["retail-media"], "the scorecard is the open tab's only");
@@ -6181,7 +6253,7 @@ const scenarios = [
       await c.click("#funnel-vis-add", "Add question");
       await c.visible("#funnel-vis-form", "the question form");
       assert.strictEqual(await c.page.inputValue("#funnel-vis-form-industry"), "retail-digital-signage", "the open tab is the default");
-      assert.strictEqual(await c.page.$$eval("#funnel-vis-form-industry option", (os) => os.map((o) => `${o.value}=${o.textContent}`).join()), "retail-media=Retail media,omnichannel-personalisation=Omni-channel personalisation,retail-digital-signage=Digital signage for retail", "the three focus groups only");
+      assert.strictEqual(await c.page.$$eval("#funnel-vis-form-industry option", (os) => os.map((o) => `${o.value}=${o.textContent}`).join()), "retail-media=Retail media,omnichannel-personalisation=Omni-channel personalisation,retail-digital-signage=Digital signage for retail,virtual-queue-appointments=Virtual queue & appointments", "the focus groups only");
       await c.page.fill("#funnel-vis-form-text", "Digital signage for pharmacies");
       await c.click("#funnel-vis-form-save", "Save");
       const added = await until(async () => (await c.writes()).find((w) => String(w.path || "").startsWith("visibilityQuestions/") && w.data && w.data.text === "Digital signage for pharmacies"), "the new question's write", 5000);
@@ -6207,7 +6279,7 @@ const scenarios = [
       await c.page.click("#funnel-sheet-done");
       await until(async () => (await c.page.$eval("#funnel-industry", (el) => el.value)) === "Grocery", "the filter to apply", 5000);
       assert.strictEqual(await panel(), "retail-media", "a filter outside the focus leaves the tabs alone");
-      assert.strictEqual((await tabs()).length, 3);
+      assert.strictEqual((await tabs()).length, 4);
       assert.ok(!/grocery|supermarket/i.test(await said()), "and shows no Grocery");
       assert.strictEqual(await c.page.locator("#funnel-vis p:visible").count(), 0, "no explanatory copy");
     },
@@ -6569,7 +6641,7 @@ const scenarios = [
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
       await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
-      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector("[data-vis-card-count]").textContent}`)), ["retail-media=33 questions", "omnichannel-personalisation=19 questions", "retail-digital-signage=14 questions"]);
+      assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector("[data-vis-card-count]").textContent}`)), ["retail-media=33 questions", "omnichannel-personalisation=19 questions", "retail-digital-signage=14 questions", "virtual-queue-appointments=0 questions"]);
       // "Not checked" is Google's too: retail-media-02 has only ChatGPT's answer, so it still counts, in the status line, the chip and the grid.
       assert.match(await c.text("#funnel-vis [data-vis-unchecked]"), /^\s*65 questions never checked\s*$/);
       await until(async () => /\b32\s*$/.test(await c.text('#funnel-vis [data-vis-show="unchecked"]')), "the Not checked chip, for the 33 Retail media questions", 8000);
