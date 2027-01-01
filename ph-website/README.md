@@ -2424,3 +2424,19 @@ Rob, 29 Dec 2026: the Fusion Signage questions should only be on the Fusion Sign
 4. Logged out: `features-competitors.mjs check --public` and `features-industry-questions.mjs check --public` exit 0; /digital-signage/ shows its eleven FAQ questions and one FAQPage; its `/llms.txt` line ends with four questions; `hero-layout.mjs --baseline <before json> --strict digital-signage`.
 5. Trash the draft and regenerate `MANIFEST.json` from the deploy snapshot.
 6. PH Website Requirements (board document): the rule is already there (H3.7). **H2.4**: "after the four question tiles (`ph-ds-questions`, "What retailers ask about digital signage"), which follow its "Digital Signage Features" band. The four full answers (`ph-ds-answers`, `ph-ds-ai`, `ph-ds-compare`) sit straight before the FAQ" becomes "straight after its "Digital Signage Features" band. The three full answers (`ph-ds-answers`, `ph-ds-ai`) sit straight before the FAQ", and "five answer-first sections stay" becomes "four answer-first sections stay".
+
+## The footer's copyright year rolls over by itself (1 Jan 2027, ticket N315mVdxxs0yjavyQsb4, Elementor template 9485, not deployed yet)
+
+Rob, 1 Jan 2027: update the year shown in the footer to 2027.
+
+- **The edit.** The site-wide footer is the theme builder template **9485** ("Footer – Industries"); 2338 and 11 are older footers that are not in use. Its copyright line is one paragraph (`2e2b9bc7`). Its text was typed in ("© Personalisation Hub 2026") and is now Elementor Pro's **Current Date Time** tag, custom format `Y`, with "© Personalisation Hub " as the tag's Before text. No year is stored any more. It stays one paragraph, which PH Consent needs to put "Cookie settings" on the same line. Nothing else in the template changes.
+- **The tool.** `tools/footer-year.mjs` (`plan`, `preview`, `apply`, `check`, `restore`) makes the same edit on a draft and on the live template. A line someone has reworded is left alone and reported. Test: `tests/footer-year.test.mjs`.
+- **When the year turns.** The server prints the year in the site's timezone (Sydney) each time it renders a page. Visitors get the edge's stored copy, kept for up to a week (`s-maxage=604800`), so in January a page can show the old year until its copy expires or the page is saved. To have every page right on 1 January, run steps 2 and 3 below that day.
+- **Preview draft**: template **12029**, "Footer – Industries (preview N315mVdxxs0yjavyQsb4)". It has no display conditions, so it is shown nowhere.
+
+**For the deploy session** (personalisationhub.com WordPress MCP as `ph-mcp`):
+1. `node ph-website/tools/footer-year.mjs plan` (one change, no problem), then `apply --snapshots <dir>`. To roll back: `restore --snapshots <dir>`, then step 2.
+2. `node ph-website/tools/elementor-cache.mjs clear`, once for the train after its last page write.
+3. `node ph-website/tools/footer-year.mjs check --public` reads every address in the sitemaps as a visitor does and names each one that still shows another year. Re-save those with only their id, as "The clear does not empty the edge" above says, and run it again until it exits 0. Expect most of the site the first time, because the footer is on every page. Re-saving sets a page's modified date to that day.
+4. Signed out, on the home page, an industry page, a post and a help article: the line reads "© Personalisation Hub 2027 · Cookie settings", once.
+5. Trash the draft 12029.
