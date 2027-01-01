@@ -205,7 +205,7 @@ function competitorsIn(text) {
 // ── A competitor's question sits on its own comparison page (ticket q7L6Cy5Gm5tngSw6Ri1B, 29 Dec 2026) ──
 // Rob: a question that names a competitor belongs on that competitor's own page, never on a feature or
 // industry page. The competitors with a comparison page: {name, page, aliases}. A new comparison page is
-// a line here. Criteo has a page but is not here: it may be a partner (visibility-core.js, ALSO_NAMED).
+// a line here. planned: the page is not built yet; the rules are the same, and the website's own test does not look for it. Criteo has a page but is not here: it may be a partner (visibility-core.js, ALSO_NAMED).
 // integration: published pages name it as a system Personalisation Hub connects to, so an answer may name
 // it anywhere; a question that names it still belongs on its page.
 const rival = (key, page) => ({ name: VENDORS[key].name, page, aliases: VENDORS[key].aliases });
@@ -214,6 +214,9 @@ const RIVAL_PAGES = [
   rival("fusion", "/fusion-signage-alternative/"), rival("engagis", "/engagis-alternative/"),
   rival("dynamicyield", "/dynamic-yield-alternatives/"), rival("emarsys", "/emarsys-alternatives/"),
   rival("moengage", "/moengage-alternatives/"), { ...rival("salesforce", "/salesforce-marketing-cloud-alternatives/"), integration: true },
+  { ...rival("qminder", "/qminder-alternatives/"), planned: true },
+  { ...rival("qmatic", "/qmatic-alternatives/"), planned: true },
+  { ...rival("waitwhile", "/waitwhile-alternatives/"), planned: true },
   { name: "OptiSigns", page: "/optisigns-alternatives/", aliases: ["OptiSigns", "Opti Signs"] },
   { name: "Yodeck", page: "/yodeck-alternatives/", aliases: ["Yodeck"] },
   { name: "ScreenCloud", page: "/screencloud-alternatives/", aliases: ["ScreenCloud", "Screen Cloud"] },
@@ -759,6 +762,9 @@ function entryFromInput(input, existing, all) {
     // Another entry's live question, or the one its waiting change would give it.
     const twin = others.map((o) => [o, candidateOf(o)].find((v) => LIVE.includes(v.status) && questionKey(v.question) === key)).find((o) => o && o.id !== parentId);
     if (twin) errors.push(`"${question}" is the same question as ${twin.id} ("${twin.question}", ${twin.status} on ${pageLabel(twin.ownerPath) || "no page"}). Each question has one owner page: update ${twin.id}, or word this one as a narrower variant (parentId ${twin.id}).`);
+    // The same add sent again: the entry still proposed on that page is the one to change.
+    const again = !existing && !twin && ownerPath ? others.find((o) => o.status === "proposed" && o.ownerPath === ownerPath && questionKey(o.question) === key) : null;
+    if (again) errors.push(`"${question}" is already proposed on ${ownerPath} as ${again.id}. Nothing was added: update ${again.id} instead.`);
   }
 
   const fields = { question, answer, ownerPath, ownerPageId: ownerPageId == null ? null : ownerPageId, order, status, source, slugs, parentId: parentId || null, section: existing ? existing.section : "", sources, industry };

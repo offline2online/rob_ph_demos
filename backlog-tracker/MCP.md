@@ -1205,7 +1205,8 @@ text passed can be moved to approved with `upsert_site_question`.
     plurals ignored) equals another
     approved or published question is refused and nothing is written. Update that
     one, or word yours as a narrower variant of it. On a change this is checked when
-    the question, the status or the parent changes.
+    the question, the status or the parent changes. A new question equal to one still
+    proposed on the same page (the same add sent again) is refused too, naming that entry.
   - **Near-duplicates**: a question sharing 60% or more of its words with another
     (Jaccard similarity of the normalised word sets, each with three words or more;
     `NEAR_DUPLICATE_THRESHOLD`), or holding every word of a two-word question with at
@@ -1217,7 +1218,7 @@ text passed can be moved to approved with `upsert_site_question`.
   - **A competitor's question sits on its own comparison page** (29 Dec 2026, ticket
     q7L6Cy5Gm5tngSw6Ri1B): a question or answer that names a competitor (`RIVAL_PAGES` in
     `site-questions-core.js`: Broadsign, onQ Digital, Fusion Signage, Engagis, OptiSigns, Yodeck,
-    ScreenCloud and the omnichannel vendors) is refused on every page that is not a comparison page
+    ScreenCloud, the omnichannel vendors, and Qminder, Qmatic and Waitwhile) is refused on every page that is not a comparison page
     (`/<vendor>-alternative/`, `/<vendor>-vs-<vendor>/`, `/best-…/`), so never on a feature or
     industry page. The refusal names the right page. A new question that names one competitor and
     gives no `ownerPath` is proposed on that competitor's page.

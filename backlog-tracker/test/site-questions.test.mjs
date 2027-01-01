@@ -510,6 +510,30 @@ await test("a question naming a competitor is refused on a feature or industry p
   assert.strictEqual(stored(made.id).status, "retired");
 });
 
+await test("Qminder, Qmatic and Waitwhile follow the competitor rule: only on their own comparison page, held for the owner", async () => {
+  await fresh();
+  const base = { answer: "It depends on the job.", ownerPageId: 1, source: { kind: "visibility", ref: "virtual-queue-appointments-11" }, ...SRC, ...BY };
+  const count = () => Object.keys(stubDb.state.siteQuestions).length, n = count();
+  const q = (name) => `Is ${name} enough for a moon shop?`;
+  for (const [name, page] of [["Qminder", "/qminder-alternatives/"], ["qminder", "/qminder-alternatives/"], ["QMatic", "/qmatic-alternatives/"], ["Qmatic Orchestra", "/qmatic-alternatives/"], ["WAITWHILE", "/waitwhile-alternatives/"]]) {
+    for (const ownerPath of ["/retail-queue-management/", "/retail-appointment-bookings/", "/industries/telco/"]) assert.ok(errText(await call("upsert_site_question", { ...base, question: q(name), ownerPath })).includes(`set ownerPath to ${page}`), `${name} on ${ownerPath}`);
+  }
+  assert.match(errText(await call("upsert_site_question", { ...base, question: "Which queue tool suits a moon shop?", answer: "Not Waitwhile.", ownerPath: "/retail-queue-management/" })), /Refused/, "in the answer too");
+  assert.match(errText(await call("upsert_site_question", { ...base, question: q("Qminder"), ownerPath: "/qmatic-alternatives/" })), /asks about Qminder/, "another competitor's page");
+  assert.strictEqual(count(), n, "nothing was written");
+  assert.deepStrictEqual(["qminder", "QMatic", "Waitwhile", "Qminder or Waitwhile"].map((t) => core.rivalPageFor(q(t))), ["/qminder-alternatives/", "/qmatic-alternatives/", "/waitwhile-alternatives/", ""], "no page given");
+  for (const [name, page] of [["Qminder", "/qminder-alternatives/"], ["Qmatic", "/qmatic-alternatives/"], ["Waitwhile", "/waitwhile-alternatives/"]]) {
+    const made = body(await call("upsert_site_question", { ...base, question: q(name), ownerPath: page }));
+    const e = core.normaliseEntry(made.id, stored(made.id));
+    assert.deepStrictEqual([e.ownerPath, e.status, made.check, made.holds], [page, "proposed", "held", [{ kind: "competitor", names: [name] }]]);
+    assert.ok(core.matchesCheck(e, "competitor"));
+    const before = count();
+    const again = await call("upsert_site_question", { ...base, question: q(name), ownerPath: page });
+    assert.match(errText(again), new RegExp(`already proposed on ${page} as ${made.id}`));
+    assert.strictEqual(count(), before, "the same question again adds no second entry");
+  }
+});
+
 await test("no question the website was imported with breaks the competitor rule, and every competitor's page is a comparison page", () => {
   assert.deepStrictEqual(IMPORT.entries.map((e) => core.rivalPageProblem(e)).filter(Boolean), []);
   for (const v of core.RIVAL_PAGES) assert.ok(core.isComparisonPage(v.page), v.page);

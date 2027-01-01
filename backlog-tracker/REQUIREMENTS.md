@@ -6119,7 +6119,8 @@ through Firestore, which it already reaches (`scripts/source-read.js` writes
 
 - **Only listed sites**, `functions/source-hosts.json` and their subdomains. The list is a
   repository file, so a change to it is reviewed and approved like any other. No session can
-  widen it.
+  widen it. Since 2 Jan 2027 it holds qminder.com, qmatic.com and waitwhile.com, and so their
+  help and trust sites.
 - **https GET only**, nothing of the caller's sent, each redirect checked again, only public
   addresses (the connection goes to the address that was checked), at most 3 MB, 20 seconds and
   4 redirects, text only.
@@ -12709,9 +12710,14 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   do not count: omni-channel, omni channel and omnichannel are the same, as are
   click-and-collect and click and collect. On a change, this is checked when
   the question, the status or the parent changes.
+  The same add sent again is refused too: a new question equal to one still
+  proposed on the same page names that entry and adds nothing (2 Jan 2027).
 - **A competitor's question sits on its own comparison page** (Rob, 29 Dec 2026, ticket
   q7L6Cy5Gm5tngSw6Ri1B). `RIVAL_PAGES` (`site-questions-core.js`) lists each competitor that has
-  a comparison page, its names and that page; a new comparison page adds a line.
+  a comparison page, its names and that page; a new comparison page adds a line. Qminder, Qmatic
+  and Waitwhile are listed since 2 Jan 2027 (ticket TiwnPH113wN2QdGjcuDQ), before their pages
+  (`/qminder-alternatives/`, `/qmatic-alternatives/`, `/waitwhile-alternatives/`) are built: `planned` marks that, and changes no rule. Remove it when
+  the page is built, so the website's test checks the page is there.
   - Refused: a question or answer naming one of them on any page that is not a comparison page
     (`isComparisonPage`: `<vendor>-alternative(s)`, `<vendor>-vs-<vendor>`, `best-…`), so a new
     feature or industry page is covered without a list; and a question naming one competitor on
