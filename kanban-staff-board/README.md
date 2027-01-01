@@ -176,6 +176,12 @@ heading (KB-MCP-1; `backlog-tracker/MCP.md` → Staff Kanban).
   newest first in your own time zone (opened by whom, every move, every hand-off as from → to, every field change)
   under its figures: time open, handoffs, column moves, edits and time in each column. REQUIREMENTS.md → KB-VIEW-1,
   KB-VIEW-2, KB-VIEW-3, KB-HIST-1.
+- **Passing, sending back and Team performance** (console build only, 1 Jan 2027). Passing a ticket asks for **Pass**, **Like** or
+  **Rocket** and posts that rating's comment, which the tester can edit first. **Needs more work** asks whether it needs fixes (a
+  failed test) or its scope was extended (not a fail). Five one-press reactions sit on the ticket itself and on its comments.
+  **Team performance** (`#staff-kanban/performance`) counts it all by month, per person and per project with its lead. Comment
+  templates and project teams are in Kanban settings. Server: `backlog-tracker/functions/kanban-perf.js`. REQUIREMENTS.md →
+  KB-PASS-1, KB-PASS-2, KB-BOARD-5b, KB-MOD-3b, KB-PERF-1, KB-SET-3.
 - **Voice comments** (console build only, 19 Nov 2026). Tap the mic in the comment box and talk. When you stop, a
   staff member's name, said as it is spelt or as the staff pronunciation list says it, becomes a proper @mention
   of that person, who is notified when you add the comment. A name it isn't sure of stays as the words heard, with

@@ -135,6 +135,8 @@ export function normaliseSettings(raw) {
     // How each person is named on the board (KB-PPL-1), when the first word
     // of their console name isn't it ("Lê Quang Huy" → "Huy").
     firstNames: s.firstNames && typeof s.firstNames === "object" ? { ...s.firstNames } : {},
+    templates: cleanTemplates(s.templates),
+    projectTeams: cleanTeams(s.projectTeams),
     // Stamped by the server's links backfill once every stored link has its other side.
     linksTwoSidedAt: s.linksTwoSidedAt ? s.linksTwoSidedAt : null,
   };
@@ -231,13 +233,14 @@ export function rankBetween(prev, next) {
 // counts as Medium), then by rank: the manual drag order within one priority.
 export const prioRank = (t) => { const i = PRIORITIES.findIndex((p) => p.key === (t && t.priority)); return i < 0 ? 2 : i; };
 // KB-BOARD-5a: a ticket sent back from testing ("Needs more work") is drawn
-// above every other ticket in its column, then priority and rank as usual.
+// above every other ticket in its column. Stamped tickets go by rank alone, not
+// priority, so the one sent back last (given the lowest rank) is first.
 export const needsWork = (t) => !!(t && t.needsMoreWork && typeof t.needsMoreWork === "object");
 // KB-BOARD-3b: Ready for Testing groups its tickets by type before priority:
 // bugs first, then tasks (and any other type), then epics at the bottom.
 export const TESTING_TYPE_ORDER = { bug: 0, task: 1, epic: 2 };
 export const typeBand = (t) => (t && t.status === "ready-for-testing" ? (Object.prototype.hasOwnProperty.call(TESTING_TYPE_ORDER, t.type) ? TESTING_TYPE_ORDER[t.type] : 1) : 0);
-export const boardBand = (t) => (needsWork(t) ? 0 : 100) + typeBand(t) * 10 + prioRank(t);
+export const boardBand = (t) => (needsWork(t) ? 0 : 100 + typeBand(t) * 10 + prioRank(t));
 export const byBoardOrder = (a, b) => boardBand(a) - boardBand(b) || (Number(a.rank) || 0) - (Number(b.rank) || 0);
 // A drop at position idx of a column in board order (the dragged ticket left
 // out) takes its rank from the nearest tickets of its own priority on each
@@ -275,12 +278,15 @@ export function canonicalEmail(e) {
   const v = String(e == null ? "" : e).trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(PERSON_ALIASES, v) ? PERSON_ALIASES[v] : v;
 }
-// ── Reactions on a comment (KB-MOD-3b) ───────────────────────────────────
-// Stored on the comment as { like: [address], rocket: [address] }; firestore.rules (kanbanReactionsOk) lets a
+// ── Reactions on a ticket or a comment (KB-MOD-3b) ───────────────────────
+// Stored on it as { like: [address], rocket: [address], … }; firestore.rules (kanbanReactionsOk) lets a
 // person add or take away only their own. Counted per person, whichever of their addresses is stored (KB-PPL-3).
 export const REACTIONS = [
   { key: "like", label: "Like", icon: "thumb_up" },
   { key: "rocket", label: "Rocket", icon: "rocket_launch" },
+  { key: "lightning", label: "Lightning", hint: "Fast turnaround", icon: "bolt" },
+  { key: "speech", label: "Speech bubble", hint: "Great communication", icon: "chat_bubble" },
+  { key: "lightbulb", label: "Lightbulb", hint: "Improved beyond the ask", icon: "lightbulb" },
 ];
 const reactionStored = (reactions, kind) => {
   const l = reactions && typeof reactions === "object" ? reactions[kind] : null;
@@ -304,24 +310,111 @@ export const isAliasEmail = (e) => Object.prototype.hasOwnProperty.call(PERSON_A
 // it has one, else to the person the mover chose (opts.tester). There is no
 // board-wide default: with neither, the assignee is left alone.
 // Needs more work (KB-BOARD-5a): opts.needsMoreWork = { reason, by, at } sends a
-// ticket in Ready for Testing back (the board's button sends it to Backlog; over
-// MCP also Ready for Dev or In Progress) stamped as not passing testing and
-// returned to its developer, wherever it goes. The stamp is cleared when the
+// ticket in Ready for Testing back to Ready for Dev (NEEDS_WORK_TO, whichever
+// earlier column was asked for: Backlog is for unverified work), stamped as not
+// passing testing and assigned to sendBackTo(): opts.movedBy, the person who
+// last moved it to testing (sentToTestingBy), else whoever had it before. Callers
+// read the column from patch.status. The stamp is cleared when the
 // ticket reaches Ready for Testing again or is approved or closed. Reaching Ready
 // for Testing again hands it straight back to the tester who sent it back
 // (needsMoreWork.by), ahead of any designated or chosen tester. stampLine is the
-// extra activity line the caller writes for either.
-export const NEEDS_WORK_BACK = ["backlog", "ready-for-dev", "in-progress"];
+// extra activity line the caller writes for either. opts.passRating = { rating, by, at }
+// is how the tester rated a pass (KB-PASS-1); without one it is a plain pass.
+export const NEEDS_WORK_BACK = ["backlog", "ready-for-dev", "in-progress"]; // the columns a ticket keeps its stamp in
+export const NEEDS_WORK_TO = "ready-for-dev";
+const PARENT_MOVE_NOTE = "all its child tickets are done"; // ends the line of a parent that moved itself (KB-TASK-14)
+// Who last moved a ticket into Ready for Testing, read from its activity log:
+// undefined when no such move is in the lines given, "" when that move was
+// automatic (a parent moving itself) or not made by a person.
+export function sentToTestingBy(activity) {
+  const last = lastTestingMove(activity);
+  if (!last) return undefined;
+  const who = last.itself ? "" : canonicalEmail(last.who);
+  return who.includes("@") ? who : "";
+}
+// The newest move into Ready for Testing in an activity log: { who, itself }, where itself says it was a parent
+// moving because its children were done. null when the lines given hold none.
+export function lastTestingMove(activity) {
+  let last = null;
+  for (const a of activity || []) {
+    const p = parseActivity(a && a.text);
+    if (p.kind !== "move" || p.to !== "ready-for-testing") continue;
+    // A line the server has not stamped with its time yet is the newest.
+    const n = a.at ? new Date(a.at).getTime() : NaN, ms = Number.isNaN(n) ? Infinity : n;
+    if (!last || ms > last.ms) last = { ms, who: a.who, itself: p.note.endsWith(PARENT_MOVE_NOTE) };
+  }
+  return last && { who: last.who, itself: last.itself };
+}
+// Who a ticket that needs more work goes to: the person who moved it to testing,
+// else whoever had it before, never its tester. Someone who moved their own
+// ticket to testing and tests it themselves keeps it. "" = nobody on record.
+export function sendBackTo(task, by, movedBy) {
+  const c = (e) => canonicalEmail(e || "");
+  const mover = c(movedBy), before = c(task.previousAssignee), now = c(task.assignee);
+  const testers = new Set([c(by), c(task.tester)]);
+  if (before && before !== now) testers.add(now); // handed over for testing: its assignee is the tester
+  return [mover, before, now].find((e) => e && !testers.has(e)) || mover;
+}
 export function normNeedsWork(v) {
   if (!v || typeof v !== "object") return null;
-  return { reason: String(v.reason == null ? "" : v.reason).trim().slice(0, 500), by: String(v.by || ""), at: String(v.at || "") };
+  return { reason: String(v.reason == null ? "" : v.reason).trim().slice(0, 500), by: String(v.by || ""), at: String(v.at || ""), ...(v.kind === "scope" ? { kind: "scope" } : {}) };
 }
-export function statusChange(task, status, { resolution, tester: chosen, firstName = (x) => x || "Unassigned", needsMoreWork } = {}) {
+// Why a ticket goes back (KB-BOARD-5b). Needs fixes is a failed test; Scope extended is new work on the same ticket
+// and is not. Stored as needsMoreWork.kind, only for scope: a stamp without one needs fixes.
+export const SEND_BACK_KINDS = [
+  { key: "fixes", label: "Needs fixes", stamp: "Needs more work" },
+  { key: "scope", label: "Scope extended", stamp: "Scope extended" },
+];
+export const sendBackKind = (stamp) => SEND_BACK_KINDS[stamp && stamp.kind === "scope" ? 1 : 0];
+// ── Passing a ticket (KB-PASS-1) ─────────────────────────────────────────
+// A pass is a move from Ready for Testing to Approved for Deployment or Completed; withdrawing is not one. It is
+// stored on the ticket as passRating { rating, by, at }: the latest pass wins.
+export const PASS_RATINGS = [
+  { key: "pass", label: "Pass", hint: "It passed testing", icon: "task_alt" },
+  { key: "like", label: "Like", hint: "Good job", icon: "thumb_up" },
+  { key: "rocket", label: "Rocket", hint: "Above and beyond: only basic testing was needed and everything passed", icon: "rocket_launch" },
+];
+export const isPass = (from, status, resolution) => from === "ready-for-testing" && (status === "approved" || (status === "done" && resolution !== "withdrawn"));
+export function normPassRating(v) {
+  const p = v && typeof v === "object" ? v : {};
+  return { rating: PASS_RATINGS.some((r) => r.key === p.rating) ? p.rating : "pass", by: String(p.by || ""), at: String(p.at || "") };
+}
+// Who did the work on a ticket, for a comment template's ${AssigneeName} and the monthly counts: from Ready for
+// Testing on its assignee is the tester, so whoever a send-back would go to; before that, its assignee.
+export const developerOf = (task, { by = "", movedBy = "" } = {}) => (["ready-for-testing", "approved", "done"].includes(task.status)
+  ? sendBackTo(task, by, movedBy) : canonicalEmail(task.assignee || ""));
+// Comment templates (kanbanSettings/main.templates), one per pass rating and send-back reason. An empty one posts nothing.
+export const TEMPLATE_MAX = 1000;
+export const TEMPLATE_TOKENS = ["AssigneeName", "TesterName", "TicketKey", "TicketTitle", "Reason"];
+export const DEFAULT_TEMPLATES = {
+  pass: "Passed testing. Thanks, ${AssigneeName}.",
+  like: "Good job, ${AssigneeName}! This passed testing.",
+  rocket: "Above and beyond, ${AssigneeName}! Only basic testing was needed and everything passed.",
+  fixes: "", scope: "",
+};
+export const cleanTemplates = (raw) => Object.fromEntries(Object.entries(DEFAULT_TEMPLATES).map(([k, d]) => [k, raw && typeof raw[k] === "string" ? raw[k].slice(0, TEMPLATE_MAX) : d]));
+// Fills ${TokenName}, whatever its capitals; a name that isn't a token is left as it was typed.
+export function fillTemplate(text, values) {
+  const by = new Map(Object.entries(values || {}).map(([k, v]) => [k.toLowerCase(), String(v == null ? "" : v)]));
+  return String(text || "").replace(/\$\{\s*(\w+)\s*\}/g, (m, k) => (by.has(k.toLowerCase()) ? by.get(k.toLowerCase()) : m)).trim();
+}
+// A plain-text comment as it is stored: { html, text, mentions }. The first time it names `person` ({ email, name })
+// becomes an @mention, so they are told.
+export function commentOf(text, person) {
+  const h = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const s = String(text || "").trim(), at = person && person.email && person.name ? s.indexOf(person.name) : -1;
+  const cut = at < 0 ? [s, ""] : [s.slice(0, s[at - 1] === "@" ? at - 1 : at), s.slice(at + person.name.length)];
+  const chip = at < 0 ? "" : `<span class="kb-mention" data-user="${h(person.email)}" data-name="${h(person.name)}">@${h(person.name)}</span>`;
+  const html = (h(cut[0]) + chip + h(cut[1])).split(/\n{2,}/).map((x) => `<p>${x.replace(/\n/g, "<br>")}</p>`).join("");
+  return { html, text: at < 0 ? s : `${cut[0]}@${person.name}${cut[1]}`, mentions: at < 0 ? [] : [person.email] };
+}
+export function statusChange(task, status, { resolution, tester: chosen, firstName = (x) => x || "Unassigned", needsMoreWork, movedBy, passRating } = {}) {
   if (!STATUS_KEYS.includes(status)) throw new Error(`Unknown status ${status}`);
   const sentBackBy = needsWork(task) && task.needsMoreWork.by ? canonicalEmail(task.needsMoreWork.by) : "";
   const tester = sentBackBy || (task && task.tester) || chosen || "";
   const from = task.status, fromRes = res(task);
   const sendingBack = !!needsMoreWork && from === "ready-for-testing" && NEEDS_WORK_BACK.includes(status);
+  if (sendingBack) status = NEEDS_WORK_TO;
   const toRes = status === "done" ? (RESOLUTIONS.some((r) => r.key === resolution) ? resolution : fromRes || "completed") : null;
   if (from === status && fromRes === toRes) return null;
   const patch = { status, resolution: toRes, open: status !== "done" };
@@ -330,20 +423,82 @@ export function statusChange(task, status, { resolution, tester: chosen, firstNa
     patch.previousAssignee = task.assignee || "";
     patch.assignee = tester;
     note = `reassigned to ${firstName(tester)} for testing`;
-  } else if (from === "ready-for-testing" && (sendingBack || status === "in-progress" || status === "ready-for-dev") && task.previousAssignee) {
+  } else if (sendingBack) {
+    const to = sendBackTo(task, needsMoreWork.by, movedBy);
+    if (to !== canonicalEmail(task.assignee || "")) {
+      patch.assignee = to;
+      note = to ? `returned to ${firstName(to)}` : "left unassigned";
+    }
+  } else if (from === "ready-for-testing" && (status === "in-progress" || status === "ready-for-dev") && task.previousAssignee) {
     patch.assignee = task.previousAssignee;
     note = `returned to ${firstName(task.previousAssignee)}`;
   }
   let stampLine = "";
   if (sendingBack) {
     patch.needsMoreWork = normNeedsWork(needsMoreWork);
-    stampLine = `marked Needs more work${patch.needsMoreWork.reason ? ": " + patch.needsMoreWork.reason : ""}`;
+    stampLine = `marked ${sendBackKind(patch.needsMoreWork).stamp}${patch.needsMoreWork.reason ? ": " + patch.needsMoreWork.reason : ""}`;
   } else if (needsWork(task) && !NEEDS_WORK_BACK.includes(status)) {
     patch.needsMoreWork = null;
-    stampLine = "cleared Needs more work";
+    stampLine = `cleared ${sendBackKind(task.needsMoreWork).stamp}`;
   }
+  if (isPass(from, status, toRes)) patch.passRating = normPassRating(passRating); // a later pass replaces the earlier one
   const activity = `${statusLabel(from, fromRes)} → ${statusLabel(status, toRes)}${note ? " · " + note : ""}`;
   return { patch, note, activity, resolution: toRes, stampLine };
+}
+
+// ── Team performance (KB-PERF): monthly counts per person and project ─────
+// The server writes one kanbanPerfEvents document per thing counted (functions/kanban-perf.js); this adds them up.
+//   { kind: "pass" | "failed" | "scope" | "reaction", key, person, project, month, at, by,
+//     firstTime, rating (pass), reaction, on: "ticket" | "comment" (reaction) }
+export const PERF_TZ = "Australia/Sydney"; // a month is the same month for everyone
+export function perfMonth(when = Date.now()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: PERF_TZ, year: "numeric", month: "2-digit" }).formatToParts(new Date(when)).map((x) => [x.type, x.value]));
+  return `${p.year}-${p.month}`;
+}
+export const isPerfMonth = (m) => /^20\d\d-(0[1-9]|1[0-2])$/.test(String(m || ""));
+// The newest n months up to and including `to`, newest first.
+export function perfMonths(to, n = 12) {
+  const [y, m] = to.split("-").map(Number);
+  return Array.from({ length: n }, (_, i) => { const k = y * 12 + (m - 1) - i; return `${Math.floor(k / 12)}-${String((k % 12) + 1).padStart(2, "0")}`; });
+}
+export const perfMonthLabel = (m) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+export const PERF_COUNTS = [
+  { key: "passed", label: "Passed" }, { key: "firstTime", label: "First time" }, { key: "failed", label: "Failed" }, { key: "scope", label: "Scope extended" },
+  ...REACTIONS.map((r) => ({ key: r.key, label: r.label, icon: r.icon, hint: r.hint })),
+];
+// { people: Map(email → counts), projects: Map(id → counts), total }. Everyone in `people` and every project in
+// `projects` is there, at zero if nothing was counted; "" is nobody on record, or no project.
+// A like or rocket given by passing and the same person's own like or rocket on that ticket are one.
+export function perfSummary(events, { people = [], projects = [], project = "" } = {}) {
+  const zero = () => Object.fromEntries(PERF_COUNTS.map((c) => [c.key, 0]));
+  const out = { people: new Map(people.map((e) => [canonicalEmail(e), zero()])), projects: new Map(projects.map((id) => [id, zero()])), total: zero() };
+  const given = new Set();
+  const row = (map, id) => { if (!map.has(id)) map.set(id, zero()); return map.get(id); };
+  for (const e of events || []) {
+    if (project && (e.project || "") !== project) continue;
+    const person = canonicalEmail(e.person || ""), by = canonicalEmail(e.by || ""), add = [];
+    const once = (kind) => { const id = `${e.key}|${kind}|${by}`; if (!given.has(id)) { given.add(id); add.push(kind); } };
+    if (e.kind === "pass") {
+      add.push("passed");
+      if (e.firstTime) add.push("firstTime");
+      if (e.rating !== "pass" && REACTIONS.some((r) => r.key === e.rating) && by !== person) once(e.rating);
+    } else if (e.kind === "failed" || e.kind === "scope") add.push(e.kind);
+    else if (e.kind === "reaction" && REACTIONS.some((r) => r.key === e.reaction)) { if (e.on === "comment") add.push(e.reaction); else once(e.reaction); }
+    for (const k of add) { row(out.people, person)[k]++; row(out.projects, e.project || "")[k]++; out.total[k]++; }
+  }
+  return out;
+}
+// The leaderboard's order: most passed, then most passed first time, then fewest failed.
+export const byPerf = (a, b) => b.passed - a.passed || b.firstTime - a.firstTime || a.failed - b.failed;
+// Each project's lead and team (kanbanSettings/main.projectTeams): { projectId: { lead, members: [address] } }.
+export function cleanTeams(raw) {
+  const out = {};
+  for (const [id, t] of Object.entries(raw && typeof raw === "object" ? raw : {})) {
+    if (!t || typeof t !== "object") continue;
+    const lead = canonicalEmail(typeof t.lead === "string" ? t.lead : "");
+    out[id] = { lead, members: [...new Set((Array.isArray(t.members) ? t.members : []).filter((e) => typeof e === "string" && e).map(canonicalEmail))] };
+  }
+  return out;
 }
 
 // ── History (KB-HIST-1): the audit trail and its figures ─────────────────
@@ -1558,7 +1713,9 @@ export function kanbanStanding(t, { name = (e) => String(e).split("@")[0], lock 
   const open = lock && lock.locked ? (lock.open || (lock.waitingOn || []).filter((r) => !r.closed)) : [];
   if (open.length) return [`Waiting for ${cut(open[0].title || open[0].key, 70)}${open.length > 1 ? ` and ${open.length - 1} more` : ""}.`, "Next: it unlocks by itself once that is delivered."];
   const sentBack = normNeedsWork(t.needsMoreWork);
-  if (sentBack && ADVANCE_FROM.includes(t.status)) return [`Sent back from testing: ${cut(sentBack.reason, 90)}`, `Next: ${who || "someone"} fixes it and sends it back to testing.`];
+  if (sentBack && ADVANCE_FROM.includes(t.status)) return sentBack.kind === "scope"
+    ? [`Scope extended: ${cut(sentBack.reason, 90)}`, `Next: ${who || "someone"} adds it and sends it back to testing.`]
+    : [`Sent back from testing: ${cut(sentBack.reason, 90)}`, `Next: ${who || "someone"} fixes it and sends it back to testing.`];
   const at = `${statusLabel(t.status, null)}${who ? `, with ${who}` : ", not assigned"}.${agents}`;
   const next = {
     backlog: who ? `${who} checks it and moves it to Ready for Dev.` : "someone takes it.",

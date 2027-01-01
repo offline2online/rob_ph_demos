@@ -68,6 +68,7 @@ Owns and shares:
 | `backlog-tracker/test/site-questions.test.mjs` | PH Website |
 | `backlog-tracker/test/ui/console-click.test.mjs` | PH Website |
 | `backlog-tracker/test/ui/firebase-stub.mjs` | Staff Kanban |
+| `backlog-tracker/test/mcp-stubs.js` | Staff Kanban |
 
 ## Display Types & DSP Integration
 

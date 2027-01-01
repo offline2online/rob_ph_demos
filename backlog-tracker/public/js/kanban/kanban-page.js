@@ -19,7 +19,9 @@ import {
   isAgentId, CROSS_LINK_TYPES, BOARD_LABEL, moveRefusal, LOCK_REASON_MAX,
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
   AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
-  ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
+  ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK, NEEDS_WORK_TO, sentToTestingBy, sendBackTo,
+  SEND_BACK_KINDS, sendBackKind, PASS_RATINGS, isPass, developerOf, fillTemplate, commentOf, TEMPLATE_MAX, TEMPLATE_TOKENS,
+  PERF_COUNTS, perfMonth, perfMonths, perfMonthLabel, isPerfMonth, perfSummary, byPerf,
   STAFF_COLUMNS, STAFF_RECENT_DAYS, staffSummary, staffSummaryKeys, activityMoves,
   isApprovalTicket, approvalPlan, linksInHtml, requestChangesUrl, kanbanStanding,
 } from "./kanban-core.js";
@@ -320,10 +322,10 @@ export function mountStaffKanban(ctx) {
   // ── Status changes (the one place the testing hand-off happens) ─────────
   // Returns { patch, note, activity } for the store, or null when nothing changes.
   function setStatus(task, status, opts = {}) {
-    const ch = statusChange(task, status, { resolution: opts.resolution, tester: opts.tester, firstName: fullName, needsMoreWork: opts.needsMoreWork });
+    const ch = statusChange(task, status, { resolution: opts.resolution, tester: opts.tester, firstName: fullName, needsMoreWork: opts.needsMoreWork, movedBy: opts.movedBy, passRating: opts.passRating || { rating: "pass", by: me, at: new Date().toISOString() } });
     if (!ch) return null;
     const sentBack = ch.patch.needsMoreWork && opts.needsMoreWork;
-    if (!opts.silent) toast(`<b>${esc(task.key)}</b> ${sentBack ? "needs more work · sent back to " + esc(STATUS_LABEL[status]) : status === "done" ? (ch.resolution === "withdrawn" ? "withdrawn" : "completed") : "moved to " + esc(STATUS_LABEL[status])}${ch.note ? ` · ${esc(ch.note)}` : ""}`);
+    if (!opts.silent) toast(`<b>${esc(task.key)}</b> ${sentBack ? esc(sendBackKind(ch.patch.needsMoreWork).label.toLowerCase()) + " · sent back to " + esc(STATUS_LABEL[ch.patch.status]) : status === "done" ? (ch.resolution === "withdrawn" ? "withdrawn" : "completed") : "moved to " + esc(STATUS_LABEL[status])}${ch.note ? ` · ${esc(ch.note)}` : ""}`);
     return ch;
   }
 
@@ -375,8 +377,17 @@ export function mountStaffKanban(ctx) {
       askTester(task).then((tester) => { if (tester) moveTaskTo(key, status, beforeKey, lane, resolution, tester); else renderCurrent(); });
       return;
     }
+    // A pass is rated by whoever makes it (KB-PASS-1).
+    if (isPass(task.status, status, resolution)) {
+      askPass(task, status, movedToTestingBy(key)).then((out) => {
+        const t = taskByKey(key);
+        if (out && t && t.status === "ready-for-testing") moveTaskTo(key, status, beforeKey, lane, resolution, "", out); else renderCurrent();
+      });
+      return;
+    }
     moveTaskTo(key, status, beforeKey, lane, resolution, "");
   }
+  // extra: { needsMoreWork, movedBy } for a send-back, { passRating } for a pass, and the comment either one posts.
   function moveTaskTo(key, status, beforeKey, lane, resolution, tester, extra = {}) {
     const task = taskByKey(key);
     if (!task || !canWrite()) return;
@@ -387,7 +398,7 @@ export function mountStaffKanban(ctx) {
     // judged as the ticket will be after the move.
     const list = state.tasks.filter((t) => t.status === status && t !== task).sort(byBoardOrder);
     let idx = beforeKey ? list.findIndex((t) => t.key === beforeKey) : -1;
-    if (idx < 0) idx = list.length;
+    if (idx < 0) idx = extra.needsMoreWork ? 0 : list.length; // sent back from testing: first in the column
     const stampAfter = extra.needsMoreWork && task.status === "ready-for-testing" && NEEDS_WORK_BACK.includes(status) ? normNeedsWork(extra.needsMoreWork)
       : NEEDS_WORK_BACK.includes(status) ? task.needsMoreWork || null : null;
     const { prev, next } = dropNeighbours(list, idx, { ...task, status, needsMoreWork: stampAfter });
@@ -401,27 +412,79 @@ export function mountStaffKanban(ctx) {
       patch.assignee = toAssignee; patch.previousAssignee = "";
       base = { ...task, assignee: toAssignee, previousAssignee: "" };
     }
-    const ch = setStatus(base, status, { silent: reassigned, resolution, tester, needsMoreWork: extra.needsMoreWork });
+    const ch = setStatus(base, status, { silent: reassigned, resolution, tester, needsMoreWork: extra.needsMoreWork, movedBy: extra.movedBy, passRating: extra.passRating });
     if (ch) { Object.assign(patch, ch.patch); activity.push(ch.activity); if (ch.stampLine) activity.push(ch.stampLine); }
     if (reassigned) {
       const moved = task.status !== status ? ` · moved to ${esc(statusLabel(status, resolution))}` : "";
       toast(`<b>${esc(task.key)}</b> assigned to ${esc(fullName(toAssignee))}${moved}${ch && ch.note ? `, ${esc(ch.note)}` : ""}`);
     }
-    store.updateTask(key, patch, activity).then(() => { if (ch) return advanceParents(key); }).catch(fail);
+    store.updateTask(key, patch, activity).then(() => { if (ch) { postComment(key, extra.comment); return advanceParents(key); } }).catch(fail);
     renderKanbanBoard();
   }
+  // The comment of a pass or a send-back, once the move itself is saved.
+  function postComment(key, comment) {
+    if (!comment) return;
+    store.addComment(key, comment).catch((err) => {
+      console.warn("staff kanban: comment not saved", key, err);
+      toast(`<b>${esc(key)}</b> moved, but its comment wasn't saved. Add it on the ticket.`);
+    });
+  }
+  // A comment template filled in for a ticket. who: the developer; named in it, they are tagged, so they are told.
+  const templateText = (kind, task, who, reason = "") => fillTemplate(state.settings.templates[kind], {
+    AssigneeName: who ? fullName(who) : "the team", TesterName: fullName(me), TicketKey: task.key, TicketTitle: task.title, Reason: reason,
+  });
+  const commentFor = (text, who) => (text ? commentOf(text, who && who !== canonicalEmail(me) ? { email: who, name: fullName(who) } : null) : null);
+  // A row of choices, one of them on (the ticket form's type switch): data-choice holds the one picked.
+  const choiceHTML = (id, name, list, on) => `<div class="kb-type-toggle kb-choice" id="${id}" role="radiogroup" aria-label="${esc(name)}">${list.map((c) => `<button type="button" class="type-opt${c.key === on ? " active" : ""}" role="radio" aria-checked="${c.key === on}" data-choice="${c.key}">${c.icon ? `<span class="material-symbols-outlined" aria-hidden="true">${c.icon}</span>` : ""}${esc(c.label)}</button>`).join("")}</div>`;
+  function bindChoice(box, onPick) {
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-choice]"); if (!b) return;
+      $$("[data-choice]", box).forEach((x) => { x.classList.toggle("active", x === b); x.setAttribute("aria-checked", String(x === b)); });
+      onPick(b.dataset.choice);
+    });
+  }
+
+  // Passing a ticket (KB-PASS-1, KB-PASS-2): Pass, Like or Rocket, each with its comment template, filled in and open
+  // to edit before it is posted; an empty one posts nothing. Resolves { passRating, comment }, or null when cancelled.
+  function askPass(task, status, mover) {
+    return new Promise((resolve) => {
+      const wrap = document.createElement("div");
+      wrap.className = "modal-backdrop"; wrap.id = "kb-pass-backdrop";
+      wrap.innerHTML = `<div class="modal-panel kb-ask" role="dialog" aria-modal="true" aria-labelledby="kb-pass-h"><div class="modal-body"><h3 id="kb-pass-h">${esc(task.key)} passed testing</h3><p class="kb-none">It moves to ${esc(statusLabel(status, "completed"))}. How good was the work?</p>${choiceHTML("kb-pass-rating", "Rating", PASS_RATINGS, "pass")}<p class="kb-none kb-choice-hint" id="kb-pass-hint" aria-live="polite">${esc(PASS_RATINGS[0].hint)}</p><label class="field-label" for="kb-pass-comment">Comment</label><div class="desc-wrap kb-needs-work-wrap"><textarea id="kb-pass-comment" class="kb-input" rows="4" maxlength="${PASS_COMMENT_MAX}" placeholder="Leave empty to post no comment"></textarea>${micBtn("kb-pass-mic", "Dictate the comment")}</div><p class="mic-error" id="kb-pass-mic-error"></p></div><div class="modal-footer"><button type="button" class="btn-ghost" id="kb-pass-cancel">Cancel</button><button type="button" class="btn-primary" id="kb-pass-ok" disabled>Move to ${esc(statusLabel(status, "completed"))}</button></div></div>`;
+      document.body.appendChild(wrap);
+      const txt = wrap.querySelector("#kb-pass-comment"), ok = wrap.querySelector("#kb-pass-ok");
+      let rating = "pass", who = null, filled = "";
+      // The template follows the rating until the words are the tester's own.
+      const fill = () => { if (who == null || txt.value !== filled) return; filled = templateText(rating, task, who); txt.value = filled; };
+      const done = (v) => { if (activeMic && activeMic.id === "kb-pass-mic") { haltMic(); activeMic = null; } wrap.remove(); resolve(v); };
+      bindChoice(wrap.querySelector("#kb-pass-rating"), (k) => { rating = k; wrap.querySelector("#kb-pass-hint").textContent = PASS_RATINGS.find((r) => r.key === k).hint; fill(); });
+      bindMic("kb-pass-mic", "kb-pass-comment", "kb-pass-mic-error");
+      ok.addEventListener("click", () => done({ passRating: { rating, by: me, at: new Date().toISOString() }, comment: commentFor(txt.value.trim().slice(0, PASS_COMMENT_MAX), who) }));
+      wrap.querySelector("#kb-pass-cancel").addEventListener("click", () => done(null));
+      wrap.addEventListener("click", (e) => { if (e.target === wrap) done(null); });
+      wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); done(null); } });
+      wrap.querySelector("#kb-pass-rating [data-choice]").focus();
+      // Who did the work is read from the ticket's log: the comment names them, so it waits for that.
+      mover.then((movedBy) => { who = developerOf(task, { by: me, movedBy }); fill(); ok.disabled = false; });
+    });
+  }
+  const PASS_COMMENT_MAX = 2000;
 
   // Needs more work (KB-BOARD-5a): a ticket in Ready for Testing that didn't
-  // pass goes back to Backlog (and its developer), stamped with what still
-  // needs doing, and sits at the top of whichever column it is in until it
-  // reaches Ready for Testing again, when it returns to the tester who sent it.
-  function askNeedsWork(task) {
+  // pass goes back to Ready for Dev and to whoever moved it to testing, stamped
+  // with what still needs doing, and sits at the top of whichever column it is in
+  // until it reaches Ready for Testing again, when it returns to the tester who
+  // sent it. mover: a promise of who moved it to testing; the prompt names who it
+  // goes to once that is known. Resolves { reason, kind }: needs fixes, a failed test, or scope extended, which is not (KB-BOARD-5b).
+  function askNeedsWork(task, mover) {
     return new Promise((resolve) => {
       const wrap = document.createElement("div");
       wrap.className = "modal-backdrop"; wrap.id = "kb-needs-work-backdrop";
-      wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="kb-needs-work-h" style="max-width:460px"><div class="modal-body"><h3 id="kb-needs-work-h">${esc(task.key)} needs more work</h3><p class="kb-none">It goes back to Backlog${task.previousAssignee ? ` and to ${esc(fullName(task.previousAssignee))}` : ""}, stamped Needs more work at the top of the column. When it reaches Ready for Testing again it comes back to you.</p><label class="field-label" for="kb-needs-work-reason">What still needs doing?</label><div class="desc-wrap kb-needs-work-wrap"><textarea id="kb-needs-work-reason" class="kb-input" rows="4" maxlength="${NEEDS_WORK_MAX}" placeholder="What didn't pass testing. Type it, or tap the mic and talk"></textarea>${micBtn("kb-needs-work-mic", "Dictate what still needs doing")}</div><p class="mic-error" id="kb-needs-work-mic-error"></p><p class="kb-needs-work-count" id="kb-needs-work-count" aria-live="polite">0 / ${NEEDS_WORK_MAX}</p></div><div class="modal-footer"><button type="button" class="btn-ghost" id="kb-needs-work-cancel">Cancel</button><button type="button" class="btn-primary" id="kb-needs-work-ok" disabled>Send back to Backlog</button></div></div>`;
+      wrap.innerHTML = `<div class="modal-panel kb-ask" role="dialog" aria-modal="true" aria-labelledby="kb-needs-work-h"><div class="modal-body"><h3 id="kb-needs-work-h">${esc(task.key)} needs more work</h3><p class="kb-none">It goes back to Ready for Dev<span id="kb-needs-work-to"></span>, stamped <span id="kb-needs-work-stamp">Needs more work</span> at the top of the column. When it reaches Ready for Testing again it comes back to you.</p>${choiceHTML("kb-needs-work-kind", "Reason", SEND_BACK_KINDS, "fixes")}<p class="kb-none kb-choice-hint" id="kb-needs-work-hint" aria-live="polite">${esc(KIND_HINT.fixes)}</p><label class="field-label" for="kb-needs-work-reason">What still needs doing?</label><div class="desc-wrap kb-needs-work-wrap"><textarea id="kb-needs-work-reason" class="kb-input" rows="4" maxlength="${NEEDS_WORK_MAX}" placeholder="What didn't pass testing. Type it, or tap the mic and talk"></textarea>${micBtn("kb-needs-work-mic", "Dictate what still needs doing")}</div><p class="mic-error" id="kb-needs-work-mic-error"></p><p class="kb-needs-work-count" id="kb-needs-work-count" aria-live="polite">0 / ${NEEDS_WORK_MAX}</p></div><div class="modal-footer"><button type="button" class="btn-ghost" id="kb-needs-work-cancel">Cancel</button><button type="button" class="btn-primary" id="kb-needs-work-ok" disabled>Send back to Ready for Dev</button></div></div>`;
       document.body.appendChild(wrap);
       const txt = wrap.querySelector("#kb-needs-work-reason"), ok = wrap.querySelector("#kb-needs-work-ok"), count = wrap.querySelector("#kb-needs-work-count");
+      let kind = "fixes";
+      bindChoice(wrap.querySelector("#kb-needs-work-kind"), (k) => { kind = k; wrap.querySelector("#kb-needs-work-hint").textContent = KIND_HINT[k]; wrap.querySelector("#kb-needs-work-stamp").textContent = sendBackKind({ kind: k }).stamp; });
       // Dictation writes the box directly, past maxlength, so the count says when it is too long to send.
       const sync = () => {
         const n = txt.value.trim().length, over = n > NEEDS_WORK_MAX;
@@ -431,31 +494,49 @@ export function mountStaffKanban(ctx) {
       };
       const done = (v) => { if (activeMic && activeMic.id === "kb-needs-work-mic") { haltMic(); activeMic = null; } wrap.remove(); resolve(v); };
       txt.addEventListener("input", sync);
-      ok.addEventListener("click", () => { const v = txt.value.trim(); if (v && v.length <= NEEDS_WORK_MAX) done(v); });
+      ok.addEventListener("click", () => { const v = txt.value.trim(); if (v && v.length <= NEEDS_WORK_MAX) done({ reason: v, kind }); });
       // Talk instead of typing (the description and comment boxes' mic): the words land in the box, editable before sending.
       bindMic("kb-needs-work-mic", "kb-needs-work-reason", "kb-needs-work-mic-error");
       wrap.querySelector("#kb-needs-work-cancel").addEventListener("click", () => done(null));
       wrap.addEventListener("click", (e) => { if (e.target === wrap) done(null); });
       wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") done(null); });
       txt.focus();
+      mover.then((movedBy) => { const to = sendBackTo(task, me, movedBy); wrap.querySelector("#kb-needs-work-to").textContent = to ? ` and to ${fullName(to)}` : ", unassigned"; });
     });
   }
+  // Who moved the ticket to testing, from its activity log: the newest lines, or all of them when the move is
+  // further back. A log that can't be read, or is slow, counts as no record (the assignee before testing gets it).
+  async function movedToTestingBy(key) {
+    const read = (async () => {
+      const who = sentToTestingBy(await store.readActivity(key, MOVER_LOG_LINES));
+      return who === undefined ? sentToTestingBy(await store.readActivity(key, 0)) : who;
+    })();
+    const slow = new Promise((resolve) => { setTimeout(resolve, MOVER_WAIT_MS); });
+    try { return (await Promise.race([read, slow])) || ""; }
+    catch (err) { console.warn("staff kanban: activity read failed", key, err); return ""; }
+  }
+  const MOVER_LOG_LINES = 30, MOVER_WAIT_MS = 8000;
+  const KIND_HINT = { fixes: "It didn't pass: counted as a failed test.", scope: "New work was added to this ticket: logged, not counted as a fail." };
   const NEEDS_WORK_MAX = 500; // normNeedsWork keeps at most this many characters of the reason
   function sendBackNeedsWork(key) {
     const task = taskByKey(key);
     if (!task || !canWrite() || task.status !== "ready-for-testing") return;
-    askNeedsWork(task).then((reason) => {
-      if (!reason) return;
+    const mover = movedToTestingBy(key);
+    askNeedsWork(task, mover).then(async (out) => {
+      if (!out) return;
+      const { reason, kind } = out, movedBy = await mover;
       const t = taskByKey(key);
       if (!t || t.status !== "ready-for-testing") return;
-      moveTaskTo(key, "backlog", null, undefined, undefined, "", { needsMoreWork: { reason, by: me, at: new Date().toISOString() } });
+      const to = sendBackTo(t, me, movedBy);
+      moveTaskTo(key, NEEDS_WORK_TO, null, undefined, undefined, "", { needsMoreWork: { reason, kind, by: me, at: new Date().toISOString() }, movedBy, comment: commentFor(templateText(kind, t, to, reason), to) });
     });
   }
+  function passTicket(key) { moveTask(key, "approved"); }
   function needsWorkHTML(t, cls) {
     const n = t.needsMoreWork || {};
     const who = n.by ? fullName(n.by) : "";
     const when = n.at ? fmtDate(n.at.slice(0, 10)) : "";
-    return `<div class="kb-needs-work ${cls}" role="note" title="${esc(["Didn't pass testing", who && "sent back by " + who, when].filter(Boolean).join(" · "))}"><p class="kb-needs-work-head"><span class="material-symbols-outlined" aria-hidden="true">undo</span>Needs more work</p>${n.reason ? `<p class="kb-needs-work-reason">${esc(n.reason)}</p>` : ""}${cls === "kb-needs-work-modal" && (who || when) ? `<p class="kb-needs-work-by">Sent back${who ? " by " + esc(who) : ""}${when ? " · " + esc(when) : ""}</p>` : ""}</div>`;
+    return `<div class="kb-needs-work ${cls}" role="note" title="${esc([n.kind === "scope" ? "Scope extended" : "Didn't pass testing", who && "sent back by " + who, when].filter(Boolean).join(" · "))}"><p class="kb-needs-work-head"><span class="material-symbols-outlined" aria-hidden="true">undo</span>${esc(sendBackKind(n).stamp)}</p>${n.reason ? `<p class="kb-needs-work-reason">${esc(n.reason)}</p>` : ""}${cls === "kb-needs-work-modal" && (who || when) ? `<p class="kb-needs-work-by">Sent back${who ? " by " + esc(who) : ""}${when ? " · " + esc(when) : ""}</p>` : ""}</div>`;
   }
 
   // Parent automation (KB-TASK-14): when a ticket's status changes, each
@@ -484,7 +565,7 @@ export function mountStaffKanban(ctx) {
   }
 
   // ── Router ──────────────────────────────────────────────────────────────
-  // Sub-routes of #staff-kanban: "" (the board), "report", "settings".
+  // Sub-routes of #staff-kanban: "" (the board), "report", "performance", "settings".
   let current = { route: "kanban", params: new URLSearchParams() };
   function go(route, params) { ctx.go(route === "kanban" ? "" : route, params || null); }
   function show(sub, params) {
@@ -505,6 +586,7 @@ export function mountStaffKanban(ctx) {
   }
   function hide() {
     hideStaffCard();
+    watchPerf("");
     if (root.dataset.page === "staff-kanban") delete root.dataset.page;
     // The address already names another page: leave it alone.
     if (!$("#task-backdrop").hidden) { returnTo = null; closeTask({ keepAddress: true }); }
@@ -560,7 +642,7 @@ export function mountStaffKanban(ctx) {
     addressTicket = null; addressBefore = null; current.ticket = null;
     if (!was || pageEl.hidden || window.location.hash !== ticketHash(was)) return;
     setAddress(back || boardHash());
-    document.title = ({ report: "Release report", settings: "Kanban settings" }[current.route] || "Staff Kanban") + " — PH Agent Console";
+    document.title = ({ report: "Release report", performance: "Team performance", settings: "Kanban settings" }[current.route] || "Staff Kanban") + " — PH Agent Console";
   }
   // A card opens its ticket here, over the board, and the address bar takes
   // the ticket's own address (showTicketAddress), so it is shareable without
@@ -679,10 +761,12 @@ export function mountStaffKanban(ctx) {
   }
   function render() {
     const view = $("#kb-view");
+    if (current.route !== "performance") watchPerf("");
     if (current.route === "report") renderReport(view, current.params);
+    else if (current.route === "performance") renderPerformance(view, current.params);
     else if (current.route === "settings") renderSettings(view);
     else renderKanban(view);
-    document.title = ({ report: "Release report", settings: "Kanban settings" }[current.route] || "Staff Kanban") + " — PH Agent Console";
+    document.title = ({ report: "Release report", performance: "Team performance", settings: "Kanban settings" }[current.route] || "Staff Kanban") + " — PH Agent Console";
     window.scrollTo(0, 0);
   }
   // A redraw that keeps the reader where they are (data arriving, a save).
@@ -727,7 +811,7 @@ export function mountStaffKanban(ctx) {
         if (typing) { const q = $("#kb-q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }
       } else render();
     }
-    else if (current.route === "report" || (current.route === "settings" && !pageEl.contains(document.activeElement))) keepPosition(() => render());
+    else if (current.route === "report" || (current.route === "performance" && !onlyTasks) || (current.route === "settings" && !pageEl.contains(document.activeElement))) keepPosition(() => render());
     if (draft && !draftIsNew && hadTasks) refreshOpenTask();
   }
   pageEl.addEventListener("click", (e) => {
@@ -794,6 +878,7 @@ export function mountStaffKanban(ctx) {
         <span class="page-header-count" id="kb-count"></span>
         <div class="kb-header-actions">
           <button type="button" class="btn-ghost kb-icon-label" id="kb-report-btn"><span class="material-symbols-outlined" aria-hidden="true">monitoring</span>Release report</button>
+          <button type="button" class="btn-ghost kb-icon-label" id="kb-perf-btn" data-route="performance"><span class="material-symbols-outlined" aria-hidden="true">groups</span>Team performance</button>
           ${canWrite() ? '<button type="button" class="btn-primary" id="kb-new-btn">+ New task</button>' : ""}
           <button type="button" class="btn-ghost kb-settings-btn" data-route="settings" title="Kanban settings" aria-label="Kanban settings"><span class="material-symbols-outlined" aria-hidden="true">settings</span></button>
         </div>
@@ -1517,6 +1602,7 @@ export function mountStaffKanban(ctx) {
     watchAgents(key);
     const redraw = () => redrawComments();
     threadUnsubs.push(store.watchComments(key, (list) => { if (draft && draft.key === key) { const was = draft.comments; draft.comments = list; if (onlyReactionsChanged(was, list)) redrawReactions(); else redraw(); } }));
+    threadUnsubs.push(store.watchReactions(key, (reactions) => { if (draft && draft.key === key && JSON.stringify(reactions) !== JSON.stringify(draft.reactions || {})) { draft.reactions = reactions; redrawReactions(); } }));
     threadUnsubs.push(store.watchActivity(key, (list) => { if (draft && draft.key === key) { draft.activity = list; redrawHistory(); } }));
   }
   // Opening a ticket the board isn't holding (a mention, a link, a child in
@@ -1767,6 +1853,7 @@ export function mountStaffKanban(ctx) {
       </div>`;
       case "title": return lockWrap("title", `<div class="kb-ro-row"><h3 class="kb-ro-title" id="f-title-ro">${esc(d.title)}</h3>${editBtn("title", "title")}</div>`,
         `${label("title")}<input type="text" id="f-title" class="kb-input kb-title-input" maxlength="200" value="${esc(d.title)}" placeholder="What needs doing?">`);
+      case "reactions": return `<div class="kb-field kb-ticket-reacts" id="f-reactions" data-field="reactions">${reactionsHTML(ticketReactions())}</div>`;
       case "description": return lockWrap("description",
         `<div class="kb-ro-head"><span class="field-label">${esc(FIELD_LABEL.description)}</span>${editBtn("description", "description")}</div>
         <div class="kb-rich kb-ro-desc kb-ro-clamp" id="f-description-ro">${d.description ? KBEditor.withCodeCopy(KBEditor.linkify(KBEditor.sanitize(d.description))) : '<span class="kb-none">No description</span>'}</div>
@@ -2369,22 +2456,24 @@ export function mountStaffKanban(ctx) {
   // the keyboard focus and an open menu are left alone.
   const reactionView = (c, r) => {
     const who = reactionPeople(c.reactions, r.key), names = who.map(fullName).join(", ");
-    return { n: who.length, names, on: who.includes(canonicalEmail(state.me)), label: names ? `${r.label}, ${who.length}: ${names}` : r.label };
+    return { n: who.length, names, tip: [r.hint, names].filter(Boolean).join(" · "), on: who.includes(canonicalEmail(state.me)), label: (r.hint ? `${r.label} (${r.hint.toLowerCase()})` : r.label) + (names ? `, ${who.length}: ${names}` : "") };
   };
   // A viewer sees the reactions there are and can't add one; the buttons still take focus, to name who gave them.
   const reactionsHTML = (c) => (!c.id ? "" : `<div class="kb-reacts" role="group" aria-label="Reactions">${REACTIONS.map((r) => {
     const v = reactionView(c, r);
-    return `<button type="button" class="kb-react" data-react="${r.key}" data-tip="${esc(v.names)}" aria-pressed="${v.on}" aria-label="${esc(v.label)}"${canWrite() ? "" : ` aria-disabled="true"${v.n ? "" : " hidden"}`}><span class="material-symbols-outlined" aria-hidden="true">${r.icon}</span><span class="kb-react-n"${v.n ? "" : " hidden"}>${v.n}</span></button>`;
+    return `<button type="button" class="kb-react" data-react="${r.key}" data-tip="${esc(v.tip)}" aria-pressed="${v.on}" aria-label="${esc(v.label)}"${canWrite() ? "" : ` aria-disabled="true"${v.n ? "" : " hidden"}`}><span class="material-symbols-outlined" aria-hidden="true">${r.icon}</span><span class="kb-react-n"${v.n ? "" : " hidden"}>${v.n}</span></button>`;
   }).join("")}</div>`);
   const commentsBut = (list) => JSON.stringify((list || []).map(({ reactions, ...c }) => c));
   const onlyReactionsChanged = (was, now) => now.length > 0 && commentsBut(was) === commentsBut(now);
+  // The ticket's own reactions sit under its title, one press and no comment needed.
+  const ticketReactions = () => ({ id: draft.key, reactions: draft.reactions });
   function redrawReactions() {
-    for (const c of draft.comments || []) {
-      const li = c.id && $(`#f-comments [data-comment="${CSS.escape(c.id)}"]`);
+    for (const c of [ticketReactions(), ...(draft.comments || [])]) {
+      const li = c.id && $(c.id === draft.key ? "#f-reactions" : `#f-comments [data-comment="${CSS.escape(c.id)}"]`);
       if (li) for (const r of REACTIONS) {
         const b = $(`[data-react="${r.key}"]`, li), n = b && $(".kb-react-n", b), v = reactionView(c, r);
         if (!b) continue;
-        b.dataset.tip = v.names; b.setAttribute("aria-pressed", String(v.on)); b.setAttribute("aria-label", v.label);
+        b.dataset.tip = v.tip; b.setAttribute("aria-pressed", String(v.on)); b.setAttribute("aria-label", v.label);
         n.textContent = String(v.n); n.hidden = !v.n;
         if (!canWrite()) b.hidden = !v.n;
       }
@@ -2392,9 +2481,9 @@ export function mountStaffKanban(ctx) {
     document.dispatchEvent(new Event("kb-tip-refresh"));
   }
   function reactPressed(b) {
-    const li = b.closest("[data-comment]"), c = li && draft && (draft.comments || []).find((x) => x.id === li.dataset.comment);
+    const li = b.closest("[data-comment]"), c = draft && !draftIsNew && (li ? (draft.comments || []).find((x) => x.id === li.dataset.comment) : ticketReactions());
     if (!c || !canWrite()) return;
-    store.toggleReaction(draft.key, c.id, b.dataset.react, c.reactions).catch((err) => {
+    store.toggleReaction(draft.key, li ? c.id : "", b.dataset.react, c.reactions).catch((err) => {
       console.warn("staff kanban: reaction not saved", err);
       toast(err && err.code === "permission-denied" ? "Your reaction wasn't saved: you don't have permission." : "Your reaction wasn't saved. Check your connection and try again.");
     });
@@ -2485,9 +2574,9 @@ export function mountStaffKanban(ctx) {
     }
     return `<div class="kb-ro-item" data-ro="${k}"><dt>${esc(FIELD_LABEL[k])}</dt><dd>${v}</dd></div>`;
   }
-  // The Needs more work button sits in the details column, just above Status, while the ticket is in Ready for Testing (KB-BOARD-5a).
+  // The Pass button (KB-PASS-1) and, under it, the Needs more work button sit in the details column, just above Status, while the ticket is in Ready for Testing (KB-BOARD-5a).
   const needsWorkBtnHTML = () => (!draftIsNew && draft.status === "ready-for-testing" && canWrite()
-    ? `<div class="kb-needs-work-bar"><button type="button" class="kb-needs-work-btn" id="f-needs-work"><span class="material-symbols-outlined" aria-hidden="true">undo</span>Needs more work</button></div>` : "");
+    ? `<div class="kb-needs-work-bar"><button type="button" class="kb-pass-btn" id="f-pass"><span class="material-symbols-outlined" aria-hidden="true">task_alt</span>Pass</button><button type="button" class="kb-needs-work-btn" id="f-needs-work"><span class="material-symbols-outlined" aria-hidden="true">undo</span>Needs more work</button></div>` : "");
   function sideHTML(fields) {
     const inner = fields.map((k) => (k === "status" ? needsWorkBtnHTML() : "") + fieldHTML(k)).join("");
     if (!isLocked("details")) return `<div class="kb-task-side" id="kb-task-side">${inner}</div>`;
@@ -2498,10 +2587,10 @@ export function mountStaffKanban(ctx) {
   function renderForm() {
     const form = $("#task-form");
     // A new task always starts in Backlog and has nothing to comment on yet.
-    const main = draftIsNew ? ["voice", "title", "description", "criteria", "children", "attachments", "links"] : ["title", isQuestionReview() ? "questions" : "description", "signoff", "interface", "criteria", "children", "agents", "deps", "links", "attachments", "comments"];
+    const main = draftIsNew ? ["voice", "title", "description", "criteria", "children", "attachments", "links"] : ["title", "reactions", isQuestionReview() ? "questions" : "description", "signoff", "interface", "criteria", "children", "agents", "deps", "links", "attachments", "comments"];
     // Status sits under Type, above the parent and Assignee (a new task has none: it starts in Backlog).
     const side = ["priority", "type"].concat(draftIsNew ? [] : ["status"], ["epic", "assignee", "reporter", "release", "estimate", "logged", "sprint", "project", "due", "labels"]);
-    const visible = (k) => k === "voice" || k === "children" || k === "criteria" || k === "interface" || k === "agents" || k === "deps" || k === "signoff" || k === "questions" || CORE_FIELDS.some((f) => f.key === k) || fieldOn(k);
+    const visible = (k) => k === "voice" || k === "reactions" || k === "children" || k === "criteria" || k === "interface" || k === "agents" || k === "deps" || k === "signoff" || k === "questions" || CORE_FIELDS.some((f) => f.key === k) || fieldOn(k);
     const hidden = OPTIONAL_FIELDS.map((f) => f.key).filter((k) => k !== "flag" && !fieldOn(k) && !(draftIsNew && k === "comments"));
     // On an existing ticket, hidden fields stay editable below; a new task shows only the configured form.
     // "More fields" and the Created line close the left column, so the details column stays pinned beside
@@ -2644,6 +2733,8 @@ export function mountStaffKanban(ctx) {
     bindChildren(form);
     bindCriteria(form);
     $("#f-cancel").addEventListener("click", closeTask);
+    const pb = $("#f-pass");
+    if (pb) pb.addEventListener("click", () => { const k = draft && draft.key; if (!k) return; closeTask(); passTicket(k); });
     const nwb = $("#f-needs-work");
     if (nwb) nwb.addEventListener("click", () => { const k = draft && draft.key; if (!k) return; closeTask(); sendBackNeedsWork(k); });
     const del = $("#f-delete");
@@ -3416,6 +3507,12 @@ export function mountStaffKanban(ctx) {
     const endOf = (status) => { const inCol = state.tasks.filter((t) => t.status === status); return inCol.length ? Math.max(...inCol.map((t) => t.rank)) + 10 : 10; };
     // A new ticket goes to the top of Backlog, so it is among the 25 cards Backlog draws first (KB §13).
     const startOf = (status) => { const inCol = state.tasks.filter((t) => t.status === status); return inCol.length ? Math.min(...inCol.map((t) => t.rank)) - 10 : 10; };
+    // Saved into Approved or Completed from Ready for Testing: rated first, over the open form (KB-PASS-1).
+    let rated = null;
+    if (existing && isPass(existing.status, newStatus, newRes) && !moveRefusal(existing, newStatus, newRes, lockFor(existing.key))) {
+      rated = await askPass(existing, newStatus, movedToTestingBy(existing.key));
+      if (!rated || !draft || draft.key !== existing.key) return;
+    }
     saving = true;
     const saveBtn = $("#f-save"); if (saveBtn) saveBtn.disabled = true;
     try {
@@ -3431,7 +3528,7 @@ export function mountStaffKanban(ctx) {
         if (newStatus !== existing.status || (newStatus === "done" && newRes !== res(existing))) {
           const refusal = moveRefusal(existing, newStatus, newRes, lockFor(existing.key));
           if (refusal) { const e = new Error(refusal); e.lockRefusal = true; throw e; }
-          ch = setStatus({ ...existing, ...patch }, newStatus, { resolution: newRes });
+          ch = setStatus({ ...existing, ...patch }, newStatus, { resolution: newRes, passRating: rated && rated.passRating });
           if (ch) { patch.rank = endOf(newStatus); Object.assign(patch, ch.patch); activity.push(ch.activity); }
         }
         // An epic that stops being one keeps its children: any ticket above the lowest level can have them (KB-TASK-14).
@@ -3444,8 +3541,8 @@ export function mountStaffKanban(ctx) {
         const waits = !!opts.then || "description" in patch || "links" in patch;
         if (Object.keys(patch).length) {
           const saved = store.updateTask(existing.key, patch, activity);
-          if (waits) { await saved; if (ch) advanceParents(existing.key).catch(fail); }
-          else saved.then(() => { if (ch) return advanceParents(existing.key); }).catch(fail);
+          if (waits) { await saved; if (ch) { postComment(existing.key, rated && rated.comment); advanceParents(existing.key).catch(fail); } }
+          else saved.then(() => { if (ch) { postComment(existing.key, rated && rated.comment); return advanceParents(existing.key); } }).catch(fail);
         }
         if (!ch) toast(`<b>${esc(existing.key)}</b> saved`);
       } else {
@@ -3728,6 +3825,63 @@ export function mountStaffKanban(ctx) {
     });
   }
 
+  // ── Team performance (KB-PERF) ──────────────────────────────────────────
+  // One month's counts per person and per project, live: kanbanPerfEvents, written by the server, added up here.
+  const perf = { month: "", events: null, failed: false, stop: null };
+  function watchPerf(month) {
+    if (perf.month === month) return;
+    if (perf.stop) perf.stop();
+    Object.assign(perf, { month, events: null, failed: false, stop: null });
+    if (!month) return;
+    perf.stop = store.watchPerf(month, (list, err) => {
+      if (perf.month !== month) return;
+      if (err) console.warn("staff kanban: team performance not read", err);
+      perf.events = list; perf.failed = !!err;
+      if (!pageEl.hidden && current.route === "performance") keepPosition(() => render());
+    });
+  }
+  function renderPerformance(view, params) {
+    const now = perfMonth(), month = isPerfMonth(params.get("month")) ? params.get("month") : now;
+    const project = projectName(params.get("project")) ? params.get("project") : "";
+    watchPerf(month);
+    const months = perfMonths(now); if (!months.includes(month)) months.push(month);
+    const teams = state.settings.projectTeams, list = projects();
+    const sum = perfSummary(perf.events || [], { people: people().map((u) => u.id), projects: list.map((p) => p.id).filter((id) => !project || id === project), project });
+    const rowsOf = (map, name) => [...map].map(([id, c]) => ({ id, c, name: name(id) })).sort((a, b) => byPerf(a.c, b.c) || a.name.localeCompare(b.name));
+    const persons = rowsOf(sum.people, (id) => fullName(id)), projs = rowsOf(sum.projects, (id) => (id ? projectName(id) || "Removed project" : "No project"));
+    const head = PERF_COUNTS.map((c) => `<th class="num">${c.icon ? `<span class="material-symbols-outlined kb-perf-ic" title="${esc(c.hint ? `${c.label}: ${c.hint.toLowerCase()}` : c.label)}" aria-hidden="true">${c.icon}</span><span class="visually-hidden">${esc(c.label)}</span>` : esc(c.label)}</th>`).join("");
+    const cells = (c) => PERF_COUNTS.map((x) => `<td class="num${c[x.key] ? "" : " kb-zero"}" data-count="${x.key}">${c[x.key]}</td>`).join("");
+    const who = (id) => `<span class="kb-person-cell">${avatar(id)}${esc(fullName(id))}</span>`;
+    const state1 = perf.failed ? '<p class="empty-hint" role="alert">The counts could not be loaded. Reload the page to try again.</p>' : !perf.events ? '<p class="empty-hint" role="status">Loading…</p>' : "";
+    view.innerHTML = `
+      <div class="page-header">
+        <button type="button" class="btn-ghost kb-back" data-route="kanban" aria-label="Back to Staff Kanban" title="Back to Staff Kanban"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
+        <h2>Team performance</h2>
+        <span class="page-header-count">${esc(perfMonthLabel(month))}</span>
+      </div>
+      <div class="kb-filters kb-report-filters">
+        <label class="kb-rfilter"><span>Month</span><select id="pf-month">${months.map((m) => opt(m, perfMonthLabel(m), month)).join("")}</select></label>
+        <label class="kb-rfilter"><span>Project</span><select id="pf-project">${opt("", "All projects", project)}${projects(project).map((p) => opt(p.id, p.name, project)).join("")}</select></label>
+      </div>
+      ${state1 || `<section class="docs-block kb-report-block" id="pf-people">
+        <div class="docs-block-header"><h3>By person${tip("Credited to whoever moved the ticket to Ready for Testing, not its tester. Passed: moved on from Ready for Testing. First time: passed without ever being sent back with Needs fixes. Failed: sent back with Needs fixes. Scope extended is counted apart and is not a fail. Epics are left out.")}</h3></div>
+        <div class="archive-table-wrap"><table class="archive-table kb-table kb-perf-table">
+          <thead><tr><th>Person</th>${head}</tr></thead>
+          <tbody>${persons.map((r) => `<tr data-perf-person="${esc(r.id || "none")}"><td>${who(r.id)}</td>${cells(r.c)}</tr>`).join("")}</tbody>
+          <tfoot><tr><td><b>Total</b></td>${PERF_COUNTS.map((x) => `<td class="num"><b>${sum.total[x.key]}</b></td>`).join("")}</tr></tfoot>
+        </table></div>
+      </section>
+      <section class="docs-block kb-report-block" id="pf-projects">
+        <div class="docs-block-header"><h3>By project${tip("The project a ticket was in when it was counted. An admin sets each project's lead and team in Kanban settings.")}</h3></div>
+        <div class="archive-table-wrap"><table class="archive-table kb-table kb-perf-table">
+          <thead><tr><th>Project</th><th>Lead</th><th>Team</th>${head}</tr></thead>
+          <tbody>${projs.map((r) => { const t = teams[r.id] || { lead: "", members: [] }; return `<tr data-perf-project="${esc(r.id || "none")}"><td>${esc(r.name)}</td><td data-lead>${t.lead ? who(t.lead) : '<span class="kb-none">No lead</span>'}</td><td><span class="kb-perf-team">${t.members.map((m) => `<span title="${esc(fullName(m))}">${avatar(m)}<span class="visually-hidden">${esc(fullName(m))}</span></span>`).join("") || '<span class="kb-none">—</span>'}</span></td>${cells(r.c)}</tr>`; }).join("") || `<tr><td colspan="${3 + PERF_COUNTS.length}" class="empty-hint">No projects yet</td></tr>`}</tbody>
+        </table></div>
+      </section>`}`;
+    const update = () => { const q = {}, m = $("#pf-month").value, p = $("#pf-project").value; if (m !== now) q.month = m; if (p) q.project = p; go("performance", q); };
+    for (const id of ["#pf-month", "#pf-project"]) $(id).addEventListener("change", update);
+  }
+
   // ── Kanban settings (KB-SET-1, KB-SET-2) ────────────────────────────────
   // Everyone can see them; only an admin can change them (firestore.rules
   // kanbanSettings / kanbanSprints).
@@ -3745,6 +3899,13 @@ export function mountStaffKanban(ctx) {
       </div>`;
     };
     const rels = releases();
+    const TEMPLATE_ROWS = [...PASS_RATINGS.map((x) => [x.key, x.key === "pass" ? "Pass" : `Pass with ${x.label}`]), ...SEND_BACK_KINDS.map((x) => [x.key, `Sent back: ${x.label}`])];
+    const teamRow = (p) => {
+      const t = S.projectTeams[p.id] || { lead: "", members: [] };
+      return `<div class="kb-set-team" data-team="${esc(p.id)}"><span class="kb-set-name">${esc(p.name)}</span>
+        <select class="kb-input" data-team-lead="${esc(p.id)}"${dis} aria-label="Lead of ${esc(p.name)}">${opt("", "No lead", t.lead)}${peopleWith(t.lead).map((u) => opt(u.id, u.full, t.lead)).join("")}</select>
+        <div class="kb-set-members">${t.members.map((m) => `<span class="kb-label-chip">${esc(fullName(m))}${admin ? `<button type="button" data-team-rm="${esc(m)}" aria-label="Remove ${esc(fullName(m))} from ${esc(p.name)}">&times;</button>` : ""}</span>`).join("")}${admin ? `<select class="kb-input" data-team-add="${esc(p.id)}" aria-label="Add someone to ${esc(p.name)}">${opt("", "Add to team…", "")}${people().filter((u) => !t.members.includes(u.id)).map((u) => opt(u.id, u.full, "")).join("")}</select>` : t.members.length ? "" : '<span class="kb-none">No team</span>'}</div></div>`;
+    };
     view.innerHTML = `
       <div class="page-header">
         <button type="button" class="btn-ghost kb-back" data-route="kanban" aria-label="Back to Staff Kanban" title="Back to Staff Kanban"><span class="material-symbols-outlined" aria-hidden="true">arrow_back</span></button>
@@ -3768,6 +3929,14 @@ export function mountStaffKanban(ctx) {
         <section class="docs-block">
           <div class="docs-block-header"><h3>Release dates${tip("The release report counts working days to these dates and sizes each person's capacity from them. Releases themselves are managed on the console's Releases page.")}</h3></div>
           <div class="kb-set-dates">${rels.map((r) => `<label class="kb-set-row"><span class="kb-set-name">${esc(r.name)}${r.released ? '<span class="kb-set-tag">Released</span>' : ""}</span><input type="date" class="kb-input" data-rel-date="${esc(r.id)}" value="${esc(r.date)}"${dis} aria-label="${esc(r.name)} release date"></label>`).join("") || '<p class="kb-none">No releases yet</p>'}</div>
+        </section>
+        <section class="docs-block" id="st-templates">
+          <div class="docs-block-header"><h3>Comment templates${tip(`Posted on a ticket when it passes or is sent back. The tester can edit a pass comment before it is posted; a send-back comment is posted as it is here. Leave one empty to post nothing. Filled in for you: ${TEMPLATE_TOKENS.map((t) => "${" + t + "}").join(", ")}. AssigneeName is the developer, who is tagged. Reason is what the tester wrote when sending it back.`)}</h3></div>
+          ${TEMPLATE_ROWS.map(([k, name]) => `<div class="kb-set-template"><label class="field-label" for="st-tpl-${k}">${esc(name)}</label><textarea id="st-tpl-${k}" class="kb-input" rows="2" maxlength="${TEMPLATE_MAX}" data-template="${k}" placeholder="No comment"${dis}>${esc(S.templates[k])}</textarea></div>`).join("")}
+        </section>
+        <section class="docs-block" id="st-teams">
+          <div class="docs-block-header"><h3>Project teams${tip("Each project's lead and team, shown on Team performance. It changes nobody's access.")}</h3></div>
+          ${projects().map(teamRow).join("") || '<p class="kb-none">No projects yet</p>'}
         </section>
         <section class="docs-block">
           <div class="docs-block-header"><h3>Sprints${tip("Sprint is a field and a filter (no sprint planning board). Add the sprints people can pick.")}</h3></div>
@@ -3801,6 +3970,19 @@ export function mountStaffKanban(ctx) {
       if (v) firstNames[inp.dataset.firstFor] = v; else delete firstNames[inp.dataset.firstFor];
       saveS({ firstNames }, v ? `Short name is <b>${esc(v)}</b>` : "Short name reset");
     }));
+    $$("[data-template]", view).forEach((inp) => inp.addEventListener("change", () => saveS({ templates: { ...store.state.settings.templates, [inp.dataset.template]: inp.value.trim() } }, "Comment template saved")));
+    // (redrawn at once: the page isn't redrawn by itself while one of its fields has the focus)
+    const saveTeam = (id, change) => {
+      const t = store.state.settings.projectTeams[id] || { lead: "", members: [] };
+      saveS({ projectTeams: { [id]: { ...t, ...change(t) } } }, `<b>${esc(projectName(id))}</b> team saved`).then(() => {
+        if (current.route !== "settings" || pageEl.hidden) return;
+        keepPosition(() => render());
+        const el = $(`[data-team-add="${CSS.escape(id)}"]`); if (el) el.focus({ preventScroll: true });
+      });
+    };
+    $$("[data-team-lead]", view).forEach((x) => x.addEventListener("change", () => saveTeam(x.dataset.teamLead, () => ({ lead: x.value }))));
+    $$("[data-team-add]", view).forEach((x) => x.addEventListener("change", () => { if (x.value) saveTeam(x.dataset.teamAdd, (t) => ({ members: [...t.members, x.value] })); }));
+    $$("[data-team-rm]", view).forEach((b) => b.addEventListener("click", () => saveTeam(b.closest("[data-team]").dataset.team, (t) => ({ members: t.members.filter((m) => m !== b.dataset.teamRm) }))));
     const add = $("#st-sprint-add");
     if (add) add.addEventListener("click", () => {
       const name = $("#st-sprint-name").value.trim();

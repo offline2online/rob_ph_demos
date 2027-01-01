@@ -414,25 +414,27 @@ t("needs more work (KB-BOARD-5a): sent back from testing with a stamp, drawn fir
   assert.deepEqual(k.cardOf({ key: "PH-1", title: "x", needsMoreWork: { reason: "r", by: "a@x", at: "t", junk: 1 } }).needsMoreWork, { reason: "r", by: "a@x", at: "t" });
   assert.equal(k.cardOf({ key: "PH-1", title: "x" }).needsMoreWork, null);
   assert.equal(k.cardPatchOf({ needsMoreWork: null }).needsMoreWork, null);
-  // drawn above everything else in its column, Highest included; then priority and rank as usual
+  // drawn above everything else in its column, Highest included; stamped ones by rank alone, so the one sent back last is first
   const list = [
-    { key: "A", priority: "highest", rank: 1 }, { key: "B", priority: "low", rank: 9, needsMoreWork: { reason: "x" } },
+    { key: "A", priority: "highest", rank: 1 }, { key: "B", priority: "low", rank: -5, needsMoreWork: { reason: "x" } },
     { key: "C", priority: "high", rank: 2 }, { key: "D", priority: "high", rank: 5, needsMoreWork: { reason: "y" } },
   ].sort(k.byBoardOrder);
-  assert.deepEqual(list.map((x) => x.key), ["D", "B", "A", "C"]);
-  // a drag ranks a stamped ticket among stamped ones of its priority, an unstamped one among its own
+  assert.deepEqual(list.map((x) => x.key), ["B", "D", "A", "C"]);
+  // a drag ranks a stamped ticket among the stamped ones, whatever their priority, an unstamped one among its own
   assert.deepEqual(k.dropNeighbours(list, 0, { priority: "high" }), { prev: null, next: list[3] });
-  assert.deepEqual(k.dropNeighbours(list, 4, { priority: "high", needsMoreWork: { reason: "z" } }), { prev: list[0], next: null });
+  assert.deepEqual(k.dropNeighbours(list, 4, { priority: "high", needsMoreWork: { reason: "z" } }), { prev: list[1], next: null });
+  assert.deepEqual(k.dropNeighbours(list, 0, { priority: "lowest", needsMoreWork: { reason: "z" } }), { prev: null, next: list[0] });
 });
-t("needs more work (KB-BOARD-5a): to Backlog with its developer, then straight back to the tester who sent it", () => {
+t("needs more work (KB-BOARD-5a): to Ready for Dev, never Backlog, then straight back to the tester who sent it", () => {
   const first = (e) => (e || "").split("@")[0];
   const stamp = { reason: "Still greys out", by: "rob@x", at: "2026-11-26T04:00:00.000Z" };
-  // the board's button sends it to Backlog, stamped, and returns it to the developer
+  // whichever earlier column is asked for, it lands in Ready for Dev, stamped and returned to the developer
+  assert.equal(k.statusChange({ status: "ready-for-testing", assignee: "rob@x", previousAssignee: "duc@x" }, "in-progress", { needsMoreWork: stamp }).patch.status, "ready-for-dev");
   const back = k.statusChange({ status: "ready-for-testing", assignee: "rob@x", previousAssignee: "duc@x" }, "backlog", { firstName: first, needsMoreWork: stamp });
-  assert.equal(back.patch.status, "backlog");
+  assert.equal(back.patch.status, "ready-for-dev");
   assert.equal(back.patch.assignee, "duc@x");
   assert.equal(back.patch.needsMoreWork.reason, "Still greys out");
-  assert.equal(back.activity, "Ready for Testing → Backlog · returned to duc");
+  assert.equal(back.activity, "Ready for Testing → Ready for Dev · returned to duc");
   // a plain move to Backlog (no stamp) still leaves the assignee alone
   assert.equal("assignee" in k.statusChange({ status: "ready-for-testing", assignee: "rob@x", previousAssignee: "duc@x" }, "backlog", {}).patch, false);
   // reaching Ready for Testing again hands it to the tester who sent it back, ahead of a designated or chosen tester
@@ -444,6 +446,27 @@ t("needs more work (KB-BOARD-5a): to Backlog with its developer, then straight b
   assert.equal(again.activity, "In Progress → Ready for Testing · reassigned to rob for testing");
   // an unstamped ticket keeps today's rule: designated tester, else the chosen one
   assert.equal(k.statusChange({ status: "in-progress", assignee: "duc@x" }, "ready-for-testing", { tester: "lan@x" }).patch.assignee, "lan@x");
+});
+t("needs more work (KB-BOARD-5a): goes to whoever last moved it to testing, never its tester", () => {
+  const line = (who, at, text) => ({ who, at, text });
+  const IN = "In Progress → Ready for Testing · reassigned to rob for testing";
+  const log = [line("lan@x", "2026-12-03T00:00:00Z", IN), line("duc@x", "2026-12-01T00:00:00Z", IN), line("rob@x", "2026-12-02T00:00:00Z", "Ready for Testing → Ready for Dev · returned to duc"), line("ana@x", "2026-12-04T00:00:00Z", "changed Priority from Low to High")];
+  assert.equal(k.sentToTestingBy(log), "lan@x", "the newest move into testing, whatever order the lines come in");
+  assert.equal(k.sentToTestingBy([...log, line("ana@x", "", IN)]), "ana@x", "a line with no server time yet is the newest");
+  assert.equal(k.sentToTestingBy([...log, line("ana@x", "2026-12-05T00:00:00Z", "In Progress → Ready for Testing · all its child tickets are done")]), "", "a parent that moved itself was sent by nobody");
+  assert.equal(k.sentToTestingBy([line("agent-board", "2026-12-05T00:00:00Z", IN)]), "");
+  assert.equal(k.sentToTestingBy([log[3]]), undefined); assert.equal(k.sentToTestingBy(null), undefined);
+  const held = { assignee: "rob@x", previousAssignee: "duc@x" };
+  assert.equal(k.sendBackTo(held, "rob@x", "lan@x"), "lan@x");
+  assert.equal(k.sendBackTo(held, "rob@x", ""), "duc@x", "no record: the assignee before testing");
+  assert.equal(k.sendBackTo(held, "rob@x", "rob@x"), "duc@x", "the tester moved it in: its developer");
+  assert.equal(k.sendBackTo(held, "ana@x", "rob@x"), "duc@x", "sent back by someone else: still not the tester");
+  assert.equal(k.sendBackTo({ assignee: "rob@x" }, "rob@x", "lan@x"), "lan@x", "given to the tester by hand after the move");
+  assert.equal(k.sendBackTo({ assignee: "duc@x" }, "rob@x", ""), "duc@x", "never handed over: stays with its developer");
+  assert.equal(k.sendBackTo({ assignee: "rob@x" }, "rob@x", "rob@x"), "rob@x", "their own ticket");
+  assert.equal(k.sendBackTo({ assignee: "rob@x" }, "rob@x", ""), "", "nobody on record: unassigned, not the tester");
+  const ch = k.statusChange({ status: "ready-for-testing", assignee: "rob@x" }, "ready-for-dev", { needsMoreWork: { reason: "r", by: "rob@x" } });
+  assert.equal(ch.patch.assignee, ""); assert.equal(ch.activity, "Ready for Testing → Ready for Dev · left unassigned");
 });
 t("Ready for Testing order (KB-BOARD-3b): bugs, then tasks, then epics, each by priority then rank; other columns unchanged", () => {
   const rft = (key, type, priority, rank) => ({ key, type, priority, rank, status: "ready-for-testing" });
@@ -616,6 +639,49 @@ t("kanbanStanding: one or two plain lines at every stage (KB-CTX-3)", () => {
   for (const s of k.STATUS_KEYS) assert.ok(say({ status: s }).length <= 2 && say({ status: s }).length >= 1, s);
 });
 
+t("passing a ticket (KB-PASS-1): rated on the way out of testing, never when withdrawn; the latest rating stands", () => {
+  const rft = { status: "ready-for-testing", assignee: "rob@x", previousAssignee: "duc@x" }, rate = (rating) => ({ rating, by: "rob@x", at: "2027-01-02T00:00:00.000Z" });
+  assert.deepEqual(k.statusChange(rft, "approved", { passRating: rate("rocket") }).patch.passRating, rate("rocket"));
+  assert.equal(k.statusChange({ ...rft, passRating: rate("rocket") }, "done", { resolution: "completed", passRating: rate("like") }).patch.passRating.rating, "like");
+  assert.equal(k.statusChange({ ...rft, passRating: rate("rocket") }, "approved", {}).patch.passRating.rating, "pass", "passed again without a rating: a plain pass");
+  for (const [from, to, o] of [[rft, "done", { resolution: "withdrawn" }], [{ ...rft, status: "approved" }, "done", { resolution: "completed" }], [{ ...rft, status: "in-progress" }, "approved", {}], [rft, "in-progress", {}]]) assert.equal("passRating" in k.statusChange(from, to, o).patch, false, `${from.status} → ${to}`);
+  assert.equal(k.normPassRating({ rating: "gold" }).rating, "pass");
+  assert.equal(k.developerOf(rft, { by: "rob@x", movedBy: "lan@x" }), "lan@x", "whoever moved it to testing");
+  assert.equal(k.developerOf(rft, { by: "rob@x" }), "duc@x"); assert.equal(k.developerOf({ status: "in-progress", assignee: "duc@x", previousAssignee: "lan@x" }), "duc@x");
+});
+t("send-back reasons (KB-BOARD-5b): needs fixes unless the scope was extended; each has its own stamp and log line", () => {
+  const back = (kind) => k.statusChange({ status: "ready-for-testing", assignee: "duc@x" }, "ready-for-dev", { needsMoreWork: { reason: "Also the iPad", by: "rob@x", at: "t", kind } });
+  assert.equal(back("scope").patch.needsMoreWork.kind, "scope"); assert.equal(back("scope").stampLine, "marked Scope extended: Also the iPad");
+  for (const kind of ["fixes", undefined, "junk"]) { assert.equal("kind" in back(kind).patch.needsMoreWork, false); assert.equal(back(kind).stampLine, "marked Needs more work: Also the iPad"); }
+  assert.equal(k.statusChange({ status: "in-progress", needsMoreWork: { reason: "x", kind: "scope" } }, "ready-for-testing", {}).stampLine, "cleared Scope extended");
+  assert.match(k.kanbanStanding({ status: "ready-for-dev", assignee: "", needsMoreWork: { reason: "Also the iPad", kind: "scope" } })[0], /^Scope extended: Also the iPad/);
+});
+t("comment templates (KB-PASS-2): tokens filled whatever their capitals, unknown ones left; the developer is tagged; nothing is run as HTML", () => {
+  assert.equal(k.fillTemplate("Hi ${AssigneeName} and ${assigneename}, ${Nope} ${TicketKey}", { AssigneeName: "Lê $& Huy", TicketKey: "PH-1" }), "Hi Lê $& Huy and Lê $& Huy, ${Nope} PH-1");
+  assert.deepEqual([k.cleanTemplates({ like: "", rocket: 5 }).like, k.cleanTemplates({ rocket: 5 }).rocket], ["", k.DEFAULT_TEMPLATES.rocket], "emptied stays empty, anything else is the default");
+  for (const key of ["pass", "like", "rocket"]) assert.match(k.DEFAULT_TEMPLATES[key], /\$\{AssigneeName\}/);
+  const c = k.commentOf("Great, Huy <b>!\nHuy", { email: "huy@x", name: "Huy" });
+  assert.equal(c.html, '<p>Great, <span class="kb-mention" data-user="huy@x" data-name="Huy">@Huy</span> &lt;b&gt;!<br>Huy</p>');
+  assert.equal(c.text, "Great, @Huy <b>!\nHuy"); assert.deepEqual(k.mentionsIn(c.html), ["huy@x"]);
+  assert.equal(k.commentOf("Hi @Huy", { email: "huy@x", name: "Huy" }).text, "Hi @Huy", "one @, not two");
+  assert.deepEqual(k.commentOf("Thanks", { email: "huy@x", name: "Huy" }), { html: "<p>Thanks</p>", text: "Thanks", mentions: [] });
+});
+t("team performance (KB-PERF): counts per person and project, zero-filled; a rating and the same reaction are one; months are Sydney's", () => {
+  const ev = (o) => ({ key: "PH-1", project: "p1", person: "huy@x", by: "rob@x", ...o });
+  const list = [ev({ kind: "pass", firstTime: true, rating: "rocket" }), ev({ kind: "reaction", on: "ticket", reaction: "rocket" }), ev({ kind: "reaction", on: "ticket", reaction: "rocket", by: "lan@x" }),
+    ev({ kind: "reaction", on: "comment", reaction: "rocket" }), ev({ key: "PH-2", kind: "pass", firstTime: false, rating: "pass", project: "" }), ev({ key: "PH-2", kind: "failed", project: "" }), ev({ key: "PH-2", kind: "scope", project: "" }),
+    ev({ key: "PH-3", kind: "pass", firstTime: true, rating: "like", by: "huy@x" }), ev({ key: "PH-4", kind: "reaction", on: "ticket", reaction: "lightbulb", person: "lan@x" })];
+  const s = k.perfSummary(list, { people: ["huy@x", "lan@x", "duc@x"], projects: ["p1", "p2"] });
+  const zero = { passed: 0, firstTime: 0, failed: 0, scope: 0, like: 0, rocket: 0, lightning: 0, speech: 0, lightbulb: 0 };
+  assert.deepEqual(s.people.get("huy@x"), { ...zero, passed: 3, firstTime: 2, failed: 1, scope: 1, rocket: 3 }, "no like for rating your own work");
+  assert.deepEqual(s.people.get("duc@x"), zero); assert.deepEqual(s.projects.get("p2"), zero);
+  assert.equal(s.people.get("lan@x").lightbulb, 1); assert.equal(s.projects.get("").failed, 1); assert.equal(s.total.passed, 3);
+  assert.equal(k.perfSummary(list, { project: "p1" }).total.passed, 2); assert.deepEqual(k.perfSummary([]).total, zero);
+  assert.equal(k.perfMonth("2026-12-31T12:59:59Z"), "2026-12"); assert.equal(k.perfMonth("2026-12-31T13:00:00Z"), "2027-01");
+  assert.deepEqual(k.perfMonths("2027-02", 3), ["2027-02", "2027-01", "2026-12"]); assert.equal(k.perfMonthLabel("2027-01"), "January 2027");
+  assert.deepEqual([{ passed: 1, firstTime: 1, failed: 0, n: "b" }, { passed: 2, firstTime: 0, failed: 9, n: "a" }, { passed: 1, firstTime: 1, failed: 1, n: "c" }].sort(k.byPerf).map((x) => x.n), ["a", "b", "c"]);
+  assert.deepEqual(k.cleanTeams({ p1: { lead: "Huy@x", members: ["a@x", "A@x", 5] }, p2: null }), { p1: { lead: "huy@x", members: ["a@x"] } });
+});
 t("comment reactions: counted once per person whichever address is stored; a press adds yours or takes back what is stored (KB-MOD-3b)", () => {
   k.setPersonAliases({ "owner.alias@example.com": "owner@example.com" });
   const r = { like: ["huy@ph.example", "owner.alias@example.com", "owner@example.com"], rocket: "bad" };

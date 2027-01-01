@@ -223,7 +223,19 @@ export async function dragCard(p, key, target, o = {}) {
   if (o.hold) return { P, pos };
   await P.up();
   await sleep(o.settle || 220);
+  if (o.rate !== false) await passPlain(p);
   return { P, pos };
+}
+
+// The console asks how good the work was when a ticket passes testing (KB-PASS-1; the prototype doesn't): a plain
+// Pass with no comment, so a case about moving cards stays about moving cards.
+export async function passPlain(p) {
+  if (!(await p.$("#kb-pass-ok"))) return false;
+  await p.waitForSelector("#kb-pass-ok:not([disabled])");
+  await p.fill("#kb-pass-comment", "");
+  await press(p, "#kb-pass-ok");
+  await sleep(200);
+  return true;
 }
 
 // On a phone with swimlanes only the current column shows: go to the card's column.
@@ -249,6 +261,8 @@ export async function statusMove(p, key, placeId) {
   await sleep(80);
   // Save is off when the ticket is already there (nothing changed): close it as Cancel would.
   await press(p, (await p.$eval("#f-save", (e) => e.disabled)) ? "#f-cancel" : "#f-save");
+  await sleep(40);
+  await passPlain(p);
   await p.waitForFunction(() => document.getElementById("task-backdrop").hidden, null, { timeout: 5000 });
   await sleep(120);
 }
