@@ -1832,7 +1832,7 @@ unknown name is an error that lists the candidates.
 | `leads_summary` | `stalledDays` (default 14), `recentDays` (default 7), `leadType` (optional) | Leads by stage, recently updated, stalled |
 | `release_status` | `releaseId` (optional; default the current release) | Projects in the release, tickets by stage, effort, what is outstanding |
 | `topic_context` | `topic` (free text, or a project, concept or lead by id or name), `refresh` (optional, `"true"`) | Everything on one topic: the cached context pack `get_topic_context` returns (next section) |
-| `company_brief` | `date` (optional, `YYYY-MM-DD`; default the latest) | The daily 5:00am company brief, the same as the Dashboard's ("Company brief" below) |
+| `company_brief` | `date` (optional, `YYYY-MM-DD`; default the latest) | The daily 5:00am company brief, all seven sections; the Dashboard draws four of them, Shipped, Working on now, Staff backlog over 7 days and Release ("Company brief" below) |
 
 **Adding an insight.**
 
@@ -2247,8 +2247,11 @@ Added from the data: "Search & AI: competitors and the target to beat".
 ## Company brief
 
 `get_company_brief` (30 Dec 2026), also the `company_brief` insight, returns the brief
-written at 5:00am Sydney time every day and shown at the top of the Dashboard. Read it at
-the start of a conversation about where things stand, next steps or focus.
+written at 5:00am Sydney time every day. Read it at the start of a conversation about where
+things stand, next steps or focus. Agents read all seven of its sections; the top of the
+Dashboard has cards for four: Shipped (`shipped`), Working on now (`working`), Staff backlog
+over 7 days (`backlog`) and Release (`release`). `waiting`, `leads` and `concepts` have no
+card and are for agents.
 
 - `date` (`YYYY-MM-DD`, a Sydney day) returns an earlier day's; `days` lists the ones kept.
   A date with none answers `found: false` with a `message`, not an error.

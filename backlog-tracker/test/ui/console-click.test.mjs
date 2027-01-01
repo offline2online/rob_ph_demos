@@ -8053,6 +8053,9 @@ const scenarios = [
       await c.visible("#testing-loops-page");
       assert.strictEqual(new URL(c.page.url()).hash, "#testing-loops?view=retested", "the list has its own address");
       assert.strictEqual((await c.text("#testing-loops-heading")).trim(), "Retested tickets");
+      const info = await c.page.locator("#testing-loops-info").getAttribute("title");
+      assert.match(info, /sent back from testing at least once/, "the tooltip says which tickets are listed");
+      assert.doesNotMatch(info, /Flow & blockers|Dashboard/, "and names no Dashboard tile (zVRVy0rMsFZupv0h3EF2)");
       assert.strictEqual((await c.text("#testing-loops-project-name")).trim(), "All projects");
       await until(async () => (await c.text("#testing-loops-count")).trim() === "2 tickets", "counted send-backs only", 5000);
       await until(async () => { const l = await c.text("#testing-loops-grid"); return l.includes("Fix the thing") && l.includes("Purple widget"); }, "the list's rows to draw", 5000);
@@ -8061,6 +8064,7 @@ const scenarios = [
       await c.page.reload({ waitUntil: "domcontentloaded" });
       await c.visible("#testing-loops-page");
       await until(async () => (await c.text("#testing-loops-count")).trim() === "2 tickets", "the list after a reload", 8000);
+      assert.strictEqual(await c.page.locator("#testing-loops-info").getAttribute("title"), info, "the same tooltip after a reload");
     },
   },
   {

@@ -8254,7 +8254,7 @@ const TESTING_LOOPS_VIEWS = {
   },
   retested: {
     heading: "Retested tickets", countHeader: "Times retested",
-    info: "Tickets that went back through retesting: every ticket not archived that was sent back from testing at least once, most retested first. A person's Failed testing, the train's tests and a review kick-back count; taking a ticket off a release, a red main and a flaky test do not. The Dashboard's Flow & blockers counts the same tickets.",
+    info: "Tickets that went back through retesting: every ticket not archived that was sent back from testing at least once, most retested first. A person's Failed testing, the train's tests and a review kick-back count; taking a ticket off a release, a red main and a flaky test do not.",
     empty: "No ticket has been sent back from testing.",
   },
 };
