@@ -1156,3 +1156,38 @@ html[data-page="staff-kanban"] #dialog-backdrop { z-index: 60; }
   .kb-qr-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .kb-qr-bar .btn-primary { width: 100%; }
 }
+
+/* Team performance in the Dashboard's Staff Kanban summary (KB-DASH-2): leaderboard cards */
+.dash-panel-body > .kb-dp { grid-column: 1 / -1; min-width: 0; margin-bottom: 12px; }
+.kb-dp-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.kb-dp-head h4 { margin: 0; font-size: 14px; font-weight: 600; }
+/* The console's two .info-tip rules (styles.css, apple.css) set both top and bottom, which flattens the box: this one opens
+   below the icon at its full height, also after a tap that gives no focus (iPad). The icon sits mid-row, so narrower on a phone. */
+.kb-dp-head .info-tip::after { top: calc(100% + 8px); bottom: auto; opacity: 1; visibility: visible; font-weight: 400; }
+@media (max-width: 600px) { .kb-dp-head .info-tip::after { max-width: 60vw; } }
+.kb-dp-month { margin-left: 8px; font-weight: 400; color: var(--text-muted); }
+.kb-dp-open { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; min-height: 32px; font-weight: 600; }
+.kb-dp-open .material-symbols-outlined { font-size: 16px; }
+.kb-dp h5 { margin: 10px 0 6px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.kb-dp-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+.kb-dp-card { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--ap-card); }
+.kb-dp-card b { font-variant-numeric: tabular-nums; }
+.kb-dp-top { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.kb-dp-rank { flex: none; min-width: 16px; font-size: 12px; font-weight: 600; text-align: center; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.kb-dp-who { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.kb-dp-who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.kb-dp-lead { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--text-muted); }
+.kb-dp-lead > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-dp-passed { flex: none; display: grid; justify-items: end; font-size: 11px; line-height: 1.2; color: var(--text-muted); }
+.kb-dp-passed b { font-size: 20px; font-weight: 700; line-height: 1.1; color: var(--text); }
+.kb-dp-first { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-muted); }
+.kb-dp-first b, .kb-dp-back b, .kb-dp-react b { font-weight: 600; color: var(--text); }
+.kb-dp-bar { flex: 1; height: 6px; border-radius: 9999px; overflow: hidden; background: var(--border); }
+.kb-dp-bar i { display: block; height: 100%; border-radius: 9999px; background: var(--primary); }
+.kb-dp-pct { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+.kb-dp-backs, .kb-dp-reacts { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-muted); }
+.kb-dp-back, .kb-dp-react { display: inline-flex; align-items: center; gap: 4px; }
+.kb-dp-back .material-symbols-outlined, .kb-dp-react .material-symbols-outlined { font-size: 16px; }
+.kb-dp-failed .material-symbols-outlined { color: var(--danger); }
+.kb-dp-react:not(.kb-dp-zero) .material-symbols-outlined { color: var(--primary); }
+.kb-dp-zero b { font-weight: 400; color: var(--text-muted); }

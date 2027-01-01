@@ -15,6 +15,7 @@
 //   KB_PROFILES=phone-390-chromium  KB_ONLY=TC-45        one profile / one case family
 //   KB_ENGINES=chromium                                  without Firefox and WebKit
 // An engine that isn't installed is listed under "NOT RUN" at the end, never counted as a pass.
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { startHarness, until } from "./harness.mjs";
 import { kanbanSeed, cardOfTask, emailOf, ROB, KB } from "./kanban-seed.mjs";
@@ -112,7 +113,7 @@ async function open(prof, hash = "#staff-kanban", o = {}) {
   const op = await h.open({ seed: o.seed || kanbanSeed(), hash, width: co.viewport.width, height: co.viewport.height, contextOptions: ctxOpts, init: o.init, engine: prof.engine });
   LIVE.push(() => op.close());
   const p = op.page;
-  await until(() => p.locator(hash.includes("report") || hash.includes("settings") ? "#kb-view .page-header" : ".kb-card").count(), "the Staff Kanban page", 20000);
+  await until(() => p.locator(o.ready ? o.ready : hash.includes("report") || hash.includes("settings") ? "#kb-view .page-header" : ".kb-card").count(), "the Staff Kanban page", 20000);
   await p.waitForTimeout(150);
   p.profile = prof; p.engine = prof.engine; p.ctx = op.context; p.agentCalls = op.agentSendCalls; p.voiceCalls = op.voiceMentionCalls; p.questionCalls = op.questionCalls;
   // A card opens its ticket in a new tab (KB-LINK-1). The cases written before that drive the ticket in this page, which is
@@ -811,6 +812,54 @@ T("KB-PERF", "team performance: a project's lead and team from settings, this mo
   await p.waitForSelector("#pf-people");
   assert.deepEqual(await counts(minh), zero); assert.equal(await p.locator("#kb-view [role=alert]").count(), 0);
   await p.done();
+});
+
+// The Dashboard's own file gives the summary its slot (panelExtras, Backlog Tracker & FAQs); without it there is nothing to show.
+const DASH_SLOT = readFileSync(new URL("../../public/js/dashboard-page.js", import.meta.url), "utf8").includes("panelExtras");
+if (!DASH_SLOT) console.log("staff-kanban: KB-DASH-2 left out, dashboard-page.js has no panelExtras slot");
+if (DASH_SLOT) T("KB-DASH-2", "the Dashboard's Staff Kanban summary shows this month's team performance, the same as the page, and links to it", { timeout: 60000 }, async (prof) => {
+  const ev = (o) => ({ key: "PH-3100", project: "p1", person: MINH, by: ROB, month: perfMonth(), at: new Date().toISOString(), ...o });
+  const seed = passSeed({}, { projectTeams: { p1: { lead: HUY, members: [MINH] } } });
+  seed.docs.kanbanPerfEvents = { a: ev({ kind: "pass", firstTime: true, rating: "pass" }), a2: ev({ key: "PH-21", kind: "pass", firstTime: false, rating: "like" }), b: ev({ key: "PH-20", kind: "failed", person: HUY, project: "" }), c: ev({ key: "PH-22", kind: "scope", person: HUY, project: "p2" }), d: ev({ kind: "reaction", reaction: "lightbulb", on: "ticket" }), old: ev({ kind: "pass", firstTime: true, rating: "rocket", month: "2020-01" }) };
+  const p = await open(prof, "#dashboard", { seed, ready: '.dash-tile-wrap[data-tile="kanban"]' });
+  // Every row in order, each with its nine counts: the page's tables and the summary's cards alike.
+  const rows = (attr) => p.$$eval(`[${attr}]`, (e, a) => e.map((r) => [r.getAttribute(a), Object.fromEntries([...r.querySelectorAll("[data-count]")].map((x) => [x.dataset.count, +x.textContent]))]), attr);
+  const of = async (attr, id) => (await rows(attr)).find((r) => r[0] === id)[1];
+  const zero = { passed: 0, firstTime: 0, failed: 0, scope: 0, like: 0, rocket: 0, lightning: 0, speech: 0, lightbulb: 0 };
+  await press(p, '.dash-tile-wrap[data-tile="kanban"] .dash-tile-title');
+  await p.waitForSelector("[data-dash-person]");
+  assert.deepEqual(await of("data-dash-person", MINH), { ...zero, passed: 2, firstTime: 1, like: 1, lightbulb: 1 });
+  assert.match(await p.textContent('[data-dash-project="p1"]'), /Lê Quang Huy/); assert.match(await p.textContent('[data-dash-project="p2"]'), /No lead set/);
+  assert.match(await p.textContent('[data-dash-project="p1"] .kb-dp-pct'), /50%/);
+  assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) <= innerWidth + 1), "nothing is wider than the page");
+  if (process.env.SHOTS) await p.locator("#dash-panel").screenshot({ path: `${process.env.SHOTS}/kb-dash-perf-${prof.id}.png` });
+  // A pass with Rocket, then Refresh: one more for the person and the project.
+  await p.evaluate((e) => { const b = globalThis.__fbStub; b.col("kanbanPerfEvents").set("r", e); }, ev({ key: "PH-23", kind: "pass", firstTime: true, rating: "rocket" }));
+  await press(p, "#dash-refresh");
+  await eventually(async () => assert.deepEqual(await of("data-dash-person", MINH), { ...zero, passed: 3, firstTime: 2, like: 1, rocket: 1, lightbulb: 1 }));
+  assert.equal((await of("data-dash-project", "p1")).rocket, 1);
+  const dash = { people: await rows("data-dash-person"), projects: await rows("data-dash-project") };
+  await press(p, ".kb-dp-open"); await p.waitForSelector("#pf-people");
+  assert.equal(await p.inputValue("#pf-month"), perfMonth());
+  assert.deepEqual({ people: await rows("data-perf-person"), projects: await rows("data-perf-project") }, dash, "the same rows, order and counts as the page");
+  await p.done();
+  // A month with nothing counted: zeros, no error.
+  const q = await open(prof, "#dashboard", { seed: passSeed(), ready: '.dash-tile-wrap[data-tile="kanban"]' });
+  await press(q, '.dash-tile-wrap[data-tile="kanban"] .dash-tile-title'); await q.waitForSelector("[data-dash-person]");
+  assert.ok((await q.$$eval(".kb-dp [data-count]", (e) => e.map((x) => x.textContent))).every((x) => x === "0")); assert.equal(await q.locator(".kb-dp [role=alert]").count(), 0);
+  // The info tooltip opens in the summary, at its full height and inside the window.
+  if (prof.touch) await q.tap(".kb-dp .info-tip"); else await q.hover(".kb-dp .info-tip");
+  await eventually(async () => {
+    const t = await q.$eval(".kb-dp .info-tip", (e) => { const c = getComputedStyle(e, "::after"), r = e.getBoundingClientRect(), m = c.transform === "none" ? 0 : new DOMMatrix(c.transform).e, left = r.left + parseFloat(c.left) + m; return { shown: c.display !== "none" && c.visibility === "visible" && +c.opacity === 1, left, right: left + parseFloat(c.width), tall: parseFloat(c.height) }; });
+    assert.ok(t.shown && t.tall > 60 && t.left >= 0 && t.right <= prof.width, JSON.stringify(t));
+  });
+  if (process.env.SHOTS) await q.screenshot({ path: `${process.env.SHOTS}/kb-dash-tip-${prof.id}.png` });
+  // The counts can't be read: it says so, the workload below stays, and Refresh brings them back.
+  const unread = (on) => q.evaluate((v) => { const b = globalThis.__fbStub; if (v) { b.__col = b.col; b.col = (c, ...a) => { if (c === "kanbanPerfEvents") throw Object.assign(new Error("refused"), { code: "permission-denied" }); return b.__col(c, ...a); }; } else b.col = b.__col; }, on);
+  await unread(true); await press(q, "#dash-refresh"); await q.waitForSelector(".kb-dp [role=alert]");
+  assert.equal(await q.locator("[data-dash-person]").count(), 0); assert.match(await q.textContent("#dash-panel"), /Workload by person/);
+  await unread(false); await press(q, "#dash-refresh"); await q.waitForSelector("[data-dash-person]"); assert.equal(await q.locator(".kb-dp [role=alert]").count(), 0);
+  await q.done();
 });
 
 T("TC-12", "voice: Record task fills title, description and details, marked Agent", async (prof) => {

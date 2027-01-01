@@ -13729,8 +13729,14 @@ PROMOTE_PAGES.forEach((p) => {
 function ensureDashboardUi() {
   if (dashboardUi) return Promise.resolve(dashboardUi);
   if (!dashboardUiLoading) {
-    dashboardUiLoading = import(`./dashboard-page.js${pageRetrySuffix("dashboard")}`).then(({ mountDashboard }) => {
+    dashboardUiLoading = Promise.all([import(`./dashboard-page.js${pageRetrySuffix("dashboard")}`), import(`./kanban/kanban-dash-perf.js${pageRetrySuffix("dashboard")}`)]).then(([{ mountDashboard }, { createDashPerf }]) => {
       dashboardUi = mountDashboard({
+        // This month's team performance, in the Staff Kanban tile's summary (KB-DASH-2).
+        panelExtras: { kanban: createDashPerf({
+          db, fs: { collection, doc, getDoc, getDocs, query, where }, projects: () => projects, avatar: avatarHTML,
+          me: () => { const u = auth.currentUser, row = u && getAvatarMember(u.email); return u ? { email: u.email, name: (row && [row.firstName, row.lastName].filter(Boolean).join(" ")) || u.displayName || "" } : {}; },
+          changed: () => renderDashboardIfOpen(),
+        }) },
         root: document.getElementById("dashboard-page"), db,
         attention: document.getElementById("needs-attention"),
         items: () => items, projects: () => projects, releases: () => releases,
