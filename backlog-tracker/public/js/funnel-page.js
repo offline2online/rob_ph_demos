@@ -56,8 +56,8 @@ const SELECTS = [
 
 const tip = (text, cls = "") => `<span class="material-symbols-outlined funnel-info${cls ? ` ${cls}` : ""}" tabindex="0" role="img" aria-label="${esc(text)}" title="${esc(text)}">info</span>`;
 
-// canEdit(): whether the signed-in person may edit this page's questions.
-export function mountFunnelPage({ db, apiHeaders, canEdit = () => false }) {
+// canEdit(): whether the signed-in person may edit this page's questions; isOwner() -> promise: the account owner.
+export function mountFunnelPage({ db, apiHeaders, canEdit = () => false, isOwner }) {
   // Live data redraws the page without moving it under a scrolling reader (steady-render.js).
   const steady = createSteadyRender({
     page: $("funnel-page"), markAttrs: ["data-ind", "data-ai-op", "data-stage", "data-vis-question"],
@@ -65,7 +65,7 @@ export function mountFunnelPage({ db, apiHeaders, canEdit = () => false }) {
   });
   const setHtml = steady.setHtml;
   const folds = createFolds("funnelFolds");
-  const visibility = mountVisibilitySection({ db, $, steady, folds, canEdit });
+  const visibility = mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner });
   let web = [], leads = [], prospects = [], opps = [], ingest = null;
   let aceError = "";
   // The page opens on the last 7 days with Compare on (q6Za9vUPimOvn76w5cK8).

@@ -15,13 +15,18 @@ import {
 // first came up, over all categories together, so a later run only ever adds slots at the end.
 export const PH = { key: "ph", name: "Personalisation Hub", colour: "#169bc2", marker: "disc" };
 export const FIXED_SLOTS = ["broadsign", "onq", "fusion", "engagis", "dynamicyield", "emarsys", "moengage", "salesforce"];
+// Fixed competitors added once vendors from the data had taken the slots after those eight (ticket
+// VzZ2ZMXR3sqXVW71f6Ic): each keeps a slot further on, which the data skips, so nobody's colour moved.
+export const LATER_SLOTS = { qminder: 29, qmatic: 30, waitwhile: 31 };
 // The first eight pass the dataviz checks against each other and the teal, for normal and
 // colour-blind vision; the rest are each as far as possible from every colour before them. All are
 // 3:1 or more on white; dark mode mixes them with white (.vis-c in css/apple.css).
 export const PALETTE = [
   "#d62828", "#1100ff", "#999933", "#007755", "#ff4499", "#005599", "#9944cc", "#ff11ff",
   "#550000", "#330077", "#773366", "#444400", "#003344", "#6600cc", "#6688ff", "#aa5577", "#0022aa", "#990022", "#aa0088", "#776611", "#11aa66", "#6666aa",
-  "#dd66cc", "#660088", "#668855", "#0055ee", "#554444", "#660044", "#bb77aa", "#333366", "#aa66dd",
+  "#dd66cc", "#660088", "#668855", "#0055ee", "#554444", "#660044", "#bb77aa",
+  "#48a800", "#8020f8", "#004830", // LATER_SLOTS: told apart from each other and the teal in normal and colour-blind vision
+  "#333366", "#aa66dd", "#e87000", "#b08068", "#a04820", "#c000f8", "#008800", "#706068",
 ];
 export const MARKERS = ["quad", "tri", "gem", "ex", "tridown", "cross", "spark", "hex", "home5", "bowtie"];
 const FILLS = ["", "-o", "-h"]; // filled, hollow, half filled
@@ -56,7 +61,11 @@ export function vendorColours(checks) {
   }
   const added = [...first].sort((a, b) => (a[1] < b[1] ? -1 : a[1] > b[1] ? 1 : a[0] < b[0] ? -1 : 1)).map(([k]) => k);
   const out = new Map([[PH.key, { colour: PH.colour, marker: PH.marker, slot: -1 }]]);
-  FIXED_SLOTS.concat(added).forEach((k, i) => out.set(k, { colour: slotColour(i), marker: slotMarker(i), slot: i }));
+  const put = (k, i) => out.set(k, { colour: slotColour(i), marker: slotMarker(i), slot: i });
+  const kept = new Set(Object.values(LATER_SLOTS));
+  let next = 0;
+  for (const k of FIXED_SLOTS.concat(added)) { while (kept.has(next)) next++; put(k, next++); }
+  for (const [k, i] of Object.entries(LATER_SLOTS)) put(k, i);
   return out;
 }
 
@@ -127,7 +136,7 @@ export function gridRows(industries) {
       const hidden = answerNotShown(q.history), none = hidden ? NOT_SHOWN_TEXT : NOT_CHECKED;
       const result = scores ? { named: scores.ph.named, cited: scores.ph.cited, siteRank } : { named: null, cited: null, siteRank };
       rows.push({
-        id: q.id, question: q.text, industry: g.slug, sector: industryLabel(g.slug), active: q.active, location: q.location,
+        id: q.id, question: q.text, industry: g.slug, sector: industryLabel(g.slug), active: q.active, location: q.location, confirm: q.confirm || "", source: q.source || "",
         latest: q.latest, history: q.history, scores, tracked: comps.map((k) => k.key),
         winners, winner: !scores ? none : !winners.length ? "No one named" : winners.length > 1 ? `Tied: ${vendorNames(winners)}` : winners[0].name,
         losing: Boolean(scores) && !scores.ph.named && comps.some((k) => scores[k.key].named),

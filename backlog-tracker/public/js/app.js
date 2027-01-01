@@ -13568,7 +13568,7 @@ function ensureFunnelUi() {
   if (funnelUi) return Promise.resolve(funnelUi);
   if (!funnelUiLoading) {
     funnelUiLoading = import(`./funnel-page.js${pageRetrySuffix("conversion-funnel")}`).then(({ mountFunnelPage }) => {
-      funnelUi = mountFunnelPage({ db, apiHeaders: consoleApiHeaders, canEdit: () => currentConsoleRole() !== "viewer" && canEditSection("conversion-funnel") });
+      funnelUi = mountFunnelPage({ db, apiHeaders: consoleApiHeaders, canEdit: () => currentConsoleRole() !== "viewer" && canEditSection("conversion-funnel"), isOwner: signedInAsOwner });
       return funnelUi;
     });
   }
