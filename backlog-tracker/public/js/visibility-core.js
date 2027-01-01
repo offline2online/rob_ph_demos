@@ -9,7 +9,8 @@
 //
 // Two collections:
 //   visibilityQuestions/{id}: {industry (site slug, or a topic set's), text, active, order,
-//     location? (the country the search is run from, e.g. "Australia"; none = no location,
+//     source? (a published page that answers the search), confirm? (why it waits for the
+//     account owner: CONFIRM_REASONS; inactive until then), location? (the country the search is run from, e.g. "Australia"; none = no location,
 //     ticket pSj52cjm5d0YOBMvfnPN), createdAt, updatedAt, createdByEmail, updatedByEmail}. Editors add, edit
 //     and deactivate them on the page (firestore.rules); never deleted, so a
 //     check row's question always exists.
@@ -25,7 +26,7 @@
 // And, read only, the board's search and AI work tickets (backlogItems whose title
 // starts "Search & AI:" or "SEO": workFromItems) for the work status list and the
 // live-date markers on the trend charts (ticket QYFI58W1pVdzP0lvK08R).
-// Ticket CmyZ9LwO1iig8O16FmhS: the focus is three groups (VIS_FOCUS_GROUPS), one tab each on
+// Tickets CmyZ9LwO1iig8O16FmhS and VzZ2ZMXR3sqXVW71f6Ic: the focus is four groups (VIS_FOCUS_GROUPS), one tab each on
 // the page; each has its own competitors (GROUP_VENDORS); convenience, grocery and
 // connected-experiences questions are inactive, not deleted (VIS_RETIRED_GROUPS).
 // Ticket goHunyb85omM2rNY1m70: beside each group's fixed competitors, the vendors AI answers name
@@ -57,16 +58,18 @@ export const VIS_INDUSTRIES = VIS_PRIORITY.concat(Object.keys(VIS_INDUSTRY_NAMES
 // same `industry` field. Listed after the industries.
 export const VIS_TOPIC_NAMES = {
   "omnichannel-personalisation": "Omni-channel personalisation", "connected-experiences": "Connected experiences", "retail-digital-signage": "Digital signage for retail",
+  "virtual-queue-appointments": "Virtual queue & appointments",
 };
 export const VIS_TOPICS = Object.keys(VIS_TOPIC_NAMES);
 // Every tracked group, in the order lists and summaries use: the industries, then the topics.
 export const VIS_GROUP_NAMES = { ...VIS_INDUSTRY_NAMES, ...VIS_TOPIC_NAMES };
 export const VIS_GROUPS = VIS_INDUSTRIES.concat(VIS_TOPICS);
-// The three focus groups (ticket CmyZ9LwO1iig8O16FmhS, Rob, 16 Dec 2026: "our only focus is
-// optimizing for those three"): the page shows one tab per focus group, in this order, and
+// The focus groups (ticket CmyZ9LwO1iig8O16FmhS, Rob, 16 Dec 2026: "our only focus is
+// optimizing for those three"; Virtual queue & appointments is the fourth, Rob, 1 Jan 2027,
+// ticket VzZ2ZMXR3sqXVW71f6Ic): the page shows one tab per focus group, in this order, and
 // get_visibility_summary with no industry returns these only. Every other group is still
 // stored and still answered when asked for by its slug.
-export const VIS_FOCUS_GROUPS = ["retail-media", "omnichannel-personalisation", "retail-digital-signage"];
+export const VIS_FOCUS_GROUPS = ["retail-media", "omnichannel-personalisation", "retail-digital-signage", "virtual-queue-appointments"];
 export const isFocusGroup = (v) => VIS_FOCUS_GROUPS.includes(String(v || ""));
 // Groups dropped from the focus whose questions are set inactive (never deleted) by the
 // visibilitySeedFocusGroups step, so the weekly rankings run stops checking them; their
@@ -370,6 +373,30 @@ export const OMNI_MORE_QUESTIONS = [
 export const OMNI_SWAP = { retire: "omnichannel-personalisation-04",
   add: { id: "omnichannel-personalisation-20", industry: "omnichannel-personalisation", text: "Software to personalise the in-store experience using online customer data", active: true, order: 4 } };
 export const COVERAGE_QUESTIONS = SIGNAGE_QUESTIONS.concat(OMNI_MORE_QUESTIONS, [OMNI_SWAP.add]);
+// ── Virtual queue & appointments (ticket VzZ2ZMXR3sqXVW71f6Ic, 1 Jan 2027) ──
+// Why a question waits for the account owner (Rob: any question that names a competitor or has no
+// source comes to him). It is stored inactive with one of these in `confirm`, so no check asks it, until
+// the owner confirms it on the page; firestore.rules lets nobody else clear it.
+export const CONFIRM_REASONS = { competitor: "Names a competitor", "no-source": "No source" };
+// Ten searches, each with a published page that answers it (source), and five that wait:
+// three name a competitor, two have no page found for them. No rows: the next check records the baseline.
+export const QUEUE_QUESTIONS = [
+  { text: "Best virtual queue software for retail", source: "https://www.verint.com/blog/12-best-virtual-queue-management-systems-for-retail/" },
+  { text: "Queue management system for retail stores", source: "https://waitwhile.com/blog/queue-management-system-for-retail-stores/" },
+  { text: "Best retail queue management software 2026", source: "https://retail-insider.com/articles/2026/08/retail-queue-management-software-the-6-best-tools-for-2026/" },
+  { text: "In-store appointment booking software", source: "https://endearhq.com/blog/guide-retail-appointment-scheduling-software" },
+  { text: "Best appointment scheduling software for retail", source: "https://endearhq.com/blog/7-best-appointment-scheduling-tools-for-retailers" },
+  { text: "How to reduce queues and wait times in a retail store", source: "https://www.mrisoftware.com/blog/queue-management-retail-strategies/" },
+  { text: "How to increase retail sales with virtual queuing", source: "https://mytotalretail.com/article/how-to-increase-retail-sales-in-2022-with-virtual-queuing" },
+  { text: "Queue management software for telecom stores", source: "https://iqmetrix.com/retail-management-solutions/queue-management" },
+  { text: "Appointment shopping for retail stores", source: "https://www.shopify.com/il/blog/appointment-shopping" },
+  { text: "Queue management system Australia", source: "https://www.bss.com.au/?p=11503", location: "Australia" },
+  { text: "Qminder alternatives for retail", source: "https://www.g2.com/products/qminder/competitors/alternatives", confirm: "competitor" },
+  { text: "Qmatic alternatives for retail", source: "https://www.g2.com/products/qmatic/competitors/alternatives", confirm: "competitor" },
+  { text: "Waitwhile alternatives for retail", source: "https://sourceforge.net/software/product/Waitwhile/alternatives", confirm: "competitor" },
+  { text: "QR code virtual queue for stores", confirm: "no-source" },
+  { text: "Software to manage walk-ins and appointments in one place", confirm: "no-source" },
+].map((q, i) => ({ id: `virtual-queue-appointments-${String(i + 1).padStart(2, "0")}`, industry: "virtual-queue-appointments", ...q, active: !q.confirm, order: i + 1 }));
 // One google-ai-overview row (not named, not cited, the vendors named) and one
 // web-search row (not in the top 10) per checked question.
 export function dec15SeedChecks() {
@@ -396,7 +423,8 @@ function rankOf(v) {
 }
 export function normaliseQuestion(id, d) {
   const x = d || {};
-  return { id: String(id), industry: str(x.industry), text: str(x.text), active: x.active !== false, order: Number.isFinite(Number(x.order)) ? Number(x.order) : 999, location: locationOf(x.location) };
+  return { id: String(id), industry: str(x.industry), text: str(x.text), active: x.active !== false, order: Number.isFinite(Number(x.order)) ? Number(x.order) : 999, location: locationOf(x.location),
+    ...(Object.hasOwn(CONFIRM_REASONS, str(x.confirm)) ? { confirm: x.confirm, active: false } : {}), ...(/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(str(x.source)) ? { source: x.source } : {}) };
 }
 // A question's location: the trimmed text, or null for none (ticket pSj52cjm5d0YOBMvfnPN).
 export function locationOf(v) {
@@ -600,6 +628,9 @@ export const VENDORS = {
   emarsys: { key: "emarsys", name: "Emarsys", aliases: ["Emarsys", "SAP Emarsys", "SAP Engagement Cloud"] },
   moengage: { key: "moengage", name: "MoEngage", aliases: ["MoEngage"] },
   salesforce: { key: "salesforce", name: "Salesforce", firstWord: "salesforce", aliases: ["Salesforce", "Salesforce Commerce", "Salesforce Commerce Cloud", "Salesforce Marketing Cloud", "Salesforce Personalization"] },
+  qminder: { key: "qminder", name: "Qminder", aliases: ["Qminder"] },
+  qmatic: { key: "qmatic", name: "Qmatic", aliases: ["Qmatic", "Qmatic Orchestra"] },
+  waitwhile: { key: "waitwhile", name: "Waitwhile", aliases: ["Waitwhile"] },
   criteo: { key: "criteo", name: "Criteo", aliases: ["Criteo", "CitrusAd", "PromoteIQ"] },
 };
 // Fixed competitors per group (ticket CmyZ9LwO1iig8O16FmhS): the one place to edit who each focus
@@ -608,10 +639,18 @@ export const VENDORS = {
 // head-to-head; alsoNamed: vendors counted only to see whether PH appears next to them, never a
 // competitor (Criteo, on Retail media only). A group with no competitors shows PH's own counts;
 // adding keys turns its head-to-head on with no other change. A group not listed has neither list.
+// eligible (optional): the only vendors the data may add beside the fixed ones, by name. Virtual queue &
+// appointments is compared with queue and booking specialists only (Rob, 1 Jan 2027), and its answers also name
+// general platforms. Any other vendor stays in Named instead; to compare with it, add its name here.
+// holdNamed (optional): a question added by hand that names one of the group's vendors waits for the owner.
 export const GROUP_VENDORS = {
   "retail-media": { competitors: ["broadsign", "onq", "fusion", "engagis"], alsoNamed: ["criteo"] },
   "omnichannel-personalisation": { competitors: ["dynamicyield", "emarsys", "moengage", "salesforce"], alsoNamed: [] },
   "retail-digital-signage": { competitors: ["broadsign", "onq", "fusion", "engagis"], alsoNamed: [] },
+  "virtual-queue-appointments": { competitors: ["qminder", "qmatic", "waitwhile"], alsoNamed: [], holdNamed: true, eligible: [
+    "Acuity Scheduling", "Booxi", "Cal.com", "Calendly", "Engageware", "JRNI", "Koalendar", "NextMe", "QLess", "Qtrac", "Qudini", "QueueAway", "Queueme", "Qwaiting",
+    "ScanQueue", "Setmore", "SimplyBook.me", "Skiplino", "SocialQ", "Storeplay IQ", "WaitWell", "Wavetec", "YouCanBookMe",
+  ] },
 };
 // Vendors never added as a competitor and never a leader, by name (any case or punctuation, the
 // whole entry): the one list to edit (Rob, 22 Dec 2026). A retailer, or a retailer's own media
@@ -635,13 +674,16 @@ export const EXCLUDED_VENDORS = [
 // [other spellings]}. Case and punctuation never matter, so only different words go here.
 // "Epsilon/CitrusAd" is its own entry in the answers and is not merged.
 export const VENDOR_SPELLINGS = {
+  "Acuity Scheduling": ["Acuity"],
   "Epsilon Retail Media": ["Epsilon"],
   "Insider One": ["Insider", "Use Insider"],
   "Instacart Carrot Ads": ["Carrot Ads"],
   "Koddi": ["Koddi Ads"],
   "Mirakl Ads": ["Mirakl", "Mirakl Retail Media"],
   "OptiSigns": ["OptiSigns Digital Signage"],
+  "Qudini": ["Verint Qudini"],
   "ScreenCloud": ["ScreenCloud Digital Signage"],
+  "SimplyBook.me": ["SimplyBook"],
   "Vusion": ["VusionGroup", "SES-imagotag"],
   "Yodeck": ["Yodeck Digital Signage"],
 };
@@ -694,6 +736,22 @@ function findVendor(entry) {
   const name = SPELLING_BY_KEY.get(k) || text;
   const key = vendorKey(name);
   return { key: RESERVED_KEYS.has(key) ? `${key}-vendor` : key, name };
+}
+// The only vendors a group is compared with, by key (GROUP_VENDORS' eligible and its fixed ones); null for any.
+const eligibleKeys = new Map();
+function eligibleFor(slug) {
+  const g = GROUP_VENDORS[slug];
+  if (!g || !g.eligible) return null;
+  if (!eligibleKeys.has(slug)) eligibleKeys.set(slug, new Set([...g.competitors, ...g.eligible.map((name) => vendorOf(name).key)]));
+  return eligibleKeys.get(slug);
+}
+// Does a question added to this group by hand wait for the owner: it names one of the group's vendors, as whole words.
+const spaced = (v) => ` ${String(v || "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+export function confirmReasonFor(slug, text) {
+  const g = GROUP_VENDORS[slug];
+  if (!g || !g.holdNamed) return "";
+  const names = competitorsFor(slug).flatMap((k) => k.aliases).concat((g.eligible || []).flatMap((n) => [n, ...(VENDOR_SPELLINGS[n] || [])]));
+  return names.some((n) => spaced(text).includes(spaced(n))) ? "competitor" : "";
 }
 export const namesCompetitor = (r, comp) => (r.otherVendors || []).some((v) => { const x = vendorOf(v); return Boolean(x) && x.key === comp.key; });
 export const namesRival = (r) => namesCompetitor(r, COMPETITORS[0]);
@@ -826,9 +884,11 @@ export function trackedVendors(slug, rows, upTo) {
   // Only the focus groups are tracked against anyone.
   const dates = GROUP_VENDORS[slug] ? aiDatesOf(rows).filter((d) => !upTo || d <= upTo) : [];
   const seen = new Map();
-  let ranking = rankVendors(rows, upTo), top = [];
+  const only = eligibleFor(slug);
+  const rank = (d) => { const all = rankVendors(rows, d); return only ? { ...all, vendors: all.vendors.filter((v) => only.has(v.key)) } : all; };
+  let ranking = rank(upTo), top = [];
   for (const d of dates) {
-    ranking = rankVendors(rows, d);
+    ranking = rank(d);
     top = topOf(ranking).filter((v) => !fixed.some((f) => f.key === v.key));
     for (const v of top) seen.set(v.key, { key: v.key, since: d, ...seen.get(v.key), name: v.name, until: d });
   }
@@ -989,7 +1049,7 @@ export function industrySummary(slug, questions, checks) {
     const latestRows = [...bySurface.values()].sort((a, b) => surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface));
     // lastChecked: the newest run that checked it on Google, "" for none. Another engine's answer is not a check.
     const google = history.find(isGoogleRow);
-    return { id: q.id, text: q.text, active: q.active, location: q.location || null, latest: latestRows, history, lastChecked: google ? google.runDate : "", absent: isAbsent(latestRows.filter((r) => !isNotShown(r))) };
+    return { id: q.id, text: q.text, active: q.active, location: q.location || null, confirm: q.confirm || "", source: q.source || "", latest: latestRows, history, lastChecked: google ? google.runDate : "", absent: isAbsent(latestRows.filter((r) => !isNotShown(r))) };
   });
   const also = alsoNamedFor(slug);
   const tracked = trackedVendors(slug, rows), comps = tracked.competitors;
@@ -1026,7 +1086,7 @@ export function isAbsent(latestRows) {
   if (!google.length) return false;
   return google.every((r) => !isTop10(r.siteRank) && r.named !== true && r.cited !== true);
 }
-// The section's groups: the filtered one only (even with nothing in it), or the three focus
+// The section's groups: the filtered one only (even with nothing in it), or the focus
 // groups (VIS_FOCUS_GROUPS, ticket CmyZ9LwO1iig8O16FmhS), in tab order, each even with nothing
 // in it yet. Any other group is returned only when asked for by its slug or name.
 export function buildVisibility(questions, checks, filterIndustry) {
@@ -1095,6 +1155,7 @@ const GROUP_WORDS = {
   "retail-media": /retail media|\brmn\b|white[- ]label/i, convenience: /convenience|\bfuel\b|forecourt/i, grocery: /grocery|grocer|supermarket/i,
   banking: /\bbank/i, fashion: /fashion/i, hospitality: /hospitality/i, pharmacy: /pharmac/i, qsr: /\bqsr\b|quick[- ]service/i, telco: /\btelco/i,
   "omnichannel-personalisation": /omni-?channel/i, "connected-experiences": /\bconnected\b/i, "retail-digital-signage": /signage/i,
+  "virtual-queue-appointments": /\bqueu|\bappointment/i,
 };
 export const workGroupsOf = (title) => SCORECARD_ORDER.filter((s) => GROUP_WORDS[s] && GROUP_WORDS[s].test(String(title || "")));
 // A Firestore timestamp (client or admin SDK), a Date, ISO text or milliseconds -> "YYYY-MM-DD" (UTC); "" when none.

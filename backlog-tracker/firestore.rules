@@ -95,17 +95,24 @@ service cloud.firestore {
     // Change the board: everyone except an explicit "viewer". A viewer is
     // the read-only role an admin picks when someone (or someone's agent)
     // should see the board without being able to move anything on it.
-    // A Search & AI visibility question: one of the nine website industries or the three topic sets
+    // A Search & AI visibility question: one of the nine website industries or the four topic sets
     // (VIS_GROUPS in public/js/visibility-core.js), 1-300 characters of text, and an optional
-    // location (the country the search is run from; null or absent for none, up to 60 characters).
+    // location (the country the search is run from; null or absent for none, up to 60 characters),
+    // source (a page that answers the search) and confirm (why it waits for the account owner, inactive until then).
     function isVisibilityQuestion(d) {
-      return d.keys().hasOnly(["industry", "text", "active", "order", "location", "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
+      return d.keys().hasOnly(["industry", "text", "active", "order", "location", "source", "confirm", "createdAt", "updatedAt", "createdByEmail", "updatedByEmail"])
         && d.industry in ["banking", "convenience", "fashion", "grocery", "hospitality", "pharmacy", "qsr", "retail-media", "telco",
-                         "omnichannel-personalisation", "connected-experiences", "retail-digital-signage"]
+                         "omnichannel-personalisation", "connected-experiences", "retail-digital-signage", "virtual-queue-appointments"]
         && d.text is string && d.text.size() > 0 && d.text.size() <= 300
         && d.active is bool
         && (!("order" in d) || d.order is number)
-        && (!("location" in d) || d.location == null || (d.location is string && d.location.size() > 0 && d.location.size() <= 60));
+        && (!("location" in d) || d.location == null || (d.location is string && d.location.size() > 0 && d.location.size() <= 60))
+        && (!("source" in d) || d.source == null || (d.source is string && d.source.matches("https://.*") && d.source.size() <= 500))
+        && (d.get("confirm", null) == null || (d.confirm in ["competitor", "no-source"] && d.active == false));
+    }
+    // A question waiting for the account owner keeps waiting whoever else edits it.
+    function keepsConfirm(before, after) {
+      return before.get("confirm", null) == null || after.get("confirm", null) != null || isOwnerAccount();
     }
     function isEditor() {
       return isOwnerAccount() || isAutomationAccount()
@@ -1318,7 +1325,8 @@ service cloud.firestore {
     // its question. The check results are written only by the MCP tool record_visibility_check (admin SDK).
     match /visibilityQuestions/{questionId} {
       allow read: if isBoardReader();
-      allow create, update: if isEditor() && isVisibilityQuestion(incoming());
+      allow create: if isEditor() && isVisibilityQuestion(incoming());
+      allow update: if isEditor() && isVisibilityQuestion(incoming()) && keepsConfirm(resource.data, incoming());
       allow delete: if false;
     }
     match /visibilityChecks/{checkId} {

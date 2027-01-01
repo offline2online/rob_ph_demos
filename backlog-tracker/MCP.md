@@ -2146,7 +2146,7 @@ and a turn reads through the MCP server's own read tools as that member:
 set (one `industry` field; the enum lists every slug) and the check's
 results, shown on Promote › Conversion Funnel.
 
-**The focus is three groups** (ticket CmyZ9LwO1iig8O16FmhS), one tab each on
+**The focus is four groups** (tickets CmyZ9LwO1iig8O16FmhS, VzZ2ZMXR3sqXVW71f6Ic), one tab each on
 the page. Every `convenience`, `grocery` and `connected-experiences` question is
 **inactive, not deleted** (rows and history kept), so the check skips them.
 **Competitors are per group** (`GROUP_VENDORS`):
@@ -2156,13 +2156,16 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
 | `retail-media` | Broadsign, onQ Digital, Fusion Signage, Engagis | Criteo |
 | `retail-digital-signage` | Broadsign, onQ Digital, Fusion Signage, Engagis | none |
 | `omnichannel-personalisation` | Dynamic Yield, Emarsys, MoEngage, Salesforce | none |
+| `virtual-queue-appointments` | Qminder, Qmatic, Waitwhile (from the data, only the queue and booking specialists its `eligible` list names) | none |
 
 Added from the data: "Search & AI: competitors and the target to beat".
 
 - `list_visibility_questions` (viewer; optional `industry`, `includeInactive`):
-  `{id, industry, industryName, text, active, location}` (country to search
-  from, or null). Active only by default: the focus groups' questions.
-- `get_visibility_summary` (viewer; optional `industry`; none = the three focus
+  `{id, industry, industryName, text, active, location, source?, toConfirm?}` (`location`: country to search
+  from, or null; `source`: a published page that answers the search). Active only by default: the focus groups' questions.
+  `toConfirm` ("Names a competitor", "No source"): inactive, and asked of no engine, until the account owner
+  confirms it on the page. No tool confirms one.
+- `get_visibility_summary` (viewer; optional `industry`; none = the four focus
   groups, any other by slug). Per group: `competitors`, `alsoNamed`; `ranked` (questions in the top 10 on any surface, of those checked),
   `named`, `cited` (AI answers naming PH / citing personalisationhub.com, of
   those checked), each `{n, of, share, date, prevShare, prevDate, change,
@@ -2221,7 +2224,7 @@ Added from the data: "Search & AI: competitors and the target to beat".
   official route). `headToHead` has a line per surface and route. Lists per run cover 35 days. An engine a run
   could not reach gets no rows and a reason in its report, and another source is
   never recorded under its name.
-- Each tool first runs the seed steps, each once under its own marker (66
+- Each tool first runs the seed steps, each once under its own marker (76
   active questions on a fresh database, the focus groups' only; steps and
   baselines: REQUIREMENTS.md → Conversion Funnel → "Search & AI visibility").
   A person's edits and runs are left as they are. Questions are edited on the page.

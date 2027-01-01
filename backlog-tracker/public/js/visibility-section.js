@@ -1,6 +1,6 @@
 // Promote › Conversion Funnel › Search & AI visibility (ticket iPMrZNcvSd43glBLa1e1, laid out
 // again by fNGyjYNDMveisTEYYA2Z): how Personalisation Hub does in search and in AI answers for the
-// questions buyers ask, in the three focus categories. Top to bottom:
+// questions buyers ask, in the focus categories. Top to bottom:
 //   1. The summary (#funnel-vis-body): when the last check was and how many questions no run has
 //      checked; one card per category, which are also the tabs (role=tab, kept in the URL:
 //      #promote/conversion-funnel/visibility/<slug>); for the selected one a ranked bar chart, PH
@@ -26,7 +26,7 @@ import { getAuth } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-aut
 import { loadAgGrid } from "./docs-grid.js";
 import { ListFilter, ListFloatingFilter, HelpHeader, PlainHeader } from "./grid-filters.js";
 import {
-  normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, ANSWER_SURFACE, DEFAULT_ROUTE, VIS_FOCUS_GROUPS, isFocusGroup, industrySlugOf, industryLabel, surfaceLabel, routeLabel, isGoogleRow, vendorOf,
+  normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, CONFIRM_REASONS, confirmReasonFor, ANSWER_SURFACE, DEFAULT_ROUTE, VIS_FOCUS_GROUPS, isFocusGroup, industrySlugOf, industryLabel, surfaceLabel, routeLabel, isGoogleRow, vendorOf,
   fmtShare, fmtPoints, resultText, METRICS, TOP_RULE, VENDORS, alsoNamedFor, competitorCount, alsoNamedCount, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, vendorNames, gapText,
   WORK_QUERIES, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, visTabFromHash, visTabHash,
 } from "./visibility-core.js";
@@ -41,7 +41,7 @@ const fmtDate = (d) => { if (!d) return ""; const x = new Date(`${d}T00:00:00Z`)
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const nOf = (x) => `${x.n} of ${x.of}`;
 
-const HELP = "Whether personalisationhub.com ranks in search, and whether AI answers name Personalisation Hub, for the questions buyers ask about Retail media, Omni-channel personalisation and Digital signage for retail. AI answers here are Google's; each other engine has its own figures in the category's detail, never mixed. An agent check records the results. Select a category to see its detail and filter the questions to it.";
+const HELP = "Whether personalisationhub.com ranks in search, and whether AI answers name Personalisation Hub, for the questions buyers ask about Retail media, Omni-channel personalisation, Digital signage for retail and Virtual queue & appointments. AI answers here are Google's; each other engine has its own figures in the category's detail, never mixed. An agent check records the results. Select a category to see its detail and filter the questions to it.";
 const TILE_LABELS = { ranked: "In top 10", named: "Named in AI answers", cited: "Cited in AI answers" };
 const SCORE_CARD_HELP = `The latest run on its own: the share of questions in the top 10, and of AI answers naming and citing Personalisation Hub, with the change in points against the baseline (the first run that checked it) and the previous run. The category cards take ${TOP_RULE.days} days together, so they can differ.`;
 const WINDOW_HELP = `The ${TOP_RULE.days} days up to the latest run together`;
@@ -55,7 +55,7 @@ const WORK_HELP = "Agent tickets doing search and AI work for this area: titles 
 const FIXES_HELP = "Each question a website fix targeted, once the fix is live: the last 7 days of checks before that day, the first 7 after it, and the latest 7. The result is given after 14 days. Leader: the vendor Google's AI answers name first most often. Needs another approach: still not named, and nothing moved in 14 days, counted from the first fix, so the same fix is not asked for again. It ends when a week moves, or when a fix that is not a weekly Answer Engine fixes ticket goes live.";
 // The three measures of Personalisation Hub's own trend: one brand colour, told apart by marker, dash and label.
 const METRIC_LINES = { ranked: { marker: "quad", dash: "2 5" }, named: { marker: "disc", dash: "" }, cited: { marker: "tri", dash: "8 5" } };
-const SHOW = ["losing", "unchecked", "inactive"];
+const SHOW = ["losing", "unchecked", "confirm", "inactive"];
 const PLOT_H = 220, LABEL_GAP = 18; // pixels; the plot's height is .vis-plot in css/apple.css
 
 // A marker as SVG, 12 by 12, in the current vendor colour (.vis-c sets it). "-o" is hollow, "-h" half filled.
@@ -68,7 +68,9 @@ const SHAPES = {
 const markerSvg = (name) => { const [shape, fill] = String(name).split("-"); return `<svg class="vis-marker${fill ? " is-hollow" : ""}${fill === "h" ? " is-half" : ""}" viewBox="0 0 12 12" aria-hidden="true" focusable="false">${SHAPES[shape] || SHAPES.disc}</svg>`; };
 
 // folds: the page's opened parts (folds.js). canEdit(): whether this person may edit the questions.
-export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
+// isOwner() -> promise: whether they are the account owner, who alone confirms a waiting question.
+export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner = async () => false }) {
+  let owner = false;
   let questions = [], checks = [], loaded = { q: false, c: false };
   let unsubs = [], bound = false;
   let industry = "";
@@ -90,6 +92,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
 
   function start() {
     if (unsubs.length) return;
+    isOwner().then((v) => { owner = v; }, () => {});
     unsubs.push(onSnapshot(collection(db, "visibilityQuestions"), (snap) => { questions = snap.docs.map((d) => normaliseQuestion(d.id, d.data())); loaded.q = true; view = null; liveDraw(); },
       (err) => console.warn("backlog-tracker: visibility questions", err)));
     unsubs.push(onSnapshot(collection(db, "visibilityChecks"), (snap) => { checks = snap.docs.map((d) => normaliseCheck(d.id, d.data())); loaded.c = true; view = null; liveDraw(); },
@@ -152,14 +155,19 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     if (!editing) return;
     const r = questionFromInput({ industry: $("funnel-vis-form-industry").value, text: $("funnel-vis-form-text").value, location: $("funnel-vis-form-location").value });
     if (r.errors.length) { $("funnel-vis-form-error").textContent = r.errors.join(" "); return; }
+    // A question naming one of the category's vendors waits for the account owner, unless the owner writes it.
+    const before = editing.id ? questions.find((q) => q.id === editing.id) : null;
+    const same = Boolean(before) && before.text === r.fields.text && before.industry === r.fields.industry;
+    const hold = !owner && !same ? confirmReasonFor(r.fields.industry, r.fields.text) : "";
+    const held = hold ? { active: false, confirm: hold } : {};
     const save = $("funnel-vis-form-save");
     save.disabled = true;
     try {
       if (editing.id) {
-        await updateDoc(doc(db, "visibilityQuestions", editing.id), { industry: r.fields.industry, text: r.fields.text, location: r.fields.location, updatedAt: serverTimestamp(), updatedByEmail: me() });
+        await updateDoc(doc(db, "visibilityQuestions", editing.id), { industry: r.fields.industry, text: r.fields.text, location: r.fields.location, ...held, updatedAt: serverTimestamp(), updatedByEmail: me() });
       } else {
         const order = 1 + Math.max(0, ...questions.filter((q) => q.industry === r.fields.industry && q.order < 999).map((q) => q.order));
-        await addDoc(collection(db, "visibilityQuestions"), { industry: r.fields.industry, text: r.fields.text, location: r.fields.location, active: true, order, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdByEmail: me(), updatedByEmail: me() });
+        await addDoc(collection(db, "visibilityQuestions"), { industry: r.fields.industry, text: r.fields.text, location: r.fields.location, active: true, order, ...held, createdAt: serverTimestamp(), updatedAt: serverTimestamp(), createdByEmail: me(), updatedByEmail: me() });
       }
       closeForm(true);
     } catch (err) {
@@ -169,6 +177,12 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   async function setActive(id, active) {
     closeMenu();
     try { await updateDoc(doc(db, "visibilityQuestions", id), { active, updatedAt: serverTimestamp(), updatedByEmail: me() }); } catch (err) { console.warn("backlog-tracker: visibility question", err); }
+  }
+
+  // The owner's decision on a waiting question: checked from the next run on, or kept inactive.
+  async function decide(id, active) {
+    closeMenu();
+    try { await updateDoc(doc(db, "visibilityQuestions", id), { active, confirm: null, updatedAt: serverTimestamp(), updatedByEmail: me() }); } catch (err) { console.warn("backlog-tracker: visibility question", err); }
   }
 
   // ── The per-question "⋯" menu ────────────────────────────────────────────
@@ -188,7 +202,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     if (!q) return;
     const pop = $("funnel-vis-pop");
     const item = (act, icon, label) => `<button type="button" role="menuitem" class="funnel-ind-item" data-vis-act="${act}" data-vis-id="${esc(id)}"><span class="material-symbols-outlined" aria-hidden="true">${icon}</span><span>${label}</span></button>`;
-    pop.innerHTML = item("edit", "edit", "Edit question") + (q.active ? item("deactivate", "visibility_off", "Deactivate") : item("activate", "visibility", "Reactivate"));
+    pop.innerHTML = item("edit", "edit", "Edit question") + (q.confirm ? (owner ? item("confirm", "check_circle", "Confirm question") + item("decline", "visibility_off", "Keep inactive") : "") : q.active ? item("deactivate", "visibility_off", "Deactivate") : item("activate", "visibility", "Reactivate"));
     pop.setAttribute("aria-label", "Question actions");
     const sec = $("funnel-vis").getBoundingClientRect(), b = btn.getBoundingClientRect();
     pop.style.top = `${Math.round(b.bottom - sec.top + 4)}px`;
@@ -215,6 +229,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       if (act) {
         const id = act.dataset.visId;
         if (act.dataset.visAct === "edit") openForm(id);
+        else if (act.dataset.visAct === "confirm" || act.dataset.visAct === "decline") decide(id, act.dataset.visAct === "confirm");
         else setActive(id, act.dataset.visAct === "activate");
         return;
       }
@@ -393,6 +408,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   }
 
   // ── The grid ─────────────────────────────────────────────────────────────
+  const confirmText = (r) => `${CONFIRM_REASONS[r.confirm]}: not checked until the account owner confirms it`;
   const scoreText = (s) => `${s.named ? "Named" : "Not named"}, ${s.sources ? (s.cited ? "website cited" : "website not cited") : "no cited websites recorded"}`;
   function columns() {
     const muted = (t) => el("span", "qb-none", t);
@@ -403,6 +419,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
       const b = el("button", "qb-open"); b.type = "button"; b.dataset.visOpen = p.data.id; b.dataset.visQuestion = p.data.id; b.setAttribute("aria-haspopup", "dialog");
       const text = el("span", "qb-open-text", p.data.question);
       if (p.data.location) { const l = el("span", "vis-pill", p.data.location); l.dataset.visLocation = p.data.location; l.title = `Searched from ${p.data.location}`; text.append(l); }
+      if (p.data.confirm) { const w = el("span", "vis-pill", "To confirm"); w.dataset.visConfirm = p.data.confirm; w.title = confirmText(p.data); text.append(w); }
       b.append(text);
       return b;
     };
@@ -460,7 +477,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     grid.setColumnsVisible(["actions"], canEdit());
     grid.applyColumnState({ state: [{ colId: "question", pinned: "left", width: phone.matches ? 168 : 256 }] });
   }
-  const passes = (r) => (show === "inactive" ? !r.active : r.active && (!show || (show === "losing" ? r.losing : !r.lastChecked)));
+  const passes = (r) => (show === "confirm" ? Boolean(r.confirm) : show === "inactive" ? !r.active && !r.confirm : r.active && (!show || (show === "losing" ? r.losing : !r.lastChecked)));
   function ensureGrid() {
     if (grid || gridLoading) return;
     const host = $("funnel-vis-grid");
@@ -534,12 +551,12 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
   function drawTools() {
     if (!view) return;
     const on = sectors(), rows = view.rows.filter((r) => on.includes(r.industry));
-    const n = { losing: rows.filter((r) => r.active && r.losing).length, unchecked: rows.filter((r) => r.active && !r.lastChecked).length, inactive: rows.filter((r) => !r.active).length };
+    const n = { losing: rows.filter((r) => r.active && r.losing).length, unchecked: rows.filter((r) => r.active && !r.lastChecked).length, confirm: rows.filter((r) => r.confirm).length, inactive: rows.filter((r) => !r.active && !r.confirm).length };
     for (const k of SHOW) {
       const b = $("funnel-vis-questions").querySelector(`[data-vis-show="${k}"]`);
       b.setAttribute("aria-pressed", String(show === k));
       b.lastElementChild.textContent = String(n[k]);
-      b.hidden = k === "inactive" && !n.inactive && show !== k;
+      b.hidden = (k === "inactive" || k === "confirm") && !n[k] && show !== k;
     }
     const m = grid ? grid.getFilterModel() || {} : {};
     $("funnel-vis-clear").hidden = !show && !Object.keys(m).length;
@@ -573,6 +590,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     }
     out.push(part("History", r.history.length ? `<ul class="vis-hist" data-vis-history="${esc(r.id)}">${r.history.map((h) => `<li><span class="vis-hist-date">${esc(fmtDate(h.runDate))}</span><span class="vis-hist-surface">${esc(isGoogleRow(h) ? surfaceLabel(h.surface) : `${surfaceLabel(h.surface)} · ${routeLabel(h.route)}`)}</span><b>${esc(resultText(h))}</b>`
       + (h.otherVendors.length ? `<span class="vis-hist-more">Named: ${esc(h.otherVendors.join(", "))}</span>` : "") + (h.citedSources.length || h.sourceLabels.length ? `<span class="vis-hist-more">Cited: ${esc(h.citedSources.concat(h.sourceLabels).join(", "))}</span>` : "") + (h.notes ? tip(h.notes) : "") + `</li>`).join("")}</ul>` : `<span class="vis-none">No runs yet</span>`));
+    if (r.source) out.push(part("Source", `<a href="${esc(r.source)}" target="_blank" rel="noopener" data-vis-source>${esc(new URL(r.source).hostname.replace(/^www\./, ""))}</a>`, "A published page that answers this search."));
     return out.join("");
   }
   function openPanel(id, from) {
@@ -597,7 +615,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit }) {
     const r = model().rows.find((x) => x.id === panelId);
     if (!r) { closePanel(false); return; }
     $("vis-drawer-title").textContent = r.question;
-    const pills = pill("data-vis-panel-sector", r.sector) + (r.location ? pill(`data-vis-location="${esc(r.location)}"`, r.location, `Searched from ${r.location}`) : "") + (r.losing ? pill("data-vis-panel-losing", "Losing") : "") + (r.active ? "" : pill("data-vis-panel-inactive", "Inactive"));
+    const pills = pill("data-vis-panel-sector", r.sector) + (r.location ? pill(`data-vis-location="${esc(r.location)}"`, r.location, `Searched from ${r.location}`) : "") + (r.losing ? pill("data-vis-panel-losing", "Losing") : "") + (r.confirm ? pill("data-vis-panel-confirm", "To confirm", confirmText(r)) : r.active ? "" : pill("data-vis-panel-inactive", "Inactive"));
     const html = questionHtml(r);
     if (html + pills !== panelHtml) { $("vis-drawer-pills").innerHTML = pills; $("vis-drawer-body").innerHTML = html; panelHtml = html + pills; }
     $("vis-drawer-backdrop").hidden = false;

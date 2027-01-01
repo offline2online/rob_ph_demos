@@ -677,7 +677,7 @@ async function main() {
   await check("A viewer cannot add a visibility question", "deny", () => setDoc(doc(as(VIEWER), "visibilityQuestions/vq2"), VQ));
   await check("A stranger cannot read a visibility question", "deny", () => getDoc(doc(as(STRANGER), "visibilityQuestions/vq1")));
   await check("An editor may add a visibility question on a topic set", "allow", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-topic"), { ...VQ, industry: "connected-experiences" }));
-  await check("A visibility question needs one of the nine industries or the three topic sets", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq3"), { ...VQ, industry: "groceries" }));
+  await check("A visibility question needs one of the nine industries or the four topic sets", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq3"), { ...VQ, industry: "groceries" }));
   await check("A visibility question needs text", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq4"), { ...VQ, text: "" }));
   await check("A visibility question takes no unknown fields", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq5"), { ...VQ, siteRank: 1 }));
   // pSj52cjm5d0YOBMvfnPN: a question may carry a location (the country the search is run from).
@@ -685,6 +685,17 @@ async function main() {
   await check("An editor may clear a visibility question's location", "allow", () => updateDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc"), { location: null, updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example" }));
   await check("A visibility question's location is text of at most 60 characters", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc2"), { ...VQ, location: "x".repeat(61) }));
   await check("A visibility question's location is not a number", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-loc3"), { ...VQ, location: 61 }));
+  // VzZ2ZMXR3sqXVW71f6Ic: a question that waits for the account owner.
+  const HELD = { ...VQ, industry: "virtual-queue-appointments", text: "Qminder alternatives for retail", active: false, confirm: "competitor", source: "https://www.g2.com/x" };
+  const stamp = { updatedAt: serverTimestamp(), updatedByEmail: "sam@ph.example" };
+  await check("An editor may add a question that waits for the owner", "allow", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-held"), HELD));
+  await check("A waiting question cannot be active", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-held2"), { ...HELD, active: true }));
+  await check("The reason a question waits is one of the two", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-held3"), { ...HELD, confirm: "other" }));
+  await check("A question's source is a web address", "deny", () => setDoc(doc(as(MEMBER), "visibilityQuestions/vq-held4"), { ...HELD, source: "javascript:alert(1)" }));
+  await check("An editor may reword a waiting question", "allow", () => updateDoc(doc(as(MEMBER), "visibilityQuestions/vq-held"), { text: "Qminder alternatives", ...stamp }));
+  await check("An editor cannot confirm a waiting question", "deny", () => updateDoc(doc(as(MEMBER), "visibilityQuestions/vq-held"), { active: true, confirm: null, ...stamp }));
+  await check("An editor cannot drop the reason a question waits", "deny", () => updateDoc(doc(as(MEMBER), "visibilityQuestions/vq-held"), { confirm: null, ...stamp }));
+  await check("The account owner confirms a waiting question", "allow", () => updateDoc(doc(as(HUMAN), "visibilityQuestions/vq-held"), { active: true, confirm: null, ...stamp }));
   await check("An editor cannot delete a visibility question (deactivate instead)", "deny", () => deleteDoc(doc(as(MEMBER), "visibilityQuestions/vq1")));
   await check("A viewer may read a visibility check", "allow", () => getDoc(doc(as(VIEWER), "visibilityChecks/2026-12-12_web-search_grocery-01")));
   await check("An editor cannot write a visibility check (record_visibility_check only)", "deny", () => setDoc(doc(as(MEMBER), "visibilityChecks/2026-12-12_web-search_grocery-01"), { runDate: "2026-12-12", siteRank: 1 }));
