@@ -786,6 +786,25 @@ The gap plan for the Virtual queue & appointments category (PH Agent Console doc
 7. Rollback: set the two guides and two articles back to draft, write each snapshot's `_elementor_data` back to 2711 and 3035, publish the old `faq-answers.php` and `main.php`, then step 4 again.
 8. Regenerate `MANIFEST.json` from the deploy snapshot. In the PH Website Requirements (board document, no repo file), section H, add the two guides and two articles with their target searches.
 
+### Security and privacy, and the connected journey (2 Jan 2027, ticket PU20zOoT0kyosKZK2HV4, snippet 10063 `queue-pages.php` and `llms.php`, Elementor, PH Blog, NOT YET DEPLOYED)
+
+The two feature pages and the two guides each gain two sections below their answers (on the feature pages, below the introduction that follows the answer too), never above the hero:
+
+- **Security and privacy** (`#ph-qp-security`, `qp_security()`): a split section with nine points, one line on certification and a link to the Help Centre article. Every point is "Where is my data stored and how is the platform secured?"; the name and the reason for visit on a record are also in "View queue and appointment history". **Personalisation Hub holds no SOC 2, ISO 27001 or other certification, and no page may say or imply that it does.** The line says why: there is no vendor-hosted store of customer data to certify, because the platform runs in the customer's own AWS account under their own controls. Consent is said of the queue only, as the article does.
+- **Part of the whole visit** (`#ph-qp-journey`, `qp_journey()`): check-in is extensible, then the visit in five stages, with links to /personalisation/, /digital-signage/, /store-sites/ and /connected-retail-experiences/. The Help Centre names no "transaction API": it says campaign performance can be associated with transactions when that data is fed in, so the page says that.
+- **The guides' "ask any vendor" table** gains rows on the encryption keys, retention and data sharing; "Where the data sits" now asks whose cloud account holds names and mobile numbers (`qp_data_rows()`, the same on both).
+- **/retail-appointment-bookings/** loses two superlatives without a source (`qp_corrections()`). /retail-queue-management/ has the same words in its "Personalise Retail Experiences" step and its price table; they were not part of this ticket and are still there.
+- **The two articles** carry one paragraph with a link to each section. `/llms.txt`: the two feature pages' lines say where the records are kept.
+- **Answer Engine**: `q-mydlvkxr2d5f21` (queue page) and `q-mydlvn1264de52` (appointments page), proposed on 2 Jan 2027. They wait for a fact check in another run, then reach the pages by the normal sync. Their copy is `added` in `data/queue-questions.json`: a rebuild changes them by id and never adds them again.
+- **The tool**: `preview` of a page or article that is already live makes a draft copy titled "... (preview <ticket>)"; `apply` updates live pages in place, and needs `--baseline` only while a guide or article is still a draft.
+
+**For the deploy session:**
+1. Publish snippet 10063: `queue-pages.php` and `llms.php`, byte-checked against the train head (no asset changes).
+2. `node ph-website/tools/queue-pages.mjs plan`, then `apply --snapshots <dir> --date "<deploy date, j F Y>"`, then `check` (exit 0). `apply` also bins this ticket's preview copies.
+3. `node ph-website/tools/elementor-cache.mjs clear`, then refresh the edge cache for the six addresses, their `?format=md`, `/llms.txt` and `/llms-full.txt`.
+4. Signed out: `hero-layout.mjs` and `answer-layouts.mjs` pass on the four pages, one page at a time (the site answers 429 to parallel runs); each page has one FAQPage block; `/llms.txt` lists the six addresses once each, and `/llms-full.txt` carries both sections.
+5. Rollback: write each snapshot's `_elementor_data` (and the articles' content) back, publish the old two snippet files, then step 3 again.
+
 ## Questions in the top half of a page (28 Dec 2026, ticket 4D9SNyNGOEJFy1ouasHn, snippet 10063 `answer-layouts.php` and `enhance.css` 1.9.53, deployed 28 Dec 2026)
 
 **The rule.** A question whose heading starts in the top half of a page is shown in one of three designed layouts, never as a heading with plain text, a bullet list or a table under it. It holds for every Answer Engine and Search & AI ticket. Questions at the bottom of a page (the FAQ, "What should I know about Personalisation Hub?") stay as they are.

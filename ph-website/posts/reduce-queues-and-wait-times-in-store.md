@@ -59,6 +59,8 @@ Store managers can see the current estimated wait, the average wait, the average
 - **Long waits, long serve times.** Look at the reasons for visit. One of them may belong in a booking.
 - **Short waits that still feel long.** Look at what people can see and do while they wait.
 
+One question to ask before you choose any tool: where do the names and mobile numbers go? In Personalisation Hub they stay in your own AWS account, encrypted with your own keys, for as long as you decide ([security and privacy](/retail-queue-management/#ph-qp-security)). The queue is also one step in [the whole visit](/retail-queue-management/#ph-qp-journey), from the online booking to the staff member who picks the customer up.
+
 ## What a virtual queue won't fix
 
 If there aren't enough people on the floor, software won't serve your customers for you. It will show you when and why it happens, which is a better start than a guess.
@@ -75,4 +77,4 @@ CTA
 
 Related: [Virtual queue management](/retail-queue-management/) | [Retail appointment bookings](/retail-appointment-bookings/) | [Virtual queuing and retail sales](/virtual-queuing-and-retail-sales/)
 
-Sources: display, tablet, manual, kiosk, sms, slots, template, reasons, hold, stats
+Sources: display, tablet, manual, kiosk, sms, slots, template, reasons, hold, stats, security, about

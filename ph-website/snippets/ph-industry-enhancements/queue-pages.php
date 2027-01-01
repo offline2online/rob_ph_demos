@@ -7,6 +7,8 @@
  *   /best-retail-appointment-scheduling-software/  visibility question -05
  *   /retail-queue-management/ (2711)               gains the answer section for -02, and a line of links
  *   /retail-appointment-bookings/ (3035)           gains the answer section for -04, and a line of links
+ * All four also carry "Security and privacy" and "Part of the whole visit" (qp_security() and qp_journey(); 2 Jan 2027, ticket
+ * PU20zOoT0kyosKZK2HV4) below their answers, never above the hero. No certification is claimed for Personalisation Hub.
  * The two blog articles (-06, -07) are posts, written in posts/*.md. Questions -08, -09 and -10 are FAQ entries only.
  *
  * The visible pages are ELEMENTOR content built from this text by tools/queue-pages.mjs. This file never writes a post and prints nothing
@@ -30,12 +32,15 @@ const QP_APPT_GUIDE  = 'best-retail-appointment-scheduling-software';
 /** CSS ids on the two feature pages: the answer section and the line of links. */
 const QP_ANSWER_ID = 'ph-qp-answer';
 const QP_MORE_ID   = 'ph-qp-more';
+/** CSS ids on all four pages: the security section and the connected journey. The two articles link to them. */
+const QP_SECURITY_ID = 'ph-qp-security';
+const QP_JOURNEY_ID  = 'ph-qp-journey';
 
 /** Help Centre articles the statements rest on, read on 1 January 2027: key => [ path under /support-centre/, title, article id ]. */
 function qp_help() {
 	$q = 'queue-management/';
 	$a = 'appointment-bookings/';
-	return array_intersect_key( siga_help(), array_flip( array( 'about', 'security', 'prereq', 'lifecycle', 'visitor' ) ) ) + array(
+	return array_intersect_key( siga_help(), array_flip( array( 'about', 'security', 'prereq', 'lifecycle', 'visitor', 'insights' ) ) ) + array(
 		'enable'    => array( $q . 'enable-virtual-store-queueing/', 'Enable virtual store queueing', 'faq-art-51000359765' ),
 		'display'   => array( $q . 'let-a-visitor-join-the-queue-by-scanning-a-qr-code-on-a-display/', 'Let a visitor join the queue by scanning a QR code on a display', 'faq-art-51000360012' ),
 		'tablet'    => array( $q . 'let-a-visitor-join-the-queue-by-scanning-the-qr-code-on-the-staff-tablet/', 'Let a visitor join the queue by scanning the QR code on the staff tablet', 'faq-art-51000360011' ),
@@ -48,6 +53,7 @@ function qp_help() {
 		'hold'      => array( $q . 'place-a-visitor-on-hold/', 'Place a visitor on hold', 'faq-art-51000359919' ),
 		'reasons'   => array( $q . 'add-reason-for-visit-categories-and-sub-categories/', 'Add reason-for-visit categories and sub-categories', 'faq-art-51000359322' ),
 		'stats'     => array( $q . 'view-store-queueing-stats-and-the-staff-status-widget/', 'View store queueing stats and the staff status widget', 'faq-art-51000359916' ),
+		'history'   => array( $q . 'view-queue-and-appointment-history/', 'View queue and appointment history', 'faq-art-queue-history' ),
 		'settings'  => array( $q . 'queue-settings-reference/', 'Queue settings reference', 'faq-art-queue-settings-reference' ),
 		'bookings'  => array( $a . 'enable-appointment-bookings/', 'Enable appointment bookings', 'faq-art-51000483636' ),
 		'template'  => array( $a . 'appointment-template-settings-reference/', 'Appointment template settings reference', 'faq-art-appointment-template' ),
@@ -61,8 +67,14 @@ function qp_help() {
 /** The Help Centre sentences the pages rest on (qp_help() key => plain text). The test fails when an article no longer says one. */
 function qp_proof() {
 	return array(
-		'about'     => array( 'It has 2 roles, Store Manager and Retail Staff', 'they receive SMS updates so they can browse rather than stand in line' ),
-		'security'  => array( 'in the AWS Region you chose at installation', 'queue and appointment records', '90 days by default' ),
+		'about'     => array( 'It has 2 roles, Store Manager and Retail Staff', 'they receive SMS updates so they can browse rather than stand in line', 'In-store personalisation starts with extensible store check-in.', 'on your own domain', 'virtual queue management, appointment bookings, click-and-collect, context-aware mobile store sites, QR Control and proximity', 'Check-in connects a visitor\'s phone, the store\'s displays and the staff tablet into 1 visit' ),
+		'security'  => array(
+			'in the AWS Region you chose at installation', 'queue and appointment records', '90 days by default', 'inside a private VPC', 'there is no shared database',
+			'nothing about your stores, campaigns or customers is held by Personalisation Hub itself', 'encrypted at rest with customer-managed KMS keys', 'in transit with TLS',
+			'Until a record is added and activated, every IP address has access.', 'place the instance behind a CDN', 'through your SAML single sign-on', 'gets its own secret/token', 'which you can view, rotate or delete',
+			'is cleared from that display after a period you set', 'the first-party cookies that connect a customer\'s website visit to their store visit are also yours', 'nothing is pushed into your account automatically',
+			'Updates are announced on the AWS Marketplace product page', 'Visitors who join a queue give their name and mobile number and, in doing so, consent to the platform personalising their visit.', 'is the policy your visitors are pointed to',
+		),
 		'prereq'    => array( 'Ongoing operation assumes the following baseline knowledge.' ),
 		'enable'    => array( 'takes about 15 minutes', 'Part 4 — Enable queueing for each store', 'Each reason carries a time to serve, which drives the estimated wait time' ),
 		'display'   => array( 'they scan the display\'s QR code and choose Join the queue' ),
@@ -72,9 +84,11 @@ function qp_proof() {
 		'sms'       => array( 'No email is sent for queueing events.', 'A link the visitor opens to track their place in the queue' ),
 		'sender'    => array( 'Your AWS account is out of SMS sandbox mode' ),
 		'pickup'    => array( 'Picking up sends the visitor an It\'s your turn SMS' ),
-		'profile'   => array( 'the platform surfaces that interaction to staff', 'The visitor joined the queue from their own phone' ),
+		'profile'   => array( 'the platform surfaces that interaction to staff', 'The visitor joined the queue from their own phone', 'Out of the box it includes the visitor\'s device type', 'your organisation can add CRM, customer data platform or decisioning data to this summary through the Visitor API' ),
 		'hold'      => array( 'without sending them back to the end of the queue' ),
 		'reasons'   => array( 'sets the estimated wait time for everyone behind them' ),
+		'history'   => array( 'Retail Admin keeps a record of every queued visitor and every appointment', 'Visitor Name, Visitor Type, Reason for Visit' ),
+		'insights'  => array( 'If you feed transaction data into the platform, performance can also be associated with revenue and transactions' ),
 		'stats'     => array( 'Current Est. Waiting time', 'Select an individual staff member\'s chip to see that person\'s stats instead.' ),
 		'settings'  => array( 'Records whether a sale was made when a visit is completed.', 'How long queue and appointment records are kept before deletion.' ),
 		'bookings'  => array( 'The same list is used for queueing.', '4 short procedures in HQ Admin and about 10 minutes', 'the store can start accepting appointments', 'SMS sending approved in AWS' ),
@@ -98,12 +112,75 @@ function qp_questions() {
 	);
 }
 
+/** The rows about data in both guides' "ask any vendor" table: [ row, its sources ]. */
+function qp_data_rows() {
+	return array(
+		array( array( 'Where the data sits', 'Whose cloud account holds shoppers\' names and mobile numbers?', 'Yours. They are stored in your own AWS account, in the Region you choose at installation.' ), array( 'security' ) ),
+		array( array( 'Encryption keys', 'Who holds the keys the data is encrypted with?', 'You do. Data is encrypted at rest with KMS keys in your own AWS account.' ), array( 'security' ) ),
+		array( array( 'Retention', 'Who decides how long the records are kept?', 'You do. Queue and appointment records are kept for 90 days unless you change that.' ), array( 'security', 'settings' ) ),
+		array( array( 'Data sharing', 'Is shopper data shared with the vendor\'s other systems?', 'No shared database, and Personalisation Hub holds nothing about your stores, campaigns or customers.' ), array( 'security' ) ),
+	);
+}
+
+/** Which of a page's two subjects it is about: 'queue' or 'appt'. */
+function qp_kind( $slug ) {
+	return in_array( $slug, array( QP_QUEUE_GUIDE, 'retail-queue-management' ), true ) ? 'queue' : 'appt';
+}
+
+/**
+ * "Security and privacy". Every point is the Help Centre's "Where is my data stored and how is the platform secured?"; 'history' is the source
+ * for the name and the reason for visit on a record. 'note' is the one line on certification: Personalisation Hub holds none, and the page may
+ * not say or imply that it does. Points: [ lead, text, icon (ANS_ICONS), sources ].
+ */
+function qp_security( $kind ) {
+	$intro = array(
+		'queue' => array( 'A queue collects names and mobile numbers, so it matters whose account they sit in. With Personalisation Hub it is yours. Visitors who join a queue give their name and mobile number and, in doing so, consent to the platform personalising their visit. The privacy policy they are pointed to is the one you enter.', array( 'security' ) ),
+		'appt'  => array( 'A booking records who is coming and why, so it matters whose account it sits in. With Personalisation Hub it is yours: the platform runs in your own AWS account, not in a vendor\'s cloud.', array( 'security', 'history' ) ),
+	);
+	return array(
+		'h2'     => 'Security and privacy',
+		'intro'  => $intro[ $kind ],
+		'points' => array(
+			array( 'Your own account.', 'Queue and appointment records (name, mobile number and reason for visit) are stored in your own AWS account, in a private VPC, in the AWS Region you choose at installation.', 'cloud', array( 'security', 'history' ) ),
+			array( 'Nothing shared.', 'The platform is not multi-tenant and there is no shared database. Personalisation Hub holds nothing about your stores, campaigns or customers.', 'dns', array( 'security' ) ),
+			array( 'Encrypted.', 'Data is encrypted at rest with your own KMS keys, and in transit with TLS.', 'lock', array( 'security' ) ),
+			array( 'Access you decide.', 'You can limit access to approved IP addresses, or put the platform behind your own CDN. Set this up when you install: until a restriction is active, every IP address has access.', 'shield_lock', array( 'security' ) ),
+			array( 'Sign-in and integrations.', 'Store staff can sign in through your SAML single sign-on. Each integration has its own secret, which you can rotate or delete.', 'login', array( 'security' ) ),
+			array( 'Retention you set.', 'Queue and appointment records are kept for the period you set, 90 days by default.', 'schedule', array( 'security' ) ),
+			array( 'Displays are cleared.', 'Visitor data sent to a display is cleared from that display after a period you set.', 'tv', array( 'security' ) ),
+			array( 'Your domain, your cookies.', 'The platform runs on your own domain, so the first-party cookies that connect a website visit to a store visit are yours.', 'hub', array( 'security' ) ),
+			array( 'Your updates.', 'Nothing is pushed into your account automatically. Updates are announced on AWS Marketplace, and you apply them.', 'checklist', array( 'security' ) ),
+		),
+		'note'   => array( 'On certification: the platform runs inside your own AWS account, under your own AWS security controls. There is no vendor-hosted store of customer data to certify, so your own AWS governance applies.', array( 'security' ) ),
+		'link'   => array( 'Where is my data stored and how is the platform secured?', '/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/' ),
+	);
+}
+
+/**
+ * "Part of the whole visit": the queue and bookings as two of the platform's check-in mechanisms, then the visit in five stages. Steps:
+ * [ lead, text with [label](/path/) links, sources ]. No uplift or wait-time figure, and queue updates are never said to go by email.
+ */
+function qp_journey() {
+	return array(
+		'h2'    => 'Part of the whole visit',
+		'intro' => array( 'A connected store visit starts with check-in, and check-in is extensible. The virtual queue and appointment bookings are two of the ways built in, alongside click-and-collect appointments, QR Control, context-aware mobile store sites and proximity. You can add your own through the Visitor API. Check-in joins the visitor\'s phone, the store\'s displays and the staff tablet into one visit.', array( 'about' ) ),
+		'steps' => array(
+			array( 'Before the visit.', 'The customer books on your own domain. The platform runs on that domain, so the online visit and the store visit connect.', array( 'about', 'security' ) ),
+			array( 'On arrival.', 'They check in with a QR code on a display, a kiosk or the staff tablet, or staff add them. They give a reason for visit, and the platform notes their device type.', array( 'about', 'display', 'kiosk', 'tablet', 'manual', 'template', 'profile' ) ),
+			array( 'While they wait.', 'A campaign can play on the store\'s [displays](/digital-signage/) when more than a set share of the people waiting have the same reason for visit. The [mobile store site](/store-sites/) is on their phone.', array( 'campaigns', 'display' ) ),
+			array( 'At pick-up.', 'Staff see a visitor\'s recent interactions in the store when they joined from their own phone. They also see the profile data you connect from your own CDP or CRM through the Visitor API.', array( 'profile', 'visitor' ) ),
+			array( 'After the visit.', 'Each store keeps its queue and appointment history. If you feed in transaction data, campaign performance can be linked to it.', array( 'history', 'insights' ) ),
+		),
+		'after' => array( 'Personalisation Hub puts the customer data you already have to work. It does not hold that data. See [personalisation](/personalisation/) and [connected retail experiences](/connected-retail-experiences/).', array( 'visitor' ) ),
+	);
+}
+
 /**
  * The two guides. 'intro': the hero's one paragraph. 'answers': qp_questions() keys in page order. 'check': the table inside the last answer
  * section. 'sections': h2 and a 'table' (cols, rows, row_src) or 'ul' (items as [ text, sources ]). 'help': the Help Centre line.
  */
 function qp_pages() {
-	return array(
+	$pages = array(
 		QP_QUEUE_GUIDE => array(
 			'h1'       => 'Best retail queue management software: how to choose',
 			'title'    => 'Best Retail Queue Management Software | Personalisation Hub',
@@ -114,15 +191,14 @@ function qp_pages() {
 			'image'    => array( 'id' => 10081, 'url' => SIGA_SITE . '/wp-content/uploads/2026/11/ph-blog-hero-6622.jpg', 'alt' => 'A shopper in a fashion store scans the QR code shown on an in-store screen with their phone' ),
 			'answers'  => array( 'best-queue', 'choose' ),
 			'check'    => array(
-				'label'   => 'Four things to check in queue management software',
+				'label'   => 'What to check in queue management software',
 				'cols'    => array( 'What to check', 'Ask any vendor', 'In Personalisation Hub' ),
 				'rows'    => array(
 					array( 'How shoppers join', 'Can they join from their own phone, and can staff add someone who would rather not?', 'They scan a QR code on a display or the staff tablet, or staff add them. A display at the entrance can work as a join-the-queue kiosk. An SMS link lets them track their place.' ),
 					array( 'What staff see', 'Do staff know why someone came before they meet them?', 'The reason for visit. For a visitor who joined from their own phone, also their most recent interaction in the store.' ),
 					array( 'What the wait is used for', 'Can the store\'s screens respond to who is waiting?', 'A campaign can play when more than a set share of the people waiting have the same reason for visit.' ),
-					array( 'Where the data sits', 'Whose account holds names and mobile numbers, and for how long?', 'Your own AWS account, in the Region you choose at installation. Records are kept for 90 days unless you change that.' ),
 				),
-				'row_src' => array( array( 'display', 'tablet', 'manual', 'kiosk', 'sms' ), array( 'manual', 'profile' ), array( 'campaigns' ), array( 'security', 'settings' ) ),
+				'row_src' => array( array( 'display', 'tablet', 'manual', 'kiosk', 'sms' ), array( 'manual', 'profile' ), array( 'campaigns' ) ),
 			),
 			'sections' => array(
 				array(
@@ -184,9 +260,8 @@ function qp_pages() {
 					array( 'Changes', 'Can customers move or cancel a booking themselves?', 'Yes, up to a cut-off you set. It starts at 12 hours before the appointment.' ),
 					array( 'Arrival', 'What happens when the customer walks in?', 'They check in, for example by scanning the store\'s QR code, and staff are notified.' ),
 					array( 'Closed times', 'How do you stop bookings during a stocktake or a public holiday?', 'Block out a one-off or repeating period, or set a holiday to 0 slots.' ),
-					array( 'Where the data sits', 'Whose account holds the bookings?', 'Your own AWS account, in the Region you choose at installation.' ),
 				),
-				'row_src' => array( array( 'template', 'slots' ), array( 'messages', 'template' ), array( 'template' ), array( 'template', 'visitor' ), array( 'blocks', 'slots' ), array( 'security' ) ),
+				'row_src' => array( array( 'template', 'slots' ), array( 'messages', 'template' ), array( 'template' ), array( 'template', 'visitor' ), array( 'blocks', 'slots' ) ),
 			),
 			'sections' => array(
 				array(
@@ -230,9 +305,14 @@ function qp_pages() {
 			),
 		),
 	);
+	foreach ( $pages as $slug => $p ) { // the data rows are the same on both guides
+		$pages[ $slug ]['check']['rows']    = array_merge( $p['check']['rows'], array_column( qp_data_rows(), 0 ) );
+		$pages[ $slug ]['check']['row_src'] = array_merge( $p['check']['row_src'], array_column( qp_data_rows(), 1 ) );
+	}
+	return $pages;
 }
 
-/** What the two feature pages gain: the answer section (straight after the hero) and the line of links (after their questions). */
+/** What the two feature pages gain: the answer section (straight after the hero), the security and journey sections below it, and the line of links (after their questions). */
 function qp_features() {
 	$guides = array( array( 'best retail queue management software', '/' . QP_QUEUE_GUIDE . '/' ), array( 'best retail appointment scheduling software', '/' . QP_APPT_GUIDE . '/' ) );
 	$reduce = array( 'how to reduce queues and wait times in a store', '/reduce-queues-and-wait-times-in-store/' );
@@ -242,9 +322,15 @@ function qp_features() {
 	);
 }
 
-/** Wrong copy on /retail-queue-management/ (Retail Admin has two roles): element => [ what it says, what it must say ]. */
+/** Wrong copy on the two feature pages: Retail Admin has two roles, and two superlatives had no source. page => element => [ what it says, what it must say ]. */
 function qp_corrections() {
-	return array( 2711 => array( '9596cc0' => array( 'with Admin, Manager and Staff roles and a personal login', 'with Store Manager and Retail Staff roles and a personal login' ) ) );
+	return array(
+		2711 => array( '9596cc0' => array( 'with Admin, Manager and Staff roles and a personal login', 'with Store Manager and Retail Staff roles and a personal login' ) ),
+		3035 => array(
+			'27d40280' => array( 'World-leading insights into what\'s happening across all your stores/branches.', 'See walk-ins, appointments, and wait and serve times by reason for visit across your stores.' ),
+			'dbf3d9b'  => array( 'World-Leading Digital Signage, including Vision @Edge', 'Digital signage, including computer vision at the edge' ),
+		),
+	);
 }
 
 /** The questions a page shows as sections, for the FAQ list to leave out. $data: the page's Elementor JSON; $slug: a guide's slug or ''. */
@@ -266,6 +352,19 @@ function qp_help_links( $keys ) {
 	return array_map( function ( $k ) use ( $h ) { return array( $h[ $k ][1], SIGA_SITE . '/support-centre/' . $h[ $k ][0] ); }, $keys );
 }
 
+/** The security and journey sections as markdown, as on the page. */
+function qp_sections_md( $kind ) {
+	$s    = qp_security( $kind );
+	$j    = qp_journey();
+	$item = function ( $i ) { return '**' . $i[0] . '** ' . $i[1]; };
+	$md   = '## ' . $s['h2'] . "\n\n" . $s['intro'][0] . "\n\n- " . implode( "\n- ", array_map( $item, $s['points'] ) ) . "\n\n" . $s['note'][0] . "\n\n" . siga_md_links( array( $s['link'] ) ) . "\n\n";
+	$md  .= '## ' . $j['h2'] . "\n\n" . $j['intro'][0] . "\n\n";
+	foreach ( $j['steps'] as $n => $i ) {
+		$md .= ( $n + 1 ) . '. ' . $item( $i ) . "\n";
+	}
+	return str_replace( '](/', '](' . SIGA_SITE . '/', $md . "\n" . $j['after'][0] . "\n\n" );
+}
+
 /** A guide's twin (?format=md), in page order. $faq: [[question, answer markdown], ...], its published entries not shown as sections. */
 function qp_twin( $slug, $updated = '', $faq = array() ) {
 	$p   = qp_pages()[ $slug ];
@@ -276,7 +375,7 @@ function qp_twin( $slug, $updated = '', $faq = array() ) {
 	foreach ( $p['answers'] as $k ) {
 		$md .= '## ' . qp_questions()[ $k ][1] . "\n\n" . qp_questions()[ $k ][2] . "\n\n";
 	}
-	$md .= siga_md_table( $p['check']['cols'], $p['check']['rows'] ) . "\n";
+	$md .= siga_md_table( $p['check']['cols'], $p['check']['rows'] ) . "\n" . qp_sections_md( qp_kind( $slug ) );
 	foreach ( $p['sections'] as $s ) {
 		$md .= '## ' . $s['h2'] . "\n\n";
 		foreach ( $s['p'] ?? array() as $i ) {

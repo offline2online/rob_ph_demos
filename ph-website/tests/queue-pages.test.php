@@ -35,6 +35,13 @@ foreach ( $bank as $q ) {
 	\ok( $q['ownerPageId'] > 0 && $w >= 40 && $w <= 70, "{$q['question']}: an owner page, a short answer ($w words)" );
 	$copy .= $q['question'] . "\n" . $q['answer'] . "\n";
 }
+$added = json_decode( (string) file_get_contents( $root . '/data/queue-questions.json' ), true )['added'];
+\ok( array( '/retail-queue-management/', '/retail-appointment-bookings/' ) === array_column( $added, 'ownerPath' ) && ! array_intersect( array_column( $added, 'question' ), array_column( $bank, 'question' ) ), 'the two security questions: one for each feature page, not asked elsewhere' );
+foreach ( $added as $q ) {
+	$w = $words( $q['answer'] );
+	\ok( 1 === preg_match( '/^q-[a-z0-9]{14}$/', $q['id'] ) && $w >= 40 && $w <= 70 && false !== strpos( $q['sources'][0]['url'], $help['security'][0] ), "{$q['question']}: in the Answer Engine, short, sourced to the security article ($w words)" );
+	$copy .= $q['question'] . "\n" . $q['answer'] . "\n";
+}
 foreach ( qp_questions() as $k => $q ) {
 	\ok( isset( $bank[ $q[0] ] ) && $bank[ $q[0] ]['question'] === $q[1] && $bank[ $q[0] ]['answer'] === $q[2] && $known( $q[3] ), "$k: word for word the Answer Engine's, sourced" );
 }
@@ -62,6 +69,37 @@ foreach ( qp_pages() as $slug => $p ) {
 		}
 	}
 	\ok( false === strpos( $twin, '## Questions' ) && false !== strpos( qp_twin( $slug, '', array( array( 'Q?', 'A.' ) ) ), "## Questions\n\n### Q?\n\nA.\n" ), "$slug: a Questions section only for questions it does not already show" );
+}
+
+/* Security and privacy, and the connected journey (ticket PU20zOoT0kyosKZK2HV4) */
+foreach ( array( 'queue', 'appt' ) as $kind ) {
+	$s  = qp_security( $kind );
+	$md = qp_sections_md( $kind );
+	foreach ( array_merge( array( $s['intro'], $s['note'] ), array_map( function ( $p ) { return array( $p[1], $p[3] ); }, $s['points'] ) ) as $i ) {
+		\ok( in_array( 'security', $i[1], true ) && $known( $i[1] ) && false !== strpos( $md, $i[0] ), "security ($kind), from the security article and in the twin: {$i[0]}" );
+	}
+	$all = json_encode( $s, JSON_UNESCAPED_UNICODE );
+	foreach ( array( 'own AWS account', 'private VPC', 'AWS Region', 'no shared database', 'KMS', 'TLS', 'IP addresses', 'CDN', 'SAML', 'rotate or delete', '90 days by default', 'cleared from that display', 'first-party cookies', 'AWS Marketplace' ) as $say ) {
+		\ok( false !== strpos( $all, $say ), "security ($kind) covers: $say" );
+	}
+	\ok( ( 'queue' === $kind ) === ( false !== strpos( $all, 'consent' ) ), "security ($kind): consent is said of the queue only, as the article does" );
+	$copy .= preg_replace( '#\]\(https?://[^)]*\)#', ']', $md );
+}
+\ok( false !== strpos( qp_security( 'queue' )['note'][0], 'under your own AWS security controls' ), 'the line on certification names the customer\'s own controls' );
+$j = qp_journey();
+\ok( 5 === count( $j['steps'] ) && $known( $j['intro'][1] ) && $known( $j['after'][1] ), 'the journey: five stages, sourced' );
+foreach ( $j['steps'] as $i ) {
+	\ok( $known( $i[2] ), "the journey, sourced: {$i[0]}" );
+}
+foreach ( array( '/personalisation/', '/digital-signage/', '/store-sites/', '/connected-retail-experiences/' ) as $to ) {
+	\ok( 1 === substr_count( json_encode( $j, JSON_UNESCAPED_SLASHES ), "]($to)" ), "the journey links to $to" );
+}
+\ok( ! preg_match( '/email|playlist|kafka/i', json_encode( $j ) ), 'the journey: no email, playlists or Kafka' );
+foreach ( array( 'retail-queue-management' => 'queue', QP_QUEUE_GUIDE => 'queue', 'retail-appointment-bookings' => 'appt', QP_APPT_GUIDE => 'appt' ) as $slug => $kind ) {
+	\ok( $kind === qp_kind( $slug ), "$slug is about: $kind" );
+}
+foreach ( qp_pages() as $slug => $p ) {
+	\ok( array_slice( $p['check']['rows'], -4 ) === array_column( qp_data_rows(), 0 ) && 1 === substr_count( qp_twin( $slug ), qp_sections_md( qp_kind( $slug ) ) ), "$slug: four data rows in the table, and both sections once in the twin" );
 }
 
 /* Every Help Centre statement still stands, and every article used has one */
@@ -100,15 +138,20 @@ foreach ( array( QP_QUEUE_GUIDE => 'Queue Management', QP_APPT_GUIDE => 'Appoint
 \ok( $twins === str_replace( array_map( function ( $slug ) { return '- [' . qp_pages()[ $slug ]['h1'] . "](https://personalisationhub.com/$slug/?format=md): " . qp_pages()[ $slug ]['meta'] . "\n"; }, $both ), '', $live ), 'llms.txt with ?format=md links: nothing else changes' );
 
 /* Copy rules, on the pages and both articles */
+foreach ( qp_corrections() as $fix ) {
+	$copy .= implode( "\n", array_column( $fix, 1 ) ) . "\n";
+}
 foreach ( array( 'reduce-queues-and-wait-times-in-store', 'virtual-queuing-and-retail-sales' ) as $slug ) {
 	$md    = (string) file_get_contents( "$root/posts/$slug.md" );
 	$body  = substr( $md, strpos( $md, "\n---\n" ) + 5 );
 	$copy .= preg_replace( '#\]\([^)]*\)#', ']', $body );
 	$q     = array_values( array_filter( $bank, function ( $x ) use ( $slug ) { return "/$slug/" === $x['ownerPath']; } ) )[0];
 	\ok( false !== strpos( $body, "? {$q['question']}\n? {$q['answer']}\n" ), "$slug: its question and answer, word for word" );
+	\ok( 1 === substr_count( $body, '/retail-queue-management/#' . QP_SECURITY_ID . ')' ) && 1 === substr_count( $body, '/retail-queue-management/#' . QP_JOURNEY_ID . ')' ), "$slug: one link to each section" );
 	$w = $words( $body );
 	\ok( $w >= 600 && $w <= 900, "$slug: 600 to 900 words ($w)" );
 }
+\ok( ! preg_match( '/\bSOC ?2\b|\bISO\b|\bcertified\b|\baudited\b|world-leading/i', $copy ) && 8 === preg_match_all( '/certif/i', $copy ), 'no certification is claimed: only the one line on it, and no superlative' );
 \ok( ! preg_match( '/personaliz/i', $copy ), 'personalisation with an s' );
 \ok( ! preg_match( '/Qminder|Qmatic|Waitwhile|Booxi|Qudini|Verint|Qtrac|Wavetec|Skiplino|iQmetrix|TIMIFY|Zenoti|Calendly|Cal\.com|Appointy|Koalendar|Endear|Shopify|Engagis|onQ|Broadsign|Fusion Signage/i', $copy ), 'no other vendor is named' );
 \ok( ! preg_match( '/\d\s?%|\buplift\b|no-show|\bthe only\b|guarantee/i', $copy ), 'no sales, wait-time or no-show figure, no absolute claim' );
@@ -120,7 +163,7 @@ $src = (string) file_get_contents( $dir . '/queue-pages.php' );
 \ok( ! preg_match( '/wp_insert_post|wp_update_post|update_post_meta|the_content/', $src ), 'it writes no post and prints nothing into a page' );
 \ok( false !== strpos( (string) file_get_contents( $dir . '/main.php' ), "require_once __DIR__ . '/self-hosted-retail-media.php';\nrequire_once __DIR__ . '/queue-pages.php';" ), 'main.php loads it after signage-angles.php' );
 $man = array_column( array_values( array_filter( json_decode( (string) file_get_contents( dirname( $dir ) . '/MANIFEST.json' ), true ), function ( $e ) { return 10063 === $e['id']; } ) )[0]['files'], null, 'name' );
-foreach ( array( 'queue-pages.php', 'faq-answers.php', 'main.php' ) as $f ) {
+foreach ( array( 'queue-pages.php', 'llms.php', 'faq-answers.php', 'main.php' ) as $f ) {
 	$bytes = (string) file_get_contents( "$dir/$f" );
 	\ok( isset( $man[ $f ] ) && strlen( $bytes ) === $man[ $f ]['bytes'] && hash( 'sha256', $bytes ) === $man[ $f ]['sha256'], "MANIFEST.json lists $f with its bytes and sha256" );
 }

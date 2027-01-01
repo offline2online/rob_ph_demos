@@ -1,5 +1,5 @@
 {
- "//": "The queue and appointment questions this release shows or links, copied from the Answer Engine (PH Agent Console) on 1 Jan 2027, ticket w3fjNZcZyBDdmW32SKbj. The Answer Engine is the master: change a question there first. Questions 11 to 13 (competitor alternatives) and 15 wait for Rob and are not here; 14 is the published retail-queue-management-01.",
+ "//": "The queue and appointment questions this release shows or links, copied from the Answer Engine (PH Agent Console) on 1 Jan 2027, ticket w3fjNZcZyBDdmW32SKbj. The Answer Engine is the master: change a question there first. Questions 11 to 13 (competitor alternatives) and 15 wait for Rob and are not here; 14 is the published retail-queue-management-01. \"added\": two questions for the feature pages' own question lists (2 Jan 2027, ticket PU20zOoT0kyosKZK2HV4); no visibility question stands behind them.",
  "questions": [
   {
    "id": "q-mycegrjnd21504",
@@ -243,6 +243,36 @@
      "kind": "help-article",
      "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
      "title": "About Personalisation Hub"
+    }
+   ]
+  }
+ ],
+ "added": [
+  {
+   "id": "q-mydlvkxr2d5f21",
+   "question": "Where is queue and appointment data stored?",
+   "answer": "In your own AWS account, in a private VPC, in the AWS Region you choose at installation. Personalisation Hub is not a multi-tenant service: there is no shared database, and it holds nothing about your stores, campaigns or customers. The data is encrypted at rest with your own KMS keys and in transit with TLS. Records are kept for 90 days unless you change that.",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?"
+    }
+   ]
+  },
+  {
+   "id": "q-mydlvn1264de52",
+   "question": "Who can see the details a customer gives when they book?",
+   "answer": "The people you give a sign-in to. Bookings are stored in your own AWS account, and Personalisation Hub holds none of them. Store staff sign in through your SAML single sign-on or with their own password, and you invite the HQ users. You can also limit the platform to approved IP addresses, and you set how long the records are kept.",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?"
     }
    ]
   }
