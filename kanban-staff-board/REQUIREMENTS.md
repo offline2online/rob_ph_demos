@@ -240,6 +240,34 @@ sent it back. `kanban-core.js` `statusChange` / `sentToTestingBy` /
 `sendBackTo` / `byBoardOrder`, `kanban-core.test.mjs`, `kanban-mcp.test.js`,
 `kanban-rules.test.js`, `staff-kanban.test.mjs` ("KB-NEEDS-WORK").
 
+**KB-BOARD-5b Send-back reasons** (1 Jan 2027). The Needs more work prompt asks why:
+**Needs fixes** (chosen to begin with: a failed test) or **Scope extended** (new work added
+to the same ticket: logged, never counted as a fail). Both do everything KB-BOARD-5a says;
+Scope extended shows "Scope extended" on the stamp, in the ticket's standing and in the
+History ("marked Scope extended: <reason>"). Stored as `needsMoreWork.kind: "scope"`; a stamp
+without `kind` needs fixes, as do all earlier ones. Each reason may have a comment template
+(KB-PASS-2), posted as written with the move; both start empty, so nothing is posted. Over MCP:
+`sendBackReason` (`fixes` or `scope`) beside `needsMoreWork`.
+
+**KB-PASS-1 Passing a ticket** (1 Jan 2027). A pass is a move from Ready for Testing to
+Approved for Deployment or Completed; withdrawing is not one. Whoever makes it rates the work:
+**Pass**, **Like** (good job) or **Rocket** (above and beyond: only basic testing was needed
+and everything passed). The prompt opens from the **Pass** button above Needs more work in the
+open ticket, from a drag, and from saving the Status field; Cancel or Esc moves and posts
+nothing. Stored on the ticket as `passRating {rating, by, at}`: a later pass replaces it, so
+only the latest counts. An approval ticket's **Approve** button (KB-TASK-12a) asks nothing: it is a plain
+pass. Rules: a rating is given only in the caller's own name.
+
+**KB-PASS-2 Comment templates** (1 Jan 2027). Each rating and each send-back reason has a
+template, edited by an admin in Kanban settings → Comment templates (at most 1,000 characters).
+`${AssigneeName}` (the developer, found as KB-BOARD-5a finds who a send-back goes to, never the
+tester the ticket is assigned to; "the team" when nobody is on record), `${TesterName}`,
+`${TicketKey}`, `${TicketTitle}` and, for a send-back, `${Reason}` are filled in, whatever their
+capitals; any other name is left as typed. The pass prompt shows the filled text, which changes
+with the rating until the tester edits it (or dictates), and posts it once the move is saved. The developer's name becomes
+an @mention, so they are told. An empty comment posts nothing. Changing a template changes no
+comment already posted. Over MCP: `rating` posts the template, `comment` replaces it.
+
 **KB-BOARD-6 Cards.** Show type icon, key (`PH-n`), priority, flag, title,
 parent epic (under the title), time-logged progress, remaining estimate or due
 date, comment and attachment counts, and the assignee's avatar. Epic cards show
@@ -950,18 +978,21 @@ version of the same editor. Stored HTML is sanitised (DOMPurify) when shown.
 **Code blocks wrap and copy (13 Dec 2026).** A code block (`pre`) shown in a ticket's description or a comment keeps its line breaks and spacing but wraps every long line inside the panel, breaking long words and links where needed (`white-space: pre-wrap; overflow-wrap: anywhere`): nothing runs past the panel's edge or under the Details column, and the block never scrolls sideways, at phone and desktop widths alike. Each block has a small **Copy** button in its top right corner that copies the block's whole text, line breaks included, in one click ("Copied" for a moment after). Reported with PH-334, whose prompt ran off the panel in one line.
 **Editing and deleting comments.** Each comment shows its author an **Edit** button (pencil) and its author (and an admin) a **⋮** menu: **Edit** (author only, either route) opens the same compact editor inline and the saved comment carries an "edited" label, whether it was typed or added by voice (KB-VOICE-1); **Delete** asks in the console's own confirm modal, removes the comment and takes one off `commentCount` (ticket and card). Nobody edits another person's comment; an admin deletes anyone's. **A comment is its author's whichever of their addresses wrote it** (KB-PPL-3, fixed 19 Nov 2026): a comment a member's agent adds over MCP, by voice or otherwise, is stored under their canonical address, and signed in to the board with their second address they could not edit it (no Edit was offered, and the rules refused). The page, `kanban_edit_comment` / `kanban_delete_comment` and `firestore.rules` (`kanbanAuthorIsCaller`: the same address, the caller's `aliasOf` claim, or `consoleConfig/identity.personAliases`) now all compare the person. People newly @mentioned by an edit are notified, those it already named are not. Both are written to the activity log ("edited a comment", "deleted a comment"), which is the ticket's History (KB-HIST-1). Rules: a comment's words are updated only by its author and only `html`, `text`, `mentions` and `editedAt` (its reactions have their own rule, KB-MOD-3b); deleted by its author or an admin. Over MCP: `kanban_edit_comment` and `kanban_delete_comment` (KB-MCP-1).
 
-**KB-MOD-3b Reactions on comments (29 Dec 2026).** Under each comment in the Comments tab are two buttons, **Like**
-(`thumb_up`) and **Rocket** (`rocket_launch`). One press adds the reader's own reaction, a second takes it back; a person
-may give both, on anyone's comment including their own.
+**KB-MOD-3b Reactions on tickets and comments (29 Dec 2026; on the ticket itself, and five of them, 1 Jan 2027).** Under the
+ticket's title, and under each comment in the Comments tab, are five buttons: **Like** (`thumb_up`), **Rocket**
+(`rocket_launch`), **Lightning** (`bolt`, fast turnaround), **Speech bubble** (`chat_bubble`, great communication) and
+**Lightbulb** (`lightbulb`, improved beyond the ask). One press adds the reader's own reaction, with no comment needed, a
+second takes it back; a person may give any of them, on any ticket and anyone's comment including their own. Staff Kanban
+only, not the Agent Board. They are counted each month (KB-PERF-1).
 - **What shows:** a count when above zero, and a filled, tinted button (`aria-pressed`) when the reader has given it.
   Resting on a button, reaching it by keyboard or tapping it names who gave it, by full name (KB-PPL-1); the names are
-  also in its accessible name ("Like, 2: Lê Quang Huy, Rob"). At least 44 px on a touch screen.
+  also in its accessible name ("Like, 2: Lê Quang Huy, Rob"). The last three also say what they mean. At least 44 px on a touch screen.
 - **Who:** any editor or admin. A viewer sees the reactions there are, with who gave them, and can't add one; a kind
   nobody has given isn't shown to them.
-- **One each:** a person has at most one of each kind on a comment, whichever of their addresses they are signed in with
-  (KB-PPL-3). Stored on the comment as `reactions: { like: [address], rocket: [address] }` under the canonical address
+- **One each:** a person has at most one of each kind on a ticket or comment, whichever of their addresses they are signed in with
+  (KB-PPL-3). Stored on the ticket (`kanbanTasks`, not its card) or comment as `reactions: { like: [address], rocket: [address], lightning, speech, lightbulb }` under the canonical address
   and written one address at a time (`arrayUnion` / `arrayRemove`), so two people reacting at once are both kept.
-  `firestore.rules` (`kanbanReactionsOk`) allows only the caller's own reaction, only these two kinds, and nothing else
+  `firestore.rules` (`kanbanReactionsOk`) allows only the caller's own reaction, only these five kinds, and nothing else
   in the same write.
 - **Not an edit:** no "edited" label, no change to the ticket's updated time or comment count, no History line and no
   notification (`commentEdited` in `functions/kanban-notify.js` stops before it reads anything).
@@ -1070,6 +1101,25 @@ status, owner, tickets, done, open, progress, estimate, logged, remaining,
 rolled up from its non-withdrawn child tickets in any release). Explanations live in
 (i) tooltips only.
 
+**KB-PERF-1 Team performance** (1 Jan 2027). `#staff-kanban/performance`, from **Team performance** beside Release
+report, for every member. One month at a time (this month to begin with, the last twelve in the list, kept in the
+address as `?month=2027-01`), optionally one project. Two tables: **By person** and **By project** (with its lead and
+team). Each counts, with no points or weights: tickets **passed**, passed **first time**, **failed** (sent back with
+Needs fixes), **scope extended**, and each of the five reactions. Everyone and every project is listed, at 0 when nothing was
+counted, most passed first, then most first time, then fewest failed. It updates by itself.
+- **Credit** goes to the developer: whoever last moved the ticket to Ready for Testing, as KB-BOARD-5a finds them, never
+  its tester. A reaction on a comment credits its author. A reaction to your own work is not counted.
+- **First time**: the ticket has never been marked Needs more work (Needs fixes). Scope extended does not spoil it.
+- **Latest pass only**: a ticket counts once as passed, in the month of its latest pass and with that rating.
+- **Likes and rockets** are the ratings of passes plus the reactions; a rating and the same person's same reaction on
+  that ticket in the same month count once. Taking a reaction back takes it off.
+- **Left out**: epics, and a parent that moved itself to testing (its children are counted), and withdrawn tickets.
+- **Past months stand**: the person, project and month are kept as they were, whatever happens to the ticket later. A month
+  is a calendar month in Australia/Sydney, for everyone. Nothing from before this shipped is counted.
+- **How**: the `kanbanPerfTask` and `kanbanPerfComment` triggers (`functions/kanban-perf.js`) write one `kanbanPerfEvents`
+  document per thing counted, under an id made from what it is, so an event delivered twice or late changes nothing;
+  `perfSummary` in `kanban-core.js` adds them up. No browser writes one.
+
 ## 9. Settings (admin)
 
 **KB-SET-1** Per optional field: show on the create/edit form, and required.
@@ -1085,7 +1135,10 @@ by version, on the board, the report and `kanban_release_report`; the page shows
 an unset field as "Not set (X is used)", never a value the server lacks); each
 release's date (releases themselves are the console's Releases page); sprints
 (name, start, end); the team list with photos, full names and each member's
-short name (admin-editable; see KB-PPL-1). Members read settings; only admins
+short name (admin-editable; see KB-PPL-1).
+
+**KB-SET-3** (1 Jan 2027) **Comment templates** (KB-PASS-2) and **Project teams**: each console project's lead and
+team members, shown on Team performance (KB-PERF-1). They give nobody access to anything. Members read settings; only admins
 change them.
 
 ## 10. People and photos
@@ -1162,7 +1215,7 @@ they refer to staff.
 server, attributed to the calling member: `kanban_list_tasks` (filters as on
 the board), `kanban_get_task`, `kanban_create_task`, `kanban_update_task`,
 `kanban_move_task` (status + resolution; applies the testing hand-off),
-`kanban_assign_task`, `kanban_comment`, `kanban_edit_comment` / `kanban_delete_comment` (by `commentId`, which `kanban_get_task` returns with each comment, beside its `reactions` (`[{kind, count, who: [{email, name}]}]`, KB-MOD-3b); your own comments only, an admin deletes any), `kanban_flag_task`,
+`kanban_assign_task`, `kanban_comment`, `kanban_edit_comment` / `kanban_delete_comment` (by `commentId`, which `kanban_get_task` returns with each comment, beside its `reactions` (`[{kind, count, who: [{email, name}]}]`, KB-MOD-3b; the ticket's own come back the same way, with its `passRating`); your own comments only, an admin deletes any), `kanban_flag_task`,
 `kanban_create_tasks` (up to 100 tickets in one call: the same fields as `kanban_create_task` plus a temporary `ref` that other rows use as their `epic`, the whole batch validated first with every problem returned by row and field, nothing written if any row fails unless `partial: true`, `dryRun` to validate only; keys from one counter transaction, writes in batches under 500, 500 tickets an hour per member, one audit row per call), `kanban_my_work` (the caller's open tickets by column, overdue, due this week, flagged, unread count), `kanban_active_context` (KB-CTX-5), `kanban_create_contract_ticket` (API contract first: one all-or-nothing step creates the interface, an `api-contract` ticket with `project` and `interfaceId`, and "blocks" links to each named story, stored on both tickets; every problem returned together, nothing created on any; `kanban_get_task` returns `interface` {id, name, docsUrl} and the modal shows "Interface: <name>" linking to the project's Docs page),
 `kanban_list_notifications` (unread first; `unread_only`, `limit`), `kanban_mark_notifications_read` (`ids` or `all`),
 `kanban_search_tickets`, `kanban_release_report`, `kanban_check_criteria` (tick or
@@ -1235,16 +1288,17 @@ stored by lowercased email; release ids are the console's `releases` ids.
 
 | Collection | Shape |
 |---|---|
-| `kanbanCards/{PH-n}` | The light copy the board reads: `key`, `type`, `title`, `status`, `resolution`, `open`, `closedAt`, `rank`, `assignee`, `previousAssignee`, `release`, `sprint`, `project`, `priority`, `flagged`, `estimate`, `logged`, `due`, `labels[]`, `epic`, `commentCount`, `attachmentCount`, `acTotal`, `acDone` (the acceptance-criteria counts, KB-TASK-12), `agentTotal`, `agentDone` (agent tickets sent and built, KB-AGENT-1; only once there are any, written by the server), `needsMoreWork` (`{reason, by, at}` or null, KB-BOARD-5a), `updatedAt/By` (what `core.cardOf` names; the rules refuse any other key, so no description, links or search tokens). **Every writer writes a ticket's card in the same batch or transaction as the ticket**: the page (`kanban-store.js` createTask / updateTask / deleteTask / addComment, children and epics too) and every MCP write in `functions/kanban.js`. |
-| `kanbanTasks/{PH-n}` | The full ticket, read when its modal opens (and by search and `kanban_get_task`): `key`, `number`, `type` (task/bug/epic), `title`, `description` (HTML), `descriptionText`, `status`, `resolution` (completed/withdrawn when status = done, else null), `open` (status ≠ done), `closedAt` (when done), `rank`, `assignee`, `previousAssignee`, `reporter`, `release`, `sprint`, `project` (console project id or empty), `estimate` (hours to the minute, or null), `logged` (hours to the minute), `priority`, `due` (YYYY-MM-DD), `labels[]`, `epic` (parent key), `links[] {type,key}` (on both tickets: "A blocks B" is `{blocks,B}` on A and `{is blocked by,A}` on B, written in one batch by the page and the MCP tools), `flagged`, `acceptanceCriteria[]` (at most 50 strings `<id>\t<0|1>\t<text>`, KB-TASK-12), `attachments[] {name,size,contentType,url,path}`, `commentCount`, `mentions[]`, `watchers[]` (people who asked to follow it), `agentTickets[] {id, projectId}`, `agentTotal`, `agentDone` (Send to Agent, KB-AGENT-1: the Agent Board tickets made from it and how many are built; server only), `needsMoreWork` (`{reason, by, at}` while sent back from testing, else null; KB-BOARD-5a), `lockOverride` (`{by, at, reason, blockers[]}`, an admin's unlock, KB-TASK-5b; admin-only in rules, cleared by the server), `questionReview` (`{since: {questionId: date}, raisedAt}`, only on the Answer Engine's review ticket, written by the server; KB-TASK-12b), `searchTokens[]` (server search, KB-TASK-6), `createdAt/By`, `updatedAt/By`. A link's `key` is a PH key or, on blocks / is blocked by, an Agent Board ticket id (KB-TASK-5b) |
+| `kanbanCards/{PH-n}` | The light copy the board reads: `key`, `type`, `title`, `status`, `resolution`, `open`, `closedAt`, `rank`, `assignee`, `previousAssignee`, `release`, `sprint`, `project`, `priority`, `flagged`, `estimate`, `logged`, `due`, `labels[]`, `epic`, `commentCount`, `attachmentCount`, `acTotal`, `acDone` (the acceptance-criteria counts, KB-TASK-12), `agentTotal`, `agentDone` (agent tickets sent and built, KB-AGENT-1; only once there are any, written by the server), `needsMoreWork` (`{reason, by, at, kind?}` or null, KB-BOARD-5a, 5b), `updatedAt/By` (what `core.cardOf` names; the rules refuse any other key, so no description, links or search tokens). **Every writer writes a ticket's card in the same batch or transaction as the ticket**: the page (`kanban-store.js` createTask / updateTask / deleteTask / addComment, children and epics too) and every MCP write in `functions/kanban.js`. |
+| `kanbanTasks/{PH-n}` | The full ticket, read when its modal opens (and by search and `kanban_get_task`): `key`, `number`, `type` (task/bug/epic), `title`, `description` (HTML), `descriptionText`, `status`, `resolution` (completed/withdrawn when status = done, else null), `open` (status ≠ done), `closedAt` (when done), `rank`, `assignee`, `previousAssignee`, `reporter`, `release`, `sprint`, `project` (console project id or empty), `estimate` (hours to the minute, or null), `logged` (hours to the minute), `priority`, `due` (YYYY-MM-DD), `labels[]`, `epic` (parent key), `links[] {type,key}` (on both tickets: "A blocks B" is `{blocks,B}` on A and `{is blocked by,A}` on B, written in one batch by the page and the MCP tools), `flagged`, `acceptanceCriteria[]` (at most 50 strings `<id>\t<0|1>\t<text>`, KB-TASK-12), `attachments[] {name,size,contentType,url,path}`, `commentCount`, `mentions[]`, `watchers[]` (people who asked to follow it), `agentTickets[] {id, projectId}`, `agentTotal`, `agentDone` (Send to Agent, KB-AGENT-1: the Agent Board tickets made from it and how many are built; server only), `needsMoreWork` (`{reason, by, at, kind?}` while sent back from testing, else null; `kind` is `"scope"` when the scope was extended; KB-BOARD-5a, 5b), `lockOverride` (`{by, at, reason, blockers[]}`, an admin's unlock, KB-TASK-5b; admin-only in rules, cleared by the server), `reactions` (KB-MOD-3b; written on its own, never with an edit), `passRating` (`{rating: pass\|like\|rocket, by, at}`, its latest pass, KB-PASS-1), `questionReview` (`{since: {questionId: date}, raisedAt}`, only on the Answer Engine's review ticket, written by the server; KB-TASK-12b), `searchTokens[]` (server search, KB-TASK-6), `createdAt/By`, `updatedAt/By`. A link's `key` is a PH key or, on blocks / is blocked by, an Agent Board ticket id (KB-TASK-5b) |
 | `kanbanLocks/{PH-n}` | Cross-board dependencies (KB-TASK-5b), written only by the server (`functions/kanban-deps.js`), read by every member: `key`, `locked`, `overridden`, `override`, `waitingOn[]` and `blocks[]` (`{board: "kanban"\|"agent", key, title, column, status, delivered, closed, gone, withdrawn}`), `updatedAt`. Exists only for a ticket with a blocks / is blocked by link; `firestore.rules` reads `locked` to refuse a move past Ready for Dev |
-| `kanbanTasks/{PH-n}/comments/{id}` | `author`, `html`, `text`, `mentions[]`, `at`, `editedAt` (once edited), `via` (`"voice"` when it was dictated on the board, KB-VOICE-1; never changed by an edit; `"mcp"` when an agent sent it), `contextId` (the History entry holding its full text, once shortened, KB-CTX-2), `reactions` (`{like: [address], rocket: [address]}`, once somebody has reacted, KB-MOD-3b) |
+| `kanbanTasks/{PH-n}/comments/{id}` | `author`, `html`, `text`, `mentions[]`, `at`, `editedAt` (once edited), `via` (`"voice"` when it was dictated on the board, KB-VOICE-1; never changed by an edit; `"mcp"` when an agent sent it), `contextId` (the History entry holding its full text, once shortened, KB-CTX-2), `reactions` (`{like: [address], rocket: [address], lightning, speech, lightbulb}`, once somebody has reacted, KB-MOD-3b) |
 | `kanbanTasks/{PH-n}/context/state` | The agent context's current state (KB-CTX): `current` (Markdown, at most 100,000 characters), `updatedAt/By`, `closed`, `closedAt`. Members read; no browser writes |
 | `kanbanTasks/{PH-n}/contextHistory/{id}` | Its History, one document per entry: `at`, `author`, `kind`, `text`, `part` / `parts` (a very long entry). Append-only; no browser writes |
 | `kanbanTasks/{PH-n}/activity/{id}` | `who`, `at`, `text` (moves, field changes with old and new value, links, flags); append-only. The History tab reads these lines back (KB-HIST-1) |
 | `kanbanCounters/main` | `nextNumber`, advanced in the same transaction as the ticket it numbers |
-| `kanbanSettings/main` | `fields {key: {show, required}}`, `tester`, `currentRelease`, `releaseDates {releaseId: date}`, `labels[]`, `firstNames {email: name}`, `linksTwoSidedAt` (server-stamped), `updatedAt/By` |
+| `kanbanSettings/main` | `fields {key: {show, required}}`, `tester`, `currentRelease`, `releaseDates {releaseId: date}`, `labels[]`, `firstNames {email: name}`, `templates {pass, like, rocket, fixes, scope}` (KB-PASS-2), `projectTeams {projectId: {lead, members[]}}` (KB-SET-3), `linksTwoSidedAt` (server-stamped), `updatedAt/By` |
 | `kanbanSprints/{id}` | `name`, `start`, `end` |
+| `kanbanPerfEvents/{id}` | What Team performance counts (KB-PERF-1), written only by the server, read by every member: `kind` (pass/failed/scope/reaction), `key`, `person`, `project`, `month` (YYYY-MM), `at`, `by`; a pass also `rating` and `firstTime`, a reaction `reaction` and `on` (ticket/comment). Ids: `PH-n_pass`, `PH-n_back_<time>`, `PH-n_t_<kind>_<who>`, `PH-n_c_<comment>_<kind>_<who>` |
 | `kanbanNotifications/{id}` | `to`, `from`, `taskKey`, `taskTitle`, `kind` (assigned/testing/returned/commented/mention/closed, or `unlocked` with its `text` when a lock lifted by itself, KB-TASK-5b), `via` (description/comment, for a mention), `read`, `at`; written only by the trigger, named from the event id so a retry writes nothing twice; the person notified may mark read, and delete theirs once read (rules). Indexes: `to`+`at` desc, `to`+`read`+`at` |
 | `memberDirectory/{email}` | `email`, `displayName`, `photoUrl`, `photoUpdatedAt`, `disabled` (server-written) |
 | Storage `kanban/{PH-n or new}/…` | screenshots, recordings, attachments |

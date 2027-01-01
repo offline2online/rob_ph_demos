@@ -11,6 +11,7 @@
 //   kanbanCounters/main                nextNumber, taken in a transaction
 //   kanbanSettings/main                field settings, tester, current release
 //   kanbanSprints/{id}                 name, start, end
+//   kanbanPerfEvents/{id}              what the monthly summary counts; written by the server only (functions/kanban-perf.js)
 //   kanbanNotifications/{id}           written by the fan-out trigger (functions/kanban-notify.js); read by kanban-bell.js
 //   memberDirectory/{email}            names and photos of every member,
 //                                      kept by functions/index.js (the full
@@ -80,6 +81,7 @@ export function taskFromDoc(id, d) {
     questionReview: d.questionReview && typeof d.questionReview === "object" ? d.questionReview : null,
     flagged: !!d.flagged,
     needsMoreWork: normNeedsWork(d.needsMoreWork),
+    reactions: d.reactions && typeof d.reactions === "object" ? d.reactions : {},
     watchers: Array.isArray(d.watchers) ? d.watchers : [],
     attachments: Array.isArray(d.attachments) ? d.attachments : [],
     acceptanceCriteria: decodeCriteria(d.acceptanceCriteria),
@@ -109,7 +111,7 @@ export function derivedFields(t) {
 const DERIVED_FROM = ["title", "description", "labels"];
 
 // The fields of a task that are stored as they are.
-export const STORED_FIELDS = ["type", "title", "description", "status", "resolution", "rank", "assignee", "previousAssignee", "reporter", "release", "sprint", "project", "estimate", "logged", "priority", "due", "labels", "epic", "links", "flagged", "attachments", "acceptanceCriteria", "watchers", "needsMoreWork"];
+export const STORED_FIELDS = ["type", "title", "description", "status", "resolution", "rank", "assignee", "previousAssignee", "reporter", "release", "sprint", "project", "estimate", "logged", "priority", "due", "labels", "epic", "links", "flagged", "attachments", "acceptanceCriteria", "watchers", "needsMoreWork", "passRating"];
 
 // backfill: asks the server to fill kanbanCards from kanbanTasks (idempotent).
 export function createStore({ db, storage, me, backfill = null, onChange = () => {}, onError = () => {} }) {
@@ -614,12 +616,25 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
     activityOps(b, key, ["edited a comment"]);
     await b.commit();
   }
-  // React to a comment, or take your own reaction back (KB-MOD-3b). Only the comment's `reactions` is written, one
-  // address at a time, so it is no edit of the comment or the ticket and two people reacting at once are both kept.
+  // React to a comment, or to the ticket itself (no id), or take your own reaction back (KB-MOD-3b). Only its
+  // `reactions` is written, one address at a time, so it is no edit of the comment or the ticket and two people
+  // reacting at once are both kept.
   async function toggleReaction(key, id, kind, reactions) {
-    const ref = doc(db, "kanbanTasks", key, "comments", id), change = reactionToggle(reactions, kind, me);
+    const ref = id ? doc(db, "kanbanTasks", key, "comments", id) : doc(db, "kanbanTasks", key), change = reactionToggle(reactions, kind, me);
     if (change.add) await updateDoc(ref, { [`reactions.${kind}`]: arrayUnion(change.add) });
     else await Promise.all(change.remove.map((e) => updateDoc(ref, { [`reactions.${kind}`]: arrayRemove(e) })));
+  }
+  // A ticket's own reactions while it is open: they are no edit, so its card never says they changed.
+  function watchReactions(key, cb) {
+    return onSnapshot(doc(db, "kanbanTasks", key), (snap) => {
+      const reactions = (snap.exists() && snap.data().reactions) || {};
+      if (full.has(key)) full.set(key, { ...full.get(key), reactions });
+      cb(reactions);
+    }, onError);
+  }
+  // One month of what the performance summary counts (KB-PERF), live. cb(list, error).
+  function watchPerf(month, cb) {
+    return onSnapshot(query(collection(db, "kanbanPerfEvents"), where("month", "==", month)), (snap) => cb(snap.docs.map((d) => d.data())), (err) => cb(null, err));
   }
   // Delete a comment: its author, or an admin for anyone's (the rules check which).
   async function deleteComment(key, id) {
@@ -722,6 +737,6 @@ export function createStore({ db, storage, me, backfill = null, onChange = () =>
 
   return {
     state, get, getFull, current, warmThread, start, stop, watchRelease, fetchTask, fetchChildren, searchServer, watchComments, watchActivity, readActivity,
-    createTask, updateTask, changeCriteria, deleteTask, removeFromParent, addComment, editComment, deleteComment, toggleReaction, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, watchLocks, unlockTask, backfill: () => (backfill ? backfill() : Promise.resolve()),
+    createTask, updateTask, changeCriteria, deleteTask, removeFromParent, addComment, editComment, deleteComment, toggleReaction, watchReactions, watchPerf, setWatching, upload, externaliseImages, saveSettings, addSprint, watchAgentTickets, watchAgentRollup, watchLocks, unlockTask, backfill: () => (backfill ? backfill() : Promise.resolve()),
   };
 }

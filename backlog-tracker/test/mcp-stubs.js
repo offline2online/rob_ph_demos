@@ -178,6 +178,7 @@ function makeDb(store) {
           get: (ref) => ref.get(),
           update: (ref, data) => { writes.push(() => ref.update(data)); },
           set: (ref, data, opts) => { writes.push(() => ref.set(data, opts)); },
+          delete: (ref) => { writes.push(() => ref.delete()); },
         });
         for (const write of writes) await write();
         return result;

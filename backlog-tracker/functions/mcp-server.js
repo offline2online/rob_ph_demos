@@ -351,6 +351,11 @@ exports.kanbanNotifyComment = onDocumentWritten("kanbanTasks/{key}/comments/{com
   if (!before && after) return kanbanNotify.commentCreated({ id: event.id, params: event.params, data: event.data.after });
   return before && after ? kanbanNotify.commentEdited({ id: event.id, params: event.params, data: event.data }) : null;
 });
+// Team performance (functions/kanban-perf.js, KB-PERF): passes, send-backs and
+// reactions, one kanbanPerfEvents document each, for the monthly summary.
+const kanbanPerf = require("./kanban-perf");
+exports.kanbanPerfTask = onDocumentWritten("kanbanTasks/{key}", (event) => kanbanPerf.taskWritten(event));
+exports.kanbanPerfComment = onDocumentWritten("kanbanTasks/{key}/comments/{commentId}", (event) => kanbanPerf.commentWritten(event));
 // Send to Agent (functions/kanban-agent.js, KB-AGENT-1): a linked agent ticket's
 // move recounts its Kanban ticket's agent tickets, and moves it to Ready for
 // Testing once every one is built. Writes without a kanbanKey return at once.

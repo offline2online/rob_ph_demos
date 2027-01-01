@@ -1216,7 +1216,7 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_get_task",
-      description: "Staff Kanban: one ticket in full — standing (where it stands, in one or two lines), description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, comments (each with its reactions: kind like or rocket, count, and who gave it) and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none). dependencies lists every blocks / is blocked by link (Staff Kanban or Agent Board) with its board, column and whether it is delivered; locked is true while an open blocker holds it out of In Progress and later columns. A comment marked shortened has its full text in the ticket's agent context: get_ticket_context with the key as itemId, which is also where an agent starts work on the ticket.",
+      description: "Staff Kanban: one ticket in full — standing (where it stands, in one or two lines), description (plain text and descriptionHtml), every field, links (stored on both tickets: blocks / is blocked by, relates to, duplicates / is duplicated by), attachments, reactions (the ticket's own) and comments (each with its reactions: kind like, rocket, lightning for a fast turnaround, speech for great communication or lightbulb for improved beyond the ask, count, and who gave it), passRating (how its latest pass was rated: pass, like or rocket) and the activity log. A ticket sent to agents also has agentRollup: x of y built and, for each linked agent ticket, its Agent Board column, owner, blocked state and last failure reason (null when it has none). dependencies lists every blocks / is blocked by link (Staff Kanban or Agent Board) with its board, column and whether it is delivered; locked is true while an open blocker holds it out of In Progress and later columns. A comment marked shortened has its full text in the ticket's agent context: get_ticket_context with the key as itemId, which is also where an agent starts work on the ticket.",
       scope: "board.read",
       inputSchema: { type: "object", properties: { key: KEY }, required: ["key"], additionalProperties: false },
       async run(args) {
@@ -1266,6 +1266,7 @@ function kanbanTools(h) {
         return textResult(Object.assign(summary(t, first), {
           standing: core.kanbanStanding(t, { name: first, lock }),
           projectName: project ? project.name : null, interface: linked,
+          reactions: reactionsOf(t.reactions, first), passRating: t.passRating ? core.normPassRating(t.passRating) : null,
           dependencies, locked: lock.locked, lockOverride: core.cleanLockOverride(t.lockOverride),
           description: t.descriptionText || core.htmlToText(t.description || ""), descriptionHtml: t.description || "", reporter: t.reporter || null, previousAssignee: t.previousAssignee || null,
           acceptanceCriteria: core.decodeCriteria(t.acceptanceCriteria),
@@ -1730,11 +1731,14 @@ function kanbanTools(h) {
     },
     {
       name: "kanban_move_task",
-      description: "Staff Kanban: move a ticket to another column. Moving to Ready for Testing assigns it to the ticket's designated tester, else to the `tester` you pass (an email); with neither the assignee is left alone and the result says so. There is no default tester. Moving it back to In Progress or Ready for Dev returns it to the developer. A ticket in Ready for Testing that did not pass: pass `needsMoreWork` (what still needs doing) with status ready-for-dev, and, as with the board's button, it goes to the top of Ready for Dev, assigned to the person who last moved it to testing (else whoever had it before, never the tester), stamped Needs more work and shown at the top of its column until it reaches Ready for Testing again, when it is assigned straight back to the person who sent it back. To close one, use status done with resolution completed or withdrawn. A locked ticket (one blocked by a ticket on either board that is not yet delivered) is refused any move into In Progress, Ready for Testing, Approved or Completed, with the blocker named; it can still be withdrawn. When every child of the ticket's parent is then done, the parent moves to Ready for Testing by itself, and its parent in turn (parentsMovedToTesting lists them); a locked parent stays where it is (parentsLocked lists it).",
+      description: "Staff Kanban: move a ticket to another column. Moving to Ready for Testing assigns it to the ticket's designated tester, else to the `tester` you pass (an email); with neither the assignee is left alone and the result says so. There is no default tester. Moving it back to In Progress or Ready for Dev returns it to the developer. A ticket in Ready for Testing that did not pass: pass `needsMoreWork` (what still needs doing) with status ready-for-dev, and, as with the board's button, it goes to the top of Ready for Dev, assigned to the person who last moved it to testing (else whoever had it before, never the tester), stamped Needs more work and shown at the top of its column until it reaches Ready for Testing again, when it is assigned straight back to the person who sent it back. Add `sendBackReason`: fixes (the default: it failed testing) or scope (new work was added to the same ticket, which is not a failed test). Passing a ticket (Ready for Testing to approved, or to done completed): `rating` pass, like (good job) or rocket (above and beyond: only basic testing needed, everything passed) also posts that rating's comment template on the ticket, naming the developer; `comment` replaces the template's text, and an empty one posts nothing. Without `rating` it is a plain pass and posts only a `comment` you give. These feed the monthly Team performance counts. To close one, use status done with resolution completed or withdrawn. A locked ticket (one blocked by a ticket on either board that is not yet delivered) is refused any move into In Progress, Ready for Testing, Approved or Completed, with the blocker named; it can still be withdrawn. When every child of the ticket's parent is then done, the parent moves to Ready for Testing by itself, and its parent in turn (parentsMovedToTesting lists them); a locked parent stays where it is (parentsLocked lists it).",
       scope: "board.write",
       inputSchema: {
         type: "object",
-        properties: { key: KEY, status: { type: "string", enum: core.STATUS_KEYS }, resolution: { type: "string", enum: ["completed", "withdrawn"] }, tester: PERSON, needsMoreWork: { type: "string", maxLength: 500, description: "Ready for Testing only: why it did not pass. Sends it back to Ready for Dev stamped Needs more work; status backlog or in-progress also lands it there." } },
+        properties: { key: KEY, status: { type: "string", enum: core.STATUS_KEYS }, resolution: { type: "string", enum: ["completed", "withdrawn"] }, tester: PERSON, needsMoreWork: { type: "string", maxLength: 500, description: "Ready for Testing only: why it did not pass. Sends it back to Ready for Dev stamped Needs more work; status backlog or in-progress also lands it there." },
+          sendBackReason: { type: "string", enum: core.SEND_BACK_KINDS.map((k) => k.key), description: "With needsMoreWork: fixes (failed testing, the default) or scope (the scope was extended: not a fail)." },
+          rating: { type: "string", enum: core.PASS_RATINGS.map((r) => r.key), description: "Passing a ticket in Ready for Testing only: how good the work was." },
+          comment: { type: "string", maxLength: 2000, description: "Passing a ticket only: the comment to post instead of the rating's template. ${AssigneeName}, ${TesterName}, ${TicketKey} and ${TicketTitle} are filled in. Empty posts none." } },
         required: ["key", "status"], additionalProperties: false,
       },
       async run(args, session) {
@@ -1745,8 +1749,14 @@ function kanbanTools(h) {
         if (args.needsMoreWork !== undefined && (!reason || cur.status !== "ready-for-testing" || !core.NEEDS_WORK_BACK.includes(args.status))) {
           return toolError("needsMoreWork needs a reason, a ticket in Ready for Testing and status backlog, ready-for-dev or in-progress.");
         }
-        const [first, movedBy] = await Promise.all([fullNamer(), reason ? movedToTestingBy(key) : ""]);
-        const ch = core.statusChange(cur, args.status, { movedBy, resolution: args.resolution, tester: args.tester ? core.canonicalEmail(meOr(args.tester, session)) : "", firstName: first, needsMoreWork: reason ? { reason, by: session.email, at: new Date().toISOString() } : undefined });
+        if (args.sendBackReason !== undefined && !reason) return toolError("sendBackReason goes with needsMoreWork.");
+        if (args.sendBackReason !== undefined && !core.SEND_BACK_KINDS.some((k) => k.key === args.sendBackReason)) return toolError("sendBackReason is fixes or scope.");
+        if (args.rating !== undefined && !core.PASS_RATINGS.some((x) => x.key === args.rating)) return toolError("rating is pass, like or rocket.");
+        const passing = core.isPass(cur.status, args.status, args.resolution);
+        if (!passing && (args.rating !== undefined || args.comment !== undefined)) return toolError("rating and comment need a ticket in Ready for Testing and status approved, or done with resolution completed.");
+        const now = new Date().toISOString();
+        const [first, movedBy, templates] = await Promise.all([fullNamer(), reason || passing ? movedToTestingBy(key) : "", reason || passing ? settings().then((x) => core.cleanTemplates(x && x.templates)) : null]);
+        const ch = core.statusChange(cur, args.status, { movedBy, passRating: passing ? { rating: args.rating, by: session.email, at: now } : undefined, resolution: args.resolution, tester: args.tester ? core.canonicalEmail(meOr(args.tester, session)) : "", firstName: first, needsMoreWork: reason ? { reason, by: session.email, at: now, kind: args.sendBackReason } : undefined });
         if (!ch) return textResult({ moved: false, key, status: cur.status, note: "Already there." });
         const status = ch.patch.status; // a send-back always lands in Ready for Dev (KB-BOARD-5a)
         const landed = status !== args.status ? `Needs more work always goes to ${core.STATUS_LABEL[status]}, not ${core.STATUS_LABEL[args.status]}` : "";
@@ -1762,6 +1772,19 @@ function kanbanTools(h) {
         b.update(tasks().doc(key), patch);
         const moved = Object.assign({}, cur, patch);
         if (status !== "done") delete moved.closedAt;
+        // The rating's or the send-back reason's comment (KB-PASS-2), in the same commit as the move.
+        const raw = passing ? (args.comment !== undefined ? args.comment : args.rating ? templates[args.rating] : "") : reason ? templates[core.sendBackKind(ch.patch.needsMoreWork).key] : "";
+        const dev = raw ? (passing ? core.developerOf(cur, { by: session.email, movedBy }) : ch.patch.assignee !== undefined ? ch.patch.assignee : cur.assignee) : "";
+        const filled = core.fillTemplate(raw, { AssigneeName: dev ? first(dev) : "the team", TesterName: first(session.email), TicketKey: key, TicketTitle: cur.title, Reason: reason });
+        let posted = null;
+        if (filled) {
+          const c = core.commentOf(filled, dev && dev !== core.canonicalEmail(session.email) ? { email: dev, name: first(dev) } : null);
+          posted = kanbanContext.commentWrite(db(), key, { author: session.email, text: c.text });
+          b.set(tasks().doc(key).collection("comments").doc(), { author: session.email, html: posted.contextId ? asHtml(posted.text) : c.html, text: posted.text, mentions: c.mentions, via: "mcp", ...(posted.contextId ? { contextId: posted.contextId } : {}), at: FieldValue.serverTimestamp() });
+          posted.write(b);
+          b.update(tasks().doc(key), { commentCount: FieldValue.increment(1) });
+          moved.commentCount = (cur.commentCount || 0) + 1;
+        }
         putCard(b, key, moved, session.email, status === "done" ? patch.closedAt : undefined);
         activity(b, key, session.email, ch.stampLine ? [ch.activity, ch.stampLine] : [ch.activity]);
         await b.commit();
@@ -1771,7 +1794,7 @@ function kanbanTools(h) {
         try { advanced = await advanceParents(Object.assign({}, cur, ch.patch), session, first, lockedParents); }
         catch (err) { logger.warn("kanban_move_task: parent automation", err); }
         await audit(session, "kanban_move_task", { key, status, resolution: ch.resolution, parentsMoved: advanced.length ? advanced : undefined });
-        return textResult({ moved: true, key, status, resolution: ch.resolution, needsMoreWork: ch.patch.needsMoreWork !== undefined ? ch.patch.needsMoreWork : undefined, note: [landed, ch.note].filter(Boolean).join("; ") || (status === "ready-for-testing" ? "No tester set, so the assignee is unchanged. Pass `tester` or assign one." : null), assignee: (patch.assignee !== undefined ? patch.assignee : cur.assignee) || null, parentsMovedToTesting: advanced.length ? advanced : undefined, parentsLocked: lockedParents.length ? lockedParents : undefined });
+        return textResult({ moved: true, key, status, resolution: ch.resolution, needsMoreWork: ch.patch.needsMoreWork !== undefined ? ch.patch.needsMoreWork : undefined, rating: ch.patch.passRating ? ch.patch.passRating.rating : undefined, comment: posted ? posted.text : undefined, note: [landed, ch.note].filter(Boolean).join("; ") || (status === "ready-for-testing" ? "No tester set, so the assignee is unchanged. Pass `tester` or assign one." : null), assignee: (patch.assignee !== undefined ? patch.assignee : cur.assignee) || null, parentsMovedToTesting: advanced.length ? advanced : undefined, parentsLocked: lockedParents.length ? lockedParents : undefined });
       },
     },
     {

@@ -19,10 +19,11 @@ import assert from "node:assert/strict";
 import { startHarness, until } from "./harness.mjs";
 import { kanbanSeed, cardOfTask, emailOf, ROB, KB } from "./kanban-seed.mjs";
 import { wantedProfiles, contextOptions } from "../../../kanban-staff-board/test/lib/profiles.mjs";
-import { where, press, sleep, moveBy, dragCard, toastText, headers } from "../../../kanban-staff-board/test/lib/driver.mjs";
+import { where, press, sleep, moveBy, dragCard, statusMove, toastText, headers } from "../../../kanban-staff-board/test/lib/driver.mjs";
 import { defineNewCases } from "../../../kanban-staff-board/test/lib/cases.mjs";
 import { runMatrix } from "../../../kanban-staff-board/test/lib/matrix-run.mjs";
 import { fileURLToPath } from "node:url";
+import { perfMonth } from "../../public/js/kanban/kanban-core.js";
 import * as bankCore from "../../public/js/site-questions-core.js";
 import { recordFlaky } from "./flaky.mjs";
 
@@ -654,6 +655,161 @@ T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Ready for Dev 
   assert.equal(retested.assignee, stored.needsMoreWork.by, "back with the tester who sent it back");
   assert.equal(retested.previousAssignee, MINH);
   assert.equal(retested.needsMoreWork, null, "the stamp is cleared");
+  await p.done();
+});
+
+// ── Pass ratings, send-back reasons, team performance (KB-PASS, KB-BOARD-5b, KB-PERF) ──
+// Huy built PH-3100, Minh moved it to testing last, Linh holds it as its tester.
+function passSeed(o = {}, settings = {}) {
+  const seed = kanbanSeed(o);
+  const base = Object.values(KB.kanbanTasks).find((t) => t.open && t.type === "task");
+  const t = { ...base, key: "PH-3100", number: 3100, title: "Login page", open: true, resolution: null, labels: [], epic: "", links: [], attachments: [], flagged: false, project: "p1", status: "ready-for-testing", priority: "medium", rank: 5, assignee: LINH, previousAssignee: HUY, commentCount: 0 };
+  delete t.closedAt;
+  seed.docs.projects = { p1: { name: "Menu Boards", createdAt: { $ts: 1_760_000_000_000 } }, p2: { name: "Visitor Profile", createdAt: { $ts: 1_760_000_100_000 } } };
+  seed.docs["kanbanTasks/PH-3100/activity"] = { a1: { who: MINH, text: "In Progress → Ready for Testing · reassigned to Trần Thị Linh for testing", at: { $ts: Date.parse("2026-10-12T09:00:00Z") } } };
+  seed.docs.kanbanTasks = { ...seed.docs.kanbanTasks, "PH-3100": t };
+  seed.docs.kanbanCards = { ...seed.docs.kanbanCards, "PH-3100": cardOfTask(t) };
+  seed.docs.kanbanSettings.main = { ...seed.docs.kanbanSettings.main, ...settings };
+  return seed;
+}
+const passCard = '.kb-card[data-key="PH-3100"] .card-title';
+const commentsOf = (p, key) => p.evaluate((k) => [...globalThis.__fbStub.col(`kanbanTasks/${k}/comments`).values()], key);
+// (a dialog grows into place, so its box is read until it has settled)
+const fits = (p, sel, prof) => eventually(async () => { const b = await p.locator(sel).boundingBox(); assert.ok(b.x >= 0 && b.x + b.width <= prof.width, `${sel} fits the screen (${JSON.stringify(b)})`); });
+
+T("KB-PASS-1", "passing a ticket: Pass, Like or Rocket with its comment naming the developer, editable; Cancel moves and posts nothing", { timeout: 60000 }, async (prof) => {
+  const p = await open(prof, "#staff-kanban", { seed: passSeed(), height: prof.kind === "phone" ? undefined : 2000 });
+  const openIt = async () => { await p.evaluate((s) => document.querySelector(s).scrollIntoView({ block: "center", inline: "center" }), passCard); await sleep(200); await press(p, passCard); await until(() => p.$("#f-pass"), "the Pass button"); };
+  await openIt();
+  await press(p, "#f-pass");
+  await p.waitForSelector("#kb-pass-ok:not([disabled])");
+  const text = () => p.inputValue("#kb-pass-comment"), rate = (k) => press(p, `#kb-pass-rating [data-choice="${k}"]`);
+  assert.equal(await text(), `Passed testing. Thanks, ${FULL.minh}.`, "the developer, not the tester who holds it");
+  await rate("like"); assert.equal(await text(), `Good job, ${FULL.minh}! This passed testing.`);
+  await fits(p, "#kb-pass-backdrop .modal-panel", prof);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-pass-${prof.id}.png` });
+  await press(p, "#kb-pass-cancel");
+  assert.equal((await stored(p, "PH-3100")).status, "ready-for-testing"); assert.equal((await commentsOf(p, "PH-3100")).length, 0);
+  await openIt(); await press(p, "#f-pass"); await p.waitForSelector("#kb-pass-ok:not([disabled])");
+  await rate("rocket"); assert.match(await text(), /^Above and beyond, Nguyễn Văn Minh!/);
+  await press(p, "#kb-pass-ok");
+  await eventually(async () => assert.equal((await commentsOf(p, "PH-3100")).length, 1));
+  const t = await stored(p, "PH-3100"), [c] = await commentsOf(p, "PH-3100");
+  assert.equal(t.status, "approved"); assert.equal(t.passRating.rating, "rocket"); assert.equal(t.passRating.by, ROB);
+  assert.match(c.text, /^Above and beyond, @Nguyễn Văn Minh!/); assert.deepEqual(c.mentions, [MINH], "they are told"); assert.equal(c.author, ROB);
+  await p.done();
+});
+
+T("KB-PASS-2", "a comment template changed in settings is used next time, with the tester's own words kept; saving Approved from the ticket asks too; plain Pass and an emptied comment", { timeout: 60000 }, async (prof) => {
+  const p = await open(prof, "#staff-kanban/settings", { seed: passSeed(), height: prof.kind === "phone" ? undefined : 2000 });
+  await p.waitForSelector("#st-tpl-like");
+  await p.fill("#st-tpl-like", "Lovely work ${AssigneeName} on ${TicketKey}"); await p.press("#st-tpl-like", "Tab");
+  await eventually(async () => assert.equal((await p.evaluate(() => globalThis.__fbStub.col("kanbanSettings").get("main"))).templates.like, "Lovely work ${AssigneeName} on ${TicketKey}"));
+  if (process.env.SHOTS) await p.locator("#st-templates").screenshot({ path: `${process.env.SHOTS}/kb-templates-${prof.id}.png` });
+  await p.evaluate(() => { location.hash = "#staff-kanban/ticket/PH-3100"; });
+  await until(() => p.$("#f-status"), "the ticket");
+  await p.selectOption("#f-status", "approved"); await press(p, "#f-save");
+  await p.waitForSelector("#kb-pass-ok:not([disabled])");
+  await p.keyboard.press("Escape");
+  await until(async () => !(await p.$("#kb-pass-backdrop")), "Escape closes the question");
+  assert.equal(await p.isVisible("#task-form"), true, "and only the question: the form is as it was");
+  await press(p, "#f-save"); await p.waitForSelector("#kb-pass-ok:not([disabled])");
+  await press(p, '#kb-pass-rating [data-choice="like"]');
+  assert.equal(await p.inputValue("#kb-pass-comment"), `Lovely work ${FULL.minh} on PH-3100`);
+  await p.fill("#kb-pass-comment", "My own words"); await press(p, '#kb-pass-rating [data-choice="rocket"]');
+  assert.equal(await p.inputValue("#kb-pass-comment"), "My own words", "a changed comment is not overwritten");
+  await press(p, '#kb-pass-rating [data-choice="like"]'); await press(p, "#kb-pass-ok");
+  await eventually(async () => assert.deepEqual((await commentsOf(p, "PH-3100")).map((c) => c.text), ["My own words"]));
+  await eventually(async () => { const t = await stored(p, "PH-3100"); assert.deepEqual([t.status, t.passRating.rating], ["approved", "like"]); });
+  // Back to testing and passed again, plain, with the comment emptied: the latest rating stands and nothing is posted.
+  await statusMove(p, "PH-3100", "ready-for-testing"); await statusMove(p, "PH-3100", "completed");
+  const t = await stored(p, "PH-3100"); assert.deepEqual([t.status, t.passRating.rating], ["done", "pass"]);
+  assert.equal((await commentsOf(p, "PH-3100")).length, 1);
+  // Withdrawn from testing: not a pass, so nothing is asked and the rating is left as it was.
+  await statusMove(p, "PH-3100", "ready-for-testing"); await press(p, '.kb-card[data-key="PH-3100"]'); await p.waitForSelector("#f-status");
+  await p.selectOption("#f-status", "done:withdrawn"); await press(p, "#f-save");
+  await p.waitForFunction(() => document.getElementById("task-backdrop").hidden);
+  assert.equal(await p.$("#kb-pass-backdrop"), null, "no question");
+  await eventually(async () => assert.equal((await stored(p, "PH-3100")).resolution, "withdrawn"));
+  await p.done();
+});
+
+T("KB-BOARD-5b", "Needs more work asks why: Needs fixes, or Scope extended with its own stamp; a reason's template is posted", { timeout: 60000 }, async (prof) => {
+  const p = await open(prof, "#staff-kanban/ticket/PH-3100", { seed: passSeed({}, { templates: { scope: "More to do, ${AssigneeName}: ${Reason}" } }), height: prof.kind === "phone" ? undefined : 2000 });
+  await until(() => p.$("#f-needs-work"), "the action"); await press(p, "#f-needs-work");
+  await p.waitForSelector("#kb-needs-work-reason");
+  assert.equal(await p.getAttribute('#kb-needs-work-kind [data-choice="fixes"]', "aria-checked"), "true");
+  assert.match(await p.textContent("#kb-needs-work-hint"), /counted as a failed test/);
+  await press(p, '#kb-needs-work-kind [data-choice="scope"]');
+  assert.match(await p.textContent("#kb-needs-work-hint"), /not counted as a fail/);
+  await p.fill("#kb-needs-work-reason", "also the iPad");
+  await fits(p, "#kb-needs-work-backdrop .modal-panel", prof);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-scope-${prof.id}.png` });
+  await press(p, "#kb-needs-work-ok");
+  await eventually(async () => assert.equal((await commentsOf(p, "PH-3100"))[0].text, "More to do, @Nguyễn Văn Minh: also the iPad"));
+  const t = await stored(p, "PH-3100");
+  assert.deepEqual([t.status, t.assignee, t.needsMoreWork.kind, t.needsMoreWork.reason], ["ready-for-dev", MINH, "scope", "also the iPad"]);
+  await eventually(async () => assert.match(await p.textContent('.kb-card[data-key="PH-3100"] .kb-needs-work-head'), /Scope extended$/));
+  assert.ok((await writes(p, /^kanbanTasks\/PH-3100\/activity\//)).some((w) => w.data.text === "marked Scope extended: also the iPad"));
+  await p.done();
+});
+
+T("KB-MOD-3c", "the ticket's own reactions: five, one press each and no comment, a second press takes it back; a viewer can't", { timeout: 60000 }, async (prof) => {
+  let p = await open(prof, "#staff-kanban/ticket/PH-3100", { seed: passSeed() });
+  const sel = (k) => `#f-reactions [data-react="${k}"]`, state = (k) => p.$eval(sel(k), (b) => ({ n: b.querySelector(".kb-react-n").hidden ? "" : b.querySelector(".kb-react-n").textContent, on: b.getAttribute("aria-pressed"), label: b.getAttribute("aria-label") }));
+  await p.waitForSelector(sel("like"));
+  const before = await stored(p, "PH-3100");
+  for (const k of ["like", "rocket", "lightning", "speech", "lightbulb"]) { await press(p, sel(k)); await eventually(async () => assert.deepEqual([(await state(k)).n, (await state(k)).on], ["1", "true"], k)); }
+  assert.equal((await state("lightning")).label, "Lightning (fast turnaround), 1: Rob");
+  await fits(p, "#f-reactions", prof);
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-ticket-reacts-${prof.id}.png` });
+  await press(p, sel("speech")); await eventually(async () => assert.deepEqual([(await state("speech")).n, (await state("speech")).on], ["", "false"]));
+  const { reactions, ...rest } = await stored(p, "PH-3100");
+  assert.deepEqual(rest, before, "no edit of the ticket"); assert.deepEqual(reactions, { like: [ROB], rocket: [ROB], lightning: [ROB], speech: [], lightbulb: [ROB] });
+  assert.equal((await commentsOf(p, "PH-3100")).length, 0);
+  // Someone else's arrives while it is open.
+  await p.evaluate((who) => { const b = globalThis.__fbStub, c = b.col("kanbanTasks"), t = c.get("PH-3100"); c.set("PH-3100", { ...t, reactions: { ...t.reactions, like: [...t.reactions.like, who] } }); b.notify(); }, HUY);
+  await eventually(async () => assert.equal((await state("like")).label, "Like, 2: Rob, Lê Quang Huy"));
+  await p.done();
+  const seed = passSeed({ user: { email: emailOf("Thảo"), role: "viewer" } }); seed.docs.kanbanTasks["PH-3100"].reactions = { rocket: [ROB] };
+  p = await open(prof, "#staff-kanban/ticket/PH-3100", { seed });
+  await p.waitForSelector(sel("rocket"));
+  assert.equal(await p.isVisible(sel("like")), false); assert.equal(await p.getAttribute(sel("rocket"), "aria-disabled"), "true");
+  await p.$eval(sel("rocket"), (b) => b.click()); assert.deepEqual((await stored(p, "PH-3100")).reactions, { rocket: [ROB] }); assert.equal(await p.$("#f-pass"), null, "nor pass it");
+  await p.done();
+});
+
+T("KB-PERF", "team performance: a project's lead and team from settings, this month's counts per person and project, live; an empty month is zeros", { timeout: 60000 }, async (prof) => {
+  const ev = (o) => ({ key: "PH-3100", project: "p1", person: MINH, by: ROB, month: perfMonth(), at: new Date().toISOString(), ...o });
+  const seed = passSeed(); seed.docs.kanbanPerfEvents = { a: ev({ kind: "pass", firstTime: true, rating: "rocket" }), b: ev({ key: "PH-20", kind: "failed", person: HUY, project: "" }), old: ev({ kind: "pass", firstTime: true, rating: "pass", month: "2020-01" }) };
+  const p = await open(prof, "#staff-kanban/settings", { seed });
+  await p.waitForSelector('[data-team-lead="p1"]');
+  await p.selectOption('[data-team-lead="p1"]', HUY); await p.selectOption('[data-team-add="p1"]', MINH);
+  await eventually(async () => assert.equal(await p.locator('[data-team="p1"] .kb-label-chip').count(), 1));
+  await p.selectOption('[data-team-add="p1"]', LINH);
+  await eventually(async () => assert.deepEqual((await p.evaluate(() => globalThis.__fbStub.col("kanbanSettings").get("main"))).projectTeams.p1, { lead: HUY, members: [MINH, LINH] }));
+  if (process.env.SHOTS) await p.locator("#st-teams").screenshot({ path: `${process.env.SHOTS}/kb-teams-${prof.id}.png` });
+  await press(p, `[data-team="p1"] [data-team-rm="${LINH}"]`);
+  await eventually(async () => assert.deepEqual((await p.evaluate(() => globalThis.__fbStub.col("kanbanSettings").get("main"))).projectTeams.p1.members, [MINH]));
+  await press(p, ".kb-back"); await p.waitForSelector("#kb-perf-btn"); await press(p, "#kb-perf-btn");
+  await p.waitForSelector("#pf-people");
+  const counts = (row) => p.$$eval(`${row} [data-count]`, (e) => Object.fromEntries(e.map((x) => [x.dataset.count, +x.textContent])));
+  const minh = `[data-perf-person="${MINH}"]`, zero = { passed: 0, firstTime: 0, failed: 0, scope: 0, like: 0, rocket: 0, lightning: 0, speech: 0, lightbulb: 0 };
+  assert.deepEqual(await counts(minh), { ...zero, passed: 1, firstTime: 1, rocket: 1 });
+  assert.equal(await p.$eval("#pf-people tbody tr", (e) => e.dataset.perfPerson), MINH, "most passed first");
+  assert.deepEqual(await counts('[data-perf-project="p1"]'), { ...zero, passed: 1, firstTime: 1, rocket: 1 }); assert.deepEqual(await counts('[data-perf-project="p2"]'), zero);
+  assert.match(await p.textContent('[data-perf-project="p1"] [data-lead]'), /Lê Quang Huy/); assert.match(await p.textContent('[data-perf-project="p2"] [data-lead]'), /No lead/);
+  assert.match(await p.title(), /^Team performance/);
+  assert.ok(await p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) <= innerWidth + 1 && [...document.querySelectorAll(".kb-perf-table .visually-hidden")].every((e) => e.offsetParent.closest(".archive-table-wrap"))), "the tables scroll, not the page");
+  if (process.env.SHOTS) await p.screenshot({ path: `${process.env.SHOTS}/kb-perf-${prof.id}.png` });
+  // A new pass shows without a reload.
+  await p.evaluate((e) => { const b = globalThis.__fbStub; b.col("kanbanPerfEvents").set("c", e); b.notify(); }, ev({ key: "PH-21", kind: "pass", firstTime: false, rating: "like" }));
+  await eventually(async () => assert.deepEqual(await counts(minh), { ...zero, passed: 2, firstTime: 1, rocket: 1, like: 1 }));
+  await p.selectOption("#pf-project", "p2"); await eventually(async () => assert.deepEqual(await counts(minh), zero));
+  await p.evaluate(() => { location.hash = "#staff-kanban/performance?month=2020-02"; });
+  await eventually(async () => assert.match(await p.textContent("#kb-view .page-header-count"), /February 2020/));
+  await p.waitForSelector("#pf-people");
+  assert.deepEqual(await counts(minh), zero); assert.equal(await p.locator("#kb-view [role=alert]").count(), 0);
   await p.done();
 });
 
