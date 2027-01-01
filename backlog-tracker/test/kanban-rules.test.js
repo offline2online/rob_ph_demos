@@ -517,10 +517,51 @@ async function main() {
     return take(MEMBER, "c6", "like", SAM);
   });
 
+  // ── Reactions on the ticket itself: the same map and rule, and no edit of the ticket ──
+  const KINDS = ["like", "rocket", "lightning", "speech", "lightbulb"];
+  const ticket = (who) => doc(as(who), "kanbanTasks/PH-7");
+  const seedTicket = (patch) => env.withSecurityRulesDisabled((ctx) => updateDoc(doc(ctx.firestore(), "kanbanTasks/PH-7"), patch));
+  const storedTicket = async () => { let d; await env.withSecurityRulesDisabled(async (ctx) => { d = (await getDoc(doc(ctx.firestore(), "kanbanTasks/PH-7"))).data(); }); return d; };
+  for (const kind of KINDS) {
+    await check(`A member gives a ticket a ${kind} and takes it back, and nothing else on it changes`, "allow", async () => {
+      const before = await storedTicket();
+      await updateDoc(ticket(MEMBER), { ["reactions." + kind]: arrayUnion(SAM) });
+      const { reactions, ...rest } = await storedTicket();
+      same(reactions, { [kind]: [SAM] }); same(rest, before);
+      await updateDoc(ticket(MEMBER), { ["reactions." + kind]: arrayRemove(SAM) });
+      same((await storedTicket()).reactions, { [kind]: [] });
+    });
+    await check(`A member gives a comment a ${kind}`, "allow", () => add(MEMBER, "c6", kind, SAM));
+  }
+  await check("A viewer can't react to a ticket", "deny", () => updateDoc(ticket(VIEWER), { "reactions.like": arrayUnion("kit@ph.example") }));
+  await check("Nobody reacts to a ticket in someone else's name", "deny", () => updateDoc(ticket(MEMBER), { "reactions.like": arrayUnion(ADA) }));
+  await check("Nobody takes away someone else's reaction to a ticket", "deny", async () => { await seedTicket({ reactions: { rocket: [ADA] } }); return updateDoc(ticket(MEMBER), { "reactions.rocket": arrayRemove(ADA) }); });
+  await check("A kind that doesn't exist is refused on a ticket", "deny", () => updateDoc(ticket(MEMBER), { "reactions.party": arrayUnion(SAM) }));
+  await check("An edit of a ticket can't change its reactions with it", "deny", async () => { await seedTicket({ reactions: { like: [ADA] } }); return updateDoc(ticket(MEMBER), { title: "x", reactions: {}, updatedBy: SAM }); });
+  await check("Editing a ticket that has reactions keeps them", "allow", async () => { await seedTicket({ reactions: { like: [ADA] } }); await updateDoc(ticket(MEMBER), { title: "x", updatedBy: SAM }); same((await storedTicket()).reactions, { like: [ADA] }); });
+  await check("A new ticket can't arrive with reactions on it", "deny", () => create(MEMBER, 8, { reactions: { like: [SAM] } }));
+
+  // ── Pass ratings and send-back reasons (KB-PASS-1, KB-BOARD-5b) ──────────
+  const rated = (over) => ({ status: "approved", passRating: { rating: "rocket", by: SAM, at: "2027-01-01T00:00:00.000Z", ...over }, updatedBy: SAM });
+  for (const rating of ["pass", "like", "rocket"]) await check(`A ticket passes rated ${rating}`, "allow", () => updateDoc(ticket(MEMBER), rated({ rating })));
+  await check("A pass can't be rated in someone else's name", "deny", () => updateDoc(ticket(MEMBER), rated({ by: ADA })));
+  await check("A rating that doesn't exist is refused", "deny", () => updateDoc(ticket(MEMBER), rated({ rating: "gold" })));
+  await check("A rating carries no other keys", "deny", () => updateDoc(ticket(MEMBER), rated({ points: 5 })));
+  await check("Someone else edits a ticket already rated, and the rating stays", "allow", async () => { await seedTicket({ passRating: rated().passRating }); return updateDoc(ticket(ADMIN), { title: "x", updatedBy: ADA }); });
+  await check("A new ticket can't arrive already rated", "deny", () => create(MEMBER, 8, { passRating: rated().passRating }));
+  const scope = { reason: "Also the iPad", by: SAM, at: "2027-01-01T00:00:00.000Z", kind: "scope" };
+  await check("A ticket goes back with its scope extended", "allow", () => updateDoc(ticket(MEMBER), { status: "ready-for-dev", needsMoreWork: scope, updatedBy: SAM }));
+  await check("A send-back reason that doesn't exist is refused", "deny", () => updateDoc(ticket(MEMBER), { needsMoreWork: { ...scope, kind: "other" }, updatedBy: SAM }));
+
+  // ── What the monthly summary counts (KB-PERF): the server's to write ─────
+  await check("A viewer reads the monthly counts", "allow", () => getDocs(query(collection(as(VIEWER), "kanbanPerfEvents"), where("month", "==", "2027-01"))));
+  await check("Someone outside the team can't read them", "deny", () => getDocs(query(collection(as(STRANGER), "kanbanPerfEvents"), where("month", "==", "2027-01"))));
+  await check("Nobody writes one from a browser, an admin included", "deny", () => setDoc(doc(as(ADMIN), "kanbanPerfEvents/PH-7_pass"), { kind: "pass" }));
+
   // Reacting keeps at least 150 of the 1,000 expressions spare (as firestore-rules.test.js holds for tickets).
   const REACT_RULE = 'allow update: if incoming().diff(resource.data).affectedKeys().hasOnly(["reactions"])';
   const padded = (n) => {
-    const text = RULES.replace(REACT_RULE, REACT_RULE.replace(" if ", ` if [${Array(n).fill(1).join(",")}].size() == ${n} && `));
+    const text = RULES.replaceAll(REACT_RULE, REACT_RULE.replace(" if ", ` if [${Array(n).fill(1).join(",")}].size() == ${n} && `));
     if (text === RULES) throw new Error("headroom guard: the reaction rule was not padded");
     return text;
   };
@@ -540,6 +581,18 @@ async function main() {
         return updateDoc(comment(who, "c6"), { "reactions.like": arrayRemove(email), "reactions.rocket": arrayRemove(email) });
       });
     }
+    // All five at once (the page writes one at a time), on a comment and on the ticket.
+    for (const [name, who, email] of [["A member", MEMBER, SAM], ["The owner on his second address", ALIAS, ROB]]) for (const [what, ref] of [["a comment", () => comment(who, "c6")], ["the ticket", () => ticket(who)]]) {
+      await check(`Headroom: ${name} gives ${what} all five and takes them back with 150 expressions spent`, "allow", async () => {
+        await updateDoc(ref(), Object.fromEntries(KINDS.map((k) => ["reactions." + k, arrayUnion(email)])));
+        return updateDoc(ref(), Object.fromEntries(KINDS.map((k) => ["reactions." + k, arrayRemove(email)])));
+      });
+    }
+    await check("Headroom: a rated pass of a full, locked-then-unlocked ticket with reactions, with 150 expressions spent", "allow", async () => {
+      await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "kanbanLocks/PH-7"), { locked: false }));
+      await seedTicket({ status: "ready-for-testing", reactions: { like: [ADA] }, needsMoreWork: scope, acceptanceCriteria: Array.from({ length: 50 }, (_, i) => `abcdef${String(i).padStart(2, "0")}\t1\tItem ${i}`) });
+      return updateDoc(ticket(MEMBER), { ...rated(), needsMoreWork: null });
+    });
     await check("Headroom: the owner takes back a like stored under his second address with 150 expressions spent", "allow", async () => {
       await seedReactions("c6", { like: [ROB2], rocket: [ROB2] });
       return updateDoc(comment(OWNER, "c6"), { "reactions.like": arrayRemove(ROB2), "reactions.rocket": arrayRemove(ROB2) });

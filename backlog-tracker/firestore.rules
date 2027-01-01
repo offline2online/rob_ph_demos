@@ -2195,9 +2195,17 @@ service cloud.firestore {
         && isKanbanNeedsWork(d.get("needsMoreWork", null))
         && d.updatedBy == callerEmail();
     }
-    // Needs more work (KB-BOARD-5a): the stamp a ticket sent back from testing carries.
+    // How its tester rated a pass (KB-PASS-1): as it was, or one the caller gives in their own name.
+    function kanbanPassRatingOk(v, prev) {
+      return v == prev || (v is map && v.keys().hasOnly(["rating", "by", "at"])
+        && v.rating in ["pass", "like", "rocket"] && v.by == callerEmail()
+        && v.at is string && v.at.size() <= 40);
+    }
+    // Needs more work (KB-BOARD-5a): the stamp a ticket sent back from testing carries. kind: "scope" when the
+    // scope was extended; without one it needs fixes (KB-BOARD-5b).
     function isKanbanNeedsWork(v) {
-      return v == null || (v is map && v.keys().hasOnly(["reason", "by", "at"])
+      return v == null || (v is map && v.keys().hasOnly(["reason", "by", "at", "kind"])
+        && v.get("kind", "fixes") in ["fixes", "scope"]
         && v.get("reason", "") is string && v.get("reason", "").size() <= 500
         && v.get("by", "") is string && v.get("by", "").size() <= 200
         && v.get("at", "") is string && v.get("at", "").size() <= 40);
@@ -2209,9 +2217,15 @@ service cloud.firestore {
         && key == "PH-" + string(incoming().number)
         && incoming().createdBy == callerEmail()
         && incoming().commentCount == 0
+        && !("reactions" in incoming()) && !("passRating" in incoming())
         && !("agentTickets" in incoming()) && !("agentTotal" in incoming()) && !("agentDone" in incoming())
         && getAfter(kanbanCounterPath()).data.nextNumber == incoming().number + 1;
-      allow update: if isEditor() && isKanbanTask(incoming())
+      // React to the ticket (KB-MOD-3b): `reactions` and nothing else, so it is no edit of the ticket.
+      allow update: if incoming().diff(resource.data).affectedKeys().hasOnly(["reactions"])
+        && isEditor() && kanbanReactionsOk(incoming(), resource.data);
+      allow update: if !incoming().diff(resource.data).affectedKeys().hasAny(["reactions"])
+        && isEditor() && isKanbanTask(incoming())
+        && kanbanPassRatingOk(incoming().get("passRating", null), resource.data.get("passRating", null))
         && incoming().key == resource.data.key
         && incoming().number == resource.data.number
         && incoming().createdBy == resource.data.createdBy
@@ -2320,6 +2334,12 @@ service cloud.firestore {
       allow read: if isBoardReader();
       allow write: if false;
     }
+    // What the monthly performance summary counts (functions/kanban-perf.js, KB-PERF):
+    // written only by the server, read by every member.
+    match /kanbanPerfEvents/{eventId} {
+      allow read: if isBoardReader();
+      allow write: if false;
+    }
     match /kanbanCards/{key} {
       allow read: if isBoardReader();
       allow create: if isEditor() && isKanbanCard(incoming()) && incoming().key == key;
@@ -2363,7 +2383,7 @@ service cloud.firestore {
         || (signedIn() && author is string
             && get(/databases/$(database)/documents/consoleConfig/identity).data.get("personAliases", {}).get(author, "") == callerEmail());
     }
-    // Reactions on a comment: { like: [address], rocket: [address] }, each person once per kind, under their
+    // Reactions on a ticket or a comment: { like: [address], rocket: [address], … }, each person once per kind, under their
     // canonical address. Written with arrayUnion / arrayRemove, so two people reacting at once are both kept; a
     // whole list written from an old copy would drop someone else's address, and is refused.
     // Values used more than once are bound with `let`: a call or an argument is evaluated again at each use, and
@@ -2373,9 +2393,12 @@ service cloud.firestore {
       let prev = before.get("reactions", {});
       let me = callerEmail();
       let person = kanbanCallerPerson(me);
-      return next is map && next.keys().hasOnly(["like", "rocket"])
+      return next is map && next.keys().hasOnly(["like", "rocket", "lightning", "speech", "lightbulb"])
         && kanbanReactionListOk(next.get("like", []), prev.get("like", []), me, person)
-        && kanbanReactionListOk(next.get("rocket", []), prev.get("rocket", []), me, person);
+        && kanbanReactionListOk(next.get("rocket", []), prev.get("rocket", []), me, person)
+        && kanbanReactionListOk(next.get("lightning", []), prev.get("lightning", []), me, person)
+        && kanbanReactionListOk(next.get("speech", []), prev.get("speech", []), me, person)
+        && kanbanReactionListOk(next.get("lightbulb", []), prev.get("lightbulb", []), me, person);
     }
     // One kind: as it was, or with the caller added at the end (unless either of their addresses is there), or
     // with one address of the caller's taken out.

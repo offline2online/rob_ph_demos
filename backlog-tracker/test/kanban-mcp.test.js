@@ -201,15 +201,48 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     assert.ok(activity("PH-1").includes("cleared Needs more work"));
     await tool(sam, "kanban_move_task", { key: "PH-1", status: "in-progress" });
     assert.strictEqual(task("PH-1").assignee, HUY);
-    // status backlog (the board's button) also returns it to its developer, stamped
+    // status backlog is never the destination: it lands in Ready for Dev, and the result says so
     await tool(sam, "kanban_move_task", { key: "PH-1", status: "ready-for-testing", tester: ROB });
     const bl = await tool(sam, "kanban_move_task", { key: "PH-1", status: "backlog", needsMoreWork: "Still fails" });
     assert.ok(!bl.isError, bl.text);
-    assert.strictEqual(task("PH-1").status, "backlog"); assert.strictEqual(task("PH-1").assignee, HUY);
+    assert.strictEqual(task("PH-1").status, "ready-for-dev"); assert.strictEqual(task("PH-1").assignee, HUY);
+    assert.strictEqual(bl.json.status, "ready-for-dev"); assert.match(bl.json.note, /always goes to Ready for Dev, not Backlog; returned to/);
     assert.strictEqual(task("PH-1").needsMoreWork.reason, "Still fails");
     await tool(sam, "kanban_move_task", { key: "PH-1", status: "ready-for-testing" });
     await tool(sam, "kanban_move_task", { key: "PH-1", status: "in-progress" });
     assert.strictEqual(task("PH-1").assignee, HUY);
+    assert.deepStrictEqual(cardDrift(), []);
+  });
+
+  await test("kanban_move_task: needsMoreWork goes to whoever last moved it to testing, first in Ready for Dev, every time (KB-BOARD-5a)", async () => {
+    const T = env.store.col("kanbanTasks"), C = env.store.col("kanbanCards"), before = task("PH-1"), cardBefore = C.get("PH-1");
+    const log = env.store.col("kanbanTasks/PH-1/activity"), kept = new Map(log);
+    // An older stamped Highest ticket already sits at the top of Ready for Dev.
+    const old = Object.assign({}, before, { key: "PH-900", number: 900, status: "ready-for-dev", priority: "highest", rank: -40, needsMoreWork: { reason: "old", by: ROB, at: "2026-12-01T00:00:00Z" } });
+    const put = (key, t) => { T.set(key, t); C.set(key, core.cardOf(Object.assign({ key }, t))); };
+    put("PH-900", old);
+    const top = () => [...T.entries()].map(([key, t]) => Object.assign({ key }, t)).filter((t) => t.status === "ready-for-dev").sort(core.byBoardOrder)[0].key;
+    const rob = await connect(ROB);
+    // Built by Huy, moved to testing by Sam, sent back by Rob: Sam gets it, twice over.
+    for (const status of ["ready-for-dev", "backlog"]) {
+      await tool(sam, "kanban_move_task", { key: "PH-1", status: "ready-for-testing", tester: ROB });
+      assert.strictEqual(task("PH-1").assignee, ROB);
+      const r = await tool(rob, "kanban_move_task", { key: "PH-1", status, needsMoreWork: "Not yet" });
+      assert.ok(!r.isError, r.text);
+      assert.strictEqual(r.json.assignee, SAM); assert.strictEqual(task("PH-1").assignee, SAM);
+      assert.strictEqual(task("PH-1").status, "ready-for-dev"); assert.strictEqual(top(), "PH-1");
+      put("PH-900", Object.assign({}, T.get("PH-900"), { rank: task("PH-1").rank - 10 })); // something else sent back since
+    }
+    // No record of the move: the assignee before testing. Nobody on record at all: unassigned, never the tester.
+    for (const [previousAssignee, want] of [[HUY, HUY], ["", ""]]) {
+      log.clear();
+      put("PH-1", Object.assign({}, task("PH-1"), { status: "ready-for-testing", assignee: ROB, previousAssignee, needsMoreWork: null }));
+      const r = await tool(rob, "kanban_move_task", { key: "PH-1", status: "ready-for-dev", needsMoreWork: "Not yet" });
+      assert.strictEqual(task("PH-1").assignee, want); assert.strictEqual(r.json.assignee, want || null);
+    }
+    log.clear(); for (const [k, v] of kept) log.set(k, v);
+    const au = env.store.col("mcpAuditLog"); for (const [k, v] of au) if (v.email === ROB) au.delete(k); // the audit check below is of Sam's writes
+    T.delete("PH-900"); C.delete("PH-900"); T.set("PH-1", before); C.set("PH-1", cardBefore);
     assert.deepStrictEqual(cardDrift(), []);
   });
 
@@ -1521,6 +1554,8 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     env.store.col("kanbanNotifications").clear();
     await notify.taskWritten(ev("e4", "PH-50", { ...base, assignee: HUY }, { ...base, assignee: ROB, previousAssignee: HUY, status: "ready-for-testing", updatedBy: HUY }));
     await notify.taskWritten(ev("e5", "PH-50", { ...base, assignee: ROB, previousAssignee: HUY, status: "ready-for-testing" }, { ...base, assignee: HUY, previousAssignee: HUY, status: "in-progress", updatedBy: ROB }));
+    // Needs more work hands it to whoever moved it to testing, who need not be the assignee before: still nobody is told.
+    await notify.taskWritten(ev("e5n", "PH-50", { ...base, assignee: ROB, previousAssignee: HUY, status: "ready-for-testing", needsMoreWork: null }, { ...base, assignee: KIT, previousAssignee: HUY, status: "ready-for-dev", needsMoreWork: { reason: "r", by: ROB, at: "" }, updatedBy: ROB }));
     await notify.taskWritten(ev("e5b", "PH-50", { ...base, status: "backlog" }, { ...base, status: "in-progress", updatedBy: SAM }));
     assert.strictEqual(env.store.col("kanbanNotifications").size, 0, "no notification for any of the three moves");
     // Someone tagged in the same save is still told, and so is a person made the assignee by hand while it moves.
@@ -1588,6 +1623,90 @@ const activity = (key) => [...env.store.col(`kanbanTasks/${key}/activity`).value
     assert.strictEqual(await notify.commentEdited(ev(was, { ...was, reactions: { like: [ROB] } })), null);
     assert.strictEqual(await notify.commentEdited(ev({ author: HUY, text: "x" }, { author: HUY, text: "x", reactions: { rocket: [ROB] } })), null);
     assert.strictEqual(env.store.col("kanbanNotifications").size, 0);
+  });
+
+  await test("team performance (KB-PERF): passes, send-backs and reactions are counted once, credited to the developer, whatever order events come in", async () => {
+    const perf = require("../functions/kanban-perf");
+    const E = env.store.col("kanbanPerfEvents"), T = env.store.col("kanbanTasks"), L = env.store.col("kanbanTasks/PH-70/activity"), C = env.store.col("kanbanTasks/PH-70/comments");
+    const snap = (d) => ({ exists: !!d, data: () => d });
+    const fire = (time, before, after) => { if (after) T.set("PH-70", after); return perf.taskWritten({ id: "x", time, params: { key: "PH-70" }, data: { before: snap(before), after: snap(after) } }); };
+    const line = (who, at, text) => L.set(`l${L.size}`, { who, text, at: new Date(at) });
+    const sum = (month) => core.perfSummary([...E.values()].filter((e) => e.month === month));
+    const t0 = { type: "task", title: "T", status: "ready-for-testing", assignee: ROB, previousAssignee: HUY, project: "p1", needsMoreWork: null, updatedBy: HUY };
+    E.clear(); L.clear(); C.clear();
+    line(HUY, "2027-01-02T00:00:00Z", "In Progress → Ready for Testing · reassigned to Rob for testing");
+    // Scope extended: not a fail, and still passed first time.
+    const scoped = { ...t0, status: "ready-for-dev", assignee: HUY, needsMoreWork: { reason: "more", by: ROB, at: "2027-01-03T00:00:00.000Z", kind: "scope" }, updatedBy: ROB };
+    await fire("2027-01-03T00:00:00Z", t0, scoped); await fire("2027-01-03T00:00:00Z", t0, scoped);
+    line(ROB, "2027-01-03T00:00:00Z", "marked Scope extended: more");
+    const rocket = { ...t0, status: "approved", passRating: { rating: "rocket", by: ROB, at: "2027-01-04T00:00:00.000Z" }, updatedBy: ROB };
+    await fire("2027-01-04T00:00:00Z", t0, rocket);
+    let p = sum("2027-01").people.get(HUY);
+    assert.deepStrictEqual([p.passed, p.firstTime, p.failed, p.scope, p.rocket], [1, 1, 0, 1, 1]);
+    assert.strictEqual(sum("2027-01").projects.get("p1").passed, 1); assert.strictEqual(sum("2027-01").people.has(ROB), false, "nothing for the tester");
+    // Approved to Completed is no second pass; withdrawing is none at all.
+    await fire("2027-01-04T01:00:00Z", rocket, { ...rocket, status: "done", resolution: "completed" });
+    await fire("2027-01-04T02:00:00Z", t0, { ...t0, status: "done", resolution: "withdrawn" });
+    assert.strictEqual(E.size, 2);
+    // Reopened, failed, and passed again next month with Like: the latest pass stands, no longer a first-time one.
+    const fixes = { ...scoped, needsMoreWork: { reason: "broken", by: ROB, at: "2027-01-05T00:00:00.000Z" }, passRating: rocket.passRating };
+    await fire("2027-01-05T00:00:00Z", { ...t0, passRating: rocket.passRating }, fixes);
+    line(ROB, "2027-01-05T00:00:00Z", "marked Needs more work: broken");
+    const like = { ...rocket, passRating: { rating: "like", by: ROB, at: "2027-02-02T00:00:00.000Z" } };
+    await fire("2027-02-02T00:00:00Z", { ...t0, passRating: rocket.passRating }, like);
+    await fire("2027-01-04T00:00:00Z", t0, rocket); // the first pass delivered again, late
+    T.set("PH-70", like);
+    p = sum("2027-02").people.get(HUY); assert.deepStrictEqual([p.passed, p.firstTime, p.like, p.rocket], [1, 0, 1, 0]);
+    p = sum("2027-01").people.get(HUY); assert.deepStrictEqual([p.passed, p.failed, p.scope, p.rocket], [0, 1, 1, 0]);
+    // Reactions on the ticket: the developer's; the rater's own like is the same like; your own count for nothing.
+    const react = (reactions, time = "2027-02-03T00:00:00Z") => { const was = T.get("PH-70"); return fire(time, was, { ...was, reactions }); };
+    await react({ like: [ROB, SAM], lightning: [HUY], lightbulb: [SAM] });
+    p = sum("2027-02").people.get(HUY); assert.deepStrictEqual([p.like, p.lightning, p.lightbulb], [2, 0, 1]);
+    await react({ like: [ROB], lightning: [HUY], lightbulb: [] });
+    p = sum("2027-02").people.get(HUY); assert.deepStrictEqual([p.like, p.lightbulb], [1, 0]);
+    // An event that says "added" arriving after the reaction was taken back adds nothing.
+    await perf.taskWritten({ id: "late", time: "2027-02-03T00:00:00Z", params: { key: "PH-70" }, data: { before: snap({ ...like, reactions: {} }), after: snap({ ...like, reactions: { speech: [SAM] } }) } });
+    assert.strictEqual(sum("2027-02").people.get(HUY).speech, 0);
+    // On a comment: whoever wrote it, and gone with it.
+    const c = { author: SAM, text: "x", reactions: { speech: [ROB, SAM] } };
+    C.set("c1", c); await perf.commentWritten({ time: "2027-02-04T00:00:00Z", params: { key: "PH-70", commentId: "c1" }, data: { before: snap({ author: SAM, text: "x" }), after: snap(c) } });
+    assert.strictEqual(sum("2027-02").people.get(SAM).speech, 1);
+    C.delete("c1"); await perf.commentWritten({ time: "2027-02-04T01:00:00Z", params: { key: "PH-70", commentId: "c1" }, data: { before: snap(c), after: snap(null) } });
+    assert.strictEqual(sum("2027-02").people.has(SAM), false);
+    // Epics, and a parent that moved itself, are left out.
+    const n = E.size;
+    await fire("2027-02-05T00:00:00Z", { ...t0, type: "epic" }, { ...rocket, type: "epic" });
+    line(HUY, "2027-02-05T00:00:00Z", "In Progress → Ready for Testing · all its child tickets are done");
+    await fire("2027-02-06T00:00:00Z", t0, { ...rocket, type: "bug", updatedBy: SAM });
+    assert.strictEqual(E.size, n); assert.strictEqual(E.get("PH-70_pass").month, "2027-02"); assert.strictEqual(E.get("PH-70_pass").at, "2027-02-02T00:00:00.000Z");
+    // Any other write reads nothing, and a reaction tells nobody.
+    const other = { params: { get key() { throw new Error("read"); } }, data: { before: snap(t0), after: snap({ ...t0, title: "Renamed" }) } };
+    assert.strictEqual(await perf.taskWritten(other), null);
+    env.store.col("kanbanNotifications").clear();
+    await notify.taskWritten({ id: "r1", params: { key: "PH-70" }, data: { before: snap(t0), after: snap({ ...t0, reactions: { like: [SAM] } }) } });
+    assert.strictEqual(env.store.col("kanbanNotifications").size, 0);
+    E.clear(); L.clear(); C.clear(); T.delete("PH-70");
+  });
+
+  await test("kanban_move_task: a rated pass posts its template naming the developer; reasons and refusals; kanban_get_task returns both (KB-PASS-1, KB-BOARD-5b)", async () => {
+    const T = env.store.col("kanbanTasks"), A = env.store.col("kanbanTasks/PH-71/activity"), C = env.store.col("kanbanTasks/PH-71/comments");
+    const put = (o = {}) => { T.set("PH-71", { ...base, key: "PH-71", number: 71, title: "Login", status: "ready-for-testing", assignee: SAM, previousAssignee: HUY, needsMoreWork: null, commentCount: 0, ...o }); C.clear(); };
+    const move = (args) => tool1(sam, "kanban_move_task", { key: "PH-71", ...args }), said = () => [...C.values()];
+    A.clear(); A.set("m", { who: HUY, text: "In Progress → Ready for Testing", at: new Date("2027-01-02T00:00:00Z") });
+    put(); let r = await move({ status: "approved", rating: "rocket" });
+    assert.ok(!r.isError, r.text); assert.strictEqual(r.json.rating, "rocket");
+    assert.match(said()[0].text, /^Above and beyond, @Lê Quang Huy!/); assert.deepStrictEqual(said()[0].mentions, [HUY]);
+    assert.strictEqual(T.get("PH-71").passRating.rating, "rocket"); assert.strictEqual(T.get("PH-71").passRating.by, SAM); assert.strictEqual(T.get("PH-71").commentCount, 1);
+    T.set("PH-71", { ...T.get("PH-71"), reactions: { lightning: [ROB] } });
+    const got = (await tool1(sam, "kanban_get_task", { key: "PH-71" })).json;
+    assert.strictEqual(got.passRating.rating, "rocket"); assert.deepStrictEqual(got.reactions.map((x) => [x.kind, x.count]), [["lightning", 1]]);
+    put(); await move({ status: "done", resolution: "completed", rating: "like", comment: "Neat, ${AssigneeName}" }); assert.strictEqual(said()[0].text, "Neat, @Lê Quang Huy");
+    put(); await move({ status: "approved", rating: "like", comment: "" }); assert.strictEqual(said().length, 0, "an empty comment posts none");
+    put(); await move({ status: "approved" }); assert.strictEqual(said().length, 0); assert.strictEqual(T.get("PH-71").passRating.rating, "pass");
+    put(); r = await move({ status: "ready-for-dev", needsMoreWork: "Also the iPad", sendBackReason: "scope" });
+    assert.ok(!r.isError, r.text); assert.strictEqual(T.get("PH-71").needsMoreWork.kind, "scope"); assert.strictEqual(said().length, 0, "no template set, no comment");
+    for (const args of [{ status: "done", resolution: "withdrawn", rating: "like" }, { status: "in-progress", rating: "like" }, { status: "ready-for-dev", sendBackReason: "scope" }, { status: "approved", rating: "gold" }]) { put(); assert.ok((await move(args)).isError, JSON.stringify(args)); assert.strictEqual(T.get("PH-71").status, "ready-for-testing"); }
+    A.clear(); C.clear(); T.delete("PH-71"); env.store.col("kanbanCards").delete("PH-71");
   });
 
   await test("kanban_get_task returns each comment's reactions: kind, count and who; an edit over MCP keeps them", async () => {

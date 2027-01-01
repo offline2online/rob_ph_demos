@@ -52,7 +52,9 @@ function recipientsForTask(before, after, actor) {
   const assigneeChanged = clean(after.assignee) !== clean(b.assignee);
   if (assigneeChanged && after.assignee) {
     const toTesting = after.status === "ready-for-testing" && b.status !== "ready-for-testing";
-    const handedBack = b.status === "ready-for-testing" && after.status !== "ready-for-testing" && clean(after.assignee) === clean(b.previousAssignee);
+    // Needs more work (KB-BOARD-5a) hands it to whoever moved it to testing, who may not be the assignee before.
+    const sentBack = !!after.needsMoreWork && !b.needsMoreWork;
+    const handedBack = b.status === "ready-for-testing" && after.status !== "ready-for-testing" && (sentBack || clean(after.assignee) === clean(b.previousAssignee));
     if (!toTesting && !handedBack) add(out, after.assignee, "assigned");
   }
   // Tagged in the description: only people the change newly names.
