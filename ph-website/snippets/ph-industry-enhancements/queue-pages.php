@@ -302,7 +302,7 @@ function qp_llms_filter( $text, $live ) {
 		$p    = qp_pages()[ $slug ];
 		$line = '- [' . $p['h1'] . '](' . SIGA_SITE . "/$slug/?format=md): " . $p['meta'];
 		if ( in_array( $slug, (array) $live, true ) && false === strpos( $text, $line ) ) {
-			$text = (string) preg_replace_callback( '#^- \[[^\]]+\]\(' . preg_quote( SIGA_SITE . "/$after/", '#' ) . '\)[^\n]*\n#m', function ( $m ) use ( $line ) { return $m[0] . $line . "\n"; }, $text, 1 );
+			$text = (string) preg_replace_callback( '#^- \[[^\]]+\]\(' . preg_quote( SIGA_SITE . "/$after/", '#' ) . '(?:\?format=md)?\)[^\n]*\n#m', function ( $m ) use ( $line ) { return $m[0] . $line . "\n"; }, $text, 1 );
 		}
 	}
 	return $text;

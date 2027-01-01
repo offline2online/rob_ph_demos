@@ -85,6 +85,19 @@ $llms = (string) require $dir . '/llms.php';
 $on   = qp_llms_filter( $llms, array( QP_QUEUE_GUIDE, QP_APPT_GUIDE ) );
 \ok( $llms === qp_llms_filter( $llms, array() ) && $on === qp_llms_filter( $on, array( QP_QUEUE_GUIDE, QP_APPT_GUIDE ) ), 'llms.txt: unchanged before the guides are live, and never a line twice' );
 \ok( 1 === preg_match( '#^- \[Queue Management\][^\n]*\n- \[' . preg_quote( qp_pages()[ QP_QUEUE_GUIDE ]['h1'], '#' ) . '\][^\n]*\n- \[Appointment Booking\][^\n]*\n- \[' . preg_quote( qp_pages()[ QP_APPT_GUIDE ]['h1'], '#' ) . '\]#m', $on ), 'llms.txt: each guide straight after its feature page' );
+/* The live order: PH Agent Endpoint (priority 20) has already given both feature page links ?format=md (ticket wHnygSsE7PStB0gloTVZ) */
+require_once $root . '/snippets/ph-agent-endpoint/lib.php';
+$both  = array( QP_QUEUE_GUIDE, QP_APPT_GUIDE );
+$twins = \AngieSnippets\PhAgentEndpoint___ID__\twin_links( $llms );
+\ok( 2 === preg_match_all( '#^- \[[^\]]+\]\(https://personalisationhub\.com/(?:retail-queue-management|retail-appointment-bookings)/\?format=md\)#m', $twins ), 'llms.txt: twin_links() gives both feature page links ?format=md' );
+$live = qp_llms_filter( $twins, $both );
+\ok( $twins === qp_llms_filter( $twins, array() ) && $live === qp_llms_filter( $live, $both ), 'llms.txt with ?format=md links: unchanged before the guides are live, and never a line twice' );
+foreach ( array( QP_QUEUE_GUIDE => 'Queue Management', QP_APPT_GUIDE => 'Appointment Booking' ) as $slug => $feature ) {
+	$line = '- [' . qp_pages()[ $slug ]['h1'] . "](https://personalisationhub.com/$slug/?format=md): " . qp_pages()[ $slug ]['meta'] . "\n";
+	\ok( 1 === substr_count( $live, $line ) && 1 === preg_match( '#^- \[' . $feature . '\][^\n]*\n' . preg_quote( $line, '#' ) . '#m', $live ), "llms.txt with ?format=md links: /$slug/ once, straight after $feature" );
+	\ok( str_replace( $line, '', $live ) === str_replace( $line, '', qp_llms_filter( $twins, array_diff( $both, array( $slug ) ) ) ) && false === strpos( qp_llms_filter( $twins, array_diff( $both, array( $slug ) ) ), $line ), "llms.txt with ?format=md links: /$slug/ not live, only its own line is missing" );
+}
+\ok( $twins === str_replace( array_map( function ( $slug ) { return '- [' . qp_pages()[ $slug ]['h1'] . "](https://personalisationhub.com/$slug/?format=md): " . qp_pages()[ $slug ]['meta'] . "\n"; }, $both ), '', $live ), 'llms.txt with ?format=md links: nothing else changes' );
 
 /* Copy rules, on the pages and both articles */
 foreach ( array( 'reduce-queues-and-wait-times-in-store', 'virtual-queuing-and-retail-sales' ) as $slug ) {
