@@ -1,12 +1,15 @@
 // Promote section: routes, nav ids and how a page finds its mirrored documents.
 // Run with:  node test/promote-section.test.mjs
 import assert from "node:assert";
-import { PROMOTE_PAGES, promotePageFromHash, promoteHash, promoteNavId, isFunnelSubRoute, mirrorBody, promoteDocsFor, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, parsePartnerDoc, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, PARTNER_MIRROR_PREFIX, promoteMarketFromHash, marketHash, parseMarketDoc, marketsFrom, MARKET_MIRROR_PREFIX } from "../public/js/promote-section.js";
+import { PROMOTE_PAGES, promotePageFromHash, leadFromHash, promoteHash, promoteNavId, isFunnelSubRoute, mirrorBody, promoteDocsFor, teamFacingMd, brandHeaderHtml, promotePartnerFromHash, partnerHash, parsePartnerDoc, partnersFrom, brandPickerOptionsHtml, partnerLockupHtml, PARTNER_MIRROR_PREFIX, promoteMarketFromHash, marketHash, parseMarketDoc, marketsFrom, MARKET_MIRROR_PREFIX } from "../public/js/promote-section.js";
 
 assert.strictEqual(promotePageFromHash("#promote"), "brand-guidelines");
 assert.strictEqual(promotePageFromHash("#promote/brand-guidelines"), "brand-guidelines");
 assert.strictEqual(promotePageFromHash("#promote/nope"), "brand-guidelines", "unknown sub-page falls back to the first");
 assert.strictEqual(promotePageFromHash("#settings/projects"), null);
+assert.strictEqual(promotePageFromHash("#promote/leads?lead=l%2F1"), "leads");
+assert.strictEqual(leadFromHash("#promote/leads?lead=l%2F1"), "l/1");
+for (const h of ["#promote/leads", "#promote/leads?lead=", "#promote/prospects?lead=x", ""]) assert.strictEqual(leadFromHash(h), "", h);
 assert.strictEqual(promotePageFromHash("#promoted"), null);
 assert.strictEqual(promoteHash("brand-guidelines"), "#promote/brand-guidelines");
 assert.strictEqual(promoteNavId("#promote/brand-guidelines"), "promote-brand-btn");

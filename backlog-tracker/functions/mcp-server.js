@@ -7051,7 +7051,7 @@ async function handleCompanyBrief(req, res) {
   if (!who.ok) { res.status(who.status).json({ error: who.error }); return; }
   if (req.method === "POST") await companyBrief().runIfDue({ force: true });
   res.set("Cache-Control", "no-store");
-  res.status(200).json(await companyBrief().read(who.user, { date: req.method === "GET" && req.query ? String(req.query.date || "") : "" }));
+  res.status(200).json(await companyBrief().read(who.user, { date: req.method === "GET" && req.query ? String(req.query.date || "") : "", cards: true }));
 }
 
 // The owner's decision on a held question bank change (site-questions.js, decideQuestion): the

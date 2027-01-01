@@ -3707,7 +3707,9 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .dash-refresh { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
 .dash-refresh .material-symbols-outlined { font-size: 18px; }
 /* The daily company brief, above the tiles (company-brief.js). */
-.brief { position: relative; margin: 0 0 20px; padding: 12px 14px; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.brief { position: relative; margin: 0 0 var(--ap-s4, 32px); font-size: 13px; line-height: 1.45; }
+/* The page's own grouped-card look is for each card, not the brief around them (apple.css). */
+section.brief.brief { background: none; box-shadow: none; border-radius: 0; }
 .brief-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding-right: 32px; }
 .brief-head h3 { margin: 0; font-size: 14px; font-weight: 600; }
 .brief-time { color: var(--text-muted); }
@@ -3729,17 +3731,51 @@ html[data-console-role="viewer"] .lead-prio-tools { display: none; }
 .brief-error { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: var(--danger); }
 .brief-error .material-symbols-outlined { font-size: 18px; }
 .brief > .dash-tip-empty { margin: 10px 0 0; }
-.brief-body { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 14px 24px; margin-top: 12px; }
-.brief-section { min-width: 0; overflow-wrap: anywhere; }
-.brief-section h4 { margin: 0; font-size: 12px; font-weight: 700; }
-.brief-headline { margin: 0; }
-.brief-lines, .brief-items { margin: 0; padding: 0; list-style: none; }
-.brief-lines > li { margin-top: 4px; }
-.brief-lines > li > span, .brief-note, .brief-more { color: var(--text-muted); }
-.brief-items, .brief-items > li { display: inline; }
-.brief-items::before { content: " "; }
-.brief-items > li + li::before { content: "; "; color: var(--text-muted); }
-.brief-items .dash-item { display: inline; min-height: 0; }
+/* One card per section: a figure, its label, then names. Three and four across on a desktop, two on
+   an iPad (the first card takes the row when they are odd), one on a phone. One accent: --primary. */
+.brief-body { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ap-s2, 16px); margin-top: var(--ap-s2, 16px); }
+.brief-section { grid-column: span 4; min-width: 0; padding: 20px; background: var(--ap-card, var(--bg)); border-radius: var(--ap-radius, 14px); box-shadow: 0 0 0 .5px var(--border); overflow-wrap: anywhere; }
+.brief-section:first-child:nth-last-child(7) ~ .brief-section:nth-child(n + 4) { grid-column: span 3; }
+.brief-section h4 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.brief-section h4 .material-symbols-outlined { flex: none; width: 18px; overflow: hidden; white-space: nowrap; font-size: 18px; }
+.brief-figure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin: 10px 0 0; }
+.brief-value { font-size: 40px; font-weight: 700; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.brief-label { font-size: 15px; color: var(--text-muted); }
+.brief-empty { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; font-size: 15px; color: var(--text-muted); }
+.brief-empty .material-symbols-outlined { flex: none; width: 20px; overflow: hidden; white-space: nowrap; font-size: 20px; }
+.brief-progress { height: 8px; margin: 12px 0 0; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.brief-progress > span { display: block; height: 100%; border-radius: inherit; background: var(--primary); }
+.brief-stats { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 8px 0 0; color: var(--text-muted); }
+.brief-stats b, .brief-section h5 b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.brief-group { margin-top: 18px; }
+.brief-section h5 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--text-muted); }
+.brief-note, .brief-more { font-size: 12px; color: var(--text-muted); }
+p.brief-note { margin: 0; }
+.brief-chips, .brief-items { margin: 0; padding: 0; list-style: none; }
+.brief-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.brief-chips > li { min-width: 0; max-width: 100%; }
+.brief-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 32px; padding: 4px 12px; border: 0; border-radius: 999px; background: var(--surface-2); color: var(--text); font: inherit; text-align: left; }
+.brief-chip > span { min-width: 0; }
+.brief-chip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.brief-chip-quiet { color: var(--text-muted); }
+button.brief-chip { min-height: 44px; cursor: pointer; }
+button.brief-chip:hover { box-shadow: inset 0 0 0 1px var(--primary); }
+button.brief-chip[aria-expanded="true"] { background: var(--primary-tint); color: var(--primary-text); }
+.brief-shown { margin-top: 8px; }
+.brief-items > li + li { border-top: 1px solid var(--surface-2); }
+.brief-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 8px 0; box-sizing: border-box; font: inherit; color: var(--text); text-align: left; text-decoration: none; }
+.brief-item-main { display: flex; flex-direction: column; min-width: 0; }
+.brief-item:hover .brief-item-title, .brief-item:focus-visible .brief-item-title { color: var(--primary-text); text-decoration: underline; text-underline-offset: 2px; }
+.brief-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
+.brief-badge { flex: none; max-width: 50%; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); font-size: 12px; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.brief-more { padding: 10px 0 0; }
+@media (max-width: 1099px) {
+  .brief-section, .brief-section:first-child:nth-last-child(7) ~ .brief-section:nth-child(n + 4) { grid-column: span 6; }
+  .brief-section:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+}
+@media (max-width: 699px) {
+  .brief-section, .brief-section:first-child:nth-last-child(odd), .brief-section:first-child:nth-last-child(7) ~ .brief-section:nth-child(n + 4) { grid-column: 1 / -1; }
+}
 .dash-listing .brief { display: none; }
 .dash-groups {
   --cols: 4; --gap: 16px; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr));

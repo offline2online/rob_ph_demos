@@ -45,6 +45,11 @@ export function promotePageFromHash(hash) {
   if (key.startsWith(FUNNEL_SUB_ROUTE)) return "conversion-funnel";
   return PROMOTE_PAGES.some((p) => p.key === key) ? key : DEFAULT_PROMOTE_PAGE;
 }
+// "#promote/leads?lead=<id>" -> the lead's id, or "".
+export function leadFromHash(hash) {
+  const [route, query] = String(hash || "").split("?");
+  return route === "#promote/leads" ? new URLSearchParams(query || "").get("lead") || "" : "";
+}
 export function promoteHash(key) { return `#promote/${key}`; }
 // A route inside the Conversion Funnel page: "#promote/conversion-funnel/visibility/<slug>", the
 // Search & AI visibility tab (ticket CmyZ9LwO1iig8O16FmhS). Opening the page keeps it.

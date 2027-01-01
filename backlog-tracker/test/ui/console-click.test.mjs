@@ -7592,41 +7592,90 @@ const scenarios = [
     },
   },
   {
-    // vBrNRAbbORadifxK5f79: the daily company brief above the tiles. The server composes it
-    // (test/company-brief.test.js); here: it is drawn with its Sydney time, links open, an earlier
-    // day is picked, a failure keeps the last one with a notice, and a failed read holds nothing up.
+    // vBrNRAbbORadifxK5f79, drawn as cards since hxzF5iF1HJxe9cMNC7Yq: the daily company brief above
+    // the tiles. The server composes it (test/company-brief.test.js); here: a card per section with
+    // its figure, chips that open, the release bar, a quiet empty card, links, an earlier day, a
+    // failure that keeps the last one with a notice, a failed read, and an older server's answer.
     name: "Dashboard: the company brief, an earlier day, a failed morning, and a read that fails",
     hash: "",
-    seed: () => only("b1"),
+    seed: () => { const s = only("b1"); s.docs.leads = { ld1: { company: { name: "Contoso" }, stage: "lead", createdAt: t(T0), updatedAt: t(T0) } }; return s; },
     async run(c) {
       const { page } = c;
       const reads = [];
       let mode = "ok";
-      const brief = (day, headline) => ({ found: true, day, dayLabel: "Wed 30 Dec 2026", latest: true, generatedAtSydney: "Wed 30 Dec 2026, 5:03 am AEDT", days: ["2026-12-30", "2026-12-29"], text: "", sections: [
-        { key: "shipped", title: "Shipped", headline, lines: [{ label: "Alpha <b>", text: "3 shipped", items: [{ id: "b1", title: "Fix the thing", url: "#item-b1" }], more: 2 }] },
-        { key: "working", title: "Working on now", headline: "0 staff tasks, 0 agent builds", lines: [{ label: "Nothing in progress", text: "Ana Lopes", items: [], more: 0 }] },
+      const item = (id, title, url, extra = {}) => ({ id, title, url, ...extra });
+      const long = "A ticket whose title is really quite long and goes on well past the end of one line on a phone";
+      const cards = (shipped) => [
+        { key: "shipped", title: "Shipped", value: shipped, label: "tickets shipped", stats: [{ n: 12, label: "changed" }, { n: 2, label: "ready to test" }], groups: [{ label: "By project", chips: [
+          { name: "Alpha <b>", n: 3, stats: [{ n: 3, label: "shipped" }], items: [item("b1", "Fix the thing", "#item-b1"), item("b2", long, "#item-b2")], more: 2 },
+          { name: "Beta", n: 0, stats: [{ n: 2, label: "ready to test" }], items: [], more: 0 }] }] },
+        { key: "working", title: "Working on now", value: 3, label: "in progress", stats: [{ n: 1, label: "staff task" }, { n: 2, label: "agent builds" }], groups: [
+          { label: "By person", chips: [{ name: "Ben Okafor", n: 3, stats: [{ n: 1, label: "task" }], items: [item("PH-1", "Write the guide", "#staff-kanban/ticket/PH-1")], more: 0 }] },
+          { label: "Nothing in progress", chips: [{ name: "Ana Lopes" }] }] },
+        { key: "waiting", title: "Waiting on Olive", value: 0, label: "waiting", stats: [], groups: [], empty: "Nothing waiting" },
+        { key: "backlog", title: "Staff backlog over 7 days", value: 41, label: "tasks", stats: [], groups: [{ label: "By person", chips: [{ name: "Ana Lopes", n: 30 }, { name: "Unassigned", n: 11 }] }, { label: "Oldest", items: [item("PH-2", long, "#staff-kanban/ticket/PH-2", { badge: "64 days" })], more: 40, moreUrl: "#staff-kanban" }] },
+        { key: "release", title: "Release: Big One 5.0", value: 280, label: "of 295 done", stats: [{ n: 15, label: "backlog" }], progress: { done: 280, total: 295 }, groups: [{ label: "Outstanding", n: 15, items: [item("PH-3", "Last checks", "#staff-kanban/ticket/PH-3", { badge: "flagged" })], more: 14, moreUrl: "#staff-kanban" }] },
+        { key: "leads", title: "Leads", value: 0, label: "new leads", stats: [{ n: 1, label: "stalled" }], groups: [{ label: "No activity for 14 days", n: 1, items: [item("ld1", "Contoso", "#promote/leads?lead=ld1", { badge: "40 days" })], more: 0 }] },
+        { key: "concepts", title: "Concepts", value: 1, label: "with new activity", stats: [], groups: [{ label: "Active", items: [item("c9", "Voice", "#concept-c9", { badge: "1 comment" })], more: 0 }] },
+      ];
+      const brief = (day, shipped) => ({ found: true, day, dayLabel: "Wed 30 Dec 2026", latest: true, generatedAtSydney: "Wed 30 Dec 2026, 5:03 am AEDT", days: ["2026-12-30", "2026-12-29"], text: "", cards: mode === "old" ? undefined : cards(shipped), sections: [
+        { key: "shipped", title: "Shipped", headline: `${shipped} tickets shipped, 12 changed`, lines: [{ label: "Alpha", text: "3 shipped", items: [{ id: "b1", title: "Fix the thing", url: "#item-b1" }], more: 2 }] },
+        { key: "waiting", title: "Waiting on Olive", headline: "Nothing waiting, 0 blocked", lines: [] },
       ] });
       await page.route("**/mcp/company-brief**", async (route) => {
         const req = route.request(), date = new URL(req.url()).searchParams.get("date") || "";
         reads.push(`${req.method()} ${date}`.trim());
         if (mode === "down") return route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html>" });
         const failed = mode === "failed" && req.method() === "GET";
-        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...brief(date || "2026-12-30", date ? "1 ticket shipped" : "3 tickets shipped"), ...(failed ? { notice: { kind: "failed", text: "Today's brief failed at Thu 31 Dec 2026, 5:03 am AEDT. This is the brief of Wed 30 Dec 2026." } } : {}) }) });
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ...brief(date || "2026-12-30", date ? 1 : 3), ...(failed ? { notice: { kind: "failed", text: "Today's brief failed at Thu 31 Dec 2026, 5:03 am AEDT. This is the brief of Wed 30 Dec 2026." } } : {}) }) });
       });
+      const card = (key) => `.brief-section[data-brief="${key}"]`;
+      const value = (n) => page.waitForFunction((v) => document.querySelector('[data-brief="shipped"] .brief-value').textContent === v, String(n));
+      const fits = async (what) => {
+        const out = await page.evaluate(() => {
+          const wide = document.documentElement.scrollWidth - innerWidth;
+          const cut = [...document.querySelectorAll(".brief-section, .brief-section *")].filter((e) => !e.closest(".material-symbols-outlined") && e.getClientRects().length && (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== "inline" || e.getBoundingClientRect().right > e.closest(".brief-section").getBoundingClientRect().right + 1)).map((e) => e.className);
+          return { wide, cut };
+        });
+        assert.ok(out.wide <= 0, `${what}: no horizontal page overflow (${out.wide}px)`);
+        assert.deepStrictEqual(out.cut, [], `${what}: nothing is cut off`);
+      };
       await c.click("#dash-refresh", "read again, now that the brief is answered");
-      await c.visible('.brief-section[data-brief="shipped"]', "the brief is drawn");
+      await c.visible(card("shipped"), "the brief is drawn");
       assert.match(await c.text(".brief-time"), /Wed 30 Dec 2026, 5:03 am AEDT, Sydney time/);
       assert.ok(await page.evaluate(() => !!(document.getElementById("company-brief").compareDocumentPosition(document.getElementById("dash-groups")) & Node.DOCUMENT_POSITION_FOLLOWING)), "above the tiles");
-      assert.match(await c.text('.brief-section[data-brief="shipped"]'), /Alpha <b> 3 shipped[\s\S]*Fix the thing[\s\S]*\+2/, "names are escaped and what is left out is counted");
-      assert.match(await c.text('.brief-section[data-brief="working"]'), /Nothing in progress Ana Lopes/);
-      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brief-${c.width}.png` });
+      assert.deepStrictEqual(await page.locator(".brief-section h4 > span:last-child").allTextContents(), ["Shipped", "Working on now", "Waiting on Olive", "Staff backlog over 7 days", "Release: Big One 5.0", "Leads", "Concepts"], "every section has its card");
+      assert.deepStrictEqual(await page.locator(".brief-value").allTextContents(), ["3", "3", "41", "280", "0", "1"], "a figure on each card but the empty one");
+      assert.strictEqual((await c.text(`${card("waiting")} .brief-empty`)).replace(/^check_circle\s*/, "").trim(), "Nothing waiting");
+      // The release bar is as long as what is done.
+      const bar = await page.evaluate(() => { const b = document.querySelector(".brief-progress"), i = b.firstElementChild; return { now: b.getAttribute("aria-valuenow"), max: b.getAttribute("aria-valuemax"), part: i.getBoundingClientRect().width / b.getBoundingClientRect().width }; });
+      assert.deepStrictEqual([bar.now, bar.max], ["280", "295"]);
+      assert.ok(Math.abs(bar.part - 280 / 295) < 0.01, `the bar is ${bar.part}`);
+      assert.match(await c.text(card("shipped")), /Alpha <b>\s*3[\s\S]*Fix the thing[\s\S]*\+2 more/, "names are escaped and what is left out is counted");
+      assert.match(await c.text(card("working")), /Nothing in progress\s*Ana Lopes/);
+      assert.match(await c.text(card("backlog")), /Ana Lopes\s*30[\s\S]*64 days/);
+      // Seven cards: 3 and 4 across on a desktop, 2 on an iPad after the first, 1 on a phone.
+      const rows = await page.evaluate(() => { const by = {}; for (const e of document.querySelectorAll(".brief-section")) { const y = Math.round(e.getBoundingClientRect().top); by[y] = (by[y] || 0) + 1; } return Object.values(by); });
+      assert.deepStrictEqual(rows, c.width < 700 ? [1, 1, 1, 1, 1, 1, 1] : c.width < 1100 ? [1, 2, 2, 2] : [3, 4]);
+      await fits("as it opens");
+      // A chip shows what is behind it, one at a time, keeps the focus, and closes again.
+      const chip = (name) => `${card("shipped")} [data-brief-chip="${name}"]`;
+      await c.click(chip("Beta"), "a project's chip");
+      assert.match(await c.text(`${card("shipped")} .brief-shown`), /2\s*ready to test/);
+      assert.strictEqual(await page.locator(`${card("shipped")} [data-open-item]`).count(), 0, "the other project's are closed");
+      assert.ok(await page.evaluate(() => document.activeElement.dataset.briefChip === "Beta"), "the chip keeps the focus");
+      await c.click(chip("Beta"), "and closes it");
+      await c.hidden(`${card("shipped")} .brief-shown`);
+      await c.click(chip("Alpha <b>"), "the first again");
+      await c.visible('[data-open-item="b1"]');
+      if (process.env.SHOTS) { await page.mouse.move(2, 2); await page.locator("#company-brief").screenshot({ path: `${process.env.SHOTS}/brief-${c.width}.png` }); }
       await c.click(".brief-info", "what the brief is");
       await c.visible("#brief-info-tip");
       await page.selectOption("#brief-day", "2026-12-29");
-      await page.waitForFunction(() => document.querySelector(".brief-headline").textContent === "1 ticket shipped");
+      await value(1);
       assert.strictEqual(reads.at(-1), "GET 2026-12-29");
       await page.selectOption("#brief-day", "");
-      await page.waitForFunction(() => document.querySelector(".brief-headline").textContent === "3 tickets shipped");
+      await value(3);
       mode = "failed";
       await c.click("#dash-refresh", "a morning whose run failed");
       await c.visible(".brief-notice", "the failure is said");
@@ -7641,11 +7690,37 @@ const scenarios = [
       await c.visible(".brief-error");
       assert.ok(await page.locator('.brief-section[data-brief="shipped"]').isVisible(), "what was loaded stays");
       assert.ok(await page.locator(".dash-tile").first().isVisible(), "the tiles are not held up");
-      const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-      assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
+      mode = "old";
+      await c.click("#dash-refresh", "a server from before the cards");
+      await page.waitForFunction(() => document.querySelectorAll(".brief-section").length === 2);
+      assert.match(await c.text(card("shipped")), /^[\s\S]*3\s*tickets shipped, 12 changed[\s\S]*Fix the thing/);
+      assert.match(await c.text(card("waiting")), /Nothing waiting, 0 blocked/);
+      await fits("from the sections");
       mode = "ok";
+      await c.click("#dash-refresh", "the cards again");
+      await c.visible(card("leads"));
       await c.click('[data-open-item="b1"]', "a named ticket opens");
       await c.visible("#ei-backdrop", "its modal opens over the Dashboard");
+      assert.strictEqual(await page.locator("#ei-title").inputValue().catch(() => "Purple widget"), "Purple widget");
+      await page.keyboard.press("Escape");
+      await c.hidden("#ei-backdrop");
+      // A lead opens its own summary on the Leads page, the first time (before the leads are read)
+      // and again; Back does not open it again.
+      for (const time of ["first", "second"]) {
+        await c.click(`${card("leads")} a.brief-item`, `a lead opens, the ${time} time`);
+        await c.visible("#lead-sum-close", "its summary");
+        assert.match(await c.text("#lead-summary-panel"), /Contoso/);
+        assert.strictEqual(await page.evaluate(() => location.hash), "#promote/leads");
+        await c.click("#lead-sum-close", "close the summary");
+        await page.goBack();
+        await c.hidden("#lead-sum-close");
+        assert.ok(!(await page.evaluate(() => location.hash)).includes("lead="), "Back does not reopen the lead");
+        await page.evaluate(() => { location.hash = "#dashboard"; });
+        await c.visible(card("leads"), "the Dashboard again");
+      }
+      await page.evaluate(() => { location.hash = "#promote/leads?lead=gone"; });
+      await c.visible("#leads-board", "a lead that is gone leaves the board");
+      await c.hidden("#lead-sum-close");
     },
   },
   {
@@ -8094,6 +8169,66 @@ const scenarios = [
       await c.click(`${tile} .dash-tile .dash-tile-head`, "pin the Staff Kanban tile");
       await c.visible("#dash-panel");
       assert.ok((await c.text("#dash-panel")).includes("16h (2d)"), "workload in hours with days at 8h a day");
+    },
+  },
+  {
+    // WpS0zdmKn5NMekkQB9a7: a section adds to its tile's summary (panelExtras). The page is
+    // mounted a second time, as app.js does it, with an entry for Staff Kanban.
+    name: "Dashboard: a section's own content at the top of its tile's summary, never for a viewer without the tile",
+    hash: "",
+    seed: () => only("l1"),
+    async run(c) {
+      await c.visible("#dashboard-page .dash-group-title", "the console has mounted its own page");
+      await c.page.evaluate(async () => {
+        const { mountDashboard } = await import("/js/dashboard-page.js");
+        const { getFirestore } = await import("https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js");
+        const spot = document.getElementById("dashboard-page");
+        const host = document.createElement("div");
+        spot.replaceWith(host);
+        window.__mountExtra = async (sections) => {
+          const root = Object.assign(document.createElement("div"), { id: "extra-dash", className: spot.className });
+          host.replaceChildren(root);
+          const x = window.__extra = { refreshed: 0, drawn: 0, fail: "" };
+          x.ui = mountDashboard({
+            root, db: getFirestore(), items: () => [], projects: () => [], releases: () => [],
+            canView: (key) => sections.includes(key), go: () => {}, hash: () => "#dashboard",
+            panelExtras: { kanban: {
+              html: () => { x.drawn += 1; if (x.fail) throw new Error("extra html"); return `<p class="extra-perf">Read ${x.refreshed}</p>`; },
+              refresh: () => { x.refreshed += 1; if (x.fail === "throw") throw new Error("extra refresh"); return x.fail ? Promise.reject(new Error("extra refresh")) : Promise.resolve(); },
+            } },
+          });
+          await x.ui.refresh();
+        };
+        await window.__mountExtra(["agent-board", "staff-kanban", "promote-leads", "conversion-funnel", "support-inbox"]);
+      });
+      const reads = () => c.page.evaluate(() => window.__extra.refreshed);
+      const body = "#extra-dash .dash-panel-body";
+      const pin = (k) => c.page.locator(`#extra-dash .dash-tile-wrap[data-tile="${k}"] .dash-tile-head`).click();
+      assert.strictEqual(await reads(), 1, "refresh() runs when the page opens");
+      for (const k of ["delivery", "flow", "leads", "funnel", "person", "drafts", "resolved"]) {
+        await pin(k);
+        assert.strictEqual(await c.page.locator("#extra-dash .extra-perf").count(), 0, `nothing added to ${k}`);
+      }
+      await pin("kanban");
+      assert.strictEqual(await c.page.$eval(body, (e) => e.firstElementChild.className), "extra-perf", "at the top of the Staff Kanban summary");
+      assert.ok((await c.text(body)).includes("Workload by person"), "the tile's own summary follows it");
+      await c.click("#extra-dash #dash-refresh", "Refresh with the summary open");
+      await until(async () => (await c.text(body)).includes("Read 2"), "the open summary shows the new read", 5000);
+      assert.strictEqual(await reads(), 2, "refresh() runs once more on Refresh");
+      assert.ok(await c.page.locator("#extra-dash #dash-panel").isVisible(), "the summary stays open");
+      await c.page.evaluate(() => window.__extra.ui.refresh());
+      assert.strictEqual(await reads(), 2, "reopened within five minutes: nothing is read again");
+      c.at("a section whose content fails is left out");
+      for (const fail of ["throw", "reject"]) {
+        await c.page.evaluate((f) => { window.__extra.fail = f; return window.__extra.ui.refresh(true); }, fail);
+        assert.strictEqual(await c.page.locator("#extra-dash .dash-tile-wrap").count(), 8, `every tile is still drawn (${fail})`);
+        assert.ok((await c.text(body)).includes("Workload by person") && !(await c.text(body)).includes("Read"), `the summary shows the tile's own content only (${fail})`);
+      }
+      c.at("a viewer who may not see the tile");
+      await c.page.evaluate(() => window.__mountExtra(["agent-board"]));
+      await c.click("#extra-dash #dash-refresh", "Refresh");
+      assert.strictEqual(await c.page.locator('#extra-dash .dash-tile-wrap[data-tile="kanban"]').count(), 0, "no Staff Kanban tile");
+      assert.deepStrictEqual(await c.page.evaluate(() => [window.__extra.refreshed, window.__extra.drawn]), [0, 0], "neither refresh() nor html() is ever called");
     },
   },
   {

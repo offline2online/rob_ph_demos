@@ -13208,6 +13208,12 @@ Rules:
   last 14 local days (one query a day). The other sources read their collections once when
   the page opens, again on Refresh, or when reopened after five minutes. The
   page keeps no listeners.
+- **What a section adds to its tile's summary**: `mountDashboard` takes
+  `panelExtras: { <tile key>: { html(), refresh() } }`. The Dashboard draws `html()` at the top
+  of that tile's summary and calls `refresh()` whenever it reads the tiles' sources, only for a
+  tile the viewer may see. `html()` runs on every redraw, so it only draws what `refresh()` has
+  read, and the section calls the Dashboard's `render()` when new data is in. If either fails,
+  the content is left out and the Dashboard is otherwise unchanged.
 - **Redraws keep your place** (7Pq6sqazzDyqvzWmh3Sg): a redraw updates the
   tiles already on the page rather than replacing them, so a tile reached with
   Tab keeps its keyboard focus and its pinned summary panel when tickets change (the
@@ -13242,18 +13248,40 @@ Ticket vBrNRAbbORadifxK5f79. `functions/company-brief.js`; tests `test/company-b
   archived projects left out: KB-DASH-1's rule. That module is browser code, so the server
   has its own copy of the comparison; change both together.
 - **BRIEF-7 Short.** At most 230 words. Counts always stand; names are added in turn while
-  they fit, and `+n` says how many are not named.
+  they fit, and `+n` says how many are not named. This is the rule for `text` and `sections`;
+  the Dashboard's cards (BRIEF-11) have their own.
 - **BRIEF-8 Who sees what.** `companyBriefs/{day}` holds rows, and no browser can read it. The
   server counts and words them per reader: sections by their assigned role's permissions (a
   role that cannot be found shows none), then projects, tickets and concepts by membership.
   An earlier brief is cut by what the reader may open now. The Dashboard
-  (`/mcp/company-brief`) and MCP (`get_company_brief`, `company_brief`) give the same answer.
+  (`/mcp/company-brief`) and MCP (`get_company_brief`, `company_brief`) give the same `text`
+  and `sections`; the Dashboard's answer also has `cards`, made from the same rows after the
+  same cut.
 - **BRIEF-9 Failure.** The last good brief stays, with a notice naming its day and when
   today's failed; the reason is in the function's log. It is retried every 10 minutes for the
   rest of the day, and an admin has **Try again now** in the notice. With no brief and no
   recorded failure an hour after 5:00am, the notice says it is late.
 - **BRIEF-10 Documentation.** The first brief that succeeds writes the page "The daily company
   brief" in Support › Documentation (Engineering Process) once; after that the team edits it.
+- **BRIEF-11 Cards on the Dashboard** (hxzF5iF1HJxe9cMNC7Yq, 1 Jan 2027). One card per section,
+  in BRIEF-5's order: a large figure and a short label, then small counts, then names. No
+  sentences; what the brief is stays in its info tooltip.
+  - Projects (Shipped) and people (Working on now) are chips with their count. Pressing one
+    shows its breakdown and names below, one at a time; the first is open to start with. A
+    member with nothing in progress is a quiet chip with no count.
+  - A list names at most 5, then `+n more`. Old backlog and stalled leads carry a day badge.
+    Badges are neutral: `--primary` is the only accent.
+  - Release has a progress bar of done out of total; with no release, or none of its tasks,
+    there is no bar.
+  - A section with nothing in it keeps its card, with one quiet line ("Nothing waiting").
+  - Every named row is a link: a ticket opens over the Dashboard, a staff task, lead or concept
+    at its own address. A release or Routine that waits opens the Agent Board, as it has no
+    page of its own. A lead's address is `#promote/leads?lead=<id>`: the Leads page with that
+    lead's summary open, or the board alone when the lead is archived or gone.
+  - Seven cards sit 3 then 4 across from 1100px, 2 across from 700px (the first takes the row
+    when they are odd), and 1 below that.
+  - An answer without `cards` (a server from before them) is drawn as plainer cards from
+    `sections`.
 
 ### Dashboard v2: responsive grid, pinned summary panels (19 Nov 2026)
 
