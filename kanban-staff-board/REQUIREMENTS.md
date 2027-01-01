@@ -437,6 +437,20 @@ files belong to Backlog Tracker & FAQs, which calls them there.
 - **Empty**: "Nothing in Backlog.", with no table and no list.
 Tested by `backlog-tracker/test/kanban-backlog-age.test.mjs`.
 
+**KB-DASH-2 Team performance on the Dashboard (1 Jan 2027, 4KYJIIGfndDzP6f1c15D).** Selecting the Staff Kanban
+tile on the console's Dashboard shows this month's team performance (KB-PERF-1) at the top of its summary, above
+the summary that was there.
+- **Cards**, one per project (with its lead, or "No lead set") and one per person: rank, tickets passed, passed first
+  time with a bar of its share of passed (a dash when none passed), Failed, Scope extended and the five reactions.
+- **Same numbers**: `perfSummary` and `byPerf` in `kanban-core.js`, so the counts, who is listed (everyone, at 0 too) and
+  their order are the Team performance page's. The month is Australia/Sydney.
+- **Open Team performance** opens the page on that month. What the figures mean is in the info tooltip only.
+- **Read once** when the Dashboard opens or is refreshed, with no listener, as its other sources are. A failed read says so
+  and leaves the rest of the summary alone.
+- **How**: `backlog-tracker/public/js/kanban/kanban-dash-perf.js`, handed to the Dashboard by `app.js` as
+  `panelExtras.kanban`. The Dashboard's own files belong to Backlog Tracker & FAQs, which gives the summary that slot.
+Tested by `backlog-tracker/test/kanban-dash-perf.test.mjs` and KB-DASH-2 in `backlog-tracker/test/ui/staff-kanban.test.mjs`.
+
 ## 6. Tasks
 
 **KB-TASK-1 Keys.** Every ticket has a key `PH-<n>`, sequential, never reused.
