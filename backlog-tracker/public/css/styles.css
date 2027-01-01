@@ -3731,11 +3731,25 @@ section.brief.brief { background: none; box-shadow: none; border-radius: 0; }
 .brief-error { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; color: var(--danger); }
 .brief-error .material-symbols-outlined { font-size: 18px; }
 .brief > .dash-tip-empty { margin: 10px 0 0; }
-/* One card per section: a figure, its label, then names. Three and four across on a desktop, two on
-   an iPad (the first card takes the row when they are odd), one on a phone. One accent: --primary. */
-.brief-body { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ap-s2, 16px); margin-top: var(--ap-s2, 16px); }
-.brief-section { grid-column: span 4; min-width: 0; padding: 20px; background: var(--ap-card, var(--bg)); border-radius: var(--ap-radius, 14px); box-shadow: 0 0 0 .5px var(--border); overflow-wrap: anywhere; }
-.brief-section:first-child:nth-last-child(7) ~ .brief-section:nth-child(n + 4) { grid-column: span 3; }
+/* One card per section: a figure, its label, then names. In one row on a desktop, two across on an
+   iPad (the first card takes the row when they are odd), one on a phone. One accent: --primary. */
+.brief-body { display: grid; grid-auto-flow: row dense; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ap-s2, 16px); margin-top: var(--ap-s2, 16px); }
+.brief-section { grid-column: 1 / -1; min-width: 0; padding: 20px; background: var(--ap-card, var(--bg)); border-radius: var(--ap-radius, 14px); box-shadow: 0 0 0 .5px var(--border); overflow-wrap: anywhere; }
+/* The Shipped card is a button all over: the title's button covers it, its chips and links sit above that. */
+.brief-section[data-brief="shipped"] { position: relative; }
+.brief-section .brief-open { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.brief-open::after { content: ""; position: absolute; inset: 0; border-radius: var(--ap-radius, 14px); }
+.brief-open:hover::after, .brief-open[aria-expanded="true"]::after { box-shadow: inset 0 0 0 1px var(--primary); }
+.brief-open:focus-visible { outline: none; }
+.brief-open:focus-visible::after { outline: 2px solid var(--primary); outline-offset: 2px; }
+.brief-open > .material-symbols-outlined:last-child { margin-left: auto; }
+.brief-section[data-brief="shipped"] :is(button.brief-chip, .brief-item, .brief-more a) { position: relative; z-index: 1; }
+/* Its panel follows it in the page and takes a full row; the other cards fill the row above it (dense). */
+.brief-panel { grid-column: 1 / -1; }
+.brief-panel-close { margin-left: auto; }
+.brief-all { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 16px 24px; }
+.brief-all > div { min-width: 0; }
+.brief-all h5 { margin: 0; font-size: 13px; font-weight: 600; }
 .brief-section h4 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; font-weight: 600; color: var(--text-muted); }
 .brief-section h4 .material-symbols-outlined { flex: none; width: 18px; overflow: hidden; white-space: nowrap; font-size: 18px; }
 .brief-figure { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; margin: 10px 0 0; }
@@ -3769,12 +3783,16 @@ button.brief-chip[aria-expanded="true"] { background: var(--primary-tint); color
 .brief-item:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 6px; }
 .brief-badge { flex: none; max-width: 50%; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); font-size: 12px; font-weight: 500; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .brief-more { padding: 10px 0 0; }
-@media (max-width: 1099px) {
-  .brief-section, .brief-section:first-child:nth-last-child(7) ~ .brief-section:nth-child(n + 4) { grid-column: span 6; }
-  .brief-section:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+/* Two across on an iPad. The open panel is a div, so these counts leave it out. */
+@media (min-width: 700px) and (max-width: 1099px) {
+  .brief-section { grid-column: span 6; }
+  .brief-section:first-of-type:nth-last-of-type(odd) { grid-column: 1 / -1; }
 }
-@media (max-width: 699px) {
-  .brief-section, .brief-section:first-child:nth-last-child(odd), .brief-section:first-child:nth-last-child(7) ~ .brief-section:nth-child(n + 4) { grid-column: 1 / -1; }
+/* A desktop: four in a row, three, or two (a role without Staff Kanban). */
+@media (min-width: 1100px) {
+  .brief-section { grid-column: span 4; }
+  .brief-section:first-of-type:nth-last-of-type(4), .brief-section:first-of-type:nth-last-of-type(4) ~ .brief-section { grid-column: span 3; }
+  .brief-section:first-of-type:nth-last-of-type(2), .brief-section:first-of-type:nth-last-of-type(2) ~ .brief-section { grid-column: span 6; }
 }
 .dash-listing .brief { display: none; }
 .dash-groups {
@@ -3823,9 +3841,7 @@ button.brief-chip[aria-expanded="true"] { background: var(--primary-tint); color
 .dash-go:hover b, a.dash-go:focus-visible b { color: var(--primary-text); }
 a.dash-go:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .dash-flag .dash-go { display: inline-flex; align-items: center; gap: 4px; }
-.dash-col.dash-go:hover, .dash-pipe-step.dash-go:hover, .dash-mini-step.dash-go:hover { text-decoration: none; box-shadow: inset 0 0 0 1px var(--primary); }
-.dash-item { padding: 0; font: inherit; font-weight: inherit; color: inherit; text-align: left; }
-.dash-item:hover, .dash-item:focus-visible { color: var(--primary-text); text-decoration: underline; text-underline-offset: 2px; }
+.dash-pipe-step.dash-go:hover, .dash-mini-step.dash-go:hover { text-decoration: none; box-shadow: inset 0 0 0 1px var(--primary); }
 /* The list view replaces the tiles and Needs attention (#dashboard?list=…). */
 .dash-listing #dash-groups, .dash-listing #needs-attention { display: none !important; }
 .dash-list { max-width: 960px; }
@@ -3841,10 +3857,10 @@ a.dash-go:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px
    pipeline and the mini funnel, a row of small cells under the headline.
    The biggest drop-off in the funnel is amber. */
 .dash-mini { display: block; width: 100%; margin-top: 8px; }
-.dash-cols, .dash-pipe, .dash-mini-funnel { display: flex; gap: 4px; width: 100%; }
-.dash-col, .dash-pipe-step, .dash-mini-step { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 4px 6px; border-radius: 6px; background: var(--surface-2); }
-.dash-col b, .dash-pipe-step b, .dash-mini-step b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
-.dash-col > span, .dash-pipe-label { max-width: 100%; font-size: 10px; letter-spacing: .3px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-pipe, .dash-mini-funnel { display: flex; gap: 4px; width: 100%; }
+.dash-pipe-step, .dash-mini-step { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding: 4px 6px; border-radius: 6px; background: var(--surface-2); }
+.dash-pipe-step b, .dash-mini-step b { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text); }
+.dash-pipe-label { max-width: 100%; font-size: 10px; letter-spacing: .3px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-pipe-conv { min-height: 13px; font-size: 10px; font-weight: 600; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .dash-mini-step.dash-drop-max { background: rgba(250, 173, 20, 0.14); box-shadow: inset 0 0 0 1px var(--warning); }
 .dash-mini-step.dash-drop-max .dash-pipe-conv, .dash-tip-list > li.dash-drop-max .dash-tip-meta { color: var(--warning); font-weight: 600; }
@@ -3894,16 +3910,6 @@ a.dash-go:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px
 .dash-panel-body > .dash-tip-title, .dash-panel-body > .dash-tip-empty, .dash-panel-body > .dash-tip-wide { grid-column: 1 / -1; }
 .dash-panel-body > .dash-tip-list { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 0 24px; }
 .dash-tip-col { min-width: 0; }
-/* A panel section heading with its own link through to the list (Flow & blockers' retested tickets). */
-.dash-panel-body > .dash-tip-head { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 12px; }
-.dash-tip-head > .dash-tip-title { margin: 0; }
-.dash-tip-open {
-  margin-left: auto; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; min-height: 32px;
-  border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; color: var(--primary); cursor: pointer;
-}
-.dash-tip-open:hover { background: var(--primary-tint); }
-.dash-tip-open .material-symbols-outlined { font-size: 16px; }
-.dash-tip-open:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .dash-tip-title { margin: 8px 0 4px; font-size: 12px; font-weight: 700; }
 .dash-panel-body > .dash-tip-title:first-child, .dash-tip-col > .dash-tip-title:first-child { margin-top: 0; }
 .dash-tip-empty { margin: 0 0 4px; color: var(--text-muted); }
@@ -3912,18 +3918,8 @@ a.dash-go:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px
 .dash-tip-names > li { display: inline; }
 .dash-tip-names > li + li::before { content: ", "; }
 .dash-tip-row { display: flex; justify-content: space-between; gap: 12px; }
-.dash-tip-row b, .dash-tip-grid b { font-variant-numeric: tabular-nums; }
+.dash-tip-row b { font-variant-numeric: tabular-nums; }
 .dash-tip-meta { display: block; color: var(--text-muted); }
-.dash-tip-warn { display: block; color: var(--warning); }
-.dash-tip-grid { display: grid; grid-template-columns: 1fr auto 1fr auto; gap: 0 10px; margin-top: 2px; color: var(--text-muted); }
-.dash-tip-grid b { color: var(--text); text-align: right; }
-/* Delivery: the range switch (Yesterday / Last 7 days) and each figure's change on the previous period. */
-.dash-range { margin: 0 0 8px; }
-.dash-range > button { min-height: 44px; } /* 44px touch targets, like every control on the board */
-.dash-delivery-grid { grid-template-columns: 1fr auto minmax(56px, auto); }
-.dash-delivery-grid .dash-change { justify-content: flex-end; }
-.dash-sub .dash-change { margin-left: 2px; }
-.dash-sub .dash-change .material-symbols-outlined { margin-right: 0; vertical-align: 0; }
 /* Inbox filter at the top of the AI drafts / Resolved summaries (a segmented
    control, css/apple.css .seg). It wraps on a narrow screen rather than
    scrolling, so every inbox stays in view. */

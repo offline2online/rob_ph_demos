@@ -143,8 +143,8 @@ export async function startHarness() {
           }
           return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ hasRoutineBinding: routineBound, boundAt: null, bootstrapPrompt: "Fetch backlog-tracker/ROUTINE_INSTRUCTIONS.md and follow it.", routinesUrl: "https://claude.ai/code/routines" }) });
         }
-        // The Dashboard's company brief (functions/company-brief.js composes it): none yet, unless a scenario answers it.
-        if (url.pathname === "/mcp/company-brief") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ found: false, message: "There is no brief yet. One is written every day at 5:00am Sydney time.", days: [] }) });
+        // The Dashboard's company brief (functions/company-brief.js composes it): seed.companyBrief, else none yet; a scenario may also answer it itself.
+        if (url.pathname === "/mcp/company-brief") return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(seed.companyBrief || { found: false, message: "There is no brief yet. One is written every day at 5:00am Sydney time.", days: [] }) });
         if (url.pathname.startsWith("/mcp/site-questions/")) {
           const action = url.pathname.split("/").pop(), a = (seed.questionAnswer || {})[action] || {};
           questionCalls.push({ action, body: JSON.parse(route.request().postData() || "{}") });

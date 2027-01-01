@@ -66,7 +66,7 @@ export const CODE_OWNERS = {
     {"path":"backlog-tracker/public/js/kanban/","project":"New5VKTF2QBqT3T4YEla","shared":[]},
     {"path":"backlog-tracker/scripts/kanban-e2e-heal.js","project":"New5VKTF2QBqT3T4YEla","shared":[]},
     {"path":"backlog-tracker/test/kanban*","project":"New5VKTF2QBqT3T4YEla","shared":[]},
-    {"path":"backlog-tracker/test/ui/staff-kanban.test.mjs","project":"New5VKTF2QBqT3T4YEla","shared":["ezm0maxN6hmtogaW5M2P"]},
+    {"path":"backlog-tracker/test/ui/staff-kanban.test.mjs","project":"New5VKTF2QBqT3T4YEla","shared":["ezm0maxN6hmtogaW5M2P","oTcLAbnhUUO2S7NkbsuV"]},
     {"path":"ph-website/","project":"ezm0maxN6hmtogaW5M2P","shared":[]},
     {"path":"ph-website/README.md","project":"ezm0maxN6hmtogaW5M2P","shared":["oTcLAbnhUUO2S7NkbsuV"]},
     {"path":"ph-website/snippets/ph-agent-endpoint/","project":"ezm0maxN6hmtogaW5M2P","shared":["oTcLAbnhUUO2S7NkbsuV"]},

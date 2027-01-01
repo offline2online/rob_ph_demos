@@ -2159,7 +2159,8 @@ rebuilt with no cap at all. The loop is now stored and shown.
   more counted send-backs in the last 30 days, with round, reasons, time
   from first build to approval and the last send-back date. Read-only, the
   Archived tickets table. The same page has a **Retested** view
-  (0I93kb0fqXL4Qr4qyzwv), the list the Dashboard's Flow & blockers opens:
+  (0I93kb0fqXL4Qr4qyzwv), by its address (no page links to it since the
+  Dashboard's Flow & blockers tile was removed, bu63UpYxBWBmsU6ccXup):
   every ticket not archived with at least one counted send-back, at any
   time, across every project, with how many times it was retested. It is
   routed — `#testing-loops?view=retested`, or `#testing-loops/<projectId>?…`
@@ -13067,7 +13068,7 @@ Ticket yYzYdxqAdI5KTdqZXs3C. Opening the console with no address
 (`https://backlog-tracker-e4ed2.web.app/`) lands on **Dashboard**
 (`#dashboard`), the first item in the sidebar. The Agent Board keeps its own
 address, `#board`, so a reload on the board stays on the board; Agent Board in
-the sidebar and the Dashboard's Agent board tile both go there.
+the sidebar goes there.
 
 First on the page, above the tiles, is the **Company brief** (its own section below). It is
 in Sydney time, unlike the tiles, because it is one brief for everyone; its panel says so. It
@@ -13078,8 +13079,10 @@ attention" above): it is shown here and on no other page. It sits in normal
 flow after the tile sections, so it never covers or holds back the tiles
 (Dashboard v2, GUI9xPe3CJY3LyMws88m; it used to be first on the page).
 
-Eight KPI tiles in three sections (Dashboard v2 content, 19 Nov 2026, ticket
-cMyA3FMlUUrSjGtPkLZC; it was five tiles before). Every figure is in the
+Five KPI tiles in two sections, External and Support (Dashboard v2 content, 19 Nov 2026,
+ticket cMyA3FMlUUrSjGtPkLZC). There is no Internal section: the company brief covers it, and
+its Delivery, Flow & blockers and Staff Kanban tiles were removed (1 Jan 2027, ticket
+bu63UpYxBWBmsU6ccXup). Every figure is in the
 viewer's local time: **yesterday** is the local calendar day before today, and
 **the last 7 days** the 7 local days ending yesterday. Times are never shown or
 compared in UTC. Each tile's breakdown is its **summary panel** (below), and
@@ -13089,9 +13092,6 @@ tiles. A tile never opens its section (see "Dashboard v2"); the panel's
 
 | Section | Tile | Headline (on the tile) | Summary panel | Open section |
 |---|---|---|---|---|
-| Internal | Delivery | Tickets deployed in the selected range — Yesterday (the default) or the last 7 days — (`mergedAt`, else `statusEnteredAt` of a Merged to Main card), against the previous period of the same length, with a 7-day line; the first-time pass rate over those tickets with its change, and their average lead time from Backlog (`createdAt`) to Live | A Yesterday / Last 7 days switch; per project: tickets deployed and first-time pass, each with its change on the previous period, and lead time | `#board` |
-| Internal | Flow & blockers | Tickets stuck now, split blocked / failed testing / waiting to test; beside them, how many tickets went back through retesting ("N retested") | Each stuck ticket with its project, the reason and how long it has waited, longest first; then each retested ticket with its project, round and how many times it was retested, most first, with **Open list** to `#testing-loops?view=retested` | `#board` |
-| Internal | Staff Kanban | Open tasks of the current release split To do (Backlog, Ready for Dev) / In progress / Testing (Ready for Testing, Approved); the release's name and % done; amber flags for overdue, unassigned, unestimated and waiting on you in Testing | Workload per person: remaining effort as hours with days in brackets at 8 h a day ("24h (3d)"), open tasks, overdue, and which tasks have no estimate | `#staff-kanban` |
 | External | Leads | New leads in the last 7 days against the 7 days before, with a 7-day line and yesterday's count; the company pipeline Lead → Hot Lead → Demo → Post-demo → Closed Won with the count at each stage now and the conversion from the stage before; stale and not-contacted flags | The last 7 days' leads by source (Website, Network operator, Partner, Other), industry and market, with names; the pipeline with conversion; the stale and not-contacted leads by name | `#promote/leads` |
 | External | Conversion funnel | Unique (human) visitors over the last 7 days against the 7 days before, with a 7-day line; visitor-to-lead %; a mini funnel Visitors → Industry → Engaged → Leads → Opps with the biggest drop-off in amber; the top-moving industry and market | AI agent requests over the same 7 days with the change on the week before ("Not set up yet" until the website sends them; never in Visitors, 11 Dec 2026, ticket NWV0Ey4VthY6yRVkvwxV); the full funnel with count and drop-off at each step; industries and markets ranked by visitors with the change on the week before; traffic sources | `#promote/conversion-funnel` |
 | Support | Needs a person | The Support Inbox's Needs a person queue count, and the age of the oldest | Each ticket with the customer and its wait, longest first (the first 10) | `#support` |
@@ -13100,61 +13100,6 @@ tiles. A tile never opens its section (see "Dashboard v2"); the panel's
 
 Rules:
 
-- **Delivery**: lead time is `mergedAt` (else `statusEnteredAt`) minus
-  `createdAt`, averaged over the tickets deployed in the last 7 days. A ticket
-  passed first time when it has no counted send-back and one testing round
-  (`countedSendBacks`, `testRound`); a ticket from before testing rounds were
-  kept passed when it has no `lastFailureReason`.
-  **Change on the previous period** (7KcZdqFjytcmD9S85Fnq): the Delivery
-  panel's switch picks the range, Yesterday (against the day before) or the
-  last 7 days (against the 7 days before); it is remembered per viewer in
-  `localStorage` (`bt-dash-delivery-range`), and the tile's headline, pass
-  rate and lead time follow it (the 7-day line does not). Every figure is over
-  the tickets deployed in that period, in total and per project (a project is
-  listed when it deployed in either period, most deployed first). Ticket
-  counts change as a relative %: an arrow and "+50%", "New" when the previous
-  period had none (never ∞%), "0%" when equal. First-time pass changes in
-  percentage points ("+12 pp"), since a relative change of a rate misleads;
-  when either period deployed nothing there is no rate to compare, shown as
-  "—" with no arrow. Up is green, down red, no change neutral; the full
-  sentence ("+50% vs the day before: 3 against 2") is on hover and for screen
-  readers (`deliveryPeriod`, `countChange`, `passChange` in
-  `public/js/dashboard-core.js`).
-- **Flow & blockers**: a ticket is stuck when it is blocked (except a plain
-  `waiting-on-dependency` wait, which releases itself; one marked `stuckOn`
-  counts), when it was sent back with Failed testing and is not rebuilding (a
-  Backlog card whose `lastFailureReason.at` is no more than 5 minutes before
-  its move to Backlog, with no build running and no patch waiting to land; the
-  failure is written with the move and `statusEnteredAt` is stamped by a
-  trigger afterwards, so it is always a little later), or when it has
-  been in Ready for Testing (waiting on a person) for more than 24 hours.
-  Approved and live tickets are never stuck.
-- **Retested tickets** (0I93kb0fqXL4Qr4qyzwv): beside the stuck count, every
-  ticket not archived that went back through retesting, i.e. has at least one
-  counted send-back (`loopOf(item).counted`, "Testing rounds": a person's
-  Failed testing, a red train test, a review kick-back; not a ticket taken off
-  a release, a red main or a flaky test), at any time. Each is shown
-  "Retested N times" with N the counted send-backs (not the round, which is
-  one more), most retested first, then the latest send-back. They are
-  information, not stuck: they leave the tile's colour alone. The panel's
-  **Open list** opens the Testing loops page's **Retested** view
-  (`#testing-loops?view=retested`, every project), which lists the same
-  tickets from the same selector (`retestedRows` in
-  `public/js/test-rounds-view.js`), so the tile's count is always the list's
-  length.
-- **Staff Kanban** reads every open task (`kanbanCards` where `open == true`,
-  the query Staff Kanban itself uses; `kanbanTasks` while the cards lag) and
-  the current release's tasks for its progress. The current release is Staff
-  Kanban's own `currentReleaseId` rule (Kanban settings' release, else the
-  earliest not yet live by version, then order). The console's releases say
-  `status: "live"` where kanban-core reads `released`, so the Dashboard maps
-  one to the other as Staff Kanban does (until 19 Nov 2026 it did not, picked
-  the already-live release and showed nothing). Tasks of archived projects
-  and epics are left out. With no release, or none of its tasks open, the tile
-  counts **All open work**, so it is never blank. % done is completed tasks of
-  every task in the release, withdrawn tasks and epics left out. Overdue is a
-  due date before today; waiting on you is a Ready for Testing task assigned
-  to the viewer. Remaining effort is a task's estimate minus time logged.
 - **Leads**: test and archived leads are never counted. The pipeline is the
   company pipeline (network operators have their own); a lead has reached a
   stage when it is at that stage or beyond, and the conversion under a stage
@@ -13200,20 +13145,19 @@ Rules:
   Help Centre doesn't answer it (spam left out).
 - **Who sees which tile**: the Dashboard is open to every member and is not a
   permission section of its own. Each tile follows its section's permission
-  (`agent-board`, `staff-kanban`, `promote-leads`, `conversion-funnel`,
-  `support-inbox`); a tile the viewer can't open isn't shown, nor is a section
-  left with no tiles.
-- **Reads**: Delivery and Flow & blockers use the tickets the console already
-  holds and redraw with the board. Conversion funnel reads `funnelDaily` for the
+  (`promote-leads`, `conversion-funnel`, `support-inbox`); a tile the viewer can't open isn't shown, nor is a section
+  left with no tiles. A viewer with no tile who has cards in the brief sees just those.
+- **Reads**: Conversion funnel reads `funnelDaily` for the
   last 14 local days (one query a day). The other sources read their collections once when
   the page opens, again on Refresh, or when reopened after five minutes. The
   page keeps no listeners.
-- **What a section adds to its tile's summary**: `mountDashboard` takes
-  `panelExtras: { <tile key>: { html(), refresh() } }`. The Dashboard draws `html()` at the top
-  of that tile's summary and calls `refresh()` whenever it reads the tiles' sources, only for a
-  tile the viewer may see. `html()` runs on every redraw, so it only draws what `refresh()` has
-  read, and the section calls the Dashboard's `render()` when new data is in. If either fails,
-  the content is left out and the Dashboard is otherwise unchanged.
+- **What a section adds to a brief card's panel**: `mountDashboard` takes
+  `panelExtras: { <card key>: { section, html(), refresh() } }`. The Dashboard draws `html()` at
+  the top of the panel that card opens (BRIEF-12; only `shipped` opens one) and calls `refresh()`
+  whenever it reads the tiles' sources, both only for a viewer who may view `section`. `html()`
+  runs on every redraw, so it only draws what `refresh()` has read, and the section calls the
+  Dashboard's `render()` when new data is in. If either fails, the content is left out and the
+  Dashboard is otherwise unchanged.
 - **Redraws keep your place** (7Pq6sqazzDyqvzWmh3Sg): a redraw updates the
   tiles already on the page rather than replacing them, so a tile reached with
   Tab keeps its keyboard focus and its pinned summary panel when tickets change (the
@@ -13263,61 +13207,65 @@ Ticket vBrNRAbbORadifxK5f79. `functions/company-brief.js`; tests `test/company-b
   recorded failure an hour after 5:00am, the notice says it is late.
 - **BRIEF-10 Documentation.** The first brief that succeeds writes the page "The daily company
   brief" in Support › Documentation (Engineering Process) once; after that the team edits it.
-- **BRIEF-11 Cards on the Dashboard** (hxzF5iF1HJxe9cMNC7Yq, 1 Jan 2027). One card per section,
-  in BRIEF-5's order: a large figure and a short label, then small counts, then names. No
+- **BRIEF-11 Cards on the Dashboard** (hxzF5iF1HJxe9cMNC7Yq, bu63UpYxBWBmsU6ccXup, 1 Jan 2027).
+  Four cards, in this order: Shipped, Working on now, Staff backlog over 7 days, Release. What
+  waits on the account owner, leads and concepts have no card: it is the company's summary, and
+  the External Leads tile has the leads. Agents still read all seven sections. A card is a large figure and a short label, then small counts, then names. No
   sentences; what the brief is stays in its info tooltip.
   - Projects (Shipped) and people (Working on now) are chips with their count. Pressing one
     shows its breakdown and names below, one at a time; the first is open to start with. A
     member with nothing in progress is a quiet chip with no count.
-  - A list names at most 5, then `+n more`. Old backlog and stalled leads carry a day badge.
+  - A list names at most 5, then `+n more`. Old backlog carries a day badge.
     Badges are neutral: `--primary` is the only accent.
   - Release has a progress bar of done out of total; with no release, or none of its tasks,
     there is no bar.
-  - A section with nothing in it keeps its card, with one quiet line ("Nothing waiting").
-  - Every named row is a link: a ticket opens over the Dashboard, a staff task, lead or concept
-    at its own address. A release or Routine that waits opens the Agent Board, as it has no
-    page of its own. A lead's address is `#promote/leads?lead=<id>`: the Leads page with that
-    lead's summary open, or the board alone when the lead is archived or gone.
-  - Seven cards sit 3 then 4 across from 1100px, 2 across from 700px (the first takes the row
-    when they are odd), and 1 below that.
+  - A section with nothing in it keeps its card, with one quiet line ("Nothing completed").
+  - Every named row is a link: a ticket opens over the Dashboard, a staff task at its own address.
+  - A lead's address is `#promote/leads?lead=<id>`: the Leads page with that lead's summary open,
+    or the board alone when the lead is archived or gone.
+  - The cards sit in one row from 1100px, 2 across from 700px (the first takes the row when they
+    are odd), and 1 below that. A role without Staff Kanban has the first two only.
   - An answer without `cards` (a server from before them) is drawn as plainer cards from
-    `sections`.
+    `sections`. The page draws only the four, whatever the server sends.
+- **BRIEF-12 Shipped opens a panel** (bu63UpYxBWBmsU6ccXup). Pressing the Shipped card anywhere but
+  on a chip or a ticket, or its title from a keyboard, opens a full-width panel under the card's
+  row (on a phone, directly under the card). Pressing it again, × or Escape closes it.
+  - First, for a viewer with Staff Kanban, this month's team performance per project and per
+    person, with its link to the page (kanban-staff-board REQUIREMENTS.md → KB-DASH-2). It is this
+    month's whichever day's brief is chosen.
+  - Then, for everyone, Shipped by project: every project's breakdown and names at once. With
+    nothing completed, the quiet line.
+  - It stays open through a redraw and Refresh, and starts closed on each load.
 
 ### Dashboard v2: responsive grid, pinned summary panels (19 Nov 2026)
 
 Ticket GUI9xPe3CJY3LyMws88m. Layout, interaction and look; what each tile
-shows is in the table above (cMyA3FMlUUrSjGtPkLZC, eight tiles).
+shows is in the table above.
 
-- **Responsive grid.** Internal, External and Support each have a slim
-  section heading, and the tiles of all three flow through one grid in order
-  (Delivery, Flow & blockers, Staff Kanban, Leads, Conversion funnel, Needs a
-  person, AI drafts to approve, Resolved & automation), so a row is
+- **Responsive grid.** External and Support each have a slim
+  section heading, and the tiles of both flow through one grid in order
+  (Leads, Conversion funnel, Needs a person, AI drafts to approve, Resolved & automation), so a row is
   always full while tiles remain and a section may wrap across rows. Each
   section's heading sits in the label slot above its first tile (every tile
   has the slot, so a row's tiles line up; on a phone only the headings show).
   Tiles are four across from 1440 px, three from 1024 px (a laptop at about
   1180 px, an iPad in landscape), two from 641 px (an iPad in portrait) and
-  one on a phone. So on a wide desktop the first row is Internal and Leads,
-  the second Conversion funnel and Support; on a laptop the rows are Internal,
-  then External and Needs a person, then the other two Support tiles.
+  one on a phone.
 - **Compact tiles.** An icon, the title and a status dot; the metric label;
   a large headline figure with a trend arrow and the change (the full
   sentence for screen readers and on hover); a row of small cells where the
-  tile has them (Staff Kanban's columns, the Leads pipeline, the mini funnel);
+  tile has them (the Leads pipeline, the mini funnel);
   a 7-day sparkline, the last 7 local days ending yesterday, where the figure
-  has a daily history (Delivery, Leads, Conversion funnel); then the tile's
-  secondary figures and amber flags. Flow & blockers, Staff Kanban and the
-  support queues keep no history, so they have no trend or line. An info icon on each tile holds its explanation as a
+  has a daily history (Leads, Conversion funnel); then the tile's
+  secondary figures and amber flags. The support
+  queues keep no history, so they have no trend or line. An info icon on each tile holds its explanation as a
   tooltip (hover or focus on a PC, a tap on an iPad).
-- **Status colour** (`tileStatus` in `dashboard-core.js`, eight tiles since
-  cMyA3FMlUUrSjGtPkLZC): green when nothing needs attention; Flow & blockers
-  amber when a ticket is stuck, red at three or more; Staff Kanban amber on
-  any flag (overdue, unassigned, unestimated, waiting on you in Testing);
+- **Status colour** (`tileStatus` in `dashboard-core.js`): green when nothing needs attention;
   Leads amber when a lead is stale or not contacted; Conversion funnel amber
   when yesterday has no website data yet, red when a source failed on the
   last ingest; Needs a person amber when one waits, red when the oldest has
-  waited a day or more; AI drafts to approve amber when one waits; Delivery
-  and Resolved & automation always green; red on any tile that couldn't load.
+  waited a day or more; AI drafts to approve amber when one waits;
+  Resolved & automation always green; red on any tile that couldn't load.
 - **No click-through; click or tap pins the summary panel.** Clicking (PC) or
   tapping (iPad) a tile opens its summary panel inline, full width, directly
   under that tile's row (after the last tile on that row, whichever section
@@ -13342,11 +13290,6 @@ section, and never toggles or closes the panel (the click is taken before the
 tile's own). In a tile a count is a span (a tile is a button), underlined on
 hover; in the panel it is a link, so a keyboard reaches it.
 
-- **Staff Kanban** opens filtered: `#staff-kanban?show=…` (kanban-staff-board
-  REQUIREMENTS.md → KB-FLT-1a). Open tasks, each column, overdue, unassigned,
-  unestimated and waiting on you, each scoped to the tile's release; in the
-  panel, a person's open and overdue tasks, and a task without an estimate
-  opens that task.
 - **Needs a person** opens its Support Inbox queue (`#support`), which counts
   the same tickets. **AI drafts to approve** and **Resolved & automation** count
   the inbox their panel's filter shows (every inbox by default), so their
@@ -13355,18 +13298,15 @@ hover; in the panel it is a link, so a keyboard reaches it.
   `#dashboard?list=<key>&…` (`drillRows` in `dashboard-core.js`, picked by the
   same rules the tile counts with, so the list holds the count's number). It
   replaces the tiles and Needs attention, with a back link to the Dashboard, a
-  title and a count line; a ticket row opens the ticket over the Dashboard, a
-  Support row its ticket page; a lead row is its name, stage and source. The
-  lists: Delivery (deployed yesterday and in the last 7 days, all or one
-  project), Flow & blockers (stuck, or one kind: blocked, failed testing,
-  waiting to test; each stuck row in the panel opens its ticket), Leads (new
-  in 7 days, yesterday, a pipeline stage, stale, not contacted, a source,
+  title and a count line; a Support row opens its ticket page; a lead row is its name, stage and source. The
+  lists: Leads (new in 7 days, yesterday, a pipeline stage, stale, not contacted, a source,
   industry or market group), Conversion funnel (its Lead step, and its
   Opportunity step when that counts website leads), AI drafts (high
   confidence), Resolved & automation (resolved yesterday, by the AI alone, FAQ
   gaps), each for the inbox the tile's filter shows.
 - **Not drill-downs:** figures that are not a list of items: website visitors
-  and the funnel's GA4 steps, percentages, hours, lead time, the trend.
+  and the funnel's GA4 steps, percentages, the trend. An address of a list that is
+  gone (`delivery-…`, `flow-stuck`) opens the Dashboard itself.
 
 Code: `public/js/dashboard-core.js` (rules, no DOM) and
 `public/js/dashboard-page.js` (reads and rendering); routing in `app.js`
@@ -13376,7 +13316,7 @@ the console on `#board` by default; a case that wants the landing page passes
 `hash: ""`.
 
 Known gaps: weekly figures (Leads, Conversion funnel) compare with the 7 days
-before, daily ones with the day before; Staff Kanban and the support queues
+before, daily ones with the day before; the support queues
 keep no history, so they show no trend or line. Unique visitors over 7 days
 are the sum of each day's unique visitors (GA4 users are not additive across
 days, so one person on two days counts twice). Google Ads figures have no

@@ -133,7 +133,7 @@ test("step 2: MCP and the Dashboard give the same brief, in one call", async () 
   const { cards, ...words } = page.body;
   assert.deepStrictEqual(same, words, "the same text and sections");
   assert.ok(!("cards" in agent), "the cards are for drawing: an agent's answer has none");
-  assert.deepStrictEqual(cards.map((c) => [c.key, c.title]), same.sections.map((s) => [s.key, s.title]), "one card per section, in order");
+  assert.deepStrictEqual(cards.map((c) => [c.key, c.title]), same.sections.filter((s) => ["shipped", "working", "backlog", "release"].includes(s.key)).map((s) => [s.key, s.title]), "the four cards, in the sections' order");
   assert.deepStrictEqual(section(page.body, "shipped").counts, { changed: 2, shipped: 2 });
 });
 test("step 2: a viewer gets only what they may open, with counts to match, on both", async () => {
@@ -267,18 +267,18 @@ test("the rest of the brief: waiting on the owner, backlog age at the boundary, 
   assert.strictEqual(section(b, "leads").headline, "0 new, 1 moved, 0 stalled");
   assert.strictEqual(lineOf(b, "concepts", "Active").items[0].note, "1 comment");
 });
-test("the Dashboard's cards: the sections' own counts, more names, a lead's own address, and quiet empty ones", async () => {
+test("the Dashboard's cards: four of the sections, their own counts, more names, and quiet empty ones", async () => {
   const k = board();
   await k.job.runIfDue();
   const card = (b, key) => b.cards.find((c) => c.key === key);
   const none = await k.job.read(k.admin, { cards: true });
-  assert.deepStrictEqual(none.cards.map((c) => [c.key, c.empty]), [["shipped", "Nothing completed"], ["working", "Nothing in progress"], ["waiting", "Nothing waiting"], ["backlog", "Nothing over 7 days"], ["release", "No staff tasks in it"], ["leads", "No movement"], ["concepts", "No new activity"]]);
+  assert.deepStrictEqual(none.cards.map((c) => [c.key, c.empty]), [["shipped", "Nothing completed"], ["working", "Nothing in progress"], ["backlog", "Nothing over 7 days"], ["release", "No staff tasks in it"]]);
+  assert.deepStrictEqual(none.sections.map((s) => s.key), ["shipped", "working", "waiting", "backlog", "release", "leads", "concepts"], "agents still read every section");
   assert.ok(!card(none, "release").progress, "no bar over nothing");
   col("companyBriefs").clear();
   for (let n = 0; n < 8; n += 1) k.shipped(`a${n}`, "alpha", { boardOwnerEmail: n ? OWNER : VIC });
   k.item("b1", "beta", "ready-for-testing", { statusEnteredAt: at(FIVE - HOUR) });
   for (let n = 0; n < 9; n += 1) k.task(`PH-${n}`, { assignee: n % 2 ? ANA : BEN, createdAt: at(FIVE - (10 + n) * DAY), status: n < 3 ? "done" : "backlog", closedAt: n < 3 ? at(FIVE - 5 * DAY) : null, release: "r5" });
-  col("leads").set("l/1", { company: { name: "Contoso" }, stage: "lead", createdAt: at(FIVE - 40 * DAY), updatedAt: at(FIVE - 40 * DAY) });
   await k.job.runIfDue();
   const b = await k.job.read(k.admin, { cards: true });
   const shipped = card(b, "shipped"), [alpha, beta] = shipped.groups[0].chips;
@@ -291,14 +291,11 @@ test("the Dashboard's cards: the sections' own counts, more names, a lead's own 
   assert.strictEqual(old.value, 6);
   assert.deepStrictEqual(old.groups[0].chips, [{ name: "Ana Lopes", n: 3 }, { name: "Ben Okafor", n: 3 }]);
   assert.deepStrictEqual(old.groups[1].items.map((i) => i.badge), ["18 days", "17 days", "16 days", "15 days", "14 days"]);
-  const lead = card(b, "leads").groups[0];
-  assert.deepStrictEqual([lead.label, lead.items[0].url, lead.items[0].badge], ["No activity for 14 days", "#promote/leads?lead=l%2F1", "40 days"]);
-  assert.strictEqual(lineOf(b, "leads", "No activity for 14 days").items[0].url, "#promote/leads", "an agent's link is as it was");
   // Cut to the reader like the words: only what they may open, and no card for a section they may not.
   const theirs = await k.job.read(k.viewer, { cards: true });
   assert.strictEqual(card(theirs, "shipped").value, 1);
   assert.ok(!JSON.stringify(theirs.cards).includes("Beta"));
-  assert.deepStrictEqual((await k.job.read(k.limited, { cards: true })).cards.map((c) => c.key), ["shipped", "working", "waiting", "backlog", "release"]);
+  assert.deepStrictEqual((await k.job.read(k.limited, { cards: true })).cards.map((c) => c.key), ["shipped", "working", "backlog", "release"]);
 });
 test("its documentation page is written once, with the first brief, and then left alone", async () => {
   const k = board(), doc = require("../functions/company-brief-doc");

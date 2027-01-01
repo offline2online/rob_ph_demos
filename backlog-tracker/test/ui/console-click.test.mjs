@@ -7593,9 +7593,11 @@ const scenarios = [
   },
   {
     // vBrNRAbbORadifxK5f79, drawn as cards since hxzF5iF1HJxe9cMNC7Yq: the daily company brief above
-    // the tiles. The server composes it (test/company-brief.test.js); here: a card per section with
-    // its figure, chips that open, the release bar, a quiet empty card, links, an earlier day, a
+    // the tiles. The server composes it (test/company-brief.test.js); here: the four cards with their
+    // figures, chips that open, the release bar, a quiet empty card, links, an earlier day, a
     // failure that keeps the last one with a notice, a failed read, and an older server's answer.
+    // bu63UpYxBWBmsU6ccXup: what waits on the owner, leads and concepts have no card, even when an
+    // older server still sends them.
     name: "Dashboard: the company brief, an earlier day, a failed morning, and a read that fails",
     hash: "",
     seed: () => { const s = only("b1"); s.docs.leads = { ld1: { company: { name: "Contoso" }, stage: "lead", createdAt: t(T0), updatedAt: t(T0) } }; return s; },
@@ -7620,6 +7622,7 @@ const scenarios = [
       ];
       const brief = (day, shipped) => ({ found: true, day, dayLabel: "Wed 30 Dec 2026", latest: true, generatedAtSydney: "Wed 30 Dec 2026, 5:03 am AEDT", days: ["2026-12-30", "2026-12-29"], text: "", cards: mode === "old" ? undefined : cards(shipped), sections: [
         { key: "shipped", title: "Shipped", headline: `${shipped} tickets shipped, 12 changed`, lines: [{ label: "Alpha", text: "3 shipped", items: [{ id: "b1", title: "Fix the thing", url: "#item-b1" }], more: 2 }] },
+        { key: "working", title: "Working on now", headline: "Nobody on anything", lines: [] },
         { key: "waiting", title: "Waiting on Olive", headline: "Nothing waiting, 0 blocked", lines: [] },
       ] });
       await page.route("**/mcp/company-brief**", async (route) => {
@@ -7644,9 +7647,8 @@ const scenarios = [
       await c.visible(card("shipped"), "the brief is drawn");
       assert.match(await c.text(".brief-time"), /Wed 30 Dec 2026, 5:03 am AEDT, Sydney time/);
       assert.ok(await page.evaluate(() => !!(document.getElementById("company-brief").compareDocumentPosition(document.getElementById("dash-groups")) & Node.DOCUMENT_POSITION_FOLLOWING)), "above the tiles");
-      assert.deepStrictEqual(await page.locator(".brief-section h4 > span:last-child").allTextContents(), ["Shipped", "Working on now", "Waiting on Olive", "Staff backlog over 7 days", "Release: Big One 5.0", "Leads", "Concepts"], "every section has its card");
-      assert.deepStrictEqual(await page.locator(".brief-value").allTextContents(), ["3", "3", "41", "280", "0", "1"], "a figure on each card but the empty one");
-      assert.strictEqual((await c.text(`${card("waiting")} .brief-empty`)).replace(/^check_circle\s*/, "").trim(), "Nothing waiting");
+      assert.deepStrictEqual(await page.locator(".brief-section h4 .brief-name").allTextContents(), ["Shipped", "Working on now", "Staff backlog over 7 days", "Release: Big One 5.0"], "the four cards, in order");
+      assert.deepStrictEqual(await page.locator(".brief-value").allTextContents(), ["3", "3", "41", "280"], "a figure on each card");
       // The release bar is as long as what is done.
       const bar = await page.evaluate(() => { const b = document.querySelector(".brief-progress"), i = b.firstElementChild; return { now: b.getAttribute("aria-valuenow"), max: b.getAttribute("aria-valuemax"), part: i.getBoundingClientRect().width / b.getBoundingClientRect().width }; });
       assert.deepStrictEqual([bar.now, bar.max], ["280", "295"]);
@@ -7654,9 +7656,9 @@ const scenarios = [
       assert.match(await c.text(card("shipped")), /Alpha <b>\s*3[\s\S]*Fix the thing[\s\S]*\+2 more/, "names are escaped and what is left out is counted");
       assert.match(await c.text(card("working")), /Nothing in progress\s*Ana Lopes/);
       assert.match(await c.text(card("backlog")), /Ana Lopes\s*30[\s\S]*64 days/);
-      // Seven cards: 3 and 4 across on a desktop, 2 on an iPad after the first, 1 on a phone.
+      // Four cards: in one row on a desktop, 2 across on an iPad, 1 on a phone.
       const rows = await page.evaluate(() => { const by = {}; for (const e of document.querySelectorAll(".brief-section")) { const y = Math.round(e.getBoundingClientRect().top); by[y] = (by[y] || 0) + 1; } return Object.values(by); });
-      assert.deepStrictEqual(rows, c.width < 700 ? [1, 1, 1, 1, 1, 1, 1] : c.width < 1100 ? [1, 2, 2, 2] : [3, 4]);
+      assert.deepStrictEqual(rows, c.width < 700 ? [1, 1, 1, 1] : c.width < 1100 ? [2, 2] : [4]);
       await fits("as it opens");
       // A chip shows what is behind it, one at a time, keeps the focus, and closes again.
       const chip = (name) => `${card("shipped")} [data-brief-chip="${name}"]`;
@@ -7694,30 +7696,26 @@ const scenarios = [
       await c.click("#dash-refresh", "a server from before the cards");
       await page.waitForFunction(() => document.querySelectorAll(".brief-section").length === 2);
       assert.match(await c.text(card("shipped")), /^[\s\S]*3\s*tickets shipped, 12 changed[\s\S]*Fix the thing/);
-      assert.match(await c.text(card("waiting")), /Nothing waiting, 0 blocked/);
+      assert.match(await c.text(`${card("working")} .brief-empty`), /Nobody on anything/, "a section with no figure is a quiet card");
       await fits("from the sections");
       mode = "ok";
       await c.click("#dash-refresh", "the cards again");
-      await c.visible(card("leads"));
+      await c.visible(card("release"));
       await c.click('[data-open-item="b1"]', "a named ticket opens");
+      await c.hidden("#brief-panel", "and not the card's panel");
       await c.visible("#ei-backdrop", "its modal opens over the Dashboard");
       assert.strictEqual(await page.locator("#ei-title").inputValue().catch(() => "Purple widget"), "Purple widget");
       await page.keyboard.press("Escape");
       await c.hidden("#ei-backdrop");
-      // A lead opens its own summary on the Leads page, the first time (before the leads are read)
-      // and again; Back does not open it again.
-      for (const time of ["first", "second"]) {
-        await c.click(`${card("leads")} a.brief-item`, `a lead opens, the ${time} time`);
-        await c.visible("#lead-sum-close", "its summary");
-        assert.match(await c.text("#lead-summary-panel"), /Contoso/);
-        assert.strictEqual(await page.evaluate(() => location.hash), "#promote/leads");
-        await c.click("#lead-sum-close", "close the summary");
-        await page.goBack();
-        await c.hidden("#lead-sum-close");
-        assert.ok(!(await page.evaluate(() => location.hash)).includes("lead="), "Back does not reopen the lead");
-        await page.evaluate(() => { location.hash = "#dashboard"; });
-        await c.visible(card("leads"), "the Dashboard again");
-      }
+      // A lead's own address opens its summary on the Leads page; Back does not open it again.
+      await page.evaluate(() => { location.hash = "#promote/leads?lead=ld1"; });
+      await c.visible("#lead-sum-close", "its summary");
+      assert.match(await c.text("#lead-summary-panel"), /Contoso/);
+      assert.strictEqual(await page.evaluate(() => location.hash), "#promote/leads");
+      await c.click("#lead-sum-close", "close the summary");
+      await page.goBack();
+      await c.hidden("#lead-sum-close");
+      assert.ok(!(await page.evaluate(() => location.hash)).includes("lead="), "Back does not reopen the lead");
       await page.evaluate(() => { location.hash = "#promote/leads?lead=gone"; });
       await c.visible("#leads-board", "a lead that is gone leaves the board");
       await c.hidden("#lead-sum-close");
@@ -7728,12 +7726,11 @@ const scenarios = [
     // (GUI9xPe3CJY3LyMws88m): a responsive grid (4 / 3 / 2 / 1 across), a tile
     // pins its summary panel under its row and never navigates, Needs attention
     // below the tiles, and the panel's "Open section" goes to the section.
-    // cMyA3FMlUUrSjGtPkLZC: eight tiles in three sections (Internal: Delivery,
-    // Flow & blockers, Staff Kanban; External: Leads, Conversion funnel;
-    // Support: Needs a person, AI drafts to approve, Resolved & automation).
-    // Staff Kanban once showed nothing: it took the release already live
-    // (status "live") with no open task. "#board" keeps the Agent Board.
-    name: "Dashboard: the landing page, eight tiles in three sections, a responsive grid, click to pin a summary panel",
+    // Five tiles in two sections (External: Leads, Conversion funnel; Support:
+    // Needs a person, AI drafts to approve, Resolved & automation). The company
+    // brief took over the Internal section (bu63UpYxBWBmsU6ccXup). "#board"
+    // keeps the Agent Board.
+    name: "Dashboard: the landing page, five tiles in two sections, a responsive grid, click to pin a summary panel",
     hash: "",
     seed: () => {
       const yday = (h, m = 0) => { const d = new Date(); d.setDate(d.getDate() - 1); d.setHours(h, m, 0, 0); return d.getTime(); };
@@ -7793,26 +7790,18 @@ const scenarios = [
       return s;
     },
     async run(c) {
-      const order = ["delivery", "flow", "kanban", "leads", "funnel", "person", "drafts", "resolved"];
+      const order = ["leads", "funnel", "person", "drafts", "resolved"];
       c.at("a load with no hash lands on the Dashboard");
       await c.visible("#dashboard-page");
       await c.visible(".dash-group-title", "the tile sections are drawn");
       assert.ok(await c.page.locator("#dashboard-page #needs-attention").isVisible(), "Needs attention is on the Dashboard");
       assert.strictEqual(new URL(c.page.url()).hash, "#dashboard", "the Dashboard has its own URL");
       assert.ok(await c.page.locator("#projects-root").isHidden(), "the board is not drawn under it");
-      assert.deepStrictEqual(await c.page.$$eval(".dash-group-title", (els) => els.map((e) => e.textContent)), ["Internal", "External", "Support"]);
-      assert.deepStrictEqual(await c.page.$$eval(".dash-tile-wrap", (els) => els.map((e) => e.dataset.tile)), order, "eight tiles, in order");
+      assert.deepStrictEqual(await c.page.$$eval(".dash-group-title", (els) => els.map((e) => e.textContent)), ["External", "Support"], "no Internal section");
+      assert.deepStrictEqual(await c.page.$$eval(".dash-tile-wrap", (els) => els.map((e) => e.dataset.tile)), order, "five tiles, in order");
       const value = (k) => c.page.locator(`.dash-tile-wrap[data-tile="${k}"] .dash-value`).first().innerText();
       const tileText = (k) => c.text(`.dash-tile-wrap[data-tile="${k}"] .dash-tile`);
       await until(async () => { for (const k of order) if ((await value(k)) === "…") return false; return true; }, "every tile to load", 8000);
-      assert.strictEqual(await value("delivery"), "1", "one ticket deployed yesterday");
-      const dText = await tileText("delivery");
-      assert.ok(dText.includes("Lead time") && dText.includes("First-time pass") && dText.includes("100%"), `lead time and first-time pass: ${dText}`);
-      assert.strictEqual(await value("flow"), "2", "stuck: one blocked, one in Ready for Testing for over a day");
-      assert.strictEqual(await value("kanban"), "4", "the open tasks of Release 1.6, not the live September release (which has none): never blank");
-      const kText = await tileText("kanban");
-      assert.ok(/2\s*To do/.test(kText) && /1\s*In progress/.test(kText) && /1\s*Testing/.test(kText), `split by column: ${kText}`);
-      assert.ok(kText.includes("Release 1.6") && kText.includes("20%") && kText.includes("1 unestimated") && kText.includes("1 waiting on you"), `the release, its progress and the flags: ${kText}`);
       assert.strictEqual(await value("leads"), "2", "two leads in the last 7 days; the test lead is not counted");
       const lText = await tileText("leads");
       assert.ok(/Yesterday\s*2/.test(lText) && lText.includes("Closed Won") && lText.includes("not contacted") && lText.includes("1 stale"), `yesterday, the pipeline and the needs-action flags: ${lText}`);
@@ -7827,18 +7816,14 @@ const scenarios = [
       assert.strictEqual(await value("resolved"), "3", "three resolved yesterday in every inbox: two support@ and one aidan@");
       assert.ok((await tileText("resolved")).includes("67%"), "two of three by the AI alone");
       assert.strictEqual(await c.page.locator(".dash-tile p, .dash-tile div, .dash-tile-wrap > p").count(), 0, "no explanatory copy under the tiles, and nothing but phrasing content in a tile button");
-      assert.strictEqual(await c.page.locator(".dash-tile-wrap .dash-info[aria-describedby]").count(), 8, "every tile has an info tooltip");
+      assert.strictEqual(await c.page.locator(".dash-tile-wrap .dash-info[aria-describedby]").count(), 5, "every tile has an info tooltip");
 
       c.at("compact tiles: a sparkline, a trend arrow and a status colour");
-      assert.deepStrictEqual(await c.page.$$eval(".dash-tile-wrap", (els) => els.filter((e) => e.querySelector(".dash-spark polyline")).map((e) => e.dataset.tile)), ["delivery", "leads", "funnel"], "a 7-day sparkline where the figure has a daily history");
+      assert.deepStrictEqual(await c.page.$$eval(".dash-tile-wrap", (els) => els.filter((e) => e.querySelector(".dash-spark polyline")).map((e) => e.dataset.tile)), ["leads", "funnel"], "a 7-day sparkline where the figure has a daily history");
       assert.strictEqual(await c.page.locator('.dash-tile-wrap[data-tile="leads"] .dash-trend-up').count(), 1, "leads went up against the 7 days before");
       assert.strictEqual(await c.page.locator('.dash-tile-wrap[data-tile="funnel"] .dash-trend-up').count(), 1, "visitors went up against the 7 days before");
       assert.strictEqual(await c.page.locator('.dash-tile-wrap[data-tile="resolved"] .dash-trend').count(), 1, "resolved yesterday against the day before");
-      assert.strictEqual(await c.page.locator('.dash-tile-wrap[data-tile="kanban"] .dash-trend').count(), 0, "Staff Kanban keeps no history: no trend");
       const level = (k) => c.page.$eval(`.dash-tile-wrap[data-tile="${k}"] .dash-status`, (e) => e.dataset.level);
-      assert.strictEqual(await level("delivery"), "ok");
-      assert.strictEqual(await level("flow"), "warn", "amber: two tickets stuck");
-      assert.strictEqual(await level("kanban"), "warn", "amber: a task has no estimate");
       assert.strictEqual(await level("leads"), "warn", "amber: leads need action");
       assert.strictEqual(await level("funnel"), "ok");
       assert.ok(["warn", "alert"].includes(await level("person")), "support: someone waits for a person");
@@ -7856,7 +7841,7 @@ const scenarios = [
       });
       const wantAt = (n) => { const r = []; for (let i = 0; i < order.length; i += n) r.push(order.slice(i, i + n)); return r; };
       assert.deepStrictEqual(await rowsNow(), wantAt(expected), `rows at ${c.width}px: no empty column while tiles remain`);
-      assert.deepStrictEqual(await c.page.evaluate(() => [...document.querySelectorAll(".dash-group-title")].map((h) => h.closest(".dash-tile-wrap")?.dataset.tile)), ["delivery", "leads", "person"], "each section's heading sits above its first tile");
+      assert.deepStrictEqual(await c.page.evaluate(() => [...document.querySelectorAll(".dash-group-title")].map((h) => h.closest(".dash-tile-wrap")?.dataset.tile)), ["leads", "person"], "each section's heading sits above its first tile");
       const wide = await c.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       assert.ok(wide <= 0, `no horizontal page overflow (${wide}px)`);
       const clipped = await c.page.evaluate(() => [...document.querySelectorAll(".dash-tile")].filter((b) => b.scrollWidth > b.clientWidth + 1).map((b) => b.closest(".dash-tile-wrap").dataset.tile));
@@ -7876,46 +7861,18 @@ const scenarios = [
       }, k);
       const pinTile = async (k) => { await c.click(`.dash-tile-wrap[data-tile="${k}"] .dash-tile .dash-tile-head`, `pin the ${k} tile`); await c.visible(panel); };
       await c.page.mouse.move(2, 2);
-      await pinTile("kanban");
-      assert.strictEqual(new URL(c.page.url()).hash, "#dashboard", "a tile never navigates");
-      assert.strictEqual(await underRow("kanban"), "ok", "the panel is full width, directly under the tile's row");
-      assert.strictEqual(await c.page.$eval('.dash-tile-wrap[data-tile="kanban"] .dash-tile', (b) => b.getAttribute("aria-expanded")), "true");
-      const kTip = await c.text(panel);
-      assert.ok(kTip.includes("Staff Kanban") && kTip.includes("Ana Lopes") && kTip.includes("20h (2.5d)") && kTip.includes("Release 1.6"), `workload by person in hours (days): ${kTip}`);
-      assert.ok(kTip.includes("No estimate: PH-3"), `missing estimates named: ${kTip}`);
-      await c.page.mouse.move(2, 2);
-      await c.page.waitForTimeout(150);
-      assert.ok(await c.page.locator(panel).isVisible(), "the panel stays pinned when the pointer leaves");
-      await pinTile("delivery");
-      const dTip = await c.text(panel);
-      assert.ok(dTip.includes("Demo Project") && /Tickets\s*1\s*arrow_upward\s*New/.test(dTip) && dTip.includes("Lead time") && /First-time pass\s*100%/.test(dTip), `another tile switches the panel: ${dTip}`);
-      // 7KcZdqFjytcmD9S85Fnq: a Yesterday / Last 7 days switch; every figure
-      // carries its change on the previous period of the same length.
-      const pressed = () => c.page.$$eval("#dash-panel [data-delivery-range]", (els) => els.filter((e) => e.getAttribute("aria-pressed") === "true").map((e) => e.dataset.deliveryRange));
-      assert.deepStrictEqual(await pressed(), ["yesterday"], "Yesterday is the default range");
-      assert.ok(dTip.includes("deployed yesterday, against the day before"), `the period and what it is compared with: ${dTip}`);
-      assert.strictEqual(await c.page.locator('#dash-panel li[data-project] .dash-change[data-dir="up"]').count(), 1, "the ticket count is up (New) on the day before");
-      assert.strictEqual(await c.page.locator('#dash-panel li[data-project] .dash-change[data-dir="none"]').count(), 1, "no pass rate the day before: nothing to compare");
-      await c.click('#dash-panel [data-delivery-range="week"]', "choose Last 7 days");
-      await until(async () => (await pressed()).join() === "week", "the Last 7 days range to be chosen", 3000);
-      const wTip = await c.text(panel);
-      assert.ok(wTip.includes("deployed in the last 7 days, against the 7 days before") && /Tickets\s*1\s*arrow_upward\s*New/.test(wTip), `the 7-day period: ${wTip}`);
-      assert.ok(/Deployed in the last 7 days/i.test(await tileText("delivery")), "the tile follows the range");
-      assert.ok(await c.page.evaluate(() => document.activeElement && document.activeElement.dataset.deliveryRange === "week"), "focus stays on the chosen option");
-      assert.ok(await c.page.locator(panel).isVisible(), "the panel stays pinned");
-      await c.click('#dash-panel [data-delivery-range="yesterday"]', "back to Yesterday");
-      await until(async () => (await pressed()).join() === "yesterday", "the Yesterday range to be chosen", 3000);
-      assert.ok(/Deployed yesterday/i.test(await tileText("delivery")), "the tile reads yesterday again");
-      assert.strictEqual(await c.page.$eval('.dash-tile-wrap[data-tile="kanban"] .dash-tile', (b) => b.getAttribute("aria-expanded")), "false", "only one tile is pinned");
-      await pinTile("flow");
-      const flTip = await c.text(panel);
-      assert.ok(/Fix the thing[\s\S]*Purple widget/.test(flTip) && flTip.includes("Needs a logo") && flTip.includes("Demo Project"), `stuck tickets with project and reason, longest first: ${flTip}`);
       await pinTile("leads");
-      assert.strictEqual(await underRow("leads"), "ok", "the leads panel sits under its own row");
+      assert.strictEqual(new URL(c.page.url()).hash, "#dashboard", "a tile never navigates");
+      assert.strictEqual(await underRow("leads"), "ok", "the panel is full width, directly under the tile's row");
+      assert.strictEqual(await c.page.$eval('.dash-tile-wrap[data-tile="leads"] .dash-tile', (b) => b.getAttribute("aria-expanded")), "true");
       const lTip = await c.text(panel);
       assert.ok(lTip.includes("Burger Co") && lTip.includes("Sam Jones") && lTip.includes("Website") && lTip.includes("Network operator") && lTip.includes("QSR") && lTip.includes("Australia"), `by source, industry and market with names: ${lTip}`);
       assert.ok(/Stale[\s\S]*Old Grocer/.test(lTip) && lTip.includes("Not contacted") && !lTip.includes("Test Lead Co"), `needs action by name; test leads left out: ${lTip}`);
+      await c.page.mouse.move(2, 2);
+      await c.page.waitForTimeout(150);
+      assert.ok(await c.page.locator(panel).isVisible(), "the panel stays pinned when the pointer leaves");
       await pinTile("funnel");
+      assert.strictEqual(await c.page.$eval('.dash-tile-wrap[data-tile="leads"] .dash-tile', (b) => b.getAttribute("aria-expanded")), "false", "only one tile is pinned");
       const fTip = await c.text(panel);
       assert.ok(/Grocery[\s\S]*QSR/.test(fTip), `industries ranked, peak first: ${fTip}`);
       assert.ok(fTip.includes("Drop-off") && fTip.includes("biggest") && fTip.includes("Traffic sources") && fTip.includes("Organic"), `drop-off and traffic sources: ${fTip}`);
@@ -7973,11 +7930,11 @@ const scenarios = [
           assert.strictEqual(await underRow(k), "ok", `the ${k} panel sits under its own row at ${w}px`);
         };
         c.at("turn the iPad with a panel pinned", panel);
-        await pinTile("kanban");
-        await settle(820, 2, "kanban");
+        await pinTile("leads");
+        await settle(820, 2, "leads");
         for (const [w, cols] of [[1180, 3], [1440, 4]]) {
           await c.page.setViewportSize({ width: w, height: 900 });
-          await settle(w, cols, "kanban");
+          await settle(w, cols, "leads");
         }
         await pinTile("funnel");
         await settle(1440, 4, "funnel");
@@ -7998,21 +7955,19 @@ const scenarios = [
       await c.page.keyboard.press("Tab");
       assert.ok(await c.page.evaluate(() => document.activeElement.matches(".brief-info")), "Tab from Refresh reaches the company brief first (vBrNRAbbORadifxK5f79)");
       await c.page.keyboard.press("Tab");
-      const onDelivery = () => c.page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('.dash-tile-wrap[data-tile="delivery"] .dash-tile') && a.__sameTile === true; });
+      const onLeads = () => c.page.evaluate(() => { const a = document.activeElement; return !!a && a.matches('.dash-tile-wrap[data-tile="leads"] .dash-tile') && a.__sameTile === true; });
       await c.page.evaluate(() => { const a = document.activeElement; if (a) a.__sameTile = true; });
-      assert.ok(await onDelivery(), "and then the Delivery tile");
+      assert.ok(await onLeads(), "and then the Leads tile");
       await c.page.keyboard.press("Enter");
-      await c.visible(panel, "Enter pins the delivery panel");
+      await c.visible(panel, "Enter pins the leads panel");
       await c.page.evaluate(() => {
-        const b = globalThis.__fbStub; const col = b.col("backlogItems"); const l1 = col.get("l1");
-        col.set("b1", { ...col.get("b1"), status: l1.status, mergedAt: l1.mergedAt, statusEnteredAt: l1.statusEnteredAt, blocked: null });
+        const b = globalThis.__fbStub; const col = b.col("backlogItems");
+        col.set("b1", { ...col.get("b1"), title: "Renamed while you looked" });
         b.notify();
       });
-      await until(async () => (await value("delivery")) === "2", "the Delivery figure to update after the write", 5000);
-      assert.ok(await onDelivery(), `focus stays on the same Delivery tile (active: ${await c.page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80))})`);
+      await c.page.waitForTimeout(400);
+      assert.ok(await onLeads(), `focus stays on the same Leads tile (active: ${await c.page.evaluate(() => document.activeElement && document.activeElement.outerHTML.slice(0, 80))})`);
       assert.ok(await c.page.locator(panel).isVisible(), "its pinned panel stays open");
-      await until(async () => /Tickets\s*2\s*arrow_upward\s*New/.test(await c.text(panel)), "the open panel shows the new figures", 3000);
-      assert.strictEqual(await value("flow"), "1", "the blocked ticket shipped: one still stuck");
       await c.page.keyboard.press("Escape");
       await c.hidden(panel, "Escape closes the panel");
       await c.page.evaluate(() => document.activeElement && document.activeElement.blur());
@@ -8037,43 +7992,20 @@ const scenarios = [
       assert.strictEqual(new URL(c.page.url()).hash, "#promote/leads");
       await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
       assert.strictEqual(new URL(c.page.url()).hash, "#dashboard");
-      await pinTile("delivery");
-      await c.click("#dash-panel .dash-panel-open", "Open section for Delivery");
-      await c.boardReady();
-      assert.strictEqual(new URL(c.page.url()).hash, "#board", "the Agent Board keeps an address of its own");
-      assert.ok(await c.page.locator("#dashboard-page").isHidden(), "the Dashboard closed");
       c.at("every count opens its own filtered list, and never just closes the overview (uAp6fukjDyNxKusotmcQ)");
-      await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
-      await until(async () => (await c.page.locator('.dash-tile-wrap[data-tile="kanban"] .dash-value').first().innerText()) !== "…", "Staff Kanban to load", 8000);
-      await pinTile("kanban");
-      await c.click('.dash-tile-wrap[data-tile="kanban"] .dash-flag .dash-go[data-go*="show=waiting"]', "1 waiting on you, inside the pinned tile");
-      await c.visible("#staff-kanban-page", "the count opens Staff Kanban");
-      assert.ok(new URL(c.page.url()).hash.startsWith("#staff-kanban?show=waiting"), `the board's address keeps the filter: ${c.page.url()}`);
-      await until(async () => (await c.page.$$eval("#staff-kanban-page .kb-card", (els) => els.map((e) => e.dataset.key))).join() === "PH-4", "the board shows only the one task waiting on you", 8000);
-      assert.ok((await c.text("#kb-show-chip")).includes("Waiting on you in Testing"), "the board says which Dashboard filter it shows");
-      await c.click("#kb-show-clear", "clear the Dashboard filter");
-      await until(async () => (await c.page.locator("#staff-kanban-page .kb-card").count()) > 1, "the board shows every task again", 8000);
-      await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
-      await c.page.evaluate(() => document.activeElement && document.activeElement.blur());
-      await c.click('.dash-tile-wrap[data-tile="kanban"] .dash-col[data-go*="column=todo"]', "the To do count");
-      await until(async () => (await c.page.$$eval("#staff-kanban-page .kb-card", (els) => els.map((e) => e.dataset.key).sort())).join() === "PH-1,PH-3", "To do shows its two open tasks", 8000);
-      await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
-      const stuckCount = await c.page.locator('.dash-tile-wrap[data-tile="flow"] .dash-value').first().innerText();
-      await c.click('.dash-tile-wrap[data-tile="flow"] .dash-value .dash-go', "the Tickets stuck count");
+      await c.click('.dash-tile-wrap[data-tile="leads"] .dash-value .dash-go', "the New leads count");
       await c.visible("#dash-list", "the count opens its list on the Dashboard");
-      assert.strictEqual(new URL(c.page.url()).hash, "#dashboard?list=flow-stuck");
-      assert.ok(await c.page.locator("#dash-panel").isHidden(), "the overview did not open");
+      assert.strictEqual(new URL(c.page.url()).hash, "#dashboard?list=leads-new");
       assert.ok(await c.page.locator("#dash-groups").isHidden(), "the list replaces the tiles");
-      assert.strictEqual(await c.page.locator("#dash-list .dash-list-rows > li").count(), Number(stuckCount), "the list holds the count's tickets");
-      assert.strictEqual(await c.text("#dash-list .dash-list-count b"), stuckCount);
-      await c.click("#dash-list .dash-item", "open the stuck ticket");
-      await c.visible("#ei-backdrop", "a row opens its ticket");
-      await c.page.keyboard.press("Escape");
-      await c.hidden("#ei-backdrop");
+      assert.strictEqual(await c.text("#dash-list .dash-list-count b"), "2");
+      assert.strictEqual(await c.page.locator("#dash-list .dash-list-rows > li").count(), 2, "the list holds the count's leads");
       await c.click("#dash-list .dash-list-back", "back to the Dashboard");
       await c.visible("#dash-groups .dash-tile");
       assert.strictEqual(new URL(c.page.url()).hash, "#dashboard");
-      await pinTile("leads");
+      await c.page.evaluate(() => { location.hash = "#dashboard?list=flow-stuck"; });
+      await c.visible("#dash-groups .dash-tile", "the list of a tile that is gone opens the Dashboard");
+      assert.ok(await c.page.locator("#dash-list").isHidden());
+      await c.visible(panel, "the leads panel is still pinned");
       const won = await c.page.locator('#dash-panel .dash-go[data-go*="stage=hot-lead"]').first().innerText();
       await c.click('#dash-panel .dash-go[data-go*="stage=hot-lead"]', "Hot Lead in the panel's pipeline");
       await c.visible("#dash-list");
@@ -8094,9 +8026,10 @@ const scenarios = [
       await c.visible("#support-page");
       assert.strictEqual(new URL(c.page.url()).hash, "#support", "Needs a person opens its queue, the Support Inbox's first");
       await openFromNav(c, "build", "dashboard-btn", "dashboard-page");
-      await pinTile("delivery");
-      await c.click("#dash-panel .dash-panel-open", "Open section for Delivery");
+      await openFromNav(c, "build", "nav-ph-console-btn", "projects-root");
       await c.boardReady();
+      assert.strictEqual(new URL(c.page.url()).hash, "#board", "the Agent Board keeps an address of its own");
+      assert.ok(await c.page.locator("#dashboard-page").isHidden(), "the Dashboard closed");
       c.at("a reload on the board stays on the board");
       await c.page.reload({ waitUntil: "domcontentloaded" });
       await c.boardReady();
@@ -8104,12 +8037,10 @@ const scenarios = [
     },
   },
   {
-    // 0I93kb0fqXL4Qr4qyzwv: Flow & blockers shows, beside the stuck count, the
-    // tickets that went back through retesting and how many times each, and
-    // its panel opens the filtered list of exactly those tickets (the Testing
-    // loops page's Retested view, every project, routed so a reload keeps it).
-    name: "Dashboard: Flow & blockers counts retested tickets and opens their list",
-    hash: "",
+    // 0I93kb0fqXL4Qr4qyzwv: the tickets that went back through retesting and how many
+    // times each: the Testing loops page's Retested view, every project, routed so a reload keeps it.
+    name: "Testing loops: the Retested view lists the retested tickets at its own address",
+    hash: "#testing-loops?view=retested",
     seed: () => {
       const s = only("b1", "r1", "l1");
       const sb = (iso, line, extra = {}) => ({ at: iso, by: "person", who: "tester@example.com", line, counted: true, ...extra });
@@ -8119,22 +8050,11 @@ const scenarios = [
       return s;
     },
     async run(c) {
-      await c.visible("#dashboard-page");
-      const tile = '.dash-tile-wrap[data-tile="flow"]';
-      await until(async () => /2\s*retested/.test(await c.text(`${tile} .dash-tile`)), "the retested count beside Tickets stuck", 8000);
-      await c.click(`${tile} .dash-tile`, "pin Flow & blockers");
-      await c.visible("#dash-panel");
-      const panel = await c.text("#dash-panel");
-      assert.ok(panel.includes("Went back through retesting (2)"), `the retested section: ${panel}`);
-      assert.ok(/Fix the thing\s*Retested 2 times/.test(panel) && /Purple widget\s*Retested once/.test(panel), `each ticket with its retest count, most first: ${panel}`);
-      assert.ok(!panel.includes("Shipped thing"), "a ticket never sent back is not listed");
-      await c.click("#dash-panel .dash-tip-open", "Open list of retested tickets");
       await c.visible("#testing-loops-page");
       assert.strictEqual(new URL(c.page.url()).hash, "#testing-loops?view=retested", "the list has its own address");
-      assert.ok(await c.page.locator("#dashboard-page").isHidden(), "the Dashboard closed");
       assert.strictEqual((await c.text("#testing-loops-heading")).trim(), "Retested tickets");
       assert.strictEqual((await c.text("#testing-loops-project-name")).trim(), "All projects");
-      await until(async () => (await c.text("#testing-loops-count")).trim() === "2 tickets", "the list matches the tile's count", 5000);
+      await until(async () => (await c.text("#testing-loops-count")).trim() === "2 tickets", "counted send-backs only", 5000);
       await until(async () => { const l = await c.text("#testing-loops-grid"); return l.includes("Fix the thing") && l.includes("Purple widget"); }, "the list's rows to draw", 5000);
       assert.ok(!(await c.text("#testing-loops-grid")).includes("Shipped thing"), "a ticket never sent back is not in the list");
       c.at("a reload keeps the list");
@@ -8144,42 +8064,22 @@ const scenarios = [
     },
   },
   {
-    // cMyA3FMlUUrSjGtPkLZC: with no release open (every release live), the
-    // Staff Kanban tile counts all open work across active projects, so it is
-    // never blank; a task of an archived project is left out.
-    name: "Dashboard: Staff Kanban with no open release shows all open work",
-    hash: "",
-    seed: () => {
-      const s = only("l1");
-      s.docs.projects.p9 = { name: "Old project", archived: true, createdAt: t(T0) };
-      s.docs.releases = { r1: { name: "September 2026", version: "1.5.0", order: 1, status: "live", createdAt: t(T0) } };
-      s.docs.kanbanCards = {
-        "PH-1": { key: "PH-1", title: "Menu import", release: "r1", status: "in-progress", open: true, assignee: "ana@ph.example", estimate: 8 },
-        "PH-2": { key: "PH-2", title: "No release", status: "backlog", open: true, assignee: "ana@ph.example", estimate: 8 },
-        "PH-3": { key: "PH-3", title: "Archived project's task", project: "p9", status: "backlog", open: true, estimate: 8 },
-      };
-      return s;
-    },
-    async run(c) {
-      await c.visible("#dashboard-page");
-      const tile = '.dash-tile-wrap[data-tile="kanban"]';
-      await until(async () => (await c.page.locator(`${tile} .dash-value`).first().innerText()) === "2", "two open tasks across active projects", 8000);
-      const text = await c.text(`${tile} .dash-tile`);
-      assert.ok(text.includes("All open work") && /1\s*To do/.test(text) && /1\s*In progress/.test(text), `all open work, by column: ${text}`);
-      await c.click(`${tile} .dash-tile .dash-tile-head`, "pin the Staff Kanban tile");
-      await c.visible("#dash-panel");
-      assert.ok((await c.text("#dash-panel")).includes("16h (2d)"), "workload in hours with days at 8h a day");
-    },
-  },
-  {
-    // WpS0zdmKn5NMekkQB9a7: a section adds to its tile's summary (panelExtras). The page is
-    // mounted a second time, as app.js does it, with an entry for Staff Kanban.
-    name: "Dashboard: a section's own content at the top of its tile's summary, never for a viewer without the tile",
+    // bu63UpYxBWBmsU6ccXup: pressing Shipped opens a panel under the cards: what a section adds
+    // (panelExtras: team performance), then every project's breakdown. The page is mounted a second
+    // time, as app.js does it, with an entry of its own. The real one: KB-DASH-2 in staff-kanban.test.mjs.
+    name: "Dashboard: the Shipped card opens its panel, with a section's content only for a viewer who may see it",
     hash: "",
     seed: () => only("l1"),
     async run(c) {
+      const { page } = c;
+      let empty = false;
+      const chips = [{ name: "Alpha", n: 3, stats: [{ n: 3, label: "shipped" }], items: [{ id: "l1", title: "Shipped thing", url: "#item-l1" }], more: 2 }, { name: "Beta", n: 0, stats: [{ n: 2, label: "ready to test" }], items: [], more: 0 }];
+      const plain = (key, title) => ({ key, title, value: 1, label: "task", stats: [], groups: [] });
+      let keys = ["shipped", "working", "backlog", "release"];
+      const cards = () => [{ key: "shipped", title: "Shipped", value: empty ? 0 : 3, label: "tickets shipped", stats: [], groups: empty ? [] : [{ label: "By project", chips }], ...(empty ? { empty: "Nothing completed" } : {}) }, plain("working", "Working on now"), plain("backlog", "Staff backlog over 7 days"), plain("release", "Release: 5.0")].filter((x) => keys.includes(x.key));
+      await page.route("**/mcp/company-brief**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ found: true, day: "2026-12-30", generatedAtSydney: "Wed 30 Dec 2026, 5:03 am AEDT", days: ["2026-12-30"], text: "", sections: [], cards: cards() }) }));
       await c.visible("#dashboard-page .dash-group-title", "the console has mounted its own page");
-      await c.page.evaluate(async () => {
+      await page.evaluate(async () => {
         const { mountDashboard } = await import("/js/dashboard-page.js");
         const { getFirestore } = await import("https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js");
         const spot = document.getElementById("dashboard-page");
@@ -8190,45 +8090,69 @@ const scenarios = [
           host.replaceChildren(root);
           const x = window.__extra = { refreshed: 0, drawn: 0, fail: "" };
           x.ui = mountDashboard({
-            root, db: getFirestore(), items: () => [], projects: () => [], releases: () => [],
+            root, db: getFirestore(), apiHeaders: async () => ({}), isAdmin: () => false,
             canView: (key) => sections.includes(key), go: () => {}, hash: () => "#dashboard",
-            panelExtras: { kanban: {
+            panelExtras: { shipped: { section: "staff-kanban",
               html: () => { x.drawn += 1; if (x.fail) throw new Error("extra html"); return `<p class="extra-perf">Read ${x.refreshed}</p>`; },
-              refresh: () => { x.refreshed += 1; if (x.fail === "throw") throw new Error("extra refresh"); return x.fail ? Promise.reject(new Error("extra refresh")) : Promise.resolve(); },
+              refresh: async () => { x.refreshed += 1; if (x.fail) throw new Error("extra refresh"); await 0; x.ui.render(); },
             } },
           });
           await x.ui.refresh();
         };
-        await window.__mountExtra(["agent-board", "staff-kanban", "promote-leads", "conversion-funnel", "support-inbox"]);
+        await window.__mountExtra(["agent-board", "staff-kanban", "releases", "promote-leads"]);
       });
-      const reads = () => c.page.evaluate(() => window.__extra.refreshed);
-      const body = "#extra-dash .dash-panel-body";
-      const pin = (k) => c.page.locator(`#extra-dash .dash-tile-wrap[data-tile="${k}"] .dash-tile-head`).click();
-      assert.strictEqual(await reads(), 1, "refresh() runs when the page opens");
-      for (const k of ["delivery", "flow", "leads", "funnel", "person", "drafts", "resolved"]) {
-        await pin(k);
-        assert.strictEqual(await c.page.locator("#extra-dash .extra-perf").count(), 0, `nothing added to ${k}`);
-      }
-      await pin("kanban");
-      assert.strictEqual(await c.page.$eval(body, (e) => e.firstElementChild.className), "extra-perf", "at the top of the Staff Kanban summary");
-      assert.ok((await c.text(body)).includes("Workload by person"), "the tile's own summary follows it");
-      await c.click("#extra-dash #dash-refresh", "Refresh with the summary open");
-      await until(async () => (await c.text(body)).includes("Read 2"), "the open summary shows the new read", 5000);
-      assert.strictEqual(await reads(), 2, "refresh() runs once more on Refresh");
-      assert.ok(await c.page.locator("#extra-dash #dash-panel").isVisible(), "the summary stays open");
-      await c.page.evaluate(() => window.__extra.ui.refresh());
-      assert.strictEqual(await reads(), 2, "reopened within five minutes: nothing is read again");
+      const shipped = '.brief-section[data-brief="shipped"]', panel = "#brief-panel", body = `${panel} .dash-panel-body`;
+      const expanded = () => page.getAttribute("#brief-open", "aria-expanded");
+      await c.visible(shipped);
+      assert.strictEqual(await expanded(), "false", "closed to start with");
+      assert.strictEqual(await page.locator(".extra-perf").count(), 0);
+      // Anywhere on the card that is not a chip or a link opens it, here the figure.
+      const spotOn = async (sel) => { const r = await page.locator(sel).boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2); };
+      await page.locator(shipped).scrollIntoViewIfNeeded();
+      await spotOn(`${shipped} .brief-value`);
+      await c.visible(panel, "the card opens its panel");
+      assert.strictEqual(await expanded(), "true");
+      assert.strictEqual(await page.$eval(body, (e) => e.firstElementChild.className), "extra-perf", "the section's content first");
+      assert.match(await c.text(body), /Shipped by project\s*Alpha\s*3[\s\S]*Shipped thing[\s\S]*\+2 more[\s\S]*Beta\s*0[\s\S]*ready to test/, "then every project at once");
+      // The panel is a full row: under the card on a phone, under its row otherwise, the other cards filling that row.
+      const at = await page.evaluate(() => { const r = (e) => e.getBoundingClientRect(), b = r(document.querySelector(".brief-body")), p = r(document.getElementById("brief-panel")); return { full: Math.abs(p.width - b.width) < 2, above: [...document.querySelectorAll(".brief-section")].filter((e) => r(e).bottom <= p.top + 1).map((e) => e.dataset.brief), wide: document.documentElement.scrollWidth - innerWidth }; });
+      assert.deepStrictEqual(at, { full: true, above: c.width < 700 ? ["shipped"] : c.width < 1100 ? ["shipped", "working"] : ["shipped", "working", "backlog", "release"], wide: 0 });
+      if (c.width >= 1100) assert.ok(await page.evaluate(() => { const y = (k) => document.querySelector(`[data-brief="${k}"] .brief-value`).getBoundingClientRect().top; return Math.abs(y("shipped") - y("working")) < 1; }), "its figure lines up with the other cards'");
+      if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/brief-panel-${c.width}.png` });
+      await c.click(`${shipped} [data-brief-chip="Beta"]`, "a chip on the card");
+      assert.strictEqual(await expanded(), "true", "a chip only opens itself");
+      await c.click("#extra-dash #dash-refresh", "Refresh with the panel open");
+      await until(async () => (await c.text(body)).includes("Read 2"), "the open panel shows the new read", 5000);
+      await page.evaluate(() => window.__extra.ui.refresh());
+      assert.strictEqual(await page.evaluate(() => window.__extra.refreshed), 2, "reopened within five minutes: nothing is read again");
+      await c.click("#brief-panel-close", "Close");
+      await c.hidden(panel);
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), "brief-open", "focus returns to the card");
+      await page.keyboard.press("Enter");
+      await c.visible(panel, "a keyboard opens it");
+      await page.keyboard.press("Escape");
+      await c.hidden(panel, "Escape closes it");
       c.at("a section whose content fails is left out");
-      for (const fail of ["throw", "reject"]) {
-        await c.page.evaluate((f) => { window.__extra.fail = f; return window.__extra.ui.refresh(true); }, fail);
-        assert.strictEqual(await c.page.locator("#extra-dash .dash-tile-wrap").count(), 8, `every tile is still drawn (${fail})`);
-        assert.ok((await c.text(body)).includes("Workload by person") && !(await c.text(body)).includes("Read"), `the summary shows the tile's own content only (${fail})`);
-      }
-      c.at("a viewer who may not see the tile");
-      await c.page.evaluate(() => window.__mountExtra(["agent-board"]));
+      await c.click("#brief-open", "open it again");
+      await page.evaluate(() => { window.__extra.fail = "yes"; return window.__extra.ui.refresh(true); });
+      await until(async () => !(await c.text(body)).includes("Read"), "the failed content to go", 5000);
+      assert.match(await c.text(body), /^\s*Shipped by project/);
+      assert.strictEqual(await page.locator("#extra-dash .dash-tile-wrap").count(), 1, "the tiles are still drawn");
+      c.at("nothing shipped: the card still opens, with a quiet line");
+      empty = true;
       await c.click("#extra-dash #dash-refresh", "Refresh");
-      assert.strictEqual(await c.page.locator('#extra-dash .dash-tile-wrap[data-tile="kanban"]').count(), 0, "no Staff Kanban tile");
-      assert.deepStrictEqual(await c.page.evaluate(() => [window.__extra.refreshed, window.__extra.drawn]), [0, 0], "neither refresh() nor html() is ever called");
+      await until(async () => /Nothing completed/.test(await c.text(body)), "the empty panel", 5000);
+      empty = false; keys = ["shipped", "working"];
+      c.at("a viewer without Staff Kanban");
+      await page.evaluate(() => window.__mountExtra(["agent-board"]));
+      await c.click("#brief-open", "Shipped still opens");
+      assert.match(await c.text(body), /^\s*Shipped by project/, "without the section's content");
+      await c.click("#extra-dash #dash-refresh", "Refresh");
+      await c.visible(panel);
+      assert.deepStrictEqual(await page.evaluate(() => [window.__extra.refreshed, window.__extra.drawn]), [0, 0], "neither refresh() nor html() is ever called");
+      assert.strictEqual(await page.locator("#extra-dash .promote-empty").count(), 0, "no tiles, but the brief has cards: not told their role has nothing");
+      await page.evaluate(() => window.__mountExtra([]));
+      assert.match(await c.text("#extra-dash .promote-empty"), /doesn't include any/);
     },
   },
   {

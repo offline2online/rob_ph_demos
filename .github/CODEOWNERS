@@ -76,7 +76,7 @@
 /backlog-tracker/public/js/kanban/ @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
 /backlog-tracker/scripts/kanban-e2e-heal.js @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
 /backlog-tracker/test/kanban* @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban
-/backlog-tracker/test/ui/staff-kanban.test.mjs @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban; shared: ezm0maxN6hmtogaW5M2P
+/backlog-tracker/test/ui/staff-kanban.test.mjs @offline2online # project: New5VKTF2QBqT3T4YEla Staff Kanban; shared: ezm0maxN6hmtogaW5M2P,oTcLAbnhUUO2S7NkbsuV
 
 # -- PH Website --------------------------------------------------------------
 /ph-website/ @offline2online # project: ezm0maxN6hmtogaW5M2P PH Website

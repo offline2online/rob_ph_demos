@@ -235,16 +235,16 @@ const OUTCOMES = [["testing", "ready to test"], ["approved", "approved"], ["buil
 
 // ── The Dashboard's cards (hxzF5iF1HJxe9cMNC7Yq) ─────────────────────────
 // The same rows and counts as the words, for drawing: read(…, { cards: true }) adds them for the
-// Dashboard only, so text and sections are the same for an agent as for the page. A card:
+// Dashboard only, so text and sections are the same for an agent as for the page. A section with
+// no card (what waits on the owner, leads, concepts) is for agents only (bu63UpYxBWBmsU6ccXup). A card:
 //   { key, title, value, label, stats: [{n, label}], progress?: {done, total}, groups, empty? }
 // A group is { label, n?, chips | items, more, moreUrl? }. A chip with items opens them on the page.
 const CARD_ITEMS = 5; // names in one list; the words' own limit (WORDS_MAX) does not apply here
-const CARD_URL_OF = { lead: (r) => `#promote/leads?lead=${encodeURIComponent(r.id)}` };
-// badge(r): the short mark at the end of its row; note(r): the small line under its name.
-function named(all, { badge = null, note = null, moreUrl = "" } = {}) {
+// badge(r): the short mark at the end of its row.
+function named(all, { badge = null, moreUrl = "" } = {}) {
   const items = all.slice(0, CARD_ITEMS).map((r) => {
-    const b = badge ? badge(r) : "", n = note ? note(r) : "";
-    return { id: r.id, title: r.t, url: (CARD_URL_OF[r.k] || URL_OF[r.k])(r), ...(b ? { badge: b } : {}), ...(n ? { note: n } : {}) };
+    const b = badge ? badge(r) : "";
+    return { id: r.id, title: r.t, url: URL_OF[r.k](r), ...(b ? { badge: b } : {}) };
   });
   const more = all.length - items.length;
   return { items, more, ...(more && moreUrl ? { moreUrl } : {}) };
@@ -313,12 +313,7 @@ function sectionsOf(b, rows, may, scoped) {
     const blocked = [...rest, ...others, ...flagged];
     if (blocked.length) lines3.push(line("Blocked", String(blocked.length), blocked, 3, (r) => (r.l ? why(r) : "flagged")));
     const n = own.length - rest.length + toTest.length;
-    out.push({ key: "waiting", title: `Waiting on ${b.ownerName}`, headline: `${n || "Nothing"} waiting, ${blocked.length} blocked`, lines: lines3, card: {
-      value: n, label: "waiting", stats: [stat(blocked.length, "blocked")].filter((x) => x.n),
-      groups: [["To decide", of3("decision"), why], ["To test", of3("tester")], ["To deploy", of3("approver")], ["Staff tasks to test", toTest], ["Blocked", blocked, (r) => (r.l ? why(r) : "flagged")]]
-        .filter(([, all]) => all.length).map(([label, all, note]) => ({ label, n: all.length, ...named(all, { note }) })),
-      ...(n || blocked.length ? {} : { empty: "Nothing waiting" }),
-    } });
+    out.push({ key: "waiting", title: `Waiting on ${b.ownerName}`, headline: `${n || "Nothing"} waiting, ${blocked.length} blocked`, lines: lines3 });
   }
 
   if (staff) {
@@ -357,18 +352,12 @@ function sectionsOf(b, rows, may, scoped) {
     if (fresh.length) lines.push(line("New", String(fresh.length), fresh, 2));
     if (moved.length) lines.push(line("Moved", String(moved.length), moved, 2, (l) => `to ${l.stage}`));
     if (stalled.length) lines.push(line("No activity for 14 days", String(stalled.length), stalled, 2, (l) => `${l.stalled} days`));
-    out.push({ key: "leads", title: "Leads", headline: `${fresh.length + moved.length ? `${fresh.length} new, ${moved.length} moved` : "No movement"}, ${stalled.length} stalled`, lines, card: {
-      value: fresh.length, label: fresh.length === 1 ? "new lead" : "new leads", stats: [stat(moved.length, "moved"), stat(stalled.length, "stalled")].filter((x) => x.n),
-      groups: [["New", fresh], ["Moved", moved, (l) => l.stage], ["No activity for 14 days", stalled, (l) => `${l.stalled} days`]].filter(([, some]) => some.length).map(([label, leadRows, badge]) => ({ label, n: leadRows.length, ...named(leadRows, { badge, moreUrl: "#promote/leads" }) })),
-      ...(all.length ? {} : { empty: "No movement" }),
-    } });
+    out.push({ key: "leads", title: "Leads", headline: `${fresh.length + moved.length ? `${fresh.length} new, ${moved.length} moved` : "No movement"}, ${stalled.length} stalled`, lines });
   }
 
   if (may("concepts")) {
     const all = of("concept");
-    out.push({ key: "concepts", title: "Concepts", headline: all.length ? `${all.length} with new activity` : "No new activity", lines: all.length ? [line("Active", "", all, 3, (c) => c.what)] : [], card: {
-      value: all.length, label: "with new activity", stats: [], groups: all.length ? [{ label: "Active", ...named(all, { badge: (c) => c.what, moreUrl: "#concept-incubator" }) }] : [], ...(all.length ? {} : { empty: "No new activity" }),
-    } });
+    out.push({ key: "concepts", title: "Concepts", headline: all.length ? `${all.length} with new activity` : "No new activity", lines: all.length ? [line("Active", "", all, 3, (c) => c.what)] : [] });
   }
   return out;
 }
@@ -404,7 +393,7 @@ function compose(b, { scope = null, may = () => true, cards = false } = {}) {
   const hidden = NOT_INCLUDED.filter(([k]) => !may(k)).map(([, name]) => name);
   return {
     day: b.day, generatedAt: b.windowEnd, generatedAtSydney: time.formatSydney(toMillis(b.windowEnd)), sinceSydney: time.formatSydney(toMillis(b.windowStart)),
-    text, sections, ...(cards ? { cards: made.map(({ key, title, card }) => ({ key, title, ...card })) } : {}), ...(hidden.length ? { notIncludedForYourRole: hidden } : {}),
+    text, sections, ...(cards ? { cards: made.filter((s) => s.card).map(({ key, title, card }) => ({ key, title, ...card })) } : {}), ...(hidden.length ? { notIncludedForYourRole: hidden } : {}),
     ...(scope ? { scope: "Only the projects, tickets and concepts you can open are counted." } : {}),
   };
 }
