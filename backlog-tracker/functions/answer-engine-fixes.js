@@ -254,7 +254,8 @@ function briefQuestions({ questions, checks, entries, work, results, since = "" 
   });
   return { groups, leftOut, held };
 }
-function questionLines(x, n, max) {
+// textMax: a longer question is cut there; its id, and the ticket's target questions, still name it in full.
+function questionLines(x, n, max, textMax) {
   const a = x.ai, many = a && a.of > 1;
   const names = a ? a.vendors.slice(0, max).map((v) => (many ? `${v.name} (${v.n})` : v.name)) : [];
   const more = a && a.vendors.length > names.length ? ` and ${a.vendors.length - names.length} more` : "";
@@ -262,7 +263,7 @@ function questionLines(x, n, max) {
   const answer = !a ? (x.notShown ? "did not show in the last check." : "not checked yet.")
     : `(${many ? `${a.of} answers, ${a.from} to ${a.runDate}` : a.runDate}) ${names.length ? `${many ? "name, with how many of them do" : "names, in this order"}: ${names.join(", ")}${more}` : many ? "name no vendor" : "names no vendor"}. Personalisation Hub: ${ph}.${x.notShown ? " It did not show in the check since." : ""}`;
   return [
-    `${n}. ${x.text} (${x.id})${x.location ? `, searched from ${x.location}` : ""}`,
+    `${n}. ${x.text.length > textMax ? `${x.text.slice(0, textMax - 1).trim()}…` : x.text} (${x.id})${x.location ? `, searched from ${x.location}` : ""}`,
     `   - Why: ${x.why}`,
     `   - AI answer${many ? "s" : ""}: ${answer}`,
     `   - Sources it used: ${a && a.sources.length ? a.sources.slice(0, max).map((s) => s.name).join(", ") : "none recorded"}`,
@@ -272,9 +273,9 @@ function questionLines(x, n, max) {
   ];
 }
 // max: how many vendors and sources to name for each question.
-function briefText({ runDate, brief, max, runs }) {
+function briefText({ runDate, brief, max, runs, textMax = Infinity }) {
   const asked = brief.groups.filter((g) => g.questions.length);
-  const body = asked.flatMap((g) => ["", `### ${g.name}`, ...(g.gap ? [`Share of Google's AI answers: ${fixes.gapLine(g.gap)}. ${fixes.weekLine(g.gap)}.`] : []), ...g.questions.flatMap((x, i) => questionLines(x, i + 1, max))]);
+  const body = asked.flatMap((g) => ["", `### ${g.name}`, ...(g.gap ? [`Share of Google's AI answers: ${fixes.gapLine(g.gap)}. ${fixes.weekLine(g.gap)}.`] : []), ...g.questions.flatMap((x, i) => questionLines(x, i + 1, max, textMax))]);
   const text = [
     "## Outcome",
     `Answer Engine fixes from ${runs.length > 1 ? `the ${runs.length} checks of ${longDate(runs[0])} to ${longDate(runDate)}` : `the check of ${longDate(runDate)}`}. Goal: Personalisation Hub is named in Google's AI answer to each question below, and closes on the leading vendor in each group.`,
@@ -309,8 +310,8 @@ function ticketFor({ runDate, since = null, time, at: start = null, questions, c
   const brief = briefQuestions({ questions, checks, entries, work, since: from, results: fixes.fixResults(questions, checks, work, st.sydneyDay(now)) });
   const targets = brief.groups.flatMap((g) => g.questions.map((q) => q.id));
   if (!targets.length) return null;
-  // Long answers: fewer names and sources each, never fewer questions.
-  const texts = [20, 8, 4, 2, 1].map((max) => briefText({ runDate, brief, max, runs }));
+  // Long answers: fewer names and sources each, then shorter question texts, never fewer questions.
+  const texts = [[20], [8], [4], [2], [1], [1, 120]].map(([max, textMax]) => briefText({ runDate, brief, max, runs, textMax }));
   const desc = texts.find((t) => t.length <= DESC_MAX) || texts[texts.length - 1];
   const at = start || startFor(time, now, now), stamp = new Date(now);
   return {

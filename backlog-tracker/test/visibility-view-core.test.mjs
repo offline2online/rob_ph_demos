@@ -32,13 +32,21 @@ test("colours: every slot is its own, readable on white, clearly apart, and neve
 
 test("colours: a fixed slot per fixed competitor; one from the data keeps its slot when later runs add more, and Criteo has none", () => {
   const every = new Set(Object.values(core.GROUP_VENDORS).flatMap((g) => g.competitors));
-  assert.deepEqual(new Set(view.FIXED_SLOTS), every);
+  assert.deepEqual(new Set([...view.FIXED_SLOTS, ...Object.keys(view.LATER_SLOTS)]), every);
   const one = [row("2026-12-01", "retail-media-1", ["Zeta", "Criteo"]), row("2026-12-01", "retail-digital-signage-1", ["Broadsign", "Yodeck"])];
   const a = view.vendorColours(one), b = view.vendorColours(one.concat([row("2026-12-08", "retail-media-1", ["Alpha", "Kevel"])]));
   assert.deepEqual([a.get("yodeck").slot, a.get("zeta").slot], [8, 9]);
   for (const [k, v] of a) assert.deepEqual(b.get(k), v, k);
   assert.ok(b.get("alpha").slot > 9 && !b.has("criteo"));
   assert.equal(b.get("ph").colour, "#169bc2");
+  // Qminder, Qmatic and Waitwhile (VzZ2ZMXR3sqXVW71f6Ic) came after the data had taken slots: they keep later ones, which the data skips.
+  const many = Array.from({ length: 9 }, (_, d) => row(`2026-12-${String(d + 10)}`, "retail-media-1", Array.from({ length: 5 }, (_, i) => `Vendor ${d}x${i}`)));
+  const c = view.vendorColours(many), slots = [...c.values()].map((v) => v.slot);
+  assert.equal(new Set(slots).size, slots.length);
+  assert.ok(slots.length > 40);
+  assert.deepEqual(["qminder", "qmatic", "waitwhile"].map((k) => [a.get(k).slot, c.get(k).slot]), [[29, 29], [30, 30], [31, 31]]);
+  const queue = [view.PH, ...["qminder", "qmatic", "waitwhile"].map((k) => c.get(k))].map((x) => x.colour);
+  assert.ok(Math.min(...queue.flatMap((x, i) => queue.slice(0, i).map((y) => apart(x, y)))) >= 15);
 });
 
 test("a cited website is a vendor's only on an exact name", () => {

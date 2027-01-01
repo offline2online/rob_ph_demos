@@ -9985,13 +9985,14 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   set, whether personalisationhub.com ranks in search and whether AI answers
   name Personalisation Hub for the questions buyers in that industry or on that
   topic ask, week by week, under the funnel.
-  - **Three focus groups, one tab each (16 Dec 2026, ticket CmyZ9LwO1iig8O16FmhS;
-    Rob: "our only focus is optimizing for those three").** The section shows
+  - **Four focus groups, one tab each (16 Dec 2026, ticket CmyZ9LwO1iig8O16FmhS;
+    the fourth 1 Jan 2027, ticket VzZ2ZMXR3sqXVW71f6Ic).** The section shows
     only Retail media (`retail-media`), Omni-channel personalisation
-    (`omnichannel-personalisation`) and Digital signage for retail
-    (`retail-digital-signage`): `VIS_FOCUS_GROUPS` in `visibility-core.js`.
-    The three category cards of the summary (below) are the tabs, Retail media
-    selected by default; on a phone they stack; arrow keys, Home and End move
+    (`omnichannel-personalisation`), Digital signage for retail
+    (`retail-digital-signage`) and Virtual queue & appointments
+    (`virtual-queue-appointments`): `VIS_FOCUS_GROUPS` in `visibility-core.js`.
+    The four category cards of the summary (below) are the tabs, Retail media
+    selected by default; four in a row above 1400 px, two by two to 820 px, and stacked below that; arrow keys, Home and End move
     between them. The
     selected tab is kept in the URL, `#promote/conversion-funnel/visibility/<slug>`
     (replaced, not pushed), so it can be linked and survives a reload; a link
@@ -10011,10 +10012,26 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     and history stay stored, `list_visibility_questions` with `includeInactive`
     lists them as inactive, and `get_visibility_summary` still answers each by
     its slug. A question reactivated afterwards stays active.
-  - **Topic sets (15 Dec 2026, ticket 5IDmxJcEnQfQpBQBCDhF):** three tracked
+  - **Virtual queue & appointments (1 Jan 2027, ticket VzZ2ZMXR3sqXVW71f6Ic):** built like the other
+    three, with two rules of its own.
+    - **Queue and booking specialists only.** It is always compared with Qminder, Qmatic and Waitwhile.
+      Of the vendors AI answers name most, only those in its `eligible` list (`GROUP_VENDORS`) are added,
+      ranked or a target to beat: its answers also name general platforms, and the retail media, signage and
+      personalisation competitors are never compared here. Any other vendor shows under Named instead; to
+      compare with it, add its name to the list.
+    - **Questions that wait for the account owner.** Rob: a question that names a competitor or has no source comes
+      to him. Such a question has `confirm` ("competitor" or "no-source"), is inactive and is asked of no engine. It
+      reads **To confirm** in the grid and its side panel, under a chip with their number. Only the account owner has
+      **Confirm question** (active, checked from the next run) and **Keep inactive** in its "⋯" menu, and
+      `firestore.rules` (`keepsConfirm`) refuses anyone else. A question an editor adds or rewords here that names one
+      of its vendors waits the same way (`confirmReasonFor`); the owner's own does not. The other categories' questions
+      are as they were.
+    - `source` is a published page that answers the search; the side panel links it.
+  - **Topic sets (15 Dec 2026, ticket 5IDmxJcEnQfQpBQBCDhF):** four tracked
     groups that are not website industries: `omnichannel-personalisation`
     (Omni-channel personalisation), `connected-experiences` (Connected
-    experiences) and `retail-digital-signage` (Digital signage for retail)
+    experiences), `retail-digital-signage` (Digital signage for retail) and
+    `virtual-queue-appointments` (Virtual queue & appointments, 1 Jan 2027)
     (`VIS_TOPIC_NAMES` in `visibility-core.js`; `VIS_GROUPS` is the nine
     industries followed by the topics). A topic set behaves like an industry
     everywhere: its slug is stored in the same `industry` field of a question
@@ -10022,12 +10039,13 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     instead, absent and unchecked questions and head-to-head counts. The
     industry slugs are unchanged. Lists (the MCP tools, `SCORECARD_ORDER`) put
     the focus groups first, then the other topic sets, then the other
-    industries. Two topic sets are focus groups; `connected-experiences` is not,
+    industries. Three topic sets are focus groups; `connected-experiences` is not,
     and its questions are inactive (above).
   - **Data:** `visibilityQuestions/{id}` `{industry (site slug or topic set slug), text (1-300
     characters), active, order, location? (ticket pSj52cjm5d0YOBMvfnPN: the
     country the search is run from, e.g. "Australia", 1-60 characters; absent or
-    null for none, which is Google with no location), createdAt, updatedAt,
+    null for none, which is Google with no location), source? and confirm? (see "Virtual queue &
+    appointments" above), createdAt, updatedAt,
     createdByEmail, updatedByEmail}`: members read; editors create and update on the page
     (`firestore.rules` → `isVisibilityQuestion`); never deleted, deactivated
     instead. `visibilityChecks/{runDate_surface_questionId}` (an API reading's id ends in `_api`) `{runDate, surface,
@@ -10233,6 +10251,16 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        takes its place in the order. After it, 66 active questions: 33 Retail media,
        19 Omni-channel personalisation, 14 Digital signage for retail; each
        category's card shows its number.
+    13. `visibilitySeedQueueQuestions` (ticket VzZ2ZMXR3sqXVW71f6Ic; `QUEUE_QUESTIONS`): fifteen Virtual queue &
+       appointments questions, no rows (the next check records their baseline). Active, each with its source,
+       `virtual-queue-appointments-01` to `-10`: "Best virtual queue software for retail", "Queue management system
+       for retail stores", "Best retail queue management software 2026", "In-store appointment booking software",
+       "Best appointment scheduling software for retail", "How to reduce queues and wait times in a retail store", "How to
+       increase retail sales with virtual queuing", "Queue management software for telecom stores", "Appointment
+       shopping for retail stores" and "Queue management system Australia" (location Australia). Waiting for the
+       account owner, `-11` to `-15`: "Qminder / Qmatic / Waitwhile alternatives for retail" (three, naming a
+       competitor), "QR code virtual queue for stores" and "Software to manage walk-ins and appointments in one
+       place" (no source). Create-only. After it, 76 active questions.
     On a fresh database that gives 62 active questions (33 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
     experiences, 5 Digital signage for retail) plus the 2 deactivated; 58 before
@@ -10268,7 +10296,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        **Share of AI answers**, PH ranked with the five vendors named most over
        the same runs, and **Fix next**, the first three `targetQuestions` (a
        leader named and not PH first), each opening its side panel.
-    2. **Search questions**, one AG Grid row per tracked question of the three
+    2. **Search questions**, one AG Grid row per tracked question of the four
        categories (`gridRows`), with the console's header filters: Question,
        Sector, Who is winning, PH result, a column per competitor, Trend, Last
        checked and the editors' "⋯" menu (edit, deactivate, reactivate). Sector and
@@ -10304,20 +10332,20 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Vendor colours (ticket fNGyjYNDMveisTEYYA2Z; `vendorColours`):** each vendor has
     one colour and one marker, the same on every card, bar, line, legend and
     column. PH is always the brand teal `#169bc2`, a circle and the heaviest line.
-    The fixed competitors' slots are set by key (`FIXED_SLOTS`); a vendor from the
+    The fixed competitors' slots are set by key (`FIXED_SLOTS`; Qminder, Qmatic and Waitwhile, added later, keep slots 29 to 31 in `LATER_SLOTS`, which the data skips, so no vendor changed colour); a vendor from the
     data takes the next slot in the order vendors first came up over all
-    categories, so a later run never moves one. `PALETTE` holds 31 colours, 3:1 or
+    categories, so a later run never moves one. `PALETTE` holds 40 colours, 3:1 or
     more on white, the first eight and the teal told apart in normal and
     colour-blind vision; past it new colours are made without repeating
     (`slotColour`). **Never colour alone:** a marker per vendor, each line's name at
     its end (kept from overlapping, `endLabels`), and markers on one spot side by
     side. Pointing at or tapping a legend item brings that line forward. Criteo
     has no colour, bar, line or column.
-  - **Groups shown:** the three focus groups only, one
+  - **Groups shown:** the four focus groups only, one
     tab each, in tab order — Retail media, Omni-channel personalisation, Digital
-    signage for retail (`VIS_FOCUS_GROUPS`), each even with nothing in it yet;
-    no other industry or topic set is shown (see **Three focus groups, one tab
-    each** above). The question form's list holds the same three (plus a
+    signage for retail, Virtual queue & appointments (`VIS_FOCUS_GROUPS`), each even with nothing in it yet;
+    no other industry or topic set is shown (see **Four focus groups, one tab
+    each** above). The question form's list holds the same four (plus a
     question's own group when editing one outside them), and
     `list_visibility_questions` lists the focus groups first, in tab order. The
     page's **Industry filter** selects the Retail media tab when set to Retail
@@ -10346,6 +10374,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
       Commerce", "Salesforce Commerce Cloud", "Salesforce Marketing Cloud" and
       its other products count as Salesforce; "SAP Emarsys" and "SAP Engagement
       Cloud" (its 2026 name) as Emarsys.
+    - Virtual queue & appointments: competitors Qminder, Qmatic and Waitwhile (Rob, 1 Jan 2027); nothing also
+      named; from the data, only its `eligible` specialists.
     A group outside `GROUP_VENDORS` has neither list. `COMPETITORS` and
     `ALSO_NAMED` remain as Retail media's lists for callers that read them.
     **Broadsign, onQ Digital, Fusion Signage and
@@ -10450,7 +10480,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     hover). Under it, folded away as **Latest run by surface**, a small table of the latest run per surface (Answers, PH
     named, PH cited, then each competitor, each "n of m"; PH "Not checked" where
     the surface never checks it; it scrolls sideways at phone width). A group
-    with no competitors set (none of the three today) shows the same block
+    with no competitors set (none of the four today) shows the same block
     with PH's line only (the folded table holds PH's named and cited counts), and its heading's
     tooltip starts "Competitors not set" (no copy under the chart). **Criteo is not
     in the chart, the legend or the table**, and is counted on Retail media only. Under the table on Retail media, a separate
@@ -10515,9 +10545,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     them; `record_visibility_check` describes them; `MCP.md` → "Search & AI
     visibility over MCP" is the guidance the check follows. No tag or
     guidance names a vendor. Nothing counts them yet.
-  - **Editing:** editors get **Add question** (the three focus groups only,
+  - **Editing:** editors get **Add question** (the four focus groups only,
     defaulting to the open tab, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
-    accepts the nine industry slugs and the three topic set slugs) and, per question, a "⋯" menu with **Edit question**
+    accepts the nine industry slugs and the four topic set slugs) and, per question, a "⋯" menu with **Edit question**
     and **Deactivate** / **Reactivate**; an inactive question leaves the grid's
     default list and is kept, with its history, under the **Inactive** chip; its side
     panel carries an Inactive pill. Viewers see neither (`[data-editor-only]`,
@@ -10529,7 +10559,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **MCP:** `list_visibility_questions` and `get_visibility_summary` (viewer),
     `record_visibility_check` and `ask_visibility_engine` (editor), `set_visibility_check_schedule` (admin; see
     "The weekly visibility check"): `MCP.md` → "Search & AI visibility over
-    MCP". With no `industry`, `get_visibility_summary` returns the three focus
+    MCP". With no `industry`, `get_visibility_summary` returns the four focus
     groups only, in tab order (any other group when asked for by its slug), and
     `list_visibility_questions` (active questions, its default) lists only their
     questions. The summary lists the active questions where the site is absent, for

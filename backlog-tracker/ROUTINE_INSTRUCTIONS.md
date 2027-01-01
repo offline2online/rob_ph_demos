@@ -2907,8 +2907,8 @@ hand: if Google cannot be opened, report as step 7 says, with `"done"`, and the
 automation closes the check with those rows.
 
 1. **Heartbeat first**, then as the fire text says.
-2. **Read the questions**: `list_visibility_questions` (active ones, the three
-   focus groups) and `get_visibility_summary`. Order: every
+2. **Read the questions**: `list_visibility_questions` (active ones, the four
+   focus groups; one marked `toConfirm` is inactive and is never checked) and `get_visibility_summary`. Order: every
    `uncheckedQuestions` entry (not checked on Google yet) first, then the rest. This run uses the PH Agent
    Console's MCP tools (wait for the server with `ToolSearch`), because only
    `record_visibility_check` can write results. Without them, check nothing and
@@ -2967,7 +2967,7 @@ automation closes the check with those rows.
    - These engines never hold the report back: once each question has a row on both Google surfaces, the
      run counts as completed even if you are stopped, or break, part-way through them.
 6. **Save as you go** with `record_visibility_check`, in batches of about 10
-   questions (or one call per AI engine: the whole run is at most 264 rows and a call
+   questions (or one call per AI engine: the whole run is at most 324 rows and a call
    takes 500), all with the `runDate` in the fire text. It is the Sydney day the
    run first started and stays the same after midnight and after a restart; rows
    under any other date are not counted. Re-sending a row replaces it. If the

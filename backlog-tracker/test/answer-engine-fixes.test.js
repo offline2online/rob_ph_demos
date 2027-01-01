@@ -97,7 +97,7 @@ function seedAll() {
   put(`projects/${WEB}`, { name: "PH Website" });
   for (const slug of SLUGS) for (let n = 1; n <= 5; n++) put(`visibilityQuestions/${qid(slug, n)}`, { industry: slug, text: `${slug} question ${n}`, active: true, order: n });
 }
-const LEAD = { "retail-media": "Broadsign", "omnichannel-personalisation": "Emarsys", "retail-digital-signage": "Engagis" };
+const LEAD = { "retail-media": "Broadsign", "omnichannel-personalisation": "Emarsys", "retail-digital-signage": "Engagis", "virtual-queue-appointments": "Qminder" };
 const slugOf = (id) => SLUGS.find((s) => id.startsWith(`${s}-`));
 const row = (runDate, surface, id, over = {}, at = EIGHT - HOUR) => put(`visibilityChecks/${runDate}_${surface}_${id}`, { runDate, surface, questionId: id, industry: slugOf(id), question: id, siteRank: null, named: null, cited: null, otherVendors: [], citedSources: [], notes: "", recordedAt: new Date(at), ...over });
 // One whole check: per group, question 1 not ranked and unseen, 2 ranks 7, 3 cited not named, 4 and 5 lose to the leader.
@@ -169,7 +169,7 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     weeklyCard("chk", EIGHT - HOUR);
     await auto.sweepWeeklyVisibility(EIGHT);
     const d = card(TICKET).desc;
-    assert.strictEqual((d.match(/^\d\. .* \([a-z-]+-0\d\)/gm) || []).length, 9);
+    assert.strictEqual((d.match(/^\d\. .* \([a-z-]+-0\d\)/gm) || []).length, 12);
     const part = d.slice(d.indexOf("### Retail media"), d.indexOf("### Omni"));
     assert.deepStrictEqual([...part.matchAll(/\((retail-media-0\d)\)/g)].map((m) => m[1]), ["retail-media-04", "retail-media-03", "retail-media-02"], "leader named, then cited not named, then ranked 4 to 10");
     assert.match(part, /names, in this order: Acme Screens, Broadsign\. Personalisation Hub: not named, not cited\./);
@@ -196,7 +196,8 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     const checks = questions.map((q) => core.normaliseCheck("c", { runDate: RUN, surface: "google-ai-overview", questionId: q.id, industry: q.industry, named: false, cited: false, otherVendors: Array.from({ length: 30 }, (_, i) => `Vendor ${i} ${"y".repeat(40)}`), citedSources: Array.from({ length: 30 }, (_, i) => `${"z".repeat(30)}${i}.example`) }));
     const t = fx.ticketFor({ runDate: RUN, time: "09:00", questions, checks, entries: [], work: [], now: EIGHT });
     assert.ok(t.fields.desc.length <= 10000, String(t.fields.desc.length));
-    assert.strictEqual(t.targets.length, 9);
+    assert.strictEqual(t.targets.length, 12);
+    for (const id of t.targets) assert.ok(t.fields.desc.includes(`(${id})`), `${id} is in the brief`);
     assert.strictEqual(fx.ticketFor({ runDate: RUN, time: "09:00", questions, checks: [], entries: [], work: [], now: EIGHT }), null, "nothing to fix, no ticket");
   });
   await test("a question whose fix changed nothing in 14 days is left out; one with a fix on its way comes last and names it", () => {
@@ -376,7 +377,7 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
       edit(`backlogItems/${id}`, { scheduledBuildAt: null, weeklyCheck: { ...c.weeklyCheck, at: new Date(c.weeklyCheck.at), startedAt: new Date(start), unchecked: [] }, lastFire: { status: "started", sessionId: "s", at: new Date(start) }, buildSession: { status: "done", finishedAt: new Date(start + 5 * MIN) } });
       await auto.sweepWeeklyVisibility(start + 6 * MIN);
       assert.strictEqual(card(id).weeklyCheck.state, "completed", String(later));
-      assert.match(lastNote(id), /^Extra check of 2026-12-28 finished\. Google web search: 15 of 15 questions checked/);
+      assert.match(lastNote(id), /^Extra check of 2026-12-28 finished\. Google web search: 20 of 20 questions checked/);
       assert.deepStrictEqual(tickets(), [TICKET]);
       // Closed once: a second Run now has nothing new to close.
       const again = w.runResult({ card: { weeklyCheck: { kind: "visibility", extra: true, startedAt: start + HOUR } }, questions: SLUGS.map((s) => core.normaliseQuestion(qid(s, 1), { industry: s, active: true })), checks: [{ ...core.normaliseCheck("c", { runDate: RUN, surface: "web-search", questionId: qid(SLUGS[0], 1) }), recordedAt: EIGHT }], lastClosedAt: start });
@@ -562,7 +563,7 @@ const change = (v, at = EIGHT + ++changes) => edit(SERIES, { ...v, updatedAt: ne
     assert.match(text, /- Retail media: Broadsign 50%, Personalisation Hub 10% over the last 28 days \(2 checks\): 40 pts behind\. 40 pts behind in the last 7 days, 40 pts behind in the 7 days before \(5 questions answered in both\)\.\n/);
     assert.match(text, /- retail-media-04 \(retail-media question 4\), live 22 Dec 2026: Waiting for 14 days of checks\. Before: Not in top 10, not named, not cited, leader Acme Screens\. After \(28 Dec 2026\): Not in top 10, named, cited, leader Broadsign\./);
     assert.match(text, /Google's AI answer not shown after two loads, left out of every share, 1 question: retail-digital-signage-01\./);
-    assert.match(text, /Google's AI answer: 15 of 15 questions checked/, "not shown is checked");
+    assert.match(text, /Google's AI answer: 20 of 20 questions checked/, "not shown is checked");
     assert.match(text, /waiting more than seven days \(3\):/);
     assert.match(text, /Question q-old\? \(q-old, \/x\/\): 12 days, held: no source/);
     assert.match(text, /q-comp.*9 days, held: names a competitor \(Broadsign\)/);

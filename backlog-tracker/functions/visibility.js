@@ -3,7 +3,7 @@
 // iPMrZNcvSd43glBLa1e1; the page is public/js/visibility-section.js). Three tools:
 //   list_visibility_questions (viewer): the question sets per industry and topic set.
 //   get_visibility_summary (viewer): per focus group (retail-media, omnichannel-personalisation,
-//     retail-digital-signage, ticket CmyZ9LwO1iig8O16FmhS; another group only when asked for
+//     retail-digital-signage, virtual-queue-appointments, tickets CmyZ9LwO1iig8O16FmhS and VzZ2ZMXR3sqXVW71f6Ic; another group only when asked for
 //     by its slug), the share of questions where
 //     personalisationhub.com ranks in the top 10, the share of AI answers naming
 //     and citing Personalisation Hub, each with the change against the previous
@@ -13,7 +13,8 @@
 //     competitors map {key: count} for that group's own competitors only: the fixed ones,
 //     GROUP_VENDORS in visibility-core.js, per group since ticket CmyZ9LwO1iig8O16FmhS (Retail media
 //     and Digital signage for retail: Broadsign, onQ Digital, Fusion Signage, Engagis; Omni-channel
-//     personalisation: Dynamic Yield, Emarsys, MoEngage, Salesforce), and the top performers added
+//     personalisation: Dynamic Yield, Emarsys, MoEngage, Salesforce; Virtual queue & appointments: Qminder,
+//     Qmatic, Waitwhile, and from the data only the specialists GROUP_VENDORS lists), and the top performers added
 //     from the data, ticket goHunyb85omM2rNY1m70, which also added targetToBeat, targetQuestions,
 //     droppedCompetitors, ranking and each work ticket's aimedAt) and, apart from them, the group's vendors tracked as "also
 //     named" (alsoNamed {criteo} on Retail media only; Criteo is not a competitor);
@@ -55,7 +56,8 @@
 // rows and history stay stored. A question's optional location is the country the
 // weekly rankings run sets Google to; list_visibility_questions returns it. Fixed
 // ids (last, 23 Dec 2026: retail-digital-signage-06 to 14, omnichannel-personalisation-15 to 19, and
-// omnichannel-personalisation-04 set inactive for its replacement, -20), create-only, so an edited or deactivated question is never put back; the
+// omnichannel-personalisation-04 set inactive for its replacement, -20), create-only, so an edited or deactivated question is never put back;
+// and, 1 Jan 2027, virtual-queue-appointments-01 to 15, the last five inactive until the account owner confirms them; the
 // swap and the correction change only what the seed itself wrote, so a person's
 // edit, deactivation or later run is left as it is.
 const { FieldValue } = require("firebase-admin/firestore");
@@ -74,7 +76,7 @@ const CHECKS = "visibilityChecks";
 const ASKS = "visibilityEngineAsks";
 // One call asks its questions at once and must end inside the MCP server's 300 seconds.
 const ASK_MAX = 5;
-// Requests to one engine for one run date, retries included: about three times the 66 questions of a run.
+// Requests to one engine for one run date, retries included: more than twice the questions of a run.
 const ASK_CAP = 200;
 const MARKERS = "consoleConfig";
 const SEED = "seed"; // createdByEmail / updatedByEmail / recordedByEmail of what a seed step wrote
@@ -195,6 +197,13 @@ const SEED_STEPS = [
       for (const q of core.COVERAGE_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
       return out;
     } },
+  { marker: "visibilitySeedQueueQuestions", meta: { questions: core.QUEUE_QUESTIONS.length },
+    apply(store, have, batch) {
+      const out = { questions: 0 };
+      // Unchecked, and the ones with `confirm` inactive until the account owner confirms them (ticket VzZ2ZMXR3sqXVW71f6Ic).
+      for (const q of core.QUEUE_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
+      return out;
+    } },
   { marker: "visibilityReadingRoutes", meta: { runDate: core.SITE_READING_DATE },
     apply(store, have, batch) {
       const out = { routed: 0 };
@@ -261,7 +270,7 @@ async function saveGapAlerts(store, runDate) {
 const fixesOut = (series) => { const s = answerFixes.settingsFrom(series); return { seriesId: answerFixes.SERIES_ID, enabled: s.enabled, paused: s.paused, weekday: s.weekday, time: s.time, runs: `${scheduleTime.frequencyText(s)}, Sydney time` }; };
 
 const GROUPS_TEXT = `a website industry (${core.VIS_INDUSTRIES.join(", ")}) or a topic set (${core.VIS_TOPICS.join(", ")})`;
-const FOCUS_TEXT = `the three focus groups (${core.VIS_FOCUS_GROUPS.join(", ")})`;
+const FOCUS_TEXT = `the four focus groups (${core.VIS_FOCUS_GROUPS.join(", ")})`;
 const INDUSTRY_ARG = { type: "string", enum: core.VIS_GROUPS, description: `The slug of ${GROUPS_TEXT}. Leave out for every one.` };
 const SUMMARY_INDUSTRY_ARG = { type: "string", enum: core.VIS_GROUPS, description: `The slug of ${GROUPS_TEXT}. Leave out for ${FOCUS_TEXT}.` };
 // "retail-media: Broadsign, onQ Digital, Fusion Signage, Engagis; omnichannel-personalisation: none set yet; ...".
@@ -376,7 +385,7 @@ function visibilityTools(h) {
         const { questions } = await loadAll();
         const out = questions.filter((q) => (!a.industry || q.industry === a.industry) && (a.includeInactive || q.active))
           .sort((x, y) => core.SCORECARD_ORDER.indexOf(x.industry) - core.SCORECARD_ORDER.indexOf(y.industry) || x.order - y.order || x.text.localeCompare(y.text))
-          .map((q) => ({ id: q.id, industry: q.industry, industryName: core.industryLabel(q.industry), text: q.text, active: q.active, location: q.location || null }));
+          .map((q) => ({ id: q.id, industry: q.industry, industryName: core.industryLabel(q.industry), text: q.text, active: q.active, location: q.location || null, ...(q.confirm ? { toConfirm: core.CONFIRM_REASONS[q.confirm] } : {}), ...(q.source ? { source: q.source } : {}) }));
         return textResult({ count: out.length, surfaces: core.KNOWN_SURFACES, questions: out });
       },
     },
