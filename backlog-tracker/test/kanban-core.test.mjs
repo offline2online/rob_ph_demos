@@ -414,25 +414,27 @@ t("needs more work (KB-BOARD-5a): sent back from testing with a stamp, drawn fir
   assert.deepEqual(k.cardOf({ key: "PH-1", title: "x", needsMoreWork: { reason: "r", by: "a@x", at: "t", junk: 1 } }).needsMoreWork, { reason: "r", by: "a@x", at: "t" });
   assert.equal(k.cardOf({ key: "PH-1", title: "x" }).needsMoreWork, null);
   assert.equal(k.cardPatchOf({ needsMoreWork: null }).needsMoreWork, null);
-  // drawn above everything else in its column, Highest included; then priority and rank as usual
+  // drawn above everything else in its column, Highest included; stamped ones by rank alone, so the one sent back last is first
   const list = [
-    { key: "A", priority: "highest", rank: 1 }, { key: "B", priority: "low", rank: 9, needsMoreWork: { reason: "x" } },
+    { key: "A", priority: "highest", rank: 1 }, { key: "B", priority: "low", rank: -5, needsMoreWork: { reason: "x" } },
     { key: "C", priority: "high", rank: 2 }, { key: "D", priority: "high", rank: 5, needsMoreWork: { reason: "y" } },
   ].sort(k.byBoardOrder);
-  assert.deepEqual(list.map((x) => x.key), ["D", "B", "A", "C"]);
-  // a drag ranks a stamped ticket among stamped ones of its priority, an unstamped one among its own
+  assert.deepEqual(list.map((x) => x.key), ["B", "D", "A", "C"]);
+  // a drag ranks a stamped ticket among the stamped ones, whatever their priority, an unstamped one among its own
   assert.deepEqual(k.dropNeighbours(list, 0, { priority: "high" }), { prev: null, next: list[3] });
-  assert.deepEqual(k.dropNeighbours(list, 4, { priority: "high", needsMoreWork: { reason: "z" } }), { prev: list[0], next: null });
+  assert.deepEqual(k.dropNeighbours(list, 4, { priority: "high", needsMoreWork: { reason: "z" } }), { prev: list[1], next: null });
+  assert.deepEqual(k.dropNeighbours(list, 0, { priority: "lowest", needsMoreWork: { reason: "z" } }), { prev: null, next: list[0] });
 });
-t("needs more work (KB-BOARD-5a): to Backlog with its developer, then straight back to the tester who sent it", () => {
+t("needs more work (KB-BOARD-5a): to Ready for Dev, never Backlog, then straight back to the tester who sent it", () => {
   const first = (e) => (e || "").split("@")[0];
   const stamp = { reason: "Still greys out", by: "rob@x", at: "2026-11-26T04:00:00.000Z" };
-  // the board's button sends it to Backlog, stamped, and returns it to the developer
+  // whichever earlier column is asked for, it lands in Ready for Dev, stamped and returned to the developer
+  assert.equal(k.statusChange({ status: "ready-for-testing", assignee: "rob@x", previousAssignee: "duc@x" }, "in-progress", { needsMoreWork: stamp }).patch.status, "ready-for-dev");
   const back = k.statusChange({ status: "ready-for-testing", assignee: "rob@x", previousAssignee: "duc@x" }, "backlog", { firstName: first, needsMoreWork: stamp });
-  assert.equal(back.patch.status, "backlog");
+  assert.equal(back.patch.status, "ready-for-dev");
   assert.equal(back.patch.assignee, "duc@x");
   assert.equal(back.patch.needsMoreWork.reason, "Still greys out");
-  assert.equal(back.activity, "Ready for Testing → Backlog · returned to duc");
+  assert.equal(back.activity, "Ready for Testing → Ready for Dev · returned to duc");
   // a plain move to Backlog (no stamp) still leaves the assignee alone
   assert.equal("assignee" in k.statusChange({ status: "ready-for-testing", assignee: "rob@x", previousAssignee: "duc@x" }, "backlog", {}).patch, false);
   // reaching Ready for Testing again hands it to the tester who sent it back, ahead of a designated or chosen tester
@@ -444,6 +446,27 @@ t("needs more work (KB-BOARD-5a): to Backlog with its developer, then straight b
   assert.equal(again.activity, "In Progress → Ready for Testing · reassigned to rob for testing");
   // an unstamped ticket keeps today's rule: designated tester, else the chosen one
   assert.equal(k.statusChange({ status: "in-progress", assignee: "duc@x" }, "ready-for-testing", { tester: "lan@x" }).patch.assignee, "lan@x");
+});
+t("needs more work (KB-BOARD-5a): goes to whoever last moved it to testing, never its tester", () => {
+  const line = (who, at, text) => ({ who, at, text });
+  const IN = "In Progress → Ready for Testing · reassigned to rob for testing";
+  const log = [line("lan@x", "2026-12-03T00:00:00Z", IN), line("duc@x", "2026-12-01T00:00:00Z", IN), line("rob@x", "2026-12-02T00:00:00Z", "Ready for Testing → Ready for Dev · returned to duc"), line("ana@x", "2026-12-04T00:00:00Z", "changed Priority from Low to High")];
+  assert.equal(k.sentToTestingBy(log), "lan@x", "the newest move into testing, whatever order the lines come in");
+  assert.equal(k.sentToTestingBy([...log, line("ana@x", "", IN)]), "ana@x", "a line with no server time yet is the newest");
+  assert.equal(k.sentToTestingBy([...log, line("ana@x", "2026-12-05T00:00:00Z", "In Progress → Ready for Testing · all its child tickets are done")]), "", "a parent that moved itself was sent by nobody");
+  assert.equal(k.sentToTestingBy([line("agent-board", "2026-12-05T00:00:00Z", IN)]), "");
+  assert.equal(k.sentToTestingBy([log[3]]), undefined); assert.equal(k.sentToTestingBy(null), undefined);
+  const held = { assignee: "rob@x", previousAssignee: "duc@x" };
+  assert.equal(k.sendBackTo(held, "rob@x", "lan@x"), "lan@x");
+  assert.equal(k.sendBackTo(held, "rob@x", ""), "duc@x", "no record: the assignee before testing");
+  assert.equal(k.sendBackTo(held, "rob@x", "rob@x"), "duc@x", "the tester moved it in: its developer");
+  assert.equal(k.sendBackTo(held, "ana@x", "rob@x"), "duc@x", "sent back by someone else: still not the tester");
+  assert.equal(k.sendBackTo({ assignee: "rob@x" }, "rob@x", "lan@x"), "lan@x", "given to the tester by hand after the move");
+  assert.equal(k.sendBackTo({ assignee: "duc@x" }, "rob@x", ""), "duc@x", "never handed over: stays with its developer");
+  assert.equal(k.sendBackTo({ assignee: "rob@x" }, "rob@x", "rob@x"), "rob@x", "their own ticket");
+  assert.equal(k.sendBackTo({ assignee: "rob@x" }, "rob@x", ""), "", "nobody on record: unassigned, not the tester");
+  const ch = k.statusChange({ status: "ready-for-testing", assignee: "rob@x" }, "ready-for-dev", { needsMoreWork: { reason: "r", by: "rob@x" } });
+  assert.equal(ch.patch.assignee, ""); assert.equal(ch.activity, "Ready for Testing → Ready for Dev · left unassigned");
 });
 t("Ready for Testing order (KB-BOARD-3b): bugs, then tasks, then epics, each by priority then rank; other columns unchanged", () => {
   const rft = (key, type, priority, rank) => ({ key, type, priority, rank, status: "ready-for-testing" });

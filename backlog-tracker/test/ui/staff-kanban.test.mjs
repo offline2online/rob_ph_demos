@@ -571,20 +571,23 @@ T("KB-TESTING-ORDER", "Ready for Testing lists bugs first, then tasks, then epic
 });
 
 // Needs more work (DHtgfhGz2t1gcKX8adz0, KB-BOARD-5a): a ticket in Ready for Testing that didn't pass goes
-// back to Backlog and its developer with a red stamp and the reason, drawn above every other ticket. The
+// back to Ready for Dev and whoever moved it to testing, with a red stamp and the reason, drawn above every other ticket. The
 // button sits in the details column just above Status, which sits under Type (5wtdXjwCApXyn351hBBa), and
 // the ticket goes straight back to the tester who sent it when it reaches Ready for Testing again.
-T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Backlog, stamped and first in the column, then back to its tester", { on: on.desktop }, async (prof) => {
+T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Ready for Dev and whoever moved it to testing, stamped and first in the column, then back to its tester", { on: on.desktop }, async (prof) => {
   const seed = kanbanSeed();
   const base = Object.values(KB.kanbanTasks).find((t) => t.open && t.type === "task");
   const mk = (key, n, over) => { const t = { ...base, key, number: n, open: true, resolution: null, labels: [], epic: "", links: [], attachments: [], flagged: false, ...over }; delete t.closedAt; return t; };
   const tested = mk("PH-3000", 3000, { title: "Sent back from testing", status: "ready-for-testing", priority: "low", rank: 5, assignee: LINH, previousAssignee: HUY });
-  const top = mk("PH-3001", 3001, { title: "Highest in Backlog", status: "backlog", priority: "highest", rank: -5000, assignee: HUY, previousAssignee: "" });
+  const top = mk("PH-3001", 3001, { title: "Highest, sent back earlier", status: "ready-for-dev", priority: "highest", rank: -5000, assignee: HUY, previousAssignee: "", needsMoreWork: { reason: "Older", by: ROB, at: "2026-10-01T00:00:00Z" } });
+  // Huy built it; Minh moved it to testing last.
+  const moved = (who, day) => ({ who, text: "In Progress → Ready for Testing · reassigned to Trần Thị Linh for testing", at: { $ts: Date.parse(`2026-10-${day}T09:00:00Z`) } });
+  seed.docs["kanbanTasks/PH-3000/activity"] = { a1: moved(MINH, "12"), a2: moved(HUY, "10") };
   seed.docs.kanbanTasks = { ...seed.docs.kanbanTasks, [tested.key]: tested, [top.key]: top };
   seed.docs.kanbanCards = { ...seed.docs.kanbanCards, [tested.key]: cardOfTask(tested), [top.key]: cardOfTask(top) };
   // The reason is dictated (syB6fGiu5wIc1UBksHGa): the prompt's mic talks into the box, like the comment box's.
   const p = await open(prof, "#staff-kanban", { seed, height: 2000, init: speechStub("save button still greys out on the iPad") });
-  const devKeys = () => p.$$eval('.kb-col[data-status="backlog"] .kb-card', (e) => e.map((x) => x.dataset.key));
+  const devKeys = () => p.$$eval('.kb-col[data-status="ready-for-dev"] .kb-card', (e) => e.map((x) => x.dataset.key));
   // A ticket outside Ready for Testing has no such action.
   await press(p, '.kb-card[data-key="PH-3001"] .card-title');
   await until(async () => !!(await p.$("#f-status")), "the open ticket");
@@ -601,6 +604,8 @@ T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Backlog, stamp
   await press(p, "#f-needs-work");
   await until(async () => !!(await p.$("#kb-needs-work-reason")), "the reason prompt");
   assert.equal(await p.$eval("#kb-needs-work-ok", (b) => b.disabled), true, "a reason is required");
+  await eventually(async () => assert.match(await p.textContent("#kb-needs-work-backdrop .kb-none"), /^It goes back to Ready for Dev and to Nguyễn Văn Minh, stamped/));
+  assert.equal(await p.textContent("#kb-needs-work-ok"), "Send back to Ready for Dev");
   await press(p, "#kb-needs-work-mic");
   await eventually(async () => assert.equal(await p.$eval("#kb-needs-work-reason", (t) => t.value), "Save button still greys out on the iPad", "the words said land in the box"));
   assert.equal(await p.textContent("#kb-needs-work-mic"), "stop", "the mic shows it is listening");
@@ -609,8 +614,8 @@ T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Backlog, stamp
   assert.equal(await p.$eval("#kb-needs-work-ok", (b) => b.disabled), false, "a dictated reason can be sent");
   assert.match(await p.textContent("#kb-needs-work-count"), /^39 \/ 500/);
   await press(p, "#kb-needs-work-ok");
-  await eventually(async () => assert.equal((await devKeys())[0], "PH-3000", "first in Backlog, above the Highest ticket"));
-  const card = '.kb-col[data-status="backlog"] .kb-card[data-key="PH-3000"]';
+  await eventually(async () => assert.equal((await devKeys())[0], "PH-3000", "first in Ready for Dev, above the Highest ticket sent back earlier"));
+  const card = '.kb-col[data-status="ready-for-dev"] .kb-card[data-key="PH-3000"]';
   // The card and its stamp are read in one snapshot, and the case waits until that snapshot shows the stamp drawn:
   // the card is redrawn when its board card follows the ticket write, and a stamp read on that frame measured 0 wide
   // ("the stamp runs across the card").
@@ -630,8 +635,8 @@ T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Backlog, stamp
   assert.equal(banner.caps, "none", "the heading is not shouted in capitals");
   assert.ok(banner.size <= 12, "the heading is small");
   const stored = await p.evaluate(() => globalThis.__fbStub.col("kanbanTasks").get("PH-3000"));
-  assert.equal(stored.status, "backlog");
-  assert.equal(stored.assignee, HUY, "back with its developer");
+  assert.equal(stored.status, "ready-for-dev");
+  assert.equal(stored.assignee, MINH, "back with whoever moved it to testing");
   assert.equal(stored.needsMoreWork.reason, "Save button still greys out on the iPad");
   const storedCard = await p.evaluate(() => globalThis.__fbStub.col("kanbanCards").get("PH-3000"));
   assert.equal(storedCard.needsMoreWork.reason, "Save button still greys out on the iPad", "the card carries the stamp");
@@ -647,7 +652,7 @@ T("KB-NEEDS-WORK", "Needs more work sends a tested ticket back to Backlog, stamp
   assert.equal(await p.$("#kb-tester-pick"), null, "no tester prompt");
   const retested = await p.evaluate(() => globalThis.__fbStub.col("kanbanTasks").get("PH-3000"));
   assert.equal(retested.assignee, stored.needsMoreWork.by, "back with the tester who sent it back");
-  assert.equal(retested.previousAssignee, HUY);
+  assert.equal(retested.previousAssignee, MINH);
   assert.equal(retested.needsMoreWork, null, "the stamp is cleared");
   await p.done();
 });

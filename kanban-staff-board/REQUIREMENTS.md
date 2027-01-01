@@ -200,8 +200,17 @@ above Status (shown while it is in Ready for Testing, to anyone who can edit;
 26 Nov 2026, it used to sit at the top of the ticket) asks what still needs doing (required, up to 500
 characters, with a count under the box; typed, or **dictated** with the mic
 inside the box, the same mic as the description and comment boxes, and
-editable before sending) and moves it to **Backlog** (26 Nov 2026; it used to
-be Ready for Dev), returning it to its developer as KB-BOARD-5 does. When the
+editable before sending) and moves it to the top of **Ready for Dev** (1 Jan
+2027; from 26 Nov 2026 it went to Backlog, which is for unverified work, so a
+send-back never lands there). It is assigned to **the person who last moved it
+to Ready for Testing**, read from the activity log (the `who` of the newest move
+line into that column; a parent that moved itself counts as no record). With no
+record, or when that person is the tester, it goes to the assignee before testing
+(`previousAssignee`), else stays with a holder who is not its tester; someone who
+moved their own ticket in and tests it keeps it; with nobody on record it is left
+unassigned, never with the tester. The prompt names who it goes to, and nobody is
+notified, as for any move. A plain drag back still returns it to
+`previousAssignee` (KB-BOARD-5). When the
 ticket reaches Ready for Testing again it is assigned straight back to the
 tester who sent it back (`needsMoreWork.by`), with no "who will test" prompt
 and ahead of a designated or chosen tester. The ticket and its card carry `needsMoreWork` `{reason, by,
@@ -210,23 +219,25 @@ at}`. While stamped, the card has a thin red left edge and a full-width
 (light red fill, small sentence-case red heading, the reason in body text;
 toned down from a solid red banner on 24 Nov 2026), the open ticket shows the
 note with who sent it back and when, and the ticket is drawn **above every
-other ticket in its column**, Highest priority included (KB-BOARD-3a applies
-among stamped tickets), in Ready for Dev and still in In Progress or Backlog if
+other ticket in its column**, Highest priority included (stamped tickets go by
+rank alone, and a send-back takes the lowest rank, so the latest one is first),
+in Ready for Dev and still in In Progress or Backlog if
 the developer moves it there, so a pushed-back ticket is seen and fixed
 alongside the developer's own work. Reaching Ready for Testing again (or
 Approved / Completed / Withdrawn) clears the stamp. Both changes write their own
 activity line ("marked Needs more work: <reason>", "cleared Needs more work").
 A plain drag back out of Ready for Testing does not stamp a ticket. Over MCP,
-`kanban_move_task` takes `needsMoreWork` (the reason) with status `backlog`,
-`ready-for-dev` or `in-progress` on a ticket in Ready for Testing (any of them
-returns it to its developer). AC: send a
+`kanban_move_task` takes `needsMoreWork` (the reason) with status
+`ready-for-dev` on a ticket in Ready for Testing and does the same; status
+`backlog` or `in-progress` also lands it in Ready for Dev, and the result says
+so. Tickets already sent back to Backlog are not moved. AC: send a
 Ready for Testing ticket back with a reason (dictated or typed); it is first
-in Backlog, above a Highest ticket, with the light "Needs more work" note
-and reason, assigned to its
-developer; move it to In Progress and it is still stamped and first; move it to
+in Ready for Dev, above a Highest ticket sent back earlier, with the light
+"Needs more work" note and reason, assigned to whoever last moved it to testing;
+move it to In Progress and it is still stamped and first; move it to
 Ready for Testing and the stamp is gone and it is assigned to the tester who
-sent it back. `kanban-core.js` `statusChange` /
-`byBoardOrder`, `kanban-core.test.mjs`, `kanban-mcp.test.js`,
+sent it back. `kanban-core.js` `statusChange` / `sentToTestingBy` /
+`sendBackTo` / `byBoardOrder`, `kanban-core.test.mjs`, `kanban-mcp.test.js`,
 `kanban-rules.test.js`, `staff-kanban.test.mjs` ("KB-NEEDS-WORK").
 
 **KB-BOARD-6 Cards.** Show type icon, key (`PH-n`), priority, flag, title,

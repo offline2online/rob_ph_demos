@@ -231,13 +231,14 @@ export function rankBetween(prev, next) {
 // counts as Medium), then by rank: the manual drag order within one priority.
 export const prioRank = (t) => { const i = PRIORITIES.findIndex((p) => p.key === (t && t.priority)); return i < 0 ? 2 : i; };
 // KB-BOARD-5a: a ticket sent back from testing ("Needs more work") is drawn
-// above every other ticket in its column, then priority and rank as usual.
+// above every other ticket in its column. Stamped tickets go by rank alone, not
+// priority, so the one sent back last (given the lowest rank) is first.
 export const needsWork = (t) => !!(t && t.needsMoreWork && typeof t.needsMoreWork === "object");
 // KB-BOARD-3b: Ready for Testing groups its tickets by type before priority:
 // bugs first, then tasks (and any other type), then epics at the bottom.
 export const TESTING_TYPE_ORDER = { bug: 0, task: 1, epic: 2 };
 export const typeBand = (t) => (t && t.status === "ready-for-testing" ? (Object.prototype.hasOwnProperty.call(TESTING_TYPE_ORDER, t.type) ? TESTING_TYPE_ORDER[t.type] : 1) : 0);
-export const boardBand = (t) => (needsWork(t) ? 0 : 100) + typeBand(t) * 10 + prioRank(t);
+export const boardBand = (t) => (needsWork(t) ? 0 : 100 + typeBand(t) * 10 + prioRank(t));
 export const byBoardOrder = (a, b) => boardBand(a) - boardBand(b) || (Number(a.rank) || 0) - (Number(b.rank) || 0);
 // A drop at position idx of a column in board order (the dragged ticket left
 // out) takes its rank from the nearest tickets of its own priority on each
@@ -304,24 +305,55 @@ export const isAliasEmail = (e) => Object.prototype.hasOwnProperty.call(PERSON_A
 // it has one, else to the person the mover chose (opts.tester). There is no
 // board-wide default: with neither, the assignee is left alone.
 // Needs more work (KB-BOARD-5a): opts.needsMoreWork = { reason, by, at } sends a
-// ticket in Ready for Testing back (the board's button sends it to Backlog; over
-// MCP also Ready for Dev or In Progress) stamped as not passing testing and
-// returned to its developer, wherever it goes. The stamp is cleared when the
+// ticket in Ready for Testing back to Ready for Dev (NEEDS_WORK_TO, whichever
+// earlier column was asked for: Backlog is for unverified work), stamped as not
+// passing testing and assigned to sendBackTo(): opts.movedBy, the person who
+// last moved it to testing (sentToTestingBy), else whoever had it before. Callers
+// read the column from patch.status. The stamp is cleared when the
 // ticket reaches Ready for Testing again or is approved or closed. Reaching Ready
 // for Testing again hands it straight back to the tester who sent it back
 // (needsMoreWork.by), ahead of any designated or chosen tester. stampLine is the
 // extra activity line the caller writes for either.
-export const NEEDS_WORK_BACK = ["backlog", "ready-for-dev", "in-progress"];
+export const NEEDS_WORK_BACK = ["backlog", "ready-for-dev", "in-progress"]; // the columns a ticket keeps its stamp in
+export const NEEDS_WORK_TO = "ready-for-dev";
+const PARENT_MOVE_NOTE = "all its child tickets are done"; // ends the line of a parent that moved itself (KB-TASK-14)
+// Who last moved a ticket into Ready for Testing, read from its activity log:
+// undefined when no such move is in the lines given, "" when that move was
+// automatic (a parent moving itself) or not made by a person.
+export function sentToTestingBy(activity) {
+  let last = null;
+  for (const a of activity || []) {
+    const p = parseActivity(a && a.text);
+    if (p.kind !== "move" || p.to !== "ready-for-testing") continue;
+    // A line the server has not stamped with its time yet is the newest.
+    const n = a.at ? new Date(a.at).getTime() : NaN, ms = Number.isNaN(n) ? Infinity : n;
+    if (!last || ms > last.ms) last = { ms, who: p.note.endsWith(PARENT_MOVE_NOTE) ? "" : a.who };
+  }
+  if (!last) return undefined;
+  const who = canonicalEmail(last.who);
+  return who.includes("@") ? who : "";
+}
+// Who a ticket that needs more work goes to: the person who moved it to testing,
+// else whoever had it before, never its tester. Someone who moved their own
+// ticket to testing and tests it themselves keeps it. "" = nobody on record.
+export function sendBackTo(task, by, movedBy) {
+  const c = (e) => canonicalEmail(e || "");
+  const mover = c(movedBy), before = c(task.previousAssignee), now = c(task.assignee);
+  const testers = new Set([c(by), c(task.tester)]);
+  if (before && before !== now) testers.add(now); // handed over for testing: its assignee is the tester
+  return [mover, before, now].find((e) => e && !testers.has(e)) || mover;
+}
 export function normNeedsWork(v) {
   if (!v || typeof v !== "object") return null;
   return { reason: String(v.reason == null ? "" : v.reason).trim().slice(0, 500), by: String(v.by || ""), at: String(v.at || "") };
 }
-export function statusChange(task, status, { resolution, tester: chosen, firstName = (x) => x || "Unassigned", needsMoreWork } = {}) {
+export function statusChange(task, status, { resolution, tester: chosen, firstName = (x) => x || "Unassigned", needsMoreWork, movedBy } = {}) {
   if (!STATUS_KEYS.includes(status)) throw new Error(`Unknown status ${status}`);
   const sentBackBy = needsWork(task) && task.needsMoreWork.by ? canonicalEmail(task.needsMoreWork.by) : "";
   const tester = sentBackBy || (task && task.tester) || chosen || "";
   const from = task.status, fromRes = res(task);
   const sendingBack = !!needsMoreWork && from === "ready-for-testing" && NEEDS_WORK_BACK.includes(status);
+  if (sendingBack) status = NEEDS_WORK_TO;
   const toRes = status === "done" ? (RESOLUTIONS.some((r) => r.key === resolution) ? resolution : fromRes || "completed") : null;
   if (from === status && fromRes === toRes) return null;
   const patch = { status, resolution: toRes, open: status !== "done" };
@@ -330,7 +362,13 @@ export function statusChange(task, status, { resolution, tester: chosen, firstNa
     patch.previousAssignee = task.assignee || "";
     patch.assignee = tester;
     note = `reassigned to ${firstName(tester)} for testing`;
-  } else if (from === "ready-for-testing" && (sendingBack || status === "in-progress" || status === "ready-for-dev") && task.previousAssignee) {
+  } else if (sendingBack) {
+    const to = sendBackTo(task, needsMoreWork.by, movedBy);
+    if (to !== canonicalEmail(task.assignee || "")) {
+      patch.assignee = to;
+      note = to ? `returned to ${firstName(to)}` : "left unassigned";
+    }
+  } else if (from === "ready-for-testing" && (status === "in-progress" || status === "ready-for-dev") && task.previousAssignee) {
     patch.assignee = task.previousAssignee;
     note = `returned to ${firstName(task.previousAssignee)}`;
   }

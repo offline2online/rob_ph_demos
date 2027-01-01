@@ -19,7 +19,7 @@ import {
   isAgentId, CROSS_LINK_TYPES, BOARD_LABEL, moveRefusal, LOCK_REASON_MAX,
   MAX_LEVELS, LEVEL_NAMES, levelName, ancestorsOf, levelOf, heightOf, parentProblem, rollup, parentsToAdvance,
   AGENT_MAX_TICKETS, agentRollup, agentRollupRows, canSendToAgent, cleanAgentSplit,
-  ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK,
+  ticketHistory, fmtAge, matchSpokenNames, needsWork, normNeedsWork, NEEDS_WORK_BACK, NEEDS_WORK_TO, sentToTestingBy, sendBackTo,
   STAFF_COLUMNS, STAFF_RECENT_DAYS, staffSummary, staffSummaryKeys, activityMoves,
   isApprovalTicket, approvalPlan, linksInHtml, requestChangesUrl, kanbanStanding,
 } from "./kanban-core.js";
@@ -320,10 +320,10 @@ export function mountStaffKanban(ctx) {
   // ── Status changes (the one place the testing hand-off happens) ─────────
   // Returns { patch, note, activity } for the store, or null when nothing changes.
   function setStatus(task, status, opts = {}) {
-    const ch = statusChange(task, status, { resolution: opts.resolution, tester: opts.tester, firstName: fullName, needsMoreWork: opts.needsMoreWork });
+    const ch = statusChange(task, status, { resolution: opts.resolution, tester: opts.tester, firstName: fullName, needsMoreWork: opts.needsMoreWork, movedBy: opts.movedBy });
     if (!ch) return null;
     const sentBack = ch.patch.needsMoreWork && opts.needsMoreWork;
-    if (!opts.silent) toast(`<b>${esc(task.key)}</b> ${sentBack ? "needs more work · sent back to " + esc(STATUS_LABEL[status]) : status === "done" ? (ch.resolution === "withdrawn" ? "withdrawn" : "completed") : "moved to " + esc(STATUS_LABEL[status])}${ch.note ? ` · ${esc(ch.note)}` : ""}`);
+    if (!opts.silent) toast(`<b>${esc(task.key)}</b> ${sentBack ? "needs more work · sent back to " + esc(STATUS_LABEL[ch.patch.status]) : status === "done" ? (ch.resolution === "withdrawn" ? "withdrawn" : "completed") : "moved to " + esc(STATUS_LABEL[status])}${ch.note ? ` · ${esc(ch.note)}` : ""}`);
     return ch;
   }
 
@@ -387,7 +387,7 @@ export function mountStaffKanban(ctx) {
     // judged as the ticket will be after the move.
     const list = state.tasks.filter((t) => t.status === status && t !== task).sort(byBoardOrder);
     let idx = beforeKey ? list.findIndex((t) => t.key === beforeKey) : -1;
-    if (idx < 0) idx = list.length;
+    if (idx < 0) idx = extra.needsMoreWork ? 0 : list.length; // sent back from testing: first in the column
     const stampAfter = extra.needsMoreWork && task.status === "ready-for-testing" && NEEDS_WORK_BACK.includes(status) ? normNeedsWork(extra.needsMoreWork)
       : NEEDS_WORK_BACK.includes(status) ? task.needsMoreWork || null : null;
     const { prev, next } = dropNeighbours(list, idx, { ...task, status, needsMoreWork: stampAfter });
@@ -401,7 +401,7 @@ export function mountStaffKanban(ctx) {
       patch.assignee = toAssignee; patch.previousAssignee = "";
       base = { ...task, assignee: toAssignee, previousAssignee: "" };
     }
-    const ch = setStatus(base, status, { silent: reassigned, resolution, tester, needsMoreWork: extra.needsMoreWork });
+    const ch = setStatus(base, status, { silent: reassigned, resolution, tester, needsMoreWork: extra.needsMoreWork, movedBy: extra.movedBy });
     if (ch) { Object.assign(patch, ch.patch); activity.push(ch.activity); if (ch.stampLine) activity.push(ch.stampLine); }
     if (reassigned) {
       const moved = task.status !== status ? ` · moved to ${esc(statusLabel(status, resolution))}` : "";
@@ -412,14 +412,16 @@ export function mountStaffKanban(ctx) {
   }
 
   // Needs more work (KB-BOARD-5a): a ticket in Ready for Testing that didn't
-  // pass goes back to Backlog (and its developer), stamped with what still
-  // needs doing, and sits at the top of whichever column it is in until it
-  // reaches Ready for Testing again, when it returns to the tester who sent it.
-  function askNeedsWork(task) {
+  // pass goes back to Ready for Dev and to whoever moved it to testing, stamped
+  // with what still needs doing, and sits at the top of whichever column it is in
+  // until it reaches Ready for Testing again, when it returns to the tester who
+  // sent it. mover: a promise of who moved it to testing; the prompt names who it
+  // goes to once that is known.
+  function askNeedsWork(task, mover) {
     return new Promise((resolve) => {
       const wrap = document.createElement("div");
       wrap.className = "modal-backdrop"; wrap.id = "kb-needs-work-backdrop";
-      wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="kb-needs-work-h" style="max-width:460px"><div class="modal-body"><h3 id="kb-needs-work-h">${esc(task.key)} needs more work</h3><p class="kb-none">It goes back to Backlog${task.previousAssignee ? ` and to ${esc(fullName(task.previousAssignee))}` : ""}, stamped Needs more work at the top of the column. When it reaches Ready for Testing again it comes back to you.</p><label class="field-label" for="kb-needs-work-reason">What still needs doing?</label><div class="desc-wrap kb-needs-work-wrap"><textarea id="kb-needs-work-reason" class="kb-input" rows="4" maxlength="${NEEDS_WORK_MAX}" placeholder="What didn't pass testing. Type it, or tap the mic and talk"></textarea>${micBtn("kb-needs-work-mic", "Dictate what still needs doing")}</div><p class="mic-error" id="kb-needs-work-mic-error"></p><p class="kb-needs-work-count" id="kb-needs-work-count" aria-live="polite">0 / ${NEEDS_WORK_MAX}</p></div><div class="modal-footer"><button type="button" class="btn-ghost" id="kb-needs-work-cancel">Cancel</button><button type="button" class="btn-primary" id="kb-needs-work-ok" disabled>Send back to Backlog</button></div></div>`;
+      wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="kb-needs-work-h" style="max-width:460px"><div class="modal-body"><h3 id="kb-needs-work-h">${esc(task.key)} needs more work</h3><p class="kb-none">It goes back to Ready for Dev<span id="kb-needs-work-to"></span>, stamped Needs more work at the top of the column. When it reaches Ready for Testing again it comes back to you.</p><label class="field-label" for="kb-needs-work-reason">What still needs doing?</label><div class="desc-wrap kb-needs-work-wrap"><textarea id="kb-needs-work-reason" class="kb-input" rows="4" maxlength="${NEEDS_WORK_MAX}" placeholder="What didn't pass testing. Type it, or tap the mic and talk"></textarea>${micBtn("kb-needs-work-mic", "Dictate what still needs doing")}</div><p class="mic-error" id="kb-needs-work-mic-error"></p><p class="kb-needs-work-count" id="kb-needs-work-count" aria-live="polite">0 / ${NEEDS_WORK_MAX}</p></div><div class="modal-footer"><button type="button" class="btn-ghost" id="kb-needs-work-cancel">Cancel</button><button type="button" class="btn-primary" id="kb-needs-work-ok" disabled>Send back to Ready for Dev</button></div></div>`;
       document.body.appendChild(wrap);
       const txt = wrap.querySelector("#kb-needs-work-reason"), ok = wrap.querySelector("#kb-needs-work-ok"), count = wrap.querySelector("#kb-needs-work-count");
       // Dictation writes the box directly, past maxlength, so the count says when it is too long to send.
@@ -438,17 +440,32 @@ export function mountStaffKanban(ctx) {
       wrap.addEventListener("click", (e) => { if (e.target === wrap) done(null); });
       wrap.addEventListener("keydown", (e) => { if (e.key === "Escape") done(null); });
       txt.focus();
+      mover.then((movedBy) => { const to = sendBackTo(task, me, movedBy); wrap.querySelector("#kb-needs-work-to").textContent = to ? ` and to ${fullName(to)}` : ", unassigned"; });
     });
   }
+  // Who moved the ticket to testing, from its activity log: the newest lines, or all of them when the move is
+  // further back. A log that can't be read, or is slow, counts as no record (the assignee before testing gets it).
+  async function movedToTestingBy(key) {
+    const read = (async () => {
+      const who = sentToTestingBy(await store.readActivity(key, MOVER_LOG_LINES));
+      return who === undefined ? sentToTestingBy(await store.readActivity(key, 0)) : who;
+    })();
+    const slow = new Promise((resolve) => { setTimeout(resolve, MOVER_WAIT_MS); });
+    try { return (await Promise.race([read, slow])) || ""; }
+    catch (err) { console.warn("staff kanban: activity read failed", key, err); return ""; }
+  }
+  const MOVER_LOG_LINES = 30, MOVER_WAIT_MS = 8000;
   const NEEDS_WORK_MAX = 500; // normNeedsWork keeps at most this many characters of the reason
   function sendBackNeedsWork(key) {
     const task = taskByKey(key);
     if (!task || !canWrite() || task.status !== "ready-for-testing") return;
-    askNeedsWork(task).then((reason) => {
+    const mover = movedToTestingBy(key);
+    askNeedsWork(task, mover).then(async (reason) => {
       if (!reason) return;
+      const movedBy = await mover;
       const t = taskByKey(key);
       if (!t || t.status !== "ready-for-testing") return;
-      moveTaskTo(key, "backlog", null, undefined, undefined, "", { needsMoreWork: { reason, by: me, at: new Date().toISOString() } });
+      moveTaskTo(key, NEEDS_WORK_TO, null, undefined, undefined, "", { needsMoreWork: { reason, by: me, at: new Date().toISOString() }, movedBy });
     });
   }
   function needsWorkHTML(t, cls) {
