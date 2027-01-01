@@ -744,6 +744,42 @@ On 12 Dec 2026 the buyer questions were collected from Google "People also ask" 
 4. Refresh the edge cache for the five pages, their `?format=md` and `/llms-full.txt`, then check on each page in a private window: every question above in the FAQ, one FAQPage in view source equal to it, the same questions in `?format=md`, and the Try Free with AWS CTA unchanged. Run `node ph-website/tests/e2e-live.mjs`.
 5. Regenerate `MANIFEST.json` from the deploy snapshot.
 
+## Queue and appointment pages: two guides, two articles, two answer sections (1 Jan 2027, ticket w3fjNZcZyBDdmW32SKbj, snippet 10063 `queue-pages.php`, `faq-answers.php` and `main.php`, Elementor, PH Blog, NOT YET DEPLOYED)
+
+The gap plan for the Virtual queue & appointments category (PH Agent Console document `4haSAbfEOVdoN8NBhtF9`; `pages/queue-appointments-plan.md`) built as drafts. **Nothing may be published before the category's first visibility check is recorded**, or there is no "before" to measure against: `apply` refuses without it.
+
+| Page | Kind | Visibility questions | Where the answer is |
+| --- | --- | --- | --- |
+| /best-retail-queue-management-software/ (draft 12030) | new guide, Elementor | 01, 03 | two split sections straight under the hero |
+| /best-retail-appointment-scheduling-software/ (draft 12033) | new guide, Elementor | 05 | one split section straight under the hero |
+| /reduce-queues-and-wait-times-in-store/ (draft post 12019) | blog article | 06 | the "In short" box, and the question at the end |
+| /virtual-queuing-and-retail-sales/ (draft post 12021) | blog article | 07 | the "In short" box, and the question at the end |
+| /retail-queue-management/ (2711; copy 12023) | live page, extended | 02, 10 | 02: a split section straight after the hero; 10: the FAQ list |
+| /retail-appointment-bookings/ (3035; copy 12024) | live page, extended | 04, 09 | 04: a split section straight after the hero; 09: the FAQ list |
+| /industries/telco/ (9878) | no page change | 08 | the FAQ list, once its entry is published |
+
+- **Not built, because they wait for Rob**: the Qminder, Qmatic and Waitwhile alternatives pages (questions 11 to 13) and question 15. Question 14 is already answered by the published `retail-queue-management-01`. The three vendors' sites are also not in `backlog-tracker/functions/source-hosts.json`, so nothing said about them could be checked.
+- **The guides name no vendor.** They choose by need and say when a queue specialist or a simple scheduler suits better. Vendor rows are a later ticket, once their sources can be read.
+- **The words are the Answer Engine's.** `qp_questions()` and the two articles hold the questions word for word; `data/queue-questions.json` is the copy the tests compare. Change them in the console first.
+- **No question twice on a page.** A question shown as a section leaves that page's FAQ list: `qp_asked()` in `queue-pages.php`, asked by `faq-answers.php` beside `sa_asked()`. It stays in the page's one FAQPage.
+- **Corrected copy.** "Full Visibility via Retail Admin" on 2711 said Admin, Manager and Staff roles; Retail Admin has two, Store Manager and Retail Staff. The published answers `retail-queue-management-04` (the same mistake) and `-05` (the fourth set-up part) have corrected text waiting for their fact check.
+- **Articles** are written in `posts/*.md`. The tool turns them into the blocks of the published articles through `ph-blog/create-post`: author Rob Geerdink, comments closed, category Stores & Experience. Their hero images (10079, 10074) are generic ones already in the Media Library, which older articles use too. The FAQPage comes from the article itself, so these two are not marked synced in the Answer Engine.
+- **Claims.** Every row and item in `queue-pages.php` names its Help Centre articles, `qp_proof()` lists the sentences, and the test fails when an article stops saying one. No sales, wait-time or no-show figure is given.
+- **Code**: `queue-pages.php` (after `self-hosted-retail-media.php`) adds each live guide's `?format=md` twin, its `/llms.txt` line under its feature page's, its PH Agent Endpoint page and its robots.txt line. Tool: `tools/queue-pages.mjs` (`plan`, `preview --ticket <id>`, `apply`, `check`).
+- **Checks on the drafts** (1 Jan 2027): `hero-layout.mjs` 8 of 8 runs pass and `answer-layouts.mjs` 4 of 4 pages pass, through Elementor's signed preview links.
+- **Seen on the live site that day**: /retail-queue-management/ and /retail-appointment-bookings/ had lost their own stylesheets (`post-2711.css`, `post-3035.css`: 302, then 404). `elementor-cache.mjs warm --pages` brought them back and both pages pass `hero-layout.mjs`. What removed them is not known; making a draft copy does not.
+- **Tests**: `tests/queue-pages.test.php` and `tests/queue-pages.test.mjs`, both run from `tests/run.php`.
+
+**For the deploy session** (personalisationhub.com WordPress MCP as `ph-mcp`; never offline2online.com):
+1. **The baseline first.** Read the category's first check: `get_visibility_summary` with `industry: "virtual-queue-appointments"`. Write `{"date": "<run date>", "questions": ["virtual-queue-appointments-01", ...]}` with the questions it really checked. If the category is not live, or any of 01 to 10 has no check yet, stop here and publish nothing: say so on the ticket. Put the results in the gap plan document; where they disagree with the plan, that is a follow-up ticket.
+2. Publish snippet 10063: `queue-pages.php` (new) first, then `faq-answers.php` and `main.php`, byte-checked against the train head (no asset changes). Nothing visible changes yet.
+3. `node ph-website/tools/queue-pages.mjs plan` (no problems), then `apply --snapshots <dir> --baseline <file> --date "<deploy date, j F Y>"`, then `check` (exit 0). Never copy a preview draft over a live page.
+4. `node ph-website/tools/elementor-cache.mjs clear`, then refresh the edge cache for the six addresses, their `?format=md`, /blog/, `/llms.txt`, `/llms-full.txt`, `/robots.txt` and the page and post sitemaps.
+5. Signed out: each address answers 200 with one H1; `hero-layout.mjs` and `answer-layouts.mjs` pass on the two guides and the two feature pages; `/llms.txt` lists both guides.
+6. The Answer Engine entries publish only after their fact check in another run. Then `set_site_question_page_sync` (admin) for the two guides, 12030 and 12033. Never approve 11 to 13 or 15 before Rob confirms them.
+7. Rollback: set the two guides and two articles back to draft, write each snapshot's `_elementor_data` back to 2711 and 3035, publish the old `faq-answers.php` and `main.php`, then step 4 again.
+8. Regenerate `MANIFEST.json` from the deploy snapshot. In the PH Website Requirements (board document, no repo file), section H, add the two guides and two articles with their target searches.
+
 ## Questions in the top half of a page (28 Dec 2026, ticket 4D9SNyNGOEJFy1ouasHn, snippet 10063 `answer-layouts.php` and `enhance.css` 1.9.53, deployed 28 Dec 2026)
 
 **The rule.** A question whose heading starts in the top half of a page is shown in one of three designed layouts, never as a heading with plain text, a bullet list or a table under it. It holds for every Answer Engine and Search & AI ticket. Questions at the bottom of a page (the FAQ, "What should I know about Personalisation Hub?") stay as they are.
