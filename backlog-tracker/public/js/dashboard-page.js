@@ -70,9 +70,13 @@ export const GROUPS = [
   { key: "support", label: "Support" },
 ];
 
-// ctx: { root, db, items(), projects(), releases(), canView(section), go(hash), me?(), now?(), attention?, openItem?(id), hash?() }
+// ctx: { root, db, items(), projects(), releases(), canView(section), go(hash), me?(), now?(), attention?, openItem?(id), hash?(), panelExtras? }
 // openItem(id): opens an Agent board ticket (a list row); hash(): the address now.
 // me(): the viewer's email, so Staff Kanban can flag Testing tasks waiting on them.
+// panelExtras: { <tile key>: { html(), refresh() } }, what a section adds at the top of its
+// tile's summary: html() is drawn with the panel, refresh() reads its data whenever the tiles'
+// sources are read, and it asks for a redraw itself (the returned render()) when that is in.
+// html() runs on every redraw, so it only draws what refresh() has read.
 // attention: the Needs attention strip (app.js draws and wires it). It is kept
 // as the same element, placed below the tile sections, in normal flow, so it
 // never covers or holds back the tiles.
@@ -254,6 +258,7 @@ export function mountDashboard(ctx) {
     if (visible.has("kanban")) jobs.push(load("kanban", readers.kanban));
     if (visible.has("support")) jobs.push(load("support", readers.support));
     if (visible.has("funnel")) jobs.push(Promise.all(jobs.slice(0, 1)).then(() => load("funnel", readers.funnel)));
+    for (const t of TILES) { const more = allowed(t) && extraOf(t); if (more) jobs.push(refreshExtra(more)); }
     render();
     return Promise.all(jobs);
   }
@@ -490,6 +495,12 @@ export function mountDashboard(ctx) {
   function loadingBody(metric) { return { metric, value: "…", extra: "", tip: `<p class="dash-tip-empty">Loading…</p>`, loading: true }; }
   function errorBody(metric, message) { return { metric, value: "—", extra: `<span class="dash-flag">${icon("error")}Couldn't load</span>`, status: { level: "alert", reason: "Couldn't load" }, tip: `<p class="dash-tip-empty">Couldn't load: ${esc(message)}</p>` }; }
 
+  // What another section adds at the top of a tile's summary (ctx.panelExtras).
+  // One that fails is left out (a section shows its own error), so it never holds back the tiles.
+  const extraOf = (t) => (ctx.panelExtras && ctx.panelExtras[t.key]) || null;
+  const extraHtml = (t) => { const more = extraOf(t); try { return (more && more.html()) || ""; } catch { return ""; } };
+  async function refreshExtra(more) { try { await more.refresh(); } catch { /* left out */ } }
+
   // A tile's parts: the button's contents, whether it is still loading, and
   // its summary (shown in the panel when the tile is pinned).
   function tileParts(t) {
@@ -504,7 +515,7 @@ export function mountDashboard(ctx) {
       + (b.mini ? `<span class="dash-mini">${b.mini}</span>` : "")
       + (spark ? `<span class="dash-spark-wrap">${spark}<span class="visually-hidden">${esc(seriesText(b.series))}</span></span>` : "")
       + (b.extra ? `<span class="dash-extra">${b.extra}</span>` : "");
-    return { inner, busy: !!b.loading, tip: b.tip };
+    return { inner, busy: !!b.loading, tip: extraHtml(t) + b.tip };
   }
   // heading: the section's heading when this is its first tile. Every tile has
   // the label slot (empty after the first) so the tiles of a row line up.

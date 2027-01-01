@@ -8172,6 +8172,66 @@ const scenarios = [
     },
   },
   {
+    // WpS0zdmKn5NMekkQB9a7: a section adds to its tile's summary (panelExtras). The page is
+    // mounted a second time, as app.js does it, with an entry for Staff Kanban.
+    name: "Dashboard: a section's own content at the top of its tile's summary, never for a viewer without the tile",
+    hash: "",
+    seed: () => only("l1"),
+    async run(c) {
+      await c.visible("#dashboard-page .dash-group-title", "the console has mounted its own page");
+      await c.page.evaluate(async () => {
+        const { mountDashboard } = await import("/js/dashboard-page.js");
+        const { getFirestore } = await import("https://www.gstatic.com/firebasejs/10.13.2/firebase-firestore.js");
+        const spot = document.getElementById("dashboard-page");
+        const host = document.createElement("div");
+        spot.replaceWith(host);
+        window.__mountExtra = async (sections) => {
+          const root = Object.assign(document.createElement("div"), { id: "extra-dash", className: spot.className });
+          host.replaceChildren(root);
+          const x = window.__extra = { refreshed: 0, drawn: 0, fail: "" };
+          x.ui = mountDashboard({
+            root, db: getFirestore(), items: () => [], projects: () => [], releases: () => [],
+            canView: (key) => sections.includes(key), go: () => {}, hash: () => "#dashboard",
+            panelExtras: { kanban: {
+              html: () => { x.drawn += 1; if (x.fail) throw new Error("extra html"); return `<p class="extra-perf">Read ${x.refreshed}</p>`; },
+              refresh: () => { x.refreshed += 1; if (x.fail === "throw") throw new Error("extra refresh"); return x.fail ? Promise.reject(new Error("extra refresh")) : Promise.resolve(); },
+            } },
+          });
+          await x.ui.refresh();
+        };
+        await window.__mountExtra(["agent-board", "staff-kanban", "promote-leads", "conversion-funnel", "support-inbox"]);
+      });
+      const reads = () => c.page.evaluate(() => window.__extra.refreshed);
+      const body = "#extra-dash .dash-panel-body";
+      const pin = (k) => c.page.locator(`#extra-dash .dash-tile-wrap[data-tile="${k}"] .dash-tile-head`).click();
+      assert.strictEqual(await reads(), 1, "refresh() runs when the page opens");
+      for (const k of ["delivery", "flow", "leads", "funnel", "person", "drafts", "resolved"]) {
+        await pin(k);
+        assert.strictEqual(await c.page.locator("#extra-dash .extra-perf").count(), 0, `nothing added to ${k}`);
+      }
+      await pin("kanban");
+      assert.strictEqual(await c.page.$eval(body, (e) => e.firstElementChild.className), "extra-perf", "at the top of the Staff Kanban summary");
+      assert.ok((await c.text(body)).includes("Workload by person"), "the tile's own summary follows it");
+      await c.click("#extra-dash #dash-refresh", "Refresh with the summary open");
+      await until(async () => (await c.text(body)).includes("Read 2"), "the open summary shows the new read", 5000);
+      assert.strictEqual(await reads(), 2, "refresh() runs once more on Refresh");
+      assert.ok(await c.page.locator("#extra-dash #dash-panel").isVisible(), "the summary stays open");
+      await c.page.evaluate(() => window.__extra.ui.refresh());
+      assert.strictEqual(await reads(), 2, "reopened within five minutes: nothing is read again");
+      c.at("a section whose content fails is left out");
+      for (const fail of ["throw", "reject"]) {
+        await c.page.evaluate((f) => { window.__extra.fail = f; return window.__extra.ui.refresh(true); }, fail);
+        assert.strictEqual(await c.page.locator("#extra-dash .dash-tile-wrap").count(), 8, `every tile is still drawn (${fail})`);
+        assert.ok((await c.text(body)).includes("Workload by person") && !(await c.text(body)).includes("Read"), `the summary shows the tile's own content only (${fail})`);
+      }
+      c.at("a viewer who may not see the tile");
+      await c.page.evaluate(() => window.__mountExtra(["agent-board"]));
+      await c.click("#extra-dash #dash-refresh", "Refresh");
+      assert.strictEqual(await c.page.locator('#extra-dash .dash-tile-wrap[data-tile="kanban"]').count(), 0, "no Staff Kanban tile");
+      assert.deepStrictEqual(await c.page.evaluate(() => [window.__extra.refreshed, window.__extra.drawn]), [0, 0], "neither refresh() nor html() is ever called");
+    },
+  },
+  {
     // 0h1DqL6eKnNH58h2yiiY: mail reaches the mailbox through support@, hello@
     // and aidan@, and each address has its own inbox tab.
     name: "Support Inbox: three tabs by alias (Support Inbox, Hello, Aidan), each its own list",

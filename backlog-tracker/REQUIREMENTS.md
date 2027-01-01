@@ -13208,6 +13208,12 @@ Rules:
   last 14 local days (one query a day). The other sources read their collections once when
   the page opens, again on Refresh, or when reopened after five minutes. The
   page keeps no listeners.
+- **What a section adds to its tile's summary**: `mountDashboard` takes
+  `panelExtras: { <tile key>: { html(), refresh() } }`. The Dashboard draws `html()` at the top
+  of that tile's summary and calls `refresh()` whenever it reads the tiles' sources, only for a
+  tile the viewer may see. `html()` runs on every redraw, so it only draws what `refresh()` has
+  read, and the section calls the Dashboard's `render()` when new data is in. If either fails,
+  the content is left out and the Dashboard is otherwise unchanged.
 - **Redraws keep your place** (7Pq6sqazzDyqvzWmh3Sg): a redraw updates the
   tiles already on the page rather than replacing them, so a tile reached with
   Tab keeps its keyboard focus and its pinned summary panel when tickets change (the
