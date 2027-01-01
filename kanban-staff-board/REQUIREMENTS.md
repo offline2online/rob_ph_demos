@@ -53,11 +53,13 @@ separate entries under Build; the page heading and browser title read "Staff
 Kanban". AC: both entries present; the active one is highlighted; on a phone
 it is in the tab bar's Build sheet (the console's tab bar stays at four tabs:
 Build, Publish, Search, Profile). Route `#staff-kanban`, with
-`#staff-kanban/report?…`, `#staff-kanban/settings` and one address per ticket,
+`#staff-kanban/report?…`, `#staff-kanban/performance?month=…` (KB-PERF-1),
+`#staff-kanban/settings` and one address per ticket,
 `#staff-kanban/ticket/PH-<n>` (KB-LINK-1).
 
 **KB-NAV-2** The Staff Kanban page header holds the title, task count,
-**Release report**, **+ New task**, and a settings cog (no ⋮ menu). The search
+**Release report**, **Team performance** (KB-PERF-1), **+ New task**, and a
+settings cog (no ⋮ menu). The search
 box is in the pinned filter bar (KB-FLT-1). AC: the
 cog opens Kanban settings; Release report opens the report for the board's
 selected release.
