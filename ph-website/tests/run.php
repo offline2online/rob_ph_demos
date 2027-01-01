@@ -814,6 +814,12 @@ ok( 0 === $shrm_rc, 'self-hosted-retail-media.test.php: ' . implode( ' ', $shrm_
 exec( 'node ' . escapeshellarg( __DIR__ . '/self-hosted-retail-media-page.test.mjs' ) . ' 2>&1', $shrmj_out, $shrmj_rc );
 ok( 0 === $shrmj_rc, 'self-hosted-retail-media-page.test.mjs: ' . implode( ' ', $shrmj_out ) );
 
+/* Queue and appointment pages (1 Jan 2027, ticket w3fjNZcZyBDdmW32SKbj): own processes, no WordPress */
+exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/queue-pages.test.php' ) . ' 2>&1', $qp_out, $qp_rc );
+ok( 0 === $qp_rc, 'queue-pages.test.php: ' . implode( ' ', $qp_out ) );
+exec( 'node ' . escapeshellarg( __DIR__ . '/queue-pages.test.mjs' ) . ' 2>&1', $qpj_out, $qpj_rc );
+ok( 0 === $qpj_rc, 'queue-pages.test.mjs: ' . implode( ' ', $qpj_out ) );
+
 /* Pubs & Hospitality page: the "Check-in" card, and no click and collect in the page's text (25 Dec 2026, ticket uFDGpcl8vUr1lWpDDqxW): own process, no WordPress */
 exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-checkin-card.test.mjs' ) . ' 2>&1', $hcc_out, $hcc_rc );
 ok( 0 === $hcc_rc, 'hospitality-checkin-card.test.mjs: ' . implode( ' ', $hcc_out ) );

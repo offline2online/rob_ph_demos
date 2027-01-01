@@ -213,8 +213,8 @@
       },
       {
         "name": "faq-answers.php",
-        "bytes": 13095,
-        "sha256": "e3ecc63801ca10f4526e57d903ae9d1ef45ce96dc0be2fc46f99b8f71bee57fb"
+        "bytes": 13227,
+        "sha256": "12249d47f11b9c09e13e8f369d8cf8ff2a617380a939f78434a0099287091269"
       },
       {
         "name": "faq-entries.php",
@@ -298,8 +298,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 9884,
-        "sha256": "76bd99b0cad47bb40fa3f8b910174140a569ea7c9ecf1794987b59e2f856a783"
+        "bytes": 9927,
+        "sha256": "f1dde5bed5b51251e6f821ef1b262361050e5e3f6e7e2beb6e913769a72e6ba8"
       },
       {
         "name": "md.php",
@@ -375,6 +375,11 @@
         "name": "signage-angles.php",
         "bytes": 33284,
         "sha256": "b36a4ad629754547b566e683572448b4efe53973a4dbd7f97adcf107a0f1d571"
+      },
+      {
+        "name": "queue-pages.php",
+        "bytes": 28765,
+        "sha256": "6bc421d9c6bf8fada60e1ec5723c08a21c2fd642ba1e4734af29d905e9965d51"
       },
       {
         "name": "self-hosted-retail-media.php",

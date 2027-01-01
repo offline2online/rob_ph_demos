@@ -220,6 +220,9 @@ process.stderr.write(tb.stderr || "");
 { for (const [bin, f] of [["node", "elementor-cache.test.mjs"], ["php", "twin-questions.test.php"]]) {
     const x = spawnSync(bin, [path.join(__dirname, "..", "..", "ph-website", "tests", f)], { encoding: "utf8" });
     process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); } }
+// 1 Jan 2027 (N315mVdxxs0yjavyQsb4): the footer's copyright year is Elementor's current-year tag, and nothing else in the footer changes (no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "footer-year.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // The post-deploy check lists every check without touching the network (--dry-run) and must still parse.
 const e = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "e2e-live.mjs"), "--dry-run"], { encoding: "utf8" });
 process.stdout.write((e.stdout || "").split("\n")[0] + "\n");

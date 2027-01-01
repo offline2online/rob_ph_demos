@@ -206,6 +206,7 @@ if ( function_exists( 'add_action' ) && ! defined( 'PH_FAQ_TEST' ) && ! function
 	$faq_answers_skip = function ( $query ) {
 		$page  = (int) get_queried_object_id();
 		$asked = function_exists( __NAMESPACE__ . '\\sa_asked' ) ? sa_asked( $page ) : array();
+		$asked = array_merge( $asked, function_exists( __NAMESPACE__ . '\\qp_asked' ) ? qp_asked( $page ) : array() ); // queue-pages.php
 		$ids   = array_merge( array_map( function ( $e ) { return $e[3]; }, faq_section_entries( faq_answers_entries( $page ) ) ), $asked ? faq_asked_ids( faq_entries_for_page( $page ), $asked ) : array() );
 		if ( $ids ) {
 			$query->set( 'post__not_in', $ids );

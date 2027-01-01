@@ -1,0 +1,250 @@
+{
+ "//": "The queue and appointment questions this release shows or links, copied from the Answer Engine (PH Agent Console) on 1 Jan 2027, ticket w3fjNZcZyBDdmW32SKbj. The Answer Engine is the master: change a question there first. Questions 11 to 13 (competitor alternatives) and 15 wait for Rob and are not here; 14 is the published retail-queue-management-01.",
+ "questions": [
+  {
+   "id": "q-mycegrjnd21504",
+   "question": "What is the best virtual queue software for retail?",
+   "answer": "It depends on what the wait should do. If you only need to order a line, a dedicated queue tool may be enough. If the wait should be part of a connected store visit, look at Personalisation Hub: shoppers scan a QR code on a display to join, track their place by SMS link, and staff see why they came when they pick them up on the tablet.",
+   "ownerPath": "/best-retail-queue-management-software/",
+   "ownerPageId": 12030,
+   "target": "virtual-queue-appointments-01",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/let-a-visitor-join-the-queue-by-scanning-a-qr-code-on-a-display/",
+     "title": "Let a visitor join the queue by scanning a QR code on a display"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/sms-and-email-messages-sent-to-visitors/",
+     "title": "SMS and email messages sent to visitors"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/pick-up-a-visitor-from-the-queue/",
+     "title": "Pick up a visitor from the queue"
+    }
+   ]
+  },
+  {
+   "id": "q-myceh04f282409",
+   "question": "What is a queue management system for retail stores?",
+   "answer": "A queue management system lets shoppers hold a place in line without standing in it, and shows staff who is next. In Personalisation Hub, shoppers join from a QR code or are added by staff, then get an SMS when it is their turn. Staff see each reason for visit on the tablet, and managers see wait and serve times for the store.",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "target": "virtual-queue-appointments-02",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/pick-up-a-visitor-from-the-queue/",
+     "title": "Pick up a visitor from the queue"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/view-store-queueing-stats-and-the-staff-status-widget/",
+     "title": "View store queueing stats and the staff status widget"
+    }
+   ]
+  },
+  {
+   "id": "q-mycegwze3a4037",
+   "question": "How should a retailer choose queue management software?",
+   "answer": "Check four things: how shoppers join, what staff see, what the wait is used for, and where the data sits. In Personalisation Hub shoppers join by QR code or are added by staff, each reason for visit has its own time to serve, and a campaign can play when enough waiting visitors share a reason. It runs in your own AWS account.",
+   "ownerPath": "/best-retail-queue-management-software/",
+   "ownerPageId": 12030,
+   "target": "virtual-queue-appointments-03",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/enable-virtual-store-queueing/",
+     "title": "Enable virtual store queueing"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-by-visitors-reason-for-visit/",
+     "title": "Localise campaigns by visitors' reason for visit"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?"
+    }
+   ]
+  },
+  {
+   "id": "q-myceh9qrc6ac01",
+   "question": "How does in-store appointment booking software work?",
+   "answer": "The customer picks a store, a reason for visit and a time. In Personalisation Hub they confirm by a link, get a reminder, and can reschedule or cancel up to a cut-off you set. On arrival they scan the store's QR code to check in, staff are notified, and the staff member who picks them up sees the insights you have connected.",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "target": "virtual-queue-appointments-04",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/appointment-template-settings-reference/",
+     "title": "Appointment template settings reference"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/",
+     "title": "Enable appointment bookings"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit"
+    }
+   ]
+  },
+  {
+   "id": "q-mycehgjn27169a",
+   "question": "What is the best appointment scheduling software for retail?",
+   "answer": "It depends on what happens after the booking. A simple scheduler may suit one store that only needs a calendar. If bookings should join the rest of the store visit, look at Personalisation Hub: stores set their own slots, head office sets the rules, customers check in by QR code, and staff see booked customers and walk-ins on one tablet.",
+   "ownerPath": "/best-retail-appointment-scheduling-software/",
+   "ownerPageId": 12033,
+   "target": "virtual-queue-appointments-05",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/",
+     "title": "Enable appointment bookings"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/appointment-template-settings-reference/",
+     "title": "Appointment template settings reference"
+    }
+   ]
+  },
+  {
+   "id": "q-mycehjwc323992",
+   "question": "How can a retail store reduce queues and wait times?",
+   "answer": "Let customers wait without standing in line, and plan staff around why people visit. With Personalisation Hub, visitors join a virtual queue by QR code or book a time instead. Each reason for visit has its own time to serve, and managers see average wait and serve times, so they can spot where the store needs more people.",
+   "ownerPath": "/reduce-queues-and-wait-times-in-store/",
+   "ownerPageId": 12019,
+   "target": "virtual-queue-appointments-06",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/add-reason-for-visit-categories-and-sub-categories/",
+     "title": "Add reason-for-visit categories and sub-categories"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/view-store-queueing-stats-and-the-staff-status-widget/",
+     "title": "View store queueing stats and the staff status widget"
+    }
+   ]
+  },
+  {
+   "id": "q-mycehn9n72c8d9",
+   "question": "How can virtual queuing help a store sell more?",
+   "answer": "It gives the wait a purpose: shoppers can browse instead of standing in line. In Personalisation Hub, a campaign can play on the store's displays when enough waiting visitors share a reason for visit, and staff see what a visitor last interacted with before they start the conversation. Measure the effect in your own stores.",
+   "ownerPath": "/virtual-queuing-and-retail-sales/",
+   "ownerPageId": 12021,
+   "target": "virtual-queue-appointments-07",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-by-visitors-reason-for-visit/",
+     "title": "Localise campaigns by visitors' reason for visit"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/view-a-visitor-s-recent-interactions-and-profile-data/",
+     "title": "View a visitor's recent interactions and profile data"
+    }
+   ]
+  },
+  {
+   "id": "q-mycehqmr13d55a",
+   "question": "What should queue management software do in a telecom store?",
+   "answer": "It should tell staff why each customer came, because a new phone and a billing question take different times. Personalisation Hub gives each reason for visit its own time to serve, lets staff place a customer on hold for a colleague with the right skills, and shows them any plan or product data you connect through the Visitor API.",
+   "ownerPath": "/industries/telco/",
+   "ownerPageId": 9878,
+   "target": "virtual-queue-appointments-08",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/add-reason-for-visit-categories-and-sub-categories/",
+     "title": "Add reason-for-visit categories and sub-categories"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/place-a-visitor-on-hold/",
+     "title": "Place a visitor on hold"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit"
+    }
+   ]
+  },
+  {
+   "id": "q-mycehdax04ca0d",
+   "question": "What is appointment shopping?",
+   "answer": "Appointment shopping is when a customer books a time to visit a store for a service, advice or a pickup, instead of walking in. With Personalisation Hub each store sets how many bookings it takes per timeslot, head office sets the rules, and the visit can continue on the store's displays, the customer's phone and the staff tablet.",
+   "ownerPath": "/retail-appointment-bookings/",
+   "ownerPageId": 3035,
+   "target": "virtual-queue-appointments-09",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/set-appointment-slots-per-store-and-per-day/",
+     "title": "Set appointment slots per store and per day"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit"
+    }
+   ]
+  },
+  {
+   "id": "q-myceh3hi4b06dd",
+   "question": "Is there a queue management system for Australian retail stores that runs in our own cloud account?",
+   "answer": "Yes. Personalisation Hub is installed in your own AWS account, in the AWS Region you choose at installation, so queue and appointment records are stored there and not by Personalisation Hub. Shoppers join by QR code or are added by staff, and the same platform runs the store's displays, mobile store site and staff tablet.",
+   "ownerPath": "/retail-queue-management/",
+   "ownerPageId": 2711,
+   "target": "virtual-queue-appointments-10",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?"
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub"
+    }
+   ]
+  }
+ ]
+}
