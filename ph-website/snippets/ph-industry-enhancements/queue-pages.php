@@ -19,7 +19,7 @@
  * Questions and answers are the Answer Engine's, word for word (data/queue-questions.json is the copy the tests compare). Change them there first.
  * Sourcing (binding, from the ticket): every row and item names its Help Centre articles (qp_help() keys). qp_proof() lists the sentences
  * they rest on; tests/queue-pages.test.php fails when an article stops saying one. No other vendor is named, and no sales, wait-time or
- * no-show figure is given. One exception: the queue guide's "Read more" line links the live alternatives pages (queue-alternatives.php).
+ * no-show figure is given. One exception: each guide's "Read more" line links its live alternatives pages (queue-alternatives.php).
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
 
@@ -428,7 +428,7 @@ function qp_live_twin( $slug ) {
 	$p   = cmp_page( $slug );
 	$faq = $p && function_exists( __NAMESPACE__ . '\\faq_entries_page_moved' ) && faq_entries_page_moved( (int) $p->ID ) ? faq_entries_qa_md( (int) $p->ID ) : array();
 	$in  = qp_asked_in( 0, $slug, '' );
-	return qp_twin( $slug, cmp_updated( $slug ), array_values( array_filter( $faq, function ( $qa ) use ( $in ) { return ! in_array( $qa[0], $in, true ); } ) ), QP_QUEUE_GUIDE === $slug && function_exists( __NAMESPACE__ . '\\qalt_guide_links' ) ? qalt_guide_links( qalt_live_slugs() ) : array() );
+	return qp_twin( $slug, cmp_updated( $slug ), array_values( array_filter( $faq, function ( $qa ) use ( $in ) { return ! in_array( $qa[0], $in, true ); } ) ), function_exists( __NAMESPACE__ . '\\qalt_guide_links' ) ? qalt_guide_links( qalt_live_slugs(), $slug ) : array() );
 }
 
 function qp_current_slug() {

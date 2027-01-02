@@ -824,7 +824,7 @@ ok( 0 === $qpj_rc, 'queue-pages.test.mjs: ' . implode( ' ', $qpj_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/qr-display-images.test.mjs' ) . ' 2>&1', $qdi_out, $qdi_rc );
 ok( 0 === $qdi_rc, 'qr-display-images.test.mjs: ' . implode( ' ', $qdi_out ) );
 
-/* Qminder, Qmatic and Waitwhile alternatives pages (2 Jan 2027, ticket tANfUEpExHQXUY7Hzv89): own processes, no WordPress */
+/* Qminder, Qmatic, Waitwhile, Booxi and Qudini alternatives pages (2 Jan 2027, tickets tANfUEpExHQXUY7Hzv89 and IKtjoQf8zgm4PE8ZfJ17): own processes, no WordPress */
 exec( escapeshellarg( PHP_BINARY ) . ' ' . escapeshellarg( __DIR__ . '/queue-alternatives.test.php' ) . ' 2>&1', $qalt_out, $qalt_rc );
 ok( 0 === $qalt_rc, 'queue-alternatives.test.php: ' . implode( ' ', $qalt_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/queue-alternatives-pages.test.mjs' ) . ' 2>&1', $qaltj_out, $qaltj_rc );

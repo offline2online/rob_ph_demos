@@ -304,11 +304,14 @@ export async function main(argv, blogCall = blog) {
   // Everything is worked out before the first write, so a page that is not as expected stops the run with the site unchanged.
   const template = await readPage(TEMPLATE_PAGE);
   const faqId = await faqSectionId();
-  // The queue guide also links each alternatives page that is published (tools/queue-alternatives-pages.mjs adds them first).
-  const more = [];
-  for (const l of c.alternatives) if (((await findPage(l[1].split('/').join(''))) || {}).status === 'publish') more.push(l);
+  // Each guide also links its alternatives pages that are published (tools/queue-alternatives-pages.mjs adds them first).
+  const more = {};
+  for (const [g, links] of Object.entries(c.alternatives)) {
+    more[g] = [];
+    for (const l of links) if (((await findPage(l[1].split('/').join(''))) || {}).status === 'publish') more[g].push(l);
+  }
   const guides = [];
-  for (const [i, slug] of Object.keys(c.pages).entries()) guides.push({ slug, g: c.pages[slug], page: await findPage(slug), ...buildGuide(dataOf(template), c, slug, i, { updated: arg('--date') || longDate(), faqId, more: slug === c.queue_guide ? more : [] }) });
+  for (const [i, slug] of Object.keys(c.pages).entries()) guides.push({ slug, g: c.pages[slug], page: await findPage(slug), ...buildGuide(dataOf(template), c, slug, i, { updated: arg('--date') || longDate(), faqId, more: more[slug] }) });
   const posts = [];
   for (const slug of ARTICLES) posts.push({ slug, a: article(slug, c), post: await findPost(slug), problems: [] });
   const edits = [];

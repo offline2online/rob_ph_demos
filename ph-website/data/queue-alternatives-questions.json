@@ -1,5 +1,5 @@
 {
- "note": "The Answer Engine is the master. This copy is for the preview drafts and the tests only (ticket tANfUEpExHQXUY7Hzv89). Each question names a competitor, so it waits for Rob's approval after its fact check.",
+ "note": "The Answer Engine is the master. This copy is for the preview drafts and the tests only (tickets tANfUEpExHQXUY7Hzv89 and IKtjoQf8zgm4PE8ZfJ17). Each question names a competitor, so it waits for Rob's approval after its fact check.",
  "questions": [
   {
    "id": "q-mycehtfqc6208d",
@@ -72,6 +72,76 @@
      "kind": "help-article",
      "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
      "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": ""
+    }
+   ]
+  },
+  {
+   "id": "booxi-alternatives-01",
+   "question": "What can a retailer use instead of Booxi?",
+   "answer": "Personalisation Hub, if you want appointments and the walk-in queue in one place. Booked customers check in on arrival, walk-ins join the virtual queue, and store staff run both from the staff tablet. It is installed in your own AWS account, in the AWS Region you choose, so the records are stored there.",
+   "ownerPath": "/booxi-alternatives/",
+   "ownerPageId": 12116,
+   "order": 1,
+   "target": "virtual-queue-appointments-16",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/",
+     "title": "Enable appointment bookings",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/pick-up-a-visitor-from-the-queue/",
+     "title": "Pick up a visitor from the queue",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": ""
+    }
+   ]
+  },
+  {
+   "id": "qudini-alternatives-01",
+   "question": "What can a retailer use instead of Verint Appointment Booking and Queue Management (formerly Qudini)?",
+   "answer": "Personalisation Hub covers both jobs. Shoppers join the queue from a QR code or are added by staff, and get an SMS when it is their turn. Customers can also book a time and check in on arrival, and staff run both from the staff tablet. It is installed in your own AWS account, in the AWS Region you choose.",
+   "ownerPath": "/qudini-alternatives/",
+   "ownerPageId": 12109,
+   "order": 1,
+   "target": "virtual-queue-appointments-17",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/",
+     "title": "Enable appointment bookings",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/pick-up-a-visitor-from-the-queue/",
+     "title": "Pick up a visitor from the queue",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
      "publisher": ""
     }
    ]

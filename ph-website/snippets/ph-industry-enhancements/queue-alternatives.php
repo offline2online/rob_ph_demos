@@ -1,15 +1,17 @@
 <?php
 /**
  * One "alternatives for retail" page per queue and appointment vendor (2 Jan 2027, ticket tANfUEpExHQXUY7Hzv89).
- * See ph-website/README.md -> "Queue alternatives pages: Qminder, Qmatic and Waitwhile".
+ * See ph-website/README.md -> "Queue alternatives pages: Qminder, Qmatic and Waitwhile" and "... Booxi and Qudini (Verint)".
  *
  *   /qminder-alternatives/    visibility question virtual-queue-appointments-11
  *   /qmatic-alternatives/     visibility question -12
  *   /waitwhile-alternatives/  visibility question -13
+ *   /booxi-alternatives/      visibility question -16 (ticket IKtjoQf8zgm4PE8ZfJ17; appointments first, linked from the appointment guide)
+ *   /qudini-alternatives/     visibility question -17 (ticket IKtjoQf8zgm4PE8ZfJ17; sold by Verint)
  *
  * The pages are ELEMENTOR pages built from this text by tools/queue-alternatives-pages.mjs. This file never writes a post and prints nothing
  * visible: once a page is published (cmp_page()) it adds its ?format=md twin, its line in /llms.txt's "## Comparisons", its PH Agent Endpoint
- * page (so /llms-full.txt) and its robots.txt allow line, and the queue guide's twin gains its link. Before that every hook is a no-op.
+ * page (so /llms-full.txt) and its robots.txt allow line, and its guide's twin gains its link. Before that every hook is a no-op.
  * A new vendor is one entry in qalt_pages().
  *
  * Questions live in the Answer Engine only; a page shows them, and prints its one FAQPage (faq-entries.php), once they are published.
@@ -19,6 +21,8 @@
  * tools/queue-alternatives-pages.mjs refuses to publish until a fact check in another run has passed every one. Personalisation Hub holds no
  * SOC 2 or ISO 27001 certification: the one sentence that says so (QALT_NO_CERT) is the only place its name may stand beside either. Qmatic
  * also sells an on-premises product, so no page says Personalisation Hub is the only one that runs in the retailer's own environment.
+ * Booxi's pages name no SOC 2 or ISO 27001 and do not say whether it can run in a customer's own cloud, and Verint's do not say which products its
+ * certifications cover: the pages claim neither.
  * No sales, wait-time or no-show figure, no price, nothing disparaging.
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
@@ -60,11 +64,17 @@ function qalt_options() {
 /**
  * The pages, keyed by slug. 'what' / 'choose': the vendor's own row. 'side': the vendor's cell for each of QALT_ROWS, as statements
  * [ sentence, [ label => URL ] ], each with a source. 'suits' / 'ph_suits': this page's own list lines.
+ * Optional, each with a default that leaves the first three pages as they were: 'search' (the name in the H1 and links, when shoppers search for
+ * another one), 'guide' (the guide that links the page), 'rows' (labels that replace some of QALT_ROWS), 'staying', 'first' and 'last' (the
+ * reader's lines), 'answer_src'.
  */
 function qalt_pages() {
 	$w = 'https://waitwhile.com';
 	$m = 'https://www.qminder.com';
 	$q = 'https://www.qmatic.com';
+	$b = 'https://www.booxi.com';
+	$v = 'https://www.verint.com';
+	$both = array( 2 => 'What the booking or queue is part of', 3 => 'How shoppers book, join and are updated' ); // for a product that takes bookings and queues
 	return array(
 		'qminder-alternatives'   => array(
 			'name'     => 'Qminder',
@@ -145,6 +155,86 @@ function qalt_pages() {
 			'ph_suits' => array(),
 			'target'   => 'virtual-queue-appointments-13',
 		),
+		'booxi-alternatives'     => array(
+			'name'     => 'Booxi',
+			'guide'    => QP_APPT_GUIDE,
+			'meta'     => 'Booxi alternatives for retail, by need: who holds booking data, how security is assured, what the booking is part of, and when Booxi is the better fit.',
+			'answer'   => 'The best Booxi alternative depends on what the booking is for. If you want appointments, walk-in queues and events in one hosted service, Booxi may already be enough. If booking records should stay in your own AWS account, and the appointment should be part of a connected store visit, choose Personalisation Hub.',
+			'answer_src' => array( 'Pricing' => "$b/pricing" ),
+			'rows'     => $both,
+			'staying'  => 'It already does the job, and you do not need bookings to run in your own AWS account.',
+			'what'     => array( array( 'Retail software for appointments, queue management and events.', array( 'Pricing' => "$b/pricing" ) ) ),
+			'side'     => array(
+				array(
+					array( 'Booxi\'s security page says data can be stored and processed in the EU or the US.', array( 'Security and compliance' => "$b/solution/security-compliance" ) ),
+					array( 'It lists automatic anonymisation of personal data, based on retention rules, and consent management.', array( 'Security and compliance' => "$b/solution/security-compliance" ) ),
+				),
+				array(
+					array( 'Under compliance, Booxi\'s security page names GDPR, CCPA and FedRAMP.', array( 'Security and compliance' => "$b/solution/security-compliance" ) ),
+					array( 'It lists regular third-party penetration tests, and 99.5% uptime with a guaranteed SLA.', array( 'Security and compliance' => "$b/solution/security-compliance" ) ),
+					array( 'Access is protected with single sign-on, SAML 2.0 and multi-factor authentication, and roles can be set by store, country or team.', array( 'Security and compliance' => "$b/solution/security-compliance" ) ),
+				),
+				array(
+					array( 'Appointments, walk-ins and events in one platform, with a staff mobile app.', array( 'Queue management' => "$b/solution/queue-management-solution" ) ),
+					array( 'Customers give their reason for visiting when they join the queue, and the store associate sees it when their turn comes.', array( 'Queue management' => "$b/solution/queue-management-solution" ) ),
+					array( 'It syncs with Salesforce, Shopify and other tools through webhooks and an API.', array( 'Queue management' => "$b/solution/queue-management-solution" ) ),
+				),
+				array(
+					array( 'Customers book from the retailer\'s website, Google or a mobile app, and get email and SMS reminders.', array( 'Appointment scheduling' => "$b/solution/appointment-scheduling" ) ),
+					array( 'Walk-ins can check in with a QR code in the store or the online booking widget, follow their place from a mobile device, and get an alert when their turn is near.', array( 'Queue management' => "$b/solution/queue-management-solution" ) ),
+				),
+				array(
+					array( 'Booxi says data is hosted in the USA or Europe, and that it is built for retail networks of 10 stores and up.', array( 'Pricing' => "$b/pricing" ) ),
+					array( 'It says a pilot can start in a few days, and that a larger rollout depends on your pace but can take under a month.', array( 'Appointment scheduling' => "$b/solution/appointment-scheduling" ) ),
+				),
+			),
+			'first'    => array(),
+			'suits'    => array(
+				array( 'You want appointments, walk-ins and events in one platform.', array( 'Queue management' => "$b/solution/queue-management-solution" ) ),
+				array( 'You want a hosted service with a guaranteed uptime SLA, and data kept in the EU or the US.', array( 'Security and compliance' => "$b/solution/security-compliance" ) ),
+				array( 'You want the vendor to arrange outside security testing: Booxi lists regular third-party penetration tests.', array( 'Security and compliance' => "$b/solution/security-compliance" ) ),
+			),
+			'last'     => array( sec_vendor_suits() ), // no line about a certified service: Booxi's pages name no SOC 2 or ISO 27001
+			'ph_suits' => array( 'You want booking records in your own AWS account, rather than hosted by the booking vendor.' ),
+			'target'   => 'virtual-queue-appointments-16',
+		),
+		'qudini-alternatives'    => array(
+			'name'     => 'Verint (Qudini)',
+			'search'   => 'Qudini',
+			'meta'     => 'Qudini alternatives for retail, by need: what Verint says about security, what the queue or booking is part of, and when Verint is the better choice.',
+			'answer'   => 'The best alternative to Verint (Qudini) depends on what the queue or booking is for. If you want bookings, queues and staff scheduling from one vendor, it may already be enough. If shopper data should stay in your own AWS account, and the wait should be part of a connected store visit, choose Personalisation Hub.',
+			'answer_src' => array( 'Appointments and queuing' => "$v/appointment-booking-and-queuing/", 'Queue management' => "$v/appointment-booking-and-queuing/queue-management/" ),
+			'rows'     => $both,
+			'staying'  => 'It already does the job, and you do not need bookings or the queue to run in your own AWS account.',
+			'what'     => array(
+				array( 'Verint Appointment Booking and Verint Queue Management.', array( 'Appointments and queuing' => "$v/appointment-booking-and-queuing/" ) ),
+				array( 'Verint says they were called Qudini Appointment Booking and Walk-in Virtual Queuing before it acquired them.', array( 'Case study disclaimer' => "$v/case-studies/leading-travel-agency-drives-sales-by-improving-cx-with-vacation-consultation-appointments/" ) ),
+			),
+			'side'     => array(
+				array( array( 'Verint\'s page for this product does not say where shopper data is stored.', array( 'Appointments and queuing' => "$v/appointment-booking-and-queuing/" ) ) ),
+				array(
+					array( 'Verint says its cybersecurity programme includes certifications or conformance for applicable products and services, including SOC 2, PCI-DSS, ISO 27001 and HIPAA.', array( 'Information security' => "$v/our-company/corporate-responsibility/information-security/" ) ),
+					array( 'That page does not name the products, so ask Verint which ones cover this product.', array( 'Information security' => "$v/our-company/corporate-responsibility/information-security/" ) ),
+				),
+				array(
+					array( 'Connected products for appointment booking, queue management and event management, which Verint says join digital and physical channels into one customer journey.', array( 'Appointments and queuing' => "$v/appointment-booking-and-queuing/" ) ),
+					array( 'They integrate with Verint Workforce Management for staff availability, and staff can capture the reason for a visit and see who is waiting for what service.', array( 'Queue management' => "$v/appointment-booking-and-queuing/queue-management/" ) ),
+				),
+				array(
+					array( 'Customers can book by web, mobile, in-store kiosk or virtual assistant, and get reminders by SMS and email.', array( 'Appointment booking' => "$v/appointment-booking-and-queuing/appointment-booking/" ) ),
+					array( 'Walk-ins join through a host, a kiosk or tablet, a QR code or an SMS link, and are told their place in line and estimated wait.', array( 'Queue management' => "$v/appointment-booking-and-queuing/queue-management/" ) ),
+				),
+				array( array( 'Verint describes its appointment booking as an enterprise-grade, cloud-based solution.', array( 'Appointment booking' => "$v/appointment-booking-and-queuing/appointment-booking/" ) ) ),
+			),
+			'first'    => array(),
+			'suits'    => array(
+				array( 'You want bookings, queues, events and staff scheduling from one vendor.', array( 'Appointments and queuing' => "$v/appointment-booking-and-queuing/", 'Queue management' => "$v/appointment-booking-and-queuing/queue-management/" ) ),
+				array( 'You want a cloud-based booking service, and do not want to look after an AWS account for it.', array( 'Appointment booking' => "$v/appointment-booking-and-queuing/appointment-booking/" ) ),
+			),
+			'last'     => array( 'You need the supplier to hold the security certification, and Verint confirms that one covers this product. ' . QALT_NO_CERT, sec_vendor_suits() ),
+			'ph_suits' => array(),
+			'target'   => 'virtual-queue-appointments-17',
+		),
 	);
 }
 
@@ -166,6 +256,16 @@ function qalt_ph_suits() {
 	);
 }
 
+/** The page's five row labels: QALT_ROWS, with its own words for some of them. */
+function qalt_rows( $slug ) {
+	return array_replace( QALT_ROWS, qalt_pages()[ $slug ]['rows'] ?? array() );
+}
+
+/** The guide that links the page. */
+function qalt_guide( $slug ) {
+	return qalt_pages()[ $slug ]['guide'] ?? QP_QUEUE_GUIDE;
+}
+
 /** Statements as one text with their sources: [ 'text' => ..., 'src' => [[label, url], ...] ], each address once. */
 function qalt_cell( $statements ) {
 	$src = array();
@@ -184,40 +284,50 @@ function qalt_get( $slug ) {
 		return null;
 	}
 	$name  = $p['name'];
+	$find  = $p['search'] ?? $name;
 	$plain = function ( $t ) { return array( 'text' => $t, 'src' => array() ); };
-	$rows  = array_map( function ( $o ) { return array( 'option' => $o['name'], 'src' => array(), 'path' => null ) + $o; }, qalt_options() );
+	$types = qalt_options();
+	if ( QP_APPT_GUIDE === qalt_guide( $slug ) ) { // a booking-first vendor: the scheduler straight after Personalisation Hub
+		array_splice( $types, 1, 0, array_splice( $types, 3, 1 ) );
+	}
+	$rows  = array_map( function ( $o ) { return array( 'option' => $o['name'], 'src' => array(), 'path' => null ) + $o; }, $types );
 	$own   = qalt_cell( $p['what'] );
-	$rows[] = array( 'option' => 'Staying with ' . $name, 'name' => $name, 'layer' => 'The product you are comparing', 'what' => $own['text'], 'choose' => 'It already does the job, and you do not need the queue to run in your own AWS account.', 'src' => $own['src'], 'path' => null );
+	$rows[] = array( 'option' => 'Staying with ' . $name, 'name' => $name, 'layer' => 'The product you are comparing', 'what' => $own['text'], 'choose' => $p['staying'] ?? 'It already does the job, and you do not need the queue to run in your own AWS account.', 'src' => $own['src'], 'path' => null );
 	$head   = array();
-	foreach ( QALT_ROWS as $i => $topic ) {
+	foreach ( qalt_rows( $slug ) as $i => $topic ) {
 		$head[] = array( 'topic' => $topic, 'cells' => array( qalt_cell( $p['side'][ $i ] ), $plain( qalt_ph_cells()[ $i ][0] ) ) );
 	}
 	list( $first, $last ) = qalt_reader_lines();
+	$first  = $p['first'] ?? $first;
+	$last   = $p['last'] ?? $last;
+	$guides = array(
+		QP_QUEUE_GUIDE => array( 'Best retail queue management software', '/' . QP_QUEUE_GUIDE . '/' ),
+		QP_APPT_GUIDE  => array( 'Best retail appointment scheduling software', '/' . QP_APPT_GUIDE . '/' ),
+	);
+	$features = array( array( 'Virtual queue management', '/retail-queue-management/' ), array( 'Appointment bookings', '/retail-appointment-bookings/' ) );
+	if ( QP_APPT_GUIDE === qalt_guide( $slug ) ) { // a booking-first vendor: appointments first
+		$guides   = array_reverse( $guides );
+		$features = array_reverse( $features );
+	}
 	return array(
 		'slug'     => $slug,
 		'path'     => "/$slug/",
 		'url'      => SIGP_SITE . "/$slug/",
-		'label'    => "$name alternatives",
-		'h1'       => "$name alternatives for retail",
-		'title'    => "$name Alternatives for Retail Stores | Personalisation Hub",
+		'label'    => "$find alternatives",
+		'h1'       => "$find alternatives for retail",
+		'title'    => "$find Alternatives for Retail Stores | Personalisation Hub",
 		'meta'     => $p['meta'],
 		'answer'   => $p['answer'],
 		'note'     => "Apart from Personalisation Hub and $name, the options are types of product, not named ones. Facts about $name come from the page linked in its row.",
 		'cta'      => alt_labels()['cta'],
-		'tables'   => array( array( 'h2' => "$name alternatives by need", 'rows' => $rows ) ),
+		'tables'   => array( array( 'h2' => "$find alternatives by need", 'rows' => $rows ) ),
 		'head'     => array( 'h2' => "$name and Personalisation Hub side by side", 'cols' => array( $name, 'Personalisation Hub' ), 'rows' => $head, 'note' => "Facts about $name come from the pages linked in each row." ),
 		'sections' => array(
 			array( 'h2' => "When $name is the better choice", 'items' => array_merge( array_map( $plain, $first ), array_map( function ( $s ) { return qalt_cell( array( $s ) ); }, $p['suits'] ), array_map( $plain, $last ) ) ),
 			array( 'h2' => alt_labels()['ph_h2'], 'items' => array_map( $plain, array_merge( qalt_ph_suits(), $p['ph_suits'] ) ) ),
 		),
 		'also'     => array(), // no page here links another vendor's page
-		'more'     => array(
-			array( 'Best retail queue management software', '/' . QP_QUEUE_GUIDE . '/' ),
-			array( 'Best retail appointment scheduling software', '/' . QP_APPT_GUIDE . '/' ),
-			array( 'Virtual queue management', '/retail-queue-management/' ),
-			array( 'Appointment bookings', '/retail-appointment-bookings/' ),
-			array( 'Where is my data stored and how is the platform secured?', '/support-centre/' . qp_help()['security'][0] ),
-		),
+		'more'     => array_merge( array_values( $guides ), $features, array( array( 'Where is my data stored and how is the platform secured?', '/support-centre/' . qp_help()['security'][0] ) ) ),
 	);
 }
 
@@ -241,13 +351,13 @@ function qalt_claims() {
 		}
 		foreach ( $p['side'] as $r => $cell ) {
 			foreach ( $cell as $i => $s ) {
-				$add( "side:$r:$i", QALT_ROWS[ $r ], $s );
+				$add( "side:$r:$i", qalt_rows( $slug )[ $r ], $s );
 			}
 		}
 		foreach ( $p['suits'] as $i => $s ) {
 			$add( "suits:$i", 'when it is the better choice', $s );
 		}
-		$add( 'answer', 'the opening answer', array( $p['answer'], 'qmatic-alternatives' === $slug ? $p['side'][0][0][1] : end( $p['side'] )[0][1] ) );
+		$add( 'answer', 'the opening answer', array( $p['answer'], $p['answer_src'] ?? ( 'qmatic-alternatives' === $slug ? $p['side'][0][0][1] : end( $p['side'] )[0][1] ) ) );
 	}
 	return $out;
 }
@@ -290,11 +400,11 @@ function qalt_twin( $slug, $updated = '', $faq = array() ) {
 	return $md . 'Read more: ' . sigp_md_links( $c['more'] ) . "\n\nTry it: [" . $c['cta'][0] . '](' . $c['cta'][1] . ")\n";
 }
 
-/** What the queue guide's "Read more" line gains: [label, path] for each live page. The only links to these pages on the site. */
-function qalt_guide_links( $live ) {
+/** What a guide's "Read more" line gains: [label, path] for each live page that guide links. The only links to these pages on the site. */
+function qalt_guide_links( $live, $guide = QP_QUEUE_GUIDE ) {
 	$out = array();
 	foreach ( array_keys( qalt_pages() ) as $slug ) {
-		if ( in_array( $slug, (array) $live, true ) ) {
+		if ( qalt_guide( $slug ) === $guide && in_array( $slug, (array) $live, true ) ) {
 			$out[] = array( qalt_get( $slug )['label'], "/$slug/" );
 		}
 	}
@@ -302,7 +412,7 @@ function qalt_guide_links( $live ) {
 }
 
 function qalt_llms_filter( $text, $live ) {
-	return sigp_llms_add( $text, array_map( function ( $l ) { return qalt_get( trim( $l[1], '/' ) ); }, qalt_guide_links( $live ) ) );
+	return sigp_llms_add( $text, array_map( __NAMESPACE__ . '\\qalt_get', array_values( array_intersect( array_keys( qalt_pages() ), (array) $live ) ) ) );
 }
 
 /* ------------------------------------------------------------------ WordPress glue (cmp_page() decides what is live) */

@@ -380,13 +380,13 @@
       },
       {
         "name": "queue-alternatives.php",
-        "bytes": 24499,
-        "sha256": "c5a29d542bcee8e2bfb6aabaed72f24274cac407de054d8e3888a4cc8ab57d8c"
+        "bytes": 34843,
+        "sha256": "b829e922afc733795f3b3ec1c619e3839141bb02f43558ff376e091d212db620"
       },
       {
         "name": "queue-pages.php",
-        "bytes": 39208,
-        "sha256": "f4a34ead0f50237e2b704d80820a4920c2ca7f6795ec1ecd2ddbee00b4123da4"
+        "bytes": 39182,
+        "sha256": "91005bdc3965a4a0718507fef62e317f631a00b6ada238a47a5a9ee8d8b350bc"
       },
       {
         "name": "self-hosted-retail-media.php",

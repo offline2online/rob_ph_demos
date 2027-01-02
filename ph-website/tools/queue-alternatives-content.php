@@ -18,5 +18,9 @@ $pages = array();
 foreach ( array_keys( qalt_pages() ) as $slug ) {
 	$pages[ $slug ] = qalt_get( $slug ) + array( 'twin' => qalt_twin( $slug ) );
 }
-echo json_encode( array( 'labels' => qalt_labels(), 'pages' => $pages, 'verify' => qalt_claims(), 'guide' => QP_QUEUE_GUIDE, 'guide_more' => qp_pages()[ QP_QUEUE_GUIDE ]['more'], 'links' => qalt_guide_links( array_keys( $pages ) ) ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT ), "\n";
+$guides = array();
+foreach ( array_keys( qp_pages() ) as $g ) {
+	$guides[ $g ] = array( 'more' => qp_pages()[ $g ]['more'], 'links' => qalt_guide_links( array_keys( $pages ), $g ) );
+}
+echo json_encode( array( 'labels' => qalt_labels(), 'pages' => $pages, 'verify' => qalt_claims(), 'guides' => $guides ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT ), "\n";
 }

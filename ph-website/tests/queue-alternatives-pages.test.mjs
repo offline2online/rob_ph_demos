@@ -1,10 +1,10 @@
-// node ph-website/tests/queue-alternatives-pages.test.mjs : the Elementor side of the queue alternatives pages (ticket tANfUEpExHQXUY7Hzv89):
+// node ph-website/tests/queue-alternatives-pages.test.mjs : the Elementor side of the queue alternatives pages (tickets tANfUEpExHQXUY7Hzv89, IKtjoQf8zgm4PE8ZfJ17):
 // pure functions, and the commands against a stand-in for fetch; no network.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { content, build, editGuide, checkProblems, main, QUESTIONS, TEMPLATE_PAGE, TICKET, BUILD_RUN } from '../tools/queue-alternatives-pages.mjs';
+import { content, build, editGuide, checkProblems, main, QUESTIONS, TEMPLATE_PAGE, TICKETS, BUILD_RUNS } from '../tools/queue-alternatives-pages.mjs';
 import { content as queueContent, buildGuide } from '../tools/queue-pages.mjs';
 import { visibleText } from '../tools/onq-comparison-pages.mjs';
 
@@ -40,33 +40,40 @@ slugs.forEach((slug) => {
   ok(visibleText(prev.data).includes(QUESTIONS.find((q) => q.ownerPath === p.path).question), `${slug}: the preview shows its question`);
 });
 
-// The queue guide: built by queue-pages.mjs, its "Read more" line gains the links, and both tools agree on the result
-const guideWith = (more) => buildGuide(template, qc, c.guide, 0, { updated: '2 January 2027', faqId: 11614, more }).data;
-const before = guideWith([]);
-const edited = editGuide(before, c, c.links);
-ok(!edited.problems.length && JSON.stringify(edited.data) === JSON.stringify(guideWith(c.links)), 'the guide: this tool and queue-pages.mjs write the same line');
-ok(JSON.stringify(editGuide(edited.data, c, c.links).data) === JSON.stringify(edited.data), 'the guide: idempotent');
-ok(!/qminder|qmatic|waitwhile/i.test(JSON.stringify(before)) && slugs.every((s) => JSON.stringify(edited.data).split(`/${s}/`).length === 2), 'the guide links each page once, and named none before');
-ok(editGuide([], c, c.links).problems.length === 1, 'a guide without its "Read more" line is refused');
+// Each guide: built by queue-pages.mjs, its "Read more" line gains its links, and both tools agree on the result
+const before = {};
+Object.entries(c.guides).forEach(([slug, g], i) => {
+  const guideWith = (more) => buildGuide(template, qc, slug, i, { updated: '2 January 2027', faqId: 11614, more }).data;
+  before[slug] = guideWith([]);
+  const edited = editGuide(before[slug], g);
+  ok(!edited.problems.length && JSON.stringify(edited.data) === JSON.stringify(guideWith(g.links)) && JSON.stringify(qc.alternatives[slug]) === JSON.stringify(g.links), `${slug}: this tool and queue-pages.mjs write the same line`);
+  ok(JSON.stringify(editGuide(edited.data, g).data) === JSON.stringify(edited.data), `${slug}: idempotent`);
+  const paths = g.links.map((l) => l[1]);
+  ok(!/qminder|qmatic|waitwhile|booxi|qudini|verint/i.test(JSON.stringify(before[slug])) && slugs.every((s) => JSON.stringify(edited.data).split(`/${s}/`).length === (paths.includes(`/${s}/`) ? 2 : 1)), `${slug}: links its own pages once each, and named none before`);
+});
+ok(c.guides['best-retail-appointment-scheduling-software'].links.map((l) => l[1]).join() === '/booxi-alternatives/' && Object.values(c.guides).flatMap((g) => g.links).length === 5, 'Booxi is linked from the appointment guide, and every page from one guide');
+ok(editGuide([], Object.values(c.guides)[0]).problems.length === 1, 'a guide without its "Read more" line is refused');
 
 // The fact check gate
 const passed = (over = {}) => ({ model: 'claude-opus-5-6', runId: 'deploy-1', checks: c.verify.map((v) => ({ ...v, result: 'pass', how: 'read', note: '' })), ...over });
 ok(checkProblems(c.verify, passed()).length === 0, 'fact check: a full pass from another run is accepted');
-ok(checkProblems(c.verify, null).length > 0 && checkProblems(c.verify, passed({ runId: BUILD_RUN + '-1' })).length > 0 && checkProblems(c.verify, passed({ checks: passed().checks.slice(1) })).length > 0 && checkProblems(c.verify, passed({ checks: passed().checks.map((x, i) => (i ? x : { ...x, result: 'fail' })) })).length > 0, 'fact check: none, the build\'s own, a missing or a failed entry is refused');
+ok(checkProblems(c.verify, null).length > 0 && BUILD_RUNS.length === 2 && BUILD_RUNS.every((b) => checkProblems(c.verify, passed({ runId: b + '-1' })).length > 0) && checkProblems(c.verify, passed({ checks: passed().checks.slice(1) })).length > 0 && checkProblems(c.verify, passed({ checks: passed().checks.map((x, i) => (i ? x : { ...x, result: 'fail' })) })).length > 0, 'fact check: none, the build\'s own, a missing or a failed entry is refused');
 
 // The commands against a stand-in site
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'qalt-'));
 const good = path.join(dir, 'check.json');
 fs.writeFileSync(good, JSON.stringify(passed()));
-async function run(argv, { site = null, have = slugs, status = 'draft', guide = before, spoil = 0 } = {}) {
+const [QG, AG] = Object.keys(c.guides);
+async function run(argv, { site = null, have = slugs, status = 'draft', guide = before[QG], spoil = 0 } = {}) {
   const s = site || { store: {}, next: 9500 };
   s.writes = [];
   const put = (id, o) => (s.store[id] = { title: { raw: '' }, template: 't', comment_status: 'closed', ping_status: 'closed', modified_gmt: '', parent: 0, ...o, id });
   if (!site) {
     put(TEMPLATE_PAGE, { slug: 'broadsign-alternative', status: 'publish', meta: { _elementor_data: JSON.stringify(template), _elementor_edit_mode: 'builder' } });
-    put(12030, { slug: c.guide, status: 'publish', title: { raw: 'Guide' }, meta: { _elementor_data: JSON.stringify(guide) } });
+    put(12030, { slug: QG, status: 'publish', title: { raw: 'Guide' }, meta: { _elementor_data: JSON.stringify(guide) } });
+    put(12033, { slug: AG, status: 'publish', title: { raw: 'Appointment guide' }, meta: { _elementor_data: JSON.stringify(before[AG]) } });
     have.forEach((slug, i) => put(9001 + i, { slug, status, meta: { _elementor_data: '[]' } }));
-    put(9400, { slug: '', status: 'draft', title: { raw: `x (preview ${TICKET})` }, meta: {} });
+    TICKETS.forEach((t, i) => put(9400 + i, { slug: '', status: 'draft', title: { raw: `x (preview ${t})` }, meta: {} }));
   }
   const reply = (method, href, body) => {
     const u = new URL(href);
@@ -104,15 +111,15 @@ ok(none(await run(['apply', '--snapshots', dir])), 'apply without a fact check: 
 ok(none(await run(args, { have: slugs.slice(1) })), 'apply with a draft missing: nothing written');
 ok(none(await run(args, { guide: [] })), 'apply when the guide is not as expected: nothing written');
 const spoilt = await run(args, { spoil: 9002 });
-ok(spoilt.rc === 1 && spoilt.writes.join() === 'POST 9001,POST 9002', 'apply: a page that does not read back stops the run before the guide links it');
+ok(spoilt.rc === 1 && spoilt.writes.join() === 'POST 9001,POST 9002', 'apply: a page that does not read back stops the run before a guide links it');
 const done = await run(args);
-ok(done.rc === 0 && done.writes.join() === 'POST 9001,POST 9002,POST 9003,POST 12030,DELETE 9400' && [9001, 9002, 9003].every((i) => done.store[i].status === 'publish') && fs.existsSync(`${dir}/page-12030.json`), 'apply: the three pages under their own ids, the guide, then the preview copy goes');
+ok(done.rc === 0 && done.writes.join() === 'POST 9001,POST 9002,POST 9003,POST 9004,POST 9005,POST 12030,POST 12033,DELETE 9400,DELETE 9401' && [9001, 9002, 9003, 9004, 9005].every((i) => done.store[i].status === 'publish') && [12030, 12033].every((i) => fs.existsSync(`${dir}/page-${i}.json`)), 'apply: the five pages under their own ids, the guides, then the preview copies go');
 const chk = await run(['check'], { site: done });
 ok(chk.rc === 0 && !chk.writes.length && (await run(['check'])).rc === 1, 'check: passes on the applied site, fails before, and writes nothing');
-ok((await run(args, { site: done })).rc === 0 && !done.writes.includes('POST 12030'), 'apply again: the guide is left alone');
+ok((await run(args, { site: done })).rc === 0 && !done.writes.some((w) => w.startsWith('POST 120')), 'apply again: the guides are left alone');
 ok(none(await run(['preview', '--ticket', 'T1'], { site: done })), 'preview never changes a live page');
 const shown = await run(['preview', '--ticket', 'T1'], { have: [] });
-ok(shown.rc === 0 && shown.writes.join() === 'POST new,POST new,POST new,POST new' && Object.values(shown.store).filter((x) => x.id >= 9500 && x.id < 9600).every((x) => x.status === 'draft'), 'preview: three drafts and a copy of the guide');
+ok(shown.rc === 0 && shown.writes.join() === Array(7).fill('POST new').join() && Object.values(shown.store).filter((x) => x.id >= 9500 && x.id < 9600).every((x) => x.status === 'draft'), 'preview: five drafts and a copy of each guide');
 const again = await run(['preview', '--ticket', 'T1'], { site: shown });
 ok(again.rc === 0 && !again.writes.length, 'preview again with nothing changed: every draft keeps its id');
 ok((await run(['nonsense'])).rc === 2 && typeof (await run(['preview'])).rc === 'string', 'an unknown command shows the usage; preview needs a ticket');
