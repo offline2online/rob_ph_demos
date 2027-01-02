@@ -59,9 +59,10 @@ export const questionsOf = (p) => QUESTIONS.filter((q) => q.ownerPath === p).sor
 /**
  * One page's Elementor data on the template page's data (container settings, button, table and FAQ styles). index: 0-3, for its fixed element
  * ids. faq: {sectionId} embeds the FAQ section template; {preview: true} shows the proposed questions as text. A page that answer-sections.mjs
- * lists gets its answer container from there, except in a preview. Returns {data, problems}.
+ * lists gets its answer container from there, except in a preview. prefix and questions: the element ids' first three characters and the
+ * page's proposed questions, for another set of pages (queue-alternatives-pages.mjs). Returns {data, problems}.
  */
-export function buildPage(templateData, c, labels, index, { updated, faq }) {
+export function buildPage(templateData, c, labels, index, { updated, faq, prefix = 'e2b', questions = questionsOf(c.path) }) {
   const box = templateData && templateData[0];
   const find = (id) => ((box && box.elements) || []).find((e) => e.id === id);
   const table = find('104161a');
@@ -73,7 +74,7 @@ export function buildPage(templateData, c, labels, index, { updated, faq }) {
   if (!faq || (!faq.preview && !faq.sectionId)) problems.push(`no "${SECTION_TITLE}" template to embed`);
   if (problems.length) return { data: null, problems };
   let n = 0;
-  const id = () => `e2b${index + 1}` + (++n).toString(16).padStart(3, '0');
+  const id = () => `${prefix}${index + 1}` + (++n).toString(16).padStart(3, '0');
   const root = id();
   const w = (widgetType, settings) => ({ id: id(), elType: 'widget', widgetType, settings, elements: [] });
   const h = (title, tag = 'h2') => w('heading', { title, header_size: tag });
@@ -92,9 +93,9 @@ export function buildPage(templateData, c, labels, index, { updated, faq }) {
   });
   els.push(h(c.head.h2), w('html', { html: headToHeadHtml(c.head) }));
   for (const s of c.sections) els.push(h(s.h2), w('text-editor', { editor: '<ul>' + s.items.map((i) => `<li>${esc(i.text)}${sourceHtml(i.src)}</li>`).join('') + '</ul>' }));
-  if (faq.preview) els.push(h('Questions'), w('html', { html: faqPreviewHtml(questionsOf(c.path)) }));
+  if (faq.preview) els.push(h('Questions'), w('html', { html: faqPreviewHtml(questions) }));
   else els.push(w('template', { template_id: String(faq.sectionId), _element_cache: 'no' }));
-  els.push(w('html', { html: `<p class="ph-cmp-also">Also compare: ${c.also.map(link).join(', ')}</p><p class="ph-cmp-also">Read more: ${c.more.map(link).join(', ')}</p>` }));
+  els.push(w('html', { html: `${c.also.length ? `<p class="ph-cmp-also">Also compare: ${c.also.map(link).join(', ')}</p>` : ''}<p class="ph-cmp-also">Read more: ${c.more.map(link).join(', ')}</p>` }));
   els.push(cta());
   const main = { id: root, elType: 'container', settings: clone(box.settings), elements: els, isInner: false };
   const data = [main, withEnd(main, updatedHtml(updated), id(), id())];

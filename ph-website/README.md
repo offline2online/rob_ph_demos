@@ -834,6 +834,38 @@ Rob, 2 Jan 2027: in the product the QR code is a small panel in the bottom right
 4. `node ph-website/tools/qr-display-images.mjs check --public` exits 0: no page of the ticket names an old file, in srcset, Open Graph or schema either. Run it a second time after the cache clear.
 5. Rollback: `restore --snapshots <dir>`, then step 3 again.
 
+### Queue alternatives pages: Qminder, Qmatic and Waitwhile (2 Jan 2027, ticket tANfUEpExHQXUY7Hzv89, snippet 10063 `queue-alternatives.php`, `queue-pages.php`, `security-claim.php`, `signage-platforms.php` and `main.php`, Elementor, NOT YET DEPLOYED)
+
+Rob, 2 Jan 2027: the queue pages must position Personalisation Hub against each queue competitor, on security and privacy and on the connected journey. This is the confirmation the gap plan of 1 Jan 2027 waited for. **Gate: a fact check in another run, then Rob's approval of the three questions, before anything goes live.**
+
+| Page | Draft | Question | Visibility question |
+| --- | --- | --- | --- |
+| /qminder-alternatives/ | 12099 | q-mycehtfqc6208d | virtual-queue-appointments-11 |
+| /qmatic-alternatives/ | 12100 | q-mycehww609c888 | virtual-queue-appointments-12 |
+| /waitwhile-alternatives/ | 12101 | q-mycehzysa22727 | virtual-queue-appointments-13 |
+
+- **Built as /screencloud-alternatives/ is** (`buildPage()` of `signage-platform-pages.mjs`): H1, a 40 to 60 word answer, Try Free with AWS, the options by need, the vendor and Personalisation Hub side by side, "When <vendor> is the better choice", "When Personalisation Hub suits better", the question, "Read more", Try Free with AWS, "Last updated".
+- **Two differences from the pattern.** The options are types of product, never another vendor, and there is no "Also compare" line: no page here names or links another competitor. The five rows are `QALT_ROWS`, in one order on every page.
+- **The security lead** is the shared one, about "queue and appointment software" instead of signage: `sec_claim( SEC_QUEUE )` and `sec_suits( SEC_QUEUE )` in `security-claim.php`. Without the argument the signage words are unchanged.
+- **Certification.** Personalisation Hub holds none. `QALT_NO_CERT` is the one sentence where its name may stand beside SOC 2 or ISO 27001; the test fails on any other.
+- **Qmatic** also sells an on-premises product, so that page never says Personalisation Hub is the only one that runs in the retailer's own environment. Its retail page lists digital signage, a staff application and customer identification, so the page says so: the difference is the retailer's own AWS account, and campaigns that respond to why people are waiting. /solutions/retail is gone (404); the page is now /industries/retail/.
+- **Where the three names may appear**: each on its own page, and in the "Read more" line of the queue guide (`qalt_guide_links()`), the only place that links them. The line gains a page only once that page is live, in the guide and in its twin; `queue-pages.mjs` keeps it.
+- **Sourcing.** Each statement about a vendor is one sentence with its own source (`qalt_claims()`). Every source page was read through the board's page reader (`source-read.js`) on 2 Jan 2027, and the text changed only where a page did not say it or the page left something out: Qmatic Mobile Ticket (no "no app to download"), Qmatic "full compliance with" ISO 27001 on its security page and certified in its ISO article, Qmatic Cloud Solution on AWS (its Orchestra page), Waitwhile's CRM and POS integrations, its retention rules, and the waitlist it can show on a screen (its pricing page). The test keeps the withdrawn words out. Some Qminder and Qmatic facts are in the page's menu, not its body: API, MCP, visitor website and SMS updates (Qminder), the cloud and on-premises products (Qmatic's security page).
+- **Another vendor** is one entry in `qalt_pages()`, its question in `data/queue-alternatives-questions.json`, and its name in the test.
+- **Left for Backlog Tracker & FAQs**: remove `planned` from the three lines of `RIVAL_PAGES` (`site-questions-core.js`) once the pages are live. `tests/features-competitors.test.mjs` already reads `queue-alternatives.php`.
+- **Preview**: the three drafts, and **12091** = 12030 (the queue guide with the links). `hero-layout.mjs`: 8 of 8 runs pass; no sideways scroll at 390px.
+- **Tests**: `tests/queue-alternatives.test.php` and `tests/queue-alternatives-pages.test.mjs`, both run from `tests/run.php`.
+
+**For the deploy session** (personalisationhub.com WordPress MCP as `ph-mcp`; never offline2online.com), after the steps of the section above:
+1. Confirm Rob's approval is on the ticket. `node ph-website/tools/queue-alternatives-pages.mjs factcheck > <file>`, then check every entry against its `urls` in this run and fill in `result`, `how`, `note`, `model` and `runId`. A `fail` stops these pages.
+2. Publish snippet 10063: `security-claim.php`, `signage-platforms.php`, `queue-pages.php` and `queue-alternatives.php` (new) first, `main.php` last, byte-checked against the train head (no asset changes).
+3. `queue-alternatives-pages.mjs plan`, then `apply --snapshots <dir> --fact-check <file> --date "<deploy date, j F Y>"`, then `check` (exit 0). Then `queue-pages.mjs check` (exit 0).
+4. `node ph-website/tools/elementor-cache.mjs clear`, then refresh the edge cache for the three pages, the queue guide, their `?format=md`, `/llms.txt`, `/llms-full.txt`, `/robots.txt` and the page sitemap.
+5. Signed out: each page answers 200 with one H1; `/llms.txt` lists each once; `hero-layout.mjs` passes on them and the guide.
+6. The questions reach the pages once they pass their fact check, Rob approves them and `set_site_question_page_sync` (admin) is on for 12099, 12100 and 12101. Then each page has exactly one FAQPage block, and visibility questions 11 to 13 can be switched on.
+7. Rollback: set the three pages back to draft, write the snapshot's `_elementor_data` back to 12030, publish the old snippet files, then step 4 again.
+8. Regenerate `MANIFEST.json`. In the PH Website Requirements (board document, no repo file) add a section for these pages, and name it beside sections F, K, M and N as an exception to H3.7 and F3.1.
+
 ## Questions in the top half of a page (28 Dec 2026, ticket 4D9SNyNGOEJFy1ouasHn, snippet 10063 `answer-layouts.php` and `enhance.css` 1.9.53, deployed 28 Dec 2026)
 
 **The rule.** A question whose heading starts in the top half of a page is shown in one of three designed layouts, never as a heading with plain text, a bullet list or a table under it. It holds for every Answer Engine and Search & AI ticket. Questions at the bottom of a page (the FAQ, "What should I know about Personalisation Hub?") stay as they are.

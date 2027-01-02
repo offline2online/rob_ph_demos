@@ -471,12 +471,11 @@ function sigp_alt_twin( $twin, $live ) {
 	return $links && false !== $at ? substr( $twin, 0, $at ) . 'Digital signage: ' . sigp_md_links( $links ) . "\n\n" . substr( $twin, $at ) : $twin;
 }
 
-/** llms.txt: a line per live page at the end of "## Comparisons" (made before "## Pricing and trial" when there is none), the guide first. */
-function sigp_llms_filter( $text, $live ) {
+/** llms.txt: a line per page at the end of "## Comparisons" (made before "## Pricing and trial" when there is none), never twice. $pages: h1, url and answer. */
+function sigp_llms_add( $text, $pages ) {
 	$text  = (string) $text;
 	$lines = '';
-	foreach ( sigp_more_links( $live ) as $l ) {
-		$c = sigp_get( trim( $l[1], '/' ) );
+	foreach ( $pages as $c ) {
 		if ( false === strpos( $text, $c['url'] . '?format=md' ) ) {
 			$lines .= '- [' . $c['h1'] . '](' . $c['url'] . '?format=md): ' . $c['answer'] . "\n";
 		}
@@ -491,6 +490,11 @@ function sigp_llms_filter( $text, $live ) {
 	$sec = "## Comparisons\n\n" . $lines . "\n";
 	$at  = strpos( $text, '## Pricing and trial' );
 	return false === $at ? rtrim( $text ) . "\n\n" . rtrim( $sec ) . "\n" : substr( $text, 0, $at ) . $sec . substr( $text, $at );
+}
+
+/** The live pages' lines, the guide first. */
+function sigp_llms_filter( $text, $live ) {
+	return sigp_llms_add( $text, array_map( function ( $l ) { return sigp_get( trim( $l[1], '/' ) ); }, sigp_more_links( $live ) ) );
 }
 
 /* ------------------------------------------------------------------ WordPress glue (cmp_page() decides what is live) */

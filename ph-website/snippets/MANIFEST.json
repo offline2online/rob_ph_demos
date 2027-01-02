@@ -300,8 +300,8 @@
       },
       {
         "name": "main.php",
-        "bytes": 9927,
-        "sha256": "f1dde5bed5b51251e6f821ef1b262361050e5e3f6e7e2beb6e913769a72e6ba8"
+        "bytes": 9977,
+        "sha256": "d34eabb051f310aee2a0321dcc1e2f4df8a12bdd8e7a391661b96a036e94a4de"
       },
       {
         "name": "md.php",
@@ -365,8 +365,8 @@
       },
       {
         "name": "security-claim.php",
-        "bytes": 2941,
-        "sha256": "935598f6bf699d56850e911d486ad4c56b93424ec989a0539d8a732f0fce31a2"
+        "bytes": 3675,
+        "sha256": "68508ac32705eaba11e95dc1619e4ffdeffb5fffed785173acc3b7fd6947a152"
       },
       {
         "name": "seo-hygiene.php",
@@ -379,9 +379,14 @@
         "sha256": "b36a4ad629754547b566e683572448b4efe53973a4dbd7f97adcf107a0f1d571"
       },
       {
+        "name": "queue-alternatives.php",
+        "bytes": 24499,
+        "sha256": "c5a29d542bcee8e2bfb6aabaed72f24274cac407de054d8e3888a4cc8ab57d8c"
+      },
+      {
         "name": "queue-pages.php",
-        "bytes": 38889,
-        "sha256": "18c68f3d6f361d034c2953721484a73cf0565a2ee4b7e4c083e9fa9d6c7f5186"
+        "bytes": 39208,
+        "sha256": "f4a34ead0f50237e2b704d80820a4920c2ca7f6795ec1ecd2ddbee00b4123da4"
       },
       {
         "name": "self-hosted-retail-media.php",
@@ -395,8 +400,8 @@
       },
       {
         "name": "signage-platforms.php",
-        "bytes": 36837,
-        "sha256": "53528586694bd0560acb6a8fddc91e9d6ca8cfc3c51510c71498c87b3bd953f5"
+        "bytes": 37022,
+        "sha256": "a7a187781bb9bfaa61b177cf3d0262824cfbdf9098b23ea6ef00e054334f0212"
       },
       {
         "name": "simple-lead.php",

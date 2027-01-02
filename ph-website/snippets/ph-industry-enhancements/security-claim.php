@@ -8,6 +8,8 @@
  * is active every address has access); that nothing is public (the load balancer and some campaign files are); a certification for
  * Personalisation Hub; that a named vendor is insecure, was breached or shares infrastructure unless its own page says so. So the claim is
  * conditional, and the line about shared infrastructure names no vendor.
+ * SEC_QUEUE: the same claim for the queue and appointment comparison pages (2 Jan 2027, ticket tANfUEpExHQXUY7Hzv89). Without it, every
+ * function returns the signage words unchanged.
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
 
@@ -18,18 +20,27 @@ if ( ! defined( 'ABSPATH' ) ) {
 /** Every page carries these words. */
 const SEC_CORE = 'signage that runs behind your own firewalls, inside your own security perimeter, to minimise your exposure to cyber attacks';
 const SEC_ROW  = 'Security and hosting';
+/** What the queue and appointment pages compare, in place of "signage". */
+const SEC_QUEUE = 'queue and appointment software';
+
+/** The core words about $what: "signage that runs ..." or "queue and appointment software that runs ...". */
+function sec_core( $what = 'signage' ) {
+	return $what . substr( SEC_CORE, strlen( 'signage' ) );
+}
 
 /** The claim: for whom Personalisation Hub is the right choice, then for whom a vendor-hosted platform is. */
-function sec_claim() {
-	return 'If you want ' . SEC_CORE . ', Personalisation Hub is the right choice.';
+function sec_claim( $what = 'signage' ) {
+	return 'If you want ' . sec_core( $what ) . ', Personalisation Hub is the right choice.';
 }
 function sec_mirror() {
 	return 'If you are happy with shared infrastructure, a vendor-hosted platform may suit you.';
 }
 
 /** First line of "When Personalisation Hub suits better". */
-function sec_suits() {
-	return 'You want ' . SEC_CORE . ': the platform runs in your own AWS account and private VPC, shopper and loyalty data stays there, and bid requests carry no shopper data.';
+function sec_suits( $what = 'signage' ) {
+	return 'You want ' . sec_core( $what ) . ( SEC_QUEUE === $what
+		? ': the platform runs in your own AWS account and private VPC, and shoppers\' names and mobile numbers are stored there.'
+		: ': the platform runs in your own AWS account and private VPC, shopper and loyalty data stays there, and bid requests carry no shopper data.' );
 }
 
 /** The mirror line of "When <vendor> may suit better": about the reader, never about how that vendor hosts. */
