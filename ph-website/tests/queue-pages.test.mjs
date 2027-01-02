@@ -35,12 +35,20 @@ Object.keys(c.pages).forEach((slug, i) => {
     const m = plain(r.data[1 + j].elements[0].settings.html);
     ok(r.data[1 + j].settings.css_classes === 'ph-ans-band' && m.includes(`>${c.questions[k][1]}</h2>`) && m.includes(`<p>${c.questions[k][2]}</p>`) && /<img [^>]*alt="[^"]{20,}"/.test(m), `${slug}: ${k} is a split section with its whole answer and a picture`);
   });
+  const at = (id) => r.data.findIndex((e) => JSON.stringify(e).includes(`id=\\"${id}\\"`));
+  ok(at('ph-qp-security') === 1 + g.answers.length && at('ph-qp-journey') === 2 + g.answers.length, `${slug}: security, then the journey, straight below the answers`);
   const text = plain(visibleText(r.data));
+  ok([...c.security[c.kinds[slug]].points.flatMap((x) => x.slice(0, 2)), c.security[c.kinds[slug]].note[0], ...c.journey.steps.map((x) => x[0])].every((s) => text.includes(s)), `${slug}: every security point, the line on certification and the five stages`);
   ok([...g.check.rows.flat(), ...g.sections.flatMap((s) => [s.h2, ...(s.p || []).map((x) => x[0]), ...(s.ul || []).map((x) => x[0]), ...(s.table ? s.table.rows.flat() : [])])].every((s) => text.includes(s)), `${slug}: all of the snippet's text is on the page`);
   ok(all.some((e) => e.widgetType === 'template' && e.settings.template_id === '11614') && JSON.stringify(r.data).includes('.ph-faq-section:not(:has(details)){display:none}'), `${slug}: the FAQ section, hidden while it lists nothing`);
   ok(r.data.at(-1).elements[0].settings.editor.includes('Last updated 1 January 2027') && !JSON.stringify(r.data.slice(0, -1)).includes('Last updated'), `${slug}: Last updated at the end only`);
 });
 ok(buildGuide([], c, Object.keys(c.pages)[0], 0, opts).problems.length > 0 && buildGuide(template, c, Object.keys(c.pages)[0], 0, { ...opts, faqId: 0 }).problems.length === 1, 'a template without its parts, or no FAQ template: refused');
+
+for (const data of [...Object.keys(c.pages).map((slug, i) => buildGuide(template, c, slug, i, opts).data), ...[2711, 3035].map((id) => editFeature(live[id], id, c).data)]) {
+  const pics = JSON.stringify(data).match(/<img src=\\"[^"]+\\"/g);
+  ok(pics.length >= 2 && pics.every((x) => x.includes('https://personalisationhub.com/wp-content/uploads/2026/')), 'every picture in a section has its full address');
+}
 
 /* The two feature pages */
 for (const id of [2711, 3035]) {
@@ -48,16 +56,20 @@ for (const id of [2711, 3035]) {
   const before = JSON.stringify(page);
   const r = editFeature(page, id, c);
   ok(!r.problems.length && JSON.stringify(page) === before, `${id}: edits a copy`);
-  ok(r.data.length === page.length + 1 && r.data[0].id === page[0].id && plain(r.data[1].elements[0].settings.html).includes(c.questions[c.features[id].answer][2]), `${id}: the answer stands straight after the hero, never above it`);
+  ok(r.data.length === page.length + 3 && r.data[0].id === page[0].id && plain(r.data[1].elements[0].settings.html).includes(c.questions[c.features[id].answer][2]), `${id}: the answer stands straight after the hero, never above it`);
   ok(same(editFeature(r.data, id, c).data, r.data), `${id}: a second run changes nothing`);
   const back = JSON.parse(JSON.stringify(r.data));
-  back.splice(1, 1);
+  const own = back.splice(1, 1).concat(back.splice(2, 2));
+  ok(back[1].id === 'b0e7f101' && own.map((e) => /id="(ph-qp-[a-z]+)"/.exec(e.elements[0].settings.html)[1]).join() === 'ph-qp-answer,ph-qp-security,ph-qp-journey', `${id}: security and the journey stand below the answer and the introduction`);
+  ok(['/personalisation/', '/digital-signage/', '/store-sites/', '/connected-retail-experiences/'].every((h) => own[2].elements[0].settings.html.split(`href="${h}"`).length === 2), `${id}: the journey's four links`);
   const q = back.find((e) => e.settings._element_id === 'questions');
   ok(q.elements.pop().settings._element_id === 'ph-qp-more', `${id}: the line of links ends the questions`);
-  ok(JSON.stringify(back).replace('with Store Manager and Retail Staff roles', 'with Admin, Manager and Staff roles') === before, `${id}: nothing else changes but the corrected sentence`);
+  const undone = Object.values(c.corrections[id]).reduce((s, [from, to]) => s.replace(JSON.stringify(to).slice(1, -1), JSON.stringify(from).slice(1, -1)), JSON.stringify(back));
+  ok(undone === before && JSON.stringify(back) !== before, `${id}: nothing else changes but the corrected sentences`);
   ok(editFeature(page.slice(1), id, c).data === null && editFeature(page.filter((e) => e.settings._element_id !== 'questions'), id, c).data === null, `${id}: without its hero or its questions: reported, not edited`);
 }
 ok(!JSON.stringify(editFeature(live[2711], 2711, c).data).includes('Admin, Manager and Staff'), 'the wrong staff roles are gone');
+ok(!/world-leading/i.test(JSON.stringify(editFeature(live[3035], 3035, c).data)), 'the superlatives are gone from the appointments page');
 
 /* The articles */
 for (const slug of ARTICLES) {
@@ -90,7 +102,7 @@ async function run(argv, { site = null, broken = 0, status = 'draft' } = {}) {
     for (const id of [2711, 3035]) put('page', id, { slug: c.features[id].slug, status: 'publish', title: { raw: 'F' + id }, meta: { _elementor_data: JSON.stringify(id === broken ? [] : live[id]) } });
     put('page', 9400, { slug: '', status: 'draft', title: { raw: `x (preview ${TICKET})` }, meta: {} });
     if (argv[0] !== 'preview' || status !== 'draft') {
-      slugs.forEach((slug, i) => put('page', 9001 + i, { slug, status, meta: { _elementor_data: '[]' } }));
+      slugs.forEach((slug, i) => put('page', 9001 + i, { slug, status, title: { raw: 'G' + i }, meta: { _elementor_data: '[]' } }));
       ARTICLES.forEach((slug, i) => put('post', 9101 + i, { slug, status, author: 1, content: { raw: '' }, meta: {} }));
     }
   }
@@ -143,7 +155,16 @@ const shown = await run(['preview', '--ticket', 'T1']);
 ok(shown.rc === 0 && !shown.writes.some((w) => /publish|(2711|3035)$/.test(w)) && Object.values(shown.page).filter((x) => x.title.raw.endsWith('(preview T1)')).length === 2, 'preview: drafts and two copies only, no live page written');
 const again = await run(['preview', '--ticket', 'T1'], { site: shown });
 ok(again.rc === 0 && !again.writes.length, 'preview again with nothing changed: every draft keeps its id');
-ok(typeof (await run(['preview', '--ticket', 'T1'], { status: 'publish' })).rc === 'string', 'preview: refuses once a page is live');
+const copies = await run(['preview', '--ticket', 'T1'], { status: 'publish' });
+const mine = [...Object.values(copies.page), ...Object.values(copies.post)].filter((x) => x.title.raw.endsWith('(preview T1)'));
+ok(copies.rc === 0 && mine.length === 6 && mine.every((x) => x.status === 'draft') && !copies.writes.some((w) => / publish$|(2711|3035|900[12]|910[12])\b/.test(w)), 'preview of live pages and articles: six draft copies, nothing live written');
+const kept = await run(['preview', '--ticket', 'T1'], { site: copies });
+ok(kept.rc === 0 && !kept.writes.length, 'preview of live pages again: every copy keeps its id');
+const copied = (x) => ({ ...x, title: { raw: x.title.raw.replace('(preview T1)', `(preview ${TICKET})`) } });
+for (const k of ['page', 'post']) for (const [id, x] of Object.entries(copies[k])) copies[k][id] = copied(x);
+const update = await run(args, { site: copies });
+ok(update.rc === 0 && update.writes.filter((w) => w.startsWith('DELETE')).length === 7 && (await run(['check'], { site: update })).rc === 0, 'apply to live pages: no baseline needed, and every preview copy goes');
+ok((await run(['preview', '--ticket', 'T1'], { status: 'pending' })).rc.includes?.('look at it first'), 'preview: stops at a page that is neither a draft nor live');
 ok((await run(['nonsense'])).rc === 2 && typeof (await run(['apply'])).rc === 'string', 'an unknown command shows the usage; apply needs a snapshot folder');
 fs.rmSync(dir, { recursive: true, force: true });
 

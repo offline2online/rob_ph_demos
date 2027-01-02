@@ -8,16 +8,19 @@
 //      (tools/answer-layouts.mjs) with the "what to check" table in the last one, the other sections, the FAQ section template (hidden until
 //      the page has a published question it does not already show), the links, and Last updated in its own container.
 //   2. /retail-queue-management/ and /retail-appointment-bookings/, Elementor: the answer section straight after the hero, a line of links after
-//      the questions, and one wrong sentence about staff roles put right. Everything else is left byte for byte as it is.
+//      the questions, and the sentences qp_corrections() lists put right. Everything else is left byte for byte as it is.
+//      All four pages also get "Security and privacy" and "Part of the whole visit" below their answers (ticket PU20zOoT0kyosKZK2HV4).
 //   3. Two blog articles, Gutenberg, through ph-blog/create-post and ph-blog/update-post (comments closed).
 //
 //   plan                              what would change (reads only)
-//   preview --ticket <id>             the guides and articles as drafts, and a draft copy of each edited page titled "... (preview <id>)". A
-//        draft that already reads back as built is kept, with its id; one that does not is made again (an article is updated in place)
-//   apply --snapshots <dir> --baseline <file> [--date "<j F Y>"]   DEPLOY ONLY. Publishes the drafts (they keep their ids), then edits the two
-//        pages, then trashes this ticket's preview copies. Everything is built and checked first: one problem anywhere and nothing is written.
+//   preview --ticket <id>             the guides and articles as drafts, and a draft copy titled "... (preview <id>)" of each page or article
+//        that is already live. A draft that already reads back as built is kept, with its id; one that does not is made again
+//   apply --snapshots <dir> [--baseline <file>] [--date "<j F Y>"]   DEPLOY ONLY. Publishes or updates the guides and articles (they keep their
+//        ids), then edits the two pages, then trashes this ticket's preview copies. Everything is built and checked first: one problem
+//        anywhere and nothing is written.
 //        --baseline: {"date": "YYYY-MM-DD", "questions": ["virtual-queue-appointments-01", ...]}, written from the category's first
-//        visibility check. Without all ten questions there is nothing to compare the pages with later, so nothing is published.
+//        visibility check. Needed while any guide or article is still a draft: without all ten questions there is nothing to compare the
+//        pages with later, so nothing is published. An update of pages that are already live needs none.
 //   check                             exit 0 when the live site carries all of it
 // The pure builders are exported for tests/queue-pages.test.mjs.
 import fs from 'node:fs';
@@ -28,14 +31,14 @@ import { fileURLToPath } from 'node:url';
 import { esc, visibleText, longDate } from './onq-comparison-pages.mjs';
 import { SECTION_TITLE } from './faq-entries.mjs';
 import { withEnd } from './alternatives-pages.mjs';
-import { splitBand } from './answer-layouts.mjs';
+import { splitBand, stepsBand, php } from './answer-layouts.mjs';
 import { tableHtml } from './self-hosted-retail-media-page.mjs';
 import { wp, readPage, dataOf, elementorMeta, copyMeta, findPage, faqSectionId, previewCopies } from './signage-angle-pages.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SITE = 'https://personalisationhub.com';
 const UPLOADS = SITE + '/wp-content/uploads/';
-export const TICKET = 'w3fjNZcZyBDdmW32SKbj';
+export const TICKET = 'PU20zOoT0kyosKZK2HV4'; // the ticket whose preview copies `apply` trashes
 export const TEMPLATE_PAGE = 10927; // /broadsign-alternative/
 export const AUTHOR = 7282; // Rob Geerdink, the author of every article
 export const ARTICLES = ['reduce-queues-and-wait-times-in-store', 'virtual-queuing-and-retail-sales'];
@@ -52,6 +55,10 @@ const PICTURES = {
   queue: ['2026/12/store-site-store-mode-queue.webp', 'Two phones: a store site with a personalised offer, and the queue screen with the people in line and the wait time', 1200, 1200, '50% 50%'],
   appt: ['2026/12/store-site-away-from-store-directions.webp', 'A store site on a phone, with directions, opening hours, the queue and booking an appointment', 1200, 1200, '50% 100%'],
 };
+
+/** The security section's picture, by the page's subject and kind: never the picture its hero or answers already show. */
+const TABLET = ['2026/11/ph-blog-hero-ai-personalisation-beyond-the-trend-lists.jpg', 'A store team member checks a tablet in a supermarket aisle', 1680, 944];
+const SCREEN = ['2026/11/ph-blog-hero-real-time-personalisation-in-store-v2.jpg', 'A shopper in front of a digital screen at the entrance of a fashion store', 1680, 944];
 
 /** The pages' text, from the snippet. */
 export function content() {
@@ -76,6 +83,24 @@ export function questionBand(elementId, cssId, key, c, o = {}) {
   const [file, alt, width, height, keep] = PICTURES[key];
   const figure = `<img src="${UPLOADS + file}" alt="${esc(alt)}" width="${width}" height="${height}" loading="lazy" decoding="async" style="object-position:${keep}">`;
   return splitBand(elementId, { id: cssId, heading: question, html: `<p>${esc(answer)}</p>`, figure, tone: 'blue', width: WIDTH, ...o });
+}
+
+/** Text with [label](/path/) links, as HTML. */
+const linked = (s) => esc(s).replace(/\[([^\]]+)\]\((\/[^)\s]*)\)/g, '<a href="$2">$1</a>');
+
+/** "Security and privacy": the introduction beside a picture, the points as cards, the line on certification and the Help Centre article. */
+export function securityBand(elementId, c, slug, o = {}) {
+  const s = c.security[c.kinds[slug]];
+  const [file, ...size] = slug.startsWith('best-retail-appointment') ? SCREEN : TABLET;
+  const points = php('ans_points_html', s.points.map(([lead, text, icon]) => [lead, esc(text), icon]));
+  const below = `${points}<div class="ph-ans-body"><p>${esc(s.note[0])}</p><p><a href="${s.link[1]}">${esc(s.link[0])}</a></p></div>`;
+  return splitBand(elementId, { id: c.security_id, heading: s.h2, html: `<p>${esc(s.intro[0])}</p>`, img: [UPLOADS + file, ...size], below, tone: 'blue', width: WIDTH, ...o });
+}
+
+/** "Part of the whole visit": the five stages as numbered cards, then the links. */
+export function journeyBand(elementId, c, o = {}) {
+  const j = c.journey;
+  return stepsBand(elementId, { id: c.journey_id, heading: j.h2, intro: `<p>${esc(j.intro[0])}</p>`, steps: j.steps.map(([lead, text]) => [lead, linked(text)]), after: `<div class="ph-ans-body"><p>${linked(j.after[0])}</p></div>`, tone: 'blue', width: WIDTH, ...o });
 }
 
 /** A guide's Elementor data. index: 0 or 1, for its fixed element ids. faqId: the FAQ section template. Returns {data, problems}. */
@@ -129,6 +154,9 @@ export function buildGuide(templateData, c, slug, index, { updated, faqId }) {
     '.ph-faq-section:not(:has(details)){display:none}</style>'; // every published question is a section already: no empty "Questions" heading
   const last = g.answers.length - 1;
   const bands = g.answers.map((key, i) => questionBand(id(), `ph-qp-${key}`, key, c, { flip: i % 2 === 1, paper: i % 2 === 0, ...(i === last ? { below: css + tableHtml(g.check, 2) } : {}) }));
+  // Their element ids are fixed, so the sections after them keep the ids they have on the live page.
+  const security = securityBand(`9ae${index + 1}f01`, c, slug, { flip: g.answers.length % 2 === 1, paper: g.answers.length % 2 === 0 });
+  const journey = journeyBand(`9ae${index + 1}f02`, c, { paper: g.answers.length % 2 === 1 });
   const els = [];
   for (const s of g.sections) {
     els.push(w('heading', { title: s.h2, header_size: 'h2', ...clone(H2) }));
@@ -140,7 +168,7 @@ export function buildGuide(templateData, c, slug, index, { updated, faqId }) {
   const links = (label, l) => `<p class="ph-cmp-also">${label}: ${l.map(link).join(', ')}</p>`;
   els.push(w('html', { html: links('Help Centre', g.help) + links('Read more', g.more) }), tryFree());
   const main = { id: root, elType: 'container', settings: { ...clone(box.settings), ...side, padding: pad('72', '20', '40'), padding_mobile: pad('48', '20', '20') }, elements: els, isInner: false };
-  return { data: [hero, ...bands, main, withEnd(main, `<p class="ph-cmp-updated">Last updated ${esc(updated)}</p>`, id(), id())], problems };
+  return { data: [hero, ...bands, security, journey, main, withEnd(main, `<p class="ph-cmp-updated">Last updated ${esc(updated)}</p>`, id(), id())], problems };
 }
 
 const findIn = (els, id) => {
@@ -152,27 +180,32 @@ const findIn = (els, id) => {
 };
 const hasH1 = (e) => (e.settings || {}).header_size === 'h1' || (e.elements || []).some(hasH1);
 
-/** A feature page with its answer section, its line of links and its corrected sentence. Idempotent; nothing else changes. */
+/** A feature page with its answer, security and journey sections, its line of links and its corrected sentences. Idempotent; nothing else changes. */
 export function editFeature(input, pageId, c) {
   const f = c.features[pageId];
   const out = clone(input);
   const problems = [];
-  const mine = [`9ae3${pageId}`.slice(0, 8), `9ae4${pageId}`.slice(0, 8)]; // the section's and the line's element ids
+  const mine = [3, 4, 5, 6].map((n) => `9ae${n}${pageId}`.slice(0, 8)); // the element ids: the answer, the line, security, the journey
   const at = out.findIndex(hasH1);
   if (at !== 0) problems.push('the hero (the element with the H1) is not the first element of the page');
   const faq = out.find((e) => (e.settings || {})._element_id === 'questions');
   if (!faq) problems.push('no #questions container: look at the page first');
   for (const [id, [from, to]] of Object.entries((c.corrections || {})[pageId] || {})) {
     const e = findIn(out, id);
-    const text = e && e.settings.editor;
-    if (!text || (!text.includes(from) && !text.includes(to))) problems.push(`element ${id} does not say "${from}": look at the page first`);
-    else e.settings.editor = text.replace(from, to);
+    const key = e && ['editor', 'description_text', 'sub_heading'].find((k) => typeof e.settings[k] === 'string' && (e.settings[k].includes(from) || e.settings[k].includes(to)));
+    if (!key) problems.push(`element ${id} does not say "${from}": look at the page first`);
+    else e.settings[key] = e.settings[key].replace(from, to);
   }
   if (problems.length) return { data: null, problems };
   const band = questionBand(mine[0], c.answer_id, f.answer, c, { width: 1280 });
   const had = out.findIndex((e) => e.id === mine[0]);
   if (had > 0) out[had] = band;
   else out.splice(1, 0, band);
+  // Below the answer and the rest of the introduction, which the page shows straight after it.
+  const own = [securityBand(mine[2], c, f.slug, { width: 1280, paper: true }), journeyBand(mine[3], c, { width: 1280 })];
+  for (const b of own) if (out.some((e) => e.id === b.id)) out.splice(out.findIndex((e) => e.id === b.id), 1);
+  const intro = out.findIndex((e) => /(^| )ph-hero-more( |$)/.test((e.settings || {}).css_classes || '') || e.id === 'b0e7f101');
+  out.splice((intro > 0 ? intro : 1) + 1, 0, ...own);
   const line = { id: mine[1], elType: 'widget', widgetType: 'text-editor', settings: { editor: `<p>${f.line.map((x) => (Array.isArray(x) ? link(x) : esc(x))).join('')}</p>`, _element_id: c.more_id }, elements: [] };
   const old = faq.elements.findIndex((e) => e.id === line.id);
   if (old >= 0) faq.elements[old] = line;
@@ -244,10 +277,12 @@ function blog(tool, args) {
   }
 }
 export const findPost = async (slug) => (await wp('GET', `/wp/v2/posts?context=edit&status=draft,publish,future,pending,private&per_page=100&slug=${slug}`)).find((p) => p.slug === slug) || null;
+/** This ticket's draft copies of live articles. */
+const postCopies = async (ticket) => (await wp('GET', `/wp/v2/posts?context=edit&status=draft&per_page=100&search=${encodeURIComponent('(preview ' + ticket + ')')}`)).filter((p) => p.status === 'draft' && p.title.raw.endsWith(`(preview ${ticket})`));
 /** An article as WordPress stores it: same words, links and blocks, whatever it did to attribute order and entities. */
 const words = (s) => s.replace(/&amp;|&#0?38;/g, '&').replace(/<(\/?[a-z0-9]+)[^>]*?((?:href="[^"]*")?)[^>]*>/g, '<$1 $2>').replace(/\s+/g, ' ').trim();
 
-const USAGE = 'usage: queue-pages.mjs plan | preview --ticket <id> | apply --snapshots <dir> --baseline <file> [--date "<j F Y>"] | check';
+const USAGE = 'usage: queue-pages.mjs plan | preview --ticket <id> | apply --snapshots <dir> [--baseline <file>] [--date "<j F Y>"] | check';
 
 /** Exported for the test, which runs it against a stand-in for fetch and for the blog abilities. */
 export async function main(argv, blogCall = blog) {
@@ -262,7 +297,7 @@ export async function main(argv, blogCall = blog) {
   if (cmd === 'preview' && !ticket) throw new Error('preview needs --ticket <id>');
   if (cmd === 'apply' && !dir) throw new Error('apply needs --snapshots <dir>');
   const c = content();
-  const problems = cmd === 'apply' ? baselineProblems(arg('--baseline') ? JSON.parse(fs.readFileSync(arg('--baseline'), 'utf8')) : null, new Date().toISOString().slice(0, 10)) : [];
+  const problems = [];
 
   // Everything is worked out before the first write, so a page that is not as expected stops the run with the site unchanged.
   const template = await readPage(TEMPLATE_PAGE);
@@ -279,13 +314,28 @@ export async function main(argv, blogCall = blog) {
   for (const x of [...guides, ...posts, ...edits]) problems.push(...x.problems.map((p) => `${x.slug}: ${p}`));
   const thing = (x) => x.page || x.post;
   if (cmd === 'apply') for (const x of [...guides, ...posts]) if (!thing(x) || !['draft', 'publish'].includes(thing(x).status)) problems.push(`no draft /${x.slug}/ to publish`);
+  // Only a first publication needs the "before"; an update of live pages has had it.
+  if (cmd === 'apply' && [...guides, ...posts].some((x) => !thing(x) || thing(x).status !== 'publish')) problems.push(...baselineProblems(arg('--baseline') ? JSON.parse(fs.readFileSync(arg('--baseline'), 'utf8')) : null, new Date().toISOString().slice(0, 10)));
   for (const x of edits) if (x.page.status !== 'publish') problems.push(`${x.slug}: page ${x.id} is ${x.page.status}, not published`);
   if (problems.length) {
     for (const p of problems) console.log('  ! ' + p);
     console.log('nothing was written');
     return 1;
   }
-  if (cmd === 'preview') for (const x of [...guides, ...posts]) if (thing(x) && thing(x).status !== 'draft') throw new Error(`/${x.slug}/ is ${thing(x).status} (${thing(x).id}); a build never changes a live page`);
+  if (cmd === 'preview') for (const x of [...guides, ...posts]) if (thing(x) && !['draft', 'publish'].includes(thing(x).status)) throw new Error(`/${x.slug}/ is ${thing(x).status} (${thing(x).id}): look at it first`);
+  const isLive = (x) => thing(x) && thing(x).status === 'publish';
+  /** A draft copy of a live page with `data`, titled "... (preview <ticket>)". One that already reads back the same is kept. */
+  const copyPage = async (page, data, sourceId) => {
+    const title = `${page.title.raw} (preview ${ticket})`;
+    const olds = (await previewCopies(ticket)).filter((p) => p.title.raw === title);
+    const keep = olds.find((p) => same(dataOf(p), data) && closed(p));
+    for (const old of olds) if (old !== keep) await wp('DELETE', `/wp/v2/pages/${old.id}?force=true`);
+    const id = keep ? keep.id : (await wp('POST', '/wp/v2/pages', { title, status: 'draft', template: page.template, comment_status: 'closed', ping_status: 'closed', meta: copyMeta(page, data) })).id;
+    const back = await readPage(id);
+    const ok = back.status === 'draft' && same(dataOf(back), data) && closed(back);
+    said('page', 'Page: ' + page.title.raw, id, sourceId, ok);
+    if (!ok) rc = 1;
+  };
 
   const body = (x, status) => ({ title: x.g.h1, slug: x.slug, status, template: template.template, comment_status: 'closed', ping_status: 'closed', parent: 0, meta: { ...elementorMeta(template, x.data), _seopress_titles_title: x.g.title, _seopress_titles_desc: x.g.meta } });
   const closed = (p) => p.comment_status === 'closed' && p.ping_status === 'closed';
@@ -312,7 +362,8 @@ export async function main(argv, blogCall = blog) {
   }
   for (const x of guides) {
     console.log(`/${x.slug}/: ${x.page ? `page ${x.page.id}, ${x.page.status}` : 'not on the site yet'}`);
-    if (cmd === 'preview') {
+    if (cmd === 'preview' && isLive(x)) await copyPage(x.page, x.data, x.page.id);
+    else if (cmd === 'preview') {
       let id = x.page && asBuilt(x.page, x, 'draft') ? x.page.id : 0;
       if (!id) {
         // A REST write does not clear Elementor's element cache, so an outdated draft is deleted and made again rather than updated.
@@ -335,7 +386,17 @@ export async function main(argv, blogCall = blog) {
   for (const x of posts) {
     console.log(`/${x.slug}/: ${x.post ? `post ${x.post.id}, ${x.post.status}` : 'not on the site yet'}`);
     const input = { title: x.a.title, excerpt: x.a.excerpt, content: x.a.content, category: x.a.category, featured_media_id: x.a.image };
-    if (cmd === 'preview' || cmd === 'apply') {
+    if (cmd === 'preview' && isLive(x)) {
+      const a = { ...x.a, title: `${x.a.title} (preview ${ticket})` };
+      const olds = (await postCopies(ticket)).filter((p) => p.title.raw === a.title);
+      const keep = olds.find((p) => asWritten(p, a, 'draft'));
+      for (const old of olds) if (old !== keep) await wp('DELETE', `/wp/v2/posts/${old.id}?force=true`);
+      const id = keep ? keep.id : (await blogCall('ph-blog-create-post', { ...input, title: a.title, slug: `${x.slug}-preview`, status: 'draft' })).id;
+      if (!keep && (await readPost(id)).author !== AUTHOR) await wp('POST', `/wp/v2/posts/${id}`, { author: AUTHOR });
+      const ok = asWritten(await readPost(id), a, 'draft');
+      said('post', 'Blog article: ' + x.a.title, id, x.post.id, ok);
+      if (!ok) rc = 1;
+    } else if (cmd === 'preview' || cmd === 'apply') {
       const status = cmd === 'apply' ? 'publish' : 'draft';
       let id = x.post && x.post.id;
       if (!id) id = (await blogCall('ph-blog-create-post', { ...input, slug: x.slug, status: 'draft' })).id;
@@ -352,18 +413,10 @@ export async function main(argv, blogCall = blog) {
   }
   for (const x of edits) {
     const has = same(dataOf(x.page), x.data);
-    console.log(`${x.id} ${x.slug}: ${has ? 'already there' : 'gains the answer section and the line of links'}`);
-    if (cmd === 'check') miss(has, 'the answer section, the line of links or the corrected sentence');
+    console.log(`${x.id} ${x.slug}: ${has ? 'already there' : 'changes: its sections, its line of links or its corrected sentences'}`);
+    if (cmd === 'check') miss(has, 'a section, the line of links or a corrected sentence');
     if (cmd === 'preview') {
-      const title = `${x.page.title.raw} (preview ${ticket})`;
-      const olds = (await previewCopies(ticket)).filter((p) => p.title.raw === title);
-      const keep = olds.find((p) => same(dataOf(p), x.data) && closed(p));
-      for (const old of olds) if (old !== keep) await wp('DELETE', `/wp/v2/pages/${old.id}?force=true`);
-      const id = keep ? keep.id : (await wp('POST', '/wp/v2/pages', { title, status: 'draft', template: x.page.template, comment_status: 'closed', ping_status: 'closed', meta: copyMeta(x.page, x.data) })).id;
-      const back = await readPage(id);
-      const ok = back.status === 'draft' && same(dataOf(back), x.data) && closed(back);
-      said('page', 'Page: ' + x.page.title.raw, id, x.id, ok);
-      if (!ok) rc = 1;
+      await copyPage(x.page, x.data, x.id);
     }
     if (cmd === 'apply' && !has) {
       await wp('POST', `/wp/v2/pages/${x.id}`, { meta: { _elementor_data: JSON.stringify(x.data) } });
@@ -373,8 +426,8 @@ export async function main(argv, blogCall = blog) {
       if (!ok) return 1;
     }
   }
-  if (cmd === 'apply') for (const p of await previewCopies(TICKET)) {
-    await wp('DELETE', `/wp/v2/pages/${p.id}`);
+  if (cmd === 'apply') for (const [kind, list] of [['pages', await previewCopies(TICKET)], ['posts', await postCopies(TICKET)]]) for (const p of list) {
+    await wp('DELETE', `/wp/v2/${kind}/${p.id}`);
     console.log(`  trashed preview draft ${p.id} "${p.title.raw}"`);
   }
   return rc;

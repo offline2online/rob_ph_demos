@@ -47,6 +47,8 @@ When someone joins from their own phone, staff can see the last thing they inter
 
 So the first sentence can be about what they were looking at. I think that matters more than any screen.
 
+The queue is one part of [the whole visit](/retail-queue-management/#ph-qp-journey), from the website to the store. And the names and mobile numbers it collects stay in your own AWS account, encrypted with your own keys and kept for as long as you decide ([security and privacy](/retail-queue-management/#ph-qp-security)).
+
 ## How to measure it in your own stores
 
 Don't take my word for it, or anyone's. Run a small test:
@@ -72,4 +74,4 @@ CTA
 
 Related: [Virtual queue management](/retail-queue-management/) | [Best retail queue management software](/best-retail-queue-management-software/) | [Retail digital signage](/digital-signage/)
 
-Sources: about, sms, campaigns, profile, visitor, settings
+Sources: about, sms, campaigns, profile, visitor, settings, security

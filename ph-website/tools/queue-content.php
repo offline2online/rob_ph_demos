@@ -23,5 +23,9 @@ $help = array();
 foreach ( array_keys( qp_help() ) as $k ) {
 	$help[ $k ] = qp_help_links( array( $k ) )[0];
 }
-echo json_encode( array( 'cta' => alt_labels()['cta'], 'questions' => qp_questions(), 'pages' => $pages, 'features' => qp_features(), 'corrections' => qp_corrections(), 'answer_id' => QP_ANSWER_ID, 'more_id' => QP_MORE_ID, 'help' => $help ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT ), "\n";
+$kinds = array();
+foreach ( array_merge( array_keys( qp_pages() ), array_column( qp_features(), 'slug' ) ) as $slug ) {
+	$kinds[ $slug ] = qp_kind( $slug );
+}
+echo json_encode( array( 'cta' => alt_labels()['cta'], 'questions' => qp_questions(), 'pages' => $pages, 'features' => qp_features(), 'security' => array( 'queue' => qp_security( 'queue' ), 'appt' => qp_security( 'appt' ) ), 'journey' => qp_journey(), 'kinds' => $kinds, 'corrections' => qp_corrections(), 'answer_id' => QP_ANSWER_ID, 'security_id' => QP_SECURITY_ID, 'journey_id' => QP_JOURNEY_ID, 'more_id' => QP_MORE_ID, 'help' => $help ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT ), "\n";
 }
