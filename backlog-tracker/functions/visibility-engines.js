@@ -113,7 +113,7 @@ function rowFrom({ surface, question, model, read, known }) {
   return {
     questionId: question.id, surface, route: "api", model, siteRank: null, named: namesSite(words, cited), cited,
     otherVendors: vendorsIn(words, known), citedSources: all.slice(0, core.VIS_LIMITS.sources),
-    notes: `${core.surfaceLabel(surface)} API, web search on, ${question.location || "no location"}. Vendors: names already on record.`,
+    notes: `${core.surfaceLabel(surface)} API, web search on, ${question.location || "no location"}. Vendors: tracked names and those on record.`,
   };
 }
 

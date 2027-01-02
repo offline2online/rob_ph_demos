@@ -17,7 +17,7 @@ export const PH = { key: "ph", name: "Personalisation Hub", colour: "#169bc2", m
 export const FIXED_SLOTS = ["broadsign", "onq", "fusion", "engagis", "dynamicyield", "emarsys", "moengage", "salesforce"];
 // Fixed competitors added once vendors from the data had taken the slots after those eight (ticket
 // VzZ2ZMXR3sqXVW71f6Ic): each keeps a slot further on, which the data skips, so nobody's colour moved.
-export const LATER_SLOTS = { qminder: 29, qmatic: 30, waitwhile: 31 };
+export const LATER_SLOTS = { qminder: 29, qmatic: 30, waitwhile: 31, booxi: 32, qudini: 33 };
 // The first eight pass the dataviz checks against each other and the teal, for normal and
 // colour-blind vision; the rest are each as far as possible from every colour before them. All are
 // 3:1 or more on white; dark mode mixes them with white (.vis-c in css/apple.css).
@@ -25,7 +25,7 @@ export const PALETTE = [
   "#d62828", "#1100ff", "#999933", "#007755", "#ff4499", "#005599", "#9944cc", "#ff11ff",
   "#550000", "#330077", "#773366", "#444400", "#003344", "#6600cc", "#6688ff", "#aa5577", "#0022aa", "#990022", "#aa0088", "#776611", "#11aa66", "#6666aa",
   "#dd66cc", "#660088", "#668855", "#0055ee", "#554444", "#660044", "#bb77aa",
-  "#48a800", "#8020f8", "#004830", // LATER_SLOTS: told apart from each other and the teal in normal and colour-blind vision
+  "#48a800", "#8020f8", "#004830", "#604090", "#407000", // LATER_SLOTS: told apart from each other and the teal in normal and colour-blind vision
   "#333366", "#aa66dd", "#e87000", "#b08068", "#a04820", "#c000f8", "#008800", "#706068",
 ];
 export const MARKERS = ["quad", "tri", "gem", "ex", "tridown", "cross", "spark", "hex", "home5", "bowtie"];

@@ -24,7 +24,7 @@ const failures = [];
 const COLS = ["projects", "releases", "backlogItems", "kanbanTasks", "kanbanCards", "kanbanCounters", "docCategories", "docArticles", "goLiveRuns", "faqArticles", "siteQuestions", "siteQuestionHistory", "consoleConfig", "consoleUsers", "leads", "prospects", "systemStatus"];
 async function test(name, fn) {
   for (const c of COLS) col(c).clear();
-  for (const m of [bank.MARKER, bank.GATE_MARKER]) col("consoleConfig").set(m, { done: true });
+  for (const m of [bank.MARKER, bank.GATE_MARKER, bank.RIVALS_MARKER]) col("consoleConfig").set(m, { done: true });
   for (const [e, role] of [[ROB, "admin"], [KIT, "admin"], [SAM, "editor"]]) {
     col("consoleUsers").set(e, { email: e, role });
     const claims = e === ROB ? { owner: true } : {};

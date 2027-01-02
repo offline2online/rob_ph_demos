@@ -27,7 +27,7 @@ import { loadAgGrid } from "./docs-grid.js";
 import { ListFilter, ListFloatingFilter, HelpHeader, PlainHeader } from "./grid-filters.js";
 import {
   normaliseQuestion, normaliseCheck, buildVisibility, questionFromInput, CONFIRM_REASONS, confirmReasonFor, ANSWER_SURFACE, DEFAULT_ROUTE, VIS_FOCUS_GROUPS, isFocusGroup, industrySlugOf, industryLabel, surfaceLabel, routeLabel, isGoogleRow, vendorOf,
-  fmtShare, fmtPoints, resultText, METRICS, TOP_RULE, VENDORS, alsoNamedFor, competitorCount, alsoNamedCount, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, vendorNames, gapText,
+  fmtShare, fmtPoints, resultText, METRICS, TOP_RULE, VENDORS, alsoNamedFor, competitorCountText, sameQuestion, alsoNamedCount, competitorAliasText, alsoNamedAliasText, competitorNames, alsoNamedTip, vendorNames, gapText,
   WORK_QUERIES, workFromItems, workForGroup, workMarkers, timeAxis, seriesLines, visTabFromHash, visTabHash,
 } from "./visibility-core.js";
 import { fixResults, sameSnapshot, snapshotText, VERDICTS } from "./visibility-fixes.js";
@@ -39,6 +39,7 @@ const icon = (name) => `<span class="material-symbols-outlined" aria-hidden="tru
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const fmtDate = (d) => { if (!d) return ""; const x = new Date(`${d}T00:00:00Z`); return x.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }); };
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const sentence = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const nOf = (x) => `${x.n} of ${x.of}`;
 
 const HELP = "Whether personalisationhub.com ranks in search, and whether AI answers name Personalisation Hub, for the questions buyers ask about Retail media, Omni-channel personalisation, Digital signage for retail and Virtual queue & appointments. AI answers here are Google's; each other engine has its own figures in the category's detail, never mixed. An agent check records the results. Select a category to see its detail and filter the questions to it.";
@@ -155,6 +156,8 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
     if (!editing) return;
     const r = questionFromInput({ industry: $("funnel-vis-form-industry").value, text: $("funnel-vis-form-text").value, location: $("funnel-vis-form-location").value });
     if (r.errors.length) { $("funnel-vis-form-error").textContent = r.errors.join(" "); return; }
+    const twin = sameQuestion(questions, r.fields, editing.id || "");
+    if (twin) { $("funnel-vis-form-error").textContent = `Already a question in this category${twin.confirm ? ", waiting to be confirmed" : twin.active ? "" : ", inactive"}.`; return; }
     // A question naming one of the category's vendors waits for the account owner, unless the owner writes it.
     const before = editing.id ? questions.find((q) => q.id === editing.id) : null;
     const same = Boolean(before) && before.text === r.fields.text && before.industry === r.fields.industry;
@@ -684,13 +687,15 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
       : "Competitors not set. Per run, the share of AI answers naming Personalisation Hub.";
     let body = `<span class="vis-none">Not checked yet</span>`;
     if (runs.length) {
+      // The answers searched for a vendor: every one, but for a vendor tracked after some were recorded.
+      const ofAnswers = (r, key) => r[key].of ?? r.answers;
       const series = [PH, ...comps].map((k) => ({
         key: k.key, name: k.name, colour: lookOf(k.key).colour, marker: lookOf(k.key).marker,
         pill: k.source === "data" && k.since ? `<span class="vis-pill" data-vis-from-data title="${esc(`In the top ${TOP_RULE.top} since ${fmtDate(k.since)}`)}">From data</span>` : "",
-        points: runs.map((r) => ({ date: r.runDate, value: r[k.key] ? r[k.key].share : null, title: r[k.key] ? `${k.name}, ${fmtDate(r.runDate)}: ${fmtShare(r[k.key].share)} (${r[k.key].n} of ${r.answers} answers)` : "" })),
-        line: averageLine(runs.map((r) => ({ date: r.runDate, n: r[k.key] ? r[k.key].n : 0, of: r[k.key] ? r.answers : 0 }))),
+        points: runs.map((r) => ({ date: r.runDate, value: r[k.key] ? r[k.key].share : null, title: r[k.key] ? `${k.name}, ${fmtDate(r.runDate)}: ${fmtShare(r[k.key].share)} (${r[k.key].n} of ${ofAnswers(r, k.key)} answers${r[k.key].of == null ? "" : " checked"})` : "" })),
+        line: averageLine(runs.map((r) => ({ date: r.runDate, n: r[k.key] ? r[k.key].n : 0, of: r[k.key] ? ofAnswers(r, k.key) : 0 }))),
       }));
-      const label = `${engineTitle(v.engine)} answers naming ${comps.length ? "each vendor" : "Personalisation Hub"} for ${v.name}, by run: ${runs.map((r) => `${fmtDate(r.runDate)}: ${series.map((l) => `${l.name} ${fmtShare(r[l.key] ? r[l.key].share : null)}`).join(", ")}`).join("; ")}`;
+      const label = `${engineTitle(v.engine)} answers naming ${comps.length ? "each vendor" : "Personalisation Hub"} for ${v.name}, by run: ${runs.map((r) => `${fmtDate(r.runDate)}: ${series.map((l) => `${l.name} ${r[l.key] && r[l.key].of === 0 ? "not checked" : fmtShare(r[l.key] ? r[l.key].share : null)}`).join(", ")}`).join("; ")}`;
       body = plotHtml({ id: "h2h", label, series, dates: runs.map((r) => r.runDate) }) + droppedHtml(v);
     }
     return `<div class="vis-part vis-h2h" data-vis-h2h="${esc(v.slug)}" data-vis-competitors="${comps.length ? "set" : "none"}"><div class="vis-part-head"><h4 id="funnel-vis-h-${esc(v.slug)}"><span data-vis-h2h-title>${esc(h2hTitle(comps))}</span></h4>${tip(info)}${runs.length === 1 ? `<span class="vis-pill" data-vis-baseline-only>Baseline only</span>` : ""}</div>${body}</div>`;
@@ -704,7 +709,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
       + `<th scope="col">PH named</th><th scope="col">PH cited</th>` + comps.map((k) => `<th scope="col">${esc(k.name)}</th>`).join("") + `</tr></thead><tbody>`
       + h.surfaces.map((c) => `<tr data-vis-h2h-surface="${esc(c.surface)}"><th scope="row" class="funnel-ind-name-col"${c.route ? ` data-vis-h2h-route="${esc(c.route)}"` : ""}>${esc(surfaceLabel(c.surface))}${c.route ? routePill(c.route) : ""}</th><td>${esc(String(c.answers))}</td>`
         + `<td data-vis-h2h-cell="ph">${esc(ofChecked(c.brandNamed, c.brandChecked))}</td><td data-vis-h2h-cell="ph-cited">${esc(ofChecked(c.brandCited, c.brandCitedChecked))}</td>`
-        + comps.map((k) => `<td data-vis-h2h-cell="${esc(k.key)}">${esc(`${competitorCount(c, k.key)} of ${c.answers}`)}</td>`).join("") + `</tr>`).join("")
+        + comps.map((k) => `<td data-vis-h2h-cell="${esc(k.key)}">${esc(sentence(competitorCountText(c, k.key)))}</td>`).join("") + `</tr>`).join("")
       + `</tbody></table></div>` + alsoNamedHtml(h, alsoNamedFor(v.slug));
   }
   // The latest run's share of each measure, with the change against the baseline and the run before.

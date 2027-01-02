@@ -764,7 +764,7 @@ The gap plan for the Virtual queue & appointments category (PH Agent Console doc
 | /retail-appointment-bookings/ (3035) | live page, extended | 04, 09 | 04: a split section straight after the hero; 09: the FAQ list |
 | /industries/telco/ (9878) | no page change | 08 | the FAQ list, once its entry is published |
 
-- **Not built, because they wait for Rob**: the Qminder, Qmatic and Waitwhile alternatives pages (questions 11 to 13) and question 15. Question 14 is already answered by the published `retail-queue-management-01`. The three vendors' sites are also not in `backlog-tracker/functions/source-hosts.json`, so nothing said about them could be checked.
+- **Not built, because they wait for Rob**: the Qminder, Qmatic and Waitwhile alternatives pages (questions 11 to 13) and question 15. Question 14 is already answered by the published `retail-queue-management-01`. The fact check can read the three vendors' sites since 2 Jan 2027 (`backlog-tracker/functions/source-hosts.json`, ticket TiwnPH113wN2QdGjcuDQ); before that, nothing said about them could be checked.
 - **The guides name no vendor.** They choose by need and say when a queue specialist or a simple scheduler suits better. Vendor rows are a later ticket, once their sources can be read.
 - **The words are the Answer Engine's.** `qp_questions()` and the two articles hold the questions word for word; `data/queue-questions.json` is the copy the tests compare. Change them in the console first.
 - **No question twice on a page.** A question shown as a section leaves that page's FAQ list: `qp_asked()` in `queue-pages.php`, asked by `faq-answers.php` beside `sa_asked()`. It stays in the page's one FAQPage.

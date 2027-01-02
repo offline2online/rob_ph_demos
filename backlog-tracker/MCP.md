@@ -1205,7 +1205,8 @@ text passed can be moved to approved with `upsert_site_question`.
     plurals ignored) equals another
     approved or published question is refused and nothing is written. Update that
     one, or word yours as a narrower variant of it. On a change this is checked when
-    the question, the status or the parent changes.
+    the question, the status or the parent changes. A new question equal to one still
+    proposed on the same page (the same add sent again) is refused too, naming that entry.
   - **Near-duplicates**: a question sharing 60% or more of its words with another
     (Jaccard similarity of the normalised word sets, each with three words or more;
     `NEAR_DUPLICATE_THRESHOLD`), or holding every word of a two-word question with at
@@ -1217,7 +1218,7 @@ text passed can be moved to approved with `upsert_site_question`.
   - **A competitor's question sits on its own comparison page** (29 Dec 2026, ticket
     q7L6Cy5Gm5tngSw6Ri1B): a question or answer that names a competitor (`RIVAL_PAGES` in
     `site-questions-core.js`: Broadsign, onQ Digital, Fusion Signage, Engagis, OptiSigns, Yodeck,
-    ScreenCloud and the omnichannel vendors) is refused on every page that is not a comparison page
+    ScreenCloud, the omnichannel vendors, and Qminder, Qmatic, Waitwhile, Booxi and Verint (Qudini)) is refused on every page that is not a comparison page
     (`/<vendor>-alternative/`, `/<vendor>-vs-<vendor>/`, `/best-…/`), so never on a feature or
     industry page. The refusal names the right page. A new question that names one competitor and
     gives no `ownerPath` is proposed on that competitor's page.
@@ -1832,7 +1833,7 @@ unknown name is an error that lists the candidates.
 | `leads_summary` | `stalledDays` (default 14), `recentDays` (default 7), `leadType` (optional) | Leads by stage, recently updated, stalled |
 | `release_status` | `releaseId` (optional; default the current release) | Projects in the release, tickets by stage, effort, what is outstanding |
 | `topic_context` | `topic` (free text, or a project, concept or lead by id or name), `refresh` (optional, `"true"`) | Everything on one topic: the cached context pack `get_topic_context` returns (next section) |
-| `company_brief` | `date` (optional, `YYYY-MM-DD`; default the latest) | The daily 5:00am company brief, the same as the Dashboard's ("Company brief" below) |
+| `company_brief` | `date` (optional, `YYYY-MM-DD`; default the latest) | The daily 5:00am company brief, all seven sections; the Dashboard draws four of them, Shipped, Working on now, Staff backlog over 7 days and Release ("Company brief" below) |
 
 **Adding an insight.**
 
@@ -2156,7 +2157,7 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
 | `retail-media` | Broadsign, onQ Digital, Fusion Signage, Engagis | Criteo |
 | `retail-digital-signage` | Broadsign, onQ Digital, Fusion Signage, Engagis | none |
 | `omnichannel-personalisation` | Dynamic Yield, Emarsys, MoEngage, Salesforce | none |
-| `virtual-queue-appointments` | Qminder, Qmatic, Waitwhile (from the data, only the queue and booking specialists its `eligible` list names) | none |
+| `virtual-queue-appointments` | Qminder, Qmatic, Waitwhile, Booxi, Verint (Qudini) (from the data, only the queue and booking specialists its `eligible` list names) | none |
 
 Added from the data: "Search & AI: competitors and the target to beat".
 
@@ -2179,7 +2180,9 @@ Added from the data: "Search & AI: competitors and the target to beat".
   brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
   count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
   recomputed from `otherVendors`; PH counts null where not checked, as on
-  `web-search`; a bare "Fusion" is not Fusion Signage). Criteo is also named
+  `web-search`; a bare "Fusion" is not Fusion Signage, a bare "Verint" not Verint (Qudini)). `competitorsChecked`
+  `{key: n}` is there when some answers were not searched for a vendor tracked since (Booxi, Verint (Qudini)): its count
+  is of those n, null with none; in `vendorRuns` its `of`, with a null share. Criteo is also named
   on Retail media, never a competitor ("Criteo", "CitrusAd", "PromoteIQ").
   `broadsignNamed`, `onqNamed`, `criteoNamed` stay one release. `work`: search
   and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,
@@ -2247,8 +2250,11 @@ Added from the data: "Search & AI: competitors and the target to beat".
 ## Company brief
 
 `get_company_brief` (30 Dec 2026), also the `company_brief` insight, returns the brief
-written at 5:00am Sydney time every day and shown at the top of the Dashboard. Read it at
-the start of a conversation about where things stand, next steps or focus.
+written at 5:00am Sydney time every day. Read it at the start of a conversation about where
+things stand, next steps or focus. Agents read all seven of its sections; the top of the
+Dashboard has cards for four: Shipped (`shipped`), Working on now (`working`), Staff backlog
+over 7 days (`backlog`) and Release (`release`). `waiting`, `leads` and `concepts` have no
+card and are for agents.
 
 - `date` (`YYYY-MM-DD`, a Sydney day) returns an earlier day's; `days` lists the ones kept.
   A date with none answers `found: false` with a `message`, not an error.

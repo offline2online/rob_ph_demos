@@ -52,6 +52,18 @@ const KEVEL = "https://www.kevel.com/industries/retail-media";
     for (const h of ["kevel.com.example.org", "notkevel.com", "example.com", "metadata.google.internal"]) assert.ok(pages.sourceAddress(`https://${h}/`).unlisted, h);
   });
 
+  await test("the queue specialists' sites, help and trust pages are read; a queue vendor not on the list is not readable, never missing", async () => {
+    const urls = ["https://www.qminder.com/security/", "https://help.qminder.com/", "https://www.qmatic.com/security", "https://waitwhile.com/security/", "https://help.waitwhile.com/", "https://trust.waitwhile.com/", "https://www.booxi.com/solution/security-compliance", "https://www.verint.com/appointment-booking/"];
+    const read = reader(Object.fromEntries(urls.map((u) => [u, { body: html("Security", words) }])));
+    for (const u of urls) assert.deepStrictEqual([(await read(u)).outcome, asked.length && asked[asked.length - 1].url], ["read", u]);
+    for (const u of ["https://skiplino.com/", "https://www.skiplino.com/security", "https://notqminder.com/", "https://qmatic.com.example.org/", "https://notverint.com/"]) {
+      const p = await read(u);
+      assert.strictEqual(p.outcome, "refused", u);
+      assert.match(p.reason, /not on the list of sites/);
+    }
+    assert.strictEqual(asked.length, urls.length, "an unlisted site is never opened");
+  });
+
   await test("only https on its usual port, with no login and no bare address", async () => {
     const read = reader({});
     for (const u of ["http://kevel.com/", "https://kevel.com:8443/", "https://a:b@kevel.com/", "file:///etc/passwd", "https://169.254.169.254/", "https://[::1]/", "", null, `https://kevel.com/${"x".repeat(600)}`]) assert.strictEqual((await read(u)).outcome, "refused", String(u));

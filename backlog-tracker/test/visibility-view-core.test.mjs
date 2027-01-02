@@ -39,13 +39,13 @@ test("colours: a fixed slot per fixed competitor; one from the data keeps its sl
   for (const [k, v] of a) assert.deepEqual(b.get(k), v, k);
   assert.ok(b.get("alpha").slot > 9 && !b.has("criteo"));
   assert.equal(b.get("ph").colour, "#169bc2");
-  // Qminder, Qmatic and Waitwhile (VzZ2ZMXR3sqXVW71f6Ic) came after the data had taken slots: they keep later ones, which the data skips.
+  // Qminder, Qmatic and Waitwhile (VzZ2ZMXR3sqXVW71f6Ic), then Booxi and Verint (Qudini), came after the data had taken slots: they keep later ones, which the data skips.
   const many = Array.from({ length: 9 }, (_, d) => row(`2026-12-${String(d + 10)}`, "retail-media-1", Array.from({ length: 5 }, (_, i) => `Vendor ${d}x${i}`)));
   const c = view.vendorColours(many), slots = [...c.values()].map((v) => v.slot);
   assert.equal(new Set(slots).size, slots.length);
   assert.ok(slots.length > 40);
-  assert.deepEqual(["qminder", "qmatic", "waitwhile"].map((k) => [a.get(k).slot, c.get(k).slot]), [[29, 29], [30, 30], [31, 31]]);
-  const queue = [view.PH, ...["qminder", "qmatic", "waitwhile"].map((k) => c.get(k))].map((x) => x.colour);
+  assert.deepEqual(["qminder", "qmatic", "waitwhile", "booxi", "qudini"].map((k) => [a.get(k).slot, c.get(k).slot]), [[29, 29], [30, 30], [31, 31], [32, 32], [33, 33]]);
+  const queue = [view.PH, ...["qminder", "qmatic", "waitwhile", "booxi", "qudini"].map((k) => c.get(k))].map((x) => x.colour);
   assert.ok(Math.min(...queue.flatMap((x, i) => queue.slice(0, i).map((y) => apart(x, y)))) >= 15);
 });
 
