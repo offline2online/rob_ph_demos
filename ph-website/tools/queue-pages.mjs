@@ -103,8 +103,11 @@ export function journeyBand(elementId, c, o = {}) {
   return stepsBand(elementId, { id: c.journey_id, heading: j.h2, intro: `<p>${esc(j.intro[0])}</p>`, steps: j.steps.map(([lead, text]) => [lead, linked(text)]), after: `<div class="ph-ans-body"><p>${linked(j.after[0])}</p></div>`, tone: 'blue', width: WIDTH, ...o });
 }
 
-/** A guide's Elementor data. index: 0 or 1, for its fixed element ids. faqId: the FAQ section template. Returns {data, problems}. */
-export function buildGuide(templateData, c, slug, index, { updated, faqId }) {
+/** A line of links under a guide. */
+export const linksHtml = (label, l) => `<p class="ph-cmp-also">${label}: ${l.map(link).join(', ')}</p>`;
+
+/** A guide's Elementor data. index: 0 or 1, for its fixed element ids. faqId: the FAQ section template. more: links added to "Read more" (the live alternatives pages). Returns {data, problems}. */
+export function buildGuide(templateData, c, slug, index, { updated, faqId, more = [] }) {
   const box = templateData && templateData[0];
   const find = (id) => ((box && box.elements) || []).find((e) => e.id === id);
   const table = find('104161a');
@@ -165,8 +168,7 @@ export function buildGuide(templateData, c, slug, index, { updated, faqId }) {
     if (s.table) els.push(w('html', { html: tableHtml(s.table, 2) }));
   }
   els.push(w('template', { template_id: String(faqId), _element_cache: 'no' }));
-  const links = (label, l) => `<p class="ph-cmp-also">${label}: ${l.map(link).join(', ')}</p>`;
-  els.push(w('html', { html: links('Help Centre', g.help) + links('Read more', g.more) }), tryFree());
+  els.push(w('html', { html: linksHtml('Help Centre', g.help) + linksHtml('Read more', [...g.more, ...more]) }), tryFree());
   const main = { id: root, elType: 'container', settings: { ...clone(box.settings), ...side, padding: pad('72', '20', '40'), padding_mobile: pad('48', '20', '20') }, elements: els, isInner: false };
   return { data: [hero, ...bands, security, journey, main, withEnd(main, `<p class="ph-cmp-updated">Last updated ${esc(updated)}</p>`, id(), id())], problems };
 }
@@ -302,8 +304,14 @@ export async function main(argv, blogCall = blog) {
   // Everything is worked out before the first write, so a page that is not as expected stops the run with the site unchanged.
   const template = await readPage(TEMPLATE_PAGE);
   const faqId = await faqSectionId();
+  // Each guide also links its alternatives pages that are published (tools/queue-alternatives-pages.mjs adds them first).
+  const more = {};
+  for (const [g, links] of Object.entries(c.alternatives)) {
+    more[g] = [];
+    for (const l of links) if (((await findPage(l[1].split('/').join(''))) || {}).status === 'publish') more[g].push(l);
+  }
   const guides = [];
-  for (const [i, slug] of Object.keys(c.pages).entries()) guides.push({ slug, g: c.pages[slug], page: await findPage(slug), ...buildGuide(dataOf(template), c, slug, i, { updated: arg('--date') || longDate(), faqId }) });
+  for (const [i, slug] of Object.keys(c.pages).entries()) guides.push({ slug, g: c.pages[slug], page: await findPage(slug), ...buildGuide(dataOf(template), c, slug, i, { updated: arg('--date') || longDate(), faqId, more: more[slug] }) });
   const posts = [];
   for (const slug of ARTICLES) posts.push({ slug, a: article(slug, c), post: await findPost(slug), problems: [] });
   const edits = [];

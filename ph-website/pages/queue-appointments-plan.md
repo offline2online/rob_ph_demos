@@ -17,8 +17,9 @@ One owner page per question (`virtual-queue-appointments-NN`):
 | /best-retail-appointment-scheduling-software/ (12033) | guide, published 1 Jan 2027 | 05 | `q-mycehgjn27169a` |
 | /reduce-queues-and-wait-times-in-store/ (post 12019) | article, published 1 Jan 2027 | 06 | `q-mycehjwc323992` |
 | /virtual-queuing-and-retail-sales/ (post 12021) | article, published 1 Jan 2027 | 07 | `q-mycehn9n72c8d9` |
-| three alternatives pages, paths in the plan | wait for Rob | 11, 12, 13 | `q-mycehtfqc6208d`, `q-mycehww609c888`, `q-mycehzysa22727` |
+| /qminder-alternatives/, /qmatic-alternatives/, /waitwhile-alternatives/ (README, "Queue alternatives pages") | drafts 12099, 12100, 12101 (Rob confirmed them on 2 Jan 2027) | 11, 12, 13 | `q-mycehtfqc6208d`, `q-mycehww609c888`, `q-mycehzysa22727` |
+| /booxi-alternatives/, /qudini-alternatives/ (README, "Queue alternatives pages: Booxi and Qudini (Verint)") | drafts 12116, 12109 (Rob asked for them on 2 Jan 2027) | 16, 17 | `booxi-alternatives-01`, `qudini-alternatives-01` |
 
 Two more questions, with no visibility question behind them, were proposed on 2 Jan 2027 (ticket PU20zOoT0kyosKZK2HV4): `q-mydlvkxr2d5f21`, where the data is stored (/retail-queue-management/), and `q-mydlvn1264de52`, who can see booking details (/retail-appointment-bookings/). Both wait for their fact check.
 
-Questions 11 to 15 wait for Rob: 11 to 13 name a competitor, 14 and 15 have no source. The Answer Engine does not hold 11 to 13 by itself, because its competitor list does not have those names yet, so do not approve them before he confirms.
+Questions 11 to 15 wait for Rob: 11 to 13 name a competitor, 14 and 15 have no source. The Answer Engine holds 11 to 13 for Rob's approval after the fact check, because its competitor list has those names (`RIVAL_PAGES`); Rob confirmed the pages on 2 Jan 2027.

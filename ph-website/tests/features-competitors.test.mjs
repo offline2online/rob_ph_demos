@@ -30,7 +30,7 @@ const q = (question, text = "It depends.") => questionProblems([{ page: "/digita
 ok(q("Is Fusion Signage enough?")[0].includes("/fusion-signage-alternative/") && q("Which one?", "Not OptiSigns.")[0].includes("/optisigns-alternatives/") && q("Which one?").length === 0, "a question or answer that names one fails, with the page it belongs on");
 
 /* ---------- each competitor's page exists in the snippets (a planned one is not built yet) ---------- */
-const src = ["comparison.php", "alternatives.php", "omni-platforms.php", "signage-platforms.php"].map((f) => fs.readFileSync(path.join(here, "..", "snippets", "ph-industry-enhancements", f), "utf8")).join("\n");
+const src = ["comparison.php", "alternatives.php", "omni-platforms.php", "signage-platforms.php", "queue-alternatives.php"].map((f) => fs.readFileSync(path.join(here, "..", "snippets", "ph-industry-enhancements", f), "utf8")).join("\n");
 for (const v of RIVAL_PAGES.filter((x) => !x.planned)) ok(src.includes(v.page.slice(1, -1)), `${v.name}: ${v.page} is one of the site's comparison pages`);
 
 /* ---------- a served page ---------- */

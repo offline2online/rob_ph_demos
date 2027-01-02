@@ -42,12 +42,12 @@ foreach ( $c['ph_suits'] as $s ) {
 	ok( ! empty( $s['ph_src'] ) && 0 === strpos( $s['text'], 'You want ' ), 'PH suits: each line has a PH source and starts "You want": ' . $s['text'] );
 	ok( false === strpos( $s['text'], 'Broadsign' ), 'PH suits: says nothing about Broadsign: ' . $s['text'] );
 }
-$topics = array( 'Security and hosting', 'Personalisation at the screen', 'Sales attribution', 'Shopper data privacy', 'White label', 'Advertiser self-service', 'Approvals', 'Ways to sell slots', 'How DSPs connect', 'Free trial', 'Pricing and billing' );
+$topics = array( 'Security and hosting', 'Personalisation at the screen', 'Built for', 'Sales attribution', 'Shopper data privacy', 'White label', 'Advertiser self-service', 'Approvals', 'Ways to sell slots', 'How DSPs connect', 'Free trial', 'Pricing and billing' );
 ok( count( $c['rows'] ) >= 10 && count( $c['rows'] ) <= 12, 'table: 10 to 12 rows' );
 ok( array_column( $c['rows'], 'topic' ) === $topics, 'table: Security and hosting first (CxXjJCQ1xd1Wp6LxGYyW), then PH strengths in the order of N98EXzB14pyxehMcMp5G' );
 $row = function ( $t ) use ( $c, $topics ) { return $c['rows'][ array_search( $t, $topics, true ) ]; };
 ok( array( 'Personalisation Hub', 'Broadsign' ) === $c['cols'], 'table: the two columns' );
-$bsPaths = array( '/', '/llms.txt', '/security-statement/', '/in-store-retail-platform/', '/retail-digital-signage/', '/broadsign-platform/', '/plans/', '/ad-server/', '/global-programmatic-ssp/', '/broadsign-in-advance/', '/measurement-attribution/' );
+$bsPaths = array( '/', '/llms.txt', '/security-statement/', '/in-store-retail-platform/', '/retail-digital-signage/', '/broadsign-platform/', '/plans/', '/ad-server/', '/global-programmatic-ssp/', '/broadsign-in-advance/', '/measurement-attribution/', '/who-we-are/' );
 foreach ( $c['rows'] as $r ) {
 	ok( ! empty( $r['bs_src'] ) && ! empty( $r['ph_src'] ), 'table: a source for both cells: ' . $r['topic'] );
 	foreach ( $r['bs_src'] as $p ) {
@@ -78,7 +78,7 @@ ok( 0 === strpos( $sa['bs'], 'Reach and impressions' ) && false !== strpos( $sa[
 ok( false !== strpos( $row( 'How DSPs connect' )['ph'], 'OpenRTB 2.6' ) && false !== strpos( $row( 'How DSPs connect' )['ph'], 'seller of record' ), 'How DSPs connect: OpenRTB 2.6 and the retailer as seller of record' );
 ok( false !== strpos( $row( 'How DSPs connect' )['bs'], 'more than 55 DSPs' ), 'How DSPs connect: the DSP count stays in the DSP row' );
 ok( false !== strpos( $row( 'Security and hosting' )['ph'], 'live in about 1 hour 15 minutes, as stated on the AWS Marketplace listing' ), 'install time in the Hosting row, attributed to the AWS Marketplace listing' );
-ok( 'When Broadsign may suit better' === $c['suits_h2'] && count( $c['suits'] ) >= 2 && count( $c['suits'] ) <= 3, '"When Broadsign may suit better": 2 or 3 lines' );
+ok( 'When Broadsign may suit better' === $c['suits_h2'] && count( $c['suits'] ) >= 2 && count( $c['suits'] ) <= 4, '"When Broadsign may suit better": 2 to 4 lines (the fourth names a retailer that uses it in store, 9z2TCoDkAvHJ7785fnRx)' );
 ok( ! preg_match( '/\b35\b|108|countries|retail media networks/', implode( ' ', array_column( $c['suits'], 'text' ) ) ), '"When Broadsign may suit better": no 35 networks / 108 countries line' );
 foreach ( $c['suits'] as $s ) {
 	ok( ! empty( $s['bs_src'] ), 'suits: each line has a Broadsign source: ' . $s['text'] );
@@ -117,7 +117,7 @@ ok( ! preg_match( '/integrat|alongside|interoperab|compatible|plug-?in|connector
 ok( ! preg_match( '/\b(outdated|legacy|clunky|old-fashioned|expensive|costly|lacks?|lacking|limited|poor|weak|worse|inferior|struggles?|fails?|better than|unlike Broadsign|locked[- ]in|lock-in)\b/i', $all ), 'rules: no disparaging wording' );
 ok( ! preg_match( '/\b(Azure|Google|Microsoft|Amazon|Place Exchange|OutMoove|In-Advance|Trade Desk|TTD|DV360|Xandr|Magnite|Vistar|Hivestack|Samsung|LG|BrightSign|ScreenCloud|Yodeck|Navori|Scala|Stratacache|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|Larkspur|Fernhollow|Corvane)\b/', $all ), 'rules: no other competitor, client, prospect, DSP or brand named' );
 preg_match_all( '/\d[\d,.]*\d|\d/', $all, $nums );
-$allowed = array( '1', '15', '2', '2.6', '30', '55' );
+$allowed = array( '1', '15', '2', '2.6', '30', '55', '200' ); // 200: stores in JB Hi-Fi's network, broadsign.com
 foreach ( array_unique( $nums[0] ) as $n ) {
 	ok( in_array( rtrim( $n, '.,' ), $allowed, true ), 'rules: every figure is a sourced one: ' . $n );
 }
@@ -196,10 +196,10 @@ ok( 'When Personalisation Hub suits better' === $o['ph_suits_h2'] && count( $o['
 foreach ( $o['ph_suits'] as $s ) {
 	ok( ! empty( $s['ph_src'] ) && 0 === strpos( $s['text'], 'You want ' ) && false === stripos( $s['text'], 'onQ' ), 'onQ PH suits: PH source, starts "You want", says nothing about onQ: ' . $s['text'] );
 }
-$oTopics = array( 'Security and hosting', 'Personalisation at the screen', 'Sales attribution', 'White label', 'Advertiser self-service', 'How DSPs connect', 'Audience analytics', 'Hardware and installation', 'Pricing and billing', 'Free trial' );
-ok( array_column( $o['rows'], 'topic' ) === $oTopics && count( $o['rows'] ) >= 9 && count( $o['rows'] ) <= 11, 'onQ table: the ticket\'s 10 rows, PH strengths first' );
+$oTopics = array( 'Security and hosting', 'Personalisation at the screen', 'Sales attribution', 'White label', 'Advertiser self-service', 'How DSPs connect', 'Audience analytics', 'Hardware and installation', 'Published customer projects', 'Pricing and billing', 'Free trial' );
+ok( array_column( $o['rows'], 'topic' ) === $oTopics && count( $o['rows'] ) >= 9 && count( $o['rows'] ) <= 11, 'onQ table: the 11 rows, PH strengths first' );
 ok( array( 'Personalisation Hub', 'onQ Digital' ) === $o['cols'], 'onQ table: the two columns' );
-$oPaths = array( '/', '/services/retail-media-cms', '/products/e-paper-displays', '/digital-signage-software', '/services/build' );
+$oPaths = array( '/', '/services/retail-media-cms', '/products/e-paper-displays', '/digital-signage-software', '/services/build', '/case-studies', '/project/bunnings-digital-signage', '/project/david-jones-qeii-elizabeth-street-sydney' );
 foreach ( $o['rows'] as $r ) {
 	ok( ! empty( $r['vs_src'] ) && ! empty( $r['ph_src'] ) && '' !== $r['ph'], 'onQ table: a source for both cells: ' . $r['topic'] );
 	foreach ( $r['vs_src'] as $p ) {
@@ -229,7 +229,7 @@ foreach ( $oFacts as $t => $f ) {
 		ok( in_array( $f[1], $oRow( $t )['vs_src'], true ), 'onQ fact: sourced to the page the ticket names: ' . $t . ' ' . $f[1] );
 	}
 }
-ok( false === strpos( implode( ' ', array_column( $o['rows'], 'vs' ) ), '20' ), 'onQ: no "20+" DSP figure from the CMS page' );
+ok( 0 === preg_match( '/\b20\b/', implode( ' ', array_column( $o['rows'], 'vs' ) ) ), 'onQ: no "20+" DSP figure from the CMS page' );
 /* PH cells reuse the verified wording */
 foreach ( array( 'Personalisation at the screen', 'Sales attribution', 'White label', 'Advertiser self-service', 'How DSPs connect', 'Pricing and billing', 'Free trial' ) as $t ) {
 	ok( $oRow( $t )['ph'] === $row( $t )['ph'], 'onQ: PH cell is the verified /broadsign-alternative/ wording: ' . $t );
@@ -237,7 +237,7 @@ foreach ( array( 'Personalisation at the screen', 'Sales attribution', 'White la
 ok( false !== strpos( $oRow( 'Security and hosting' )['ph'], 'own AWS account (VPC)' ) && false !== strpos( $oRow( 'Security and hosting' )['ph'], 'about 1 hour 15 minutes, as stated on the AWS Marketplace listing' ), 'onQ: hosting PH cell from the verified Hosting row' );
 ok( false !== strpos( $oRow( 'Hardware and installation' )['ph'], 'progressive web app that runs on any digital signage hardware' ) && false !== strpos( $c['faq'][4][1], 'progressive web app that runs on any digital signage hardware' ), 'onQ: hardware PH cell from the verified "existing screens" answer' );
 ok( false !== strpos( (string) file_get_contents( $dir . '/industry-faq.php' ), str_replace( "'", "\\'", $oRow( 'Audience analytics' )['ph'] ) ), 'onQ: audience analytics PH cell is the verified industry-faq.php sentence' );
-ok( 'When onQ Digital may suit better' === $o['suits_h2'] && count( $o['suits'] ) >= 2 && count( $o['suits'] ) <= 3, 'onQ: "When onQ Digital may suit better", 2 or 3 lines' );
+ok( 'When onQ Digital may suit better' === $o['suits_h2'] && count( $o['suits'] ) >= 2 && count( $o['suits'] ) <= 4, 'onQ: "When onQ Digital may suit better", 2 to 4 lines' );
 foreach ( $o['suits'] as $s ) {
 	ok( ! empty( $s['vs_src'] ), 'onQ suits: an onQ source: ' . $s['text'] );
 }
@@ -273,10 +273,10 @@ ok( preg_match( '/\bAustralia\b/', $o['suits'][2]['text'] ) && ! preg_match( '/\
 ok( ! preg_match( '/\bthe only\b|\bonly platform\b/i', $oall ), 'onQ rules: never "the only platform"' );
 ok( ! preg_match( '/integrat|alongside onQ|interoperab|compatible|with onQ|on top of onQ|onQ (partner|integration)|partner(s|ship)? with/i', $oall ), 'onQ rules: nothing suggests PH works with or integrates with onQ' );
 ok( ! preg_match( '/\b(outdated|legacy|clunky|old-fashioned|expensive|costly|lacks?|lacking|limited|poor|weak|worse|inferior|struggles?|fails?|better than|unlike onQ|locked[- ]in|lock-in)\b/i', $oall ), 'onQ rules: no disparaging wording' );
-ok( ! preg_match( '/\b(Broadsign|Azure|Google|Microsoft|Amazon|Place Exchange|Hivestack|Vistar|VIOOH|Trade Desk|TTD|DV360|Xandr|Magnite|PubMatic|Samsung|LG|BrightSign|ScreenCloud|Yodeck|Navori|Scala|Stratacache|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|IGA|Metcash|Bunnings|Chemist Warehouse|Priceline|Westfield|Larkspur|Fernhollow|Corvane)\b/', $oall ), 'onQ rules: no vendor other than onQ and PH, no client, prospect, DSP or SSP partner named' );
+ok( ! preg_match( '/\b(Broadsign|Azure|Google|Microsoft|Amazon|Place Exchange|Hivestack|Vistar|VIOOH|Trade Desk|TTD|DV360|Xandr|Magnite|PubMatic|Samsung|LG|BrightSign|ScreenCloud|Yodeck|Navori|Scala|Stratacache|Walmart|Kroger|Tesco|Coles|Woolworths|Ampol|BP|Shell|7-Eleven|Circle K|IGA|Metcash|Chemist Warehouse|Priceline|Westfield|Larkspur|Fernhollow|Corvane)\b/', $oall ), 'onQ rules: no vendor other than onQ and PH, no client, prospect, DSP or SSP partner named' );
 preg_match_all( '/\d[\d,.]*\d|\d/', $oall, $onums );
 foreach ( array_unique( $onums[0] ) as $n ) {
-	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2.6', '16', '2026', '27001', '30', '35' ), true ), 'onQ rules: every figure is a sourced one: ' . $n );
+	ok( in_array( rtrim( $n, '.,' ), array( '1', '15', '2.6', '16', '2026', '27001', '30', '35', '2', '2027', '72', '300', '150' ), true ), 'onQ rules: every figure is a sourced one: ' . $n );
 }
 ok( ! preg_match( '/<[a-z\/]/i', $oall ), 'onQ rules: plain text only' );
 /* FAQPage, twin, llms.txt, agent endpoint, robots.txt for the onQ page */
@@ -291,7 +291,7 @@ foreach ( $o['rows'] as $r ) {
 	ok( false !== strpos( $omd, '| **' . $r['topic'] . '** | ' . $r['ph'] . ' | ' . $r['vs'] . cmp_md_links( $r ) . ' |' ), 'onQ twin: table row: ' . $r['topic'] );
 }
 $oAfter = strpos( $omd, $od['note'] );
-ok( false !== $oAfter && false !== strpos( substr( $omd, $oAfter, 300 ), '[Try Free with AWS](' . CMP_TRIAL . ')' ) && 2 === substr_count( $omd, '[Try Free with AWS](' ), 'onQ twin: the CTA straight after the table and again at the end' );
+ok( false !== $oAfter && false !== strpos( substr( $omd, $oAfter, 300 + strlen( CMP_READ_NOTE ) ), '[Try Free with AWS](' . CMP_TRIAL . ')' ) && 2 === substr_count( $omd, '[Try Free with AWS](' ), 'onQ twin: the CTA straight after the table and again at the end' );
 ok( strpos( $omd, '## When Personalisation Hub suits better' ) < strpos( $omd, '## Side by side' ) && strpos( $omd, '## Side by side' ) < strpos( $omd, '## When onQ Digital may suit better' ) && false === strpos( $omd, 'Broadsign' ), 'onQ twin: order, and no Broadsign anywhere' );
 foreach ( $o['faq'] as $qa ) {
 	ok( false !== strpos( $omd, '### ' . $qa[0] . "\n\n" . $qa[1] ), 'onQ twin: FAQ: ' . $qa[0] );
@@ -318,6 +318,30 @@ ok( array() === cmp_also( $O, array( CMP_SLUG, $O ) ), 'also: the onQ page links
 $bmd = cmp_twin( '16 December 2026', CMP_SLUG, cmp_also( CMP_SLUG, array( CMP_SLUG, $O ) ) );
 ok( false !== strpos( $bmd, "Also compare: [onQ Digital](" . $od['url'] . ")\n\nTry it: [Try Free with AWS]" ) && cmp_twin( '16 December 2026' ) === str_replace( "Also compare: [onQ Digital](" . $od['url'] . ")\n\n", '', $bmd ), 'also: the Broadsign twin gains exactly the "Also compare: onQ Digital" line before the closing CTA' );
 ok( 1 === substr_count( $src, "'onq-digital-alternative'" ) && false !== strpos( $src, "'checked' => CMP_ONQ_CHECKED" ), 'the onQ page is registered once, with its checked date' );
+
+/* ------------------------------------------------------------------ The category difference (2 Jan 2027, ticket 9z2TCoDkAvHJ7785fnRx) */
+$dated = function ( $x, $host, $m ) { ok( '2 January 2027' === $x['read'] && $x['links'] && ! array_filter( $x['links'], function ( $u ) use ( $host ) { return 0 !== strpos( $u, $host . '/' ); } ), "$m: read on the day shown, and every source is the vendor's own page" ); };
+foreach ( array( array( $c, 'bs', 'https://broadsign.com', $md ), array( $o, 'vs', 'https://www.onqdigitalgroup.com.au', $omd ) ) as list( $x, $k, $host, $twin ) ) {
+	$dated( $x['category'], $host, 'category sentence' );
+	ok( 1 === preg_match_all( '/[.!?](\s|$)/', $x['category']['text'] ) && false !== strpos( $twin, implode( ' ', $x['opening'] ) . ' ' . $x['category']['text'] . ' Source: [' ) && false !== strpos( $twin, ', 2 January 2027.' ), 'category: one sentence, straight after the opening in the twin, sourced and dated' );
+	foreach ( array_merge( array_values( array_filter( $x['rows'], function ( $r ) { return isset( $r['read'] ); } ) ), array_values( array_filter( $x['suits'], function ( $r ) { return isset( $r['read'] ); } ) ), array_values( $x['three_way'] ) ) as $r ) {
+		$dated( $r, $host, isset( $r['topic'] ) ? $r['topic'] : ( isset( $r[ $k ] ) ? $r[ $k ] : $r['text'] ) );
+	}
+}
+ok( false !== strpos( $c['category']['text'], 'Broadsign describes itself as' ) && false !== strpos( $c['category']['text'], 'in-store platform for retailers' ) && false !== strpos( $row( 'Built for' )['bs'], '"platform for managing and monetizing OOH media"' ), 'Broadsign: its own description, with its in-store platform' );
+$pub = $oRow( 'Published customer projects' );
+foreach ( array( '72 projects on 2 January 2027', 'Hammer Media for Bunnings (300 screens across 150 warehouses)', 'Amplify for David Jones', "Not stated on onQ's site." ) as $w ) {
+	ok( false !== strpos( $pub['vs'], $w ), "onQ projects: $w" );
+}
+ok( 0 === strpos( $pub['ph'], 'None published on this site as of 2 January 2027.' ), 'onQ projects: Personalisation Hub says it has published none; no customer is invented' );
+$say = implode( "\n", array_merge( $ov, $visible, array( $c['category']['text'], $o['category']['text'] ), array_column( $c['three_way'], 'text' ), array_column( $o['three_way'], 'text' ) ) );
+ok( ! preg_match( '/onQ[^.\n]*\b(no|not a|without)\b[^.\n]*(software|CMS|retail media)|Broadsign[^.\n]*\b(cannot|can\'t|does not|doesn\'t|not built|is not)\b/i', $say ), 'category: never that onQ has no software or retail media customers, or that Broadsign does not do in-store' );
+ok( false !== strpos( $o['suits'][3]['text'], 'a national screen rollout: onQ publishes its rollout for Bunnings, 300 screens across 150 warehouses, and its installation at one David Jones store.' ), 'category: the rollout is Bunnings\' only; David Jones is one store, as onQ\'s pages say' );
+ok( false !== strpos( $o['three_way']['Built for']['text'], 'programmatic monetisation' ) && ! preg_match( '/\bad sales\b|rollouts for national retailers|names retailers that|retailers[^.]*such as JB/i', $say ), 'category: none of the three wider lines the fact check refused' );
+ok( false !== strpos( $c['three_way']['Published customer projects']['text'], 'names JB Hi-Fi as a retailer deploying its platform' ), 'category: one retailer is named as deploying the platform in store' );
+foreach ( array( 'Bunnings', 'David Jones', 'JB Hi-Fi' ) as $w ) { // named in a projects row and a "may suit better" line only
+	ok( false === strpos( implode( "\n", array_merge( $c['opening'], $o['opening'], array( $c['category']['text'], $o['category']['text'] ), array_column( $c['rows'], 'ph' ), array_column( $o['rows'], 'ph' ), array_column( $c['faq'], 1 ), array_column( $o['faq'], 1 ) ) ), $w ), "category: $w is named only as the vendor's published reference" );
+}
 
 /* ------------------------------------------------------------------ The Fusion Signage page (16 Dec 2026, ticket frq5ya8Ktd702T5BArS9) */
 $F  = 'fusion-signage-alternative';

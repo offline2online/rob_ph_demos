@@ -20,7 +20,7 @@
  * every answer, and every line of a 'verify' vendor, in the fact check. 'checked' is the date Rob read it on the vendor's own site. A 'verify'
  * vendor (Criteo, Kevel, Vistar Media, and Engagis, whose words here are not comparison.php's) was read only as text a web search returned from that page,
  * because the build could not open vendor sites; tools/alternatives-pages.mjs refuses to publish until a fact check in another run passes it. Rules (tests/alternatives.test.php):
- * no price, customer or count of another vendor; nothing disparaging; never that Personalisation Hub works with another vendor;
+ * no price, customer or count of another vendor in an answer or the table of alternatives; nothing disparaging; never that Personalisation Hub works with another vendor;
  * "personalisation" with an S; no city or country in Personalisation Hub's own lines.
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
@@ -138,7 +138,8 @@ function alt_pages() {
 			'h1'      => 'Best Broadsign alternatives for in-store retail media',
 			'title'   => 'Best Broadsign Alternatives for In-Store Retail Media',
 			'meta'    => 'Broadsign alternatives for in-store retail media, by layer: Personalisation Hub, onQ Digital, Kevel, Vistar Media, Fusion Signage and Engagis, and when each one is the better choice.',
-			'answer'  => 'The best Broadsign alternative for a retailer running its own in-store retail media network is Personalisation Hub, which runs in your own AWS account, inside your own security perimeter. Consider onQ Digital for screens and installation, Vistar Media for programmatic demand, Kevel to build your own, Fusion Signage for scheduling content and Engagis for a managed service.',
+			'answer'  => 'The best Broadsign alternative for a retailer running its own in-store retail media network is Personalisation Hub, which runs in your own AWS account, inside your own security perimeter. Broadsign describes itself as a platform for managing and monetising out-of-home media, and has an in-store platform for retailers; Personalisation Hub is built for the store and the individual shopper in it. Consider onQ Digital for screens and installation, Vistar Media for programmatic demand, Kevel to build your own, Fusion Signage for scheduling content and Engagis for a managed service.',
+			'answer_src' => array( CMP_BS . '/who-we-are/', CMP_BS . '/in-store-retail-platform/' ),
 			'options' => array( 'ph', 'onq', 'kevel', 'vistar', 'fusion', 'engagis' ),
 			'stay'    => 'broadsign',
 			'head_h2' => 'Personalisation Hub vs Broadsign',
@@ -149,7 +150,8 @@ function alt_pages() {
 			'h1'      => 'onQ Digital and onQ CMS alternatives for retail media',
 			'title'   => 'onQ Digital and onQ CMS Alternatives for Retail Media',
 			'meta'    => 'onQ Digital and onQ CMS alternatives for in-store retail media, by layer: Personalisation Hub, Broadsign, Kevel, Vistar Media, Fusion Signage and Engagis, and when each one is the better choice.',
-			'answer'  => 'The main onQ Digital and onQ CMS alternative for a retailer running its own retail media network is Personalisation Hub, which runs inside your own security perimeter, on the screens you already have. Consider Broadsign or Vistar Media for programmatic demand, Kevel to build your own, Engagis for a managed service and Fusion Signage for scheduling content.',
+			'answer'  => 'The main onQ Digital and onQ CMS alternative for a retailer running its own retail media network is Personalisation Hub, which runs inside your own security perimeter, on the screens you already have. onQ Digital supplies, fabricates and installs digital signage hardware, with its own CMS; Personalisation Hub is software only. Consider Broadsign or Vistar Media for programmatic demand, Kevel to build your own, Engagis for a managed service and Fusion Signage for scheduling content.',
+			'answer_src' => array( ALT_ONQ . '/services/build', ALT_ONQ . '/' ),
 			'options' => array( 'ph', 'kevel', 'broadsign', 'vistar', 'engagis', 'fusion' ),
 			'stay'    => 'onq',
 			'head_h2' => 'Personalisation Hub vs onQ Digital',
@@ -192,7 +194,8 @@ function alt_pages() {
 			'h1'      => 'onQ vs Broadsign for in-store retail media',
 			'title'   => 'onQ vs Broadsign for In-Store Retail Media, Compared',
 			'meta'    => 'onQ vs Broadsign for in-store retail media, side by side with Personalisation Hub as the third option: security and hosting, personalisation, sales attribution, self-service, DSPs and pricing.',
-			'answer'  => 'Choose onQ Digital if you want one supplier for screens, installation and a cloud CMS. Choose Broadsign if you sell out-of-home advertising across many venue types through its SSP. The third option is Personalisation Hub: choose it to run your own in-store retail media network, in your own AWS account and inside your own security perimeter.',
+			'answer'  => 'onQ Digital supplies, fabricates and installs signage hardware, with its own CMS. Broadsign is a platform for managing and monetising out-of-home media, with an in-store platform for retailers. Personalisation Hub is software built for in-store personalisation: it runs in your own AWS account, inside your own security perimeter, and can personalise to the individual shopper once they check in.',
+			'answer_src' => array( ALT_ONQ . '/services/build', ALT_ONQ . '/', CMP_BS . '/who-we-are/', CMP_BS . '/in-store-retail-platform/' ),
 			'options' => array( 'ph', 'kevel', 'vistar', 'engagis', 'fusion' ),
 			'stay'    => null,
 			'table_h2' => 'Other alternatives by layer',
@@ -262,11 +265,11 @@ function alt_sections( $slug ) {
 	if ( ALT_ONQ_BS_SLUG === $slug ) {
 		$abs = function ( $items, $key, $url ) {
 			return array_map( function ( $s ) use ( $key, $url ) {
-				return array( 'text' => $s['text'], 'src' => array_map( $url, $s[ $key ] ) );
+				return array( 'text' => $s['text'], 'src' => array_map( $url, $s[ $key ] ) ) + ( isset( $s['read'] ) ? array( 'checked' => $s['read'] ) : array() );
 			}, $items );
 		};
 		return array(
-			array( 'h2' => 'When onQ Digital may suit better', 'items' => $abs( array_slice( $q['suits'], 0, 2 ), 'vs_src', __NAMESPACE__ . '\\alt_onq_url' ) ),
+			array( 'h2' => 'When onQ Digital may suit better', 'items' => $abs( array( $q['suits'][0], $q['suits'][1], $q['suits'][3] ), 'vs_src', __NAMESPACE__ . '\\alt_onq_url' ) ),
 			array( 'h2' => 'When Broadsign may suit better', 'items' => $abs( $c['suits'], 'bs_src', function ( $p ) { return CMP_BS . $p; } ) ),
 			array( 'h2' => alt_labels()['ph_h2'], 'items' => $c['ph_suits'] ),
 		);
@@ -296,16 +299,31 @@ function alt_head_to_head( $slug ) {
 	$map  = array(
 		SEC_ROW                         => array( SEC_ROW, SEC_ROW, null ),
 		'Personalisation at the screen' => array( 'Personalisation at the screen', 'Personalisation at the screen', null ),
+		'Built for'                     => array( null, 'Built for', null ),
 		'Sales attribution'             => array( 'Sales attribution', 'Sales attribution', 'Built in: feed your sales transactions into the platform and campaign performance is associated with revenue, inside your own AWS account.' ),
 		'Advertiser self-service'       => array( 'Advertiser self-service', 'Advertiser self-service', null ),
 		'How DSPs connect'              => array( 'How DSPs connect', 'How DSPs connect', null ),
 		'White label'                   => array( 'White label', 'White label', null ),
+		'Published customer projects'   => array( 'Published customer projects', null, null ),
 		'Pricing and billing'           => array( 'Pricing and billing', 'Pricing and billing', null ),
 		'Free trial'                    => array( 'Free trial', 'Free trial', null ),
 	);
+	$only = array( cmp_onq_content()['three_way'], cmp_content()['three_way'] );
 	foreach ( $map as $topic => $m ) {
-		$o      = $find( $oq, $m[0] );
-		$b      = $find( $bs, $m[1] );
+		$o = $find( $oq, $m[0] );
+		$b = $find( $bs, $m[1] );
+		if ( isset( $only[0][ $topic ] ) || isset( $only[1][ $topic ] ) ) { // one vendor's own page has no such row: its cell is in 'three_way'
+			$cell   = function ( $x, $text ) { return array( 'text' => $text, 'src' => $x['links'], 'checked' => $x['read'] ); };
+			$rows[] = array(
+				'topic' => $topic,
+				'cells' => array(
+					$o ? $cell( $o, $o['vs'] ) : $cell( $only[0][ $topic ], $only[0][ $topic ]['text'] ),
+					$b ? $cell( $b, $b['bs'] ) : $cell( $only[1][ $topic ], $only[1][ $topic ]['text'] ),
+					array( 'text' => $b ? $b['ph'] : $o['ph'], 'src' => array() ),
+				),
+			);
+			continue;
+		}
 		$rows[] = array(
 			'topic' => $topic,
 			'cells' => array(
@@ -319,7 +337,7 @@ function alt_head_to_head( $slug ) {
 		'h2'   => 'onQ Digital, Broadsign and Personalisation Hub side by side',
 		'cols' => array( 'onQ Digital', 'Broadsign', 'Personalisation Hub' ),
 		'rows' => $rows,
-		'note' => cmp_def( CMP_ONQ_SLUG )['note'] . ' ' . cmp_def( CMP_SLUG )['note'],
+		'note' => str_replace( ' ' . CMP_READ_NOTE, '', cmp_def( CMP_ONQ_SLUG )['note'] ) . ' ' . cmp_def( CMP_SLUG )['note'],
 	);
 }
 
@@ -336,8 +354,8 @@ function alt_also( $slug, $live_slugs ) {
 
 /* ------------------------------------------------------------------ Markdown twin */
 
-function alt_md_sources( $urls ) {
-	return implode( ', ', array_map( function ( $u ) { return '[' . alt_src_label( $u ) . '](' . $u . ')'; }, $urls ) );
+function alt_md_sources( $urls, $checked = '' ) {
+	return implode( ', ', array_map( function ( $u ) { return '[' . alt_src_label( $u ) . '](' . $u . ')'; }, $urls ) ) . ( '' === (string) $checked ? '' : ', ' . $checked );
 }
 
 /** The alternatives table as markdown; each other vendor's row ends "Source: ..., read <date>". */
@@ -354,13 +372,13 @@ function alt_md_table( $slug ) {
 /** The answer, the head to head where the page has one, and the alternatives table: what every page opens with. */
 function alt_md_top( $slug ) {
 	$p  = alt_pages()[ $slug ];
-	$md = $p['answer'] . "\n\n";
+	$md = $p['answer'] . ( isset( $p['answer_src'] ) ? ' Source: ' . alt_md_sources( $p['answer_src'], CMP_READ ) . '.' : '' ) . "\n\n";
 	$h  = alt_head_to_head( $slug );
 	if ( $h ) {
 		$md .= '## ' . $h['h2'] . "\n\n| | " . implode( ' | ', $h['cols'] ) . " |\n| --- | --- | --- | --- |\n";
 		foreach ( $h['rows'] as $r ) {
 			$md .= '| **' . $r['topic'] . '** | ' . implode( ' | ', array_map( function ( $c ) {
-				return cmp_md_cell( $c['text'] ) . ( $c['src'] ? ' Source: ' . alt_md_sources( $c['src'] ) . '.' : '' );
+				return cmp_md_cell( $c['text'] ) . ( $c['src'] ? ' Source: ' . alt_md_sources( $c['src'], isset( $c['checked'] ) ? $c['checked'] : '' ) . '.' : '' );
 			}, $r['cells'] ) ) . " |\n";
 		}
 		$md .= "\n" . $h['note'] . "\n\n";
@@ -386,7 +404,7 @@ function alt_twin( $slug, $updated = '', $also = array(), $guide = false, $faq =
 	foreach ( alt_sections( $slug ) as $s ) {
 		$md .= '## ' . $s['h2'] . "\n\n";
 		foreach ( $s['items'] as $i ) {
-			$md .= '- ' . $i['text'] . ( empty( $i['src'] ) ? '' : ' Source: ' . alt_md_sources( $i['src'] ) . '.' ) . "\n";
+			$md .= '- ' . $i['text'] . ( empty( $i['src'] ) ? '' : ' Source: ' . alt_md_sources( $i['src'], isset( $i['checked'] ) ? $i['checked'] : '' ) . '.' ) . "\n";
 		}
 		$md .= "\n";
 	}

@@ -19,7 +19,7 @@
  * Questions and answers are the Answer Engine's, word for word (data/queue-questions.json is the copy the tests compare). Change them there first.
  * Sourcing (binding, from the ticket): every row and item names its Help Centre articles (qp_help() keys). qp_proof() lists the sentences
  * they rest on; tests/queue-pages.test.php fails when an article stops saying one. No other vendor is named, and no sales, wait-time or
- * no-show figure is given.
+ * no-show figure is given. One exception: each guide's "Read more" line links its live alternatives pages (queue-alternatives.php).
  */
 namespace AngieSnippets\PhIndustryEnhancements_10063;
 
@@ -365,8 +365,8 @@ function qp_sections_md( $kind ) {
 	return str_replace( '](/', '](' . SIGA_SITE . '/', $md . "\n" . $j['after'][0] . "\n\n" );
 }
 
-/** A guide's twin (?format=md), in page order. $faq: [[question, answer markdown], ...], its published entries not shown as sections. */
-function qp_twin( $slug, $updated = '', $faq = array() ) {
+/** A guide's twin (?format=md), in page order. $faq: [[question, answer markdown], ...], its published entries not shown as sections. $more: links added to "Read more". */
+function qp_twin( $slug, $updated = '', $faq = array(), $more = array() ) {
 	$p   = qp_pages()[ $slug ];
 	$cta = alt_labels()['cta'];
 	$md  = '# ' . $p['h1'] . "\n\n> " . $p['meta'] . "\n\nSource: " . SIGA_SITE . "/$slug/\n\n" . $p['intro'] . "\n\n";
@@ -390,7 +390,7 @@ function qp_twin( $slug, $updated = '', $faq = array() ) {
 			$md .= '### ' . $qa[0] . "\n\n" . $qa[1] . "\n\n";
 		}
 	}
-	$md .= 'Help Centre: ' . siga_md_links( qp_help_links( $p['help'] ) ) . "\n\nRead more: " . siga_md_links( $p['more'] ) . "\n\n";
+	$md .= 'Help Centre: ' . siga_md_links( qp_help_links( $p['help'] ) ) . "\n\nRead more: " . siga_md_links( array_merge( $p['more'], $more ) ) . "\n\n";
 	return $md . 'Try it: [' . $cta[0] . '](' . $cta[1] . ")\n";
 }
 
@@ -428,7 +428,7 @@ function qp_live_twin( $slug ) {
 	$p   = cmp_page( $slug );
 	$faq = $p && function_exists( __NAMESPACE__ . '\\faq_entries_page_moved' ) && faq_entries_page_moved( (int) $p->ID ) ? faq_entries_qa_md( (int) $p->ID ) : array();
 	$in  = qp_asked_in( 0, $slug, '' );
-	return qp_twin( $slug, cmp_updated( $slug ), array_values( array_filter( $faq, function ( $qa ) use ( $in ) { return ! in_array( $qa[0], $in, true ); } ) ) );
+	return qp_twin( $slug, cmp_updated( $slug ), array_values( array_filter( $faq, function ( $qa ) use ( $in ) { return ! in_array( $qa[0], $in, true ); } ) ), function_exists( __NAMESPACE__ . '\\qalt_guide_links' ) ? qalt_guide_links( qalt_live_slugs(), $slug ) : array() );
 }
 
 function qp_current_slug() {

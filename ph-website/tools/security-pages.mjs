@@ -6,14 +6,16 @@
 // (PH_WP_MCP_AUTH, never printed). personalisationhub.com only. /digital-signage/ has its own tool, signage-answers-pages.mjs.
 //   1. The four comparison pages: the opening answer and the table of alternatives, the first line of "When Personalisation Hub suits better",
 //      the "Security and hosting" row (first in the side by side), and the mirror line of "When <vendor> may suit better".
+//      Since 2 Jan 2027 (ticket 9z2TCoDkAvHJ7785fnRx) also the paragraph under "Personalisation Hub vs <vendor>" where the page has a 'category'
+//      sentence, and the sources and date of every row and line that has its own.
 //   2. /criteo-alternative/ and /onq-vs-broadsign/, built again from alternatives.php as their own tool does.
 //   3. The four omnichannel alternatives pages and the best platforms page: the Personalisation Hub row.
 //   4. The 2027 guide: the Personalisation Hub row and section. Its status, date and "Last updated" are never sent.
 //
 //   plan                              what would change (reads only)
 //   factcheck                         the statements a fact check in another run must pass before `apply` (also covers /digital-signage/)
-//   preview --ticket <id> [--only <slug>]   a draft copy of each page, titled "... (preview <id>)"; never a live page
-//   apply --snapshots <dir> --fact-check <file> [--date "<j F Y>"]     DEPLOY ONLY; then trashes this ticket's preview copies
+//   preview --ticket <id> [--only <slug>,<slug>]   a draft copy of each page, titled "... (preview <id>)"; never a live page
+//   apply --snapshots <dir> --fact-check <file> [--date "<j F Y>"] [--only <slug>,<slug>] [--ticket <id>]     DEPLOY ONLY; then trashes that ticket's preview copies (default: this one's)
 //   check                             exit 0 when the site carries all of it
 // The pure builders are exported for tests/security-pages.test.mjs.
 import fs from 'node:fs';
@@ -21,7 +23,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { esc, longDate, content as cmpContent } from './onq-comparison-pages.mjs';
-import { altContent, buildNewPage, editTop, editGuide, factCheckProblems, sourceHtml, withStaticFaq, EXISTING, GUIDE_PAGE, TEMPLATE_PAGE } from './alternatives-pages.mjs';
+import { altContent, buildNewPage, editTop, editGuide, factCheckProblems, sourceHtml, withStaticFaq, EXISTING, IDS, GUIDE_PAGE, TEMPLATE_PAGE } from './alternatives-pages.mjs';
 import { buildGuidePage } from './retail-media-guide-pages.mjs';
 import { content as omniContent, tableHtml as omniTable } from './omni-platform-pages.mjs';
 
@@ -49,11 +51,13 @@ const srcOf = (x) => x.vs_src || x.bs_src;
 /** One comparison page's side by side table and its two lists, in the markup the pages were built with. */
 export function headToHead(cmp) {
   const { content: c, def: d } = cmp;
+  const shown = (x) => sourceHtml((x.links || []).map((url) => ({ url, label: label(url) })), x.read);
   const row = (r) =>
-    `<tr><th scope="row">${esc(r.topic)}</th><td data-label="${esc(c.cols[0])}">${esc(r.ph)}</td><td data-label="${esc(c.cols[1])}">${srcComment(d.site, srcOf(r))}${esc(r.vs || r.bs)}${sourceHtml((r.links || []).map((url) => ({ url, label: label(url) })))}</td></tr>`;
-  const ul = (items, src) => '<ul>' + items.map((s) => `<li>${src ? srcComment(d.site, srcOf(s)) : ''}${esc(s.text)}</li>`).join('') + '</ul>';
+    `<tr><th scope="row">${esc(r.topic)}</th><td data-label="${esc(c.cols[0])}">${esc(r.ph)}</td><td data-label="${esc(c.cols[1])}">${srcComment(d.site, srcOf(r))}${esc(r.vs || r.bs)}${shown(r)}</td></tr>`;
+  const ul = (items, src) => '<ul>' + items.map((s) => `<li>${src ? srcComment(d.site, srcOf(s)) : ''}${esc(s.text)}${src ? shown(s) : ''}</li>`).join('') + '</ul>';
   return {
     table: `<div class="ph-cmp-scroll" role="region" aria-label="${esc(c.table_h2)}" tabindex="0"><table class="ph-cmp-t"><thead><tr><td></td><th scope="col">${esc(c.cols[0])}</th><th scope="col">${esc(c.cols[1])}</th></tr></thead><tbody>${c.rows.map(row).join('')}</tbody></table></div><p class="ph-cmp-note">${esc(d.note)}</p>`,
+    opening: c.category ? { text: esc([...c.opening, c.category.text].join(' ')), source: shown(c.category) } : null,
     lists: { [c.ph_suits_h2]: ul(c.ph_suits, false), [c.suits_h2]: ul(c.suits, true) },
   };
 }
@@ -71,6 +75,13 @@ export function editComparison(t, slug, data, updated) {
   const table = els.filter((e) => /<table class="ph-cmp-t">/.test((e.settings || {}).html || ''));
   if (table.length !== 1) problems.push(`${slug}: expected one side by side table, found ${table.length}`);
   else table[0].settings.html = keepStyle(table[0].settings.html, h.table);
+  if (h.opening) {
+    const first = els[els.findIndex((e) => e.id === IDS.headH2) + 1];
+    const old = ((first || {}).settings || {}).editor || '';
+    const note = (old.match(/^<p>(<!--.*?-->)?/) || [])[1] || ''; // the source comment some of these pages keep
+    if (!old.startsWith(`<p>${note}${esc(t.cmp[slug].content.opening.join(' '))}`)) problems.push(`${slug}: no opening paragraph under its heading`);
+    else first.settings.editor = `<p>${note}${h.opening.text}</p>${h.opening.source}`;
+  }
   for (const [title, html] of Object.entries(h.lists)) {
     const at = els.findIndex((e) => e.widgetType === 'heading' && e.settings.title === title);
     const list = at < 0 ? null : els[at + 1];
@@ -120,9 +131,16 @@ export function edit(t, slug, data, template, updated) {
 
 /** What a fact check in another run must pass: alternatives.php's own list (every opening answer changed) and what this ticket says of others. */
 export function factCheckList(t) {
-  const more = Object.keys(EXISTING).flatMap((slug) =>
-    t.cmp[slug].content.rows.filter((r) => r.links).map((r) => ({ vendor: `security:${slug}`, name: `"${r.topic}" on /${slug}/`, statement: r.vs || r.bs, layer: '', choose: '', lines: [], urls: r.links }))
-  );
+  const entry = (vendor, name, statement, urls) => ({ vendor, name, statement, layer: '', choose: '', lines: [], urls });
+  const more = Object.keys(EXISTING).flatMap((slug) => {
+    const c = t.cmp[slug].content;
+    return [
+      ...c.rows.filter((r) => r.links).map((r, i) => entry(i ? `row:${slug}:${r.topic}` : `security:${slug}`, `"${r.topic}" on /${slug}/`, r.vs || r.bs, r.links)),
+      ...(c.category ? [entry(`category:${slug}`, `The category sentence on /${slug}/`, c.category.text, c.category.links)] : []),
+      ...c.suits.filter((s) => s.links).map((s, i) => entry(`suits:${slug}:${i + 1}`, `"${c.suits_h2}" on /${slug}/`, s.text, s.links)),
+      ...Object.entries(c.three_way || {}).map(([topic, x]) => entry(`three-way:${slug}:${topic}`, `"${topic}" on /onq-vs-broadsign/`, x.text, x.links)),
+    ];
+  });
   const { sections } = JSON.parse(execFileSync('php', [path.join(path.dirname(fileURLToPath(import.meta.url)), 'signage-content.php')], { encoding: 'utf8' }));
   const s = sections.find((x) => x.risks);
   s.risks.forEach((r, n) => more.push({ vendor: n ? `security:risk-${n + 1}` : 'security:risk', name: `The incident on /digital-signage/ (${r.label})`, statement: r.text, layer: '', choose: '', lines: [], urls: [r.url] }));
@@ -130,7 +148,7 @@ export function factCheckList(t) {
 }
 export function stopsApply(list, file) {
   const out = factCheckProblems(list, file);
-  if (file && String(file.runId || '').startsWith('build-' + TICKET)) out.push('the fact check must come from a run other than the build');
+  if (file && /^build-/.test(String(file.runId || ''))) out.push('the fact check must come from a run other than the build');
   return out;
 }
 
@@ -179,7 +197,7 @@ async function main(argv) {
   const cmd = argv[0];
   const arg = (name) => (argv.includes(name) ? argv[argv.indexOf(name) + 1] : '');
   if (!['plan', 'factcheck', 'preview', 'apply', 'check'].includes(cmd)) {
-    console.error('usage: security-pages.mjs plan | factcheck | preview --ticket <id> [--only <slug>] | apply --snapshots <dir> --fact-check <file> [--date "<j F Y>"] | check');
+    console.error('usage: security-pages.mjs plan | factcheck | preview --ticket <id> [--only <slug>,<slug>] | apply --snapshots <dir> --fact-check <file> [--date "<j F Y>"] [--only <slug>,<slug>] [--ticket <id>] | check');
     return 2;
   }
   const t = texts();
@@ -204,9 +222,12 @@ async function main(argv) {
   // Every edit is worked out before the first write, so a page that is not as expected stops the run with the site unchanged.
   const updated = cmd === 'apply' || cmd === 'preview' ? arg('--date') || longDate() : '';
   const template = dataOf(await readPage(TEMPLATE_PAGE));
+  const only = arg('--only').split(',').filter(Boolean);
+  const unknown = only.filter((s) => !(s in PAGES));
+  if (unknown.length) throw new Error('--only: no such page: ' + unknown.join(', '));
   const edits = [];
   for (const [slug, id] of Object.entries(PAGES)) {
-    if (arg('--only') && arg('--only') !== slug) continue;
+    if (only.length && !only.includes(slug)) continue;
     const page = await readPage(id);
     edits.push({ slug, id, page, ...edit(t, slug, dataOf(page), template, updated) });
   }
@@ -243,7 +264,7 @@ async function main(argv) {
     }
   }
   if (cmd === 'apply') {
-    for (const p of await previewCopies(TICKET)) {
+    for (const p of await previewCopies(ticket || TICKET)) {
       await wp('DELETE', `/wp/v2/pages/${p.id}`);
       console.log(`  trashed preview draft ${p.id} "${p.title.raw}"`);
     }

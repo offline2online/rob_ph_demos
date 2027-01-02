@@ -1,0 +1,150 @@
+{
+ "note": "The Answer Engine is the master. This copy is for the preview drafts and the tests only (tickets tANfUEpExHQXUY7Hzv89 and IKtjoQf8zgm4PE8ZfJ17). Each question names a competitor, so it waits for Rob's approval after its fact check.",
+ "questions": [
+  {
+   "id": "q-mycehtfqc6208d",
+   "question": "What can a retailer use instead of Qminder?",
+   "answer": "If you only need a queue tool, compare the queue specialists. If the queue should be one part of a connected store visit, look at Personalisation Hub: the same platform runs the virtual queue, appointments, the store's displays, the mobile store site and the staff tablet, in your own AWS account.",
+   "ownerPath": "/qminder-alternatives/",
+   "ownerPageId": 12099,
+   "order": 1,
+   "target": "virtual-queue-appointments-11",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": ""
+    }
+   ]
+  },
+  {
+   "id": "q-mycehww609c888",
+   "question": "What can a retailer use instead of Qmatic?",
+   "answer": "Start from what the queue is for. To manage a line on its own, compare the queue specialists. To join the wait to screens, phones and staff, look at Personalisation Hub: shoppers join by QR code on a display, campaigns can respond to why people are waiting, and staff pick visitors up on a tablet.",
+   "ownerPath": "/qmatic-alternatives/",
+   "ownerPageId": 12100,
+   "order": 1,
+   "target": "virtual-queue-appointments-12",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/let-a-visitor-join-the-queue-by-scanning-a-qr-code-on-a-display/",
+     "title": "Let a visitor join the queue by scanning a QR code on a display",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/launching-campaigns/localise-campaigns-by-visitors-reason-for-visit/",
+     "title": "Localise campaigns by visitors' reason for visit",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/pick-up-a-visitor-from-the-queue/",
+     "title": "Pick up a visitor from the queue",
+     "publisher": ""
+    }
+   ]
+  },
+  {
+   "id": "q-mycehzysa22727",
+   "question": "What can a retailer use instead of Waitwhile?",
+   "answer": "For a waitlist on its own, compare the queue and booking specialists. For a wait that feeds the rest of the visit, look at Personalisation Hub: visitors and booked customers check in from their phone, staff see their recent interactions in store, and connected customer data can personalise what they are shown.",
+   "ownerPath": "/waitwhile-alternatives/",
+   "ownerPageId": 12101,
+   "order": 1,
+   "target": "virtual-queue-appointments-13",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/view-a-visitor-s-recent-interactions-and-profile-data/",
+     "title": "View a visitor's recent interactions and profile data",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/personalisation-and-ai/use-customer-and-decisioning-data-to-personalise-the-store-visit/",
+     "title": "Use customer and decisioning data to personalise the store visit",
+     "publisher": ""
+    }
+   ]
+  },
+  {
+   "id": "booxi-alternatives-01",
+   "question": "What can a retailer use instead of Booxi?",
+   "answer": "Personalisation Hub, if you want appointments and the walk-in queue in one place. Booked customers check in on arrival, walk-ins join the virtual queue, and store staff run both from the staff tablet. It is installed in your own AWS account, in the AWS Region you choose, so the records are stored there.",
+   "ownerPath": "/booxi-alternatives/",
+   "ownerPageId": 12116,
+   "order": 1,
+   "target": "virtual-queue-appointments-16",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/",
+     "title": "Enable appointment bookings",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/pick-up-a-visitor-from-the-queue/",
+     "title": "Pick up a visitor from the queue",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": ""
+    }
+   ]
+  },
+  {
+   "id": "qudini-alternatives-01",
+   "question": "What can a retailer use instead of Verint Appointment Booking and Queue Management (formerly Qudini)?",
+   "answer": "Personalisation Hub covers both jobs. Shoppers join the queue from a QR code or are added by staff, and get an SMS when it is their turn. Customers can also book a time and check in on arrival, and staff run both from the staff tablet. It is installed in your own AWS account, in the AWS Region you choose.",
+   "ownerPath": "/qudini-alternatives/",
+   "ownerPageId": 12109,
+   "order": 1,
+   "target": "virtual-queue-appointments-17",
+   "sources": [
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/appointment-bookings/enable-appointment-bookings/",
+     "title": "Enable appointment bookings",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/about-personalisation-hub/",
+     "title": "About Personalisation Hub",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/queue-management/pick-up-a-visitor-from-the-queue/",
+     "title": "Pick up a visitor from the queue",
+     "publisher": ""
+    },
+    {
+     "kind": "help-article",
+     "url": "https://personalisationhub.com/support-centre/getting-started/where-is-my-data-stored-and-how-is-the-platform-secured/",
+     "title": "Where is my data stored and how is the platform secured?",
+     "publisher": ""
+    }
+   ]
+  }
+ ]
+}

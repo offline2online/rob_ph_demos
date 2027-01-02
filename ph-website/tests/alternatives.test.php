@@ -158,7 +158,8 @@ ok( 'When Criteo may suit better' === alt_sections( 'criteo-alternative' )[1]['h
 /* Each page */
 foreach ( $pages as $slug => $p ) {
 	$w = count( preg_split( '/\s+/', $p['answer'] ) );
-	ok( $w >= 40 && $w <= 60, "$slug: the answer is 40 to 60 words ($w)" );
+	$max = in_array( $slug, array( CMP_SLUG, CMP_ONQ_SLUG ), true ) ? 90 : 60; // these two add the category sentence after the security point (9z2TCoDkAvHJ7785fnRx)
+	ok( $w >= 40 && $w <= $max, "$slug: the answer is 40 to $max words ($w)" );
 	ok( false !== strpos( $p['answer'], 'Personalisation Hub' ), "$slug: the answer names Personalisation Hub" );
 	ok( strlen( $p['title'] ) <= 60 && strlen( $p['meta'] ) <= 200, "$slug: title and description lengths" );
 	$rows = alt_rows( $slug );
@@ -199,14 +200,22 @@ foreach ( $pages as $slug => $p ) {
 	ok( 0 === preg_match( '/\$|\bUSD\b|\bAUD\b|per month|per screen per/i', $new ), "$slug: no price" );
 	ok( 0 === preg_match( '/works? with|integrat|alongside|partner(s|ship)? with|the only|unlike|worse|lacks?\b|poor|limited|expensive/i', $new ), "$slug: no partnership and nothing disparaging" );
 	ok( 0 === preg_match( '/\b(Australia|Australian|Sydney|Melbourne)\b/', $new ), "$slug: no city or country" );
-	ok( 0 === preg_match( '/\b(JB Hi-Fi|Bunnings|Telstra|Home Depot|Walmart|Western Union|Endeavour)\b/', $md ), "$slug: no customer named" );
+	$own = array( CMP_SLUG => array( 'JB Hi-Fi' ), CMP_ONQ_SLUG => array( 'Bunnings' ), 'onq-vs-broadsign' => array( 'JB Hi-Fi', 'Bunnings' ) ); // the vendor's own published reference
+	ok( 0 === preg_match( '/\b(JB Hi-Fi|Bunnings|Telstra|Home Depot|Walmart|Western Union|Endeavour)\b/', str_replace( isset( $own[ $slug ] ) ? $own[ $slug ] : array(), '', $md ) ), "$slug: no customer named" );
+	ok( 0 === preg_match( '/JB Hi-Fi|Bunnings|David Jones/', $p['answer'] . alt_md_table( $slug ) ), "$slug: no customer in the answer or the table of alternatives" );
 }
 
 /* onQ vs Broadsign: each vendor's cell is its own page's cell, with its source */
 $h = alt_head_to_head( 'onq-vs-broadsign' );
-ok( array( 'onQ Digital', 'Broadsign', 'Personalisation Hub' ) === $h['cols'] && 8 === count( $h['rows'] ), 'head to head: Personalisation Hub is the third option, eight rows' );
-$oq = array_column( cmp_onq_content()['rows'], 'vs' );
-$bs = array_column( cmp_content()['rows'], 'bs' );
+ok( array( 'onQ Digital', 'Broadsign', 'Personalisation Hub' ) === $h['cols'] && 10 === count( $h['rows'] ), 'head to head: Personalisation Hub is the third option, ten rows' );
+ok( array( 'Security and hosting', 'Personalisation at the screen', 'Built for' ) === array_slice( array_column( $h['rows'], 'topic' ), 0, 3 ) && in_array( 'Published customer projects', array_column( $h['rows'], 'topic' ), true ), 'head to head: security first, and both category rows' );
+foreach ( $h['rows'] as $r ) {
+	if ( in_array( $r['topic'], array( 'Built for', 'Published customer projects' ), true ) ) {
+		ok( '2 January 2027' === $r['cells'][0]['checked'] && '2 January 2027' === $r['cells'][1]['checked'] && false !== strpos( $r['cells'][0]['src'][0], 'onqdigitalgroup.com.au' ) && false !== strpos( $r['cells'][1]['src'][0], 'broadsign.com' ), 'head to head: each category cell has its own vendor\'s source and date: ' . $r['topic'] );
+	}
+}
+$oq = array_merge( array_column( cmp_onq_content()['rows'], 'vs' ), array_column( cmp_onq_content()['three_way'], 'text' ) );
+$bs = array_merge( array_column( cmp_content()['rows'], 'bs' ), array_column( cmp_content()['three_way'], 'text' ) );
 foreach ( $h['rows'] as $r ) {
 	ok( in_array( $r['cells'][0]['text'], $oq, true ) && $r['cells'][0]['src'], 'head to head: onQ cell and source: ' . $r['topic'] );
 	ok( in_array( $r['cells'][1]['text'], $bs, true ) && $r['cells'][1]['src'], 'head to head: Broadsign cell and source: ' . $r['topic'] );

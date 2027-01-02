@@ -32,8 +32,12 @@ foreach ( alt_pages() as $slug => $p ) {
 	$secs = alt_sections( $slug );
 	foreach ( $secs as $i => $s ) {
 		foreach ( $s['items'] as $j => $it ) {
-			$secs[ $i ]['items'][ $j ] = array( 'text' => $it['text'], 'src' => $src( isset( $it['src'] ) ? $it['src'] : array() ) );
+			$secs[ $i ]['items'][ $j ] = array( 'text' => $it['text'], 'src' => $src( isset( $it['src'] ) ? $it['src'] : array() ) ) + ( isset( $it['checked'] ) ? array( 'checked' => $it['checked'] ) : array() );
 		}
+	}
+	if ( isset( $p['answer_src'] ) ) {
+		$p['answer_src'] = $src( $p['answer_src'] );
+		$p['answer_read'] = CMP_READ;
 	}
 	$out[ $slug ] = $p + array( 'slug' => $slug, 'existing' => isset( cmp_pages()[ $slug ] ), 'rows' => $rows, 'sections' => $secs, 'head' => $h, 'table_h2' => alt_table_h2( $slug ), 'also' => alt_also( $slug, $all ), 'twin' => alt_twin( $slug, '', alt_also( $slug, $all ) ) );
 }
@@ -51,6 +55,7 @@ foreach ( alt_pages() as $slug => $p ) {
 			$urls = array_merge( $urls, $v['src'] );
 		}
 	}
+	$urls     = array_values( array_unique( array_merge( $urls, isset( $p['answer_src'] ) ? $p['answer_src'] : array() ) ) );
 	$verify[] = array( 'vendor' => 'answer:' . $slug, 'name' => 'The answer on /' . $slug . '/', 'statement' => $p['answer'], 'layer' => '', 'choose' => '', 'lines' => array(), 'urls' => $urls );
 }
 echo json_encode( array( 'labels' => alt_labels(), 'table_class' => ALT_TABLE_CLASS, 'pages' => $out, 'verify' => $verify, 'guide' => array( 'path' => CMP_GUIDE_PATH ) ), JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT ), "\n";
