@@ -49,8 +49,10 @@ const COVERAGE_MARKER = "visibilitySeedCoverage";
 const ROUTES_MARKER = "visibilityReadingRoutes";
 // The Virtual queue & appointments step (ticket VzZ2ZMXR3sqXVW71f6Ic) is marked as run in every fakeDb() but fakeDb({ ..., queue: true }).
 const QUEUE_MARKER = "visibilitySeedQueueQuestions";
+// The Booxi and Qudini step (ticket mfWF1BtBg0yDwjS62WTn) is marked as run in every fakeDb() but fakeDb({ ..., rivals: true }).
+const RIVALS_MARKER = "visibilitySeedQueueRivals";
 function fakeDb(opts = {}) {
-  const skipFusion = { ...(opts.queue ? {} : { [QUEUE_MARKER]: { skippedInTest: true } }), ...(opts.routes ? {} : { [ROUTES_MARKER]: { skippedInTest: true } }), ...(opts.fusion ? {} : { [FUSION_MARKER]: { skippedInTest: true } }), ...(opts.focus ? {} : { [FOCUS_MARKER]: { skippedInTest: true } }), ...(opts.omni ? {} : { [OMNI_MARKER]: { skippedInTest: true } }), ...(opts.coverage ? {} : { [COVERAGE_MARKER]: { skippedInTest: true } }) };
+  const skipFusion = { ...(opts.rivals ? {} : { [RIVALS_MARKER]: { skippedInTest: true } }), ...(opts.queue ? {} : { [QUEUE_MARKER]: { skippedInTest: true } }), ...(opts.routes ? {} : { [ROUTES_MARKER]: { skippedInTest: true } }), ...(opts.fusion ? {} : { [FUSION_MARKER]: { skippedInTest: true } }), ...(opts.focus ? {} : { [FOCUS_MARKER]: { skippedInTest: true } }), ...(opts.omni ? {} : { [OMNI_MARKER]: { skippedInTest: true } }), ...(opts.coverage ? {} : { [COVERAGE_MARKER]: { skippedInTest: true } }) };
   const state = opts.fresh ? (opts.all ? { consoleConfig: { ...skipFusion } } : { consoleConfig: { [ONQ_MARKER]: { skippedInTest: true }, ...skipFusion } })
     : { consoleConfig: { [TOPICS_MARKER]: { skippedInTest: true }, [ONQ_MARKER]: { skippedInTest: true }, ...skipFusion } };
   const col = (c) => (state[c] = state[c] || {});
@@ -186,7 +188,7 @@ function firstSeedOnly() {
     rows.push({ runDate: "2026-12-12", surface: "google-ai-overview", questionId: id, industry: x.industry, question: x.text, siteRank: null, named: false, cited: false, otherVendors: [], citedSources: [], notes: OLD_NOTE, recordedByEmail: "seed" });
   }
   db.state.visibilityChecks = Object.fromEntries(rows.map((r) => [core.checkId(r.runDate, r.surface, r.questionId), r]));
-  db.state.consoleConfig = { visibilitySeed: { baselineDate: "2026-12-12", questions: 16 }, [TOPICS_MARKER]: { skippedInTest: true }, [ONQ_MARKER]: { skippedInTest: true }, [FUSION_MARKER]: { skippedInTest: true }, [FOCUS_MARKER]: { skippedInTest: true }, [OMNI_MARKER]: { skippedInTest: true }, [ROUTES_MARKER]: { skippedInTest: true }, [COVERAGE_MARKER]: { skippedInTest: true }, [QUEUE_MARKER]: { skippedInTest: true } };
+  db.state.consoleConfig = { visibilitySeed: { baselineDate: "2026-12-12", questions: 16 }, [TOPICS_MARKER]: { skippedInTest: true }, [ONQ_MARKER]: { skippedInTest: true }, [FUSION_MARKER]: { skippedInTest: true }, [FOCUS_MARKER]: { skippedInTest: true }, [OMNI_MARKER]: { skippedInTest: true }, [ROUTES_MARKER]: { skippedInTest: true }, [COVERAGE_MARKER]: { skippedInTest: true }, [QUEUE_MARKER]: { skippedInTest: true }, [RIVALS_MARKER]: { skippedInTest: true } };
   return db;
 }
 
@@ -1004,7 +1006,7 @@ await test("competitors per group: Retail media and Digital signage for retail a
   stubDb = fakeDb({ fresh: true, all: true, fusion: true, focus: true });
   const s = await summaryOf();
   assert.deepStrictEqual(s.map((g) => [g.industry, g.competitors.filter((k) => k.source === "fixed").map((k) => k.key), g.alsoNamed.map((k) => k.key)]),
-    [["retail-media", ["broadsign", "onq", "fusion", "engagis"], ["criteo"]], ["omnichannel-personalisation", ["dynamicyield", "emarsys", "moengage", "salesforce"], []], ["retail-digital-signage", ["broadsign", "onq", "fusion", "engagis"], []], ["virtual-queue-appointments", ["qminder", "qmatic", "waitwhile"], []]]);
+    [["retail-media", ["broadsign", "onq", "fusion", "engagis"], ["criteo"]], ["omnichannel-personalisation", ["dynamicyield", "emarsys", "moengage", "salesforce"], []], ["retail-digital-signage", ["broadsign", "onq", "fusion", "engagis"], []], ["virtual-queue-appointments", ["qminder", "qmatic", "waitwhile", "booxi", "qudini"], []]]);
 });
 
 await test("the page's tab route: #promote/conversion-funnel/visibility/<slug> names a focus group; an old or retired slug opens Retail media; the work list with no industry is the focus groups' and site-wide work", () => {
@@ -1170,16 +1172,65 @@ await test("a waiting question is never active, whatever is stored, and no engin
   assert.strictEqual(core.confirmReasonFor("retail-media", "Broadsign alternatives"), "", "the other categories are as they were");
 });
 
-await test("queue competitors: Qminder, Qmatic and Waitwhile, and from the data only the listed specialists, however often another vendor is named; the others stay in Named instead", async () => {
+await test("queue competitors: the five fixed ones, and from the data only the listed specialists, however often another vendor is named; the others stay in Named instead", async () => {
   const qs = [1, 2, 3, 4, 5].map((n) => core.normaliseQuestion(`${VQ}-0${n}`, { industry: VQ, text: `q${n}`, order: n }));
-  const named = ["Salesforce", "Broadsign", "onQ", "OptiSigns", "Square", "Microsoft Bookings", "Booxi", "Verint Qudini", "Qminder"];
+  const named = ["Salesforce", "Broadsign", "onQ", "OptiSigns", "Square", "Microsoft Bookings", "Booxi", "Verint Qudini", "Qminder", "JRNI", "Verint"];
   const s = core.industrySummary(VQ, qs, qs.map((q) => aiRow("2027-01-04", q.id, named, false, VQ)));
-  assert.deepStrictEqual(s.competitors.map((k) => [k.name, k.source]), [["Qminder", "fixed"], ["Qmatic", "fixed"], ["Waitwhile", "fixed"], ["Booxi", "data"], ["Qudini", "data"]]);
-  assert.deepStrictEqual(s.ranking.vendors.map((v) => v.name).sort(), ["Booxi", "Qminder", "Qudini"]);
-  assert.ok(s.targetToBeat.leaders.every((k) => ["Booxi", "Qminder", "Qudini"].includes(k.name)) && s.targetToBeat.gap === 100);
-  assert.ok(["Salesforce", "Square", "OptiSigns"].every((v) => s.namedInstead.some((x) => x.vendor === v)));
+  assert.deepStrictEqual(s.competitors.map((k) => [k.name, k.source]), [["Qminder", "fixed"], ["Qmatic", "fixed"], ["Waitwhile", "fixed"], ["Booxi", "fixed"], ["Verint (Qudini)", "fixed"], ["JRNI", "data"]]);
+  assert.deepStrictEqual(s.ranking.vendors.map((v) => v.name).sort(), ["Booxi", "JRNI", "Qminder", "Verint (Qudini)"]);
+  assert.ok(s.targetToBeat.leaders.every((k) => ["Booxi", "JRNI", "Qminder", "Verint (Qudini)"].includes(k.name)) && s.targetToBeat.gap === 100);
+  assert.ok(["Salesforce", "Square", "OptiSigns", "Verint"].every((v) => s.namedInstead.some((x) => x.vendor === v)));
   const signage = core.industrySummary("retail-digital-signage", [], qs.map((q) => aiRow("2027-01-04", q.id, ["Square"])));
   assert.ok(signage.competitors.some((k) => k.name === "Square"), "the other categories still add any vendor");
+});
+
+// ── Ticket mfWF1BtBg0yDwjS62WTn: Booxi and Verint (Qudini) ───────────────────
+const engines = (await import("../functions/visibility-engines.js")).default;
+const api = (n, otherVendors, old, runDate = "2027-01-01") => core.normaliseCheck(`${runDate}_${n}`, { runDate, surface: "chatgpt", route: "api", model: "m", questionId: `${VQ}-${String(n).padStart(2, "0")}`, industry: VQ, named: false, cited: false, otherVendors, citedSources: ["verint.com"], notes: `ChatGPT API, web search on, no location.${old ? " Vendors: names already on record." : ""}` });
+
+await test("Booxi and Verint (Qudini): Qudini and its product names count, whatever the case; a bare Verint does not, in an answer's words or a row", () => {
+  for (const v of ["Qudini", "QUDINI", "Verint Qudini", "Verint (Qudini)", "Qudini by Verint", "Verint Appointment Booking", "Verint Queue Management", "Verint Retail Choreography"]) assert.strictEqual(core.vendorOf(v).name, "Verint (Qudini)", v);
+  for (const v of ["Verint", "Verint Systems", "Verint Open Platform"]) assert.notStrictEqual(core.vendorOf(v).key, "qudini", v);
+  const known = Object.values(core.VENDORS).flatMap((v) => v.aliases).concat("Verint");
+  const read = (text) => { const row = engines.rowFrom({ surface: "chatgpt", question: { id: "q" }, model: "m", read: { text, cited: [], sources: [] }, known }); return ["booxi", "qudini"].filter((key) => core.namesCompetitor(row, { key })); };
+  assert.deepStrictEqual(read("Retailers often pick Qudini for virtual queues."), ["qudini"]);
+  assert.deepStrictEqual(read("Verint Queue Management and Booxi are options."), ["booxi", "qudini"]);
+  assert.deepStrictEqual(read("Verint sells contact-centre software for workforce engagement."), []);
+  assert.strictEqual(core.confirmReasonFor(VQ, "Booxi vs Qudini"), "competitor");
+});
+
+await test("the checks of 1 Jan 2027: an answer only searched for the vendors then on record is not checked for the two new ones, never zero; the other vendors and categories are as they were", () => {
+  const rows = [api(1, ["Qminder", "Waitwhile"], true), api(2, [], true), api(3, ["Qminder", "Booxi"]), api(4, ["Waitwhile"]), api(5, ["Booxi"]), api(6, ["Booxi"], true)];
+  const s = core.industrySummary(VQ, [], rows), c = s.headToHead.surfaces[0], e = s.engines.find((x) => x.surface === "chatgpt" && x.route === "api");
+  assert.deepStrictEqual([c.competitors, c.competitorsChecked], [{ qminder: 2, qmatic: 0, waitwhile: 2, booxi: 3, qudini: 0 }, { booxi: 4, qudini: 3 }]);
+  assert.deepStrictEqual(["qminder", "booxi", "qudini"].map((k) => core.competitorCountText(c, k)), ["2 of 6", "3 of 4 checked", "0 of 3 checked"]);
+  assert.deepStrictEqual([e.vendorRuns[0].qminder, e.vendorRuns[0].booxi, e.vendorRuns[0].qudini], [{ n: 2, share: 33.3 }, { n: 3, share: 75, of: 4 }, { n: 0, share: 0, of: 3 }]);
+  const none = core.industrySummary(VQ, [], rows.slice(0, 2)), n = none.headToHead.surfaces[0];
+  assert.deepStrictEqual([n.competitors.qudini, core.competitorCountText(n, "qudini"), none.engines.find((x) => x.route === "api").vendorRuns[0].qudini], [null, "not checked", { n: 0, share: null, of: 0 }]);
+  assert.match(core.headToHeadText(n, false, core.competitorsFor(VQ)), /Waitwhile named in 1 of 2 · Booxi not checked · Verint \(Qudini\) not checked$/);
+  // A row read from now on was searched for both.
+  const now = engines.rowFrom({ surface: "chatgpt", question: { id: `${VQ}-01` }, model: "m", read: { text: "None.", cited: [], sources: [] }, known: [] });
+  assert.ok(core.vendorChecked(now, core.VENDORS.qudini));
+  assert.ok(!("competitorsChecked" in core.headToHeadCounts([api(1, [], true)])[0]), "Retail media's vendors are not affected");
+});
+
+await test("Booxi and Qudini questions: both active at once, none waiting, added once; one a person had already added is not added again; the same question is found whatever its case, in its category and location only", async () => {
+  stubDb = everyStep();
+  await ensureVisibilitySeed(stubDb);
+  const before = JSON.parse(JSON.stringify(stubDb.state));
+  delete stubDb.state.consoleConfig[RIVALS_MARKER];
+  const r = await ensureVisibilitySeed(stubDb);
+  assert.deepStrictEqual([r.steps, r.questions, r.checks], [[RIVALS_MARKER], 2, 0]);
+  for (const [id, d] of Object.entries(before.visibilityQuestions)) assert.deepStrictEqual(stubDb.state.visibilityQuestions[id], d, id);
+  const list = body(await tools.list_visibility_questions.run({ industry: VQ }, editor)).questions;
+  assert.deepStrictEqual(list.slice(-2).map((q) => [q.id, q.text, q.active, q.toConfirm]), [[`${VQ}-16`, "Booxi alternatives for retail", true, undefined], [`${VQ}-17`, "Qudini alternatives for retail", true, undefined]]);
+  assert.deepStrictEqual(await ensureVisibilitySeed(stubDb), { seeded: false });
+  stubDb.state = Object.assign(stubDb.state, JSON.parse(JSON.stringify(before)));
+  delete stubDb.state.consoleConfig[RIVALS_MARKER];
+  stubDb.state.visibilityQuestions.mine = { industry: VQ, text: "booxi alternatives, for retail?", active: true, order: 40 };
+  assert.strictEqual((await ensureVisibilitySeed(stubDb)).questions, 1);
+  const same = (text, industry = VQ, location = null, except) => (core.sameQuestion(list, { text, industry, location }, except) || {}).id;
+  assert.deepStrictEqual([same("BOOXI alternatives for retail?"), same("Booxi alternatives"), same("Booxi alternatives for retail", "retail-media"), same("Booxi alternatives for retail", VQ, "Australia"), same("Booxi alternatives for retail", VQ, null, `${VQ}-16`)], [`${VQ}-16`, undefined, undefined, undefined, undefined]);
 });
 
 await test("queue category: a run on every engine is recorded, each engine on its own; Copilot says it has no official route", async () => {

@@ -6119,8 +6119,8 @@ through Firestore, which it already reaches (`scripts/source-read.js` writes
 
 - **Only listed sites**, `functions/source-hosts.json` and their subdomains. The list is a
   repository file, so a change to it is reviewed and approved like any other. No session can
-  widen it. Since 2 Jan 2027 it holds qminder.com, qmatic.com and waitwhile.com, and so their
-  help and trust sites.
+  widen it. Since 2 Jan 2027 it holds qminder.com, qmatic.com, waitwhile.com, booxi.com and verint.com, and so
+  their help and trust sites.
 - **https GET only**, nothing of the caller's sent, each redirect checked again, only public
   addresses (the connection goes to the address that was checked), at most 3 MB, 20 seconds and
   4 redirects, text only.
@@ -7213,7 +7213,7 @@ complete, it schedules a new ticket for the following week." Rules in
     credit or stop answering; no live call was made in the build. The models are constants, so a trend is one
     model's until a release changes it (the row keeps the `model` the reply names).
   - **The row**: `named` when the answer's words, links left out, hold the name "Personalisation Hub"; `cited`
-    from the full source list, null when the reply has none; `otherVendors` the vendors already on record that the answer
+    from the full source list, null when the reply has none; `otherVendors` the tracked vendors and those on record that the answer
     names. The session reads each answer and re-sends a row with `record_visibility_check` only
     to add a vendor that is new, or an objection tag.
   - **Bounds**: 90 seconds a request, one retry on a 429 or a 5xx (never on a used-up account), 200
@@ -10016,11 +10016,20 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     its slug. A question reactivated afterwards stays active.
   - **Virtual queue & appointments (1 Jan 2027, ticket VzZ2ZMXR3sqXVW71f6Ic):** built like the other
     three, with two rules of its own.
-    - **Queue and booking specialists only.** It is always compared with Qminder, Qmatic and Waitwhile.
+    - **Queue and booking specialists only.** It is always compared with Qminder, Qmatic, Waitwhile and, since
+      2 Jan 2027 (ticket mfWF1BtBg0yDwjS62WTn), Booxi and Verint (Qudini).
       Of the vendors AI answers name most, only those in its `eligible` list (`GROUP_VENDORS`) are added,
       ranked or a target to beat: its answers also name general platforms, and the retail media, signage and
       personalisation competitors are never compared here. Any other vendor shows under Named instead; to
       compare with it, add its name to the list.
+    - **Verint (Qudini)** counts by "Qudini" and by Verint's queue and appointment product names (its `aliases`).
+      A bare "Verint" is also contact-centre software and never counts; nor does a link to verint.com count as
+      citing it, because only the domain is stored.
+    - **Not checked, never zero, for a vendor tracked later** (`late`, `vendorChecked`). No answer text is stored,
+      only the vendors found in it. Until 2 Jan 2027 the server looked only for vendors then on record, and its rows
+      say so in `notes` ("Vendors: names already on record."). Such a row that does not name Booxi or Verint (Qudini)
+      is left out of that vendor's count: "2 of 5 checked", or "Not checked" when no answer was searched. A
+      row sent again after the whole answer was read has no such note, so its list is complete and counts.
     - **Questions that wait for the account owner.** Rob: a question that names a competitor or has no source comes
       to him. Such a question has `confirm` ("competitor" or "no-source"), is inactive and is asked of no engine. It
       reads **To confirm** in the grid and its side panel, under a chip with their number. Only the account owner has
@@ -10263,6 +10272,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        account owner, `-11` to `-15`: "Qminder / Qmatic / Waitwhile alternatives for retail" (three, naming a
        competitor), "QR code virtual queue for stores" and "Software to manage walk-ins and appointments in one
        place" (no source). Create-only. After it, 76 active questions.
+    14. `visibilitySeedQueueRivals` (ticket mfWF1BtBg0yDwjS62WTn; `QUEUE_RIVAL_QUESTIONS`): "Booxi alternatives for
+       retail" and "Qudini alternatives for retail", `virtual-queue-appointments-16` and `-17`, active at once (Rob's
+       yes of 2 Jan 2027), no rows. One already in the category is not added again. After it, 78 active questions.
     On a fresh database that gives 62 active questions (33 Retail Media, 8 Fuel &
     Convenience, 8 Grocery, 4 Omni-channel personalisation, 4 Connected
     experiences, 5 Digital signage for retail) plus the 2 deactivated; 58 before
@@ -10334,9 +10346,9 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Vendor colours (ticket fNGyjYNDMveisTEYYA2Z; `vendorColours`):** each vendor has
     one colour and one marker, the same on every card, bar, line, legend and
     column. PH is always the brand teal `#169bc2`, a circle and the heaviest line.
-    The fixed competitors' slots are set by key (`FIXED_SLOTS`; Qminder, Qmatic and Waitwhile, added later, keep slots 29 to 31 in `LATER_SLOTS`, which the data skips, so no vendor changed colour); a vendor from the
+    The fixed competitors' slots are set by key (`FIXED_SLOTS`; Qminder, Qmatic, Waitwhile, Booxi and Verint (Qudini), added later, keep slots 29 to 33 in `LATER_SLOTS`, which the data skips, so no vendor changed colour); a vendor from the
     data takes the next slot in the order vendors first came up over all
-    categories, so a later run never moves one. `PALETTE` holds 40 colours, 3:1 or
+    categories, so a later run never moves one. `PALETTE` holds 42 colours, 3:1 or
     more on white, the first eight and the teal told apart in normal and
     colour-blind vision; past it new colours are made without repeating
     (`slotColour`). **Never colour alone:** a marker per vendor, each line's name at
@@ -10376,7 +10388,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
       Commerce", "Salesforce Commerce Cloud", "Salesforce Marketing Cloud" and
       its other products count as Salesforce; "SAP Emarsys" and "SAP Engagement
       Cloud" (its 2026 name) as Emarsys.
-    - Virtual queue & appointments: competitors Qminder, Qmatic and Waitwhile (Rob, 1 Jan 2027); nothing also
+    - Virtual queue & appointments: competitors Qminder, Qmatic and Waitwhile (Rob, 1 Jan 2027), Booxi and Verint (Qudini) (Rob, 2 Jan 2027); nothing also
       named; from the data, only its `eligible` specialists.
     A group outside `GROUP_VENDORS` has neither list. `COMPETITORS` and
     `ALSO_NAMED` remain as Retail media's lists for callers that read them.
@@ -10547,7 +10559,8 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
     them; `record_visibility_check` describes them; `MCP.md` → "Search & AI
     visibility over MCP" is the guidance the check follows. No tag or
     guidance names a vendor. Nothing counts them yet.
-  - **Editing:** editors get **Add question** (the four focus groups only,
+  - **Editing:** a question already in the category with the same words (case and punctuation aside) and location is
+    refused (`sameQuestion`, 2 Jan 2027). Editors get **Add question** (the four focus groups only,
     defaulting to the open tab, text, and an optional location; `firestore.rules` → `isVisibilityQuestion`
     accepts the nine industry slugs and the four topic set slugs) and, per question, a "⋯" menu with **Edit question**
     and **Deactivate** / **Reactivate**; an inactive question leaves the grid's
@@ -12716,7 +12729,9 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
   q7L6Cy5Gm5tngSw6Ri1B). `RIVAL_PAGES` (`site-questions-core.js`) lists each competitor that has
   a comparison page, its names and that page; a new comparison page adds a line. Qminder, Qmatic
   and Waitwhile are listed since 2 Jan 2027 (ticket TiwnPH113wN2QdGjcuDQ), before their pages
-  (`/qminder-alternatives/`, `/qmatic-alternatives/`, `/waitwhile-alternatives/`) are built: `planned` marks that, and changes no rule. Remove it when
+  (`/qminder-alternatives/`, `/qmatic-alternatives/`, `/waitwhile-alternatives/`) are built, and so are Booxi
+  (`/booxi-alternatives/`) and Verint (Qudini) (`/qudini-alternatives/`; ticket mfWF1BtBg0yDwjS62WTn). `ensureQueueRivals`
+  adds one proposed question for each, once, held for Rob and not yet fact checked: `planned` marks that, and changes no rule. Remove it when
   the page is built, so the website's test checks the page is there.
   - Refused: a question or answer naming one of them on any page that is not a comparison page
     (`isComparisonPage`: `<vendor>-alternative(s)`, `<vendor>-vs-<vendor>`, `best-…`), so a new

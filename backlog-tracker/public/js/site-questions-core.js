@@ -214,6 +214,8 @@ export const RIVAL_PAGES = [
   { ...rival("qminder", "/qminder-alternatives/"), planned: true },
   { ...rival("qmatic", "/qmatic-alternatives/"), planned: true },
   { ...rival("waitwhile", "/waitwhile-alternatives/"), planned: true },
+  { ...rival("booxi", "/booxi-alternatives/"), planned: true },
+  { ...rival("qudini", "/qudini-alternatives/"), planned: true },
   { name: "OptiSigns", page: "/optisigns-alternatives/", aliases: ["OptiSigns", "Opti Signs"] },
   { name: "Yodeck", page: "/yodeck-alternatives/", aliases: ["Yodeck"] },
   { name: "ScreenCloud", page: "/screencloud-alternatives/", aliases: ["ScreenCloud", "Screen Cloud"] },

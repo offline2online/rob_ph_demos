@@ -120,7 +120,7 @@ const approved = (e) => (e.approval ? e : { ...e, approval: { hash: core.textHas
 const entry = (id, f) => ({ question: `Question ${id}?`, answer: `Answer for ${id}.`, ownerPath: "/broadsign-alternative/", ownerPageId: 10927, order: 1, status: "published", source: { kind: "existing-page", ref: "/broadsign-alternative/" }, slugs: [], parentId: null, flag: null, ...f });
 function setup({ entries, synced = [10927], basic = "cGgtbWNwOnB3", wpOpts } = {}) {
   stubDb = fakeDb();
-  stubDb.state.consoleConfig = { siteQuestionsImport: { importedAt: "x" } }; // the import has run
+  stubDb.state.consoleConfig = { siteQuestionsImport: { importedAt: "x" }, siteQuestionsQueueRivals: { added: 0 } }; // the import and the two queue questions have run
   stubDb.state.siteQuestions = Object.fromEntries(Object.entries(entries).map(([id, e]) => [id, JSON.parse(JSON.stringify(e))]));
   stubDb.state.siteQuestionPages = Object.fromEntries(synced.map((id) => [String(id), { synced: true, path: "/broadsign-alternative/" }]));
   const wp = fakeWp(wpOpts);

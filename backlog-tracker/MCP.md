@@ -1218,7 +1218,7 @@ text passed can be moved to approved with `upsert_site_question`.
   - **A competitor's question sits on its own comparison page** (29 Dec 2026, ticket
     q7L6Cy5Gm5tngSw6Ri1B): a question or answer that names a competitor (`RIVAL_PAGES` in
     `site-questions-core.js`: Broadsign, onQ Digital, Fusion Signage, Engagis, OptiSigns, Yodeck,
-    ScreenCloud, the omnichannel vendors, and Qminder, Qmatic and Waitwhile) is refused on every page that is not a comparison page
+    ScreenCloud, the omnichannel vendors, and Qminder, Qmatic, Waitwhile, Booxi and Verint (Qudini)) is refused on every page that is not a comparison page
     (`/<vendor>-alternative/`, `/<vendor>-vs-<vendor>/`, `/best-…/`), so never on a feature or
     industry page. The refusal names the right page. A new question that names one competitor and
     gives no `ownerPath` is proposed on that competitor's page.
@@ -2157,7 +2157,7 @@ the page. Every `convenience`, `grocery` and `connected-experiences` question is
 | `retail-media` | Broadsign, onQ Digital, Fusion Signage, Engagis | Criteo |
 | `retail-digital-signage` | Broadsign, onQ Digital, Fusion Signage, Engagis | none |
 | `omnichannel-personalisation` | Dynamic Yield, Emarsys, MoEngage, Salesforce | none |
-| `virtual-queue-appointments` | Qminder, Qmatic, Waitwhile (from the data, only the queue and booking specialists its `eligible` list names) | none |
+| `virtual-queue-appointments` | Qminder, Qmatic, Waitwhile, Booxi, Verint (Qudini) (from the data, only the queue and booking specialists its `eligible` list names) | none |
 
 Added from the data: "Search & AI: competitors and the target to beat".
 
@@ -2180,7 +2180,9 @@ Added from the data: "Search & AI: competitors and the target to beat".
   brandCited, brandCitedChecked, competitors: {key: count}, alsoNamed: {key:
   count}, broadsignNamed, onqNamed, criteoNamed}], history}` (oldest first,
   recomputed from `otherVendors`; PH counts null where not checked, as on
-  `web-search`; a bare "Fusion" is not Fusion Signage). Criteo is also named
+  `web-search`; a bare "Fusion" is not Fusion Signage, a bare "Verint" not Verint (Qudini)). `competitorsChecked`
+  `{key: n}` is there when some answers were not searched for a vendor tracked since (Booxi, Verint (Qudini)): its count
+  is of those n, null with none; in `vendorRuns` its `of`, with a null share. Criteo is also named
   on Retail media, never a competitor ("Criteo", "CitrusAd", "PromoteIQ").
   `broadsignNamed`, `onqNamed`, `criteoNamed` stay one release. `work`: search
   and AI tickets you can see (titles "Search & AI:" or "SEO"), `{id, title,

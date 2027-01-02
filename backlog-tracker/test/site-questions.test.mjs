@@ -19,15 +19,16 @@ Module._load = function (request, ...rest) {
   if (request === "./site-questions-review") return { keepQuietly: async () => {} }; // the owner's ticket: site-questions-review.test.js
   return origLoad.call(this, request, ...rest);
 };
-const { siteQuestionTools, ensureSiteQuestionsImport, ensureReady, decideQuestion, consoleManage, historyOf } = require("../functions/site-questions.js");
+const { siteQuestionTools, ensureSiteQuestionsImport, ensureReady, decideQuestion, consoleManage, historyOf, ensureQueueRivals, RIVALS_MARKER } = require("../functions/site-questions.js");
 const IMPORT = require("../functions/site-questions-import.json");
 const FACT = require("../functions/site-questions-factcheck.json");
 
 let n = 0;
 async function test(name, fn) { await fn(); n++; console.log(`  ok  ${name}`); }
 
+// The step that adds the Booxi and Qudini questions is marked as run, but for the test of that step.
 function fakeDb() {
-  const state = {};
+  const state = { consoleConfig: { [RIVALS_MARKER]: { skippedInTest: true } } };
   const col = (c) => (state[c] = state[c] || {});
   const ref = (c, id) => ({
     id,
@@ -515,14 +516,14 @@ await test("Qminder, Qmatic and Waitwhile follow the competitor rule: only on th
   const base = { answer: "It depends on the job.", ownerPageId: 1, source: { kind: "visibility", ref: "virtual-queue-appointments-11" }, ...SRC, ...BY };
   const count = () => Object.keys(stubDb.state.siteQuestions).length, n = count();
   const q = (name) => `Is ${name} enough for a moon shop?`;
-  for (const [name, page] of [["Qminder", "/qminder-alternatives/"], ["qminder", "/qminder-alternatives/"], ["QMatic", "/qmatic-alternatives/"], ["Qmatic Orchestra", "/qmatic-alternatives/"], ["WAITWHILE", "/waitwhile-alternatives/"]]) {
+  for (const [name, page] of [["Qminder", "/qminder-alternatives/"], ["qminder", "/qminder-alternatives/"], ["QMatic", "/qmatic-alternatives/"], ["Qmatic Orchestra", "/qmatic-alternatives/"], ["WAITWHILE", "/waitwhile-alternatives/"], ["Booxi", "/booxi-alternatives/"], ["Qudini", "/qudini-alternatives/"], ["Verint Queue Management", "/qudini-alternatives/"]]) {
     for (const ownerPath of ["/retail-queue-management/", "/retail-appointment-bookings/", "/industries/telco/"]) assert.ok(errText(await call("upsert_site_question", { ...base, question: q(name), ownerPath })).includes(`set ownerPath to ${page}`), `${name} on ${ownerPath}`);
   }
   assert.match(errText(await call("upsert_site_question", { ...base, question: "Which queue tool suits a moon shop?", answer: "Not Waitwhile.", ownerPath: "/retail-queue-management/" })), /Refused/, "in the answer too");
   assert.match(errText(await call("upsert_site_question", { ...base, question: q("Qminder"), ownerPath: "/qmatic-alternatives/" })), /asks about Qminder/, "another competitor's page");
   assert.strictEqual(count(), n, "nothing was written");
   assert.deepStrictEqual(["qminder", "QMatic", "Waitwhile", "Qminder or Waitwhile"].map((t) => core.rivalPageFor(q(t))), ["/qminder-alternatives/", "/qmatic-alternatives/", "/waitwhile-alternatives/", ""], "no page given");
-  for (const [name, page] of [["Qminder", "/qminder-alternatives/"], ["Qmatic", "/qmatic-alternatives/"], ["Waitwhile", "/waitwhile-alternatives/"]]) {
+  for (const [name, page] of [["Qminder", "/qminder-alternatives/"], ["Qmatic", "/qmatic-alternatives/"], ["Waitwhile", "/waitwhile-alternatives/"], ["Booxi", "/booxi-alternatives/"], ["Verint (Qudini)", "/qudini-alternatives/"]]) {
     const made = body(await call("upsert_site_question", { ...base, question: q(name), ownerPath: page }));
     const e = core.normaliseEntry(made.id, stored(made.id));
     assert.deepStrictEqual([e.ownerPath, e.status, made.check, made.holds], [page, "proposed", "held", [{ kind: "competitor", names: [name] }]]);
@@ -532,6 +533,23 @@ await test("Qminder, Qmatic and Waitwhile follow the competitor rule: only on th
     assert.match(errText(again), new RegExp(`already proposed on ${page} as ${made.id}`));
     assert.strictEqual(count(), before, "the same question again adds no second entry");
   }
+});
+
+await test("the Booxi and Qudini questions: added once, proposed, each on its own page, held for the owner and not fact checked; a bare Verint is no competitor", async () => {
+  await fresh();
+  delete stubDb.state.consoleConfig[RIVALS_MARKER];
+  const before = Object.keys(stubDb.state.siteQuestions).length;
+  await Promise.all([ensureReady(), ensureReady()]);
+  assert.strictEqual(Object.keys(stubDb.state.siteQuestions).length, before + 2);
+  for (const [id, page, name] of [["booxi-alternatives-01", "/booxi-alternatives/", "Booxi"], ["qudini-alternatives-01", "/qudini-alternatives/", "Verint (Qudini)"]]) {
+    const e = core.normaliseEntry(id, stored(id)), g = core.gateOf(e);
+    assert.deepStrictEqual([e.status, e.ownerPath, e.order, g.state, g.holds, g.review, e.sources.length], ["proposed", page, 1, "held", [{ kind: "competitor", names: [name] }], null, 4]);
+    assert.deepStrictEqual(core.competitorsIn(e.answer), [], "the answer names no competitor");
+    assert.strictEqual((await historyOf(id)).length, 1);
+    assert.match(errText(await call("upsert_site_question", { question: e.question, answer: "x", ownerPath: page, source: { kind: "visibility", ref: "x" }, ...SRC, ...BY })), /already proposed/);
+  }
+  assert.deepStrictEqual(await ensureQueueRivals(), { added: 0 });
+  assert.deepStrictEqual(core.competitorsIn("Verint makes contact-centre software."), []);
 });
 
 await test("no question the website was imported with breaks the competitor rule, and every competitor's page is a comparison page", () => {

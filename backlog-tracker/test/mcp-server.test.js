@@ -1589,7 +1589,7 @@ async function rpc(token, method, params, id = 1) {
     });
     const viewerToken = tok.body.access_token;
     const list = await rpc(viewerToken, "tools/call", { name: "list_visibility_questions", arguments: {} });
-    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 76, "the baseline questions are seeded on first use; active, the focus groups' only (CmyZ9LwO1iig8O16FmhS): 33 Retail Media (seven of them the onQ Digital questions, four the Fusion Signage and Engagis ones), 19 Omni-channel personalisation 14 Digital signage for retail (the even coverage step, 23 Dec 2026) and 10 Virtual queue & appointments (VzZ2ZMXR3sqXVW71f6Ic; five more wait for the owner)");
+    assert.strictEqual(JSON.parse(list.body.result.content[0].text).count, 78, "the baseline questions are seeded on first use; active, the focus groups' only (CmyZ9LwO1iig8O16FmhS): 33 Retail Media (seven of them the onQ Digital questions, four the Fusion Signage and Engagis ones), 19 Omni-channel personalisation 14 Digital signage for retail (the even coverage step, 23 Dec 2026) and 12 Virtual queue & appointments (VzZ2ZMXR3sqXVW71f6Ic; two of them the Booxi and Qudini questions; five more wait for the owner)");
     const summary = await rpc(viewerToken, "tools/call", { name: "get_visibility_summary", arguments: { industry: "grocery" } });
     assert.strictEqual(JSON.parse(summary.body.result.content[0].text).industries[0].ranked.share, 0);
     const before = env.store.col("visibilityChecks").size;

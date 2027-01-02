@@ -53,10 +53,10 @@ const KEVEL = "https://www.kevel.com/industries/retail-media";
   });
 
   await test("the queue specialists' sites, help and trust pages are read; a queue vendor not on the list is not readable, never missing", async () => {
-    const urls = ["https://www.qminder.com/security/", "https://help.qminder.com/", "https://www.qmatic.com/security", "https://waitwhile.com/security/", "https://help.waitwhile.com/", "https://trust.waitwhile.com/"];
+    const urls = ["https://www.qminder.com/security/", "https://help.qminder.com/", "https://www.qmatic.com/security", "https://waitwhile.com/security/", "https://help.waitwhile.com/", "https://trust.waitwhile.com/", "https://www.booxi.com/solution/security-compliance", "https://www.verint.com/appointment-booking/"];
     const read = reader(Object.fromEntries(urls.map((u) => [u, { body: html("Security", words) }])));
     for (const u of urls) assert.deepStrictEqual([(await read(u)).outcome, asked.length && asked[asked.length - 1].url], ["read", u]);
-    for (const u of ["https://skiplino.com/", "https://www.skiplino.com/security", "https://notqminder.com/", "https://qmatic.com.example.org/"]) {
+    for (const u of ["https://skiplino.com/", "https://www.skiplino.com/security", "https://notqminder.com/", "https://qmatic.com.example.org/", "https://notverint.com/"]) {
       const p = await read(u);
       assert.strictEqual(p.outcome, "refused", u);
       assert.match(p.reason, /not on the list of sites/);
