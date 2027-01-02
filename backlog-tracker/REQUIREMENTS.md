@@ -12728,11 +12728,12 @@ shows) and `question-bank-route.js` (its addresses); the bank's rules in
 - **A competitor's question sits on its own comparison page** (Rob, 29 Dec 2026, ticket
   q7L6Cy5Gm5tngSw6Ri1B). `RIVAL_PAGES` (`site-questions-core.js`) lists each competitor that has
   a comparison page, its names and that page; a new comparison page adds a line. Qminder, Qmatic
-  and Waitwhile are listed since 2 Jan 2027 (ticket TiwnPH113wN2QdGjcuDQ), before their pages
-  (`/qminder-alternatives/`, `/qmatic-alternatives/`, `/waitwhile-alternatives/`) are built, and so are Booxi
+  and Waitwhile are listed since 2 Jan 2027 (ticket TiwnPH113wN2QdGjcuDQ;
+  `/qminder-alternatives/`, `/qmatic-alternatives/`, `/waitwhile-alternatives/`), and so are Booxi
   (`/booxi-alternatives/`) and Verint (Qudini) (`/qudini-alternatives/`; ticket mfWF1BtBg0yDwjS62WTn). `ensureQueueRivals`
-  adds one proposed question for each, once, held for Rob and not yet fact checked: `planned` marks that, and changes no rule. Remove it when
-  the page is built, so the website's test checks the page is there.
+  adds one proposed question for each, once, held for Rob and not yet fact checked. All five pages are live since 2 Jan 2027. A line added before
+  its page is built carries `planned: true`, which changes no rule; remove it when the page is live, so
+  the website's test checks the page is there. No line has it now (ticket N0q7EWmKGEUTXq7581s9).
   - Refused: a question or answer naming one of them on any page that is not a comparison page
     (`isComparisonPage`: `<vendor>-alternative(s)`, `<vendor>-vs-<vendor>`, `best-…`), so a new
     feature or industry page is covered without a list; and a question naming one competitor on
