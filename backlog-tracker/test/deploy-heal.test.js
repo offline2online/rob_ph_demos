@@ -11,7 +11,7 @@
 // Run with:  node test/deploy-heal.test.js
 "use strict";
 const assert = require("assert");
-const { healFailedDeploy, legacyDeployHealable } = require("../scripts/run-backlog-automation.js");
+const { healFailedDeploy, legacyDeployHealable, HEALABLE_DEPLOYS, HOSTED_DEPLOYS, DEPLOY_FAILURE_RECHECK_MS, resolveDeployRun, fetchWithRetry, netRetryable } = require("../scripts/run-backlog-automation.js");
 
 function fakeGh({ attempt = 1, runs = [] }) {
   const calls = [];
@@ -89,4 +89,64 @@ test("a cancelled deploy is healed like a failed one; success and skipped are no
   assert.strictEqual(legacyDeployHealable("skipped"), false);
 });
 
-console.log(`\n${passed} passed, 0 failed`);
+// 26 Nov and 5 Dec 2026: the Pharmacy Screen deploy failed after a train merge
+// (a role its deploy account lacked). It was not in HEALABLE_DEPLOYS, so the
+// later successful deploy was never adopted and twelve cards read "Live ·
+// deploy failure" for up to ten days.
+test("every hosted deploy heals: a newer success of deploy-pharmacy-screen.yml turns its failed card green", () => {
+  for (const d of HOSTED_DEPLOYS) assert.ok(HEALABLE_DEPLOYS.has(d.workflow), `${d.workflow} deploys all of main, so it must heal`);
+  assert.ok(HEALABLE_DEPLOYS.has("deploy-pharmacy-screen.yml"));
+  const newer = { databaseId: 101, url: "u/101", createdAt: "2026-11-26T22:15:40Z", status: "completed", conclusion: "success" };
+  const gh = (args) => {
+    if (args[0] === "run" && args[1] === "view" && args.includes("status,conclusion,url")) return JSON.stringify({ status: "completed", conclusion: "failure", url: "https://github.com/o/r/actions/runs/100" });
+    if (args[0] === "run" && args[1] === "view") return JSON.stringify({ createdAt: "2026-11-26T07:50:32Z", attempt: 2 });
+    if (args[0] === "run" && args[1] === "list") { assert.ok(args.includes("deploy-pharmacy-screen.yml")); return JSON.stringify([newer]); }
+    throw new Error(`unexpected gh ${args.join(" ")}`);
+  };
+  const entry = { workflow: "deploy-pharmacy-screen.yml", dispatchedAt: "2026-11-26T07:50:30Z", runUrl: "https://github.com/o/r/actions/runs/100", conclusion: "failure" };
+  const out = resolveDeployRun(entry, { runs: new Map(), heal: new Map(), gh }, "abc");
+  assert.strictEqual(out.conclusion, "success");
+  assert.strictEqual(out.runUrl, "u/101");
+  assert.ok(DEPLOY_FAILURE_RECHECK_MS >= 30 * 24 * 60 * 60 * 1000, "a failure that waits on a person is still re-checked after a week");
+});
+
+// 25 Nov to 5 Dec 2026: six automation runs died on "TypeError: fetch failed"
+// in their first Firestore query.
+async function netTests() {
+  const realFetch = globalThis.fetch;
+  const noSleep = { delays: [1, 1, 1], sleep: async () => {} };
+  const quiet = console.log; console.log = () => {};
+  try {
+    let n = 0;
+    globalThis.fetch = async () => { n++; if (n < 3) throw new TypeError("fetch failed"); return { ok: true, status: 200 }; };
+    assert.strictEqual((await fetchWithRetry("https://firestore.googleapis.com/v1/x:runQuery", { method: "POST" }, noSleep)).status, 200);
+    assert.strictEqual(n, 3, "a query that got no answer is tried again");
+
+    n = 0;
+    globalThis.fetch = async () => { n++; return { ok: n > 1, status: n > 1 ? 200 : 503 }; };
+    assert.strictEqual((await fetchWithRetry("https://firestore.googleapis.com/v1/docs/a", undefined, noSleep)).status, 200);
+    assert.strictEqual(n, 2, "503 is tried again");
+
+    n = 0;
+    globalThis.fetch = async () => { n++; return { ok: false, status: 404 }; };
+    assert.strictEqual((await fetchWithRetry("https://firestore.googleapis.com/v1/docs/a", undefined, noSleep)).status, 404);
+    assert.strictEqual(n, 1, "an ordinary HTTP error goes straight back to the caller");
+
+    n = 0;
+    globalThis.fetch = async () => { n++; throw new TypeError("fetch failed"); };
+    await assert.rejects(() => fetchWithRetry("https://firestore.googleapis.com/v1/docs/backlogItems", { method: "POST" }, noSleep), /fetch failed/);
+    assert.strictEqual(n, 1, "a POST that creates a document is never repeated");
+    n = 0;
+    await assert.rejects(() => fetchWithRetry("https://firestore.googleapis.com/v1/docs/a", { method: "PATCH" }, noSleep), /fetch failed/);
+    assert.strictEqual(n, 4, "after the last try the error is the caller's");
+  } finally {
+    globalThis.fetch = realFetch; console.log = quiet;
+  }
+  assert.strictEqual(netRetryable("https://firestore.googleapis.com/v1/d:commit", { method: "POST" }), true);
+  assert.strictEqual(netRetryable("https://oauth2.googleapis.com/token", { method: "POST" }), true);
+  assert.strictEqual(netRetryable("https://firestore.googleapis.com/v1/d/docRevisions", { method: "POST" }), false);
+  assert.strictEqual(netRetryable("https://firestore.googleapis.com/v1/d/x?updateMask.fieldPaths=a", { method: "DELETE" }), true);
+  passed++; console.log("  ok  a dropped connection or a 503 is tried again; a create is never repeated");
+}
+
+netTests().then(() => console.log(`\n${passed} passed, 0 failed`), (err) => { console.error(err); process.exit(1); });

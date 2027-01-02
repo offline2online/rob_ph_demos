@@ -284,9 +284,12 @@ function loop(now) {
   if (playing && s.length) { elapsed += dt; if (elapsed >= s[scene].t) { elapsed = 0; scene = (scene + 1) % s.length; if (ownOpen()) lastKey = ''; } } // its one scene plays again, effects too
   $('screen').classList.toggle('leaving', playing && s.length > 0 && elapsed > ((s[scene] && s[scene].t) || 2) - 0.25);
   renderScreen();
-  const tot = s.reduce((a, b) => a + b.t, 0), pos = s.slice(0, scene).reduce((a, b) => a + b.t, 0) + Math.min(elapsed, (s[scene] && s[scene].t) || 0);
-  $('tl').querySelectorAll('.bar i').forEach((f, i) => { f.style.width = (i < scene ? 100 : i > scene ? 0 : Math.min(1, elapsed / ((s[scene] && s[scene].t) || 1)) * 100) + '%'; });
-  $('tlTime').innerHTML = `<b>${secs(pos)}</b> / ${secs(tot)} · ${s.length} scene${s.length === 1 ? '' : 's'}`;
+  // renderScreen() may have just rebuilt the preview (another tab, an edit): the total, the bars and the playback
+  // duration are of the scenes it drew, in this frame, not of the ones before it.
+  const q = seq();
+  const tot = q.reduce((a, b) => a + b.t, 0), pos = q.slice(0, scene).reduce((a, b) => a + b.t, 0) + Math.min(elapsed, (q[scene] && q[scene].t) || 0);
+  $('tl').querySelectorAll('.bar i').forEach((f, i) => { f.style.width = (i < scene ? 100 : i > scene ? 0 : Math.min(1, elapsed / ((q[scene] && q[scene].t) || 1)) * 100) + '%'; });
+  $('tlTime').innerHTML = `<b>${secs(pos)}</b> / ${secs(tot)} · ${q.length} scene${q.length === 1 ? '' : 's'}`;
   renderPlayback(tot);
   renderDl();
   requestAnimationFrame(loop);

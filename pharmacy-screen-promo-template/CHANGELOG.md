@@ -78,6 +78,13 @@ Add changes here; at release time this section becomes `## [x.y.z] — <date>`
   and in **Settings** on the store's page. Both edit the same record, the last save wins, and each field
   shows which side saved it last and when. New endpoint `PUT /api/admin/pharmacies/{id}/details`; a store user may now also
   change its own name, colours and logo. Two new optional fields on a pharmacy record, `details` and `saved`, never published.
+- **The Firebase deploy checks its own access before it changes anything.** Twice (26 Nov and 5 Dec 2026) a release
+  added a kind of function the CI account had no role for (a queue function, then a scheduled one), and the deploy
+  stopped with the functions updated and Hosting not published. The deploy's first step now checks the roles the
+  functions in the sources need and, when one is missing, stops before anything is deployed and prints the owner's
+  command (`npm run deploy -- --check-access` runs it alone). `npm run check` fails on a kind of function with no role
+  declared, and the train's test workflow now runs it, so that is caught in testing. The owner's setup grants the CI
+  account the roles ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) → "What the CI account may do").
 
 ### Changed
 
