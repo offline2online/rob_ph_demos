@@ -4645,23 +4645,6 @@ automation after each merge to main (`publishPage` in
 `scripts/ownership-automation.js`) and is read-only here. It may be moved to
 another section; the sync keeps it where it was put.
 
-**Architecture & Solution Design › PH Core specification (draft, unverified)**
-(`docArticles/ph-core-specification-draft`, 2 Jan 2027, ticket `QMNKJbakjII8CsOiLtPa`) is a
-first draft put together from the console's own sources for the engineering team to check
-against the PH Core code. Rules for anyone who updates it:
-
-- **One page, always this id.** An update rewrites that document and never adds a second. It
-  keeps every Owner and Verified on value a person filled in, and never cites itself.
-- **Its text stays on the board.** This repository is public and the page is internal, so none
-  of it is copied here, into the Help Centre or onto the website.
-- **It is a draft with Needs review set** until the section owners have checked it. Members read
-  it in the library; agents' searches leave it out unless they ask for `includeArchived`, so
-  unverified text is not taken as fact.
-- **Every statement links its source and gives the source's date.** Conflicts show both sides, a
-  silence is written as "Gap: not documented", and what a newer source removed sits only under
-  Removed. Display Types & DSP Integration and Retail Media Insights & Analytics hold a
-  placeholder until their release goes live.
-
 **Support › Documentation** (`#documentation`, `#doc/<id>`, `#doc/<id>/edit`) is the team's
 internal product and technical documentation. It replaced the Confluence space
 (`offline2online.atlassian.net/wiki`, spaces OPTUS/"Personalisation Hub", PH
