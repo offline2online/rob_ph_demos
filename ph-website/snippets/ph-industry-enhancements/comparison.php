@@ -48,6 +48,11 @@
  * FAQ entries, 16 Dec 2026 (ticket jBmGSHtgmj2i3j9IpTKR): a page whose Elementor FAQ is the FAQ loop (faq-entries.php) and that has published
  * ph_faq entries has "moved": its FAQPage comes from the entries and its twin's questions too (cmp_faq_moved(), cmp_faq_md()). The
  * /broadsign-alternative/ pilot moves first, with the same six questions as 'faq' below (bank ids broadsign-alternative-01..06).
+ * The category difference, 2 Jan 2027 (ticket 9z2TCoDkAvHJ7785fnRx): 'category' is the sentence after the opening on the Broadsign and onQ
+ * pages, and a row or line with 'read' was read on the vendor's own site on that day and shows its 'links' with the date. 'three_way' holds
+ * the vendor's cells that only /onq-vs-broadsign/ shows. The retailers named (Bunnings, David Jones, JB Hi-Fi) are the vendors' own published
+ * references, named on purpose: it concedes what each vendor has done. No other brand is named. Never write that onQ Digital has no software or
+ * no retail media customers, or that Broadsign does not do in-store.
  * Rules for every word (tests/comparison.test.php): never say or suggest Personalisation Hub works with, integrates with or runs
  * alongside Broadsign (it competes with it); no disparaging wording; no other competitor, client, prospect, DSP or brand named
  * (Broadsign's own product names are described, not named); never "the only platform"; "personalisation" with an S; no city or
@@ -66,6 +71,8 @@ const CMP_PATH    = '/broadsign-alternative/';
 const CMP_URL     = 'https://personalisationhub.com/broadsign-alternative/';
 const CMP_CHECKED = '14 December 2026';
 const CMP_BS      = 'https://broadsign.com';
+const CMP_READ    = '2 January 2027'; // the day the category facts of ticket 9z2TCoDkAvHJ7785fnRx were read, shown beside each
+const CMP_READ_NOTE = 'A date beside a source is the day we read it.';
 const CMP_TRIAL   = 'https://aws.amazon.com/marketplace/pp/prodview-3uiwcnbrpvj76?trk=59c672e4-15c4-4782-aee9-4352db108809&sc_channel=el&source=personalisationhub';
 
 /* The second comparison page (16 Dec 2026, ticket 0vOCmpLtu9QR53amxrhZ): Personalisation Hub vs onQ Digital. */
@@ -120,6 +127,13 @@ function cmp_content() {
 			'Broadsign is a digital signage and out-of-home advertising platform, hosted by Broadsign, that sells screens programmatically through its own SSP.',
 		),
 		'opening_bs_src' => array( '/security-statement/', '/global-programmatic-ssp/', '/' ),
+		'category'    => array(
+			'text'   => 'Broadsign describes itself as a platform for managing and monetising out-of-home media, and has an in-store platform for retailers; Personalisation Hub is built for the store, and can personalise to the individual shopper once they check in.',
+			'bs_src' => array( '/who-we-are/', '/in-store-retail-platform/' ),
+			'ph_src' => array( 'cmp_content() rows "Personalisation at the screen", "Built for"' ),
+			'links'  => array( CMP_BS . '/who-we-are/', CMP_BS . '/in-store-retail-platform/' ),
+			'read'   => CMP_READ,
+		),
 		'ph_suits_h2' => 'When Personalisation Hub suits better',
 		'ph_suits'    => array(
 			array( 'text' => sec_suits(), 'ph_src' => array_merge( sec_src(), array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "What happens to shoppers\' loyalty data?", "Can DSPs see our shopper or loyalty data?")', 'dsp-integration/docs/dsp-integration/api/API.md ("Never included: any visitor data ...; no user object")' ) ) ),
@@ -145,6 +159,15 @@ function cmp_content() {
 				'ph_src' => array( 'snippets/ph-industry-enhancements/industry-faq.php (retail-media, "Can a programmatic campaign be personalised to the shopper at the screen?")', 'ph-website/README.md (Release 5.0, "Real-time targeting for advertisers")' ),
 				'bs'     => 'Rule-based delivery on triggers such as weather and location, and loyalty and point-of-sale data can be connected for campaigns. Content personalised to an individual shopper: Not stated on Broadsign\'s site.',
 				'bs_src' => array( '/in-store-retail-platform/', '/retail-digital-signage/' ),
+			),
+			array(
+				'topic'  => 'Built for',
+				'ph'     => 'Retailers\' physical stores: one platform for the screens in the store, the mobile store site, queue management and appointment booking.',
+				'ph_src' => array( 'Help Centre: "Why create a mobile site for your stores?", "Enable virtual store queueing", "Enable appointment bookings", "Enable digital signage" (faq/data/articles)' ),
+				'bs'     => 'Out-of-home media owners and buyers, and retailers\' in-store screens. Broadsign describes itself as a "platform for managing and monetizing OOH media", and has an in-store platform for retailers.',
+				'bs_src' => array( '/who-we-are/', '/in-store-retail-platform/' ),
+				'links'  => array( CMP_BS . '/who-we-are/', CMP_BS . '/in-store-retail-platform/' ),
+				'read'   => CMP_READ,
 			),
 			array(
 				'topic'  => 'Sales attribution',
@@ -215,6 +238,19 @@ function cmp_content() {
 			array( 'text' => 'Your screen network already uses Broadsign\'s software, and you want to keep it.', 'bs_src' => array( '/plans/', '/global-programmatic-ssp/' ) ),
 			array( 'text' => sec_vendor_suits(), 'bs_src' => array( '/security-statement/', '/in-store-retail-platform/' ) ),
 			array( 'text' => 'You sell static and digital out-of-home across many venue types, not only your own stores.', 'bs_src' => array( '/ad-server/', '/retail-digital-signage/' ) ),
+			array(
+				'text'   => 'You want a platform that retailers use for in-store networks: JB Hi-Fi is deploying it to build and scale its network, which spans over 200 stores.',
+				'bs_src' => array( '/blog/broadsign-partners-with-jb-hi-fi-to-accelerate-retail-media-network/' ),
+				'links'  => array( CMP_BS . '/blog/broadsign-partners-with-jb-hi-fi-to-accelerate-retail-media-network/' ),
+				'read'   => CMP_READ,
+			),
+		),
+		'three_way'   => array(
+			'Published customer projects' => array(
+				'text'  => 'Its site names JB Hi-Fi as a retailer deploying its platform to build and scale its in-store retail media network, which spans over 200 stores, and publishes campaign results for programmatic out-of-home advertising.',
+				'links' => array( CMP_BS . '/blog/broadsign-partners-with-jb-hi-fi-to-accelerate-retail-media-network/', CMP_BS . '/case-studies/' ),
+				'read'  => CMP_READ,
+			),
 		),
 		'faq_h2'      => 'Questions',
 		'faq'         => array(
@@ -248,7 +284,7 @@ function cmp_content() {
 			'Can Personalisation Hub run on my existing screens?' => array( 'Help Centre: "How displays and devices work in Personalisation Hub" and "Enable digital signage" (faq/data/articles/faq-art-51000290789.json, faq-art-51000491524.json)' ),
 		),
 		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
-		'llms'        => 'how Personalisation Hub and Broadsign compare for in-store retail media: when Personalisation Hub suits better, side by side (security and hosting, personalisation at the screen, sales attribution, shopper data privacy, white label, advertiser self-service, approvals, ways to sell slots, how DSPs connect, free trial, pricing and billing), when Broadsign may suit better, and six questions.',
+		'llms'        => 'how Personalisation Hub and Broadsign compare for in-store retail media: when Personalisation Hub suits better, side by side (security and hosting, personalisation at the screen, what each is built for, sales attribution, shopper data privacy, white label, advertiser self-service, approvals, ways to sell slots, how DSPs connect, free trial, pricing and billing), when Broadsign may suit better, and six questions.',
 	);
 }
 
@@ -283,6 +319,13 @@ function cmp_onq_content() {
 			'onQ Digital is a supplier of screens and installation, with a cloud CMS and a programmatic SSP.',
 		),
 		'opening_vs_src' => array( '/', '/services/build', '/services/retail-media-cms', '/digital-signage-software' ),
+		'category'    => array(
+			'text'   => 'onQ Digital supplies, fabricates and installs digital signage hardware, with its own CMS, and describes itself as "a vertically integrated retail media infrastructure company"; Personalisation Hub is software that runs on the screens a retailer already has.',
+			'vs_src' => array( '/services/build', '/' ),
+			'ph_src' => $base['faq_src']['Can Personalisation Hub run on my existing screens?'],
+			'links'  => array( CMP_ONQ_WWW . '/services/build', CMP_ONQ_WWW . '/' ),
+			'read'   => CMP_READ,
+		),
 		'ph_suits_h2' => 'When Personalisation Hub suits better',
 		'ph_suits'    => array(
 			$base['ph_suits'][0],
@@ -352,6 +395,15 @@ function cmp_onq_content() {
 				'vs_src' => array( '/', '/services/build' ),
 			),
 			array(
+				'topic'  => 'Published customer projects',
+				'ph'     => 'None published on this site as of 2 January 2027. The software is listed on AWS Marketplace with a 30-day free trial, so you can run it in one store, in your own AWS account, first.',
+				'ph_src' => array_merge( $phRow( 'Free trial' )['ph_src'], array( 'cmp_content() faq "Can I try Personalisation Hub before I buy?"', 'personalisationhub.com, read ' . CMP_READ . ': no customer project or case study page' ) ),
+				'vs'     => 'onQ\'s case studies page listed 72 projects on 2 January 2027, described as "digital signage and LED display installations". Most are for one store, showroom or venue. The projects name two retail media networks: Hammer Media for Bunnings (300 screens across 150 warehouses) and Amplify for David Jones. Advertising revenue or campaign results from these projects: Not stated on onQ\'s site.',
+				'vs_src' => array( '/case-studies', '/project/bunnings-digital-signage', '/project/david-jones-qeii-elizabeth-street-sydney' ),
+				'links'  => array( CMP_ONQ_WWW . '/case-studies', CMP_ONQ_WWW . '/project/bunnings-digital-signage', CMP_ONQ_WWW . '/project/david-jones-qeii-elizabeth-street-sydney' ),
+				'read'   => CMP_READ,
+			),
+			array(
 				'topic'  => 'Pricing and billing',
 				'ph'     => $phRow( 'Pricing and billing' )['ph'],
 				'ph_src' => $phRow( 'Pricing and billing' )['ph_src'],
@@ -371,6 +423,19 @@ function cmp_onq_content() {
 			array( 'text' => 'You want one supplier for screens, fabrication, installation and field support.', 'vs_src' => array( '/', '/services/build' ) ),
 			array( 'text' => sec_vendor_suits(), 'vs_src' => array( '/services/retail-media-cms' ) ),
 			array( 'text' => 'You want managed in-store audio alongside your screens, or a supplier based in Australia with local field coverage: onQ describes itself as Australian-owned and Melbourne-based.', 'vs_src' => array( '/' ) ),
+			array(
+				'text'   => 'You want a supplier that has delivered a national screen rollout: onQ publishes its rollout for Bunnings, 300 screens across 150 warehouses, and its installation at one David Jones store.',
+				'vs_src' => array( '/project/bunnings-digital-signage', '/project/david-jones-qeii-elizabeth-street-sydney' ),
+				'links'  => array( CMP_ONQ_WWW . '/project/bunnings-digital-signage', CMP_ONQ_WWW . '/project/david-jones-qeii-elizabeth-street-sydney' ),
+				'read'   => CMP_READ,
+			),
+		),
+		'three_way'   => array(
+			'Built for' => array(
+				'text'  => 'Screen networks "across retail, automotive, corporate, and public sector environments", with screen hardware, content management, in-store audio and programmatic monetisation from one supplier.',
+				'links' => array( CMP_ONQ_WWW . '/' ),
+				'read'  => CMP_READ,
+			),
 		),
 		'faq_h2'      => 'Questions',
 		'faq'         => array(
@@ -404,7 +469,7 @@ function cmp_onq_content() {
 			'Which is better for a retailer launching its own retail media network?' => array( $faq_ld . ' (retail-media, "How do retailers sell in-store screen advertising to brands?", closed-loop measurement, "Is retail media only about selling ad space?")', 'ph-website/README.md ("The bigger joint opportunity on the three retail media pages")' ),
 		),
 		'cta'         => array( 'Try Free with AWS', CMP_TRIAL ),
-		'llms'        => 'how Personalisation Hub and onQ Digital compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, sales attribution, security and hosting, white label, advertiser self-service, how DSPs connect, audience analytics, hardware and installation, pricing and billing, free trial), when onQ Digital may suit better, and six questions.',
+		'llms'        => 'how Personalisation Hub and onQ Digital compare for in-store retail media: when Personalisation Hub suits better, side by side (personalisation at the screen, sales attribution, security and hosting, white label, advertiser self-service, how DSPs connect, audience analytics, hardware and installation, published customer projects, pricing and billing, free trial), when onQ Digital may suit better, and six questions.',
 	);
 }
 
@@ -956,7 +1021,7 @@ function cmp_pages() {
 			'vendor'  => 'Broadsign',
 			'site'    => CMP_BS,
 			'checked' => CMP_CHECKED,
-			'note'    => 'Broadsign details are from broadsign.com, checked ' . CMP_CHECKED . '.',
+			'note'    => 'Broadsign details are from broadsign.com, checked ' . CMP_CHECKED . '. ' . CMP_READ_NOTE,
 			'content' => __NAMESPACE__ . '\\cmp_content',
 			'also'    => array( CMP_ONQ_SLUG => 'onQ Digital', CMP_FUSION_SLUG => 'Fusion Signage', CMP_ENG_SLUG => 'Engagis' ),
 		),
@@ -966,7 +1031,7 @@ function cmp_pages() {
 			'vendor'  => 'onQ Digital',
 			'site'    => CMP_ONQ,
 			'checked' => CMP_ONQ_CHECKED,
-			'note'    => 'onQ facts checked ' . CMP_ONQ_CHECKED . ' on onqdigitalgroup.com.au. The ISO 27001 statement is from the page linked beside it.',
+			'note'    => 'onQ facts checked ' . CMP_ONQ_CHECKED . ' on onqdigitalgroup.com.au. The ISO 27001 statement is from the page linked beside it. ' . CMP_READ_NOTE,
 			'content' => __NAMESPACE__ . '\\cmp_onq_content',
 			'also'    => array( CMP_FUSION_SLUG => 'Fusion Signage', CMP_ENG_SLUG => 'Engagis' ),
 		),
@@ -1039,11 +1104,11 @@ function cmp_md_cell( $s ) {
 	return str_replace( array( '|', "\n" ), array( '/', ' ' ), (string) $s );
 }
 
-/** " Source: ..." after a competitor cell whose row shows its sources ('links': full URLs), as on the page; '' for any other row. */
+/** " Source: ..." after a competitor cell, line or sentence that shows its sources ('links': full URLs, then the day they were read), as on the page; '' for any other. */
 function cmp_md_links( $r ) {
 	return empty( $r['links'] ) ? '' : ' Source: ' . implode( ', ', array_map( function ( $u ) {
 		return '[' . rtrim( (string) preg_replace( '#^https://(www\.)?#', '', $u ), '/' ) . '](' . $u . ')';
-	}, $r['links'] ) ) . '.';
+	}, $r['links'] ) ) . ( empty( $r['read'] ) ? '' : ', ' . $r['read'] ) . '.';
 }
 
 /**
@@ -1059,7 +1124,7 @@ function cmp_twin( $updated = '', $slug = CMP_SLUG, $also = array(), $guide = fa
 	if ( '' !== trim( (string) $updated ) ) {
 		$md .= 'Last updated: ' . trim( (string) $updated ) . "\n\n";
 	}
-	$md .= implode( ' ', $c['opening'] ) . "\n\n## " . $c['ph_suits_h2'] . "\n\n";
+	$md .= implode( ' ', $c['opening'] ) . ( isset( $c['category'] ) ? ' ' . $c['category']['text'] . cmp_md_links( $c['category'] ) : '' ) . "\n\n## " . $c['ph_suits_h2'] . "\n\n";
 	foreach ( $c['ph_suits'] as $s ) {
 		$md .= '- ' . $s['text'] . "\n";
 	}
@@ -1069,7 +1134,7 @@ function cmp_twin( $updated = '', $slug = CMP_SLUG, $also = array(), $guide = fa
 	}
 	$md .= "\n" . $d['note'] . "\n\n[" . $c['cta'][0] . '](' . $c['cta'][1] . ")\n\n## " . $c['suits_h2'] . "\n\n";
 	foreach ( $c['suits'] as $s ) {
-		$md .= '- ' . $s['text'] . "\n";
+		$md .= '- ' . $s['text'] . cmp_md_links( $s ) . "\n";
 	}
 	$md .= "\n## " . $c['faq_h2'] . "\n\n";
 	foreach ( cmp_faq_md( $slug ) as $qa ) {

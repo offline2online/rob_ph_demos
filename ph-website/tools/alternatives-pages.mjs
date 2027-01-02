@@ -60,6 +60,9 @@ export function sourceHtml(src, checked) {
   return `<span class="ph-alt-src">Source: ${links}${checked ? ', ' + esc(checked) : ''}</span>`;
 }
 
+/** A page's opening answer; the sources of a sentence about another vendor follow it, with the day they were read. */
+export const answerHtml = (page) => `<p>${esc(page.answer)}</p>${sourceHtml(page.answer_src, page.answer_read)}`;
+
 const scroll = (label, table, note) =>
   `<div class="ph-cmp-scroll" role="region" aria-label="${esc(label)}" tabindex="0">${table}</div><p class="ph-cmp-note">${esc(note)}</p>`;
 
@@ -79,7 +82,7 @@ export function altTableHtml(page, labels) {
 /** The three-column head to head of /onq-vs-broadsign/. */
 export function headToHeadHtml(h) {
   const rows = h.rows
-    .map((r) => `<tr><th scope="row">${esc(r.topic)}</th>` + r.cells.map((c, i) => `<td data-label="${esc(h.cols[i])}">${esc(c.text)}${sourceHtml(c.src)}</td>`).join('') + '</tr>')
+    .map((r) => `<tr><th scope="row">${esc(r.topic)}</th>` + r.cells.map((c, i) => `<td data-label="${esc(h.cols[i])}">${esc(c.text)}${sourceHtml(c.src, c.checked)}</td>`).join('') + '</tr>')
     .join('');
   return scroll(h.h2, `<table class="ph-cmp-t"><thead><tr><td></td>${h.cols.map((c) => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`, h.note);
 }
@@ -134,11 +137,11 @@ export function buildNewPage(templateData, alt, slug, updated, faq = null) {
   const cta = () => widget(id(), 'button', { ...clone(t.button.settings), text: alt.labels.cta[0], link: { ...t.button.settings.link, url: alt.labels.cta[1] } });
   const baseCss = html(t.table).slice('<style>'.length, html(t.table).indexOf('</style>'));
   const css = `<style>${baseCss}.elementor-element-${root} .elementor-heading-title{text-transform:none!important}</style>`;
-  const els = [heading(id(), page.h1, 'h1'), widget(id(), 'text-editor', { editor: `<p>${esc(page.answer)}</p>` }), cta()];
+  const els = [heading(id(), page.h1, 'h1'), widget(id(), 'text-editor', { editor: answerHtml(page) }), cta()];
   if (page.head) els.push(heading(id(), page.head.h2), widget(id(), 'html', { html: css + headToHeadHtml(page.head) }));
   els.push(heading(id(), page.table_h2), widget(id(), 'html', { html: (page.head ? '' : css) + altTableHtml(page, alt.labels) }));
   for (const s of page.sections) {
-    els.push(heading(id(), s.h2), widget(id(), 'text-editor', { editor: '<ul>' + s.items.map((i) => `<li>${esc(i.text)}${sourceHtml(i.src)}</li>`).join('') + '</ul>' }));
+    els.push(heading(id(), s.h2), widget(id(), 'text-editor', { editor: '<ul>' + s.items.map((i) => `<li>${esc(i.text)}${sourceHtml(i.src, i.checked)}</li>`).join('') + '</ul>' }));
   }
   if (Array.isArray(faq)) els.push(heading(id(), 'Questions'), widget(id(), 'html', { html: faqPreviewHtml(faq) }));
   else if (faq === 'loop') els.push({ ...clone(t.faq), id: id(), settings: { ...clone(t.faq.settings), _element_cache: 'no' } });
@@ -172,7 +175,7 @@ export function editTop(alt, slug, data, updated) {
   const date = updated ? updatedHtml(updated) : (was || upd).settings.editor;
   box.elements = [
     h1[0],
-    widget(IDS.answer, 'text-editor', { editor: `<p>${esc(page.answer)}</p>` }),
+    widget(IDS.answer, 'text-editor', { editor: answerHtml(page) }),
     widget(IDS.cta, 'button', clone(button.settings)),
     heading(IDS.h2, page.table_h2),
     widget(IDS.table, 'html', { html: altTableHtml(page, alt.labels) }),

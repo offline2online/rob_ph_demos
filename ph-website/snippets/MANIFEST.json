@@ -160,8 +160,8 @@
       },
       {
         "name": "alternatives.php",
-        "bytes": 29645,
-        "sha256": "1e12e5f3331915ad050b6c09f556f671f0acd51a4025ec19e4bd26dd9436e65e"
+        "bytes": 31608,
+        "sha256": "37a07c33899645027d55cf42dcfd089d93e9d2ba79dd79ce687f686e5962fcb5"
       },
       {
         "name": "calc-webmcp.js",
@@ -180,8 +180,8 @@
       },
       {
         "name": "comparison.php",
-        "bytes": 95149,
-        "sha256": "6a235ee84fe1cb52f4283d8de521c8b7ce228abe8b6ee23b17e506d7b813f2ec"
+        "bytes": 101178,
+        "sha256": "41758189286e129a5c640327b8c35e7178460720591d03b0812789532cf98e9f"
       },
       {
         "name": "connected.php",
