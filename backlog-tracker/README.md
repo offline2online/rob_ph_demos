@@ -441,10 +441,11 @@ an admin adds the two keys in Settings → Integrations & MCP → API keys → S
 stored encrypted. The run's session calls the MCP tool `ask_visibility_engine`; the server decrypts the
 key, asks and records the rows (`functions/visibility-engines.js`), so no session ever holds a key.
 ChatGPT is asked at `https://api.openai.com/v1/responses` (model `gpt-6.2-sol`), Perplexity at
-`https://api.perplexity.ai/chat/completions` (model `sonar`, the Sonar API), not its Agent API, which sign-up
-credit does not open. Perplexity's documents say support for the Sonar API ended on 27 Sep 2026 and that it
-still answers by converting requests, so it may refuse: the run then says why in plain words, such as
-"out of API credits", and the other engines carry on.
+`https://api.perplexity.ai/v1/agent` (the Agent API, model `perplexity/sonar`, the question as `input`, the
+`web_search` tool required), which needs paid credit. Its Sonar API (`/chat/completions`) is retired and is not
+used. When Perplexity refuses, the run says why in plain words with the HTTP status and Perplexity's error type,
+such as "out of API credits (HTTP 402 from api.perplexity.ai, error type insufficient_quota)", and the other
+engines carry on.
 **Never put one in an environment variable**, code, a ticket or a comment: nothing reads it there. Without its key an engine stays "Not set up", and the run
 reads **Needs a look** in the Scheduled panel with the reason, the first time: that goes for any
 surface with no rows. Copilot has no official route, so it is not asked; Gemini is no longer checked. Its Routine also needs the PH Agent Console
@@ -4644,6 +4645,23 @@ Dashboard's company brief scenario in `test/ui/console-click.test.mjs`.
 automation after each merge to main (`publishPage` in
 `scripts/ownership-automation.js`) and is read-only here. It may be moved to
 another section; the sync keeps it where it was put.
+
+**Architecture & Solution Design › PH Core specification (draft, unverified)**
+(`docArticles/ph-core-specification-draft`, 2 Jan 2027, ticket `QMNKJbakjII8CsOiLtPa`) is a
+first draft put together from the console's own sources for the engineering team to check
+against the PH Core code. Rules for anyone who updates it:
+
+- **One page, always this id.** An update rewrites that document and never adds a second. It
+  keeps every Owner and Verified on value a person filled in, and never cites itself.
+- **Its text stays on the board.** This repository is public and the page is internal, so none
+  of it is copied here, into the Help Centre or onto the website.
+- **It is a draft with Needs review set** until the section owners have checked it. Members read
+  it in the library; agents' searches leave it out unless they ask for `includeArchived`, so
+  unverified text is not taken as fact.
+- **Every statement links its source and gives the source's date.** Conflicts show both sides, a
+  silence is written as "Gap: not documented", and what a newer source removed sits only under
+  Removed. Display Types & DSP Integration and Retail Media Insights & Analytics hold a
+  placeholder until their release goes live.
 
 **Support › Documentation** (`#documentation`, `#doc/<id>`, `#doc/<id>/edit`) is the team's
 internal product and technical documentation. It replaced the Confluence space

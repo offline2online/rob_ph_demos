@@ -96,6 +96,11 @@ async function unfold(c, ...keys) {
     await c.page.waitForSelector(`#fold-${k}:not([hidden])`, { state: "attached" });
   }
 }
+// Search & AI visibility's questions and detail, hidden until opened (b82oBDKmpcgcpWNkLw1w).
+async function showQuestions(c) {
+  await c.click('#funnel-vis-toggle[aria-expanded="false"]', "Show search questions");
+  await c.visible("#funnel-vis-questions", "the search questions");
+}
 // The rows of the search question grid, top to bottom.
 const visRows = (c) => c.page.$$eval("#funnel-vis-grid .ag-pinned-left-cols-container [row-index]", (els) => els.sort((a, b) => a.getAttribute("row-index") - b.getAttribute("row-index")).map((e) => e.getAttribute("row-id")).join());
 const visCell = (id, col) => `#funnel-vis-grid [row-id="${id}"] [col-id="${col}"]`;
@@ -5752,6 +5757,7 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       await c.page.click("#funnel-custom");
       await c.page.fill("#funnel-from", "2026-11-01"); await c.page.fill("#funnel-to", "2026-11-30");
       await c.page.dispatchEvent("#funnel-to", "change"); await c.page.dispatchEvent("#funnel-from", "change");
@@ -6109,6 +6115,7 @@ const scenarios = [
       const V = "virtual-queue-appointments", tab = `#funnel-vis [data-vis-tab="${V}"]`, shot = async (n) => { if (process.env.SHOTS) await c.page.screenshot({ path: `${process.env.SHOTS}/queue-${n}-${c.width}.png`, fullPage: true }); };
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       await c.click(tab, "the Virtual queue & appointments card");
       await until(async () => (await visRows(c)).startsWith(V), "its questions", 8000);
       assert.match(await c.text(tab), /Virtual queue & appointments\s*5 questions/, "the waiting ones are not counted");
@@ -6201,6 +6208,7 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
       assert.ok(await c.page.evaluate(() => document.getElementById("funnel-stages").compareDocumentPosition(document.getElementById("funnel-vis")) & Node.DOCUMENT_POSITION_FOLLOWING), "the section sits under the funnel");
       const tabs = () => c.page.$$eval("#funnel-vis [role=tablist] [role=tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector(".vis-card-title").textContent.trim()}=${e.getAttribute("aria-selected")}`));
@@ -6298,6 +6306,72 @@ const scenarios = [
     },
   },
   {
+    // b82oBDKmpcgcpWNkLw1w: only the summary shows at first; one button shows and hides the questions and the detail together.
+    name: "Conversion Funnel: Search & AI visibility - Show and Hide search questions, hidden by default",
+    seed: () => seed({
+      funnelDaily: { t1: { date: "2026-11-02", source: "ga4-total", users: 200 } },
+      visibilityQuestions: Object.fromEntries([["retail-media", 1], ["retail-media", 2], ["retail-digital-signage", 1], ["retail-digital-signage", 2]].map(([slug, i]) => [`${slug}-${i}`, { industry: slug, text: `${slug} question ${i}`, active: true, order: i }])),
+      visibilityChecks: Object.fromEntries(["retail-media", "retail-digital-signage"].map((slug) => [`2026-12-15_google-ai-overview_${slug}-1`, { runDate: "2026-12-15", surface: "google-ai-overview", questionId: `${slug}-1`, industry: slug, siteRank: null, named: false, cited: false, otherVendors: ["Broadsign"], citedSources: [] }])),
+    }),
+    async run(c) {
+      const btn = "#funnel-vis-toggle", fixes = "#funnel-vis [data-vis-fixes]";
+      const state = () => c.page.evaluate(() => { const b = document.getElementById("funnel-vis-toggle"); return [b.lastElementChild.textContent, b.getAttribute("aria-expanded"), ...["funnel-vis-questions", "funnel-vis-more"].map((id) => document.getElementById(id).offsetHeight > 0)].join("|"); });
+      const HIDDEN = "Show search questions|false|false|false", SHOWN = "Hide search questions|true|true|true";
+      const gap = () => c.page.evaluate(() => Math.round(document.getElementById("funnel-paid").getBoundingClientRect().top - document.getElementById("funnel-vis-toggle").getBoundingClientRect().bottom));
+      const shot = async (n) => { if (process.env.SHOTS) await c.page.locator("#funnel-vis").screenshot({ path: `${process.env.SHOTS}/toggle-${n}-${c.width}.png` }); };
+      await c.boardReady();
+      await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await c.visible(btn, "the button");
+      assert.strictEqual(await state(), HIDDEN, "hidden by default");
+      assert.ok(await c.page.locator('#funnel-vis [data-vis-tab="retail-media"]').isVisible(), "the summary stays");
+      assert.ok(await gap() < 120, `the next section is right below: ${await gap()}px`);
+      await shot("hidden");
+      // Fix next still opens its question; a category changes the summary, and neither shows the questions.
+      await c.click("#funnel-vis [data-vis-fix]", "a question to fix");
+      await c.visible("#vis-drawer", "its side panel");
+      await c.click("#vis-drawer-close", "close it");
+      await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "another category");
+      await c.visible('#funnel-vis [data-vis-ind="retail-digital-signage"]', "its summary");
+      assert.strictEqual(await state(), HIDDEN, "still hidden");
+      // Shown: the category's questions and its detail; the button keeps its place and the focus.
+      const top = () => c.page.$eval(btn, (el) => Math.round(el.getBoundingClientRect().top));
+      await c.page.locator(btn).scrollIntoViewIfNeeded();
+      const before = await top();
+      await c.click(btn, "Show search questions");
+      assert.strictEqual(await state(), SHOWN);
+      assert.ok(Math.abs(await top() - before) <= 2, "the page did not move");
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.id), "funnel-vis-toggle", "focus stays on the button");
+      await until(async () => (await visRows(c)) === "retail-digital-signage-1,retail-digital-signage-2", "the category's questions", 8000);
+      assert.ok(await c.page.locator(fixes).isVisible(), "Did last week's fixes work shows too");
+      await shot("shown");
+      assert.ok(await c.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "no sideways page scroll");
+      // New data while shown leaves it shown; while hidden leaves it hidden, and showing it again has caught up.
+      const add = (id, slug) => c.page.evaluate(([i, s]) => { const b = window.__fbStub; b.col("visibilityQuestions").set(i, { industry: s, text: `${s} ${i}`, active: true, order: 9 }); b.notify(); }, [id, slug]);
+      await add("added-1", "retail-digital-signage");
+      await until(async () => (await visRows(c)).includes("added-1"), "the new question", 5000);
+      assert.strictEqual(await state(), SHOWN);
+      await c.click(btn, "Hide search questions");
+      assert.strictEqual(await state(), HIDDEN);
+      await add("added-2", "retail-media");
+      await c.click('#funnel-vis [data-vis-tab="retail-media"]', "Retail media");
+      await until(async () => /3 questions/.test(await c.text('#funnel-vis [data-vis-tab="retail-media"]')), "the new question counted", 5000);
+      assert.strictEqual(await state(), HIDDEN, "an update does not show them");
+      await c.click(btn, "Show again");
+      await until(async () => (await visRows(c)).split(",").sort().join() === "added-2,retail-media-1,retail-media-2", "Retail media's questions, the new one included", 5000);
+      // The choice is remembered; "never checked" opens them, on every category, even before the grid was ever loaded.
+      await c.page.reload({ waitUntil: "domcontentloaded" });
+      await c.visible("#funnel-vis-questions", "still shown after a reload");
+      await c.click(btn, "Hide");
+      await c.page.reload({ waitUntil: "domcontentloaded" });
+      await c.visible(btn, "the button after a reload");
+      assert.strictEqual(await state(), HIDDEN, "hidden after a reload");
+      await c.click("#funnel-vis [data-vis-unchecked]", "the never checked questions");
+      assert.strictEqual(await state(), SHOWN);
+      await until(async () => { const r = await visRows(c); return r.includes("retail-media-2") && r.includes("retail-digital-signage-2") && !/-1(,|$)/.test(r.replace("added-1", "")); }, "the unchecked questions of every category", 8000);
+      assert.strictEqual(await c.page.evaluate(() => document.activeElement.id), "funnel-vis-questions", "the questions take focus");
+    },
+  },
+  {
     // iPMrZNcvSd43glBLa1e1: a viewer sees the visibility section but neither Add question nor the questions' "⋯" menus.
     name: "Conversion Funnel: Search & AI visibility - a viewer reads it but cannot edit questions",
     seed: () => ({ ...seed({
@@ -6307,6 +6381,7 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       await c.visible('#funnel-vis [data-vis-question="retail-media-01"]', "the question row");
       assert.strictEqual(await c.page.locator("#funnel-vis-add").isVisible(), false, "no Add question for a viewer");
       assert.strictEqual(await c.page.locator('#funnel-vis [data-vis-menu="retail-media-01"]').isVisible(), false, "no three-dots menu for a viewer");
@@ -6591,6 +6666,7 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       // The last check is ten days old.
       await c.visible("#funnel-vis [data-vis-stale]", "the warning");
       assert.match(await c.text("#funnel-vis [data-vis-stale]"), /Last check .*, 10 days ago/);
@@ -6653,6 +6729,7 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       await c.visible("#funnel-vis [data-vis-tab]", "the tabs");
       assert.deepStrictEqual(await c.page.$$eval("#funnel-vis [data-vis-tab]", (els) => els.map((e) => `${e.dataset.visTab}=${e.querySelector("[data-vis-card-count]").textContent}`)), ["retail-media=33 questions", "omnichannel-personalisation=19 questions", "retail-digital-signage=14 questions", "virtual-queue-appointments=0 questions"]);
       // "Not checked" is Google's too: retail-media-02 has only ChatGPT's answer, so it still counts, in the status line, the chip and the grid.
@@ -6730,6 +6807,7 @@ const scenarios = [
       await c.click("#sched-close", "close the panel");
       c.at("a trend per engine");
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       const trends = '#funnel-vis [data-vis-engine-trends="retail-media"]';
       await c.visible(trends, "the engines' trends");
       const card = (k) => `${trends} [data-vis-engine-card="${k}"]`;
@@ -6787,6 +6865,7 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       const h2h = '#funnel-vis [data-vis-h2h="retail-media"]', detail = '#funnel-vis [data-vis-detail="retail-media"]';
       await c.visible(h2h, "the PH vs competitors block");
       assert.strictEqual((await c.text(`${h2h} [data-vis-h2h-title]`)).trim(), "PH vs competitors", "four competitors' names wrap at phone width, so the heading names none and the legend names them");
@@ -6882,6 +6961,7 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       await c.click('#funnel-vis [data-vis-tab="retail-digital-signage"]', "the Digital signage for retail tab");
       const h = '#funnel-vis [data-vis-h2h="retail-digital-signage"]';
       await c.visible(h, "the head-to-head");
@@ -6935,6 +7015,7 @@ const scenarios = [
     async run(c) {
       await c.boardReady();
       await openFromNav(c, "promote", "promote-funnel-btn", "funnel-page");
+      await showQuestions(c);
       await unfold(c, "vis-scorecard", "vis-surfaces", "vis-work");
       await c.visible('#funnel-vis [data-vis-tile="retail-media"]', "the Retail media scorecard");
       const tile = (slug, m, col) => c.text(`#funnel-vis [data-vis-tile="${slug}"] [data-vis-tile-metric="${m}"] ${col}`).then((t) => t.trim());
@@ -7071,6 +7152,7 @@ const scenarios = [
       await c.click(`${na} .needs-attention-action`, "Open");
       await c.visible("#funnel-page", "the Conversion Funnel page");
       await until(async () => (await c.page.getAttribute('#funnel-vis [data-vis-tab="retail-digital-signage"]', "aria-selected")) === "true", "that group's tab", 8000);
+      await showQuestions(c);
       assert.strictEqual(await squash('#funnel-vis [data-vis-fixes="retail-digital-signage"] [data-vis-fixes-state]'), "No fix has gone live yet");
 
       c.at("did last week's fixes work");

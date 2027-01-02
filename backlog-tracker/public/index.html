@@ -1537,6 +1537,8 @@
            the summary, the grid of tracked questions, then the supporting detail (ticket fNGyjYNDMveisTEYYA2Z). -->
       <section class="funnel-ai funnel-vis" id="funnel-vis" aria-labelledby="funnel-vis-title">
         <div id="funnel-vis-body"></div>
+        <!-- Shows and hides the questions and the detail below the summary (ticket b82oBDKmpcgcpWNkLw1w); closed until opened. -->
+        <button type="button" class="btn-ghost vis-toggle" id="funnel-vis-toggle" data-fold="vis-questions" aria-expanded="false" aria-controls="funnel-vis-questions funnel-vis-more" hidden><span class="material-symbols-outlined" aria-hidden="true">expand_more</span><span>Show search questions</span></button>
         <div class="vis-part" id="funnel-vis-questions" role="group" aria-labelledby="funnel-vis-questions-title" hidden>
           <div class="vis-part-head"><h4 id="funnel-vis-questions-title">Search questions</h4><span id="funnel-vis-questions-help"></span><span class="vis-of" id="funnel-vis-count" role="status" aria-live="polite"></span></div>
           <div class="qb-tools" role="group" aria-label="Filters">
@@ -1549,7 +1551,7 @@
           </div>
           <div id="funnel-vis-grid" class="ag-theme-alpine um-grid prospects-grid qb-grid vis-qgrid" aria-label="Search questions"></div>
         </div>
-        <div id="funnel-vis-more"></div>
+        <div id="funnel-vis-more" hidden></div>
         <div class="funnel-pop funnel-ind-pop" id="funnel-vis-pop" role="menu" hidden></div>
         <form class="funnel-pop vis-form" id="funnel-vis-form" role="dialog" aria-labelledby="funnel-vis-form-title" data-editor-only hidden>
           <h4 id="funnel-vis-form-title">Add question</h4>
