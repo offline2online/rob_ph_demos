@@ -21,4 +21,4 @@ One owner page per question (`virtual-queue-appointments-NN`):
 
 Two more questions, with no visibility question behind them, were proposed on 2 Jan 2027 (ticket PU20zOoT0kyosKZK2HV4): `q-mydlvkxr2d5f21`, where the data is stored (/retail-queue-management/), and `q-mydlvn1264de52`, who can see booking details (/retail-appointment-bookings/). Both wait for their fact check.
 
-Questions 11 to 15 wait for Rob: 11 to 13 name a competitor, 14 and 15 have no source. The Answer Engine does not hold 11 to 13 by itself, because its competitor list does not have those names yet, so do not approve them before he confirms.
+Questions 11 to 15 wait for Rob: 11 to 13 name a competitor, 14 and 15 have no source. The Answer Engine holds 11 to 13 for Rob's approval after the fact check, because its competitor list has those names (`RIVAL_PAGES`); Rob confirmed the pages on 2 Jan 2027.
