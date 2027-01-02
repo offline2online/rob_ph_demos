@@ -9792,7 +9792,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
 - **Page order (22 Dec 2026, ticket fNGyjYNDMveisTEYYA2Z; Rob: "a bit messy", "just
   scroll, scroll, scroll").** Headline cards, the funnel, Search & AI
   visibility, then the supporting detail: Paid, By industry, Human vs AI. In
-  the supporting detail the numbers and charts are always open and the tables
+  the supporting detail (not Search & AI visibility, which has its own button, below) the numbers and charts are always open and the tables
   are folded away under their own heading (`public/js/folds.js`): Visitors by
   channel, Industry table, AI requests by purpose and operator. Which parts are
   open is remembered in the browser. Nothing was removed.
@@ -10294,13 +10294,19 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
   - **Section layout (22 Dec 2026, ticket fNGyjYNDMveisTEYYA2Z; `visibility-section.js`,
     its own rules in `visibility-view-core.js`, tests
     `test/visibility-view-core.test.mjs` and the "summary first" click-through
-    scenario).** Every figure still comes from `visibility-core.js`, which the MCP
+    scenario).** Only the summary shows at first. **Show search questions**, a button
+    under it, opens parts 2 and 3 together (the questions, "Did last week's fixes
+    work" and the rest of the detail) and then reads **Hide search questions**, so the
+    next section is one short scroll away (2 Jan 2027, ticket b82oBDKmpcgcpWNkLw1w).
+    They are hidden by default; the choice is remembered in the browser
+    (`vis-questions` in `folds.js`). "n questions never checked" opens them too. A
+    category card, a category link and Add question do not. Every figure still comes from `visibility-core.js`, which the MCP
     tools share. Top to bottom:
     1. **Summary.** The date of the last check, with an amber warning when it is
        more than 7 days old (`STALE_DAYS`, Sydney calendar days; a category whose own
        last check is older than that is named even when another's is fresh; a run that
        reached only other AI engines does not count as a check), and
-       "n questions never checked" (on Google), a button that filters the grid to them. One
+       "n questions never checked" (on Google), a button that opens the questions and filters the grid to them. One
        card per category: PH's and the leader's share of AI answers, each with
        its "n of m", the gap, and its change against the gap a week earlier:
        "Closing", "Widening", "Now level", "Now ahead", "Lead growing", "Lead
@@ -10339,7 +10345,7 @@ The TAM is uploaded to AWS Partner Central's **Partner Account Mapping**, which 
        - This is the tracked search questions only (`list_visibility_questions`).
          The website's own questions and answers are in Support › Answer Engine,
          which the section's heading links to once.
-    3. **Detail** of the selected category: PH vs competitors by run, always open,
+    3. **Detail** of the selected category: PH vs competitors by run, open whenever the detail is,
        then folded away Latest run by surface, Scorecard and daily trend, Named
        instead, and Search & AI work. Above them, whether the fixes worked, then Trend by AI
        engine.

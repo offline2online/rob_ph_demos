@@ -583,6 +583,10 @@ input[type="checkbox"]:not(.no-switch):checked::after { transform: translateX(20
 .vis-head-end { display: inline-flex; align-items: center; gap: var(--ap-s2); margin-left: auto; }
 .vis-bank { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 500; color: var(--primary-text); text-decoration: none; }
 .vis-bank:hover { text-decoration: underline; }
+.vis-toggle { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; font-weight: 500; cursor: pointer; }
+.vis-toggle[hidden] { display: none; }
+.vis-toggle .material-symbols-outlined { font-size: 20px; }
+.vis-toggle[aria-expanded="true"] { margin-bottom: var(--ap-s3); }
 .vis-status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ap-s2); min-height: 44px; font-size: 13px; color: var(--text-muted); }
 .vis-warn { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0; padding: 6px 12px 6px 8px; border-radius: 999px; background: rgba(255, 149, 0, .16); color: #8a4b00; font-weight: 600; }
 :root[data-theme="dark"] .vis-warn { color: #ffb340; }

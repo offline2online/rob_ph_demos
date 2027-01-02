@@ -14,6 +14,8 @@
 //      away the latest run by surface, the scorecard and daily trend, the vendors named instead and
 //      the search and AI work. Before that choice, every engine's own trend side by side, each with how its answers
 //      were read (its API, or its website signed out or in): two ways of reading one engine are two trends.
+// 2 and 3 are hidden until "Show search questions" opens them (ticket b82oBDKmpcgcpWNkLw1w), so the next
+// section is close by; the choice is remembered in this browser like the page's other folds.
 // Figures come from visibility-core.js, which the MCP tools share; colours, scores and rows from
 // visibility-view-core.js. A vendor's colour and marker are the same everywhere, and a line is told
 // apart by its marker and the label at its end too, never by colour alone. Criteo is tracked as
@@ -88,6 +90,8 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
   let view = null;
   const pinned = {}; // chart -> the line a tapped legend item keeps highlighted
   let grid = null, gridLoading = null, show = "", filterBtns = [], syncing = false;
+  const QUESTIONS = "vis-questions"; // the fold holding the grid and the detail
+  let allSectors = false; // the grid, once loaded, starts on every category
   let panelId = "", panelHtml = "", opener = null;
   const me = () => { try { const u = getAuth().currentUser; return String((u && u.email) || "").toLowerCase(); } catch { return ""; } };
 
@@ -221,7 +225,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
     if (bound) return;
     bound = true;
     const root = $("funnel-vis");
-    folds.onClick(root, draw);
+    folds.onClick(root, () => { closeMenu(); draw(); });
     root.addEventListener("click", (ev) => {
       const t = ev.target;
       if (t.closest("#funnel-vis-add")) { openForm(null); return; }
@@ -245,7 +249,8 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
       if (t.closest("#funnel-vis-clear")) { clearFilters(); return; }
       // The number of questions never checked: the grid, of every category, showing just those.
       if (t.closest("[data-vis-unchecked]")) {
-        if (grid) grid.setFilterModel(null);
+        if (!folds.isOpen(QUESTIONS)) { folds.toggle(QUESTIONS); draw(); }
+        if (grid) grid.setFilterModel(null); else allSectors = true;
         setShow("unchecked");
         const target = $("funnel-vis-questions");
         target.setAttribute("tabindex", "-1");
@@ -513,7 +518,8 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
         box.append(f.getGui());
         return [id, f];
       });
-      setSector(tab);
+      setSector(allSectors ? "" : tab);
+      allSectors = false;
       drawTools();
     });
   }
@@ -521,7 +527,6 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
   const vendorKeys = () => model().vendors.map((k) => k.key).join();
   let gridView = null, gridVendorKeys = "";
   function drawGrid() {
-    $("funnel-vis-questions").hidden = false;
     if (!grid) { ensureGrid(); return; }
     model();
     if (gridView === view) return;
@@ -806,6 +811,7 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
   function selectTab(slug, fromUser) {
     if (!isFocusGroup(slug)) return;
     tab = slug;
+    allSectors = false;
     closeMenu();
     if (fromUser && !$("funnel-page").hidden && window.location.hash !== visTabHash(slug)) history.replaceState(null, "", visTabHash(slug));
     draw();
@@ -815,6 +821,15 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
   // redraws at once.
   function liveDraw() { steady.whenStill("visibility", drawNow); }
   function draw() { steady.keepPlace(drawNow); }
+  function drawToggle(open) {
+    const b = $("funnel-vis-toggle");
+    b.hidden = false;
+    b.setAttribute("aria-expanded", String(open));
+    b.firstElementChild.textContent = open ? "expand_less" : "expand_more";
+    b.lastElementChild.textContent = `${open ? "Hide" : "Show"} search questions`;
+    $("funnel-vis-questions").hidden = !open;
+    $("funnel-vis-more").hidden = !open;
+  }
   let shownTab = ""; // the category the grid last followed
   function drawNow() {
     if (!bound) return;
@@ -827,8 +842,13 @@ export function mountVisibilitySection({ db, $, steady, folds, canEdit, isOwner 
     steady.setHtml($("funnel-vis-more"), v ? detailHtml(cur) : "");
     if (v) {
       steady.setHtml($("funnel-vis-questions-help"), tip(GRID_HELP));
-      drawGrid();
-      if (shownTab !== tab) { shownTab = tab; setSector(tab); }
+      // While hidden the grid is neither loaded nor redrawn; opening it catches up.
+      const open = folds.isOpen(QUESTIONS);
+      drawToggle(open);
+      if (open) {
+        drawGrid();
+        if (shownTab !== tab) { shownTab = tab; setSector(tab); }
+      }
       drawPanel();
       $("funnel-vis").querySelectorAll("[data-vis-chart]").forEach((c) => highlight(c));
     }
