@@ -397,6 +397,9 @@ export const QUEUE_QUESTIONS = [
   { text: "QR code virtual queue for stores", confirm: "no-source" },
   { text: "Software to manage walk-ins and appointments in one place", confirm: "no-source" },
 ].map((q, i) => ({ id: `virtual-queue-appointments-${String(i + 1).padStart(2, "0")}`, industry: "virtual-queue-appointments", ...q, active: !q.confirm, order: i + 1 }));
+// Two more, active at once: the owner said yes to them on 2 Jan 2027 (ticket mfWF1BtBg0yDwjS62WTn). No rows.
+export const QUEUE_RIVAL_QUESTIONS = ["Booxi alternatives for retail", "Qudini alternatives for retail"]
+  .map((text, i) => ({ id: `virtual-queue-appointments-${i + 16}`, industry: "virtual-queue-appointments", text, active: true, order: i + 16 }));
 // One google-ai-overview row (not named, not cited, the vendors named) and one
 // web-search row (not in the top 10) per checked question.
 export function dec15SeedChecks() {
@@ -468,6 +471,12 @@ export function questionFromInput(input) {
   const loc = String(x.location == null ? "" : x.location).replace(/\s+/g, " ").trim();
   if (loc.length > VIS_LIMITS.location) errors.push(`location is at most ${VIS_LIMITS.location} characters.`);
   return { errors, fields: { industry, text, active: x.active !== false, location: loc || null } };
+}
+// The question that already asks the same: same category, words (case and punctuation aside) and location. exceptId: the one being edited.
+export function sameQuestion(questions, { industry, text, location }, exceptId = "") {
+  const key = (q) => JSON.stringify([q.industry, spaced(q.text), spaced(q.location)]);
+  const mine = key({ industry, text, location });
+  return questions.find((q) => q.id !== exceptId && key(q) === mine) || null;
 }
 // "https://www.Example.com/a?b" -> "example.com"; "" when it is not a domain.
 export function domainOf(v) {
@@ -631,6 +640,11 @@ export const VENDORS = {
   qminder: { key: "qminder", name: "Qminder", aliases: ["Qminder"] },
   qmatic: { key: "qmatic", name: "Qmatic", aliases: ["Qmatic", "Qmatic Orchestra"] },
   waitwhile: { key: "waitwhile", name: "Waitwhile", aliases: ["Waitwhile"] },
+  // Tracked since 2 Jan 2027 (ticket mfWF1BtBg0yDwjS62WTn). late: answers recorded before that may not have been
+  // searched for the name (vendorChecked). Qudini is Verint's; a bare "Verint" is also its contact-centre
+  // software, so it never counts.
+  booxi: { key: "booxi", name: "Booxi", aliases: ["Booxi"], late: true },
+  qudini: { key: "qudini", name: "Verint (Qudini)", aliases: ["Qudini", "Verint Qudini", "Qudini by Verint", "Verint Appointment and Queuing", "Verint Appointment Booking", "Verint Queue Management", "Verint Retail Choreography"], late: true },
   criteo: { key: "criteo", name: "Criteo", aliases: ["Criteo", "CitrusAd", "PromoteIQ"] },
 };
 // Fixed competitors per group (ticket CmyZ9LwO1iig8O16FmhS): the one place to edit who each focus
@@ -647,8 +661,8 @@ export const GROUP_VENDORS = {
   "retail-media": { competitors: ["broadsign", "onq", "fusion", "engagis"], alsoNamed: ["criteo"] },
   "omnichannel-personalisation": { competitors: ["dynamicyield", "emarsys", "moengage", "salesforce"], alsoNamed: [] },
   "retail-digital-signage": { competitors: ["broadsign", "onq", "fusion", "engagis"], alsoNamed: [] },
-  "virtual-queue-appointments": { competitors: ["qminder", "qmatic", "waitwhile"], alsoNamed: [], holdNamed: true, eligible: [
-    "Acuity Scheduling", "Booxi", "Cal.com", "Calendly", "Engageware", "JRNI", "Koalendar", "NextMe", "QLess", "Qtrac", "Qudini", "QueueAway", "Queueme", "Qwaiting",
+  "virtual-queue-appointments": { competitors: ["qminder", "qmatic", "waitwhile", "booxi", "qudini"], alsoNamed: [], holdNamed: true, eligible: [
+    "Acuity Scheduling", "Cal.com", "Calendly", "Engageware", "JRNI", "Koalendar", "NextMe", "QLess", "Qtrac", "QueueAway", "Queueme", "Qwaiting",
     "ScanQueue", "Setmore", "SimplyBook.me", "Skiplino", "SocialQ", "Storeplay IQ", "WaitWell", "Wavetec", "YouCanBookMe",
   ] },
 };
@@ -681,7 +695,6 @@ export const VENDOR_SPELLINGS = {
   "Koddi": ["Koddi Ads"],
   "Mirakl Ads": ["Mirakl", "Mirakl Retail Media"],
   "OptiSigns": ["OptiSigns Digital Signage"],
-  "Qudini": ["Verint Qudini"],
   "ScreenCloud": ["ScreenCloud Digital Signage"],
   "SimplyBook.me": ["SimplyBook"],
   "Vusion": ["VusionGroup", "SES-imagotag"],
@@ -754,6 +767,11 @@ export function confirmReasonFor(slug, text) {
   return names.some((n) => spaced(text).includes(spaced(n))) ? "competitor" : "";
 }
 export const namesCompetitor = (r, comp) => (r.otherVendors || []).some((v) => { const x = vendorOf(v); return Boolean(x) && x.key === comp.key; });
+// Was this answer searched for the vendor? The server used to look only for the vendors then on record, and its
+// rows say so. For a vendor tracked later (late) such a row, when it does not name it, says nothing: not checked,
+// never zero. A row sent again after the whole answer was read no longer says it, so its list is complete.
+export const OLD_VENDOR_NOTE = "Vendors: names already on record.";
+export const vendorChecked = (r, comp) => !(VENDORS[comp.key] || {}).late || namesCompetitor(r, comp) || !String(r.notes || "").includes(OLD_VENDOR_NOTE);
 export const namesRival = (r) => namesCompetitor(r, COMPETITORS[0]);
 // Per surface of one run: answers (the rows), brandNamed (answers naming Personalisation
 // Hub, of brandChecked, the answers where that was checked; null when none was, as on
@@ -771,19 +789,22 @@ export function headToHeadCounts(rows, comps = COMPETITORS, also = ALSO_NAMED) {
     if (isNotShown(r)) continue;
     const route = isGoogleRow(r) ? "" : routeOf(r), key = `${r.surface}|${route}`;
     const c = by.get(key) || { surface: r.surface, ...(route ? { route } : {}), answers: 0, brandNamed: 0, brandChecked: 0, brandCited: 0, brandCitedChecked: 0,
-      competitors: Object.fromEntries(comps.map((k) => [k.key, 0])), alsoNamed: Object.fromEntries(also.map((k) => [k.key, 0])), old: Object.fromEntries(old.map((k) => [k.key, 0])) };
+      competitors: Object.fromEntries(comps.map((k) => [k.key, 0])), unsearched: {}, alsoNamed: Object.fromEntries(also.map((k) => [k.key, 0])), old: Object.fromEntries(old.map((k) => [k.key, 0])) };
     c.answers++;
     if (r.named != null) { c.brandChecked++; if (r.named) c.brandNamed++; }
     if (r.cited != null) { c.brandCitedChecked++; if (r.cited) c.brandCited++; }
-    for (const k of comps) if (namesCompetitor(r, k)) c.competitors[k.key]++;
+    for (const k of comps) { if (namesCompetitor(r, k)) c.competitors[k.key]++; else if (!vendorChecked(r, k)) c.unsearched[k.key] = (c.unsearched[k.key] || 0) + 1; }
     for (const k of also) if (namesCompetitor(r, k)) c.alsoNamed[k.key]++;
     for (const k of old) if (namesCompetitor(r, k)) c.old[k.key]++;
     by.set(key, c);
   }
   return [...by.values()].map((c) => {
-    const { competitors, alsoNamed, old: flat, ...rest } = c;
+    const { competitors, alsoNamed, old: flat, unsearched, ...rest } = c;
+    // competitorsChecked: only for a vendor some answers were not searched for, of how many it was; its count is null with none.
+    const part = Object.entries(unsearched).map(([k, n]) => [k, c.answers - n]);
+    for (const [k, of] of part) if (!of) competitors[k] = null;
     return { ...rest, brandNamed: c.brandChecked ? c.brandNamed : null, brandCited: c.brandCitedChecked ? c.brandCited : null,
-      ...Object.fromEntries(Object.entries(flat).map(([k, n]) => [`${k}Named`, n])), competitors, alsoNamed };
+      ...Object.fromEntries(Object.entries(flat).map(([k, n]) => [`${k}Named`, n])), competitors, ...(part.length ? { competitorsChecked: Object.fromEntries(part) } : {}), alsoNamed };
   }).sort((a, b) => (b.brandChecked > 0) - (a.brandChecked > 0) || surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.surface.localeCompare(b.surface) || ROUTES.indexOf(a.route) - ROUTES.indexOf(b.route));
 }
 // The latest run's counts and every run's, oldest first, against the lists given (history is
@@ -796,6 +817,12 @@ export function headToHead(rows, comps = COMPETITORS, also = ALSO_NAMED) {
 }
 // One competitor's count on a surface (0 when the counts predate it).
 export const competitorCount = (c, key) => Number((c && c.competitors && c.competitors[key]) ?? (c && c[`${key}Named`]) ?? 0);
+// "2 of 10", "2 of 5 checked" when some answers were not searched for the vendor, "not checked" when none was.
+export function competitorCountText(c, key) {
+  const of = c && c.competitorsChecked ? c.competitorsChecked[key] : undefined;
+  if (of === 0) return "not checked";
+  return `${competitorCount(c, key)} of ${of == null ? c.answers : `${of} checked`}`;
+}
 // One also-named vendor's count on a surface (0 when the counts predate it; counts made
 // before the lists were split had it under competitors).
 export const alsoNamedCount = (c, key) => Number((c && c.alsoNamed && c.alsoNamed[key]) ?? (c && c.competitors && c.competitors[key]) ?? (c && c[`${key}Named`]) ?? 0);
@@ -806,7 +833,7 @@ export function headToHeadText(c, short, comps = COMPETITORS) {
   const of = short ? "" : " answers";
   const ph = c.brandNamed == null ? "PH not checked"
     : `PH named in ${c.brandNamed} of ${c.brandChecked}${c.brandChecked < c.answers ? " checked" : ""}${of}`;
-  return [ph].concat(comps.map((k) => `${k.name} named in ${competitorCount(c, k.key)} of ${c.answers}`)).join(" · ");
+  return [ph].concat(comps.map((k) => (competitorCountText(c, k.key) === "not checked" ? `${k.name} not checked` : `${k.name} named in ${competitorCountText(c, k.key)}`))).join(" · ");
 }
 // "Also named: Criteo 2 of 3": the also-named vendors' counts on a surface; "" with no list.
 export function alsoNamedText(c, also = ALSO_NAMED) {
@@ -1064,7 +1091,8 @@ export function industrySummary(slug, questions, checks) {
 // was checked) that name Personalisation Hub, and that name each of the group's competitors
 // and also-named vendors (ticket QYFI58W1pVdzP0lvK08R; per group since CmyZ9LwO1iig8O16FmhS):
 // {runDate, answers, ph: {n, share}, <key>: {n, share}}. The page charts Personalisation Hub
-// and the competitors only. A run with no AI answer is left out. With a route, only the answers read that way.
+// and the competitors only. `of` is there only for a vendor some answers were not searched for (vendorChecked): the
+// answers that were; its share is null with none. A run with no AI answer is left out. With a route, only the answers read that way.
 export function vendorShareRuns(rows, comps = COMPETITORS, also = ALSO_NAMED, engine = ANSWER_SURFACE, route = null) {
   const { dates, by } = daysOf(rows);
   const out = [];
@@ -1073,7 +1101,10 @@ export function vendorShareRuns(rows, comps = COMPETITORS, also = ALSO_NAMED, en
     if (!ai.length) continue;
     const ph = ai.filter((r) => r.named).length;
     const run = { runDate, answers: ai.length, ph: { n: ph, share: pct(ph, ai.length) } };
-    for (const k of comps.concat(also)) { const n = ai.filter((r) => namesCompetitor(r, k)).length; run[k.key] = { n, share: pct(n, ai.length) }; }
+    for (const k of comps.concat(also)) {
+      const n = ai.filter((r) => namesCompetitor(r, k)).length, of = ai.filter((r) => vendorChecked(r, k)).length;
+      run[k.key] = { n, share: pct(n, of), ...(of < ai.length ? { of } : {}) };
+    }
     out.push(run);
   }
   return out;

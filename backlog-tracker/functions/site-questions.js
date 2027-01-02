@@ -154,10 +154,51 @@ async function ensureGateBackfill(store = db()) {
   await require("./site-questions-review").keepQuietly("backfill");
   return { done: true, legacy, checked };
 }
-// The import, then the backfill: every reader of the bank goes through here.
+// Two questions the owner asked for on 2 Jan 2027 (ticket mfWF1BtBg0yDwjS62WTn), each on its own comparison page.
+// Proposed like any new question: a competitor's name holds them for the owner, and another run fact checks them
+// first. The answers say nothing about the other company, only what Personalisation Hub's own articles say.
+const RIVALS_MARKER = "siteQuestionsQueueRivals";
+const HELP = "https://personalisationhub.com/support-centre/";
+const helpSource = (path, title) => ({ kind: "help-article", url: `${HELP}${path}/`, title, publisher: "" });
+const QUEUE_RIVAL_ENTRIES = [
+  { id: "booxi-alternatives-01", question: "What can a retailer use instead of Booxi?", ownerPath: "/booxi-alternatives/", ref: "virtual-queue-appointments-16",
+    answer: "Personalisation Hub, if you want appointments and the walk-in queue in one place. Booked customers check in on arrival, walk-ins join the virtual queue, and store staff run both from the staff tablet. It is installed in your own AWS account, in the AWS Region you choose, so the records are stored there." },
+  { id: "qudini-alternatives-01", question: "What can a retailer use instead of Verint Appointment Booking and Queue Management (formerly Qudini)?", ownerPath: "/qudini-alternatives/", ref: "virtual-queue-appointments-17",
+    answer: "Personalisation Hub covers both jobs. Shoppers join the queue from a QR code or are added by staff, and get an SMS when it is their turn. Customers can also book a time and check in on arrival, and staff run both from the staff tablet. It is installed in your own AWS account, in the AWS Region you choose." },
+].map(({ ref, ...e }) => ({ ...e, source: { kind: "visibility", ref }, slugs: ["virtual-queue-appointments"], sources: [
+  helpSource("appointment-bookings/enable-appointment-bookings", "Enable appointment bookings"), helpSource("getting-started/about-personalisation-hub", "About Personalisation Hub"),
+  helpSource("queue-management/pick-up-a-visitor-from-the-queue", "Pick up a visitor from the queue"),
+  helpSource("getting-started/where-is-my-data-stored-and-how-is-the-platform-secured", "Where is my data stored and how is the platform secured?"),
+] }));
+// Runs once, in one transaction with its marker, so two first calls at once add each question once. One
+// already asked, under any id, is not added again.
+async function ensureQueueRivals(store = db()) {
+  const marker = store.collection(MARKERS).doc(RIVALS_MARKER);
+  if ((await marker.get()).exists) return { added: 0 };
+  const all = await loadAll(store);
+  return store.runTransaction(async (tx) => {
+    const snaps = await Promise.all([marker, ...QUEUE_RIVAL_ENTRIES.map((e) => store.collection(COLLECTION).doc(e.id))].map((r) => tx.get(r)));
+    if (snaps[0].exists) return { added: 0 };
+    let added = 0;
+    QUEUE_RIVAL_ENTRIES.forEach(({ id, ...input }, i) => {
+      if (snaps[i + 1].exists) return;
+      const r = core.entryFromInput(input, null, all);
+      if (r.errors.length || all.some((o) => o.status !== "retired" && core.questionKey(o.question) === core.questionKey(input.question))) return;
+      const author = { runId: RIVALS_MARKER, model: "", by: SEED, at: new Date().toISOString(), why: `To win the visibility question ${input.source.ref}.` };
+      const p = core.planUpsert(null, r.fields, r.nearDuplicates.length ? { nearDuplicates: r.nearDuplicates } : null, author);
+      const seq = addEvents(tx, store, id, [{ event: "created", after: p.after, why: author.why, by: SEED, agent: agentOf(author), hash: core.textHash(r.fields) }]);
+      tx.set(store.collection(COLLECTION).doc(id), { ...p.set, ...seq, createdAt: FieldValue.serverTimestamp(), createdByEmail: SEED, ...stampOf(SEED) });
+      added++;
+    });
+    tx.set(marker, { doneAt: FieldValue.serverTimestamp(), added });
+    return { added };
+  });
+}
+// The import, the backfill, then the two questions: every reader of the bank goes through here.
 async function ensureReady(store = db()) {
   await ensureSiteQuestionsImport(store);
   await ensureGateBackfill(store);
+  await ensureQueueRivals(store);
 }
 
 const stampOf = (by) => ({ updatedAt: FieldValue.serverTimestamp(), updatedByEmail: by });
@@ -631,4 +672,4 @@ function siteQuestionTools(h) {
   ];
 }
 
-module.exports = { siteQuestionTools, ensureSiteQuestionsImport, ensureGateBackfill, ensureReady, saveQuestion, retireQuestion, reviewQuestion, decideQuestion, decideQuestions, approveQuestion, consoleManage, historyOf, HISTORY, GATE_MARKER, loadAll, loadOne, COLLECTION, MARKER };
+module.exports = { siteQuestionTools, ensureSiteQuestionsImport, ensureGateBackfill, ensureQueueRivals, RIVALS_MARKER, ensureReady, saveQuestion, retireQuestion, reviewQuestion, decideQuestion, decideQuestions, approveQuestion, consoleManage, historyOf, HISTORY, GATE_MARKER, loadAll, loadOne, COLLECTION, MARKER };

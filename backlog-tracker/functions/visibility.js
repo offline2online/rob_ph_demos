@@ -14,7 +14,7 @@
 //     GROUP_VENDORS in visibility-core.js, per group since ticket CmyZ9LwO1iig8O16FmhS (Retail media
 //     and Digital signage for retail: Broadsign, onQ Digital, Fusion Signage, Engagis; Omni-channel
 //     personalisation: Dynamic Yield, Emarsys, MoEngage, Salesforce; Virtual queue & appointments: Qminder,
-//     Qmatic, Waitwhile, and from the data only the specialists GROUP_VENDORS lists), and the top performers added
+//     Qmatic, Waitwhile, Booxi, Verint (Qudini), and from the data only the specialists GROUP_VENDORS lists), and the top performers added
 //     from the data, ticket goHunyb85omM2rNY1m70, which also added targetToBeat, targetQuestions,
 //     droppedCompetitors, ranking and each work ticket's aimedAt) and, apart from them, the group's vendors tracked as "also
 //     named" (alsoNamed {criteo} on Retail media only; Criteo is not a competitor);
@@ -57,7 +57,7 @@
 // weekly rankings run sets Google to; list_visibility_questions returns it. Fixed
 // ids (last, 23 Dec 2026: retail-digital-signage-06 to 14, omnichannel-personalisation-15 to 19, and
 // omnichannel-personalisation-04 set inactive for its replacement, -20), create-only, so an edited or deactivated question is never put back;
-// and, 1 Jan 2027, virtual-queue-appointments-01 to 15, the last five inactive until the account owner confirms them; the
+// and, 1 Jan 2027, virtual-queue-appointments-01 to 15, the last five inactive until the account owner confirms them, and -16 and -17, active (2 Jan 2027); the
 // swap and the correction change only what the seed itself wrote, so a person's
 // edit, deactivation or later run is left as it is.
 const { FieldValue } = require("firebase-admin/firestore");
@@ -202,6 +202,14 @@ const SEED_STEPS = [
       const out = { questions: 0 };
       // Unchecked, and the ones with `confirm` inactive until the account owner confirms them (ticket VzZ2ZMXR3sqXVW71f6Ic).
       for (const q of core.QUEUE_QUESTIONS) if (!have.questions.has(q.id)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
+      return out;
+    } },
+  { marker: "visibilitySeedQueueRivals", meta: { questions: core.QUEUE_RIVAL_QUESTIONS.length },
+    apply(store, have, batch) {
+      const out = { questions: 0 };
+      // Active, unchecked (ticket mfWF1BtBg0yDwjS62WTn). One a person already added under its own id is not added again.
+      const stored = [...have.questions].map(([id, d]) => core.normaliseQuestion(id, d));
+      for (const q of core.QUEUE_RIVAL_QUESTIONS) if (!have.questions.has(q.id) && !core.sameQuestion(stored, q)) { batch.set(store.collection(QUESTIONS).doc(q.id), questionDoc(q)); out.questions++; }
       return out;
     } },
   { marker: "visibilityReadingRoutes", meta: { runDate: core.SITE_READING_DATE },

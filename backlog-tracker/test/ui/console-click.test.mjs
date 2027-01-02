@@ -6100,7 +6100,7 @@ const scenarios = [
           [`${V}-11`]: { industry: V, text: "Qminder alternatives for retail", active: false, order: 11, confirm: "competitor" },
           [`${V}-14`]: { industry: V, text: "QR code virtual queue for stores", active: false, order: 14, confirm: "no-source" },
         },
-        visibilityChecks: owner ? Object.fromEntries([1, 2, 3, 4, 5].flatMap((n) => [ai("google-ai-overview", n, ["Qminder", "Salesforce", "Broadsign", "Booxi"]), ai("chatgpt", n, ["Waitwhile"], { named: true, route: "api", model: "m" })])) : {},
+        visibilityChecks: owner ? Object.fromEntries([1, 2, 3, 4, 5].flatMap((n) => [ai("google-ai-overview", n, ["Qminder", "Salesforce", "Broadsign", "Booxi"]), ai("chatgpt", n, n < 3 ? ["Booxi"] : ["Waitwhile"], { named: true, route: "api", model: "m", notes: n > 3 ? "ChatGPT API. Vendors: names already on record." : "" })])) : {},
       });
       s.user = { email: owner ? "boss@ph.example" : "kit@ph.example", role: "admin", ...(owner ? { claims: { owner: true } } : {}) };
       return s;
@@ -6117,13 +6117,19 @@ const scenarios = [
       const heads = await c.page.$$eval("#funnel-vis-grid [col-id^='v-'][role=columnheader]", (els) => els.map((e) => e.getAttribute("col-id")));
       const colours = async () => c.page.$$eval(`#funnel-vis [data-vis-h2h="${V}"] [data-vis-vendor-line] .vis-leg`, (els) => els.map((e) => e.style.getPropertyValue("--vc")));
       if (owner) {
-        assert.deepStrictEqual(heads, ["v-qminder", "v-qmatic", "v-waitwhile", "v-booxi"], "queue specialists only, whatever else the answers name");
+        assert.deepStrictEqual(heads, ["v-qminder", "v-qmatic", "v-waitwhile", "v-booxi", "v-qudini"], "queue specialists only, whatever else the answers name");
         const seen = await colours();
-        assert.deepStrictEqual([seen.length, new Set(seen).size], [5, 5], "Personalisation Hub and four competitors, a colour each");
+        assert.deepStrictEqual([seen.length, new Set(seen).size], [6, 6], "Personalisation Hub and five competitors, a colour each");
         assert.deepStrictEqual(await c.page.$$eval(`#funnel-vis [data-vis-engine-trends="${V}"] [data-vis-engine-card]`, (els) => els.map((e) => `${e.querySelector("h5").textContent}:${e.querySelector('[data-vis-engine-figure="named"] b')?.textContent || "none"}`)), ["Google AI Overview:0%", "ChatGPT:100%", "Perplexity:none", "Copilot:none"], "each engine on its own");
+        // Two of ChatGPT's answers were only searched for the vendors then on record: not checked for the two tracked since, never zero.
+        await c.click(`#funnel-vis [data-vis-engine^="chatgpt"]`, "ChatGPT");
+        const titles = await c.page.$$eval(`#funnel-vis [data-vis-h2h="${V}"] .vis-dot`, (els) => els.map((e) => e.title));
+        for (const t of ["Booxi, 4 Jan 2027: 66.7% (2 of 3 answers checked)", "Verint (Qudini), 4 Jan 2027: 0% (0 of 3 answers checked)", "Waitwhile, 4 Jan 2027: 60% (3 of 5 answers)"]) assert.ok(titles.includes(t), `${t} in ${titles.join(" | ")}`);
+        const cells = await c.page.$$eval(`#funnel-vis [data-vis-h2h-surface="chatgpt"] [data-vis-h2h-cell]`, (els) => Object.fromEntries(els.map((e) => [e.dataset.visH2hCell, e.textContent])));
+        assert.deepStrictEqual([cells.waitwhile, cells.booxi, cells.qudini], ["3 of 5", "2 of 3 checked", "0 of 3 checked"]);
         await shot("checked");
       } else {
-        assert.deepStrictEqual(heads, ["v-qminder", "v-qmatic", "v-waitwhile"]);
+        assert.deepStrictEqual(heads, ["v-qminder", "v-qmatic", "v-waitwhile", "v-booxi", "v-qudini"]);
         assert.match(await c.text(tab), /Not checked yet/);
         assert.match(await c.text(`#funnel-vis [data-vis-h2h="${V}"]`), /Not checked yet/);
         await shot("empty");
@@ -6156,6 +6162,13 @@ const scenarios = [
       };
       const held = await add("Waitwhile vs Qmatic"), free = await add("Queue display screens for stores");
       assert.deepStrictEqual([held.active, held.confirm, free.active, free.confirm], [false, "competitor", true, undefined]);
+      // The same question again, whatever its case: refused, and nothing is written.
+      const before = (await c.writes()).length;
+      await c.click("#funnel-vis-add", "Add question");
+      await c.page.fill("#funnel-vis-form-text", "queue display screens for stores?");
+      await c.click("#funnel-vis-form-save", "Save");
+      await until(async () => /Already a question in this category/.test(await c.text("#funnel-vis-form-error")), "the refusal", 5000);
+      assert.strictEqual((await c.writes()).length, before);
     },
   })),
   {
@@ -8053,6 +8066,9 @@ const scenarios = [
       await c.visible("#testing-loops-page");
       assert.strictEqual(new URL(c.page.url()).hash, "#testing-loops?view=retested", "the list has its own address");
       assert.strictEqual((await c.text("#testing-loops-heading")).trim(), "Retested tickets");
+      const info = await c.page.locator("#testing-loops-info").getAttribute("title");
+      assert.match(info, /sent back from testing at least once/, "the tooltip says which tickets are listed");
+      assert.doesNotMatch(info, /Flow & blockers|Dashboard/, "and names no Dashboard tile (zVRVy0rMsFZupv0h3EF2)");
       assert.strictEqual((await c.text("#testing-loops-project-name")).trim(), "All projects");
       await until(async () => (await c.text("#testing-loops-count")).trim() === "2 tickets", "counted send-backs only", 5000);
       await until(async () => { const l = await c.text("#testing-loops-grid"); return l.includes("Fix the thing") && l.includes("Purple widget"); }, "the list's rows to draw", 5000);
@@ -8061,6 +8077,7 @@ const scenarios = [
       await c.page.reload({ waitUntil: "domcontentloaded" });
       await c.visible("#testing-loops-page");
       await until(async () => (await c.text("#testing-loops-count")).trim() === "2 tickets", "the list after a reload", 8000);
+      assert.strictEqual(await c.page.locator("#testing-loops-info").getAttribute("title"), info, "the same tooltip after a reload");
     },
   },
   {
