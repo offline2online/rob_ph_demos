@@ -152,6 +152,10 @@ if (FAST) console.log("tour-industries.test.mjs: NOT RUN here (train-only for a 
 // the hero on two pages, the titles and H1, and the link sentences on the pages that rank first (pure functions on fixture pages, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "page-one-pages.test.mjs")], { encoding: "utf8" });
   process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
+// 2 Jan 2027 (aSN5E9OeoDPPLlsQ0NdY): no store display filled by a QR code: the picture swap on three pages and one article, and the rule
+// for a served page (pure functions and repo files, no network).
+{ const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "qr-display-images.test.mjs")], { encoding: "utf8" });
+  process.stdout.write(x.stdout || ""); process.stderr.write(x.stderr || ""); more.push(x.status === 0); }
 // 25 Dec 2026 (uFDGpcl8vUr1lWpDDqxW): the Pubs & Hospitality page's "Check-in" card: one heading changes, the card's text and link stay,
 // and no copy of the page (Elementor data, questions, twin, llms lines) mentions click and collect (pure functions and repo files, no network).
 { const x = spawnSync("node", [path.join(__dirname, "..", "..", "ph-website", "tests", "hospitality-checkin-card.test.mjs")], { encoding: "utf8" });

@@ -188,7 +188,7 @@ function qp_pages() {
 			'targets'  => array( 'virtual-queue-appointments-01', 'virtual-queue-appointments-03' ),
 			'intro'    => 'Queue management software lets shoppers hold a place in line without standing in it. The right choice depends on what you want the wait to do. This guide sorts the options by need and gives you the points to check, with our own answers beside them.',
 			'src'      => array( 'about' ),
-			'image'    => array( 'id' => 10081, 'url' => SIGA_SITE . '/wp-content/uploads/2026/11/ph-blog-hero-6622.jpg', 'alt' => 'A shopper in a fashion store scans the QR code shown on an in-store screen with their phone' ),
+			'image'    => array( 'id' => 12059, 'url' => SIGA_SITE . '/wp-content/uploads/2027/01/store-display-campaign-scan-to-join-queue-qr.webp', 'alt' => 'A shopper holds up their phone to a store display playing a campaign, with a small scan-to-join QR code in the bottom right corner' ),
 			'answers'  => array( 'best-queue', 'choose' ),
 			'check'    => array(
 				'label'   => 'What to check in queue management software',

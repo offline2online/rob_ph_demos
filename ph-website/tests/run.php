@@ -820,6 +820,10 @@ ok( 0 === $qp_rc, 'queue-pages.test.php: ' . implode( ' ', $qp_out ) );
 exec( 'node ' . escapeshellarg( __DIR__ . '/queue-pages.test.mjs' ) . ' 2>&1', $qpj_out, $qpj_rc );
 ok( 0 === $qpj_rc, 'queue-pages.test.mjs: ' . implode( ' ', $qpj_out ) );
 
+/* Store display images: a small QR panel, never a full-screen code (2 Jan 2027, ticket aSN5E9OeoDPPLlsQ0NdY): own process, no WordPress */
+exec( 'node ' . escapeshellarg( __DIR__ . '/qr-display-images.test.mjs' ) . ' 2>&1', $qdi_out, $qdi_rc );
+ok( 0 === $qdi_rc, 'qr-display-images.test.mjs: ' . implode( ' ', $qdi_out ) );
+
 /* Pubs & Hospitality page: the "Check-in" card, and no click and collect in the page's text (25 Dec 2026, ticket uFDGpcl8vUr1lWpDDqxW): own process, no WordPress */
 exec( 'node ' . escapeshellarg( __DIR__ . '/hospitality-checkin-card.test.mjs' ) . ' 2>&1', $hcc_out, $hcc_rc );
 ok( 0 === $hcc_rc, 'hospitality-checkin-card.test.mjs: ' . implode( ' ', $hcc_out ) );
