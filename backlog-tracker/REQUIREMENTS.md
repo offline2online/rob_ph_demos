@@ -7203,14 +7203,16 @@ complete, it schedules a new ticket for the following week." Rules in
     Sydney, active focus-group questions only. A question already recorded for that date is not asked
     again, so a restarted run costs nothing twice. Each answer is stored as it comes.
   - **ChatGPT**: the Responses API, model `gpt-6.2-sol`, the `web_search` tool required. With no location the
-    request says so, because the API otherwise searches as if from the United States. **Perplexity** (30 Dec 2026,
-    ticket rb7L2NKLVMzUPmTqxMYT): the Sonar API, `POST https://api.perplexity.ai/chat/completions`, model `sonar`,
-    which always searches the web; the question is the one user message, its country goes in
-    `web_search_options.user_location`, the answer is `choices[0].message.content` and the sources are
-    `citations` and `search_results`. Never the Agent API (`/v1/agent`, `/v1/responses`) or the Orchestrator API:
-    sign-up credit does not open them. **Known risk**: Perplexity's documents say support for this API ended on
-    27 Sep 2026 and that requests still sent to it are converted to Agent API ones, so it may refuse sign-up
-    credit or stop answering; no live call was made in the build. The models are constants, so a trend is one
+    request says so, because the API otherwise searches as if from the United States. **Perplexity** (2 Jan 2027,
+    ticket kW0a1nGoei9wXGoNP7kq): the Agent API, `POST https://api.perplexity.ai/v1/agent` (`/v1/responses` is the
+    same endpoint), model `perplexity/sonar`, which Perplexity's documents give as the way to keep the Sonar API's
+    model. The question is `input`; the `web_search` tool is required, because without it the API answers from the
+    model alone; the country goes in that tool's `user_location`. In the reply's `output`, the answer is the `output_text` of the
+    `message` items and the sources are every `search_results` item and the message's annotations. Never the
+    Sonar API (`/chat/completions`, model `sonar`): its support ended on 27 Sep 2026 and it refused this
+    account with a 403 on 2 Jan 2027. Nor `effort: "fast"`, the other documented equivalent: what an effort level runs
+    can change without a release here. The account needs paid credit: sign-up credit does not open this API.
+    The models are constants, so a trend is one
     model's until a release changes it (the row keeps the `model` the reply names).
   - **The row**: `named` when the answer's words, links left out, hold the name "Personalisation Hub"; `cited`
     from the full source list, null when the reply has none; `otherVendors` the tracked vendors and those on record that the answer
@@ -7223,10 +7225,12 @@ complete, it schedules a new ticket for the following week." Rules in
     reasons from there. A missing or refused key, a used-up account or the limit answers `stop: true`: nothing
     more is asked of that engine in the run. With no key the reason is "Not set up. Add the key in Settings →
     Integrations & MCP". A reason is a status and the provider's short error code, never its message, which can
-    quote part of a key. A refusal by Perplexity is one of five fixed sentences, chosen from the status and the
-    message (`sonarRefusal`), never the message itself: "out of API credits", "this account's credit does not cover
+    quote part of a key; a code that shares four characters in a row with the key is dropped (`plainCode`). A refusal
+    by Perplexity is one of five fixed sentences, chosen from the status and the
+    message (`perplexityRefusal`), never the message itself: "out of API credits", "this account's credit does not cover
     this API", "the key was refused: check it in Settings → Integrations & MCP", "this key or account has no access
-    to this API" and "Perplexity no longer offers this API or model", each with its status. All stop the engine
+    to this API" and "Perplexity no longer offers this API or model", each with its status and Perplexity's own `error.type`, as in
+    "(HTTP 403 from api.perplexity.ai, error type permission_denied)", or "no error type given". All stop the engine
     for the run; rows already saved stay and the other engines carry on.
 - **Copilot is not set up: no official route.** It gets no rows from the check, and the page and
   the comment say so. Its website answers only signed in, and a free account stopped after 14
